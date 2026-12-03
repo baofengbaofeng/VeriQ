@@ -1,5 +1,6 @@
 /**
- * 内嵌工作区的导航范围绑定到员工看到的卡片，检查所有产品入口、数据集列表与详情切换以及外部地址和跨空间拒绝路径。
+ * The embedded workspace's navigation scope is bound to the card the employee sees, checking all product
+ * entries, dataset list and detail switching, and external-address and cross-space rejection paths.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -74,7 +75,8 @@ test("notification detail and its own workspace report stay inside the private r
     }
 });
 
-// 同一能力只准进入其固定资源类型的详情，不允许借新路由跨空间或打开其他能力的资源。
+// The same capability may only enter the detail of its fixed resource type and may not use a new route to
+// cross spaces or open another capability's resources.
 for (const [capability, list] of [
     ["FIXTURE", "/resources/fixtures"],
     ["ENVIRONMENT", "/resources/environments"],

@@ -3,8 +3,10 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, opendir, readlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-// 布局工具负责有界命令结算和物理布局观察，所有默认配额来自已批准生产输入边界；测试可以缩小配额，
-// 但不能增加上限、改变进程管理器或把观察结果当作可执行发行物。
+// The layout tool owns bounded command settlement and physical-layout observation, and every
+// default quota comes from an approved production input boundary. Tests may shrink quotas, but they
+// cannot raise caps, change the process manager, or treat observations as executable release
+// artifacts.
 export const layoutObservationLimits = Object.freeze({
     instances: 4000,
     members: 40000,
@@ -24,8 +26,10 @@ export const sameLayoutIdentity = (a, b) =>
 export const insideLayoutRoot = (base, target) => target === base || target.startsWith(base + sep);
 
 /**
- * 只有真实准入、直接子进程关闭确认、零退出且没有信号、错误、期限或截断时才允许阶段通过；这些事实必须同时成立，
- * 成功退出码不能覆盖输出溢出或未知关闭，也不证明后代进程及事务已清理。
+ * A phase passes only with real admission, confirmed close of the direct child process, zero exit,
+ * and no signal, error, deadline, or truncation; all these facts must hold together. A successful
+ * exit code cannot override output overflow or an unknown close, nor does it prove that descendant
+ * processes and transactions were cleaned up.
  */
 export function classifyCommandResult(result) {
     return result?.admitted === true &&
@@ -39,8 +43,10 @@ export function classifyCommandResult(result) {
         : "FAIL";
 }
 
-// 普通文件始终使用不跟随链接的持有描述符，并在读取前后核验路径身份与描述符身份；分段读取限制内存且观察正文增长，
-// 摘要只说明当前静止源字节，不提供敌对父目录替换下的原子整树承诺。
+// Regular files always use a held descriptor that does not follow links, and path identity and
+// descriptor identity are verified before and after reading. Chunked reading limits memory and
+// observes body growth; the digest describes only the current quiescent source bytes and offers no
+// atomic whole-tree promise under an adversarial parent-directory replacement.
 export async function inspectLayoutFile(path, cap, retain = false, check = () => {}) {
     const before = await lstat(path, { bigint: true });
     if (!before.isFile() || before.size > BigInt(cap)) fail("LAYOUT_FILE_LIMIT");
@@ -77,8 +83,10 @@ export async function inspectLayoutFile(path, cap, retain = false, check = () =>
     }
 }
 
-// 清单 JSON 的原始 UTF8 字节另存完整引用，解析仅提取观察字段且拒绝数组、无效编码和非法声明类型；任何自定义字段仍由原始
-// 清单保留，不重序列化成会丢失未知字段或空白的替代文本。
+// The raw UTF8 bytes of the manifest JSON are stored in a separate complete reference; parsing
+// extracts only observation fields and rejects arrays, invalid encodings, and illegal declared
+// types. Any custom fields remain preserved by the original manifest, never reserialized into a
+// substitute text that would lose unknown fields or whitespace.
 function parseManifest(bytes) {
     let value;
     try {
@@ -109,8 +117,10 @@ function parseManifest(bytes) {
     return value;
 }
 
-// 目录树观察不展开符号链接，包根只按真实 node_modules 位置、根包及显式工作区识别；嵌套同名实例保持独立路径，
-// 普通文件归属最近包根，父包不能吞并子包正文或把版本相同当作同一实例。
+// Directory-tree observation does not expand symbolic links, and package roots are identified only
+// by the real node_modules location, the root package, and explicit workspaces. Nested same-name
+// instances keep independent paths, regular files belong to the nearest package root, and a parent
+// package cannot swallow a child's body or treat equal versions as the same instance.
 function isPackageRoot(path, workspacePaths) {
     if (!path || workspacePaths.has(path)) return true;
     const parts = path.split("/"),
@@ -123,8 +133,10 @@ function isPackageRoot(path, workspacePaths) {
 }
 
 /**
- * 从静止的自有源码副本记录完整物理实例、目录、普通文件和原始链接目标，输出有界分块及完整原清单引用；
- * 所有配额与身份变化均失败关闭，观察不执行包体、不跟随别名，也不求解依赖边或晋升来源信任。
+ * Record the complete physical instances, directories, regular files, and original link targets
+ * from a quiescent self-owned source copy, emitting bounded chunks and complete original manifest
+ * references. Every quota and identity change fails closed; observation executes no package body,
+ * follows no aliases, and neither resolves dependency edges nor promotes source trust.
  */
 export async function collectLayoutMetadata({ root, evidenceDir, workspaceRoots, limits = {}, deadlineMs = Infinity }) {
     const caps = { ...layoutObservationLimits };
@@ -152,8 +164,10 @@ export async function collectLayoutMetadata({ root, evidenceDir, workspaceRoots,
         workspacePaths.set(entry.path, entry.sourcePath);
     }
     await mkdir(evidenceDir, { mode: 0o700 });
-    // 主清单第一次读取后保存其完整摘要，稍后的普通文件遍历必须再次匹配同一原始字节；这补上声明事实和正文事实之间的时间
-    // 窗口，不把两个分别稳定但彼此不同的清单当成同一次观察。
+    // After the primary manifest is first read, its complete digest is saved, and the later
+    // regular-file walk must match the same raw bytes again. This closes the time window between
+    // declared facts and body facts, and two individually stable but mutually different manifests are
+    // never treated as one observation.
     const primaryManifests = new Map();
     const artifacts = [],
         totals = {
@@ -210,8 +224,10 @@ export async function collectLayoutMetadata({ root, evidenceDir, workspaceRoots,
         pathCheck(path);
         const before = await lstat(absolute, { bigint: true });
         if (path && ++totals.members > caps.members) fail("LAYOUT_MEMBER_LIMIT");
-        // 链接先按自身类型分流，读取的只有链接原文，端点比较使用纯词法路径而不调用 realpath；外部毒化文件和目录不会获得
-        // 读取机会，工作区映射也只是未解析链接事实的注解。
+        // Links are first separated by their own type; only the link text itself is read, and endpoint
+        // comparison uses purely lexical paths without calling realpath. Externally poisoned files and
+        // directories get no read opportunity, and the workspace mapping is only an annotation of
+        // unresolved link facts.
         if (before.isSymbolicLink()) {
             if (++totals.links > caps.links) fail("LAYOUT_LINK_LIMIT");
             const target = new TextDecoder("utf-8", { fatal: true }).decode(
@@ -236,8 +252,10 @@ export async function collectLayoutMetadata({ root, evidenceDir, workspaceRoots,
             });
         } else if (before.isDirectory()) {
             totals.directories++;
-            // 目录项通过有限缓冲的迭代接口逐个取得，达到成员上限即停止并关闭目录描述符；排序只处理已准入的小集合，
-            // 避免先把未知巨大目录完整读入内存后才检查预算。
+            // Directory entries are obtained one at a time through a bounded-buffer iteration
+            // interface, and reaching the member cap stops iteration and closes the directory
+            // descriptor. Sorting handles only the already-admitted small set, avoiding reading an
+            // unknown huge directory fully into memory before checking the budget.
             const children = [];
             const directory = await opendir(absolute, { encoding: "buffer" });
             for await (const child of directory) {
@@ -257,8 +275,10 @@ export async function collectLayoutMetadata({ root, evidenceDir, workspaceRoots,
                 const value = parseManifest(manifest.data);
                 primaryManifests.set(path ? `${path}/package.json` : "package.json", manifest.sha256);
                 if (++totals.instances > caps.instances) fail("LAYOUT_INSTANCE_LIMIT");
-                // 包归属在真实包根处切换并随递归参数传递，子包普通文件不会累加到父包的自有正文集合；
-                // 身份相同但路径不同的实例分别计数，原始清单也各自持有独立完整引用。
+                // Package ownership switches at the real package root and travels with the recursion
+                // parameters, so a child package's regular files never accumulate into the parent's
+                // self-owned body set. Instances with equal identity but different paths are counted
+                // separately, and original manifests each hold their own complete reference.
                 owner = path;
                 const ref = await artifact(
                     "manifest",
@@ -336,8 +356,10 @@ export async function collectLayoutMetadata({ root, evidenceDir, workspaceRoots,
 }
 
 /**
- * 绑定本次自有前缀内固定版本的工具入口、实现正文与原始包清单身份，保持生产步骤与真实文件系统测试共用同一读取路径；
- * 绑定只记录文件事实，不执行包体，也不从兼容入口名称猜测额外信任能力。
+ * Bind the fixed-version tool entry, implementation body, and original package manifest identity
+ * within this run's self-owned prefix, keeping production steps and real-filesystem tests on the
+ * same read path. The binding records only file facts, executes no package body, and infers no
+ * extra trust capability from a compatible entry name.
  */
 export async function bindPinnedPnpm({ packageRoot, ownedRoot, deadlineMs = Infinity }) {
     if (
@@ -361,8 +383,10 @@ export async function bindPinnedPnpm({ packageRoot, ownedRoot, deadlineMs = Infi
         paths.push(ancestor);
     }
     paths.push(join(packageRoot, "bin"), join(packageRoot, "dist"));
-    // 自有前缀到工具包及两个实际代码父目录逐段核验真实目录，阻止父目录别名绕过文件本身的不跟随链接读取；
-    // 收尾再次核同一组身份，不宣称对敌对同 UID 并发替换提供原子目录能力。
+    // The path from the self-owned prefix to the tool package and the two actual code parent
+    // directories is verified segment by segment, preventing a parent-directory alias from bypassing
+    // the file's own no-follow read. The final pass rechecks the same identity set and claims no
+    // atomic directory capability against adversarial same-UID concurrent replacement.
     for (const path of paths) {
         check();
         const identity = await lstat(path, { bigint: true });
@@ -386,8 +410,10 @@ export async function bindPinnedPnpm({ packageRoot, ownedRoot, deadlineMs = Infi
         manifest.bin.pnpm !== "bin/pnpm.mjs"
     )
         fail("PNPM_PACKAGE_IDENTITY");
-    // 固定版本的公开入口和真正加载的实现均按已经核验的 ESM 布局绑定，兼容 CJS shim 的存在不参与推断；
-    // 完整原始包清单单独交给调用者保留，摘要只绑定这次实际读取的字节而非远端发布者身份。
+    // The fixed-version public entry and the implementation actually loaded are both bound according
+    // to the verified ESM layout, and the presence of a compatible CJS shim never enters the
+    // inference. The complete original package manifest is handed to the caller separately, and the
+    // digest binds only the bytes actually read this time, not a remote publisher identity.
     const cliPath = join(packageRoot, "bin/pnpm.mjs"),
         implementationPath = join(packageRoot, "dist/pnpm.mjs");
     const cli = {

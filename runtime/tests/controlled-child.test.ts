@@ -30,8 +30,10 @@ const binding = {
 };
 
 /**
- * 本辅助器只持有本次真实 CLI 与私有普通文件，在断言失败后也等待同一对象退出再关闭借入描述符，避免失败测试遗留写者或把
- * 后续槽号复用误认为原日志。
+ * This helper holds only the real CLI and private regular file created for this run, and after an
+ * assertion failure it still waits for the same object to exit before closing the borrowed descriptor,
+ * so a failing test cannot leave a writer behind or mistake a later reused slot number for the
+ * original journal.
  */
 async function withCli(
     source: string,
@@ -87,8 +89,9 @@ async function withCli(
 }
 
 /**
- * 本例要求原生 Node 在 CLI 主体之前观察真实子对象并同步持久化意图，主体随后在 spawn 返回时定位读取日志，因此漏订阅或延
- * 迟写入都会产生可见失败。
+ * This case requires native Node to observe the real child object and synchronously persist the
+ * intent before the CLI body, and the body then reads the journal at a fixed offset when spawn
+ * returns, so a missed subscription or delayed write produces a visible failure.
  */
 test("native preload persists intent before spawn returns and seals actual exit", async () => {
     await withCli(
@@ -117,8 +120,10 @@ test("native preload persists intent before spawn returns and seals actual exit"
 });
 
 /**
- * 本组在调用父侧组合接口之后才让真实 CLI 退出，以同一个对象的 exit 驱动最终验证；各业务码独立保留，授权取消则必须精确
- * 匹配当前 Attempt 和代际绑定。
+ * This group lets the real CLI exit only after calling the parent-side composition interface, and
+ * the final verification is driven by the exit of the same object; each business code is preserved
+ * independently, while authorized cancellation must exactly match the current Attempt and generation
+ * binding.
  */
 for (const [code, authorized, ok] of [
     [0, false, true],
@@ -146,8 +151,9 @@ for (const [code, authorized, ok] of [
 }
 
 /**
- * 无激活标记时同一 preload 必须完全被动，本例让真实 fd3 IPC 往返并让 fork 自动继承 --import，子进程检查标记已消费且日
- * 志 inode 没有成为可写继承描述符。
+ * Without an activation marker the same preload must be completely passive; this case round-trips
+ * real fd3 IPC and lets fork automatically inherit --import, and the child verifies the marker was
+ * consumed and the journal inode did not become a writable inherited descriptor.
  */
 test("passive preload preserves fd3 IPC and ordinary fork has no journal descriptor", async () => {
     await withCli(
@@ -192,8 +198,9 @@ test("passive preload preserves fd3 IPC and ordinary fork has no journal descrip
 });
 
 /**
- * 这里分别触发构造后 error、CLI 信号退出和 seal 后构造，断言观察器采用同步专用失败码或父侧拒绝；不能用 close 或临时文
- * 件 EOF 代替真实退出结论。
+ * This case triggers an error after construction, a CLI exit by signal, and a spawn after seal
+ * respectively, asserting that the observer adopts a synchronous dedicated failure code or a
+ * parent-side refusal; close or temporary file EOF cannot substitute for a real exit conclusion.
  */
 test("ENOENT and late exit-handler spawn fail synchronously, including closed journal", async () => {
     for (const source of [
@@ -218,8 +225,9 @@ test("ENOENT and late exit-handler spawn fail synchronously, including closed jo
 });
 
 /**
- * 受观察子对象的信号退出仍是实在退出事实，父 CLI 的正常退出则必须等待这些对象全部结束；本例以子 IPC 就绪为闸门发送终止
- * 而不依赖碰巧足够长的延时。
+ * A signal exit of an observed child object is still a real exit fact, and the parent CLI's normal
+ * exit must wait for all these objects to finish; this case sends termination after a child IPC
+ * readiness barrier instead of relying on a coincidentally long delay.
  */
 test("child signal exit is recorded on the actual object", async () => {
     await withCli(
@@ -242,8 +250,9 @@ test("child signal exit is recorded on the actual object", async () => {
 });
 
 /**
- * 标记必须是精确字段和严格类型的 JSON，错误激活不能悄悄恢复为无观察运行；业务主体的 sentinel 只在错误未关闭时出现，测
- * 试据此区分正常业务退出与明确故障。
+ * The marker must be JSON with exact fields and strict types, and incorrect activation cannot
+ * quietly fall back to an unobserved run; the business body's sentinel appears only while the error is
+ * not closed, and the test uses this to distinguish a normal business exit from an explicit fault.
  */
 test("malformed activation fails closed before CLI body", async () => {
     const markers = [
@@ -271,8 +280,9 @@ test("malformed activation fails closed before CLI body", async () => {
 });
 
 /**
- * 手工构造的独立合法帧用于验证严格协议拒绝歧义和不完整状态，预期值没有调用生产编码器；每一个负例都覆盖可能把不可信尾巴
- * 或未结清意图误认成封存日志的分支。
+ * Independently handcrafted legal frames verify that the strict protocol rejects ambiguity and
+ * incomplete states, and expected values do not invoke the production encoder; every negative case
+ * covers a branch that might mistake an untrusted tail or an unsettled intent for a sealed journal.
  */
 test("strict protocol rejects binding, sequence, encoding, roster and tail defects", () => {
     const ready = JSON.stringify({
@@ -319,8 +329,9 @@ test("strict protocol rejects binding, sequence, encoding, roster and tail defec
 });
 
 /**
- * 即使 CLI 主体已经看见 READY 和最后 SEAL，父侧仍必须等待真实 exit；本例手写合法无子对象日志并通过 IPC 保活，再以超时
- * 证明接口不会提前返回成功。
+ * Even if the CLI body has already seen READY and the final SEAL, the parent must still wait for
+ * the real exit; this case hand-writes a legal journal with no child objects and keeps the process
+ * alive over IPC, then uses a timeout to prove the interface does not return success early.
  */
 test("parent never accepts a seal before actual CLI exit and keeps borrowed fd open", async () => {
     const ready = JSON.stringify({ seq: 0, type: "OBSERVER_READY", ...binding });
@@ -345,8 +356,10 @@ test("parent never accepts a seal before actual CLI exit and keeps borrowed fd o
 });
 
 /**
- * 普通文件初始为空并不保证共享偏移为零，本例先写后截断保留非零偏移，随后要求 preload 显式定位写入且父侧定位读取成功，
- * 防止隐含游标制造稀疏前缀或读到假 EOF。
+ * An initially empty regular file does not guarantee a zero shared offset; this case writes then
+ * truncates to retain a nonzero offset, and then requires the preload to write at an explicit position
+ * and the parent to read at an explicit position, preventing an implicit cursor from creating a sparse
+ * prefix or reading a false EOF.
  */
 test("writer and final reader ignore a nonzero shared descriptor offset", async () => {
     await withCli(
@@ -364,8 +377,9 @@ test("writer and final reader ignore a nonzero shared descriptor offset", async 
 });
 
 /**
- * 短写适配仍把每段真实写入同一普通文件，零进展和实际 EBADF 则确定性触发专用失败；这里不伪造 ChildProcess 事件，也不通
- * 过任意延时等待偶发磁盘错误。
+ * The short-write adapter still writes each segment to the same real regular file, while zero
+ * progress and a real EBADF deterministically trigger a dedicated failure; this does not fabricate
+ * ChildProcess events or wait an arbitrary delay for an occasional disk error.
  */
 test("real partial writes complete, zero progress, closed fsync and readonly writes fail", async () => {
     const injections = [
@@ -405,8 +419,9 @@ test("real partial writes complete, zero progress, closed fsync and readonly wri
 });
 
 /**
- * 固定 Playwright 公共 CLI 使用两个并发 worker 并在失败后替换工作进程，测试不请求任何浏览器；父侧仍须保留真实业务失败
- * 码一，同时核验所有已构造对象都得到实际退出记录。
+ * The fixed Playwright public CLI uses two concurrent workers and replaces a worker after a failure,
+ * and the test requests no browser; the parent must still retain the real business failure code one
+ * and verify that every constructed object receives an actual exit record.
  */
 test("fixed Playwright public CLI closes concurrent and replacement worker roster without browsers", async () => {
     const require = createRequire(import.meta.url);
@@ -439,8 +454,9 @@ test("fixed Playwright public CLI closes concurrent and replacement worker roste
                     join(root, "playwright.config.cjs"),
                     "module.exports={fullyParallel:false,retries:0,timeout:5000,outputDir:'./results'};",
                 );
-                // 两个文件分别占用初始 worker：失败用例等同伴就绪才退出，同伴又等替换用例写标记才通过，因此不能由第二个
-                // worker 提前做完所有工作而省略真实失败替换对象。
+                // The two files occupy the initial workers separately: the failing test exits only after its peer
+                // is ready, and the peer passes only after the replacement test writes a marker, so the second
+                // worker cannot finish all the work early and skip the real replacement object.
                 writeFileSync(
                     join(root, "a.spec.cjs"),
                     `const {test,expect}=require(${JSON.stringify(modulePath)});
@@ -463,8 +479,9 @@ test("fixed Playwright public CLI closes concurrent and replacement worker roste
 });
 
 /**
- * 能力自检必须真正运行所给 Node 的公开通道与普通文件刷新路径，并确认被动继承和 late spawn 闸门；只校验版本字符串或复用
- * 本测试的预制成功对象都会使本例失败。
+ * The capability self-check must actually run the public channel and regular-file flush path of
+ * the given Node and confirm passive inheritance and the late-spawn gate; merely validating the
+ * version string or reusing this test's prebuilt success object makes the case fail.
  */
 test("concrete Node capability selftest exercises real constructor, fork, flush and late gate", async () => {
     const { runControlledChildCapability } = await import("../src/execution/controlled-child-capability.ts");
@@ -476,8 +493,10 @@ test("concrete Node capability selftest exercises real constructor, fork, flush 
 });
 
 /**
- * 构造但从未 spawn 的对象仍有未结清意图，且错误权限与非空文件都必须在主体执行前被拒绝；这些真实 FD 负例防止观察器仅检
- * 查描述符存在就把原有数据当作全新日志。
+ * A constructed but never spawned object still has an unsettled intent, and wrong permissions and
+ * a nonempty file must both be rejected before the body executes; these real-FD negative cases
+ * prevent the observer from treating pre-existing data as a fresh journal merely because the
+ * descriptor exists.
  */
 test("unspawned constructor, nonempty file and unsafe mode cannot produce clean seal", async () => {
     await withCli(`import {ChildProcess} from 'node:child_process'; new ChildProcess();`, async ({ exit }) => {
@@ -495,8 +514,10 @@ test("unspawned constructor, nonempty file and unsafe mode cannot produce clean 
 });
 
 /**
- * CLI 业务失败码一只有在正常退出时才允许进入完整日志核验，未捕获异常即使碰巧使用同一码也必须置观察故障；这避免运行时崩
- * 溃被表面完整封存覆盖而冒充可信业务失败。
+ * CLI business failure code one may enter full journal verification only on a normal exit, and an
+ * uncaught exception must set an observation fault even if it happens to use the same code; this
+ * prevents a runtime crash from being covered by an apparently complete seal and masquerading as a
+ * trusted business failure.
  */
 test("uncaught CLI exception cannot be mistaken for normal business code one", async () => {
     await withCli(`throw new Error('fixture crash')`, async ({ exit }) => {
@@ -505,8 +526,10 @@ test("uncaught CLI exception cannot be mistaken for normal business code one", a
 });
 
 /**
- * 取消授权只有完全匹配当前代际才允许正常码一百三十进入日志核验，迟到注册和缺 READY 则分别拒绝；这里通过真实子对象事件
- * 而不是调用者提供的退出数字驱动父接口。
+ * Cancellation authorization allows normal code one hundred thirty into journal verification only
+ * when it exactly matches the current generation, and late registration and a missing READY are
+ * rejected respectively; here the parent interface is driven by real child-object events rather than
+ * an exit number supplied by the caller.
  */
 test("parent rejects stale cancellation, missed actual exit, spawn error and missing observer", async () => {
     await withCli(`process.on('message',()=>{process.disconnect();process.exitCode=130;})`, async ({ child, fd }) => {
@@ -541,8 +564,9 @@ test("parent rejects stale cancellation, missed actual exit, spawn error and mis
 });
 
 /**
- * 最终读取期间发生增长、截断或原位重写都必须被拒绝，注入仅在真实定位读取返回后改变同一普通文件；不改造 ChildProcess 生
- * 命周期，因此仍要求先等到实际 CLI 退出。
+ * Growth, truncation, or in-place rewriting during the final read must all be rejected, and
+ * injection changes the same regular file only after the real positioned read returns; the
+ * ChildProcess lifecycle is not modified, so the test still must wait for the actual CLI exit first.
  */
 test("final snapshot rejects actual growth, truncation and same-size rewrite during read", async () => {
     for (const mutation of ["grow", "truncate", "rewrite"] as const) {
@@ -574,8 +598,10 @@ test("final snapshot rejects actual growth, truncation and same-size rewrite dur
 });
 
 /**
- * 对象数上限覆盖整个构造历史而非同时存活数，测试独立生成严格递增并已退出的对象帧，确保大量替换不能绕过有限 roster；额
- * 外对象即使最终退出也必须拒绝。
+ * The object-count limit covers the entire construction history rather than the number alive at
+ * once, and the test independently generates strictly increasing object frames that have already
+ * exited, ensuring that many replacements cannot bypass the finite roster; extra objects must be
+ * rejected even if they eventually exit.
  */
 test("strict protocol bounds lifetime object count", () => {
     const frames: object[] = [{ ...binding, seq: 0, type: "OBSERVER_READY" }];
@@ -598,8 +624,10 @@ test("strict protocol bounds lifetime object count", () => {
 });
 
 /**
- * Linux 专属一次性 owner 收养故意遗留的测试子对象并用 pidfd 清理，实际 CLI 观察仍在 Node 驱动中持原始 ChildProcess；此
- * 负例证明主动退出不能覆盖活 roster，并不构成 Mac 验收。
+ * The Linux-only one-shot owner adopts an intentionally left-behind test child object and reaps
+ * it with pidfd, while actual CLI observation still holds the original ChildProcess in the Node
+ * driver; this negative case proves that an active exit cannot cover a live roster and does not
+ * constitute Mac acceptance.
  */
 test(
     "Linux fixture owner reaps a live child after CLI active exit is rejected",
@@ -671,8 +699,9 @@ test(
 );
 
 /**
- * 启动后的取消必须等待真实 CLI 通过 IPC 确认主体已运行，然后才可授权并让其正常退出；缺失动态接口、拒绝有效绑定或者不验
- * 证封存日志都会破坏本例的结果。
+ * Cancellation after startup must wait for the real CLI to confirm over IPC that the body is
+ * running before authorization and a normal exit are allowed; a missing dynamic interface, rejection
+ * of a valid binding, or failure to verify the sealed journal all break this case's result.
  */
 test("live cancellation authorizes after IPC readiness and is idempotent", async () => {
     await withCli(
@@ -700,8 +729,9 @@ test("live cancellation authorizes after IPC readiness and is idempotent", async
 });
 
 /**
- * 每个错误字段和恶意结构都在独立真实 CLI 上尝试授权，随后仍以一百三十正常退出以检验权限没有被失败调用提升；异常 getter
- * 也只能映射为固定拒绝错误。
+ * Each wrong field and hostile structure attempts authorization on an independent real CLI, which
+ * then still exits normally with one hundred thirty to verify that a failed call did not elevate
+ * permissions; exception getters also map only to a fixed rejection error.
  */
 test("live cancellation rejects stale and malformed bindings without granting authority", async () => {
     const invalid: unknown[] = [
@@ -751,8 +781,10 @@ test("live cancellation rejects stale and malformed bindings without granting au
 });
 
 /**
- * 已授权取消只改变正常一百三十的准入条件，不能绕过信号、专用失败码或缺失观察日志；同样真实退出后的二次授权仍须拒绝，即
- * 便之前有效授权已经成功。
+ * Authorized cancellation changes only the admission condition for normal one hundred thirty and
+ * cannot bypass a signal, a dedicated failure code, or a missing observation journal; likewise a
+ * second authorization after the real exit must still be rejected, even if a valid authorization
+ * already succeeded.
  */
 test("live cancellation still rejects signals, observer failure and incomplete journal", async () => {
     for (const [body, marker] of [
@@ -781,8 +813,9 @@ test("live cancellation still rejects signals, observer failure and incomplete j
 });
 
 /**
- * 真实 exit 分发中的前置监听器会先于观察器执行，此时 ChildProcess 已有退出字段而内部 finish 尚未运行；两个回调顺序都必
- * 须拒绝补授权，避免验证前的空隙使取消码洗白。
+ * A prepended listener in real exit dispatch runs before the observer, when ChildProcess already
+ * has exit fields but the internal finish has not run; both callback orders must reject late
+ * authorization, preventing the gap before verification from laundering a cancellation code.
  */
 test("live cancellation rejects both earlier and later actual exit callbacks", async () => {
     for (const earlier of [true, false]) {
@@ -815,8 +848,9 @@ test("live cancellation rejects both earlier and later actual exit callbacks", a
 });
 
 /**
- * 真实派生失败和观察超时都关闭授权窗口，超时后的 CLI 仍通过 IPC 存活且描述符可读取；清理使用独立真实 exit promise，观
- * 察失败本身不能替代所有者等待退出。
+ * A real spawn failure and an observation timeout both close the authorization window, and after
+ * a timeout the CLI stays alive over IPC with a readable descriptor; cleanup uses an independent real
+ * exit promise, and observation failure itself cannot replace the owner waiting for exit.
  */
 test("live cancellation rejects actual error and timeout while retaining borrowed fd", async () => {
     const child = spawn("/veriq-no-such-node-c2a1", [], { stdio: "ignore" });
@@ -855,8 +889,10 @@ test("live cancellation rejects actual error and timeout while retaining borrowe
 });
 
 /**
- * 兼容的启动时授权和期望身份同样属于注册快照，后续修改 options 或把原来过时代际改成当前代际都不能增加权限；相反已匹配
- * 授权不因原对象被改坏而丢失。
+ * Compatible startup authorization and expected identity are likewise part of the registration
+ * snapshot, and later changes to options or turning an originally stale generation into the current
+ * one cannot add permission; conversely, an already matched authorization is not lost because the
+ * original object is damaged.
  */
 test("live cancellation preserves legacy option snapshots", async () => {
     for (const accepted of [true, false]) {
@@ -883,8 +919,10 @@ test("live cancellation preserves legacy option snapshots", async () => {
 });
 
 /**
- * 独立驱动只使用原生 Node 的动态 MJS 导入并清除继承加载器环境，随后亲自持有带 preload 的 CLI 与日志 FD；真正封存对象退
- * 出是断言目标，导出存在并不能代替运行证据。
+ * The independent driver uses only native Node dynamic MJS import and clears inherited loader
+ * environment, then personally holds the CLI with preload and the journal FD; actual exit of the
+ * sealed object is the assertion target, and the mere existence of an export cannot replace runtime
+ * evidence.
  */
 test("native node imports shared MJS and verifies a real preloaded CLI", async () => {
     const root = mkdtempSync(join(tmpdir(), "veriq-c2a1-node-"));

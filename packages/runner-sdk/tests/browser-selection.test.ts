@@ -1,9 +1,11 @@
 /**
- * 浏览器选择验收通过真实 fixture 启动测试浏览器并检查其实际版本，默认必须等于已锁定 Playwright 元数据声明的版本，
- * 防止开发机器的系统 Chromium 悄悄替换正式门禁的运行输入。
- * 显式 VERIQ_TEST_CHROMIUM 仍是操作员可用的可移植覆盖。
- * 覆盖存在时只验证实际启动成功，不声称它等于官方发行。
- * 此测试不增加取消超时，也不改变全套测试的工作进程数量。
+ * Browser selection acceptance launches the test browser through the real fixture and checks its actual version; by
+ * default it must equal the version declared by the locked Playwright metadata,
+ * preventing the development machine's system Chromium from silently replacing the official gate's runtime input.
+ * An explicit VERIQ_TEST_CHROMIUM remains a portable override available to operators.
+ * When an override is present, only successful actual launch is verified, without claiming it equals the official
+ * distribution.
+ * This test adds no cancellation timeout and does not change the worker count of the full suite.
  */
 import { expect, test } from "vitest";
 import { pinnedChromiumVersion } from "./browser-metadata.js";

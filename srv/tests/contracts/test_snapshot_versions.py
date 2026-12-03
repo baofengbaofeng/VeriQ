@@ -1,4 +1,7 @@
-"""验证版本快照的精确列形状及其原始审计值能够在事务内恢复，校验出错时不保留被替换后的版本记录。"""
+"""Verify that the exact column shape and original audit values of a version snapshot can be restored within a.
+
+Transaction, and that a replaced version record is not retained when validation fails.
+"""
 
 import json
 from datetime import datetime
@@ -57,7 +60,10 @@ def _read_row(connection):
 
 @pytest.fixture
 def version_store(django_db_blocker):
-    """用 Django 当前 SQLite 测试库核对写入点完全沿用调用者事务，真实 MySQL 的物理恢复另行运行。"""
+    """Use Django's current SQLite test database to verify that write points fully follow the caller's transaction.
+
+    Physical MySQL restore runs separately.
+    """
     setup_django()
     alias = "snapshot_" + uuid4().hex
     connections.databases[alias] = connections.configure_settings(

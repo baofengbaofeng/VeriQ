@@ -78,8 +78,10 @@ for (const arch of ["x64", "arm64"] as const)
     });
 
 /**
- * 每个拒绝案例独占真实输入和输出目录，并确认没有已发布候选或误删外部哨兵；错误断言接受正式稳定分类集合，避免底层压缩库
- * 异常或测试夹具载入失败冒充所需安全行为。
+ * Each rejection case exclusively owns real input and output directories and confirms that no candidate was
+ * published and no external sentinel was wrongly deleted; error assertions accept the formal stable classification
+ * set, preventing an underlying compression-library exception or test-fixture load failure from posing as the
+ * required safety behavior.
  */
 async function refuses(change: (m: ReturnType<typeof archiveModel>) => void, codes: readonly string[]) {
     const value = archiveModel();
@@ -225,8 +227,10 @@ test("directory entries never carry an unchecked body", () =>
     ));
 
 /**
- * PAX 反例通过成熟 Header 编码器生成真实元数据帧，长度数字仍由 Pax.parse 解释而非测试预先替产品校验；这些案例专门证明
- * 未知、重复、size 覆盖与静默丢弃记录会失败，不能只靠 raw 关键字过滤假称支持完整
+ * PAX counterexamples use the mature Header encoder to generate real metadata frames, and length numbers are still
+ * interpreted by Pax.parse rather than pre-validated for the product by the test; these cases specifically prove
+ * that unknown, duplicate, size-overriding, and silently discarded records fail, rather than merely filtering raw
+ * keywords and pretending full support.
  * PAX。
  */
 for (const body of [
@@ -253,9 +257,10 @@ test("tar member larger than fixed limit rejects small declaration-only fixture"
     ));
 
 /**
- * 正常 PAX 和 GNU 元数据必须由成熟 Parser 应用后再核有效成员路径，不能只因严格拒绝所有 meta 就让恶意样本通过测试；单个
- * 正常场景还保留 late explicit parent 与多个有限 Framewor
- * k 别名，保证推导和共享终点不是误判循环。
+ * Normal PAX and GNU metadata must be applied by the mature Parser before the effective member path is checked, and
+ * strictly rejecting all meta must not let a malicious sample pass the test; one normal scenario also retains a late
+ * explicit parent and several bounded Framework aliases, ensuring derivation and the shared endpoint are not
+ * false-positive cycles.
  */
 test("supported PAX fields GNU long paths and later explicit parent retain actual facts", async () => {
     const m = archiveModel(),
@@ -396,9 +401,10 @@ test("logical link hops stay bounded even for a chain with an ordinary endpoint"
     ));
 
 /**
- * bit3 只表示 local 尺寸可能依赖 descriptor，产品仍以 central 声明和真实内容 CRC 为权威；夹具故意清零 local 副本证明不
- * 会误拒该允许标志，同时零正文显式目录也必须走正常解压长度与 CRC
- * 检查路径，未宣称验证 descriptor 全语法。
+ * bit3 only indicates that the local size may depend on a descriptor, and the product still treats the central
+ * declaration and the real content CRC as authoritative; the fixture deliberately zeroes the local copy to prove
+ * that this allowed flag is not wrongly rejected, while an explicit zero-body directory must also go through the
+ * normal extraction length and CRC check path, without claiming to validate the full descriptor syntax.
  */
 test("ZIP allows bit3 central-authoritative entries and explicit empty directories", async () => {
     const m = archiveModel();
@@ -431,8 +437,10 @@ test("ZIP allows bit3 central-authoritative entries and explicit empty directori
 });
 
 /**
- * 原归档在首次真实读取前变动仍必须按原配方固定摘要与长度拒绝，不能因为之后能解包就接受更新来源；两种篡改分别保留长度或
- * 改变长度，输出父目录必须保持空白，表明错误不会产生可被误认成功的半候选。
+ * A change to the original archive before its first real read must still be rejected according to the original
+ * recipe's fixed digest and length, and an updated source must not be accepted just because it can later be
+ * unpacked; the two tamperings respectively preserve or change the length, and the output parent directory must
+ * remain empty, showing that an error produces no half-candidate that could be mistaken for success.
  */
 for (const change of ["hash", "size"] as const)
     test(`original archive ${change} mutation rejects without publishing`, () =>
@@ -449,9 +457,10 @@ for (const change of ["hash", "size"] as const)
         ));
 
 /**
- * Framework 名称属于独立布局准入政策，实际归档没有任何链接时也必须核验声明根而不能靠遍历链接触发；同一真实微型 ZIP 同
- * 时覆盖空 basename 拒绝和合法非空 basename 成功，仍从独立布局及原配方完整重绑
- * 开始。
+ * Framework names are part of an independent layout admission policy, and the declared root must be verified even
+ * when the actual archive has no links, rather than relying on traversing links to trigger it; the same real miniature
+ * ZIP covers both empty-basename rejection and valid non-empty basename success, still starting from a complete
+ * rebind of the independent layout and the original recipe.
  */
 for (const basename of [".framework", "Named.framework"])
     test(`fix1 declared Framework root ${basename} is checked without any links`, async () => {
@@ -507,9 +516,10 @@ for (const basename of [".framework", "Named.framework"])
     });
 
 /**
- * 自包含回归在真正独立的 Node 子进程等待生产 tar 消费者自然结束，父级期限只把卡住分类为失败而不充当完成事件；夹具使用
- * 成熟 tar 编码器与真实摘要，每次仅拥有一个小归档并在进程已结束后删除，绝不借私有证据或伪造官方身
- * 份。
+ * The self-contained regression waits in a genuinely independent Node child process for the production tar consumer
+ * to end naturally, and the parent deadline only classifies a hang as failure rather than serving as a completion
+ * event; the fixture uses the mature tar encoder and real digests, owns only one small archive per run, and deletes
+ * it after the process has ended, never borrowing private evidence or forging an official identity.
  */
 async function naturalTarChild(
     size: number,
@@ -632,8 +642,10 @@ for (const scenario of ["cancel", "member-error"] as const)
 test("tar natural child retains permitted partial zero tail", async () => naturalTarChild(16385, "zero-tail"));
 
 /**
- * 新诊断回归只给真实事务写入一个微型归档，再消费实际 tar 或 ZIP 扫描器的失败对象；空间与分配均在独占目录核验，最后先确
- * 认事务关闭再删除夹具，不借用官方身份或执行任何归档成员。
+ * The new diagnostic regression writes only one miniature archive into a real transaction, then consumes the failure
+ * object of the actual tar or ZIP scanner; space and allocation are verified in an exclusive directory, and the
+ * fixture is deleted only after confirming transaction closure, without borrowing an official identity or executing
+ * any archive member.
  */
 async function rejectionFixture(
     archive: Buffer,
@@ -688,8 +700,10 @@ async function rejectionFixture(
 }
 
 /**
- * 三个首要反例分别经过真实 tar 类型拒绝、ZIP 来源类型拒绝及共用权限拒绝，先断言原分类再要求真实错误携带诊断；读取函数
- * 的空实现因此是行为缺失红灯，不是导入或测试装载失败。
+ * The three primary counterexamples respectively pass through real tar type rejection, ZIP source type rejection, and
+ * shared permission rejection, first asserting the original classification and then requiring the real error to
+ * carry diagnostics; the read function's empty implementation is therefore a red light for missing behavior, not an
+ * import or test-loading failure.
  */
 for (const scenario of ["tar", "zip", "shared"] as const) {
     test(`archive rejection evidence initial ${scenario}`, async () => {
@@ -723,8 +737,9 @@ for (const scenario of ["tar", "zip", "shared"] as const) {
 }
 
 /**
- * 每个元数据反例保留成熟编码器生成的真实头和精确正文，并将实际拒绝事件与这些独立字节核对；PAX 值与往返边界使用合法长度
- * 记录，不能用损坏校验和或通用格式错误替代目标拒绝。
+ * Each metadata counterexample retains the real header and exact body generated by the mature encoder and checks the
+ * actual rejection event against those independent bytes; PAX values and round-trip boundaries use valid length
+ * records, so a corrupted checksum or generic format error must not substitute for the target rejection.
  */
 const rejectionTarCases = [
     {
@@ -851,8 +866,9 @@ for (const scenario of rejectionTarCases) {
 }
 
 /**
- * ZIP 复合条件分别改变公开 central 与 local 字段，并保持原有范围一致性前置检查通过；事件必须保存实际原模式、方法与来源
- * 主机，不能由测试期望填入诊断或把缺失模式伪装为 Unix 权限。
+ * ZIP compound conditions respectively change public central and local fields while keeping the existing range
+ * consistency precheck passing; the event must save the actual original mode, method, and source host, and a test
+ * expectation must not fill in diagnostics or disguise a missing mode as Unix permissions.
  */
 for (const scenario of [
     "method",
@@ -930,8 +946,10 @@ for (const scenario of [
 }
 
 /**
- * 共用条目检查在读取正文前拒绝权限与长度边界，因此直接提供真实扫描对象即可定位非有限数等压缩头无法合法编码的输入；断言
- * 仍检查原异常分类和未消费正文，不把这些微型内部案例当成官方归档事实。
+ * The shared entry check rejects permission and length boundaries before reading the body, so directly providing a
+ * real scan object can locate inputs such as non-finite numbers that compression headers cannot legally encode;
+ * assertions still check the original exception classification and unconsumed body, without treating these tiny
+ * internal cases as official archive facts.
  */
 for (const scenario of [
     { mode: NaN, size: 0, flag: "modeNotInteger", numberKind: "NAN" },
@@ -976,8 +994,10 @@ for (const scenario of [
 }
 
 /**
- * 私有捕获的上限按完整 JSON 与 base64 膨胀核验，合法最大元数据和头样本仍能保存原 SHA；超限与捕获异常只丢弃可选事件，不
- * 改变冻结错误，也不允许后来修改缓冲或第二个事件覆盖首份事实。
+ * The private capture limit is verified against full JSON and base64 expansion, and a valid maximum metadata and
+ * header sample can still preserve the original SHA; over-limit and capture exceptions drop only optional events
+ * without changing the frozen error, and a later buffer modification or second event must not overwrite the first
+ * fact.
  */
 test("archive rejection evidence capture bounds ownership and failure isolation", async () => {
     const { attachArchiveRejection, archiveRejectionLine, transferArchiveRejection } = await import(
@@ -1046,8 +1066,9 @@ test("archive rejection evidence capture bounds ownership and failure isolation"
 });
 
 /**
- * 缺失权限字段用成熟 Header 在新缓冲直接编码，避免手工修补校验和影响待观察的实际 guard；另一个声明超限同时带坏权限的案
- * 例证明原先限额优先选择没有被诊断重新分类。
+ * A missing permission field is encoded directly in a new buffer with the mature Header, avoiding manual checksum
+ * repair that would affect the actual guard under observation; another case combining an over-limit declaration with
+ * a bad permission proves that the original limit-priority selection was not reclassified by diagnostics.
  */
 test("archive rejection evidence missing raw mode and unchanged limit priority", async () => {
     const { ArchiveScan, ArchiveBudget, archiveRejectionLine } = await import("../scripts/runtime-payload-archive.ts"),
@@ -1078,8 +1099,9 @@ test("archive rejection evidence missing raw mode and unchanged limit priority",
 });
 
 /**
- * Stored 兼容案例只在成熟编码器生成的单成员微型归档中改变原始选项位，事务快照与双遍扫描始终消费同一字节；每例独占目录
- * 并在确认关闭后清理，同时核验实际磁盘分配和剩余空间。
+ * Stored compatibility cases change the original option bits only in a single-member miniature archive generated by
+ * the mature encoder, and the transaction snapshot and two-pass scan always consume the same bytes; each case owns its
+ * directory and cleans up after confirmed closure, while verifying actual disk allocation and free space.
  */
 async function storedFixture(
     bytes: Buffer,
@@ -1124,8 +1146,9 @@ async function storedFixture(
 }
 
 /**
- * 四种方法专属选项位均保持原值传入成熟 Stored 解码器，声明长度与 CRC 来自真实头部并由实际正文完成校验；第二遍必须得到
- * 相同成员摘要和完整正文，快照原字节不能被清零或重写。
+ * Four method-specific option bits are passed to the mature Stored decoder with their original values, and the
+ * declared length and CRC come from the real header and are verified against the actual body; the second pass must
+ * obtain the same member digest and complete body, and the snapshot's original bytes must not be zeroed or rewritten.
  */
 for (const flags of [0, 2, 4, 6]) {
     test(`stored option bits ${flags} preserve exact body through two scans`, async () => {
@@ -1174,8 +1197,9 @@ for (const flags of [0, 2, 4, 6]) {
 }
 
 /**
- * 放行 Stored 方法不解释的选项位不能影响其它拒绝边界，以下每次只破坏真实微型 ZIP 的一个条件；加密输入允许先被成熟解析
- * 器判为格式错误，不能把更早的诚实失败伪装成诊断守卫命中。
+ * Allowing option bits that the Stored method does not interpret must not affect other rejection boundaries, and each
+ * following case corrupts only one condition of the real miniature ZIP; an encrypted input may first be judged a
+ * format error by the mature parser, and an earlier honest failure must not be disguised as a diagnostic guard hit.
  */
 for (const scenario of [
     "local0central4",
@@ -1225,8 +1249,10 @@ for (const scenario of [
 }
 
 /**
- * 真实子进程只包装精确 owned 快照的单次关闭回调，实际系统关闭成功后才注入 EIO；父进程等待自然终止并记录保留目录之后才
- * 删除自己的夹具，十秒看门狗只能判失败，不能替生产结算。
+ * The real child process wraps only the single close callback of the exact owned snapshot and injects EIO only after
+ * the actual system close succeeds; the parent waits for natural termination and records the retained directory
+ * before deleting its own fixture, and the ten-second watchdog can only judge failure, not perform production
+ * settlement.
  */
 for (const scenario of [
     "normal",
@@ -1417,8 +1443,9 @@ assert.equal(calls, 1);
     });
 
 /**
- * 公开事件顺序测试只检验共享结算器的记忆和终态粘性，不冒充真实文件描述符证据；提前 close、先读错后确认、关闭重入及迟到
- * 重复事件均使用真实事务 cleanup 判断是否错误释放了所属目录。
+ * The public event-ordering test checks only the shared settler's memory and terminal-state stickiness and does not
+ * pose as real file-descriptor evidence; early close, read-error-then-confirm, close reentry, and late duplicate
+ * events all use real transaction cleanup to determine whether the owning directory was wrongly released.
  */
 for (const order of ["already-closed", "read-error-confirmed", "error-late-close", "duplicate-error"])
     test(`finite ZIP lifecycle ${order}`, async () => {

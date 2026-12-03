@@ -1,8 +1,9 @@
 import type { CredentialIssue } from "@veriq/runtime/credential-status";
 
 /**
- * 凭据故障只向桌面暴露有限状态与可执行的人工指引，绝不把系统错误原文、磁盘路径或秘密拼进提示；IPC 就绪与凭据可用是不同
- * 事实，读取状态成功不能授权迁移、重建密钥或消费失败的档案。
+ * Credential failures expose only limited states and actionable manual guidance to the desktop, and never splice raw
+ * system errors, disk paths, or secrets into messages; IPC readiness and credential availability are different facts,
+ * and a successful status read cannot authorize migration, key recreation, or consuming a failed profile.
  */
 export const credentialGuidance = {
     VAULT_MIGRATION_REQUIRED:
@@ -44,8 +45,10 @@ export const credentialGuidance = {
 } as const satisfies Record<CredentialIssue, string>;
 
 /**
- * 主进程切换控制源前必须确认独立后台既无执行占用也无已登记设备，凭据不可读时同样无法确认可安全切换；拒绝沿用原有稳定错
- * 误码，确保失败发生在普通会话失效、设置写盘和停止后台之前。
+ * Before the main process switches the control source, it must confirm that the standalone Agent has neither execution
+ * ownership nor a registered device, and unreadable credentials also prevent confirming a safe switch; the existing
+ * stable error code is reused so the failure occurs before ordinary session invalidation, settings writes, and Agent
+ * shutdown.
  */
 export function assertAgentReconfigurationAllowed(state: Record<string, unknown>): void {
     if (state.active || state.online || state.device || state.credentialError)

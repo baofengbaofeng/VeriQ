@@ -1,6 +1,7 @@
 /**
- * 工作区对话的模型设置由服务端解析。顶栏按钮与生效状态由 AgentModelControls 持有，只读详情与编辑表单以弹窗呈现，
- * 避免占用对话首屏；保存与读取仍共用同一份设置缓存。
+ * The workspace conversation's model settings are resolved by the server. AgentModelControls owns the top-bar button
+ * and effective status, while read-only details and the edit form appear in a dialog to avoid occupying the
+ * conversation's first screen; saving and reading still share one settings cache.
  */
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCallback, useId, useLayoutEffect, useMemo, useState, type FormEvent } from "react";
@@ -27,7 +28,8 @@ type SettingsDTO = AgentSchemas["AgentSettingsDTO"];
 const labels = { READY: "Ready", UNAVAILABLE: "Unavailable", UNCONFIGURED: "Unconfigured" };
 
 /**
- * 工作区对话的模型设置读取由服务端解析，模型状态与选择标识共享给会话视图与顶栏入口，二者读取同一份缓存。
+ * The workspace conversation's model settings read is resolved by the server; model status and selection IDs are
+ * shared between the session view and the top-bar entry, both reading the same cache.
  */
 export function useAgentSettings(
     workspace: Workspace,
@@ -47,8 +49,10 @@ export function useAgentSettings(
         },
     });
     /**
-     * 同一设置查询会被顶栏与正文去重执行，每个观察者仍须独立交付已确认的读拒绝，不能依赖实际执行的请求回调。
-     * 新代恢复等待本次挂载后的读取结果，旧缓存错误不能提前撤销新一代。
+     * The same settings query is deduplicated between the top bar and body, but each observer must still deliver a
+     * confirmed read denial independently and cannot rely on the callback of the request that actually ran.
+     * A new generation's restore waits for the read result after this mount; an old cached error cannot revoke the new
+     * generation early.
      */
     useLayoutEffect(() => {
         if (!signal.aborted && settings.isFetchedAfterMount && agentWorkspaceReadDenied(settings.error))
@@ -58,7 +62,8 @@ export function useAgentSettings(
 }
 
 /**
- * 弹窗内的模型设置内容：普通成员看到只读详情，管理成员可编辑默认与专用两个独立选择；保存由服务端验证并写回缓存。
+ * Model settings content inside the dialog: ordinary members see read-only details, while managing members can edit
+ * the two independent default and dedicated selections; the server validates saves and writes them back to the cache.
  */
 function ModelSettings({ signal: parent, ...props }: ModelSettingsProps) {
     const signal = useRequestLifetime(parent)?.signal;
@@ -100,7 +105,8 @@ function ModelSettingsForm({
         agentProviderId: current?.agentProviderId ?? null,
     };
 
-    // 仅当前工作区仍拥有写入时发布结果。重新读取时采用回传的权威状态，并清理已成功提交的编辑草稿。
+    // Publish results only while the current workspace still has write access. On re-read, adopt the returned
+    // authoritative state and clear the edit draft that was successfully submitted.
     async function save(event: FormEvent) {
         event.preventDefault();
         if (!manage || saving || !current || !draft) return;
@@ -133,7 +139,8 @@ function ModelSettingsForm({
                 if (agentErrorCode(failure) !== "AUTHENTICATION_REQUIRED") {
                     feedback.complete("failure", agentOperationError(failure));
                 }
-                // 写入拒绝不必然撤销读取。宿主认证失败也经过同一授权读取，避免弹窗持有不同的失效边界。
+                // A write denial does not necessarily revoke reads. Host authentication failure also passes through the
+                // same authorized read, preventing the dialog from holding a different invalidation boundary.
                 if (agentErrorCode(failure) === "AUTHENTICATION_REQUIRED") feedback.dismiss();
                 if (agentWorkspaceReadDenied(failure)) {
                     void settings.refetch();
@@ -210,7 +217,8 @@ function ModelSettingsForm({
 }
 
 /**
- * 顶栏的模型设置入口：按钮与当前生效状态并排，点击后以弹窗展示 ModelSettings。未选工作区时由宿主条件渲染。
+ * The top bar's model settings entry: the button and current effective status sit side by side, and clicking opens
+ * ModelSettings in a dialog. When no workspace is selected, the host conditionally renders it.
  */
 export function AgentModelControls({
     workspace,
@@ -271,7 +279,8 @@ function AgentModelControlsView({
     const [open, setOpen] = useState(false);
     const readDenied = agentWorkspaceReadDenied(settings.error);
     const current = readDenied ? undefined : settings.data;
-    // 共享读取已明确拒绝时关闭当前设置编辑器，正文各自撤销私有状态；恢复继续使用原查询和工作区重试边界。
+    // When the shared read is explicitly denied, close the current settings editor and let the body revoke its own
+    // private state; restore continues to use the original query and workspace retry boundary.
     useLayoutEffect(() => {
         if (readDenied) setOpen(false);
     }, [readDenied]);
@@ -312,7 +321,8 @@ function AgentModelControlsView({
 }
 
 /**
- * 读取被拒绝时保留同一个顶栏设置按钮并禁用交互，调用方同时卸载工作区的模型状态与设置表单。
+ * When the read is denied, keep the same top-bar settings button and disable interaction; the caller simultaneously
+ * unmounts the workspace's model status and settings form.
  */
 function ModelSettingsTrigger({ disabled, onClick }: { disabled: boolean; onClick?: () => void }) {
     return (

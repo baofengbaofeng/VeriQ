@@ -1,4 +1,8 @@
-"""在当前工作区读取 Agent 的模型选择，专用配置优先并在只配置默认模型时按同一策略复核。"""
+"""Read the Agent model selection in the current workspace.
+
+The dedicated configuration takes priority; when only the default model is configured, the same
+policy verifies it.
+"""
 
 from srv.agent.models import AgentSettingsRow
 from srv.ai.models import AiProviderRow
@@ -8,7 +12,11 @@ from srv.core.problem import Problem
 
 
 def resolve_agent_model(alias: str, workspace_id: str, settings: Settings) -> AiProviderRow:
-    """在调用方的当前事务检查模型选择、供应商启用状态及运营方出口许可，供模型预留和发送检查复用。"""
+    """Check the model selection, provider enabled state, and operator egress permission.
+
+    The check runs in the caller's current transaction and is reused by model reservation and send
+    checks.
+    """
     selected = ""
     row = AgentSettingsRow.objects.using(alias).filter(workspace_id=workspace_id).first()
     if row is not None:

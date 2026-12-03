@@ -1,4 +1,4 @@
-"""处理资源草稿、冻结验证输入及事务内表单回执。"""
+"""Handle resource drafts, frozen validation input, and in-transaction form receipts."""
 
 from typing import Any
 
@@ -24,21 +24,27 @@ from srv.workspaces.native_access import authorize_workspace
 
 
 def workspace_resource(request: Request, workspace_id: str, resource_id: str) -> ResourceRow:
-    """通过当前 Django 请求的数据库别名读取已授权工作区内的目标资源，拒绝其他空间的相同编号。"""
+    """Read the target resource in the authorized workspace through the current Django request's alias.
+
+    The same ID in another workspace is rejected.
+    """
     return get_workspace_resource(native_state(request).alias, workspace_id, resource_id)
 
 
 def workspace_resource_draft(
     request: Request, workspace_id: str, resource_id: str
 ) -> ResourceDraftRow:
-    """通过当前 Django 请求的数据库别名读取已授权工作区内资源的可编辑草稿，保留原修订和编辑者。"""
+    """Read an editable draft in the authorized workspace through the current Django request's alias.
+
+    The original revision and editor are preserved.
+    """
     return get_workspace_draft(native_state(request).alias, workspace_id, resource_id)
 
 
 def record_resource_form(
     request: Request, row: ResourceDraftRow, action: str, *, previous_http: bool = False
 ) -> None:
-    """将实际提交关联到合法的私有表单来源。"""
+    """Associate the actual submission with a valid private form origin."""
     if FORM_ORIGIN_HEADER not in request.headers:
         return
     kind = row.document_json["kind"]
@@ -63,7 +69,10 @@ def editable_resource(
     resource_id: str,
     permission: Permission = Permission.EDIT,
 ) -> tuple[WorkspaceRow, ResourceRow]:
-    """确认当前写权限以及资源的归档状态，环境资产额外校验专用权限。"""
+    """Confirm current write permission and the resource's archive state.
+
+    Environment assets additionally verify their dedicated permission.
+    """
     workspace = authorize_workspace(request, workspace_id, permission, write=True)
     resource = workspace_resource(request, workspace_id, resource_id)
     if resource.kind == "ENVIRONMENT":
@@ -81,7 +90,10 @@ def create_draft_resource(
     *,
     form_action: str = "resource.created",
 ) -> ResourceRow:
-    """通过已授权员工写入资源和首版草稿，并仅在新建时关联当前浏览器的私有表单回执。"""
+    """Write the resource and first draft through the authorized employee.
+
+    Associate the current browser's private form receipt only on creation.
+    """
     resource, draft = create_resource_draft(
         native_state(request).alias,
         native_employee(request).business_id,
@@ -102,7 +114,11 @@ def update_draft_resource(
     content: dict[str, Any],
     config: Settings | None,
 ) -> ResourceDraftRow:
-    """在员工当前编辑权限下保存草稿修订，由浏览器边界追加适用的私有表单回执及先前的连接分类。"""
+    """Save the draft revision under the employee's current edit permission.
+
+    The browser boundary appends applicable private form receipts and the earlier connection
+    classification.
+    """
     workspace_id = workspace.business_id
     resource = workspace_resource(request, workspace_id, resource_id)
     if resource.kind == "ENVIRONMENT":

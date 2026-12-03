@@ -93,7 +93,8 @@ function fieldValue(key: string, value: unknown): string | undefined {
 }
 
 /**
- * 将级别、时间、来源及结构化字段编码成有字节上限的单行日志，统一使用零时区数字偏移并转义控制字符。
+ * Encodes level, time, origin, and structured fields into a single-line log with a byte limit, consistently
+ * using a numeric zero timezone offset and escaping control characters.
  */
 export function renderLog({ level, timestamp, location, tag = "_undef", fields }: LogInput): string {
     const upperLevel = level.toUpperCase();

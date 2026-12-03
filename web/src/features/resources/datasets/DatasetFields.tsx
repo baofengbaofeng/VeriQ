@@ -158,8 +158,10 @@ function DatasetFieldDialog({
 const displayString = (raw: string) => raw.replace(/\r\n?/gu, "\n");
 
 /**
- * 原生多行输入会把 CRLF 和 CR 一律显示为 LF；仅替换实际改变的区间，保留未编辑的前后文本中的原换行样式。
- * 浏览器选择范围按 UTF-16 单元计数，原文位置同样按单元计算，避免将跨两个单元的字符误作单个偏移量。
+ * The native multiline input displays CRLF and CR uniformly as LF; replace only the actually changed range, preserving
+ * the original newline style in unedited text before and after it.
+ * Browser selection ranges count in UTF-16 units, and source positions are computed in the same units, avoiding
+ * treating a character spanning two units as a single offset.
  */
 function editedString(previous: string, next: string, caret: number) {
     if (!previous.includes("\r")) return next;
@@ -167,7 +169,8 @@ function editedString(previous: string, next: string, caret: number) {
     let start = 0,
         oldEnd = visible.length,
         newEnd = next.length;
-    // 输入事件发生后，光标位于替换内容末尾。先固定它右侧未改变的后缀，避免连续相同行界被误认成左侧前缀。
+    // After an input event, the caret sits at the end of the replacement. First pin the unchanged suffix to its
+    // right, preventing consecutive identical line boundaries from being mistaken for a left prefix.
     while (oldEnd > 0 && newEnd > caret && visible[oldEnd - 1] === next[newEnd - 1]) {
         oldEnd--;
         newEnd--;
@@ -180,7 +183,8 @@ function editedString(previous: string, next: string, caret: number) {
         }
         return offset;
     }
-    // 在拼接处若孤立 CR 遇到 LF，将左边的行界扩为 CRLF，保留右边独立的 LF，使两个可见换行不被合并。
+    // At the join, if a lone CR meets LF, widen the left line boundary to CRLF while keeping the right's standalone
+    // LF, so the two visible newlines are not merged.
     const join = (left: string, right: string) =>
         left.endsWith("\r") && right.startsWith("\n") ? left + "\n" + right : left + right;
     const prefix = previous.slice(0, originalOffset(start));
@@ -207,7 +211,8 @@ function multiline(label: string, value: string, change: (value: string) => void
 }
 
 /**
- * 创建静态数据集时附上一个可立即保存的字段和一行数据，树行另有显式的根标记及同级排序值。
+ * Creating a static dataset includes one immediately savable field and one data row; tree rows additionally carry an
+ * explicit root marker and sibling order value.
  */
 export function newStaticDataset(shape: DatasetV2["shape"]): Extract<DatasetV2, { source: { kind: "STATIC" } }> {
     const base = { schemaVersion: "2.0" as const, fields: { name: defaultField } };
@@ -218,10 +223,14 @@ export function newStaticDataset(shape: DatasetV2["shape"]): Extract<DatasetV2, 
 }
 
 /**
- * 数据集仅通过固定文档路径写入表单；业务字段键可以含点或与原型键相同，不能拼作表单路径。
- * 成功导入一次写入预检字段和数据行，并重建局部行身份，避免上一份草稿的 JSON 输入状态遗留在新数组中。
- * 独立导入页签传入自己的应用计数，图形表单只重建数据行；嵌入式表单在本地完成同一操作。
- * 字段卡片完整展示当前草稿定义；静态来源同步行值，HTTP 来源同步字段指针，并始终保留原连接与请求配置。
+ * The dataset writes to the form only through a fixed document path; business field keys may contain dots or match
+ * prototype keys and must not be concatenated into form paths.
+ * A successful import writes preflighted fields and data rows at once and rebuilds local row identities, preventing
+ * the previous draft's JSON input state from lingering in the new array.
+ * The separate import tab passes its own apply counter, and the graphical form rebuilds only data rows; the embedded
+ * form performs the same operation locally.
+ * Field cards fully display the current draft definition; static sources sync row values and HTTP sources sync field
+ * pointers, always preserving the original connection and request configuration.
  */
 export function DatasetFields({
     dataset,
@@ -250,7 +259,8 @@ export function DatasetFields({
             setRemoval(undefined);
         }
     }, [readOnly]);
-    // 只读状态允许浏览表格，所有图形字段写入仍通过同一个守卫校验，页码和搜索变化不会修改草稿。
+    // The read-only state allows browsing the table, all graphical field writes still pass through the same guard,
+    // and page or search changes never modify the draft.
     const http = dataset.source.kind === "HTTP" ? dataset.source : undefined;
     const update = (fields: DatasetV2["fields"], rows: DataRowV2[], change?: { key: string; pointer?: string }) => {
         if (readOnly) return;
@@ -483,8 +493,10 @@ export function DatasetFields({
 }
 
 /**
- * 业务键在失焦时提交并同步所有子节点的父引用，连续输入不改变 React 行身份；排序与父键互相独立。
- * 缺失字段使用独立设置操作，已有值则复用通用 JSON 编辑器，允许明确输入空值以及对象和数组。
+ * The business key is committed on blur and syncs the parent reference of all child nodes; continuous typing does
+ * not change React row identity, and ordering and parent key are independent.
+ * A missing field uses a separate set operation, while an existing value reuses the generic JSON editor, allowing
+ * explicit entry of nulls as well as objects and arrays.
  */
 function DatasetRows({
     dataset,
@@ -524,7 +536,8 @@ function DatasetRows({
     const rows = dataset.source.rows,
         ids = usePrimitiveRows(rows.length);
     const removalIndex = removal ? ids.keys.indexOf(removal.id) : -1;
-    // 翻页和筛选只改变可见位置，编辑、删除和树节点重命名仍须使用原始数组索引及持久的组件身份。
+    // Paging and filtering only change visible positions; edit, delete, and tree-node rename must still use the
+    // original array index and persistent component identity.
     const indexedRows = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
     const rowId = useCallback(({ index }: { index: number }) => ids.keys[index] ?? String(index), [ids.keys]);
     const state = useTemporaryTable(indexedRows, {
@@ -829,8 +842,10 @@ function DatasetRows({
 }
 
 /**
- * 顶层单元格按字段声明编辑，容器内未声明类型的节点仍用递归编辑器；变更字段声明后保留原值，直到用户明确重置。
- * 显式空值只是可空字段的有效值，缺失仍由清除操作单独表达，两者分别保留在数据集中。
+ * Top-level cells are edited by the field declaration, while nodes of undeclared type inside a container still use
+ * the recursive editor; changing a field declaration preserves the original value until the user explicitly resets.
+ * An explicit null is only a valid value for a nullable field, while absence is expressed separately by clearing; the
+ * two are preserved separately in the dataset.
  */
 function DatasetValueCell({
     field,
@@ -853,7 +868,8 @@ function DatasetValueCell({
     useLayoutEffect(() => {
         if (!editingNull.current || actual === "null") return;
         editingNull.current = false;
-        // 替换已聚焦的空值控件后，将焦点交给同一单元格的新输入控件，避免焦点回退或弹窗跟随滚动。
+        // After replacing a focused null-value control, hand focus to the new input control in the same cell, avoiding
+        // focus falling back or a popup following the scroll.
         cellRef.current?.querySelector<HTMLElement>("input, textarea, summary")?.focus({ preventScroll: true });
     }, [actual]);
     const assignDefault = () => onChange(initialValues[field.type]);

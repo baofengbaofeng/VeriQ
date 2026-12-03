@@ -1,14 +1,16 @@
 /**
- * 本文件实现设备会话与凭证公平队列：单一 Agent 以 proper-lockfile 排他锁占有配置目录，请求串行取用令牌并十二小时续期。
+ * This file implements the device session and credential fair queue: a single Agent takes exclusive ownership of the
+ * configuration directory with a proper-lockfile lock, draws tokens serially for requests, and renews them every
+ * twelve hours.
  */
 import lockfile from "proper-lockfile";
 import { join } from "node:path";
 import { mkdir } from "node:fs/promises";
 import { DeviceStore, RuntimeClient, type DeviceConfig } from "./enrollment.ts";
 /**
- * 公开类 DeviceSession 表示单一原生 Agent 对配置目录的独占所有权，控制请求经公平队列串行取用设备凭证。open
- * 以排他锁占据 agent-owner；withCredential 在十二小时窗口内复用令牌，
- * 到期则经 RuntimeClient 续期。
+ * The public class DeviceSession represents a single native Agent's exclusive ownership of the configuration directory,
+ * and control requests serially draw device credentials through a fair queue. open takes agent-owner with an exclusive
+ * lock; withCredential reuses the token within the twelve-hour window and renews it via RuntimeClient when it expires.
  */
 export class DeviceSession {
     private tail: Promise<unknown> = Promise.resolve();
@@ -19,7 +21,8 @@ export class DeviceSession {
         readonly client: RuntimeClient,
     ) {}
     /**
-     * 公开方法 open 准备设备存储并锁定 agent-owner 目录，确保同一配置根上只有一个 Agent 存活（open）。
+     * The public method open prepares the device store and locks the agent-owner directory, ensuring that only one
+     * Agent stays alive on the same configuration root (open).
      */
     async open() {
         await this.store.prepare();
@@ -34,7 +37,8 @@ export class DeviceSession {
         }
     }
     /**
-     * 公开方法 close 排空凭证队列尾并释放 agent-owner 锁，允许后续进程重新取得该配置目录所有权（close）。
+     * The public method close drains the credential queue tail and releases the agent-owner lock, allowing a later
+     * process to regain ownership of the configuration directory (close).
      */
     async close() {
         await this.tail.catch(() => {});
@@ -42,7 +46,8 @@ export class DeviceSession {
         this.release = undefined;
     }
     /**
-     * 公开方法 withCredential 把操作排入公平队列，在需要时续期设备令牌后把配置交给调用方回调执行（catch）。
+     * The public method withCredential enqueues the operation on the fair queue, renews the device token when needed,
+     * and then hands the configuration to the caller's callback for execution (catch).
      */
     withCredential<T>(operation: (config: DeviceConfig) => Promise<T>): Promise<T> {
         const next = this.tail

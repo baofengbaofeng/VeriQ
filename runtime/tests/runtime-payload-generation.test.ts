@@ -19,8 +19,10 @@ test("fixed twenty actual generator sources match original input copies", async 
     );
 });
 
-// 自报输入副本与全部构建绑定同步改成伪造源码时，普通输入核验仍可通过而实际生成器绑定必须拒绝；此反例保留真实宿主文件不
-// 写回仓库，证明来源核验不能只相信配方中相互一致的摘要声明。
+// When the self-reported input copy and all build bindings are changed together to forged source, ordinary
+// input verification can still pass while the actual generator binding must reject; this counterexample keeps
+// real host files unwritten to the repository, proving source verification cannot trust merely consistent digest
+// declarations within a recipe.
 test("forged source copies and synchronized bindings cannot impersonate actual generator code", async () => {
     const value = await stageModel();
     const source = value.sourceBinding.files.find((file) => file.path.endsWith("runtime-payload-bins.ts"))!;
@@ -35,8 +37,10 @@ test("forged source copies and synchronized bindings cannot impersonate actual g
     }, value);
 });
 
-// 导出的来源描述不能泄露可改写的 URL 对象从而改变内部宿主读取位置，调用者修改可见描述后仍必须绑定固定实际源码；反例只改
-// 内存中的 URL 并在 finally 恢复，不触碰真实仓库文件或读取任意调用者路径。
+// The exported source description must not leak a mutable URL object that could change the internal host read
+// location, and the caller modifying the visible description must still bind the fixed actual source; the
+// counterexample changes only an in-memory URL and restores it in finally, without touching real repository files
+// or reading arbitrary caller paths.
 test("caller cannot redirect fixed host sources through exported URL objects", async () => {
     const { GENERATOR_SOURCES } = await import("../scripts/runtime-payload-generation.ts");
     const descriptor: unknown = GENERATOR_SOURCES[0]!.url;
@@ -56,8 +60,10 @@ test("caller cannot redirect fixed host sources through exported URL objects", a
     }
 });
 
-// 完成前的实际宿主重读通过受控 FileHandle 读取结果故障来模拟源码变化，真实仓库字节始终不写入；初次绑定必须成功而 finish
-// 拒绝第二次不同内容，防止只做生成开始检查却漏掉结束复验的实现获得通过。
+// The actual host re-read before completion simulates source changes by failing the controlled FileHandle read
+// result, and real repository bytes are never written; initial binding must succeed while finish rejects a second
+// differing content, so an implementation that checks only at generation start and misses the closing recheck
+// cannot pass.
 test("generator finish rejects changed host bytes without writing real repository", async (t) => {
     const { InputReader } = await import("../scripts/runtime-payload-tree.ts");
     const input = InputReader.prototype.input;

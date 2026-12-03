@@ -1,4 +1,7 @@
-"""用两代合成主密钥验证随机加密、工作区及版本绑定，并检查轮换后能否读取带有旧密钥标识的密文。"""
+"""Use two generations of synthetic master keys to verify randomized encryption and workspace/version binding.
+
+Check that ciphertext carrying an old key identifier can still be read after rotation.
+"""
 
 from importlib import import_module
 
@@ -7,13 +10,21 @@ from cryptography.exceptions import InvalidTag
 
 
 def keyring():
-    """建立仅含一个活动密钥的合成密钥环，为比较同一输入的两次加密和轮换前的密文提供固定密钥材料。"""
+    """Build a synthetic keyring with a single active key.
+
+    Provide fixed key material for comparing two encryptions of the same input and the pre-rotation
+    ciphertext.
+    """
     module = import_module("srv.credentials.crypto")
     return module.Keyring("current", {"current": bytes.fromhex("ab" * 32)})
 
 
 def test_encrypted_value_roundtrip_random_nonce_and_bound_identity():
-    """对同一凭据加密两次核对密文差异，再逐项替换工作区、凭据引用和版本标识，要求认证标签校验失败。"""
+    """Encrypt the same credential twice and check that the ciphertexts differ.
+
+    Then replace the workspace, credential reference, and version identifier one at a time, requiring
+    authentication-tag verification to fail.
+    """
     ring = keyring()
     value = {"password": "synthetic-protected-password", "username": "demo"}
     first = ring.encrypt("workspace-a", "business", "version-a", value)
@@ -31,7 +42,11 @@ def test_encrypted_value_roundtrip_random_nonce_and_bound_identity():
 
 
 def test_key_rotation_preserves_old_key_reads_and_uses_active_key():
-    """轮换后用保留的旧密钥解密历史记录，再以新活动密钥封装同一明文，移除旧密钥后应拒绝读取原记录。"""
+    """After rotation, decrypt the historical record with the retained old key.
+
+    Then wrap the same plaintext with the new active key.
+    After removing the old key, reading the original record must be refused.
+    """
     old = keyring()
     encrypted = old.encrypt("ws", "ref", "version", {"token": "synthetic"})
     module = import_module("srv.credentials.crypto")

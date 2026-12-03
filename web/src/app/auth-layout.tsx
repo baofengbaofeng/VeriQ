@@ -6,7 +6,9 @@ import { ThemeToggle } from "./theme-toggle";
 import logoDark from "../../../assets/branding/verifyquality-logo-dark.svg";
 
 /**
- * 认证布局：左深色品牌面板（白色 logo + 标语，装饰纯 CSS）在窄屏隐藏；右栏顶部放主题与语言控件，正文居中承载认证路由。
+ * Authentication layout: the left dark brand panel (white logo + tagline, decoration in pure CSS) is hidden on narrow
+ * screens; the right column puts theme and language controls at the top and centers the content that bears the
+ * authentication routes.
  */
 export function AuthLayout() {
     useAppLocale();

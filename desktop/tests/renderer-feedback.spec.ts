@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 /**
- * 用受控 IPC 的实际完成与拒绝驱动生产表单，验证同一个弹窗、背景稳定和焦点恢复；不把该检查宣称为原生维护验收。
+ * Use the actual completion and rejection of controlled IPC to drive the production form and verify the same
+ * dialog, a stable background and focus restoration; this check is not claimed as native maintenance acceptance.
  */
 declare global {
     interface Window {

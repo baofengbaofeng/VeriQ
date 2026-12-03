@@ -1,4 +1,4 @@
-"""映射由 Django 安装迁移建立的现行物理表。"""
+"""Map the current physical tables created by Django installation migrations."""
 
 from __future__ import annotations
 
@@ -8,7 +8,11 @@ from srv.core.models import AttributedRow, WorkspaceMetricRow
 
 
 class AiProviderRow(AttributedRow):
-    """模型供应商配置按工作区和修订保存，加密材料记录密钥版本，公开密钥字段表示是否配置。"""
+    """Model provider configuration is stored by workspace and revision.
+
+    Encrypted material records the key version, and the public key field indicates whether a key is
+    configured.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -25,13 +29,19 @@ class AiProviderRow(AttributedRow):
     key_configured: bool
 
     class Meta(AttributedRow.Meta):
-        """供应商物理表保留加密列和配置修订，历史生成以稳定的供应商业务编号读取其所属工作区。"""
+        """The provider physical table keeps encrypted columns and configuration revisions.
+
+        Historical generations read their workspace through the stable provider business ID.
+        """
 
         db_table = "veriq_ai_providers"
 
 
 class AiGenerationRow(WorkspaceMetricRow):
-    """生成记录保留供应商、发起人和请求摘要以支持幂等，按预算月份记录预留额度和已知实际费用。"""
+    """Generation records keep the provider, initiator, and request hash to support idempotency.
+
+    Reserved amounts and known actual costs are recorded by budget month.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     provider_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -50,6 +60,9 @@ class AiGenerationRow(WorkspaceMetricRow):
     data = models.JSONField()
 
     class Meta(WorkspaceMetricRow.Meta):
-        """实际费用的存在标志映射物理计费记录，聚合通过关联供应商工作区限定可见的预算数据。"""
+        """The actual-cost presence flag maps the physical billing record.
+
+        Aggregation limits visible budget data through the related provider workspace.
+        """
 
         db_table = "veriq_ai_generations"

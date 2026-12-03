@@ -15,15 +15,19 @@ import { expectedPipeResponse } from "../support/pipe-response.ts";
 import { withWindowsOwnership } from "../support/windows-ownership.ts";
 
 /**
- * 本文件只由真实 Windows 原生验证任务执行，错误平台直接失败而不跳过；首轮在现有 Linux 专用实现上观察行为失败，随后同一
- * 用例必须通过实际 Job 与私有管道实现，不能用编译成功代替。
+ * This file runs only under the real Windows native validation job, and a wrong platform fails directly rather than
+ * skipping; the first round observes behavioral failure against the existing Linux-only implementation, and the same
+ * cases must then pass through the actual Job and private pipe implementation, without substituting a successful
+ * compilation.
  */
 assert.equal(process.platform, "win32", "Native Windows acceptance requires Windows");
 const addonPath = fileURLToPath(new URL("../../build/Release/veriq_native.node", import.meta.url));
 
 /**
- * 清理阶段只等待有限时间并保留原始断言与清理异常，超时并不代表底层资源已经释放；无法证明停止时必须留下该测试的私有目录
- * ，由目标任务日志记录位置而不能删除日志伪装排空成功。
+ * The cleanup phase waits only a bounded time and preserves the original assertion and cleanup exceptions; a timeout
+ * does not mean the underlying resources have been released. When stopping cannot be proven, the test's private
+ * directory must be left in place, its location recorded in the target job log, and the log must not be deleted to
+ * fake a successful drain.
  */
 async function boundedCleanup<T>(operation: () => Promise<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -40,8 +44,9 @@ async function boundedCleanup<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 /**
- * 真实角色 Node 副本必须在 Job 分配完成后运行，并把 Unicode、空格和引号参数原样传给业务代码；停止回执只能在根进程与实
- * 际派生后代都退出后成功，不能仅依赖当前 PID 或进程标题。
+ * The real role Node copy must run after Job assignment completes and pass Unicode, space, and quote arguments
+ * through to business code unchanged; a stop receipt can succeed only after both the root process and its actually
+ * spawned descendants have exited, and must not rely solely on the current PID or process title.
  */
 test("Windows guardian contains renamed role Node and drains its detached descendant", async (context) => {
     const root = await mkdtemp(join(tmpdir(), "veriq native 中文 "));
@@ -111,8 +116,9 @@ test("Windows guardian contains renamed role Node and drains its detached descen
 });
 
 /**
- * 已启动业务持续处理磁盘挑战并返回新值，用真实工作进度证明错误 nonce 的拒绝不能关闭守护控制流；测试恢复原始日志后才请
- * 求合法排空，所有失败和未知清理均保留原始证据目录。
+ * The started business keeps processing disk challenges and returns new values, and real work progress proves that
+ * rejecting a wrong nonce cannot shut down the guardian control flow; only after restoring the original log does the
+ * test request a legitimate drain, and every failure and unknown cleanup preserves the original evidence directory.
  */
 test("Windows denied stop preserves worker progress until authentic ownership is restored", async (context) => {
     const root = await mkdtemp(join(tmpdir(), "veriq ownership 中文 "));
@@ -202,8 +208,9 @@ test("Windows denied stop preserves worker progress until authentic ownership is
 });
 
 /**
- * 角色 Agent 在没有相邻 node.exe 的独立目录中实际装载同一个 Node-API 模块，验证 node-gyp 延迟加载钩子能解析重命名宿主
- * 导出；测试工具设置真实进程超时，结果不能由原始 Node 宿主代跑。
+ * The role Agent actually loads the same Node-API module in an isolated directory with no adjacent node.exe, verifying
+ * that the node-gyp delayed-load hook can resolve the renamed host exports; the test harness sets a real process
+ * timeout, and the result must not be produced by the original Node host on its behalf.
  */
 test("Windows Node-API loads under the isolated renamed Agent executable", async () => {
     const root = await mkdtemp(join(tmpdir(), "veriq agent 中文 "));
@@ -230,8 +237,9 @@ test("Windows Node-API loads under the isolated renamed Agent executable", async
 });
 
 /**
- * 当前用户通过真实本机管道发送原始 UTF8 字节，只有正确 nonce 的有限请求可以到达业务处理器；接收测试不引入 TCP 替代通道
- * ，关闭时等待实际监听与连接资源释放后再清理私有目录。
+ * The current user sends raw UTF8 bytes through a real local pipe, and only a bounded request with the correct nonce
+ * can reach the business handler; the receiving test introduces no TCP substitute channel, and on close waits for
+ * the actual listener and connection resources to be released before cleaning up the private directory.
  */
 test("Windows private broker serves a bounded Unicode request through a named pipe", async (context) => {
     const root = await mkdtemp(join(tmpdir(), "veriq pipe 中文 "));
@@ -301,8 +309,10 @@ test("Windows private broker serves a bounded Unicode request through a named pi
 });
 
 /**
- * 原生测试服务在收到请求后不写任何响应就关闭私有管道，实际 Windows 客户端必须把帧前 EPIPE 保留为失败；此用例使用独立随
- * 机端点且不发送凭证，验证完整帧修正没有变成无条件忽略断开错误。
+ * The native test server closes the private pipe after receiving a request without writing any response, and the real
+ * Windows client must preserve the pre-frame EPIPE as a failure; this case uses an independent random endpoint and
+ * sends no credentials, verifying that the complete-frame fix did not become an unconditional ignore of disconnect
+ * errors.
  */
 test("Windows raw client rejects a native forced disconnect before any response frame", async (context) => {
     let server: { close(): void } | undefined;
@@ -322,8 +332,10 @@ test("Windows raw client rejects a native forced disconnect before any response 
 });
 
 /**
- * 服务已经返回完整帧后关闭仍须释放真实管道实例，即使 JavaScript 保留旧服务器和回复函数也不能占用端点；新服务器必须重新
- * 取得首实例并成功响应，证明关闭完成不是仅设置内存标志或断开连接。
+ * Closing after the service has returned a complete frame must still release the real pipe instance; even if
+ * JavaScript retains the old server and reply function, the endpoint must not stay occupied. A new server must acquire
+ * the first instance again and respond successfully, proving that close completion is not merely setting an in-memory
+ * flag or disconnecting.
  */
 test("Windows private pipe close releases the endpoint while old callbacks remain reachable", async (context) => {
     const path = "\\\\.\\pipe\\veriq-rebind-" + randomUUID();
@@ -369,8 +381,10 @@ test("Windows private pipe close releases the endpoint while old callbacks remai
 });
 
 /**
- * 日志中的守护 PID 指向已经真实退出且经原生查询证实未运行的测试进程时，负回执不能关闭实际活跃守护的控制流；内核可以保
- * 留已退出进程对象，业务持续进度与原始日志排空才是这里需要核验的事实。
+ * When the guardian PID in the journal points to a test process that has truly exited and is confirmed nonrunning by
+ * a native query, the negative receipt must not shut down the control flow of the actually live guardian; the kernel
+ * may retain exited process objects, so continuous business progress and original log drain are the facts this test
+ * must verify.
  */
 test("Windows nonrunning journal guardian cannot close the actual live guardian", async (context) => {
     await withWindowsOwnership(context, ["exited-guardian"], async (scenario) => {
@@ -394,8 +408,10 @@ test("Windows nonrunning journal guardian cannot close the actual live guardian"
 });
 
 /**
- * 工作进程创建时间发生合法十进制篡改时，守护身份仍然真实也不足以授权停止该 Attempt；必须先核验完整拥有关系再发送信号，
- * 测试通过拒绝后的持续新进度验证业务没有被误停。
+ * When the worker process creation time undergoes a legitimate decimal tampering, a still-authentic guardian identity
+ * is not sufficient to authorize stopping that Attempt; the complete ownership relation must be verified before
+ * sending a signal, and the test validates through continuous new progress after rejection that the business was not
+ * stopped by mistake.
  */
 test("Windows changed worker creation time cannot authorize stopping its live job", async (context) => {
     await withWindowsOwnership(context, ["worker-time"], async (scenario) => {
@@ -412,8 +428,9 @@ test("Windows changed worker creation time cannot authorize stopping its live jo
 });
 
 /**
- * 两个真实 Attempt 的 nonce 与守护身份不能交叉拼接成停止权限，来自第二个日志的有效 nonce 不得影响任一业务树；两个工作
- * 进程分别接受新挑战并独立报告进度，清理恢复各自精确原始日志。
+ * The nonce and guardian identity of two real Attempts must not be cross-combined into stop authority, and a valid
+ * nonce from the second journal must not affect either business tree; the two worker processes each accept new
+ * challenges and report progress independently, and cleanup restores each exact original journal.
  */
 test("Windows guardian identity and another attempt nonce cannot stop either job", async (context) => {
     await withWindowsOwnership(context, ["nonce-a", "nonce-b"], async (scenario) => {

@@ -1,4 +1,7 @@
-"""验证审计主体来自认证结果并保持请求、子任务和后台作用域隔离。"""
+"""Verify that the audit actor comes from the authentication result.
+
+Keep it isolated across request, subtask, and background scopes.
+"""
 
 import asyncio
 from datetime import timedelta
@@ -80,7 +83,10 @@ def test_authentication_binding_respects_explicit_system_scope_and_normalizes_uu
 
 
 def test_runtime_and_service_bind_only_after_successful_authentication(monkeypatch):
-    """验证原生设备与执行服务入口只登记已经通过验证的机器主体，失败请求维持匿名归因。"""
+    """Verify that native device and execution-service entry points register only verified machine actors.
+
+    Failed requests remain anonymously attributed.
+    """
     from srv.core.problem import Problem
     from srv.devices import native_access
     from srv.execution import native_run_access
@@ -92,7 +98,10 @@ def test_runtime_and_service_bind_only_after_successful_authentication(monkeypat
     valid = False
 
     def verify_device(_alias, provided):
-        """用固定测试凭据模拟验证结果，生产请求状态及审计绑定仍使用同一实现。"""
+        """Simulate the verification result with fixed test credentials.
+
+        Production request state and audit binding still use the same implementation.
+        """
         assert provided == authorization
         if not valid:
             raise Problem(401, "TEST_DEVICE_DENIED", "Invalid device")
@@ -116,7 +125,10 @@ def test_runtime_and_service_bind_only_after_successful_authentication(monkeypat
     valid = False
 
     def verify_service(_alias, _tokens):
-        """让执行身份解析分别返回拒绝和已验证主体，检查请求归因不会提前写入。"""
+        """Have execution-identity resolution return rejection and a verified actor respectively.
+
+        Check that request attribution is not written early.
+        """
         if not valid:
             raise Problem(401, "TEST_SERVICE_DENIED", "Invalid service token")
         return service
@@ -157,7 +169,7 @@ async def test_mcp_uses_resolved_employee_through_transaction_commit(denied, mon
     audits = []
 
     async def record(_database, event):
-        """观察提交后的独立操作审计保留的事件和实际主体。"""
+        """Observe the events and actual actors retained by the independent operation audit after commit."""
         audits.append(event)
 
     monkeypatch.setattr(operation_audit, "_write", record)

@@ -1,4 +1,4 @@
-"""供应商管理在当前工作区范围内分页、结算预算并加密写入密钥。"""
+"""Provider management pages, settles budgets, and encrypts key writes within the current workspace."""
 
 from collections.abc import Callable
 from typing import Any
@@ -73,7 +73,10 @@ def _receipt(request: Request, workspace: WorkspaceRow, action: str, row: AiProv
 
 
 class ModelProvider(NativeAPIView):
-    """按已授权工作区读取公开模型配置，密钥明文仅参与当前加密写入。"""
+    """Read public model configuration for the authorized workspace.
+
+    Plaintext key material participates only in the current encrypted write.
+    """
 
     configuration: Settings | None = None
     lock_installation_on_read = True

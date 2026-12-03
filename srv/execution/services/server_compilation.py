@@ -1,6 +1,8 @@
-"""节点本地 Worker 处理已冻结的校验作业，短事务领取与核验回执，Node 编译在独立子进程中运行。
+"""The node-local Worker processes frozen validation jobs.
 
-数据库期限和独立围栏只授权当前服务端编译结果，历史设备尝试仍拥有原有的独立回执路径。
+Short transactions claim and verify receipts, and Node compilation runs in an independent
+subprocess. Database deadlines and the independent fence authorize only the current server
+compilation result; historical device attempts keep their original independent receipt path.
 """
 
 from __future__ import annotations
@@ -70,13 +72,17 @@ _BUILD_LIMIT = 240
 _IDLE_POLL = 1
 _OBSERVE_INTERVAL = 30
 _MAX_DB_RETRY = 30
-# 各错误码对应 MySQL 的连接中断、死锁或锁等待超时，迁移缺失和权限配置故障不会在轮询中被隐藏。
+# Each error code corresponds to a MySQL connection loss, deadlock, or lock-wait timeout; missing
+# migrations and permission configuration failures are not hidden during polling.
 _TRANSIENT_MYSQL_ERRORS = (1205, 1213, 2002, 2003, 2006, 2013, 2055)
 
 
 @dataclass(frozen=True)
 class _Claim:
-    """领取后将数据库读出的不可变输入随围栏带到编译进程，回写仍需重新核对持久作业和批准库存。"""
+    """After claiming, carry the immutable input read from the database with the fence to the compilation process.
+
+    Write-back still rechecks the persistent job and approved inventory.
+    """
 
     job_id: str
     compilation_id: str
@@ -88,7 +94,10 @@ class _Claim:
 
 
 def _invalid_output(message: str) -> Problem:
-    """将编译产物核对失败统一归入稳定的问题码，展示可定位的固定说明而不回传编译器原始异常。"""
+    """Group compilation artifact verification failures under a stable problem code.
+
+    Show locatable fixed descriptions without returning raw compiler exceptions.
+    """
     return Problem(409, "INVALID_COMPILED_BUNDLE", message)
 
 
@@ -100,7 +109,10 @@ def verify_compiled_output(
     *,
     connected: bool,
 ) -> None:
-    """核对实际编译字节、固定库存和冻结入口，任何描述符对应的成员都须在签发回执前验证摘要及长度。"""
+    """Check actual compilation bytes, the fixed inventory, and the frozen entry.
+
+    Every descriptor member must have its digest and length verified before a receipt is issued.
+    """
     bundle = json.loads(bundle_bytes)
     if (
         validate_schema("CompiledAssetBundle", bundle)
@@ -113,7 +125,8 @@ def verify_compiled_output(
     ):
         raise _invalid_output("Compiled descriptor differs from frozen source or approved engine")
 
-    # 描述符中的路径不是文件系统读取请求，仅能匹配编译桥已安全读取并返回的同名文件和实际字节。
+    # Paths in the descriptor are not filesystem read requests; they can only match same-named
+    # files and actual bytes the compilation bridge has safely read and returned.
     declared = {item["path"]: item for item in bundle["files"]}
     approved = {item["path"]: item for item in engine["files"]}
     if (
@@ -132,7 +145,8 @@ def verify_compiled_output(
         if entry["sizeBytes"] != len(content) or entry["sha256"] != sha256(content).hexdigest():
             raise _invalid_output("Compiled file bytes differ from retained descriptor")
 
-    # 入口必须精确对应服务端冻结的 CASE 版本，零入口输出只能作为资源校验产物保留。
+    # The entry must exactly match the server-frozen CASE version; zero-entry output is kept only as
+    # a resource validation artifact.
     case_ids = sorted(snapshot["entryCaseVersionIds"])
     entries = bundle["entrypoints"]
     if (
@@ -146,7 +160,9 @@ def verify_compiled_output(
     ):
         raise _invalid_output("Compiled entrypoints differ from frozen source")
 
-    # 可执行入口的旁车省略临时验证目标，联网投影从同一份冻结文档推导，不能替换成客户端声明的快照。
+    # The sidecar of an executable entry omits the temporary validation target; the connected
+    # projection is derived from the same frozen document and cannot be replaced by a
+    # client-declared snapshot.
     expected = (
         {key: value for key, value in snapshot.items() if key != "validationTarget"}
         if case_ids
@@ -165,7 +181,10 @@ def verify_compiled_output(
 
 
 def _authorize(alias: str, job: JobRow) -> None:
-    """领取与接纳结果均复查当前发起者的空间权限，计划兼容重验证沿用独立服务主体的授权规则。"""
+    """Both claim and acceptance recheck the current initiator's space permission.
+
+    Plan-compatible revalidation follows the independent service principal's authorization rules.
+    """
     from srv.accounts.models import EmployeeRow
     from srv.execution.services.run_access_orm import execution_bearer, require_plan
     from srv.resources.models import ResourceRow
@@ -225,18 +244,27 @@ def _authorize(alias: str, job: JobRow) -> None:
     except Problem as error:
         if error.status not in (401, 403, 404):
             raise
-        # 原请求者权限变化只终结持有当前围栏的校验，后来获得权限的操作者仍能显式提交同一修订的新校验。
+        # A change in the original requester's permission ends only the validation holding the
+        # current fence; an operator who later gains permission can still explicitly submit a new
+        # validation of the same revision.
         raise Problem(
             403, "REQUESTER_REVOKED", "Validation requester authorization is inactive"
         ) from None
 
 
 def _source(sources: CandidateSources, job: JobRow) -> tuple[dict[str, Any], bool]:
-    """核对冻结源和清单的摘要、工作区、资源、修订及引擎，按原协议验证通过后补齐历史验证作业的联网投影。"""
+    """Check the frozen source and manifest digest, workspace, resource, revision, and engine.
+
+    After validation passes under the original protocol, complete the historical validation job's
+    connected projection.
+    """
     from srv.reports.artifact_orm import read_native_artifact
 
     def artifact(digest: str) -> bytes:
-        """按待编译作业的工作区和摘要读取冻结字节，同时验证实际内容，防止其他工作区的相同摘要被误用。"""
+        """Read frozen bytes by the pending job's workspace and digest while verifying actual content.
+
+        An identical digest in another workspace must not be misused.
+        """
         return read_native_artifact(sources.alias, job.workspace_id, digest).content
 
     snapshot = json.loads(artifact(job.snapshot_hash))
@@ -265,7 +293,9 @@ def _source(sources: CandidateSources, job: JobRow) -> tuple[dict[str, Any], boo
     }
     if manifest != expected or artifact(expected["snapshotSha256"]) != canonical_bytes(projected):
         raise Problem(409, "INVALID_COMPILED_SOURCE", "Frozen validation manifest is inconsistent")
-    # 清单须先与原协议的冻结输入完全吻合，才可升级尚未执行的历史验证，避免把损坏的来源改写成可信投影。
+    # The manifest must fully match the original protocol's frozen input before a not-yet-executed
+    # historical validation can be upgraded, preventing a corrupted source from being rewritten as a
+    # trusted projection.
     if (not connected and any(asset["kind"] == "DATASET" for asset in snapshot["assets"])) or (
         connected
         and not job.required_capabilities.get("httpDatasets")
@@ -278,7 +308,10 @@ def _source(sources: CandidateSources, job: JobRow) -> tuple[dict[str, Any], boo
 
 
 def _error_result(code: str, diagnostics: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """保留编译器安全结构化诊断及错误码，超界或不符合契约的值不进入作业响应和审计记录。"""
+    """Keep the compiler's safe structured diagnostics and error codes.
+
+    Out-of-bounds or contract-violating values never enter job responses or audit records.
+    """
     result: dict[str, Any] = {
         "errorCode": code if re.fullmatch(r"[A-Z][A-Z0-9_]{0,79}", code) else "COMPILATION_FAILED"
     }
@@ -292,7 +325,10 @@ def _error_result(code: str, diagnostics: list[dict[str, Any]] | None = None) ->
 
 
 def _finish_job(alias: str, job: JobRow, outcome: str, error: dict[str, Any] | None = None) -> None:
-    """在同一个安装事务结束本次编译围栏并写入原发起人的审计，让终态与责任主体一同持久化。"""
+    """End this compilation fence and write the original initiator's audit in the same installation transaction.
+
+    Terminal state and responsible principal persist together.
+    """
     from srv.execution.models import JobRow
     from srv.operations.domain_audit_orm import record_domain_audit
 
@@ -324,7 +360,11 @@ def _finish_job(alias: str, job: JobRow, outcome: str, error: dict[str, Any] | N
 
 
 def _local_engines(settings: Settings) -> dict[str, dict[str, Any]]:
-    """单目录对应当前配置的引擎版本，历史发行可通过版本映射独立部署，每个目录都须核对批准的字节。"""
+    """A single directory corresponds to the current configured engine version.
+
+    Historical releases may deploy independently through version mapping, and every directory must
+    verify approved bytes.
+    """
     inventory = ApprovedEngines(settings)
     engines = {}
     for version in sorted(
@@ -340,7 +380,10 @@ def _local_engines(settings: Settings) -> dict[str, dict[str, Any]]:
 
 
 def _eligible(engine: dict[str, Any]) -> Q:
-    """在数据库筛选冻结引擎及本节点支持的数据能力，让队首暂时无法处理的作业不阻塞后续匹配项。"""
+    """Filter in the database by frozen engine and data capabilities this node supports.
+
+    Jobs the queue head temporarily cannot process do not block later matches.
+    """
     eligible = Q(engine_version=engine["engineVersion"])
     for capability in ("connectedDatasets", "httpDatasets"):
         if not supports_validation(engine, {capability: True}):
@@ -350,7 +393,10 @@ def _eligible(engine: dict[str, Any]) -> Q:
 
 
 def _active_compilation(clock: datetime) -> Q:
-    """以数据库时钟筛选仍有效的服务端围栏，只把未过期的有效编译分配计入当前工作区和全局容量。"""
+    """Use the database clock to filter still-valid server fences.
+
+    Only unexpired valid compilation allocations count toward current workspace and global capacity.
+    """
     return Q(
         state="RUNNING",
         has_server_compile_expires_at=True,
@@ -359,7 +405,10 @@ def _active_compilation(clock: datetime) -> Q:
 
 
 def _waiting_compilation(clock: datetime) -> Q:
-    """让符合条件的排队验证和已过期的服务端验证恢复竞争领取，旧围栏不能继续提交成功或失败回执。"""
+    """Let eligible queued validations and expired server validations compete for claims again.
+
+    An old fence can no longer submit success or failure receipts.
+    """
     return Q(state="QUEUED") | Q(
         state="RUNNING",
         has_server_compilation_id=True,
@@ -369,7 +418,11 @@ def _waiting_compilation(clock: datetime) -> Q:
 
 
 async def _claim(db: Database, settings: Settings, *, node_id: str | None = None) -> _Claim | None:
-    """先探测本机可用引擎，再在安装锁内按当前授权及资格选取验证作业，并为它登记新的编译围栏。"""
+    """First probe locally available engines before selecting a validation job.
+
+    Then select a validation job by current authorization and eligibility under the installation
+    lock, and register a new compilation fence for it.
+    """
     engines = await asyncio.to_thread(_local_engines, settings)
     if not engines:
         return None
@@ -378,7 +431,11 @@ async def _claim(db: Database, settings: Settings, *, node_id: str | None = None
     from srv.execution.services.candidate_sources_orm import CandidateSources
 
     def claim() -> _Claim | None:
-        """以数据库当前时间核对全局及工作区容量，复核设备尝试、发起人授权和获批引擎后再登记领取。"""
+        """Check global and workspace capacity against the database's current time.
+
+        Recheck the device attempt, initiator authorization, and approved engine before registering the
+        claim.
+        """
         clock = database_utc(alias)
         jobs = JobRow.objects.using(alias)
         occupied = list(
@@ -441,7 +498,8 @@ async def _claim(db: Database, settings: Settings, *, node_id: str | None = None
                 version, job.required_capabilities, inventory_hash=inventory_hash
             )
         except Problem:
-            # 本机探测完成后批准库存仍可能失效，保留当前作业原状态，交由下一轮重新读取最新批准配置。
+            # The approved inventory may still become invalid after local probing; keep the
+            # current job state and let the next round reread the latest approved configuration.
             return None
 
         actor = audit_actor()
@@ -472,7 +530,8 @@ async def _claim(db: Database, settings: Settings, *, node_id: str | None = None
             _finish_job(alias, job, "ERROR", _error_result(code))
             return None
         if not supports_validation(engine, job.required_capabilities):
-            # 已把冻结快照补充的协议要求存入同一作业，释放本次编译围栏，让支持该协议的节点再次领取。
+            # Store the protocol requirements added by the frozen snapshot in the same job, release
+            # this compilation fence, and let a node supporting the protocol claim it again.
             _clear_claim(current)
             return None
         return _Claim(
@@ -495,12 +554,18 @@ async def _finalize(
     output: tuple[bytes, dict[str, bytes]] | None,
     error: dict[str, Any] | None,
 ) -> None:
-    """在接纳编译制品和回执前再核对围栏及数据库期限，确认发起者仍有权限且所用引擎仍获批准。"""
+    """Before accepting the compilation artifact and receipt, recheck the fence and database deadline.
+
+    Confirm the initiator still has permission and the engine used is still approved.
+    """
     alias = orm_alias(db.settings)
     from srv.execution.services.candidate_sources_orm import CandidateSources
 
     def finalize() -> None:
-        """在安装锁内依当前作业身份和运行结果结算，作业终态、编译回执、制品及审计共用同一个提交。"""
+        """Settle under the installation lock by current job identity and run result.
+
+        Job terminal state, compilation receipt, artifact, and audit share the same commit.
+        """
         failure = error
         sources = CandidateSources(alias, audit_actor(), claim.snapshot["workspaceId"])
         job = sources.job(claim.job_id)
@@ -511,7 +576,8 @@ async def _finalize(
             or job.server_compile_expires_at <= database_utc(alias)
         ):
             return
-        # 编译器在事务外执行，结算必须重新验证冻结来源、批准库存及发起人权限，防止接受已撤销的结果。
+        # Compilation runs outside the transaction; settlement must reverify the frozen source,
+        # approved inventory, and initiator permission to prevent accepting a revoked result.
         try:
             if (job.snapshot_hash, job.manifest_hash) != claim.source_digests:
                 raise Problem(409, "STALE_SOURCE_HASH", "Frozen validation input changed")
@@ -527,7 +593,8 @@ async def _finalize(
             _finish_job(alias, job, "ERROR", failure or _error_result("COMPILATION_FAILED"))
             return
         if not _retain_compilation(alias, job, claim.snapshot, *output):
-            # 写入字节可能消耗剩余期限，在签发回执前重读数据库 UTC，到期就回滚本次尚未提交的制品。
+            # Writing bytes may consume the remaining deadline; reread database UTC before issuing
+            # the receipt and roll back this uncommitted artifact once expired.
             transaction.set_rollback(True, using=alias)
             return
         _finish_job(alias, job, "PASSED")
@@ -542,7 +609,10 @@ def _retain_compilation(
     bundle: bytes,
     files: dict[str, bytes],
 ) -> bool:
-    """把经过内容摘要核验的编译产物写入存储，并以同一事务保存编译结果、来源和可重放回执。"""
+    """Write digest-verified compilation output to storage.
+
+    The same transaction saves the compilation result, source, and replayable receipt.
+    """
     from srv.reports.artifact_orm import store_native_artifact
     from srv.resources.models import ValidationReceiptRow
 
@@ -579,7 +649,10 @@ def _retain_compilation(
 
 
 def _clear_claim(jobs: QuerySet[JobRow]) -> None:
-    """清除调用方已限定的服务端编译围栏及期限，让符合当前资格的作业重回队列等待下一次领取。"""
+    """Clear the caller-scoped server compilation fence and deadline.
+
+    Jobs eligible under current rules return to the queue for the next claim.
+    """
     jobs.update(
         state="QUEUED",
         server_compile_expires_at_value=ABSENT_TIME,
@@ -591,12 +664,18 @@ def _clear_claim(jobs: QuerySet[JobRow]) -> None:
 
 
 async def _return_claim(db: Database, claim: _Claim) -> None:
-    """以本次持有的围栏标识有条件归还编译分配，已经被接管或结算的作业继续保留其更新结果。"""
+    """Conditionally return the compilation allocation using the fence ID held this time.
+
+    Jobs already taken over or settled keep their updated result.
+    """
     alias = orm_alias(db.settings)
     from srv.execution.models import JobRow
 
     def release() -> None:
-        """在安装锁内按当前作业编号、编译状态和本次围栏条件原子归还，避免覆盖其他工作器的新领取。"""
+        """Atomically return under the installation lock by current job ID, compilation state, and this fence.
+
+        Another worker's new claim is not overwritten.
+        """
         _clear_claim(
             JobRow.objects.using(alias).filter(
                 _active_compilation(database_utc(alias)),
@@ -610,7 +689,11 @@ async def _return_claim(db: Database, claim: _Claim) -> None:
 
 
 async def compile_next(db: Database, settings: Settings, *, node_id: str | None = None) -> bool:
-    """领取并编译一个待校验资源，失败写结构化作业终态，等待超时或产物核验失败从不生成可信回执。"""
+    """Claim and compile one resource awaiting validation.
+
+    Failure writes a structured job terminal state; wait timeout or artifact verification failure
+    never produces a trusted receipt.
+    """
     with use_audit_actor("SYSTEM:SERVER_COMPILER"):
         claim = await _claim(db, settings, node_id=node_id)
         if claim is None:
@@ -618,7 +701,8 @@ async def compile_next(db: Database, settings: Settings, *, node_id: str | None 
         try:
             return await _compile_claim(db, settings, claim)
         except asyncio.CancelledError:
-            # 正常关闭先回收编译子进程再按当前围栏归还领取，数据库不可达时由持久围栏到期后恢复。
+            # Normal shutdown reclaims the compilation child before returning the claim under the
+            # current fence; when the database is unreachable, the persistent fence expiry recovers.
             try:
                 await _return_claim(db, claim)
             except DatabaseError:
@@ -627,10 +711,15 @@ async def compile_next(db: Database, settings: Settings, *, node_id: str | None 
 
 
 async def _compile_claim(db: Database, settings: Settings, claim: _Claim) -> bool:
-    """使用现有围栏完成编译和产物核验，本机发行或工具失效时归还该领取，以便其他合格节点再次处理。"""
+    """Complete compilation and artifact verification with the existing fence.
+
+    When the local release or tool fails, return the claim for another eligible node to process.
+    """
     output = None
     error = None
-    # 耗时编译在数据库事务外执行，进程总超时短于数据库围栏期限，留出核验产物及提交最终回执的时间。
+    # Long compilation runs outside the database transaction; the overall process timeout is shorter
+    # than the database fence deadline, leaving time to verify artifacts and commit the final
+    # receipt.
     try:
         async with asyncio.timeout(_BUILD_LIMIT):
             output = await compile_snapshot(
@@ -665,7 +754,10 @@ async def _compile_claim(db: Database, settings: Settings, claim: _Claim) -> boo
 
 
 def _tool_paths(settings: Settings) -> tuple[str | None, ...]:
-    """集中读取独立和内置入口共用的 Node、npm、tsx 路径，保留缺省值供启动时统一检查。"""
+    """Centrally read the Node, npm, and tsx paths shared by standalone and built-in entry points.
+
+    Defaults are retained for uniform startup checks.
+    """
     return (
         settings.server_compiler_node_path,
         settings.server_compiler_npm_cli_path,
@@ -674,7 +766,11 @@ def _tool_paths(settings: Settings) -> tuple[str | None, ...]:
 
 
 def _check_compiler(settings: Settings) -> None:
-    """领取作业前检查本机是否具有批准发行，并拒绝缺失、相对路径或指向非普通文件的任一编译工具配置。"""
+    """Before claiming a job, check that the local machine has the approved release.
+
+    Reject any compiler tool configuration that is missing, relative, or points at a non-regular
+    file.
+    """
     if not _local_engines(settings) or any(
         not path or not Path(path).is_absolute() or not Path(path).is_file()
         for path in _tool_paths(settings)
@@ -685,12 +781,18 @@ def _check_compiler(settings: Settings) -> None:
 
 
 async def _queue_observation(db: Database) -> dict[str, int]:
-    """在数据库以同一时刻汇总活跃围栏、队列深度、最久等待和受工作区限额约束的排队作业数量。"""
+    """Aggregate active fences, queue depth, longest wait, and workspace-limited queued counts.
+
+    The aggregation uses one database instant.
+    """
     alias = orm_alias(db.settings)
     from srv.execution.models import JobRow
 
     def observe() -> dict[str, int]:
-        """使用同一事务的数据库时钟和工作区分组计算队列指标，使数量、等待时间及容量范围保持一致。"""
+        """Compute queue metrics with the same transaction's database clock and workspace grouping.
+
+        Counts, wait times, and capacity scope stay consistent.
+        """
         clock = database_utc(alias)
         active, waiting = _active_compilation(clock), _waiting_compilation(clock)
         groups = (
@@ -723,7 +825,10 @@ async def _queue_observation(db: Database) -> dict[str, int]:
 
 
 async def _observe_compiler(db: Database, settings: Settings, local: LocalCompiler) -> None:
-    """每个进程用一个观察任务检查工具、已配置发行和队列，常驻采样可在没有新作业时检测故障和修复。"""
+    """Each process uses one observation task to check tools, configured releases, and the queue.
+
+    Resident sampling detects failures and repairs even without new jobs.
+    """
     while True:
         tools_ready = await compiler_tools_ready(settings)
         engines = await asyncio.to_thread(_local_engines, settings)
@@ -754,7 +859,10 @@ async def _observe_compiler(db: Database, settings: Settings, local: LocalCompil
 
 @asynccontextmanager
 async def embedded_compilers(db: Database, settings: Settings) -> AsyncIterator[None]:
-    """为配置本机编译器的 Web 或 MCP 服务装配进程内 Worker 并随服务回收。"""
+    """Assemble an in-process Worker for a Web or MCP service with a local compiler.
+
+    It is reclaimed with the service.
+    """
     if not (
         settings.server_compiler_release_dir
         or settings.server_compiler_release_dirs
@@ -799,7 +907,11 @@ async def serve_compiler(
     node_id: str | None = None,
     wakeup: asyncio.Event | None = None,
 ) -> None:
-    """同时使用本机提交唤醒和持久队列轮询，保证无通知的历史任务、已过期预留及已过期围栏仍可被领取。"""
+    """Use both local commit wakeups and persistent queue polling.
+
+    Historical jobs without notification, expired reservations, and expired fences can still be
+    claimed.
+    """
     if node_id is None:
         await asyncio.to_thread(_check_compiler, settings)
     retry_pause = _IDLE_POLL
@@ -814,7 +926,9 @@ async def serve_compiler(
                 cause = error.__cause__ or error
                 if once or not cause.args or cause.args[0] not in _TRANSIENT_MYSQL_ERRORS:
                     raise
-                # 未确认提交的领取会自然到期，已提交的回执则由终态拦住后续重试，重连不主动重放旧围栏。
+                # Unconfirmed claims expire naturally; committed receipts are blocked from later
+                # retries by their terminal state, and reconnection does not actively replay old
+                # fences.
                 log("_undef", "compiler.database_unavailable", level=WARNING)
                 delay = retry_pause
                 retry_pause = min(retry_pause * 2, _MAX_DB_RETRY)

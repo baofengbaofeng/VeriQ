@@ -1,6 +1,8 @@
 /**
- * Windows 保险库辅助程序只服务一个有界私有管道请求，以当前登录令牌调用成熟 Credential Manager 保存三十二字节随机密钥；
- * 没有任意命令、凭据枚举、用户切换或提示入口，控制输入关闭立即结束本进程以隔离可能等待系统服务的调用。
+ * The Windows vault helper serves only one bounded private-pipe request, using the current logon
+ * token to call the mature Credential Manager and store a thirty-two-byte random key. There is no
+ * arbitrary-command, credential-enumeration, user-switch, or prompt entry, and closing the control
+ * input immediately ends this process to isolate calls that might be waiting on a system service.
  */
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -39,8 +41,10 @@ bool uuid(const std::string& value) {
     return true;
 }
 /**
- * Credential Manager 的目标匹配可以忽略大小写，因此目标组件编码的是原 UUID 的每个 ASCII 字节而非直接使用 UUID 文本；规
- * 范小写十六进制表示保持大小写不同的输入为不同身份，原始绑定不被偷偷规范化或猜测最新版本。
+ * Credential Manager target matching may ignore case, so the target component encodes each ASCII
+ * byte of the original UUID rather than using the UUID text directly. The canonical lowercase hex
+ * representation keeps inputs differing only in case as distinct identities, and the original
+ * binding is never silently normalized or guessed to the latest version.
  */
 std::wstring component(const std::string& value) {
     static constexpr wchar_t digits[] = L"0123456789abcdef";
@@ -53,8 +57,10 @@ std::wstring target(const std::string& profile, const std::string& version) {
     return L"VeriQ/RuntimeVault/v1/" + component(profile) + L"/" + component(version);
 }
 /**
- * 原始密钥字节的管道编码复用系统 Crypt32 的标准 Base64 实现，再作无填充 URL 字母替换；解码后必须重编码完全相等且长度恰
- * 为三十二，不能截断、接受非规范尾位或把二进制内容作为文本密钥使用。
+ * The pipe encoding of raw key bytes reuses the system Crypt32 standard Base64 implementation and
+ * then applies padding-free URL alphabet substitution. After decoding, re-encoding must be exactly
+ * equal and the length exactly thirty-two; truncation, non-canonical trailing bits, or using binary
+ * content as a text key is not accepted.
  */
 std::string encode(const BYTE* bytes) {
     DWORD size = 0;
@@ -97,8 +103,10 @@ void checkCredential(const Credential& credential, const std::wstring& name) {
     require(CompareStringOrdinal(value->TargetName, -1, name.c_str(), -1, TRUE) == CSTR_EQUAL);
 }
 /**
- * 同值写入先读取精确目标并比较全部密钥字节，冲突不能覆盖，真正不存在才进行一次 CredWrite；该逻辑不是跨客户端 CAS，生产
- * 档案仍负责持有排他事务和未知结果恢复，helper 不自动重试系统修改。
+ * Same-value writing first reads the exact target and compares all key bytes, and a conflict cannot
+ * overwrite; a real absence permits exactly one CredWrite. This logic is not a cross-client CAS, and
+ * the production profile still owns the exclusive transaction and unknown-result recovery; the
+ * helper never automatically retries system modifications.
  */
 std::string execute(const std::vector<std::string>& parts) {
     require(parts.size() >= 2 && parts[0] == "V1");
@@ -116,8 +124,10 @@ std::string execute(const std::vector<std::string>& parts) {
     if (operation == "delete") {
         if (CredDeleteW(name.c_str(), CRED_TYPE_GENERIC, 0)) return "V1 ok\n";
         /**
-         * 删除调用已经进入系统凭据服务，除明确不存在之外的错误不能证明服务未提交；保留不确定状态给档案恢复处理，不能把
-         * 未知 RPC 或系统失败折叠成可安全重放的普通失败。
+         * The delete call has already entered the system credential service, so an error other than an
+         * explicit absence cannot prove the service did not commit. The uncertain state is retained for
+         * profile recovery; an unknown RPC or system failure is never collapsed into an ordinary safely
+         * replayable failure.
          */
         return GetLastError() == ERROR_NOT_FOUND ? "V1 missing\n" : "V1 mutation-unconfirmed\n";
     }
@@ -143,16 +153,20 @@ std::string execute(const std::vector<std::string>& parts) {
     const BOOL written = CredWriteW(&credential, 0);
     SecureZeroMemory(key.data(), key.size());
     /**
-     * CredWrite 已经收到一次完整修改请求，失败返回没有提供跨服务提交回执，因此所有未成功返回都保守保留提交不确定；调用
-     * 方只能按原精确版本读回对账，不生成替代密钥或直接重放写入。
+     * CredWrite has received one complete modification request, and a failed return provides no
+     * cross-service commit receipt, so every unsuccessful return conservatively retains commit
+     * uncertainty. The caller can only read back and reconcile the original exact version; it never
+     * generates a replacement key or directly replays the write.
      */
     return written ? "V1 ok\n" : "V1 mutation-unconfirmed\n";
 }
 }
 
 /**
- * 请求帧完全读入后另开只监视匿名控制输入的线程，额外数据或 EOF 都直接结束自有 helper；正常完成由进程退出关闭该线程，父
- * 宿主仍必须等待真实退出和管道关闭，不能把发出终止请求视为资源已经释放。
+ * After the request frame is fully read, a separate thread monitors only the anonymous control
+ * input; extra data or EOF immediately ends the owned helper. Normal completion exits the process to
+ * close that thread, and the parent host must still wait for the real exit and pipe close rather than
+ * treating a termination request as already released resources.
  */
 int wmain(int argc, wchar_t**) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -188,8 +202,10 @@ int wmain(int argc, wchar_t**) {
         }).detach();
 #ifdef VERIQ_VAULT_TEST_GATE
         /**
-         * 隔离测试目标只在真实控制监视建立后保持等待以观察宿主超时与父死亡，正式目标不编译此门闩；该分支不调用系统凭据
-         * API，也不把人工等待伪装成系统服务实际发生的延迟或锁定。
+         * The isolated test target waits only after a real control monitor is established, to observe
+         * host timeout and parent death, and the official target does not compile this latch. This branch
+         * calls no system credential API and never disguises an artificial wait as latency or locking
+         * actually occurring in the system service.
          */
         output("V1 test-ready\n");
         Sleep(INFINITE);

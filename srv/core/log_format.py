@@ -1,4 +1,7 @@
-"""服务端日志与共享脚本渲染器遵守同一单行事件协议，对字段脱敏、转义并限制整条输出的编码字节数。"""
+"""The server log and shared script renderer follow the same single-line event protocol, redact and escape fields.
+
+Bound the encoded byte size of the entire output.
+"""
 
 from collections.abc import Mapping
 from datetime import datetime, timezone
@@ -110,7 +113,10 @@ def render_log(
     tag: str = "_undef",
     fields: Mapping[str, object] | None = None,
 ) -> str:
-    """将级别、时间、来源及结构化字段编码成有字节上限的单行日志，统一使用零时区数字偏移并转义控制字符。"""
+    """Encode level, time, source, and structured fields into a single-line log with a byte cap.
+
+    Uniformly using the zero-offset numeric timezone and escaping control characters.
+    """
     upper_level = level.upper()
     resolved_level = (
         upper_level if upper_level in _LEVELS else _LEVEL_ALIASES.get(upper_level, "NOTICE")

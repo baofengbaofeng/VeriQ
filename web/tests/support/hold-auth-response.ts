@@ -1,7 +1,8 @@
 /**
- * 真实认证响应必须在浏览器应用头部之前暂停，Playwright 的 route.fetch 会提前修改同一上下文的 Cookie；此屏障用 Node 直
- * 连同一个本机服务转发原请求，既不共享浏览器 Cookie 容器也不改写认证
- * 内容。
+ * A real authentication response must pause before the browser applies headers; Playwright's route.fetch
+ * would otherwise modify the same context's cookies early. This barrier forwards the original request
+ * through a Node connection to the same local server, sharing neither the browser cookie container nor
+ * rewriting authentication content.
  */
 import { request as httpRequest } from "node:http";
 import type { Page, Route } from "@playwright/test";
@@ -9,8 +10,10 @@ import type { Page, Route } from "@playwright/test";
 type HeldResponse = { status: number; headers: Record<string, string>; body: Buffer };
 
 /**
- * 屏障只接受固定开发源上的明确认证路径与方法，复制原始请求头和正文并有界读取真实响应；release 可重复执行，浏览器已因产
- * 品取消而失败时仅完成屏障结算，绝不人工 route.abort 制造取消证据。
+ * The barrier accepts only explicit authentication paths and methods on the fixed development origin, copies
+ * the original request headers and body, and reads the real response with a bound. release may run
+ * repeatedly; when the browser has already failed because the product canceled, it only settles the barrier
+ * and never calls route.abort manually to fabricate cancellation evidence.
  */
 export async function holdAuthResponse(page: Page, pathname: string, method: string) {
     const target = new URL(page.url());
@@ -56,9 +59,9 @@ export async function holdAuthResponse(page: Page, pathname: string, method: str
                     incoming.on("error", reject);
                     incoming.on("end", () => {
                         const originalHeaders: Record<string, string> = {};
-                        // Playwright 用换行承载重复头部值，因此保留服务端同名头部的原始值与顺序，包含 Set-Cookie；不解
-                        // 压、不解析、不移除 Cookie 头，浏览器只有 fulfill 时才能
-                        // 看到这些字节。
+                        // Playwright carries duplicate header values with newlines, so preserve the original values
+                        // and order of same-named server headers, including Set-Cookie; never decompress, parse, or
+                        // remove the Cookie header, so the browser only sees these bytes at fulfill time.
                         for (let index = 0; index < incoming.rawHeaders.length; index += 2) {
                             const name = incoming.rawHeaders[index]!.toLowerCase();
                             const value = incoming.rawHeaders[index + 1]!;

@@ -1,5 +1,6 @@
 /**
- * 将静态数据集夹具送入与服务端共用的资源信封结构，验证新旧版本及形状约束而不重复编译器的业务检查。
+ * Feeds static dataset fixtures into the resource envelope structure shared with the server, verifying old and new
+ * versions and shape constraints without duplicating the compiler's business checks.
  */
 
 import { readFileSync } from "node:fs";

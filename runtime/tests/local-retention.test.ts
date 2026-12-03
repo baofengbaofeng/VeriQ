@@ -1,7 +1,10 @@
 /**
- * 本机保留期回归在独立私有临时档案中使用真实合作锁与数据库，观察拒绝、可信计龄和退休后的公开状态。
- * 未派生回执只能来自实际持久分配状态；日期替身只推进年龄，不替换文件系统、锁或停止确认。
- * 空证据运行的墓碑与实际单文件删除分开验证；这些源码回归不构成原生平台或断电耐久性验收。
+ * Local retention regressions use real cooperative locks and databases inside independent private
+ * temporary archives, observing rejection, trusted ageing, and the public state after retirement.
+ * An unspawned receipt can come only from an actual persisted allocation state; the date double only
+ * advances age and does not replace the file system, locks, or stop confirmation. Tombstones for runs
+ * with empty evidence and actual single-file deletion are verified separately; these source
+ * regressions do not constitute native platform or power-loss durability acceptance.
  */
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -30,8 +33,10 @@ const empty = {
 };
 
 /**
- * 每个场景在系统临时目录获得独立私有根并在断言失败后同样回收，避免锁目录或合成用户数据污染后续场景。
- * 数据库连接必须在回调内关闭；Linux 可以删除尚打开的数据库，目录清理不能替代连接清理。
+ * Each scenario receives an independent private root in the system temporary directory and also
+ * reclaims it after an assertion failure, so lock directories or synthetic user data cannot pollute
+ * later scenarios. The database connection must be closed inside the callback; Linux can delete a
+ * database that is still open, so directory cleanup cannot replace connection cleanup.
  */
 async function profile(run: (root: string) => Promise<void>) {
     const root = await mkdtemp(join(tmpdir(), "veriq-retention-"));
@@ -43,8 +48,11 @@ async function profile(run: (root: string) => Promise<void>) {
 }
 
 /**
- * 准备与断言回调的整个生命周期都包含在真实数据库连接的关闭边界内，即使分配或报告校验抛错也不泄漏连接。
- * 等待异步回调完成再关闭，使调用方能先提交并关闭准备连接，再独立验证持久容量屏障。
+ * The entire lifecycle of the preparation and assertion callbacks is contained within the close
+ * boundary of the real database connection, so an exception during allocation or report validation
+ * does not leak the connection. Wait for the asynchronous callback to finish before closing, letting
+ * the caller commit and close the preparation connection first and then independently verify the
+ * persistent capacity barrier.
  */
 async function withStore<T>(directory: string, run: (store: LocalStore) => T | Promise<T>): Promise<T> {
     const store = await LocalStore.open(directory);
@@ -56,8 +64,10 @@ async function withStore<T>(directory: string, run: (store: LocalStore) => T | P
 }
 
 /**
- * 持久状态检查通过只读 SQLite 连接读取已经存在的表，不调用可能新建生命周期行或刷新访问时间的产品观察接口。
- * 数据库和记录缺失必须暴露为失败，不能由断言阶段补建；这里不执行建表、写入或日志模式变更。
+ * Persistent-state checks read already existing tables through a read-only SQLite connection and do
+ * not call product observation interfaces that might create lifecycle rows or refresh access time.
+ * Missing databases and records must surface as failures and cannot be created by the assertion
+ * phase; no table creation, writes, or journal-mode changes happen here.
  */
 function persisted(root: string, query: string, ...ids: string[]) {
     const db = new DatabaseSync(join(root, "offline", "veriq.sqlite"), { readOnly: true });
@@ -69,8 +79,10 @@ function persisted(root: string, query: string, ...ids: string[]) {
 }
 
 /**
- * 合成报告使用契约允许的环境与标识，但初始状态仍未完成且没有停止范围，不能直接作为可删除结果交给维护入口。
- * 创建时立即校验契约，避免无效夹具被保守保留而掩盖真正的年龄或上传策略错误。
+ * Synthetic reports use environments and identifiers permitted by the contract, but their initial
+ * state is still incomplete with no stop scope, so they cannot be handed directly to the maintenance
+ * entry as deletable results. Validate the contract immediately on creation so an invalid fixture
+ * being conservatively retained cannot mask a genuine age or upload policy error.
  */
 function initial(workspaceId: string): OfflineResultV1 {
     const result: OfflineResultV1 = {
@@ -121,9 +133,12 @@ function initial(workspaceId: string): OfflineResultV1 {
 }
 
 /**
- * 取消夹具先写入真实初始占用，再让数据库依据未启动状态出具回执，任何测试代码都不自行构造成功停止事实。
- * 停止提交会向检查点写入范围，因此完成报告必须重新读取；直接沿用初始对象会丢失持久停止投影。
- * 上传成功只通过本机公开接口登记合成回执，这不代表真实服务导入或服务端去重已经验证。
+ * The cancellation fixture first writes a real initial reservation, then lets the database issue a
+ * receipt based on the unstarted state; no test code constructs a successful stop fact on its own.
+ * The stop commit writes a scope to the checkpoint, so the completion report must be read again;
+ * reusing the initial object directly would lose the persisted stop projection. Upload success
+ * registers a synthetic receipt only through the local public interface, which does not mean real
+ * service import or server-side deduplication has been verified.
  */
 function cancelUnspawned(store: LocalStore, workspaceId: string, uploaded = true) {
     const report = initial(workspaceId),
@@ -144,8 +159,10 @@ function cancelUnspawned(store: LocalStore, workspaceId: string, uploaded = true
 }
 
 /**
- * 参数验证必须先于任何档案创建，因此每个非法输入都指向尚不存在的子目录，再检查父目录完全没有新增成员。
- * 五个可配置字段逐一覆盖非有限值、小数及越界；合法输入由随后的空闲维护场景覆盖。
+ * Parameter validation must precede any archive creation, so every invalid input points at a
+ * subdirectory that does not yet exist, and the parent directory is then checked to have no new
+ * members at all. The five configurable fields individually cover non-finite values, fractions, and
+ * out-of-range values; legal inputs are covered by the subsequent idle maintenance scenario.
  */
 test("invalid workspace and policies leave the filesystem untouched", async () =>
     profile(async (root) => {
@@ -161,8 +178,10 @@ test("invalid workspace and policies leave the filesystem untouched", async () =
     }));
 
 /**
- * 空闲档案允许重复维护且返回精确零计数，第二次成功同时证明前次没有遗留桌面或在线合作锁。
- * 随后独立连接实际取得并提交空闲写事务；只读查询成功不能证明维护写锁已经退出。
+ * An idle archive allows repeated maintenance and returns exact zero counts; the second success
+ * also proves the previous run left no desktop or online cooperative lock behind. An independent
+ * connection then actually acquires and commits an idle write transaction; a successful read-only
+ * query cannot prove the maintenance write lock has been released.
  */
 test("empty maintenance releases every owner and accepts legal policy bounds", async () =>
     profile(async (root) => {
@@ -189,9 +208,11 @@ test("empty maintenance releases every owner and accepts legal policy bounds", a
     }));
 
 /**
- * 外部桌面或在线拥有者持有真实合作锁时维护必须拒绝，并保存预先存在的合成用户数据字节不变。
- * 在线冲突可能发生在维护已经获得桌面锁之后，再次维护成功检验这个中间所有权也已回收。
- * 明确要求 ELOCKED，不能把目录准入或数据库异常误当成正确的忙状态拒绝。
+ * When an external desktop or online owner holds a real cooperative lock, maintenance must reject
+ * and preserve pre-existing synthetic user data bytes unchanged. An online conflict may occur after
+ * maintenance has already acquired the desktop lock; a subsequent successful maintenance verifies
+ * this intermediate ownership was also released. ELOCKED is required explicitly; directory admission
+ * or a database exception must not be mistaken for a correct busy-state rejection.
  */
 for (const kind of ["desktop", "online"] as const) {
     test(`held ${kind} owner blocks maintenance without losing data`, async () =>
@@ -217,9 +238,12 @@ for (const kind of ["desktop", "online"] as const) {
 }
 
 /**
- * 活动分配、已有启动意图和未知停止隔离均继续占用本机容量，即使没有任何可退休结果也必须阻止整个维护窗口。
- * 准备连接先关闭，排除 SQLite 忙错误遮蔽持久状态屏障；重开后核对原始代际和报告。
- * 隔离夹具只记录 processStopped=false，既不派生进程，也不伪造成功排空事实。
+ * Active allocations, existing spawn intents, and unknown-stop quarantine all continue to occupy
+ * local capacity; even with no retirable result they must block the entire maintenance window. The
+ * preparation connection is closed first to rule out an SQLite busy error masking the persistent-state
+ * barrier; after reopening, the original generation and report are checked. The quarantine fixture
+ * records only processStopped=false, neither spawning a process nor fabricating a successful drain
+ * fact.
  */
 for (const state of ["ALLOCATED", "SPAWNING", "QUARANTINED"] as const) {
     test(`offline ${state} ownership blocks retirement`, async () =>
@@ -255,9 +279,12 @@ for (const state of ["ALLOCATED", "SPAWNING", "QUARANTINED"] as const) {
 }
 
 /**
- * 进程目录含有孤立成员时不能凭数据库空闲就宣称所有离线执行都已停止，维护应拒绝并保留现场供人工恢复。
- * 文件名采用合法语法进入归属配对检查；内容明确未知，不携带伪造 PID 或成功停止字段。
- * 移除测试自建成员后再次维护，检验这条错误分支退出时也回收事务和合作锁。
+ * When the process directory contains an orphaned member, an idle database alone cannot justify
+ * claiming all offline executions have stopped; maintenance must reject and preserve the scene for
+ * manual recovery. The file name uses valid syntax and enters the ownership pairing check; its
+ * content is explicitly unknown and carries no fabricated PID or successful stop fields. After
+ * removing the test-created member, maintenance runs again to verify this error branch also reclaims
+ * the transaction and cooperative lock on exit.
  */
 test("unknown offline process member blocks maintenance and remains intact", async () =>
     profile(async (root) => {
@@ -273,9 +300,12 @@ test("unknown offline process member blocks maintenance and remains intact", asy
     }));
 
 /**
- * 缓存创建时间和磁盘修改时间即使很旧，也不能替代本机首次可信观察；首次维护只登记年龄并保留实际文件。
- * 合成目录没有签名库存，验签失败也可能保留，因此仅检查目录存在不足以证明可信计龄正确。
- * 必须只读核对已提交的时间并保存索引及成员原字节；该场景不证明正式签名缓存退休。
+ * Even if the cached creation time and on-disk modification time are old, they cannot replace the
+ * local first trusted observation; the first maintenance only records age and retains the actual file.
+ * The synthetic directory has no signature inventory, and it may also be retained when signature
+ * verification fails, so merely checking that the directory exists does not prove trusted ageing is
+ * correct. The committed time must be checked read-only, and the index and original member bytes
+ * preserved; this scenario does not prove retirement of a formally signed cache.
  */
 test("old cache mtime starts ageing at first observation", async () =>
     profile(async (root) => {
@@ -301,8 +331,10 @@ test("old cache mtime starts ageing at first observation", async () =>
             before = Date.now();
         assert.deepEqual(await pruneLocalProfile(root, { workspaceId, bundleDays: 1 }), { ...empty, retained: 1 });
         /**
-         * 只读查询必须先确认维护实际提交了生命周期行，查询自身不能补建缺失行，否则会把未保存观察起点误判为成功。
-         * 上下界紧贴维护调用采样，之后的查询耗时不能扩大允许的首次观察时间窗口。
+         * The read-only query must first confirm that maintenance actually committed the lifecycle row;
+         * the query itself cannot create a missing row, or an unsaved observation start would be misjudged
+         * as success. The lower and upper bounds are sampled tightly around the maintenance call, so later
+         * query time cannot widen the permitted first-observation window.
          */
         const after = Date.now();
         const observed = persisted(
@@ -321,10 +353,14 @@ test("old cache mtime starts ageing at first observation", async () =>
     }));
 
 /**
- * 上传完成的真实未派生取消运行按可信年龄退休，批次上限限制每次候选数，元数据退休后仍须保留上传幂等标识。
- * 元数据一期早于原始三日期限，两天时仍需保留；四天时两个期限满足，批次一必须逐运行前进。
- * 同龄未上传和上传失败运行提供对照，不能因取消或到期而丢失报告、重试状态及错误码。
- * 日期替身只启用 Date，测试框架在结束时恢复；每次推进前维护已完整取得并释放真实锁。
+ * A real unspawned cancellation whose upload completed retires by trusted age; the batch limit
+ * caps the candidates per pass, and the upload idempotency identifier must still be retained after
+ * metadata retirement. Metadata phase one comes before the original three-day limit, so the run is
+ * still retained at two days; at four days both limits are satisfied, and batch one must advance
+ * run by run. Same-age runs whose upload is pending or failed provide a control, and reports, retry
+ * state, and error codes must not be lost due to cancellation or expiry. The date double enables
+ * only Date, and the test framework restores it at the end; before each advance, maintenance has
+ * fully acquired and released the real lock.
  */
 test("uploaded unspawned cancellations retire in batches while pending uploads survive", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1) });
@@ -356,8 +392,10 @@ test("uploaded unspawned cancellations retire in batches while pending uploads s
         const store = await LocalStore.open(directory);
         try {
             /**
-             * 完整报告读取应在元数据退休后明确拒绝，运行级原始退休事实继续可查，重复上传不应复活已删除的报告正文。
-             * 原始停止表仍需与报告中的范围配对，只有结果对象携带停止声明不足以证明最小事实保留。
+             * Full report reads should be explicitly rejected after metadata retirement, run-level raw
+             * retirement facts remain queryable, and a repeated upload must not revive the deleted report body.
+             * The raw stop table must still be paired with the scope in the report; a stop declaration carried
+             * only by the result object is not enough to prove minimal fact retention.
              */
             for (const report of uploaded) {
                 assert.throws(() => store.result(workspaceId, report.localRunId), /LOCAL_RUN_RETIRED/);
@@ -381,10 +419,13 @@ test("uploaded unspawned cancellations retire in batches while pending uploads s
 });
 
 /**
- * 两个工作区在同一档案内保存同龄且已上传的取消运行，维护其中一个工作区不得触碰另一个已完全符合年龄的候选。
- * 相同上传、停止及年龄排除其他保留条件遮蔽授权错误；选中工作区实际退休才构成有效对照。
- * 先只读比较另一工作区生命周期、上传状态及原始停止回执，再读报告，避免访问刷新掩盖跨区修改。
- * 这覆盖运行退休授权，不代表签名缓存跨工作区引用已经验收。
+ * Two workspaces hold same-age, already uploaded cancelled runs in the same archive; maintaining
+ * one workspace must not touch the other candidate that fully meets the age criterion. Identical
+ * upload, stop, and age rule out other retention conditions masking an authorization bug; only
+ * actual retirement in the selected workspace constitutes a valid control. First compare the other
+ * workspace's lifecycle, upload state, and raw stop receipt read-only, then read the report, so access
+ * refreshes cannot hide cross-workspace modifications. This covers run retirement authorization
+ * and does not mean cross-workspace references of the signed cache have passed acceptance.
  */
 test("pruning one workspace preserves another eligible uploaded run", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1) });
@@ -427,10 +468,14 @@ test("pruning one workspace preserves another eligible uploaded run", async (t) 
 });
 
 /**
- * 单项证据退休必须核对实际字节和单链接身份，摘要错误与硬链接都应保留原文件，不能在返回失败前先删除内容。
- * 错误摘要保持大小相同，硬链接保持内容相同，分别隔离内容核验与对象共享身份两个拒绝原因。
- * 移除测试自建链接后才允许删除；原路径真实缺失与重复调用共同观察单文件退休和幂等重做。
- * 这里直接验证受限适配器，不伪造带证据的未派生报告，也不替代多文件墓碑恢复测试。
+ * Single-evidence retirement must check the actual bytes and single-link identity; a digest mismatch
+ * or hard link should both preserve the original file, and content must not be deleted before
+ * returning a failure. The wrong digest keeps the same size and the hard link keeps the same content,
+ * isolating the two rejection reasons of content verification and object sharing identity. Only
+ * after removing the test-created link is deletion allowed; the genuine absence of the original path
+ * and a repeated call together observe single-file retirement and idempotent redo. This directly
+ * verifies the restricted adapter and does not fabricate an unspawned report with evidence, nor
+ * replace the multi-file tombstone recovery test.
  */
 test("evidence retirement rejects changed identity and deletes only verified bytes", async () =>
     profile(async (root) => {

@@ -1,6 +1,8 @@
 /**
- * 生命周期回归使用真实本机 HTTP 与 Playwright 响应对象，仅路由分派由确定性替身控制；替身显式模拟卸载时自动继续的行为，
- * 证明正文失败后不会重复处理回执，并检查响应、上下文与编译器清理。
+ * The lifecycle regression uses real local HTTP and Playwright response objects, with only route dispatch
+ * controlled by a deterministic stand-in; the stand-in explicitly mimics the auto-continue on uninstall,
+ * proving that a receipt is not processed twice after a body failure and checking response, context, and
+ * compiler cleanup.
  */
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -11,8 +13,10 @@ import { withCleanup } from "../../support/case-profile-cleanup.js";
 import { holdValidationReceipt } from "../../support/hold-validation-receipt.js";
 
 /**
- * 上游只发送固定非认证正文，真实响应需要读取和释放；处理计数由替身维护以复现默认卸载的自动继续，独立事件序列记录回调
- * 实际返回与编译器关闭，而不是以请求失败标志猜测生命周期。
+ * The upstream sends only a fixed non-authentication body, and the real response must be read and released;
+ * processing counts are maintained by the stand-in to reproduce the default-uninstall auto-continue, and an
+ * independent event sequence records the callback's actual return and compiler shutdown rather than guessing
+ * the lifecycle from a request failure flag.
  */
 async function fixture(
     faults: {
@@ -128,8 +132,10 @@ async function fixture(
 }
 
 /**
- * 正文在真实回执被持有后故意抛出，清理必须等回调完成再精确卸载，并独立关闭编译器；此断言直接捕获旧实现的自动继续与重复
- * fulfill，不能因为请求 failure 为空就认定路由仍未被处理。
+ * After the real receipt is held, the body deliberately throws; cleanup must wait for the callback to finish
+ * before uninstalling precisely and must shut down the compiler independently. This assertion directly catches
+ * the old implementation's auto-continue and duplicate fulfill, and must not conclude the route is still
+ * unhandled just because request failure is empty.
  */
 test("held receipt body failure settles callback before unroute and closes compiler", async () => {
     const owned = await fixture();
@@ -172,8 +178,10 @@ test("held receipt body failure settles callback before unroute and closes compi
 });
 
 /**
- * 正文和路由回调同时失败时，两者原始对象及先后次序必须保留；回调异常不能阻止精确卸载与编译器关闭，也不能逃出分派回调
- * 成为额外未处理拒绝，或让等待已交付信号的测试永久挂起。
+ * When the body and the route callback fail together, both original objects and their order must be preserved;
+ * a callback exception must neither prevent precise uninstall and compiler shutdown nor escape the dispatch
+ * callback to become an extra unhandled rejection or leave a test waiting on the delivered signal pending
+ * forever.
  */
 test("held body and callback failures preserve both originals while cleanup completes", async () => {
     const owned = await fixture({ fulfill: true });
@@ -213,8 +221,10 @@ test("held body and callback failures preserve both originals while cleanup comp
 });
 
 /**
- * 正常交付、实际取消信号、获取失败及交付失败共用等待接口，失败只抛出一次而清理仍会执行；取消只回收真实响应，不调用人为
- * abort，也不把取消状态伪装成已经成功交付给页面。
+ * Normal delivery, an actual cancellation signal, fetch failure, and delivery failure share the wait
+ * interface; failure is thrown only once while cleanup still runs. Cancellation reclaims only the real
+ * response, calls no artificial abort, and does not disguise the canceled state as a successful delivery to
+ * the page.
  */
 for (const scenario of ["success", "cancel", "fetch", "fulfill", "dispose"] as const) {
     test(`receipt ${scenario} settles delivery and releases owned resources`, async () => {
@@ -265,8 +275,9 @@ for (const scenario of ["success", "cancel", "fetch", "fulfill", "dispose"] as c
 }
 
 /**
- * 屏障卸载、响应释放与编译器停止也可能各自失败，嵌套结算须保留所有叶子错误的原始身份及发生顺序；正文主因仍在最外层，
- * 任一较早错误均不能使较晚资源清理失去执行机会。
+ * Barrier uninstall, response release, and compiler shutdown may each fail; nested settlement must preserve the
+ * original identity and occurrence order of all leaf errors. The body's primary cause remains outermost, and
+ * no earlier error may deprive a later resource cleanup of its chance to run.
  */
 test("body callback disposal unroute and compiler errors retain order and original objects", async () => {
     const owned = await fixture({ fulfill: true, dispose: true, unroute: true, compiler: true });

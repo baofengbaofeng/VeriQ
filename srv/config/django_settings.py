@@ -1,4 +1,7 @@
-"""集中声明控制面 ASGI 进程和 Django 应用的设置，业务会话与数据库连接仍由控制面服务按安装接管。"""
+"""Centralize settings for the control-plane ASGI process and Django apps; business sessions.
+
+Database connections are still taken over by the control-plane service per installation.
+"""
 
 from secrets import token_hex
 

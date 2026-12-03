@@ -1,5 +1,6 @@
 /**
- * 卡片表单和会话并列挂载。只有显式打开且仍受同一轮次、工作区授权的卡片能取得带操作来源的请求信号。
+ * Card forms are mounted side by side with the conversation. Only a card that is explicitly open and still covered by
+ * the same round and workspace authorization can obtain a request signal carrying the operation source.
  */
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { scopeAgentFormSignal } from "../../transport/api";

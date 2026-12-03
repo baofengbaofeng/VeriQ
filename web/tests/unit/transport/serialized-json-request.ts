@@ -1,5 +1,6 @@
 /**
- * 已序列化的大表快照保留正文和宿主边界，不重复编码或改变 IPC 形状。
+ * An already serialized large table snapshot preserves the body and host boundary without re-encoding or
+ * changing the IPC shape.
  */
 import assert from "node:assert/strict";
 import test from "node:test";

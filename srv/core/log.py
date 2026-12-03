@@ -1,4 +1,7 @@
-"""将服务端和依赖库的日志统一渲染到诊断流，关联当前链路并隔离敏感依赖的原始消息与异常内容。"""
+"""Uniformly render server and dependency logs to the diagnostic stream, correlate the current trace.
+
+Isolate raw messages and exception contents of sensitive dependencies.
+"""
 
 from datetime import UTC, datetime
 import logging
@@ -54,7 +57,10 @@ def _trace_fields() -> dict[str, str]:
 
 
 def log(tag: str, event: str, *, level: int = NOTICE, **fields: Any) -> None:
-    """发出调用方预先筛选的结构化字段，链路标识取自当前任务上下文，并保留业务调用点作为日志源位置。"""
+    """Emit structured fields pre-filtered by the caller; trace identifiers come from the current task context.
+
+    The business call site is preserved as the log source location.
+    """
     if _logger.isEnabledFor(level):
         context = _trace_fields()
         for key in ("traceid", "spanid", "request_id"):
@@ -71,7 +77,10 @@ def log(tag: str, event: str, *, level: int = NOTICE, **fields: Any) -> None:
 
 
 class LogFormatter(logging.Formatter):
-    """以统一协议渲染业务日志及依赖诊断，敏感依赖仅保留来源和异常类型，防止原始请求或错误详情外泄。"""
+    """Render business logs and dependency diagnostics under a unified protocol.
+
+    Sensitive dependencies retain only the source and exception type to prevent leaking raw requests or error details.
+    """
 
     def format(self, record: logging.LogRecord) -> str:
         level = _LEVEL_NAMES.get(record.levelno, "NOTICE")
@@ -104,16 +113,21 @@ class LogFormatter(logging.Formatter):
 
 
 def configure_logging() -> None:
-    """为独立服务进程设置标准错误诊断流和统一渲染器，默认记录通知及以上级别，并归并依赖的独立处理器。"""
+    """Configure the standard error diagnostic stream and unified renderer for standalone service processes.
+
+    Default to NOTICE and above, and merge dependencies' own handlers.
+    """
     level = _LEVELS.get(os.environ.get("LOG_LEVEL", "").strip().upper(), NOTICE)
     handler = logging.StreamHandler()
     handler.setLevel(level)
     handler.setFormatter(LogFormatter())
     logging.basicConfig(handlers=[handler], level=level, force=True)
-    # 标准日志处理器的调试错误输出会回显原始消息与参数，此处关闭该旁路，确保诊断仍经过统一渲染器。
+    # The standard logging handler's debug error output echoes raw messages and arguments; disable that bypass here so
+    # diagnostics still go through the unified renderer.
     logging.raiseExceptions = False
     _logger.setLevel(level)
-    # 导入时已有独立处理器的依赖也须经过脱敏边界，直接遍历注册表以覆盖尚未创建父级的点分名称日志器。
+    # Dependencies that already had their own handlers at import time must also pass through the redaction boundary;
+    # walk the registry directly to cover dotted-name loggers whose parents are not yet created.
     for dependency in logging.Logger.manager.loggerDict.copy().values():
         if not isinstance(dependency, logging.Logger):
             continue

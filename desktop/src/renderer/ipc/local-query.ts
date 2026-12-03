@@ -6,7 +6,8 @@ import type { ResourceRead, TableCommand } from "../../shared/local-query";
 import { LocalResourceAdapter } from "@veriq/web/desktop";
 
 /**
- * 取消请求时丢弃已经到达的宿主回执，本机资源适配器通过明确的业务命令查询，离线正文始终留在设备内。
+ * When a request is cancelled, an already arrived host receipt is discarded, and the local resource adapter queries
+ * through explicit business commands; offline payloads always remain on the device.
  */
 export async function readLocal<T>(command: LocalOperation, signal?: AbortSignal): Promise<T> {
     signal?.throwIfAborted();
@@ -27,7 +28,8 @@ export function localTables(
     async function call<T>(command: Command, signal?: AbortSignal): Promise<T> {
         return submitLocalTable<T>(send, { ...command, workspaceId, ...(bundleId ? { bundleId } : {}) }, signal);
     }
-    // 共享编辑器已持有 JSON 快照，本机适配器只做一次字节编码，宿主直接转移缓冲区并由工作线程验证正文。
+    // The shared editor already holds a JSON snapshot, so the local adapter performs byte encoding once, and the host
+    // transfers the buffer directly while the worker validates the payload.
     const rowBytes = (rows: Parameters<TemporaryTableTransport["create"]>[1]) =>
         new TextEncoder().encode(typeof rows === "string" ? rows : JSON.stringify(rows));
     return {
@@ -63,7 +65,8 @@ export function localTables(
     };
 }
 /**
- * 快照正文和源码标识只在选择对应资源时读取，首页、版本选项与依赖图不预先加载整个签名包。
+ * Snapshot payloads and source identifiers are read only when the corresponding resource is selected; the home page,
+ * version options, and dependency graph do not preload the entire signed package.
  */
 export async function localResources(bundleId: string): Promise<ResourceAdapter> {
     const { workspaceId } = await readLocal<AgentState>({ operation: "status" });

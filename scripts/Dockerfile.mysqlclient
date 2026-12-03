@@ -1,7 +1,8 @@
-# 在与控制镜像相同的 Debian glibc 基线上生成可离线安装的 CPython 3.12 驱动。
+# Build an offline-installable CPython 3.12 driver on the same Debian glibc baseline as the control image.
 FROM python:3.12.14-slim-bookworm@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e AS toolchain
 
-# 快照关闭时效检查，保留 Debian 签名和索引摘要验证，固定编译器、OpenSSL、zlib 及修复工具的字节来源。
+# Disable snapshot expiry checks while retaining Debian signature and index digest verification, and pin the byte
+# sources of the compiler, OpenSSL, zlib, and repair tools.
 RUN set -eu; \
     rm -f /etc/apt/sources.list.d/debian.sources; \
     snapshot=https://snapshot.debian.org/archive; \
@@ -22,7 +23,8 @@ WORKDIR /build
 COPY tools/ /build/tools/
 COPY mysqlclient-*.tar.gz mariadb-connector-c-3.4.8.tar.gz /build/
 
-# 认证插件必须随库内置，auditwheel 只补齐 ELF 的显式依赖，无法自动复制运行期动态加载的插件。
+# Authentication plugins must be built into the library; auditwheel only resolves explicit ELF dependencies and cannot
+# automatically copy plugins that are loaded dynamically at runtime.
 RUN --network=none set -eu; \
     mkdir -p /build/connector /build/mysqlclient /build/raw /package; \
     tar -xzf /build/mariadb-connector-c-3.4.8.tar.gz -C /build/connector --strip-components=1; \
@@ -50,7 +52,8 @@ RUN --network=none set -eu; \
     mv /opt/connector /build/used-connector; \
     python -m pip install --no-deps --no-index --only-binary=:all: /package/*.whl
 
-# 用安装后的扩展查找 MySQL 8.4 常用认证插件，构建目录中的连接库已移走。
+# Use the installed extension to locate the authentication plugins commonly used by MySQL 8.4; the connection library
+# from the build directory has already been moved away.
 RUN --network=none python -I -B - <<'PY'
 import ctypes
 import MySQLdb._mysql

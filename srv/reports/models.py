@@ -1,4 +1,4 @@
-"""映射由 Django 安装迁移建立的现行物理表。"""
+"""Map the current physical tables created by Django installation migrations."""
 
 from __future__ import annotations
 
@@ -9,7 +9,10 @@ from srv.persistence.optional_values import ABSENT_TIME
 
 
 class OfflineImportRow(PublishedRow):
-    """将历史离线运行关联到工作区、签名资源包及服务端运行，分别保存客户端声明与服务端核验结果。"""
+    """Link historical offline runs to the workspace, signed resource bundle, and server run.
+
+    Client declarations and server verification results are stored separately.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -22,13 +25,20 @@ class OfflineImportRow(PublishedRow):
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
     class Meta(PublishedRow.Meta):
-        """导入业务编号用于关联离线尝试，原本地运行编号和资源包来源保留在现有导入物理表中。"""
+        """The import business ID links offline attempts.
+
+        The original local run ID and resource bundle source stay in the existing import physical
+        table.
+        """
 
         db_table = "veriq_offline_imports"
 
 
 class OfflineAttemptRow(PublishedRow):
-    """按导入记录和本地尝试标识保存离线结果，关联服务端用例、尝试序号与规范化的事实及文档。"""
+    """Store offline results by import record and local attempt ID.
+
+    Server cases, attempt sequence numbers, and normalized facts and documents are linked.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -42,13 +52,19 @@ class OfflineAttemptRow(PublishedRow):
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
     class Meta(PublishedRow.Meta):
-        """离线尝试表保留本地与服务器业务标识的对应关系，报告可在对应运行范围内恢复尝试历史。"""
+        """The offline attempt table keeps local-to-server business ID correspondence.
+
+        Reports can restore attempt history within the corresponding run scope.
+        """
 
         db_table = "veriq_offline_attempts"
 
 
 class OfflineImportUploadRow(PublishedRow):
-    """离线补传记录绑定工作区、资源包和本地运行及尝试，保存制品路径、摘要、大小和上传状态。"""
+    """Offline upload records bind workspace, resource bundle, local run, and attempt.
+
+    Artifact path, digest, size, and upload state are stored.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -69,13 +85,20 @@ class OfflineImportUploadRow(PublishedRow):
     expired_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
     class Meta(PublishedRow.Meta):
-        """将待导入文件映射到离线上传物理表，通过工作区、签名资源包与本地尝试定位对应的导入。"""
+        """Map pending import files to the offline upload physical table.
+
+        The corresponding import is located through workspace, signed resource bundle, and local
+        attempt.
+        """
 
         db_table = "veriq_offline_import_uploads"
 
 
 class AttemptUploadRow(WorkspaceMetricRow):
-    """在线上传将内容或暂存元数据关联到当前尝试，保存大小、内容摘要以及完成和过期状态。"""
+    """Online uploads link content or staging metadata to the current attempt.
+
+    Size, content digest, and completion and expiry states are stored.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     attempt_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -90,13 +113,21 @@ class AttemptUploadRow(WorkspaceMetricRow):
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
     class Meta(WorkspaceMetricRow.Meta):
-        """将上传业务编号映射到尝试暂存表，完成状态和过期标记供发布流程区分可用与待清理内容。"""
+        """Map the upload business ID to the attempt staging table.
+
+        Completion state and expiry markers let publishing distinguish usable and to-be-cleaned
+        content.
+        """
 
         db_table = "veriq_attempt_uploads"
 
 
 class ArtifactRow(WorkspaceMetricRow):
-    """制品以工作区与内容摘要组织，保存大小、媒体类型和存储实例，明确区分内联内容及过期或删除。"""
+    """Artifacts are organized by workspace and content digest.
+
+    Size, media type, and storage instance are stored, clearly separating inline content and
+    expired or deleted content.
+    """
 
     size_bytes: models.IntegerField[int, int] = models.IntegerField()
     has_expired_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
@@ -115,13 +146,19 @@ class ArtifactRow(WorkspaceMetricRow):
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
     class Meta(WorkspaceMetricRow.Meta):
-        """现行制品表以摘要和存储实例保留内容身份，存在标记用于区分未保存内联内容和空内容。"""
+        """The current artifact table preserves content identity by digest and storage instance.
+
+        Presence flags distinguish unsaved inline content from empty content.
+        """
 
         db_table = "veriq_artifacts"
 
 
 class ArtifactDeletionRow(WorkspaceMetricRow):
-    """制品删除记录随工作区、摘要和存储实例定位目标，完成时刻用于区分待处理与已执行删除。"""
+    """Artifact deletion records locate targets by workspace, digest, and storage instance.
+
+    The completion time distinguishes pending from executed deletion.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     sha256: models.CharField[str, str] = models.CharField(max_length=64)
@@ -134,13 +171,19 @@ class ArtifactDeletionRow(WorkspaceMetricRow):
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
     class Meta(WorkspaceMetricRow.Meta):
-        """删除队列复用制品的物理存储身份字段，已删除状态通过时刻及其存在标志表达处理结果。"""
+        """The deletion queue reuses the artifact's physical storage identity fields.
+
+        Deleted state expresses the processing result through the time and its presence flag.
+        """
 
         db_table = "veriq_artifact_deletions"
 
 
 class ArtifactPublicationRow(WorkspaceMetricRow):
-    """发布记录保存工作区、内容摘要和存储后端，并区分在线尝试上传与离线导入上传的来源编号。"""
+    """Publish records store workspace, content digest, and storage backend.
+
+    The source IDs of online attempt uploads and offline import uploads are distinguished.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     sha256: models.CharField[str, str] = models.CharField(max_length=64)
@@ -154,6 +197,9 @@ class ArtifactPublicationRow(WorkspaceMetricRow):
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
     class Meta(WorkspaceMetricRow.Meta):
-        """发布状态沿用现行物理行，在线和离线来源分别映射并各自记录对应上传编号的存在标志。"""
+        """Publish state reuses the current physical row.
+
+        Online and offline sources map separately, each recording the presence flag of its upload ID.
+        """
 
         db_table = "veriq_artifact_publications"

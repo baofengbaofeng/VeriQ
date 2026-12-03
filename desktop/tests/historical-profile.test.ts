@@ -11,7 +11,8 @@ import { randomUUID } from "node:crypto";
 import { LocalReports } from "../../runtime/src/offline/reports.ts";
 
 /**
- * 旧格式兼容数据经真实本机读取器保持空间隔离和离线门禁，验证当前产品的读取行为，而非只核对测试构造器自身返回值。
+ * Old-format compatibility data passes through the real local reader while preserving space isolation and the
+ * offline gate, verifying the current product's read behavior rather than only the test constructor's own returns.
  */
 test("retained compatibility reports preserve workspace authorization and blocked provenance", async (t) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "veriq-historical-profile-")));
@@ -31,7 +32,8 @@ test("retained compatibility reports preserve workspace authorization and blocke
 });
 
 /**
- * 历史归属、用例计数和事件断点以同一真实档案验证，越过旧的一万条快照上限仍能直接读取最新已记录序号。
+ * Historical ownership, case counts and event breakpoints are verified against the same real archive, and the
+ * latest recorded sequence is still directly readable beyond the old ten-thousand-row snapshot limit.
  */
 test("local report IPC scopes every collection, count and event continuation to its durable run", async (t) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "veriq-page-report-")));

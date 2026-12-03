@@ -1,5 +1,6 @@
 /*
- * 顶栏保留 TailAdmin 的右对齐弹层、未读圆点和独立滚动列表；宽度限制在可见区域内，长摘要不扩大外壳。
+ * The top bar keeps TailAdmin's right-aligned popover, unread dot, and independently scrolling list;
+ * width stays within the visible area so long summaries do not widen the shell.
  */
 .vq-notification-anchor {
     position: relative;

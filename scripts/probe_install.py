@@ -1,8 +1,10 @@
-"""此独立探测程序通过干净虚拟环境的隔离解释器执行，启动安装后的真实生产 CLI 并核对 HTTP 路由；代码不导入仓库模块，
-能够发现开发 checkout 隐式补齐资源的包装缺陷。
+"""Run under a clean isolated interpreter, start the installed production CLI, and verify HTTP routes.
 
-进程环境没有 Node、pnpm 或 Chrome 的可执行搜索路径。包文件改成只读，制品与状态目录使用独立临时数据根。
-使用没有外部依赖的静态启动场景，核对服务存活与业务就绪的不同结果。数据库和制品存储的生产就绪在目标部署单独验收。
+The standalone probe imports no repository modules, so packaging defects that a development checkout implicitly fills
+in can be exposed. The process environment has no executable search path for Node, pnpm, or Chrome. Package files are
+made read-only, and artifact and state directories use an independent temporary data root. A static startup scenario
+with no external dependencies distinguishes service liveness from business readiness. Production readiness of the
+database and artifact storage is accepted separately in the target deployment.
 """
 
 import importlib.metadata
@@ -42,7 +44,8 @@ config.write_text(
             "port": port,
             "environment": "production",
             "artifact_directory": str(data),
-            # FILE 服务启动时需要用真实 MySQL 核对卷绑定，静态安装探测使用只有本地占位端点的 S3 配置隔离外部依赖。
+            # FILE service startup needs a real MySQL to verify volume binding; the static install probe isolates
+            # external dependencies with an S3 configuration containing only a local placeholder endpoint.
             "artifact_backend": "S3",
             "artifact_s3_bucket": "veriq-install-probe",
             "artifact_s3_endpoint": "http://127.0.0.1:1",
@@ -76,7 +79,8 @@ with (
     ) as process,
 ):
     try:
-        # 独立解释器冷启动会加载冻结依赖和生产应用，为繁忙构建机保留有限等待时间，每条接口的响应期限仍按请求独立计算。
+        # A cold start of the standalone interpreter loads frozen dependencies and the production app; reserve bounded
+        # wait time for busy build machines, while each route response deadline is still computed independently.
         deadline = time.monotonic() + 60
         while True:
             if process.poll() is not None:

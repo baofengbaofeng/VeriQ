@@ -1,7 +1,11 @@
-"""历史仓库模块仅重导出已安装包中的标准库 HTTP 客户端，保留外部示例调用方的导入兼容性，同时确保 Cookie、CSRF、
-重定向与错误处理只有一份规范实现来源。
+"""This legacy repository module only re-exports the standard library HTTP client from the installed package.
 
-这个文件不创建请求，也不从源码目录动态查找另一份客户端。包内实现随正常 wheel 安装，不要求控制服务主机拥有 Git 或 Node。
+Preserving import compatibility for external example callers while ensuring a single authoritative implementation of
+cookies, CSRF, redirect, and error handling.
+
+This file does not create requests and does not dynamically look up another client from the source directory. The
+in-package implementation is installed with the normal wheel and does not require the control service host to have Git
+or Node.
 """
 
 from srv.examples.platform_http import NoRedirect, Platform

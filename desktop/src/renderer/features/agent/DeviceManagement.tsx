@@ -9,7 +9,8 @@ type S = PlatformComponents["schemas"];
 const bridge = window.veriq;
 
 /**
- * 工作台切换页签时保留设备登记会话、设备名称、共享选择及最近一次授权状态，重新打开登记面板时继续使用同一登记回执。
+ * When the workbench switches tabs, it retains the device enrollment session, device name, shared selection, and the
+ * most recent authorization status, and reopening the enrollment panel continues with the same enrollment receipt.
  */
 export function useDeviceManagement() {
     const [deviceName, setDeviceName] = useState("VeriQ Desktop");
@@ -41,7 +42,8 @@ interface DeviceManagementProps {
 }
 
 /**
- * 设备身份由独立后台保存，授权提交仍使用当前员工已选择的工作区，并在服务端确认后轮询登记结果。
+ * Device identity is stored by the standalone Agent, authorization submission still uses the workspace currently
+ * selected by the employee, and the enrollment result is polled after server confirmation.
  */
 export function DeviceManagement({ management, agent, workspace, language, busy, action }: DeviceManagementProps) {
     const {

@@ -1,9 +1,11 @@
 /**
- * 本文件驱动断网宿主执行离线包：不经 AgentClient、租约或平台传输：并支持显式恢复与取消时隔离未知进程（run）。
+ * This file drives an offline host to execute an offline bundle without AgentClient, lease, or platform transport, and
+ * supports explicit recovery and isolation of unknown processes on cancellation (run).
  */
 
 /**
- * 离线宿主从已安装且重新核验的包生成执行变体，用本机存储与进程监督管理尝试，全程无需 AgentClient 或平台租约。
+ * The offline host generates an execution variant from an installed and re-verified bundle and uses local storage and
+ * the process supervisor to manage the attempt, requiring no AgentClient or platform lease throughout.
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile, copyFile, readdir, rm } from "node:fs/promises";
@@ -41,7 +43,8 @@ import { readBoundedFile } from "../host/private-files.ts";
 import { developmentExecutionPaths, containedPath, type ExecutionPaths } from "../execution/paths.ts";
 import { workerEnvironment } from "../execution/worker-environment.ts";
 /**
- * 公开接口 OfflineConfig 描述断网执行所需的本机目录、浏览器与发行配置：不含任何平台租约字段（OfflineConfig）。
+ * The public interface OfflineConfig describes the local directories, browser, and release configuration required for
+ * offline execution and contains no platform lease fields (OfflineConfig).
  */
 export interface OfflineConfig {
     root: string;
@@ -50,27 +53,33 @@ export interface OfflineConfig {
     releaseDirectory: string;
     browserExecutable: string;
     /**
-     * 离线宿主从完整发行清单选择执行角色及辅助模块路径，签名包仅选择受支持引擎版本而不携带可执行路径；
-     * 源码开发调用可缺省，已安装入口必须显式提供已验证配置。
+     * The offline host selects the execution role and auxiliary module path from the complete release manifest, and the
+     * signed bundle only selects a supported engine version and carries no executable path; a source development call
+     * may omit it, and an installed entry must explicitly provide the verified configuration.
      */
     execution?: ExecutionPaths;
     /**
-     * 当前源码宿主可显式借用工厂私有品牌能力，真实平台核验后才连接 Darwin 受控后端；离线包、Job 和 renderer
-     * 不能反序列化此对象，缺失能力不会因 headless、路径或系统名称而自动开放执行。
+     * The current source host may explicitly borrow the factory's private brand capability, and connects to the Darwin
+     * controlled backend only after real platform verification; an offline bundle, Job, and renderer cannot deserialize
+     * this object, and a missing capability is not automatically opened for execution because of headless, a path, or a
+     * system name.
      */
     darwinSource?: DarwinSourceCapability;
     deviceId: string;
     debug?: boolean;
     /**
-     * 桌面宿主可以明确选择可见浏览器，默认仍保持无头执行；此字段只影响当前启动配置，不修改签名业务快照，
-     * 宿主必须先证明安装的浏览器具备所选择的显示能力。
+     * The desktop host may explicitly select a visible browser while keeping headless execution by default; this field
+     * only affects the current launch configuration and does not modify the signed business snapshot, and the host must
+     * first prove that the installed browser has the selected display capability.
      */
     headless?: boolean;
     signal?: AbortSignal;
     browsers?: Browser[];
     retry?: boolean;
     /**
-     * 可信宿主须逐项授权业务页、接口及夹具地址的覆盖，执行只修改环境的副本，原始签名快照仍可用于核验。
+     * The trusted host must authorize the override of business page, API, and fixture addresses item by item, and
+     * execution only modifies a copy of the environment while the original signed snapshot remains available for
+     * verification.
      */
     overrides?: {
         baseURL?: string;
@@ -173,7 +182,8 @@ function variants(checked: Checked, runId: string, config: OfflineConfig): Execu
         };
         const datasetId = entry.datasetVersionId ?? document.datasetVersionId;
         /**
-         * 旧签名包只解释旧版数据行。新版静态数据集必须通过联网准入冻结，种类不符仍报缺失数据集。
+         * An old signed bundle only interprets old-version data rows. A new static dataset must be frozen through
+         * online admission, and a mismatched kind still reports a missing dataset.
          */
         const dataset = datasetId ? source.assets.find((candidate) => candidate.versionId === datasetId) : undefined;
         const datasetDocument = dataset?.kind === "DATASET" ? dataset.document : undefined;
@@ -264,9 +274,10 @@ async function attempt(
     let cancellationObserver: ReturnType<typeof setInterval> | undefined;
     const controller = new AbortController();
     /**
-     * Darwin 的首次取消立即调用并保存唯一终结操作，start 尚未返回 child 时也已同步登记准入；后续轮询、存储错误和
-     * finally 共享同一预算，不以 ACK、短等待或未赋值的 child 推断已经退出或没
-     * 有派生。
+     * Darwin's first cancellation invokes and saves the single terminal operation immediately, and admission is
+     * registered synchronously even when start has not yet returned a child; later polling, storage errors, and finally
+     * share the same budget, and an ACK, short wait, or unassigned child is not used to infer that it has exited or has
+     * no descendants.
      */
     const stopOnce = (why: string) => (stopOperation ??= processes.terminateAttempt(attemptId, why));
     const unspawned = async () => {
@@ -338,7 +349,8 @@ async function attempt(
             },
         });
         if (controller.signal.aborted || store.cancelled(runId)) throw new Error("USER_CANCELLED");
-        // 启动工作进程前逐个试解析冻结的凭据版本，解析失败时立即中止，工作进程另经私有控制通道请求凭据。
+        // Before launching the worker, try to resolve each frozen credential version one by one and abort immediately
+        // on failure; the worker requests credentials separately through the private control channel.
         for (const pin of execution.secretVersions)
             await resolver.resolve({ ...context, secretRef: pin.secretRef, versionId: pin.versionId }, context);
         const release = await loadRelease(config.releaseDirectory, checked.manifest.engineVersion);
@@ -476,16 +488,19 @@ async function attempt(
             runnerExecutable: executionPaths.runnerExecutable,
         });
         /**
-         * 在尝试提交启动意图之前关闭未派生快捷路径，SQLite 提交抛错也不能继续使用内存中的旧 ALLOCATED；
-         * 只有完整成功取得新代际状态之后才允许调用原生监督器拉起进程。
+         * Close the non-derived fast path before attempting to commit the launch intent, and even if the SQLite commit
+         * throws, the old ALLOCATED in memory cannot continue to be used; only after successfully obtaining the new
+         * generation state in full may the native supervisor be called to launch the process.
          */
         spawning = true;
         owner = store.spawning(runId, attemptId, owner);
         if (controller.signal.aborted || store.cancelled(runId)) throw new Error("USER_CANCELLED");
         startIssued = true;
         /**
-         * 持久取消由另一条 SQLite 连接写入，当前 AbortSignal 不会收到通知。原生启动前开始每 100 毫秒读取一次取消状态。
-         * 等待 Chrome 或 READY 时同样执行首次停止操作，读取失败也会关闭准入。finally 清除定时器后才关闭数据库。
+         * Persistent cancellation is written by another SQLite connection, and the current AbortSignal is not notified.
+         * Before native startup, read the cancellation state every 100 milliseconds. Also perform the first stop
+         * operation while waiting for Chrome or READY, and a read failure also closes admission. Only after finally
+         * clears the timer is the database closed.
          */
         if (source)
             cancellationObserver = setInterval(() => {
@@ -573,8 +588,10 @@ async function attempt(
         stop = await stopOnce(failure ?? "COMPLETED");
         if (!stop.processStopped) throw new Error("PROCESS_STOP_UNCONFIRMED");
         /**
-         * 与线上保持独立的磁盘门禁：真实 CLI 停止之后但任何 add、哈希、证据事件和本地报告呈现之前验证最终 JSON；
-         * 错误不借用 CLI 的业务退出码或受控停止范围，私有原始目录仅在保密定稿不确定时保留用于定位。
+         * An independent disk gate from the online path: verify the final JSON after the real CLI stops but before any
+         * add, hash, evidence event, or local report presentation; an error does not borrow the CLI's business exit
+         * code or controlled stop scope, and the private raw directory is kept for diagnosis only when the confidential
+         * finalization is uncertain.
          */
         if (source) {
             if (controller.signal.aborted || store.cancelled(runId)) throw new Error(failure ?? "USER_CANCELLED");
@@ -687,7 +704,8 @@ async function attempt(
     };
 }
 /**
- * 公开函数 runOffline 校验包后在本机监督器中执行离线用例：结果写入 LocalStore：全程不创建 AgentClient。
+ * The public function runOffline verifies the bundle and then executes offline cases in the local supervisor; the
+ * result is written to LocalStore and no AgentClient is created throughout.
  */
 export async function runOffline(
     bundle: Pick<VerifiedBundle, "directory">,
@@ -731,7 +749,8 @@ export async function runOffline(
                     processStopped: false,
                 },
             ];
-            // 检查点将已结束的尝试按原顺序排在待执行项之前，使存储层在交接执行所有权时一并保存尝试历史。
+            // The checkpoint places finished attempts in their original order before pending items, so the storage
+            // layer saves attempt history together when handing over execution ownership.
             pending.unshift(...attempts);
             return {
                 schemaVersion: "1.0",
@@ -815,8 +834,9 @@ export async function runOffline(
     }
 }
 /**
- * 公开函数 recoverOffline 由原生宿主显式触发恢复或取消：对未知进程隔离容量：绝不自动释放未排空进程（
- * recoverOffline/LOCAL_OWNERSHIP_CHANGED）。
+ * The public function recoverOffline is explicitly triggered by the native host to recover or cancel, isolating
+ * capacity for unknown processes and never automatically releasing an undrained process
+ * (recoverOffline/LOCAL_OWNERSHIP_CHANGED).
  */
 export async function recoverOffline(
     root: string,

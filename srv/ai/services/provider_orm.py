@@ -1,4 +1,7 @@
-"""在已授权的工作区查询模型供应商、出口许可与费用预留，公开配置投影不读取加密密钥的内容。"""
+"""Query model providers, egress permission, and cost reservations in the authorized workspace.
+
+The public configuration projection never reads encrypted key content.
+"""
 
 from typing import Any
 from uuid import uuid4
@@ -37,7 +40,10 @@ def _provider(rows: QuerySet[AiProviderRow], identifier: str) -> AiProviderRow:
 def enabled_model_provider(
     alias: str, workspace_id: str, identifier: str, settings: Settings
 ) -> AiProviderRow:
-    """校验当前工作区的供应商状态及运营方出口许可，只查询公开配置所需字段和是否已配置密钥。"""
+    """Check the provider state and operator egress permission in the current workspace.
+
+    Only fields needed for public configuration and whether a key is configured are queried.
+    """
     row = _provider(_providers(alias, workspace_id), identifier)
     if not row.enabled:
         raise Problem(409, "AI_PROVIDER_DISABLED", "Provider is disabled")
@@ -48,7 +54,10 @@ def enabled_model_provider(
 def model_usage(
     alias: str, workspace_id: str, ids: list[str], month: str
 ) -> dict[str, tuple[int, int]]:
-    """汇总该工作区供应商的本月实际估算费用与所有月份的未结预留，不能因跨月释放未知用量。"""
+    """Aggregate this workspace provider's actual estimated cost for the month and open holds.
+
+    Open holds cover all months; unknown usage must not be released merely by crossing months.
+    """
     rows = (
         AiGenerationRow.objects.using(alias)
         .filter(workspace_id=workspace_id, provider_id__in=ids)
@@ -63,7 +72,10 @@ def model_usage(
 
 
 def model_provider_key(settings: Settings, provider: AiProviderRow) -> str:
-    """按当前工作区、供应商和版本打开模型专用加密材料，调用者仅在内存持有实际解密得到的值。"""
+    """Open model-specific encrypted material by current workspace, provider, and version.
+
+    The caller holds the actually decrypted value only in memory.
+    """
     return decode_provider_key(
         settings,
         provider.workspace_id,
@@ -85,7 +97,10 @@ def reserve_model_usage(
     reserve: int,
     data: dict[str, Any],
 ) -> AiGenerationRow:
-    """在调用方持有安装锁的事务中竞争同一月度预算，模型网络开始前记录一项可独立结算的尝试。"""
+    """Contend for the same monthly budget in the caller's installation-locked transaction.
+
+    An independently settleable attempt is recorded before the model network starts.
+    """
     limit = micros(provider.config["monthlyBudgetUsd"])
     observed = now()
     month = observed.strftime("%Y-%m")

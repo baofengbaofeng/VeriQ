@@ -1,4 +1,7 @@
-"""使用具备现行工作区读取权的员工访问校验状态，只读取与真实作业匹配的有界清单。"""
+"""Access validation state through an employee with current workspace read permission.
+
+Only bounded manifests matching the real job are read.
+"""
 
 from __future__ import annotations
 
@@ -22,7 +25,10 @@ if TYPE_CHECKING:
 
 
 def job_validation_progress(alias: str, job: JobRow) -> dict[str, Any]:
-    """以原不可变清单恢复校验修订及摘要，核对真实受管回执后再附带公开回执标识。"""
+    """Recover the validation revision and hash from the original immutable manifest.
+
+    The public receipt ID is attached only after matching the real managed receipt.
+    """
     from srv.agent.services.agent_resource_lifecycle import _unavailable
     from srv.reports.artifact_orm import read_native_artifact
     from srv.reports.models import ArtifactRow
@@ -83,7 +89,10 @@ def validation_progress(
     locator: dict[str, Any],
     settings: Settings,
 ) -> dict[str, Any]:
-    """按历史作业编号或当前确切草稿查询状态，同修订重试后的新进度仍对应独立校验作业。"""
+    """Query status by historical job ID or the exact current draft.
+
+    New progress after a same-revision retry still corresponds to an independent validation job.
+    """
     from srv.execution.models import JobRow
 
     workspace_id = workspace.business_id

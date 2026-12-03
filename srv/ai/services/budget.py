@@ -1,18 +1,20 @@
-"""统一模型调用和供应商目录使用的费用计算与公开预算投影。"""
+"""Unify cost calculation and public budget projection for model calls and provider catalogs."""
 
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
 
 def micros(value: Any) -> int:
-    """将价格输入规范为微单位整数，拒绝非有限或非法数值，micros 遵守本文件边界，失败返回稳定 Problem，
-    并在事务提交前完成全部不变量检查。
+    """Normalize a price input into a micro-unit integer and reject non-finite or invalid values.
+
+    micros follows this file's boundary and returns a stable Problem on failure, completing all
+    invariant checks before the transaction commits.
     """
     return int((Decimal(str(value)) * 1000000).to_integral_value(rounding=ROUND_CEILING))
 
 
 def provider_budget(month: str, limit: int, used: int, held: int) -> dict[str, Any]:
-    """公开按配置估算的月用量和已预留金额，将微单位转为 API 的美元数值。"""
+    """Expose the configured estimated monthly usage and held amount, converting micros to API dollars."""
     return {
         "month": month,
         "estimatedUsedUsd": used / 1000000,
@@ -23,8 +25,10 @@ def provider_budget(month: str, limit: int, used: int, held: int) -> dict[str, A
 
 
 def priced(input_tokens: int, output_tokens: int, prices: dict[str, Any]) -> int:
-    """按输入输出 token 数量与单价计算费用微单位，priced 遵守本文件边界，失败返回稳定 Problem，
-    并在事务提交前完成全部不变量检查。
+    """Calculate cost in micro units from input/output token counts and unit prices.
+
+    priced follows this file's boundary and returns a stable Problem on failure, completing all
+    invariant checks before the transaction commits.
     """
     return int(
         (

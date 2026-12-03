@@ -6,8 +6,9 @@ import schema from "../../shared/validation.generated.json" with { type: "json" 
 import catalog from "../../shared/operations.generated.json" with { type: "json" };
 
 /**
- * 云端请求策略只产生固定控制 Origin 下的相对路由，输出结构不携带任意请求头或目标地址；正文仍须通过共享契约校验，后续传
- * 输才能附加宿主会话。
+ * The cloud request policy produces only relative routes under the fixed control Origin, and the output structure
+ * carries no arbitrary headers or destination address; the payload must still pass shared contract validation before
+ * subsequent transport can attach the host session.
  */
 export interface ResolvedOperation {
     path: string;
@@ -33,16 +34,18 @@ const validator = new Ajv2020({ strict: true, allErrors: true });
 addFormats.default(validator);
 validator.addSchema(schema);
 /**
- * 宿主正文校验使用从 OpenAPI 生成的命名空间定义，只有明确存在的模式才会被调用；验证结果用于拒绝不合法的输入，不会修改
- * 正文或自动删除调用者的未知字段。
+ * Host payload validation uses namespace definitions generated from OpenAPI, and only explicitly existing schemas are
+ * invoked; the validation result rejects invalid input without modifying the payload or automatically removing a
+ * caller's unknown fields.
  */
 export const validateSchema = (name: string, value: unknown) =>
     validator.getSchema(`${schema.$id}#/$defs/api_${name}`)!(value) ? [] : ["INVALID_INPUT"];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * 查询参数按生成操作描述逐项恢复布尔、整数或引用模式，未知类型退回有界无控制字符文本；序列化使用 URLSearchParams 完成
- * 转义，调用方不能以查询字符串夹带另一条路径。
+ * Query parameters restore booleans, integers, or reference schemas item by item from the generated operation
+ * description, falling back to bounded control-character-free text for unknown types; serialization uses
+ * URLSearchParams for escaping, so callers cannot smuggle another path through the query string.
  */
 function queryValue(value: unknown, schema: Record<string, unknown>): string {
     if (schema.$ref && typeof schema.$ref === "string") {
@@ -70,8 +73,9 @@ function queryValue(value: unknown, schema: Record<string, unknown>): string {
 }
 
 /**
- * 操作解析先检查名称和正文结构，再绑定当前工作区并填充固定模板；调用者即使知道另一个空间的 UUID，也不能让当前窗口向那
- * 个空间发送资源请求。
+ * Operation resolution first checks the name and payload structure, then binds the current workspace and fills the
+ * fixed template; even if a caller knows another workspace's UUID, the current window cannot send resource requests to
+ * that workspace.
  */
 export function resolveOperation(value: unknown, workspace: string | undefined): ResolvedOperation {
     const input = object(value, ["operation", "params", "query", "data", "idempotencyKey", "agentFormTurnId"]);
@@ -96,7 +100,8 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
         if (item !== undefined) search.set(key, queryValue(item, rule.queries[key]!));
     if (search.size) path += "?" + search.toString();
 
-    // 只有两条对话提交入口可以携带编码附件，先按服务端字节限额拒绝超大正文，避免契约校验扫描无界文本。
+    // Only the two conversation submission entries may carry encoded attachments; oversized payloads are rejected
+    // first against the server byte limit, avoiding contract validation scanning unbounded text.
     const agentTurn = input.operation === "submitAgentTurn" || input.operation === "streamAgentTurn";
     const agentBodyLimit = 3 * 1024 * 1024;
     if (
@@ -106,10 +111,11 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
     )
         throw new Error("IPC_PAYLOAD_LIMIT");
 
-    // 正文类型来自生成器读取的共享契约，缺失、超大或模式不允许的额外字段均在网络调用前拒绝；通过校验只说明输入形状有效
-    // ，不替代服务端的当前角色和业务状态检查。
-    // GET 操作不能夹带正文，避免读取操作被不透明数据改变含义。
-    // 幂等键独立于请求头，以专门字段暴露给有限的导出操作。
+    // Payload types come from the shared contract read by the generator, and missing, oversized, or schema-disallowed
+    // extra fields are rejected before the network call; passing validation only means the input shape is valid and
+    // does not replace the server's current role and business state checks.
+    // GET operations cannot carry a payload, preventing a read operation's meaning from being changed by opaque data.
+    // The idempotency key is independent of headers and exposed through a dedicated field to limited export operations.
     if (rule.request ? validateSchema(rule.request, input.data).length : input.data !== undefined)
         throw new Error("IPC_PAYLOAD_INVALID");
     if (
@@ -123,7 +129,8 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
             (input.operation === "createResource" && "kind" in body && body.kind === "DATASET")) &&
         body.content.kind === "DATASET";
     if (datasetWrite) {
-        // 仅数据集写请求采用服务端十兆字节内容预算，紧凑正文单独核对，不能借用请求信封的四千零九十六字节余量。
+        // Only dataset write requests use the server's ten-megabyte content budget, with the compact payload checked
+        // separately; they cannot borrow the request envelope's four-thousand-ninety-six-byte margin.
         const limit = 10 * 1024 * 1024;
         if (
             Buffer.byteLength(JSON.stringify(input)) > limit + 4096 ||
@@ -161,8 +168,9 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
 }
 
 /**
- * 返回值投影只在对应 OpenAPI 模式完成实际校验后建立类型，尤其认证 DTO 不能在删去 CSRF 后再冒充完整 SessionDTO；调用方
- * 需要显式构造安全的公开会话形状。
+ * The return projection establishes the type only after actual validation against the corresponding OpenAPI schema; in
+ * particular, an authentication DTO cannot masquerade as a complete SessionDTO after removing CSRF. Callers must
+ * explicitly construct a safe public session shape.
  */
 export function parseSchema<Name extends string & keyof PlatformComponents["schemas"]>(
     name: Name,

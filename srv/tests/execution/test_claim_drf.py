@@ -1,4 +1,4 @@
-"""通过真实设备和 Django HTTP 验收领取范围、回执及断线后的同编号重放。"""
+"""Verify claim scope, receipts, and same-identifier replay after disconnection with a real device and Django HTTP."""
 
 import asyncio
 from datetime import timedelta
@@ -123,7 +123,8 @@ async def test_native_claim_commits_after_client_disconnect_and_recovers_same_at
     receipt = await ClaimReceiptRow.objects.using(alias).aget()
     assert attempt.business_id == receipt.attempt_id == attempt_id and receipt.has_attempt_id
     assert receipt.client_request_id == request["clientRequestId"]
-    # 等待独立请求审计提交，断开的响应与成功提交的业务领取应同时保留各自的事实及已核验归属。
+    # Wait for the independent request audit to commit; the disconnected response and the successfully
+    # committed business claim should both retain their facts and verified attribution.
     async with asyncio.timeout(5):
         while True:
             audit = (

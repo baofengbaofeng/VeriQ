@@ -158,7 +158,8 @@ function LocalChoices({ source }: { source: RecordingChoiceSource }) {
 type ScopeObservation = { workspaceId: string; reader: string | undefined; error: string | undefined };
 
 /**
- * 跨空间探针保留同一组件和源对象，用实际 hook 回执报告每次渲染的读者及错误，不在夹具外模拟状态转换。
+ * The cross-space probe keeps the same component and source object and uses the actual hook receipt to report the
+ * reader and error of each render, without simulating state transitions outside the fixture.
  */
 function ScopedSourceChoices({
     workspaceId,
@@ -175,7 +176,8 @@ function ScopedSourceChoices({
 }
 
 /**
- * 每个屏障只由对应源请求或渲染回执释放，保持真实异步先后关系，不用任意延时推测旧空间已经完成清理。
+ * Each barrier is released only by the corresponding source request or render receipt, preserving the real
+ * asynchronous ordering, and an arbitrary delay is not used to guess that the old space has finished cleanup.
  */
 function receiptBarrier() {
     let resolve!: () => void;
@@ -186,7 +188,8 @@ function receiptBarrier() {
 }
 
 /**
- * 同一源引用分别覆盖已有读者、已有错误和迟到创建三种切换，B 等待新回执时绝不暴露 A，迟到 A 只能补偿关闭。
+ * The same source reference covers three switches: an existing reader, an existing error and a late creation; when
+ * B waits for a new receipt, A is never exposed, and a late A can only compensate by closing.
  */
 async function verifyWorkspaceSourceIsolation() {
     const source: RecordingChoiceSource = {

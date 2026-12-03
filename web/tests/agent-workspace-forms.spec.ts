@@ -1,5 +1,6 @@
 /**
- * Chromium 通过正常对话取得表单卡，核对点击时的员工轮次请求和业务表单导航，再用归档证明旧的入口仍需授权。
+ * Chromium obtains a form card through a normal conversation, verifies the employee turn request and business
+ * form navigation on click, then uses archiving to prove the old entry still requires authorization.
  */
 import { randomUUID } from "node:crypto";
 import { conversationForm } from "./support/agent-conversation-form";
@@ -132,7 +133,8 @@ test("an inline notification resolves its private detail without replacing the c
         const card = page.getByRole("button", { name: "View my notifications", exact: true });
         await expect(card).toBeVisible();
         await draft.fill("Keep this pending reply");
-        // 未展示的第二个私有会话产生真实延迟投递。当前屏幕上可见的回复会按产品规则主动确认并取消投递。
+        // The unshown second private session produces a real delayed delivery. The reply visible on the
+        // current screen actively confirms and cancels delivery per product rules.
         const sessions = `/api/v1/workspaces/${workspaceId}/agent/sessions`;
         const created = await page.request.post(sessions, { headers, data: { title: "Unopened notification target" } });
         expect(created.status(), await created.text()).toBe(201);
@@ -234,7 +236,8 @@ test("desktop card opens the native destination only after reading the authorize
 });
 
 /**
- * 三类管理卡复用真实页面并只发起所属能力的读取；即使账号本身拥有系统管理权限也不会顺带加载其它目录。
+ * The three management cards reuse real pages and issue only reads for their own capability; even when the
+ * account itself has system-admin permission, other directories are not loaded incidentally.
  */
 for (const scenario of [
     {

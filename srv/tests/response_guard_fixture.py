@@ -1,4 +1,7 @@
-"""保护真实 HTTP 回归的响应正文、诊断和流内容，统一检查签发前后不得再次暴露的合成凭据。"""
+"""Protect the response bodies, diagnostics, and stream content of real HTTP regressions.
+
+Uniformly check synthetic credentials that must not be exposed again before or after issuance.
+"""
 
 import json
 from typing import Any
@@ -19,7 +22,10 @@ _FIXTURE_POSTS = {
 
 
 def _fixture_response(request: httpx.Request) -> tuple[int | None, tuple[str, ...]]:
-    """识别复用夹具的造数请求并预先验证预期状态，正常签发只能在明确成功的指定字段返回一次性凭据。"""
+    """Recognize fixture-seeding requests that reuse the guard and validate the expected status.
+
+    Normal issuance returns a one-time credential only in the designated fields on explicit success.
+    """
     path = request.url.path
     if request.method == "POST":
         if path.startswith("/api/v1/runtime/enrollments/") and path.endswith("/approve"):
@@ -33,7 +39,10 @@ def _fixture_response(request: httpx.Request) -> tuple[int | None, tuple[str, ..
 
 
 def _read_json(response: httpx.Response) -> dict[str, Any]:
-    """解析信封时使用固定失败信息，未知的非结构化正文以及未成功登记的一次性凭据不会进入回溯。"""
+    """Use a fixed failure message when parsing envelopes.
+
+    Unknown unstructured bodies and one-time credentials that were not registered do not enter the traceback.
+    """
     try:
         value = response.json()
     except ValueError:
@@ -44,14 +53,23 @@ def _read_json(response: httpx.Response) -> dict[str, Any]:
 
 
 class FixtureGuard:
-    """跟踪同一夹具已知的设备、会话及租约凭据，员工读取不发送这些令牌时也继续保护响应诊断。"""
+    """Track the device, session, and lease credentials known to the same fixture.
+
+    Continue to protect response diagnostics even when employee reads do not send those tokens.
+    """
 
     def __init__(self) -> None:
-        """初始化隔离的合成私有值集合，每个 HTTP 夹具只记录自己的签发值并在其所有请求期间复用。"""
+        """Initialize an isolated set of synthetic private values.
+
+        Each HTTP fixture records only its own issued values and reuses them across all its requests.
+        """
         self._known = {_PRIVATE, "a" * 64, "b" * 64, "operator-secret", "Long password 123!"}
 
     def check(self, text: str, request: httpx.Request) -> None:
-        """同时检查当前请求所用的凭据和之前签发的值，正文与流帧均在 JSON 解析及断言比较之前扫描。"""
+        """Check both the credentials used by the current request and previously issued values.
+
+        Scan bodies and stream frames before JSON parsing and assertion comparison.
+        """
         candidates = (
             *self._known,
             request.headers.get("authorization", "").removeprefix("Bearer "),
@@ -66,7 +84,10 @@ class FixtureGuard:
             pytest.fail("Response exposed private fixture data", pytrace=False)
 
     def _issued_text(self, response: httpx.Response, fields: tuple[str, ...]) -> str:
-        """仅从签发成功信封的约定字段摘除预期明文，同一值出现在其它字段或之后的响应时仍触发保护。"""
+        """Remove expected plaintext only from the designated fields of a successful issuance envelope.
+
+        The same value still triggers protection if it appears in other fields or later responses.
+        """
         body = _read_json(response)
         data = body.get("data")
         if not isinstance(data, dict):
@@ -80,14 +101,20 @@ class FixtureGuard:
         return json.dumps({**body, "data": masked})
 
     def _check_headers(self, response: httpx.Response, session_cookie: str | None = None) -> None:
-        """只豁免正常登录成功时明确定义的会话 Cookie 值，其它响应头保持与正文相同的凭据保护。"""
+        """Exempt only the session cookie value explicitly defined by a successful normal login.
+
+        Other response headers keep the same credential protection as bodies.
+        """
         for field, value in response.headers.multi_items():
             if field == "set-cookie" and session_cookie:
                 value = value.removeprefix(f"veriq_session={session_cookie};")
             self.check(value, response.request)
 
     async def buffered(self, response: httpx.Response) -> None:
-        """在旧造数助手读取正文之前保护响应并截住状态失败，实时流只在之后逐行读取以避免提前缓冲。"""
+        """Protect the response and intercept status failures before the legacy seeding helper reads the body.
+
+        Read live streams line by line only afterward to avoid premature buffering.
+        """
         request = response.request
         if response.status_code == 200 and request.url.path.endswith("/events/stream"):
             self._check_headers(response)

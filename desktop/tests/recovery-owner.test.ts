@@ -14,7 +14,8 @@ import { stopTestAgent } from "../../tests/e2e/agent-owner.ts";
 import { bindAgentControl } from "../../tests/e2e/agent-wire.ts";
 
 /**
- * 原始超时必须保留在框架报告中，独占文件锁仍要在同一轮回收，迟到的启动只进入清理流程且没有机会向后继步骤交付句柄。
+ * The original timeout must remain in the framework report, the exclusive file lock must still be reclaimed in
+ * the same round, and a late launch only enters the cleanup flow without a chance to hand a handle to later steps.
  */
 test("a timed out Playwright body releases its server lock and retires its late launch", async () => {
     const root = await mkdtemp(join(tmpdir(), "veriq-owner-timeout-"));
@@ -61,7 +62,9 @@ test("a timed out Playwright body releases its server lock and retires its late 
 });
 
 /**
- * 同一受控套接字先后要求不同实例凭据，状态查询完成以后替换描述文件，停止请求仍须使用最初凭据并由新实例拒绝派发。
+ * The same controlled socket first requires different instance credentials; after the status query completes the
+ * descriptor file is replaced, and the stop request must still use the original credentials and be refused dispatch
+ * by the new instance.
  */
 test("a replacement agent at the same private socket receives no authorized stop", async () => {
     const profile = await realpath(await mkdtemp("/tmp/veriq-owner-"));

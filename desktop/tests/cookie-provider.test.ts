@@ -1,6 +1,7 @@
 /**
- * 提供者测试仅使用有限合成对象和受控时钟检查已锁 Electron 的平台策略，公开探针不含用户数据；这里不会初始化 Electron、
- * 读取真实 Keychain、创建 Cookie 或把合成成功当成 Mac 原生验收。
+ * Provider tests use only bounded synthetic objects and a controlled clock to check the platform policy of the
+ * locked Electron, and the public probes contain no user data; Electron is not initialized here, no real Keychain
+ * is read, no Cookie is created, and synthetic success is not treated as Mac native acceptance.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";

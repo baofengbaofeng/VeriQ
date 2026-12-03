@@ -4,8 +4,10 @@ import test from "node:test";
 import { doctor } from "../src/diagnostics/doctor.ts";
 
 /**
- * 版本矩阵同时供发行构建与真实自检使用，测试仅替换只读的进程版本事实以覆盖当前宿主无法安装的边界；浏览器路径始终不存在
- * 且请求已取消，因此 Node 通过也不能错误申报整体可执行能力或浏览器就绪。
+ * The version matrix serves both release builds and real self-checks; tests replace only the read-only process
+ * version facts to cover boundaries that the current host cannot install. The browser path never exists and the
+ * request is already cancelled, so a Node pass must not falsely report overall executable capability or browser
+ * readiness.
  */
 test("doctor accepts stable Node24 and keeps browser readiness independent", async () => {
     const cases = JSON.parse(await readFile(new URL("./fixtures/node24-versions.json", import.meta.url), "utf8")) as {
@@ -33,8 +35,10 @@ test("doctor accepts stable Node24 and keeps browser readiness independent", asy
 });
 
 /**
- * Electron 的内嵌 Node 即使落在同一稳定大版本也不能被当作执行器，测试通过真实自检入口核对这条进程事实边界；恢复所有描
- * 述符避免影响同文件后续检查，诊断仍保留实际 Node 版本供排障。
+ * Electron's embedded Node cannot be treated as an executor even when it falls within the same stable major
+ * version; the test checks this process-fact boundary through the real self-check entry point. All descriptors
+ * are restored to avoid affecting later checks in the same file, while diagnostics still retain the actual Node
+ * version for troubleshooting.
  */
 test("doctor refuses the Electron UI runtime as an independent executor", async () => {
     const original = Object.getOwnPropertyDescriptor(process.versions, "electron");

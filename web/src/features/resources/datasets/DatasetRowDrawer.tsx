@@ -1,5 +1,6 @@
 /**
- * 新增数据行在右侧推窗中维护临时字段值，确认时按字段定义解析并校验，取消后草稿保留原状。
+ * A new data row maintains temporary field values in a right-side push drawer; confirmation parses and validates by
+ * field definitions, while cancellation leaves the draft unchanged.
  */
 import { useId, useState } from "react";
 import { accepts, validateSchema, valueType, type DataFieldV2, type DataRowV2, type JsonValue } from "@veriq/contracts";

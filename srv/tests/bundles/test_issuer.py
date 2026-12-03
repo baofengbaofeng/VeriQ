@@ -1,4 +1,7 @@
-"""在临时私有目录操作真实签发密钥，核对重启、轮换和撤销的持久状态以及缺失或不安全文件的拒绝行为。"""
+"""Operate real issuer keys in a temporary private directory.
+
+Check the persistent state of restart, rotation, and revocation, and rejection of missing or unsafe files.
+"""
 
 import base64
 import pytest
@@ -8,7 +11,11 @@ from srv.core.problem import Problem
 
 
 def test_persistent_issuer_rotation_and_monotonic_revocation(tmp_path):
-    """从磁盘重新加载签发器并验证旧签名，轮换须保留签发者标识和历史公钥，撤销状态同样须跨实例可见。"""
+    """Reload the issuer from disk and verify the old signature.
+
+    Rotation must preserve the issuer identifier and historical public keys, and revocation state must
+    likewise be visible across instances.
+    """
     path = tmp_path / "private" / "issuer.json"
     issuer = Issuer.initialize(path)
     old = issuer.public()
@@ -34,7 +41,10 @@ def test_persistent_issuer_rotation_and_monotonic_revocation(tmp_path):
 
 
 def test_issuer_missing_or_unsafe_key_never_falls_back_to_cookie_key(tmp_path):
-    """分别以未配置路径、其他用户可读的密钥文件和指向密钥的符号链接启动签发器，三种情况均应拒绝。"""
+    """Start the issuer with an unconfigured path, a key file readable by other users, and a symbolic link to the key.
+
+    Respectively; all three cases must be rejected.
+    """
     with pytest.raises(Problem) as absent:
         Issuer(None)
     assert absent.value.code == "ISSUER_UNAVAILABLE"

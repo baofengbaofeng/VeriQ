@@ -1,4 +1,7 @@
-"""用生产通知接口和真实 MySQL 事务核对未读水位、接收人、重放、撤权及到期投递。"""
+"""Verify unread watermarks, recipients, replay, revocation, and due delivery with production notification endpoints.
+
+Real MySQL transactions.
+"""
 
 import asyncio
 from pathlib import Path
@@ -21,7 +24,10 @@ _PATH = "/api/v1/notifications"
 
 @pytest.fixture
 async def inbox_store(site):
-    """建立真实管理员、工作区和两位尚无成员身份的员工，每人使用独立会话读取自己的收件箱。"""
+    """Create a real administrator, a workspace, and two employees without membership.
+
+    Each employee uses an independent session to read its own inbox.
+    """
     browser, db = site
     assert (await setup(browser)).status_code == 201
     assert (await login(browser)).status_code == 200
@@ -46,14 +52,20 @@ async def inbox_store(site):
 
 
 async def test_inbox_rollback_scope_and_mark_all_watermark(inbox_store, monkeypatch):
-    """通知与邀请共同回滚，并验证按服务器已签发水位标记已读时保留后来到达的消息。"""
+    """Roll back the notification and invitation together.
+
+    Verify that marking read up to the server-issued watermark preserves messages arriving later.
+    """
     from srv.workspaces import workspace_drf
 
     browser, _, scope, _, guest, outsider = inbox_store
     publish = workspace_drf.publish_immediate_notification
 
     def publish_then_fail(*args, **kwargs):
-        """在本事务已生成通知后制造失败，检验邀请、受众、收件箱序号必须同时回滚。"""
+        """Fail after this transaction has generated the notification.
+
+        Check that the invitation, audience, and inbox sequence must roll back together.
+        """
         publish(*args, **kwargs)
         raise IntegrityError("Synthetic notification write failure")
 
@@ -84,7 +96,10 @@ async def test_inbox_rollback_scope_and_mark_all_watermark(inbox_store, monkeypa
 
 
 async def test_notification_quick_accept_rechecks_recipient_and_is_idempotent(inbox_store):
-    """只有通知收件人可以接受邀请，重复提交返回原结果，既有成员不能再消费另一条待处理邀请。"""
+    """Only the notification recipient can accept the invitation; repeated submission returns the original result.
+
+    An existing member cannot consume another pending invitation.
+    """
     browser, _, scope, _, guest, outsider = inbox_store
     for _ in range(2):
         await invite(browser, scope, "guest@example.com")
@@ -104,7 +119,10 @@ async def test_notification_quick_accept_rechecks_recipient_and_is_idempotent(in
 
 
 async def _make_replies(database, workspace, owner, *identifiers):
-    """以真实的会话所有权和完成轮次建立待投递消息，确认路径和扫描节点读取的是同一数据库事实与收件人。"""
+    """Create pending-delivery messages with real session ownership and completed turns.
+
+    Confirm that the confirmation path and scanner nodes read the same database facts and recipient.
+    """
     alias = orm_alias(database.settings)
     from srv.agent.models import AgentHistoryTurnRow, AgentSessionRow
     from srv.notifications.notification_write_orm import record_agent_reply
@@ -114,7 +132,11 @@ async def _make_replies(database, workspace, owner, *identifiers):
     reply = "答" * 135
 
     def create() -> None:
-        """将业务行和原生通知写入同一个安装事务，供实际并发扫描识别已提交的回复，并检查接收员工的收件箱结果。"""
+        """Write business rows and native notifications in the same installation transaction.
+
+        Actual concurrent scans then recognize the committed replies, and the recipient employee's inbox
+        results are checked.
+        """
         AgentSessionRow.objects.using(alias).create(
             business_id=session_id,
             workspace_id=workspace,
@@ -154,14 +176,20 @@ async def _make_replies(database, workspace, owner, *identifiers):
 
 
 async def _bring_deliveries_due(database, owner):
-    """用当前测试账号的通知到期条件代替固定等待，保留生产数据库的实际投递与重新授权检查。"""
+    """Replace fixed waits with the current test account's notification due condition.
+
+    Retain real delivery and reauthorization checks against the production database.
+    """
     await NotificationRow.objects.using(orm_alias(database.settings)).filter(user_id=owner).aupdate(
         deliver_at=now()
     )
 
 
 async def _poll_node(database):
-    """以独立数据库连接执行一个持安装锁的真实到期投递阶段，用于两个节点竞争相同收件项。"""
+    """Run one real due-delivery phase holding the installation lock on an independent database connection.
+
+    Two nodes compete over the same inbox item.
+    """
     alias = orm_alias(database.settings)
     await run_orm_transaction(
         alias,
@@ -171,7 +199,10 @@ async def _poll_node(database):
 
 
 async def _seen(browser, scope, conversation, turn):
-    """从当前员工会话确认指定私有轮次已展示，返回公开确认结果。"""
+    """Confirm from the current employee session that the specified private turn has been displayed.
+
+    Return the public acknowledgment result.
+    """
     response = await browser.post(
         _PATH + "/agent-seen",
         json={"workspaceId": scope, "sessionId": conversation, "turnId": turn},
@@ -180,7 +211,10 @@ async def _seen(browser, scope, conversation, turn):
 
 
 async def test_agent_seen_and_revoked_membership_across_deliverers(inbox_store):
-    """并发扫描只产生一次投递，未投递前的展示确认和撤销工作区成员资格均影响实际收件箱。"""
+    """Concurrent scans produce only one delivery.
+
+    Display acknowledgment before delivery and revocation of workspace membership both affect the actual inbox.
+    """
     browser, db, scope, owner, _, outsider = inbox_store
     early, late = str(uuid4()), str(uuid4())
     conversation = await _make_replies(db, scope, owner, early, late)
@@ -200,7 +234,10 @@ async def test_agent_seen_and_revoked_membership_across_deliverers(inbox_store):
 
 
 async def test_agent_due_delivery_rechecks_membership_before_version_change(inbox_store):
-    """后台投递以扫描时的成员资格为准，撤权后抑制回复，恢复访问也不会重新投递陈旧消息。"""
+    """Background delivery uses membership at scan time.
+
+    Revoking suppresses the reply, and restoring access does not redeliver stale messages.
+    """
     browser, db, scope, owner, _, _ = inbox_store
     await _make_replies(db, scope, owner, str(uuid4()))
     await _bring_deliveries_due(db, owner)

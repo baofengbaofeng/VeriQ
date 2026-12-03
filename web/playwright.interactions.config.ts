@@ -1,7 +1,10 @@
 /**
- * 真实组件回归单独启动开发服务器，以生产组件和样式验证抽屉交互，不引入数据库、引擎或完整业务初始化。
- * 输出隔离到忽略的缓存目录，便于持续集成在失败时保留截图、追踪与结构化结果。
- * 主业务配置显式排除此文件对应的用例，因此本配置是该组件切片的唯一浏览器入口。
+ * The real component regression starts its own development server and verifies drawer interaction with
+ * production components and styles, introducing no database, engine, or full business initialization.
+ * Output is isolated to an ignored cache directory so continuous integration can retain screenshots, traces,
+ * and structured results on failure.
+ * The main business configuration explicitly excludes the cases corresponding to this file, so this config is
+ * the only browser entry for this component slice.
  */
 import { defineConfig } from "@playwright/test";
 

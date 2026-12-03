@@ -1,5 +1,6 @@
 /**
- * 通过真实工作区验证控制台表格的跨页搜索和范围重置，邀请由服务端创建，报告空状态由实际运行清单接口提供。
+ * Verify cross-page search and scope reset of console tables through a real workspace; invitations are created
+ * by the server and the report empty state comes from the actual run-list endpoint.
  */
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
@@ -83,7 +84,8 @@ test("Workspace invitation search covers records beyond the first server page", 
 });
 
 /**
- * 成员筛选通过真实目录请求解析权限范围、角色与页码。还原当前表时保留每页数量和另一张表的独立搜索。
+ * Member filtering resolves permission scope, role, and page number through real directory requests.
+ * Restoring the current table keeps the page size and the other table's independent search.
  */
 test("Members filters use server roles and reset only the current table", async ({ page }) => {
     await installed(page);

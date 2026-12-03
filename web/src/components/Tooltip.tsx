@@ -1,14 +1,16 @@
 /**
- * 提示气泡基于 Radix Tooltip 提供可访问的悬停/聚焦说明：触发器保留真实子元素，气泡经 Portal 渲染以避免被容器裁剪。用于
- * 长文案操作提示的「?」图标，短提示则直接内联展示，不经过本组件。
+ * The tooltip builds on Radix Tooltip to provide accessible hover/focus explanations: the trigger keeps the real child
+ * element, and the bubble is rendered through a Portal to avoid being clipped by a container. It is used for the "?"
+ * icon of long-copy operation hints; short hints are shown inline directly and do not go through this component.
  */
 
 import type { ReactNode } from "react";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 
 /**
- * Tooltip 公开属性：content 为提示正文，children 为触发器，side 控制气泡相对触发器的出现
- * 方向，默认顶部。delayDuration 保持默认值，避免误触时频繁弹出。
+ * Tooltip public props: content is the hint body, children is the trigger, and side controls the direction in which the
+ * bubble appears relative to the trigger, defaulting to the top. delayDuration keeps its default to avoid frequent
+ * popups on accidental touches.
  */
 export function Tooltip({
     content,

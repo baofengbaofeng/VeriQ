@@ -1,6 +1,7 @@
-"""
-VeriQ 停机备份以 MySQL 全局读锁固定所有表的同一状态，同时保存真实制品和生效密钥配置；恢复仅面向已经显式迁移的空目标，
-版本、摘要、密钥和业务引用全部匹配才可解除失败标记。
+"""VeriQ shutdown backups freeze all tables at one state with a MySQL global read lock.
+
+Backups also save real artifacts and the effective key configuration; restore only targets an explicitly migrated empty
+target, and the failure marker is cleared only when versions, digests, keys, and business references all match.
 """
 
 from __future__ import annotations
@@ -68,7 +69,11 @@ async def _run_maintenance[Result](
     alias: str,
     operation: Callable[[Callable[[], None]], Result],
 ) -> Result:
-    """取消时通知原维护线程退出，在其回滚并释放原物理锁以后再传播取消，防止后台执行已中断的恢复提交。"""
+    """Notify the original maintenance thread to exit on cancellation.
+
+    Propagate cancellation only after it rolls back and releases the original physical lock, preventing a committed
+    restore after the background execution was interrupted.
+    """
     stopped = Event()
 
     def check_cancelled() -> None:
@@ -89,9 +94,11 @@ async def _run_maintenance[Result](
 
 @contextmanager
 def maintenance_connection(alias: str, *, freeze: bool) -> Iterator[BaseDatabaseWrapper]:
-    """
-    备份与恢复在原物理 Django 会话持有同一迁移命名锁，备份额外冻结真实数据库。释放期间核对连接身份，
-    清理状态无法确认时拒绝成功，驱动错误不得触发切换会话再声明原锁已释放。
+    """Backup and restore hold the same migration named lock on the original physical Django session.
+
+    Backup additionally freezes the real database. Connection identity is checked during release, a cleanup state that
+    cannot be confirmed is rejected as success, and a driver error must not switch sessions and then claim the original
+    lock was released.
     """
     connection = connections[alias]
     connection.ensure_connection()
@@ -138,9 +145,11 @@ def maintenance_connection(alias: str, *, freeze: bool) -> Iterator[BaseDatabase
 
 
 def installed_tables(connection: BaseDatabaseWrapper) -> dict[str, tuple[str, ...]]:
-    """
-    验证目标 MySQL 版本、Django 迁移记录以及现行物理定义，再读取每张备份表的精确列顺序。
-    框架应用记录只在目标校验，不从恢复源改写；带原审计的 VeriQ 版本行仍随其他应用表备份。
+    """Validate the target MySQL version, Django migration records, and current physical definitions.
+
+    Then read the exact column order of each backup table. Framework and application records are validated only on the
+    target and not rewritten from the restore source; VeriQ version rows with original audit are still backed up with
+    other application tables.
     """
     declared = expected_tables()
     with connection.cursor() as cursor:
@@ -172,14 +181,20 @@ def installed_tables(connection: BaseDatabaseWrapper) -> dict[str, tuple[str, ..
 
 
 def _next_id(value: object, error: str) -> int:
-    """验证备份和目标表的下一个自增值是正的有符号 BIGINT，拒绝布尔值和不能写回目标的数值。"""
+    """Validate that the backup's and target table's next auto-increment value is a positive signed BIGINT.
+
+    Rejecting booleans and values that cannot be written back to the target.
+    """
     if type(value) is not int or not 1 <= value < 2**63:
         raise ValueError(error)
     return value
 
 
 def _current_auto_increments(connection: BaseDatabaseWrapper, tables: set[str]) -> dict[str, int]:
-    """读取同一数据库会话的真实自增边界，关闭当前连接的表统计缓存后在读取结束时还原其配置。"""
+    """Read the real auto-increment boundaries in the same database session.
+
+    Disable the current connection's table statistics cache, and restore its configuration when reading finishes.
+    """
     with connection.cursor() as cursor:
         cursor.execute("SELECT @@SESSION.information_schema_stats_expiry")
         expiry = cursor.fetchone()[0]
@@ -199,7 +214,10 @@ def _current_auto_increments(connection: BaseDatabaseWrapper, tables: set[str]) 
 
 
 def _snapshot_auto_increments(entries: object) -> dict[str, int]:
-    """在连接目标之前验证各归档表的自增边界，只有通过验证的范围才用于单独的 MySQL DDL 步骤。"""
+    """Validate the auto-increment boundaries of each archive table before connecting to the target.
+
+    Only the passed range is used for the separate MySQL DDL step.
+    """
     if not isinstance(entries, dict) or any(
         not isinstance(entry, dict) for entry in entries.values()
     ):
@@ -211,8 +229,10 @@ def _snapshot_auto_increments(entries: object) -> dict[str, int]:
 
 
 def _raise_auto_increment_floors(connection: BaseDatabaseWrapper, archived: dict[str, int]) -> None:
-    """
-    持维护锁提高空库的自增计数，保留已有更高值。ALTER 会隐式提交，所以在恢复业务行前执行，避免影响数据事务的原子性。
+    """Hold the maintenance lock while raising the empty database's auto-increment counters.
+
+    Keeping any existing higher value. ALTER commits implicitly, so do it before restoring business rows to avoid
+    affecting data transaction atomicity.
     """
     current = _current_auto_increments(connection, set(archived))
     quote = connection.ops.quote_name
@@ -226,7 +246,10 @@ def _require_valid_snapshot_references(
     connection: BaseDatabaseWrapper,
     witnesses: frozenset[str],
 ) -> None:
-    """逐条核对已验证的组合外键，确保全部外键恢复有效且被其他记录引用的派生行号从未被重新分配。"""
+    """Check each verified composite foreign key one by one, ensuring all foreign keys are restored effectively.
+
+    Derived row numbers referenced by other records were never reassigned.
+    """
     quote = connection.ops.quote_name
     with connection.cursor() as cursor:
         cursor.execute(
@@ -254,9 +277,10 @@ def _require_valid_snapshot_references(
 
 
 def require_quiescent(connection: BaseDatabaseWrapper) -> None:
-    """
-    停机声明之外再检查数据库中的在途任务、隔离容量、未完成发布和导出；这些状态可能仍有外部进程写入，因此无法仅靠暂停
-    HTTP 服务证明制品已经稳定，遇到任何一个就拒绝备份。
+    """Beyond the shutdown declaration, also check the database for in-flight tasks, isolated capacity.
+
+    Unfinished publications, and exports; these states may still be written by external processes, so pausing the HTTP
+    service alone cannot prove artifacts are stable, and any one of them rejects the backup.
     """
     checks = (
         ("veriq_attempts", "phase<>'FINISHED' OR capacity_state<>'RELEASED'"),
@@ -277,9 +301,11 @@ def require_quiescent(connection: BaseDatabaseWrapper) -> None:
 
 
 def key_fingerprints(settings: Settings) -> dict[str, str]:
-    """
-    只为兼容比较计算生效密钥的摘要，完整配置仅写入私有备份载荷而不输出到日志；密钥标识与字节共同参与比较，
-    防止同名密钥被错误替换后恢复出不可解密的数据库。
+    """Compute digests of effective keys only for compatibility comparison.
+
+    The complete configuration is written only to the private backup payload and never logged. The key identifier and
+    bytes both participate in the comparison, preventing a same-name key from being wrongly replaced and restoring an
+    undecryptable database.
     """
     values = {**settings.previous_master_keys, settings.master_key_id: settings.master_key}
     return {
@@ -289,11 +315,13 @@ def key_fingerprints(settings: Settings) -> dict[str, str]:
 
 
 def s3_client(settings: Settings) -> "mypy_boto3_s3.client.S3Client":
-    """
-    仅在备份中确实存在 S3 记录或恢复明确允许桶清单检查时创建真实客户端，操作使用既有 boto3 依赖与有界网络超时，
-    不改变业务存储适配器或探测策略的权限默认值。
+    """Create a real client only when S3 records actually exist in the backup or restore explicitly allows bucket.
 
-    工厂返回前已检查同一个配置对象的桶名，后续请求的类型转换只表达该检查建立的字符串约束。
+    Inventory checks; operations use the existing boto3 dependency and bounded network timeouts and do not change the
+    permission defaults of the business storage adapter or readiness strategy.
+
+    The bucket name of the same configuration object has been checked before the factory returns; later request type
+    conversions only express the string constraint established by that check.
     """
     import boto3
     from botocore.config import Config
@@ -316,9 +344,10 @@ async def backup(
     services_stopped: bool,
     configuration_path: Path,
 ) -> str:
-    """
-    操作员确认所有写入服务停止后，在同一全局读锁窗口流式导出全部真实表与外置字节并保存生效配置、签发私钥和引擎库存，
-    只有所有载荷同步完成才写入完成清单并返回摘要。
+    """After the operator confirms all write services are stopped, stream-export all real tables.
+
+    External bytes within the same global read-lock window and save the effective configuration, signing private key,
+    and engine inventory; the completion manifest is written and the digest returned only after all payloads are synced.
     """
     alias = orm_alias(db.settings)
     return await _run_maintenance(
@@ -468,8 +497,9 @@ def _backup(
         finally:
             if client:
                 client.close()
-        # 制品删除记录是防止迟到写入复活的权威，不能只备份当前存活对象；恢复在重新写入存活对象之前先重建这些零字节屏障，
-        # 精确保留旧 incarnation 的拒绝事实。
+        # Artifact deletion records are the authority that prevents late writes from resurrecting objects, so backing up
+        # only currently live objects is not enough; restore rebuilds these zero-byte barriers before rewriting live
+        # objects, accurately preserving the rejection facts of the old incarnation.
         deletion_query = (
             "SELECT workspace_id, sha256, storage_incarnation, has_storage_incarnation "
             "FROM veriq_artifact_deletions WHERE storage_backend='S3'"
@@ -524,9 +554,10 @@ async def restore(
     allow_s3_inventory: bool,
     configuration_path: Path,
 ) -> None:
-    """
-    恢复必须携带独立清单摘要和三项显式停机及空目标确认，拒绝任何版本或密钥不兼容；外部制品写入失败时保留不完整标记，
-    禁止将部分恢复的目标自动报告为可用服务。
+    """Restore requires an independent manifest digest and three explicit shutdown and empty-target confirmations.
+
+    Rejects any version or key incompatibility; an external artifact write failure keeps the incomplete marker, and a
+    partially restored target must never be reported automatically as a usable service.
     """
     alias = orm_alias(db.settings)
     await _run_maintenance(
@@ -596,7 +627,8 @@ def _restore(
     archived_settings = Settings.model_validate(
         json.loads(safe_snapshot_file(source, "configuration.json").read_text(encoding="utf-8"))
     )
-    # 已确认的清单同时约束归档和目标的签名字节，避免私有配置与实际恢复使用的签名身份不一致。
+    # The confirmed manifest also constrains the signing bytes of the archive and target, preventing the private
+    # configuration from disagreeing with the signing identity actually used for restore.
     if (
         key_fingerprints(archived_settings) != manifest["keyFingerprints"]
         or sha256(bytes.fromhex(archived_settings.signing_key.get_secret_value())).hexdigest()
@@ -703,7 +735,10 @@ def _validate_restore_tables(
     manifest: dict[str, Any],
     metadata: dict[str, tuple[str, ...]],
 ) -> None:
-    """只接受确切匹配的物理列、归档文件和空恢复数据库，保留未初始化的安装占位行及现行迁移记录规则。"""
+    """Accept only exact matching physical columns, archive files, and an empty restore database.
+
+    Preserve the uninitialized installation placeholder row and current migration-record rules.
+    """
     if set(manifest["tables"]) != set(metadata):
         raise ValueError("BACKUP_TABLE_SET_MISMATCH")
     quote = connection.ops.quote_name
@@ -743,7 +778,10 @@ def _load_restore_rows(
     metadata: dict[str, tuple[str, ...]],
     check_cancelled: Callable[[], None],
 ) -> None:
-    """在调用者单一事务按冻结列写入普通事实，关系由触发器重建，重新启用外键前校验全部数据及关系。"""
+    """Within the caller's single transaction, write ordinary facts by frozen columns.
+
+    Relations are rebuilt by triggers, and all data and relations are verified before foreign keys are re-enabled.
+    """
     witnesses = witness_tables()
     with connection.cursor() as cursor:
         cursor.execute("SET SESSION foreign_key_checks=0")
@@ -766,7 +804,8 @@ def _load_restore_rows(
                         count += 1
                 if count != entry["rows"]:
                     raise ValueError("BACKUP_ROW_COUNT_MISMATCH")
-            # 源 INSERT 已在同一连接生成派生事实，从备份只核验引用并还原派生行的审计字段。
+            # Source INSERTs have already generated derived facts on the same connection; verify references from the
+            # backup and restore the derived rows' audit fields only.
             for name in sorted(witnesses):
                 check_cancelled()
                 entry = entries[name]

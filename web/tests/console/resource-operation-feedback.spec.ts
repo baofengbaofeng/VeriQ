@@ -1,6 +1,7 @@
 import { test } from "../editor-fixture";
 /**
- * 从已保存的真实资源和模型提供方触发写入，观察统一结果弹窗，并核对写入失败仍保留后续恢复所需的草稿状态。
+ * Trigger writes from a saved real resource and model provider, observe the unified result dialog, and verify
+ * that a failed write still keeps the draft state needed for later recovery.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -17,7 +18,8 @@ import { installed } from "../support/install-console";
 test.use({ viewport: { width: 1280, height: 800 } });
 
 /**
- * 用真实服务核对成功确认与同标识冲突的反馈；第二次写入被拒绝后，输入保留在新建表单供用户直接修正。
+ * Use the real service to verify the feedback for a success confirmation and a same-identifier conflict;
+ * after the second write is rejected, the input stays in the create form for the user to correct directly.
  */
 test("resource creation reports confirmed outcomes and keeps rejected inputs", async ({ page }) => {
     await installed(page);
@@ -91,7 +93,8 @@ test("resource creation reports confirmed outcomes and keeps rejected inputs", a
 });
 
 /**
- * 另一会话归档同一个工作区后，目录回读撤销当前编辑权限，确认此前已完成的写入仍应停留在只读列表。
+ * After another session archives the same workspace, the directory re-read revokes the current edit
+ * permission, confirming that a previously completed write still remains in the read-only list.
  */
 test("resource success acknowledgement respects an archived workspace", async ({ page }) => {
     await installed(page);
@@ -123,7 +126,8 @@ test("resource success acknowledgement respects an archived workspace", async ({
 });
 
 /**
- * 设置中的名称修改、归档和恢复均核对真实写入响应与结果框；归档期间禁用草稿保存，恢复后重新开放编辑。
+ * Name changes, archiving, and restoration in settings all verify real write responses and the result box;
+ * draft saving is disabled during archiving and editing reopens after restoration.
  */
 test("resource settings report rename, archive, and restore after writes", async ({ page }) => {
     await installed(page);
@@ -230,7 +234,8 @@ test("resource save shows results and preserves recovery for a stale revision", 
 });
 
 /**
- * 草稿保存成功后让一次背景回读中断，确认新输入不随回读错误退出表单，并能用实际服务重新读取同一草稿。
+ * After a successful draft save, interrupt one background read-back, confirming that new input does not
+ * leave the form on a read-back error and that the same draft can be re-read through the real service.
  */
 test("a transient draft reload failure keeps edits made after saving", async ({ page }) => {
     await installed(page);
@@ -385,7 +390,8 @@ test("filtered dataset row edits retain their original draft positions", async (
 });
 
 /**
- * 同一个树形草稿包含两条记录与多列字段，用户可以在抽屉内横向滚动并在同一水平行编辑父节点和字段。
+ * One tree draft contains two records and several columns of fields; the user can scroll horizontally in the
+ * drawer and edit parent nodes and fields on the same horizontal row.
  */
 test("static dataset fields and records share aligned, compact rows", async ({ page }) => {
     await installed(page);
@@ -477,7 +483,8 @@ test("static dataset fields and records share aligned, compact rows", async ({ p
 });
 
 /**
- * 表单和 JSON 与版本及设置同属一级标签，验证键盘激活、未应用的 JSON 和未保存的图形编辑可以共存。
+ * Form and JSON are primary tabs alongside versions and settings, verifying that keyboard activation,
+ * unapplied JSON, and unsaved graphical edits can coexist.
  */
 test("dataset detail tabs keep both editor modes on the primary tab list", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -605,7 +612,8 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     await expect(save).toHaveClass(/\bvq-btn-secondary\b/u);
     await expect(publish).toHaveClass(/\bvq-btn-primary\b/u);
 
-    // 从源码使用 Monaco 键盘出口后仍可正常按 Tab 浏览页面，重新进入源码时恢复缩进。
+    // After leaving the source view through the Monaco keyboard exit, Tab still navigates the page normally,
+    // and re-entering the source restores indentation.
     await editor.locator(".vq-monaco .view-lines").click();
     await page.keyboard.press(process.platform === "darwin" ? "Control+Shift+m" : "Control+m");
     await page.keyboard.press("Tab");
@@ -640,7 +648,8 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     await expect(importText).toHaveValue("key,label\nbefore,Staged import");
     await expect(applyImport).toBeDisabled();
 
-    // 编译仍须拒绝待应用的源码；放弃只恢复图形草稿，随后应用的新 JSON 才替换图形数据。
+    // Compilation must still reject pending source; discarding restores only the graphical draft, and only
+    // subsequently applied new JSON replaces the graphical data.
     await json.click();
     await compile.click();
     await acknowledgeOperation(page, /Unapplied JSON changes/u, "failed");
@@ -740,7 +749,8 @@ test("provider save and Agent model settings show completed write results", asyn
 });
 
 /**
- * 在网格布局的模型目录内检查宽记录的滚动边界，浏览器仍须能定位最后一列编辑入口并打开对应表单。
+ * Check the scroll boundary of a wide record inside the grid-layout model directory; the browser must still
+ * locate the last column's edit entry and open the corresponding form.
  */
 test("wide provider values scroll inside their grid section", async ({ page }) => {
     await installed(page);

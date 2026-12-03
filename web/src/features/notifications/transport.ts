@@ -1,6 +1,7 @@
 import { pageQueryString } from "../../lib/page-query";
 /**
- * 通知传输复用 Web 会话和标准事件流解析，连接只发送失效信号，内容由各自授权的快照请求读取。
+ * Notification transport reuses the Web session and standard event-stream parsing; the connection only sends
+ * invalidation signals, while content is read through separately authorized snapshot requests.
  */
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import { ApiError, request, streamAuthorizationError, streamRequest, waitForStreamRetry } from "../../transport/api";
@@ -9,7 +10,8 @@ import type { AgentNotificationTarget, InboxNotification, InboxPage } from "./mo
 const path = "/notifications";
 
 /**
- * 所有写入均沿用已有的会话 CSRF 请求头；列表筛选与分页仅使用当前界面提交的页码和筛选条件。
+ * All writes reuse the existing session CSRF request header; list filtering and pagination use only the page
+ * number and filter conditions submitted by the current UI.
  */
 export const notificationApi = {
     list: (size: number, unread: boolean, signal: AbortSignal, page = 1, q?: string) =>
@@ -30,14 +32,16 @@ export const notificationApi = {
 };
 
 /**
- * 已展示回执只携带当前对话的三个标识，实际提交由可见性观察触发，同一轮次可由服务端幂等确认。
+ * The displayed receipt carries only the current conversation's three identifiers; the actual submission is
+ * triggered by visibility observation, and the same round can be acknowledged idempotently by the server.
  */
 export async function acknowledgeAgentReply(target: AgentNotificationTarget, signal: AbortSignal): Promise<void> {
     await request<{ acknowledged: boolean }>(`${path}/agent-seen`, "POST", target, signal);
 }
 
 /**
- * 每次连接首帧重新读取当前快照，网络断开后采用有上限的退避，服务端明确拒绝当前连接则结束订阅。
+ * Each connection's first frame re-reads the current snapshot; after a network drop it uses capped backoff, and
+ * if the server explicitly rejects the current connection, the subscription ends.
  */
 export async function observeInbox(invalidate: () => void, signal: AbortSignal): Promise<void> {
     let wait = 1000;
@@ -50,7 +54,8 @@ export async function observeInbox(invalidate: () => void, signal: AbortSignal):
                 .pipeThrough(new EventSourceParserStream({ maxBufferSize: 4096, onError: "terminate" }))
                 .getReader();
             try {
-                // 版本是服务端维护的失效标志，浏览器只需在本次连接中识别重复帧，连接重建后总是进行首次刷新。
+                // The revision is an invalidation marker maintained by the server; the browser only needs to recognize
+                // duplicate frames within this connection, and always performs a first refresh after a reconnect.
                 let revision: string | undefined;
                 while (!signal.aborted) {
                     const { done, value } = await reader.read();

@@ -1,6 +1,8 @@
-# 生成契约由 scripts/generate.ts 用 limitGeneratedWidth 统一排版，格式由生成检查逐字校验，不交 Prettier 重排。
+# Generated contracts are laid out by scripts/generate.ts through limitGeneratedWidth; the generation
+# check verifies every byte, so Prettier must not reformat them.
 packages/contracts/src/api.generated.ts
 packages/contracts/src/types.generated.ts
 
-# 历史迁移快照按 Python 迁移定义冻结，保持签出时的字节和独立结构校验。
+# Historical migration snapshots are frozen by the Python migration definitions; keep the checked-out
+# bytes and the independent structure check.
 srv/migrations/schema_*.json

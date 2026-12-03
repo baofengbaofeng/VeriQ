@@ -1,5 +1,6 @@
 /**
- * 跨语言测试工具先用宿主信任库核验离线包，再把已验证的资源快照交给共享本地界面适配器读取草稿。
+ * The cross-language test tool first verifies the offline package with the host trust store, then hands the
+ * verified resource snapshot to the shared local UI adapter to read the draft.
  */
 import assert from "node:assert/strict";
 import { verifyBundle } from "../src/offline/verify.ts";

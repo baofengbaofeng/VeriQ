@@ -1,5 +1,6 @@
 /**
- * 慢传输期间的输入版本只能保留在途和最后待发两份，重复编辑不能通过闭包队列长期保留全部大正文。
+ * During slow transport the input version may keep only the in-flight and the last pending snapshots;
+ * repeated edits must not retain every large body long-term through a closure queue.
  */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";

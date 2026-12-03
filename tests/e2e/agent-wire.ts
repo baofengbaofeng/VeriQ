@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { readPrivate } from "../../runtime/src/host/private-files.ts";
 
 /**
- * 一次清理只向已核实档案的固定套接字出示同一个实例凭据，即使原后台在状态查询后退出，新后台也无法接收它的停止命令。
+ * A single cleanup presents the same instance credential only to the fixed socket of a verified profile.
+ *
+ * Even if the original background exits after a status query, the new background cannot receive its stop command.
  */
 export async function bindAgentControl(profile: string) {
     if ((await realpath(profile)) !== profile) throw new Error("TEST_AGENT_PROFILE_CHANGED");

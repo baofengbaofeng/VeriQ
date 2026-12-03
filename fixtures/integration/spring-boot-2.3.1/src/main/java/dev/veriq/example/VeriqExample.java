@@ -5,17 +5,21 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
- * 此入口固定展示 Spring Boot 2.3.1 的 HTTP 接入方式，默认只监听本机并禁止框架启动诊断泄漏环境配置；
- * 它是被测业务示例而不是 VeriQ 控制服务或新执行引擎。
- * 业务、夹具和维护令牌由外部环境提供，未配置即拒绝启动。
- * 不连接客户业务数据库，也不包含支付、订单等真实业务调用。
- * Maven 依赖仅属于这个独立示例，不加入主仓库依赖锁。
+ * This entry point fixedly demonstrates the HTTP integration style of Spring Boot 2.3.1; by default it listens only on
+ * the local machine and forbids framework startup diagnostics from leaking environment configuration.
+ * It is a business example under test, not the VeriQ control service or a new execution engine.
+ * Business, fixture, and maintenance tokens are supplied by the external environment, and startup is refused when they
+ * are not configured.
+ * It connects to no customer business database and contains no real business calls such as payments or orders.
+ * Maven dependencies belong only to this independent example and are not added to the main repository's dependency
+ * lock.
  */
 @SpringBootApplication
 public class VeriqExample {
     /**
-     * 通过外部端口覆盖默认 loopback 地址，非本机部署必须由操作者设置受控网络与 TLS 代理；启动时不读取或打印任何令牌值
-     * ，也不自动调度维护请求或业务执行。
+     * Overrides the default loopback address through an external port; non-local deployments must have the operator set
+     * up controlled networking and a TLS proxy. Startup never reads or prints any token value, and it never
+     * automatically schedules maintenance requests or business execution.
      */
     public static void main(String[] args) {
         SpringApplication app = new SpringApplication(VeriqExample.class);

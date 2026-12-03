@@ -1,4 +1,7 @@
-"""用临时目录扩展模型工具清单，通过 Web 审批，再验证两个 MCP 实例读取同一持久化回执。"""
+"""Extend the model tool manifest with a temporary directory, approve through the web UI.
+
+Verify two MCP instances read the same persisted receipt.
+"""
 
 import asyncio
 import json
@@ -25,7 +28,10 @@ oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 @pytest.fixture(name="manifest_candidate")
 def _manifest_candidate(tmp_path, monkeypatch, oauth_deployment):
-    """扩展临时工具清单并让 HTTP 站点读取对应审批绑定，原始目录仍可用于核对工具默认未公开。"""
+    """Extend the temporary tool manifest and make the HTTP site read the corresponding approval bindings.
+
+    The original catalog remains available to verify tools are not exposed by default.
+    """
     manifest = list(manifest_entries())
     manifest.extend(
         (
@@ -90,7 +96,10 @@ async def test_manifest_only_extension_and_two_instance_receipts(
     site,
     manifest_candidate,
 ):
-    """确认扩展工具只在指定目录中可发现，并核对两个共享数据库实例的审批提交、回执和计划修订。"""
+    """Confirm extended tools are discoverable only in the specified directory, and verify approval commit, receipts.
+
+    Plan revisions across two shared-database instances.
+    """
     web, db = site
     _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     ws = await workspace(web, "catalog-extension")

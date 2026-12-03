@@ -25,8 +25,10 @@ import {
 } from "./runtime-assets-observation.ts";
 
 /**
- * 原响应头按大小写无关名称收集且保留重复事实，只允许单个无歧义值进入固定字段判断；不接受库合并后的宽松 headers 对象，也
- * 不向日志写入其它响应头、错误页、凭据或远端未经控制的消息。
+ * Raw response headers are collected by case-insensitive name with duplicate facts preserved, and
+ * only a single unambiguous value may enter fixed-field decisions. The library's merged lenient
+ * headers object is not accepted, and other response headers, error pages, credentials, or
+ * uncontrolled remote messages are never written to logs.
  */
 function header(raw: readonly string[], name: string): string | null {
     if (raw.length % 2) fail("PAYLOAD_IO");
@@ -36,8 +38,10 @@ function header(raw: readonly string[], name: string): string | null {
     return values[0] ?? null;
 }
 /**
- * 声明长度必须是单个十进制安全整数且不能包含符号、空格或逗号，正文最终仍单独累计实际长度；可空模式只供重定向无正文事实
- * 使用，真正二百响应永远要求显式 Content-Length 并匹配冻结精确长度。
+ * The declared length must be a single decimal safe integer without sign, space, or comma, and the
+ * body's actual length is still accumulated separately. Nullable mode is only for a redirect with
+ * no-body fact; a real two-hundred response always requires an explicit Content-Length matching the
+ * frozen exact length.
  */
 function length(raw: readonly string[], required: boolean): number | null {
     const value = header(raw, "content-length");
@@ -48,8 +52,10 @@ function length(raw: readonly string[], required: boolean): number | null {
     return number;
 }
 /**
- * 生产每份最终响应都经这个实际流消费者核状态、原头、精确长度和真实摘要，再以六十四 KiB 块进入事务；null 摘要只代表
- * Chrome 没有独立预期摘要，测试可用真实微型正文直接检验相同路径而不改官方常量。
+ * Each final production response passes through this actual stream consumer's check of status, raw
+ * headers, exact length, and real digest, then enters the transaction in sixty-four KiB blocks. A
+ * null digest only means Chrome has no independent expected digest, and tests may exercise the same
+ * path with a real miniature body without changing official constants.
  */
 export async function* validatedAssetBody(
     response: {
@@ -93,8 +99,10 @@ export async function* validatedAssetBody(
     if (actual !== sizeBytes || (sha256 !== null && digest.digest("hex") !== sha256)) fail("PAYLOAD_ARCHIVE_HASH");
 }
 /**
- * 环境代理及附加 CA 会改变本片冻结的 HTTPS 获取上下文，因此显式出现就拒绝而不是猜测其值是否安全；CI 清除同一列表后启动
- * 真实 CLI，默认系统 CA 本身仍是宿主信任事实而非本工具认证的发布者证明。
+ * Environment proxies and extra CAs would change the frozen HTTPS fetch context of this piece, so
+ * any explicit appearance is rejected rather than guessing whether its value is safe. CI clears the
+ * same list before starting the real CLI, and the default system CA remains a host trust fact, not
+ * publisher proof certified by this tool.
  */
 export function assertAssetTransportEnvironment(): void {
     for (const key of [
@@ -113,9 +121,11 @@ export function assertAssetTransportEnvironment(): void {
         if (Object.hasOwn(process.env, key)) fail("PAYLOAD_INPUT_INVALID");
 }
 /**
- * 每次请求拥有自己的 headers 期限及响应无进展期限，关闭事实在创建后立即注册以免丢失 close；重定向和错误页从不被排空记录
- * ，owner 销毁后必须等到 close 确认，否则标记事务保留而不能递归删除仍可能写入的目录
- * 。
+ * Each request has its own headers deadline and response no-progress deadline, and the close fact is
+ * registered immediately after creation so close is never lost. Redirects and error pages are never
+ * drained and recorded; after the owner is destroyed it must wait for close confirmation, otherwise
+ * the marker transaction is retained and a directory possibly still being written is not
+ * recursively deleted.
  */
 async function request(
     tx: ArchiveTransaction,
@@ -193,9 +203,10 @@ async function request(
     }
 }
 /**
- * 固定下载阶段顺序消费单个响应流，Node 与 checksum 完全拒绝跳转，Chrome 最多一次且只允许精确 Google 同架构目标；最终
- * body Ref 只有真实完整写入后才返回，部分正文不会进入成功获取证据或伪造结
- * 果。
+ * The fixed download stage consumes a single response stream in order; Node and checksum completely
+ * reject redirects, while Chrome allows at most one and only to the exact Google same-architecture
+ * target. The final body Ref is returned only after a real complete write, and a partial body never
+ * enters success-acquisition evidence or forges a result.
  */
 async function fetchAsset(
     tx: ArchiveTransaction,
@@ -275,8 +286,10 @@ async function fetchAsset(
 const acquisitionProgress = new WeakMap<ArchiveTransaction, { step: string; bytes: number }>();
 const acquisitionFailures = new WeakMap<object, Readonly<{ step: string; bytes: number }>>();
 /**
- * 失败计数只记录当前固定阶段实际收到的正文块字节，不保存远端正文、响应头或请求凭据；该内部生成器位于真实响应与验证器之
- * 间，因此超声明的最后一块也计入失败事实，而不会误记为已接受或已写入字节。
+ * The failure counter records only body-chunk bytes actually received during the current fixed
+ * stage and stores no remote body, response headers, or request credentials. This internal
+ * generator sits between the real response and the verifier, so a final chunk exceeding the
+ * declared size also counts as a failure fact and is never mistaken for accepted or written bytes.
  */
 async function* countedBody(response: AsyncIterable<Uint8Array>, progress: { bytes: number }) {
     for await (const chunk of response) {
@@ -285,16 +298,20 @@ async function* countedBody(response: AsyncIterable<Uint8Array>, progress: { byt
     }
 }
 /**
- * CLI 仅可读取本次真实异常绑定的有界下载失败计数，映射没有公开写入器或调用者 callback，因此不能替换传输与信任政策；返回
- * 内容只含固定阶段和实际收到字节，不改变统一 RuntimePayloadError 的冻结 DT
- * O 与首错语义。
+ * The CLI can read only the bounded download failure count bound to this run's real exception; the
+ * map has no public writer or caller callback, so transport and trust policy cannot be replaced.
+ * The returned content contains only the fixed stage and actually received bytes and does not change
+ * the frozen DTO or first-error semantics of the unified RuntimePayloadError.
  */
 export function assetAcquisitionFailure(error: unknown): Readonly<{ step: string; bytes: number }> | null {
     return error && typeof error === "object" ? (acquisitionFailures.get(error) ?? null) : null;
 }
 /**
- * 唯一顶层获取入口同步固定架构、来源和 options，再核真实来源证据及十九项宿主源码才可创建任何请求；官方描述符、URL 和限
- * 额没有可覆盖参数，输出只包含六个必要文件与默认空事务目录，不生成 Runtime 或批准布局。
+ * The single top-level acquisition entry fixes architecture, source, and options synchronously, then
+ * verifies real source evidence and the nineteen host source items before any request may be
+ * created. Official descriptors, URLs, and limits have no overridable parameters, and output
+ * contains only six required files plus a default empty transaction directory, generating no
+ * Runtime or approved layout.
  */
 export async function acquireMacRuntimeAssets(
     arch: Arch,

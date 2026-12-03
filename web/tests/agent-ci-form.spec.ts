@@ -1,5 +1,6 @@
 /**
- * 通过真实模型卡片打开内嵌 CI 管理表单，验证一次账号创建只关联发起轮次，常规页面操作不会沿用该表单来源。
+ * Open the embedded CI management form through a real model card, verifying that one account creation
+ * associates only with the initiating turn and ordinary page operations do not reuse that form origin.
  */
 import { expect, test } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";

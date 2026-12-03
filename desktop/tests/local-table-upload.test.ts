@@ -6,7 +6,8 @@ import { LocalTableUploads } from "../src/main/local/local-table-upload.ts";
 import { tableCapacityBytes, tableFrameBytes } from "../src/shared/table-transfer.ts";
 
 /**
- * 以手动发送的帧控制读取边界，先观察宿主的读取许可再中断或提交坏帧；真实端口与隔离 preload 另由原生测试覆盖。
+ * Frames sent manually control the read boundary, first observing the host's read permission and then
+ * interrupting or submitting a bad frame; the real port and isolated preload are covered separately by native tests.
  */
 function transfer(uploads: LocalTableUploads, length: number) {
     const messages: unknown[] = [];

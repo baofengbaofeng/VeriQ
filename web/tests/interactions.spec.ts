@@ -1,18 +1,22 @@
 import { serveFormPages } from "./support/form-pages";
 /**
- * 抽屉回归按指针层级、嵌套键盘关闭、原始焦点与长提示拆分，确保一个缺陷不会遮蔽其它独立行为的诊断结果。
- * 用例通过测试入口组合实际组件，断言真实浏览器交互，不检查源码或样式字符串。
- * 所有选择器使用角色、可访问名称或公开字段标签，鼠标操作不跳过命中测试。
+ * The drawer regression is split by pointer level, nested keyboard dismissal, original focus, and long hints,
+ * ensuring one defect does not mask diagnostic results for other independent behaviors.
+ * Cases compose actual components through the test entry, asserting real browser interaction without checking
+ * source or style strings.
+ * All selectors use roles, accessible names, or public field labels, and mouse actions do not skip hit testing.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
- * * 真实表单发出的修订和查询由独立 HTTP 夹具应答，其他类型继续交给各用例自己的传输边界。
+ * * Revisions and queries sent by real forms are answered by the independent HTTP fixture, while other types
+ * * continue to use each case's own transport boundary.
  */
 /**
- * * 通过真实下拉、分页、搜索和文件下载检查可见行范围，确保特殊单元格写进 CSV 时仍为普通数据且保留引号和换行。
+ * * Check the visible row range through real dropdowns, paging, search, and file download, ensuring special
+ * * cells written to CSV remain ordinary data and preserve quotes and newlines.
  */
 test("data table shows the current range and downloads only the visible page", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
@@ -46,7 +50,8 @@ test("data table shows the current range and downloads only the visible page", a
     const range = page.getByText("Showing 1 to 5 of 12 entries", { exact: true });
     await expect(range).toBeVisible();
     /**
-     * * 工具栏与页脚的左右布局通过坐标验证，字号从旧表格的同一单元格读取，避免在测试里重建断点样式。
+     * * The left and right layout of the toolbar and footer is verified by coordinates, with the font size read
+     * * from the same cell as the old table, avoiding rebuilding breakpoint styles in the test.
      */
     const [capacityBox, searchBox, downloadBox, rangeBox, pagerBox, tableBox] = await Promise.all(
         [size, search, download, range, pager, table].map((element) => element.boundingBox()),
@@ -95,7 +100,8 @@ test("data table shows the current range and downloads only the visible page", a
 });
 
 /**
- * * 严格模式重放不能中止随后挂载的目录；验证真实请求到达并成功显示空列表的表头和数据行提示。
+ * * Strict-mode replay must not abort a subsequently mounted directory; verify real requests arrive and
+ * * successfully display the empty list's header and row hint.
  */
 test("resource directory loads after StrictMode effect replay", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
@@ -119,7 +125,8 @@ test("resource directory loads after StrictMode effect replay", async ({ page })
 });
 
 /**
- * * 将只读会话放入真实抽屉，检查列表样式与长短历史滚动，并保留紧凑控件和发送前草稿的行为断言。
+ * * Place the read-only conversation in the real drawer, check list styling and long/short history scrolling,
+ * * and retain behavior assertions for the compact control and pre-send draft.
  */
 async function expectAgentDrawerComposer(page: Page) {
     const workspaceId = "00000000-0000-4000-8000-000000000001";
@@ -352,7 +359,8 @@ for (const viewport of [
 }
 
 /**
- * * 在测试抽屉内通过真实模型弹窗检查必选规则、鼠标与键盘交互，并捕获适配器实际发出的两个可空字段。
+ * * In the test drawer use the real model dialog to check required rules, mouse and keyboard interaction, and
+ * * capture the two nullable fields the adapter actually sends.
  */
 test("Model settings dropdowns preserve missing selections and submit empty provider choices as null", async ({
     page,
@@ -538,7 +546,8 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
     const dialogLayer = await dialog.evaluate((node) => Number(getComputedStyle(node).zIndex));
     await workspace.click();
     await expect(options.getByRole("option", { name: "Additional provider · synthetic-model" })).toHaveCount(0);
-    // 弹窗被菜单暂时禁用指针事件时，测试仍须确认菜单实际绘制于弹窗之上，用户能够看见可点击的选项。
+    // When the menu temporarily disables pointer events on the dialog, the test must still confirm the menu is
+    // actually painted above the dialog and users can see clickable options.
     const menuLayer = await options.evaluate((node) => Number(getComputedStyle(node.parentElement ?? node).zIndex));
     expect.soft(menuLayer).toBeGreaterThan(dialogLayer);
     await workspace.fill("Needle");
@@ -567,7 +576,8 @@ test("Model settings dropdowns preserve missing selections and submit empty prov
 });
 
 /**
- * 会话选择通过真实页面读取模拟接口，增减只改变已加载页，搜索始终由服务端响应。
+ * Conversation selection reads the simulated API through the real page; additions and removals change only
+ * the loaded page, and search is always answered by the server.
  */
 test("Conversation combobox loads batches of 100 and searches on the server", async ({ page }) => {
     const workspaceId = "00000000-0000-4000-8000-000000000001";
@@ -711,7 +721,8 @@ test("Conversation combobox loads batches of 100 and searches on the server", as
 });
 
 /**
- * 全宽活动和归档列表分别增减后端批次，搜索重置加载范围，空态保持水平居中。
+ * The full-width active and archived lists change backend batches independently; search resets the load
+ * scope, and the empty state stays horizontally centered.
  */
 test("wide Agent session lists load more and less independently and center empty states", async ({ page }) => {
     const base = "/api/v1/workspaces/00000000-0000-4000-8000-000000000001/agent";
@@ -829,7 +840,8 @@ test("wide Agent session lists load more and less independently and center empty
 });
 
 /**
- * * 用浏览器绘制的系统颜色作为预期值，使操作系统采用不同高对比度方案时仍能验证同一个可见焦点契约。
+ * * Use the system color painted by the browser as the expected value, so different OS high-contrast schemes
+ * * still verify the same visible focus contract.
  */
 async function systemFocusColors(page: Page) {
     return page.evaluate(() => {
@@ -846,7 +858,8 @@ async function systemFocusColors(page: Page) {
 }
 
 /**
- * * 使用方向键和鼠标测量实际焦点样式；标签延续填色反馈，输入和选择触发器以边框强调焦点，弹层保持主题底色。
+ * * Measure actual focus styles with arrow keys and mouse; labels continue the fill feedback, inputs and
+ * * select triggers emphasize focus with a border, and overlays keep the theme background.
  */
 for (const mode of ["light", "dark", "forced"] as const) {
     test(`tabs, text fields and Select distinguish focus without a ring in ${mode} mode`, async ({ page }) => {
@@ -939,8 +952,10 @@ for (const mode of ["light", "dark", "forced"] as const) {
 }
 
 /**
- * 轻度鼠标悬停与键盘焦点使用不同背景，方向键在指针停留于同一选项时仍能恢复清晰的键盘反馈。
- * 测量真实弹层留白、选项间距和触发器高度，保证单行选项与不同尺寸的触发器同高。
+ * Mild mouse hover and keyboard focus use different backgrounds, and arrow keys restore clear keyboard
+ * feedback even while the pointer rests on the same option.
+ * Measure real overlay padding, option spacing, and trigger height, ensuring single-line options and
+ * different-sized triggers share the same height.
  */
 for (const type of ["dropdown", "select"] as const) {
     test(`menu focus fill follows keyboard and pointer changes in ${type}`, async ({ page }) => {
@@ -995,7 +1010,8 @@ for (const type of ["dropdown", "select"] as const) {
 }
 
 /**
- * * 在独立视图验证工作区单选筛选仍保持成员页尺寸，并用键盘更新可见选值、选中项和稳定的辅助技术名称。
+ * * Verify in an isolated view that the workspace radio filter keeps member-page dimensions, and use the
+ * * keyboard to update the visible selection, selected item, and stable assistive-technology name.
  */
 test("workspace list choice filters keep their inline layout and accessible summary in an independent view", async ({
     page,
@@ -1031,7 +1047,8 @@ test("workspace list choice filters keep their inline layout and accessible summ
 });
 
 /**
- * * 长选项可以把窄触发器展开到更宽的内容区；碰到视口限制后仍可断行，展开菜单和文案均不应横向溢出。
+ * * A long option can expand a narrow trigger into a wider content area; after hitting the viewport limit it
+ * * can still wrap, and neither the expanded menu nor the text should overflow horizontally.
  */
 for (const type of ["dropdown", "select"] as const) {
     test(`menu width adapts to long options in ${type}`, async ({ page }) => {
@@ -1054,7 +1071,8 @@ for (const type of ["dropdown", "select"] as const) {
 }
 
 /**
- * * 使用实际 Monaco 查找与快捷命令控件验证独立输入外壳和活动列表行都能绘制背景，并保持焦点导航。
+ * * Use actual Monaco find and quick-command controls to verify both the standalone input shell and the
+ * * active list row paint a background, maintaining focus navigation.
  */
 test("Monaco uses a focus border on Find and background on the active command", async ({ page }) => {
     await page.goto("/tests/interaction-fixture.html?focus=editor");
@@ -1078,8 +1096,10 @@ test("Monaco uses a focus border on Find and background on the active command", 
 });
 
 /**
- * 从真实建议文本逐字取得浏览器排版坐标，并拒绝落在父框之外的文字，避免将裁剪的读屏描述误认为可见建议正文。
- * 这里只测量合成建议的非空白字符，不移动鼠标、不触发点击，也不修改组件样式或增加页面定位标记。
+ * Obtain browser layout coordinates character by character from the real suggestion text, rejecting text
+ * outside the parent box, avoiding mistaking a clipped screen-reader description for visible suggestion text.
+ * Here only non-whitespace characters of synthetic suggestions are measured, without moving the mouse,
+ * triggering clicks, modifying component styles, or adding page locator markers.
  */
 function adviceCharacterCenters(this: Text) {
     const bounds = this.parentElement?.getBoundingClientRect();
@@ -1102,9 +1122,12 @@ function adviceCharacterCenters(this: Text) {
 }
 
 /**
- * 使用当前 Chromium 的实际前景命中结果检查建议全文，忽略指针禁用属性，使不可点击的提示气泡也必须位于抽屉前面。
- * 候选来自完整建议的真实文本节点，不依赖提示角色恰好位于可见容器，也不依赖任何层级数值或隐藏测试标记。
- * 每个非空白字符的中心都须命中该文本父框或其后代；独立读屏副本即使有文本也不能替代被遮挡的可见正文。
+ * Check the full suggestion text using the current Chromium's actual foreground hit results, ignoring the
+ * pointer-disabled attribute, so even a non-clickable tooltip must sit in front of the drawer.
+ * Candidates come from the actual text nodes of complete suggestions, not relying on the tooltip role
+ * happening to be in a visible container, nor on any level number or hidden test marker.
+ * The center of every non-whitespace character must hit that text's parent box or a descendant; an isolated
+ * screen-reader copy, even with text, cannot replace the occluded visible body.
  */
 async function adviceIsUnobscured(page: Page, advice: string): Promise<boolean> {
     const session = await page.context().newCDPSession(page);
@@ -1156,7 +1179,8 @@ async function adviceIsUnobscured(page: Page, advice: string): Promise<boolean> 
 }
 
 test.beforeEach(async ({ page }) => {
-    // 独立组件测试只接收本例注册的合成响应，未匹配的请求不能经 Vite 代理进入其它测试服务。
+    // The standalone component test accepts only synthetic responses registered by this case; unmatched
+    // requests must not enter other test services through the Vite proxy.
     await page.context().route("**/{api,internal}/**", (route) => route.abort());
 
     const queries = "**/workspaces/synthetic-dataset/table-queries";
@@ -1193,8 +1217,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 /**
- * 顶层值控件跟随字段声明，改变声明只会标记草稿中的不兼容值，切回原声明仍可读到完整的已有内容。
- * 需要改成整数时，用户必须明确替换旧值，并直接在数字控件中输入，不另选类型。
+ * Top-level value controls follow field declarations; changing a declaration only marks incompatible values in
+ * the draft, and switching back to the original declaration still reads the complete existing content.
+ * When it needs to become an integer, the user must explicitly replace the old value and enter it directly in
+ * the number control without choosing another type.
  */
 test("dataset field summaries edit through a cancellable dialog and rename row values together", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
@@ -1365,7 +1391,8 @@ test("dataset row table shows a centered loading message on initial read and pag
         }
         return route.fallback();
     });
-    // 记录首个查询回执之前的按钮状态变更。即使启用与再禁用发生在同一帧，也能发现加载时错误放行的入口。
+    // Record button state changes before the first query receipt. Even if enabling and re-disabling happen in
+    // the same frame, an entry mistakenly allowed during loading can still be detected.
     await page.evaluate(() => {
         new MutationObserver((changes) => {
             if (
@@ -1509,7 +1536,8 @@ test("dataset row editors follow declared field types and preserve mismatches", 
 });
 
 /**
- * * 允许空值的字段显式编辑空值与缺失，布尔控件直接使用复选框；对象内未声明类型的属性仍可选择类型。
+ * * Fields allowing nulls explicitly edit empty and missing values, boolean controls use checkboxes directly,
+ * * and attributes with undeclared types inside objects can still choose a type.
  */
 test("dataset field deletion saves the reduced document and survives a page reload", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
@@ -1696,8 +1724,10 @@ test("dataset rows distinguish null, missing and nested JSON types", async ({ pa
 });
 
 /**
- * 数据集字段下拉应在可滚动抽屉中响应普通点击，并允许键盘取消后回到触发控件，下一次选择仍可提交到草稿。
- * 用例同时检查按下退出后抽屉仍开启，防止选项浮层抢占抽屉外的焦点或提前关闭编辑会话。
+ * The dataset field dropdown should respond to ordinary clicks in a scrollable drawer and allow keyboard cancel
+ * to return to the trigger control, after which the next selection can still be committed to the draft.
+ * The case also checks that the drawer stays open after pressing Escape, preventing the option overlay from
+ * stealing focus outside the drawer or closing the editing session early.
  */
 test("dataset field type opens above the drawer and can be changed or dismissed", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
@@ -1745,8 +1775,10 @@ test("dataset field type opens above the drawer and can be changed or dismissed"
 });
 
 /**
- * 窄抽屉仍把格式与文件控件排在同一行，文本占据下面整行，导入按钮与上一项保留足够的可见间距。
- * 字段卡片在窄抽屉内完整展示且不横向溢出，字段区上方不绘制分隔线。
+ * A narrow drawer still places format and file controls on the same row, with text occupying the next full
+ * row, and the import button keeps enough visible spacing from the previous item.
+ * Field cards display fully in a narrow drawer without horizontal overflow, and no divider is drawn above
+ * the field area.
  */
 test("dataset drawer lays out fields and import controls in a narrow sheet", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 800 });
@@ -1797,8 +1829,10 @@ test("dataset drawer lays out fields and import controls in a narrow sheet", asy
 });
 
 /**
- * 用户在同一个抽屉使用菜单成为 JSON 格式导入，修改文本后旧预检会失效，只有最新预检可写入数据行。
- * 鼠标打开的菜单按退出只关闭自身，文件控件与菜单取值联动，通过公开标签观察变化及最终导入结果。
+ * When the user uses the menu in the same drawer to become the JSON format import and modifies text, the old
+ * preflight becomes invalid and only the latest preflight can write data rows.
+ * A mouse-opened menu closes only itself on Escape; the file control and menu selection are linked, observing
+ * changes and the final import result through public labels.
  */
 test("dataset import menu selects a format and applies the current preview", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 800 });
@@ -1842,8 +1876,10 @@ test("dataset import menu selects a format and applies the current preview", asy
 });
 
 /**
- * 首行界定新字段并选用可识别的编号列，预览期间草稿保持原样，应用时字段与带类型的数据行才一起替换。
- * 编号还保留为文本业务字段，行键使用合法前缀，混合类型字段中的数值文本保持原始字符串。
+ * The first row defines new fields and selects a recognizable number column; during preview the draft stays
+ * unchanged, and on apply fields and typed data rows are replaced together.
+ * The number also remains as a text business field, the row key uses a legal prefix, and numeric text in a
+ * mixed-type field keeps its original string.
  */
 test("dataset CSV import applies inferred fields and identifier-derived row keys together", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
@@ -1883,7 +1919,9 @@ test("dataset CSV import applies inferred fields and identifier-derived row keys
 });
 
 /**
- * * 用树形草稿验证导入预览公开父键列和自动排序，应用后读取实际输入框，确保父引用和同级顺序写入正确的行。
+ * * Use a tree draft to verify the import preview exposes parent-key columns and automatic ordering; after
+ * * applying, read the actual input boxes to ensure parent references and sibling order are written to the
+ * * correct rows.
  */
 test("dataset tree import previews parent aliases and applies generated sibling orders", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic tree dataset", exact: true }).click();
@@ -1916,8 +1954,10 @@ test("dataset tree import previews parent aliases and applies generated sibling 
 });
 
 /**
- * 普通点击必须穿过正确的视觉层级到达确认按钮，计数变化和后续输入共同证明嵌套确认完成后抽屉仍然可用。
- * 单纯断言对话框可见不能发现被高层遮罩挡住的问题，因此保留实际点击与可见状态更新。
+ * An ordinary click must pass through the correct visual level to reach the confirm button; the count change
+ * and subsequent input together prove the drawer remains usable after nested confirmation.
+ * Only asserting the dialog is visible cannot detect being blocked by a higher-layer mask, so actual clicks
+ * and visible state updates are retained.
  */
 test("nested archive confirmation receives an ordinary click and leaves the sheet usable", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic resource", exact: true }).click();
@@ -1933,8 +1973,10 @@ test("nested archive confirmation receives an ordinary click and leaves the shee
 });
 
 /**
- * 取消路径单独使用真实指针点击，要求确认计数保持原值，避免只验证肯定动作而遗漏同一层级上的取消按钮。
- * 抽屉必须继续存在，随后正常关闭用于证明取消并没有误关外层编辑会话。
+ * The cancel path separately uses a real pointer click, requiring the confirmation count to keep its original
+ * value, avoiding verifying only the affirmative action while missing the cancel button on the same level.
+ * The drawer must continue to exist, and a subsequent normal close proves cancel did not mistakenly close the
+ * outer editing session.
  */
 test("nested cancel preserves the count and the sheet", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic resource", exact: true }).click();
@@ -1946,8 +1988,10 @@ test("nested cancel preserves the count and the sheet", async ({ page }) => {
 });
 
 /**
- * 嵌套退出只应影响最上层确认框；可见后先验证确认按钮可操作，再发送退出按键，避免仅凭面板出现判断准备完成。
- * 动作试运行不触发确认业务，且不保证键盘监听已就绪；下方仍须验证外层可编辑及计数不变。
+ * Nested exit should affect only the topmost confirmation; once visible, first verify the confirm button is
+ * operable, then send the exit key, avoiding judging readiness only from the panel appearing.
+ * The action dry run does not trigger confirm business and does not guarantee the keyboard listener is ready;
+ * below must still verify the outer layer is editable and the count unchanged.
  */
 test("Escape dismisses only the nested confirmation", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic resource", exact: true }).click();
@@ -1967,8 +2011,10 @@ test("Escape dismisses only the nested confirmation", async ({ page }) => {
 });
 
 /**
- * 编辑与新增入口分别经历两轮打开关闭，每次从精确原节点按键打开，以发现严格模式或重复挂载造成的焦点丢失。
- * 两种退出方式独立生成测试，首个退出失败不会阻止另一个关闭入口得到自己的诊断。
+ * Edit and add entries each go through two rounds of open and close, opened each time by key from the exact
+ * original node, to detect focus loss caused by strict mode or repeated mounting.
+ * The two exit methods generate tests independently; an earlier exit failure does not prevent the other
+ * close entry from getting its own diagnostics.
  */
 for (const openerName of ["Edit synthetic resource", "Create synthetic resource"]) {
     for (const closeWith of ["Escape", "Close"]) {
@@ -1989,8 +2035,10 @@ for (const openerName of ["Edit synthetic resource", "Create synthetic resource"
 }
 
 /**
- * 模拟列表刷新移除原入口，关闭后只要求焦点仍属于活文档且其它入口可继续使用，不强加尚未选定的回退目标。
- * 模态面板会隐藏背景的可访问角色，因此先捕获原节点，面板打开后只操作该句柄并在结束时释放。
+ * Simulate a list refresh removing the original entry; after closing, only require focus to still belong to a
+ * live document and other entries to remain usable, without imposing an as-yet-unselected fallback target.
+ * The modal panel hides the background's accessible roles, so capture the original node first, and after the
+ * panel opens operate only on that handle and release it at the end.
  */
 test("a detached opener allows safe close and another live opener", async ({ page }) => {
     const opener = page.getByRole("button", { name: "Edit synthetic resource", exact: true });
@@ -2013,9 +2061,12 @@ test("a detached opener allows safe close and another live opener", async ({ pag
 });
 
 /**
- * 焦点从抽屉关闭按钮先进入输入框，再到其下方的字段帮助，确保实际键盘顺序与界面上显示的顺序一致。
- * 字段本身的原生标签用于寻找帮助按钮，既不绑定问号这个缺陷名称，也不要求新增任何隐藏定位标记。
- * 到达帮助后还必须有语义名称、完整可见正文和描述关系，不能仅把按钮放回顺序而丢失建议内容。
+ * Focus moves from the drawer close button into the input, then to the field help below it, ensuring the
+ * actual keyboard order matches the order displayed in the interface.
+ * The field's own native label is used to find the help button, neither binding to the question-mark defect
+ * name nor requiring any new hidden locator marker.
+ * After reaching help there must also be a semantic name, complete visible text, and a described-by
+ * relationship; merely putting the button back in order while losing suggestion content is not enough.
  */
 test("Tab reaches meaningful field help and exposes its complete advice", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic resource", exact: true }).click();
@@ -2051,7 +2102,8 @@ test("Tab reaches meaningful field help and exposes its complete advice", async 
 });
 
 /**
- * * 显式必填字段和隐式可选字段都要经过浏览器测量，帮助文字放在输入框下方并补充原有读屏描述，而不更改字段名。
+ * * Both explicit required fields and implicit optional fields go through browser measurement; help text is
+ * * placed below the input and supplements the original screen-reader description without changing the field name.
  */
 for (const { name, hint, description, required } of [
     {
@@ -2101,7 +2153,8 @@ for (const { name, hint, description, required } of [
 }
 
 /**
- * * 抽屉最小宽度始终为当前视口三分之一，拖拽和缩放窗口后仍遵守限制；切换档位保留草稿与焦点。
+ * * The drawer's minimum width is always one third of the current viewport, and still respects the limit
+ * * after dragging and resizing the window; switching steps keeps the draft and focus.
  */
 test("third-width drawer keeps its form usable in a narrow window", async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 800 });
@@ -2146,7 +2199,8 @@ test("third-width drawer keeps its form usable in a narrow window", async ({ pag
 });
 
 /**
- * 长内容出现传统滚动条时，弹窗标题到左右外边界的实际距离仍应相等。
+ * When long content shows a traditional scrollbar, the actual distance from the dialog title to the left and
+ * right outer edges should still be equal.
  */
 test("dialogs keep equal horizontal whitespace with and without scrollbars", async ({ page }) => {
     await page.addStyleTag({ content: "::-webkit-scrollbar { width: 14px; }" });
@@ -2176,7 +2230,8 @@ test("dialogs keep equal horizontal whitespace with and without scrollbars", asy
 });
 
 /**
- * * 从浏览器读取显式按钮档位的命中区域，确认紧凑行操作和常规按钮保持不同的高度，并为键盘留下同样的操作入口。
+ * * Read the hit area of the explicit button step from the browser, confirming compact row actions and
+ * * regular buttons keep different heights while leaving the same operation entry for the keyboard.
  */
 test("explicit button sizes provide distinct hit areas", async ({ page }) => {
     const compact = page.getByRole("button", { name: "Compact synthetic action", exact: true });
@@ -2189,7 +2244,8 @@ test("explicit button sizes provide distinct hit areas", async ({ page }) => {
 });
 
 /**
- * * 紧凑与最低标准视口比较表格正文和分页按钮的实际字号及高度，同时保留长页码、键盘换页和边界禁用。
+ * * Compare the actual font size and height of table body and paging buttons in the compact and minimum
+ * * standard viewports, retaining long page numbers, keyboard paging, and boundary disabling.
  */
 test("pagination follows table typography and fits wide page numbers", async ({ page }) => {
     await page.goto("/tests/interaction-fixture.html?pagination");
@@ -2227,7 +2283,8 @@ test("pagination follows table typography and fits wide page numbers", async ({ 
 });
 
 /**
- * * 使用鼠标悬停两种页码并读取实际底色以及文字颜色，随后在鼠标仍停留时用键盘聚焦，确保通用焦点颜色仍可辨认。
+ * * Hover both page numbers with the mouse and read the actual background and text colors, then focus by
+ * * keyboard while the mouse still rests, ensuring the generic focus color remains distinguishable.
  */
 for (const [theme, plainHover, plainText, focus] of [
     ["light", "rgb(242, 244, 247)", "rgb(52, 64, 84)", "rgb(110, 143, 210)"],
@@ -2261,7 +2318,8 @@ for (const [theme, plainHover, plainText, focus] of [
 }
 
 /**
- * * 数据集空态、筛选无匹配和仅导入行键时保留各自的表头，说明必须是真实单元格并跨过当前表头所有列。
+ * * Dataset empty state, filter no-match, and imported-row-key-only keep their respective headers; the
+ * * explanation must be a real cell spanning all columns of the current header.
  */
 test("dataset editor keeps column headers above empty results", async ({ page }) => {
     await page.getByRole("button", { name: "Edit synthetic dataset", exact: true }).click();
@@ -2328,7 +2386,9 @@ test("dataset editor keeps column headers above empty results", async ({ page })
 });
 
 /**
- * * 真实会话组件通过已授权的运行卡委托跟进，跨会话和重新打开后仅显示当前会话任务，停止跟进保留原运行状态。
+ * * The real conversation component delegates follow-up through an authorized run card; across conversations
+ * * and after reopening only the current conversation's task shows, and stopping follow-up keeps the original
+ * * run state.
  */
 test("background following survives reopening and leaves the conversation and run independent", async ({ page }) => {
     test.setTimeout(55_000);
@@ -2545,7 +2605,8 @@ test("background following survives reopening and leaves the conversation and ru
 });
 
 /**
- * * 以普通工作区管理员身份打开成员页，只能管理本空间内可操作的成员，修改和移除均通过实际表单发起。
+ * * Open the members page as an ordinary workspace administrator; only operable members within this space
+ * * can be managed, and changes and removals are initiated through actual forms.
  */
 test("workspace administrators edit roles and membership status and confirm removal without system access", async ({
     page,
@@ -2796,7 +2857,8 @@ test("a new streamed turn jumps directly to the final page of a long conversatio
     });
     await page.goto("/tests/interaction-fixture.html?agent-appearance=wide");
     await page.getByRole("button", { name: /Long conversation/ }).click();
-    // 会话根据分页回执定位末页，等待末页中的已保存消息出现后再发送，避免把初次加载的中间状态当成跳转结果。
+    // The conversation locates the last page from the paging receipt and waits for the saved message in the
+    // last page to appear before sending, avoiding treating the initial load's intermediate state as a jump result.
     await expect(page.getByText("Prior saved 50", { exact: true })).toBeVisible();
     await page.getByRole("textbox", { name: "Message", exact: true }).fill("New message");
     await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -2935,7 +2997,8 @@ test("step selectors retain an off-page value and scope late edits to the latest
     });
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&scope");
-    // 搜索后只渲染当前编辑步骤，仍须按精确值查回前一步产生且不在选项首页的 tab26，保留当前绑定。
+    // After searching only the current editing step renders, but tab26 produced by the previous step and not
+    // on the option's first page must still be found by exact value, retaining its current binding.
     await page.getByRole("searchbox", { name: "Steps", exact: true }).fill("2");
     await expect(page.getByRole("textbox", { name: "Step ID", exact: true })).toHaveCount(1);
     const active = page.getByRole("combobox", { name: /Action page/ }).last();
@@ -3009,7 +3072,8 @@ test("committed creates are closed after StrictMode, workspace A to B to A, and 
     });
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?binding-race&receipt");
-    // StrictMode 的第一次挂载在授权解析前取消。只有仍存活的两个编辑器请求会真正提交。
+    // StrictMode's first mount cancels before authorization resolves. Only the two editor requests still
+    // alive will actually commit.
     await expect.poll(() => pending.length).toBe(2);
     await page.getByRole("button", { name: "Workspace B" }).click();
     await expect.poll(() => pending.length).toBe(4);
@@ -3140,7 +3204,8 @@ test("sixty untouched steps issue no choice reads and a slow network default lea
     await expect(steps.locator('input[name="content.document.steps.0.id"]')).toHaveCount(0);
 });
 
-// 元素目录的列表/编辑弹窗由 catalog element table 用例覆盖；行内输入身份仅适用于旧版数据行。
+// The element directory's list/edit dialog is covered by the catalog element table case; inline input
+// identity applies only to legacy data rows.
 test("paged form keeps input identity and existing row order for legacy", async ({ page }) => {
     await serveFormPages(page);
     await page.goto("/tests/interaction-fixture.html?review-form=legacy");
@@ -3343,7 +3408,8 @@ test("table loading messages use the shared centered status style", async ({ pag
         await expect(page.getByText("No resources in this Workspace.", { exact: true })).toBeVisible({
             timeout: 60_000,
         });
-        // 先完成动态模块加载，再在新的页面生命周期内观察被挂起的目录请求。
+        // Complete dynamic module loading first, then observe the suspended directory request in the new page
+        // lifecycle.
         holdRead = true;
         await page.reload({ waitUntil: "domcontentloaded" });
         await expect(loading).toBeVisible({ timeout: 30_000 });
@@ -5371,7 +5437,8 @@ test.describe("element catalog upgrade", () => {
 });
 
 /**
- * * 两类独立详情必须隔离同一资源标识的缓存；在客户端切换到错误类型路由时，等待元数据与读取失败期间都不得挂载旧编辑器。
+ * * Two types of standalone details must isolate the cache for the same resource identifier; when the client
+ * * switches to the wrong-type route, the old editor must not mount while waiting for metadata and read failure.
  */
 test.describe("resource detail cache isolation", () => {
     test.use({ actionTimeout: 15000 });

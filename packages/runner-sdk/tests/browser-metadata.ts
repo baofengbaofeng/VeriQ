@@ -3,7 +3,8 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 /**
- * 从同一份 Playwright 测试依赖解析实际使用的浏览器元数据，避免工作区的依赖提升方式决定版本校验结果。
+ * Resolves the actually used browser metadata from the same Playwright test dependency, so the workspace's
+ * dependency hoisting does not decide the version check result.
  */
 export function pinnedChromiumVersion(): string {
     const require = createRequire(import.meta.url);

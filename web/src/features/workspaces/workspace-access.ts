@@ -18,7 +18,8 @@ export type WorkspaceAccess = {
 };
 
 /**
- * 服务端返回有效权限列表时直接据此裁定，空列表也按该结果处理，只有旧快照缺字段才使用内置角色。
+ * When the server returns an effective permission list, decide directly from it—including an empty list—and fall
+ * back to built-in roles only when an old snapshot lacks the field.
  */
 export function hasWorkspacePermission(
     workspace: WorkspaceAccess | string | null | undefined,
@@ -40,7 +41,8 @@ export function hasWorkspacePermission(
 }
 
 /**
- * 工作区表格导出遵循服务端下载角色范围。调用方还需使用当前工作区的授权数据，并在失权时丢弃旧列表。
+ * Workspace table export follows the server's download role scope. Callers must also use the current workspace's
+ * authorization data and discard stale lists when permission is lost.
  */
 export function canExportWorkspaceTable(workspace: WorkspaceAccess | string | null | undefined) {
     return hasWorkspacePermission(workspace, "download");

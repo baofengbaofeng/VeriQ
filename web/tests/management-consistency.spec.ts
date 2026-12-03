@@ -1,5 +1,6 @@
 /**
- * 浏览器走真实生产页面路由，测试在 HTTP 边界提供隔离的响应，以便脱离数据库验证控制台交互。
+ * The browser follows real production page routes while the test provides isolated responses at the HTTP
+ * boundary, verifying console interaction without a database.
  */
 import { expect, test, type Page } from "@playwright/test";
 import type { Runtime } from "../src/features/runtimes/adapters";
@@ -38,7 +39,8 @@ async function consoleFixture(page: Page, language = "en", role = "OWNER") {
 }
 
 /**
- * 已选共享成员停用后仍可从真实设备表单中移除，保存仅提交剩余有效成员且不会自动增加授权。
+ * After a selected shared member is disabled it can still be removed from the real device form; saving submits
+ * only the remaining valid members and does not automatically add authorization.
  */
 test("a device owner can remove a grant for an inactive member", async ({ page }) => {
     await consoleFixture(page);
@@ -173,7 +175,8 @@ test("provider directory opens creation in a modal and keeps rejected values", a
     await expect(trigger).toBeFocused();
 });
 /**
- * 表单卸载后的回焦可能晚于用户的下次操作，分别核对筛选子菜单及搜索框中的焦点，并验证菜单逐层退出。
+ * Focus restoration after form unmount may land after the user's next action; check the focus in the filter
+ * submenu and search box separately, and verify the menu exits level by level.
  */
 test("closing a provider form preserves focus in a newly opened filter submenu and search field", async ({ page }) => {
     await consoleFixture(page);
@@ -537,7 +540,8 @@ test("AI accepted generation remains pending until its confirmed terminal state"
 });
 test("AI unresolved progress is dismissed when its workspace view leaves", async ({ page }) => {
     await consoleFixture(page);
-    // 仅缩短生成状态的观察期限，验证轮询结束仍有待处理提示，再由真实工作区离开流程收起提示。
+    // Only shorten the observation window for the generation state, verifying that a pending hint remains after
+    // polling ends, then collapse the hint through the real leave-workspace flow.
     await page.addInitScript(() => {
         const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
         AbortSignal.timeout = (milliseconds) => nativeTimeout(milliseconds === 40_000 ? 20 : milliseconds);

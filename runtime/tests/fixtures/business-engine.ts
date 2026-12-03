@@ -1,7 +1,8 @@
 /**
- * 业务测试共享真实编译、签名包与 HTTP 控制夹具构造，生产代码不导入此文件；真实引擎由固定 queue-fixture 构建 SDK、
- * contracts、compiler 和离线依赖闭包，HTTP 响应仅代表本地 Node
- * 控制夹具而非 Python/MySQL 服务验收。
+ * Business tests share construction of real compilation, signed packages, and the HTTP control fixture, and
+ * production code does not import this file; the real engine is built by the fixed queue-fixture with SDK,
+ * contracts, compiler, and the offline dependency closure, and HTTP responses represent only the local Node
+ * control fixture rather than Python/MySQL service acceptance.
  */
 import { chromiumForTest } from "../support/chromium.ts";
 import assert from "node:assert/strict";
@@ -38,7 +39,8 @@ import { ExecutionSupervisor, type AttemptResult } from "../../src/execution/sup
 import type { DarwinSourceCapability } from "../../src/execution/darwin-source.ts";
 
 /**
- * 第三方原生错误只在内存归类，公开诊断仅含白名单错误类、固定故障码与单调启动事实，不传出端点、堆栈或原因。
+ * Third-party native errors are classified only in memory; public diagnostics contain only allowlisted error
+ * classes, fixed fault codes, and monotonic startup facts, emitting no endpoint, stack, or cause.
  */
 export function nativeBusinessFailure(
     phase: "OFFLINE_RUN" | "BROWSER_LAUNCH" | "FIXTURE_CLEANUP",
@@ -91,8 +93,10 @@ export function nativeBusinessFailure(
 }
 
 /**
- * 失去激活回执的第三次业务探针只采样一次时钟，以同一起点推导恰好六十秒的租约终点，避免毫秒推进扩大授权窗口；此夹具接口
- * 只覆盖认领时间，不改变尝试标识、生产校验或失败关闭断言。
+ * The third business probe, which loses the activation receipt, samples the clock only once and derives exactly a
+ * sixty-second lease endpoint from the same starting point, avoiding millisecond advancement that widens the
+ * authorization window; this fixture interface covers only claim time and changes no attempt identity, production
+ * validation, or fail-closed assertion.
  */
 export function businessLeaseWindow(now: () => number = Date.now): Pick<Claim, "serverTime" | "expiresAt"> {
     const serverTime = now();
@@ -111,8 +115,10 @@ async function cleanup(path: string) {
     await chmod(path, 0o700);
 }
 /**
- * 签名包夹具保留原 offline suite 的恶意路径、版本及信任边界样本，真实业务调用必须显式提供实际离线发行闭包；缺省的小字
- * 节依赖只服务签名与结构拒绝测试，不代表 SDK 执行结果、编译成功回执或浏览器停止证据。
+ * The signed package fixture retains the original offline suite's malicious path, version, and trust-boundary
+ * samples, and real business invocation must explicitly provide the actual offline distribution closure; the
+ * default small-byte dependency serves only signature and structural rejection tests and does not represent SDK
+ * execution results, compilation success receipts, or browser stop evidence.
  */
 export async function fixture(
     realDistribution?: EngineDistribution,
@@ -523,8 +529,9 @@ with zipfile.ZipFile(sys.argv[2],'w',compression=zipfile.ZIP_DEFLATED) as z:
 }
 
 /**
- * 构建只调用现有测试入口生成真实且冻结的离线闭包，再按受信 inventory 重建 release 并由产品 loadRelease 核验；调用方只
- * 在有充分空间的真实浏览器宿主使用，本地受限 Linux 不会复制或安装引擎。
+ * The build only calls the existing test entry to generate a real frozen offline closure, then rebuilds the release
+ * from the trusted inventory and verifies it with the product loadRelease; callers use it only on a real browser host
+ * with sufficient space, and a locally constrained Linux does not copy or install the engine.
  */
 export async function buildBusinessEngine(root: string) {
     const source = join(root, "engine-source.json"),
@@ -572,8 +579,10 @@ export async function buildBusinessEngine(root: string) {
 }
 
 /**
- * 在线夹具沿用原 physical 测试的真实内容下载、设备会话及上传摘要核验，观察回调只在清理前读取真实证据；connectFailure
- * 只影响断言预期，不伪造完成清单、受控证明、报告内容或服务容量事实。
+ * The online fixture follows the original physical test's real content download, device session, and upload digest
+ * verification, and the observation callback reads real evidence only before cleanup; connectFailure affects only
+ * assertion expectations and does not fabricate completion manifests, controlled proofs, report content, or service
+ * capacity facts.
  */
 export async function onlineBusiness(
     options: {
@@ -1112,9 +1121,10 @@ export async function onlineBusiness(
 }
 
 /**
- * 业务夹具在创建执行 Promise 的同一同步轮次安装完成与拒绝观察，readiness 不能单独等待而忽略提前结束或 Node 测试取消；
- * 原异常仅留在内存，固定阶段错误交给 TAP，避免私有控制内容被原始 message、c
- * ause 或堆栈片段带入日志。
+ * The business fixture installs completion and rejection observation in the same synchronous turn that creates the
+ * execution Promise, so readiness cannot be awaited alone and ignore early termination or Node test cancellation; the
+ * original exception stays only in memory, a fixed stage error goes to TAP, and private control content is kept out of
+ * logs through the raw message, cause, or stack fragments.
  */
 export function watchBusinessRun<T>(running: Promise<T>, signal: AbortSignal) {
     const outcome = running.then(
@@ -1160,8 +1170,10 @@ export function watchBusinessRun<T>(running: Promise<T>, signal: AbortSignal) {
 }
 
 /**
- * 诊断仅投影受信 worker 的固定阶段枚举、业务枚举与布尔事实，私有 JSON 读取先限制六万五千字节再解析；随机控制绑定、原始
- * 错误、配置正文及路径均不输出，未知代码用 OTHER 表示而不把来源字符串直接复制到日志。
+ * Diagnostics project only the trusted worker's fixed stage enums, business enums, and boolean facts, and a private
+ * JSON read is limited to 65,000 bytes before parsing; random control bindings, raw errors, config bodies, and paths
+ * are not emitted, and unknown codes are represented as OTHER rather than copied from a source string directly into
+ * logs.
  */
 export async function emitBusinessDiagnostic(
     phase: "ONLINE" | "OFFLINE" | "WORKER_EXIT",
@@ -1306,8 +1318,10 @@ export async function emitBusinessDiagnostic(
 }
 
 /**
- * 主报告分类严格来自实际收集器的固定入口或交付别名，所有其他 HTML 和附件仍逐字节接受 DATA 扫描；退出观察器将扫描失败留
- * 在独立粘性门禁，原进程退出事实永远不因归档解析异常变成拒绝，从而允许宿主按原始生命周期完成停止。
+ * Primary report classification comes strictly from the actual collector's fixed entry or delivery alias, while all
+ * other HTML and attachments still undergo byte-by-byte DATA scanning; the exit observer keeps a scan failure in a
+ * separate sticky gate, and the original process exit fact never turns into a rejection because of an archive parse
+ * exception, allowing the host to complete the stop under the original lifecycle.
  */
 export function businessArtifactRole(path: string): "JSON" | "JUNIT" | "MAIN_HTML" | "TRACE" | "DATA" {
     if (path === "report.html" || path === "html/index.html") return "MAIN_HTML";
@@ -1317,8 +1331,10 @@ export function businessArtifactRole(path: string): "JSON" | "JUNIT" | "MAIN_HTM
     return "DATA";
 }
 /**
- * 操作输入的来源分类必须绑定同一无链接普通文件的实际读取和前后身份，缓存不是交付豁免目录；再次使用分类时复核内容摘要和
- * 元数据，任何替换或写入都使观察失败，不能沿用先前已经失效的来源判断。
+ * Source classification for operational input must bind to the actual read and before/after identity of the same
+ * link-free regular file, and a cache is not a delivery-exempt directory; reusing the classification re-checks
+ * content digest and metadata, any replacement or write makes observation fail, and a previously invalidated source
+ * judgment must not be reused.
  */
 async function businessInputFile(path: string) {
     const same = (a: Stats, b: Stats) =>
@@ -1358,8 +1374,10 @@ async function businessInputFile(path: string) {
 }
 
 /**
- * 扫描范围沿用真实收集器的临时目录，只把规范化配置路径对应且来源内容相等的成对编译缓存列为私有操作输入；所有目录仍继续
- * 遍历，复制到报告或归档的内容与引用必须由同一检查回调拒绝，清单计数不充当交付零命中证据。
+ * The scan scope follows the real collector's temporary directory and lists as private operational input only the
+ * paired compilation caches whose source content equals the normalized configuration path; all directories are still
+ * traversed, content and references copied into reports or archives must be rejected by the same check callback, and
+ * manifest counts do not serve as zero-hit delivery evidence.
  */
 export async function visitBusinessArtifacts(
     tmp: string,
@@ -1461,8 +1479,10 @@ export async function visitBusinessArtifacts(
     }
 }
 /**
- * 异步 artifact 扫描结果独立于真实资源退出事实，观察失败只固定粘性拒绝状态而不制造新的退出拒绝；拥有者必须等待返回
- * promise 完成并检查门禁后再交付或恢复共享补丁，原始扫描异常永不进入日志或派生退出见证。
+ * The asynchronous artifact scan result is independent of the real resource exit fact, and an observation failure only
+ * fixes the sticky rejection state without creating a new exit rejection; the owner must wait for the returned
+ * promise to complete and check the gate before delivering or restoring the shared patch, and the raw scan exception
+ * never enters logs or derives exit witness.
  */
 export function observeBusinessExit<T>(exited: Promise<T>, observe: () => Promise<void>) {
     let failed = false;

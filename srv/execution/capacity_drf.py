@@ -1,4 +1,7 @@
-"""工作区管理员确认已隔离尝试实际停机后释放容量，停机理由和领域审计在同一安装事务提交。"""
+"""Workspace administrators release capacity after confirming an isolated attempt has actually stopped.
+
+The stop reason and domain audit commit in the same installation transaction.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -22,10 +25,16 @@ class _AdminReconcile(RequestSerializer[dict[str, Any]]):
 
 
 class AdministrativeCapacityRelease(NativeAPIView):
-    """工作区管理者可以确认隔离尝试已停机，在现行尝试与池账本上释放容量并留下可查询的审计编号。"""
+    """Workspace managers can confirm an isolated attempt has stopped.
+
+    Release capacity on the current attempt and pool ledger and leave a queryable audit ID.
+    """
 
     def post(self, request: Request, workspace_id: str, attempt_id: str) -> Response:
-        """按工作区验证管理权及尝试确已隔离或释放，写入管理员证明、释放结果和关联领域审计。"""
+        """Verify workspace management permission and that the attempt is isolated or released.
+
+        Write the administrator attestation, release result, and related domain audit.
+        """
         data = self.body(request, "AdminReconcileRequest", _AdminReconcile)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
@@ -64,5 +73,8 @@ class AdministrativeCapacityRelease(NativeAPIView):
 
 
 def capacity_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将管理员停机确认与容量释放启用为工作区原生操作，向目录返回真实尝试编号及审计回执。"""
+    """Enable administrator stop confirmation and capacity release as native workspace operations.
+
+    The catalog returns the real attempt ID and audit receipt.
+    """
     return {("attempt-audit", "POST"): AdministrativeCapacityRelease.as_view()}

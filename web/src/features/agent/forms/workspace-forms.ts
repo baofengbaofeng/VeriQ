@@ -33,7 +33,8 @@ export type FormLauncher = {
 };
 
 /**
- * 读取历史轮次时也核对形状，旧数据或未经认可的枚举不能生成按钮；忽略原型链避免把对象方法误当产品能力。
+ * Validate shape even when reading historical turns, so old data or unapproved enums cannot produce a button; ignore
+ * the prototype chain to avoid mistaking object methods for product capabilities.
  */
 export function isWorkspaceFormCard(value: unknown): value is WorkspaceFormCard {
     if (!value || typeof value !== "object") return false;
@@ -50,14 +51,16 @@ export function isWorkspaceFormCard(value: unknown): value is WorkspaceFormCard 
 }
 
 /**
- * 标签对应推荐的具体动作，只标识业务入口，最终选项、可用资源及确认状态均由已登录的领域表单显示。
+ * The label corresponds to the specific recommended action and identifies only the business entry; final options,
+ * available resources, and confirmation state are all shown by the signed-in domain form.
  */
 export function formLabel(capability: WorkspaceCapability, language: "zh" | "en") {
     return labels[capability][language === "zh" ? 0 : 1];
 }
 
 /**
- * 打开前回读当前私有轮次；响应归属、卡片枚举或界面生命期变化时丢弃本次导航，新的工作区不继承旧意图。
+ * Re-read the current private turn before opening; discard this navigation if response ownership, card enum, or UI
+ * lifetime changes, so a new workspace does not inherit an old intent.
  */
 export async function authorizeWorkspaceForm(
     card: WorkspaceFormCard,

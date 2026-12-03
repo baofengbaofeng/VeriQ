@@ -1,6 +1,9 @@
-"""使用独立临时源码调用锁定的检查器与格式化器，验证配置生效、错误失败及中文运行时内容和二次格式化稳定性。
+"""Use independent temporary sources to invoke the pinned checkers and formatters.
 
-这些夹具不接触产品源码，工具退出码来自真实子进程；发行编排的停止顺序由相邻入口验收单独证明。
+Verify effective configuration, failure on errors, Chinese runtime content, and second-format stability.
+
+These fixtures do not touch product sources, and tool exit codes come from real subprocesses; release-orchestration stop
+ordering is proven separately by the adjacent entry-point acceptance.
 """
 
 import pathlib
@@ -12,7 +15,10 @@ DOC = "工具配置夹具通过合法中文常量验证检查结果，无需连�
 
 
 def _tool(module: str, *arguments: str) -> subprocess.CompletedProcess[str]:
-    """以当前冻结环境的解释器执行实际工具并保留标准输出和退出码，避免命令缺失或其它环境中的同名程序冒充验证结果。"""
+    """Run the actual tool with the interpreter of the current frozen environment and preserve stdout and exit code.
+
+    This prevents a missing command or a same-named program elsewhere from impersonating the verification result.
+    """
     return subprocess.run(
         [sys.executable, "-m", module, *arguments],
         cwd=ROOT,
@@ -25,7 +31,10 @@ def _tool(module: str, *arguments: str) -> subprocess.CompletedProcess[str]:
 def test_pylint_accepts_documented_code_and_rejects_undefined_name(
     tmp_path: pathlib.Path,
 ) -> None:
-    """同一份中文说明夹具先以合法常量通过检查，再引入真实未定义名称并核对具体诊断，证明配置没有屏蔽关键错误。"""
+    """The same Chinese-documentation fixture first passes checks with valid constants.
+
+    Then a real undefined name is introduced and the specific diagnostic is checked, proving key errors are not hidden.
+    """
     source = tmp_path / "quality_fixture.py"
     source.write_text(
         f'"""{DOC}"""\n\nVALUE = "中文业务值"\n',
@@ -46,7 +55,11 @@ def test_pylint_accepts_documented_code_and_rejects_undefined_name(
 def test_black_checks_format_preserves_values_and_is_idempotent(
     tmp_path: pathlib.Path,
 ) -> None:
-    """格式错误必须使只读检查失败，实际格式化后再次检查通过且运行值和中文字节保持一致，第二次写入不再修改文件。"""
+    """A format error must make the read-only check fail.
+
+    After actual formatting, checks pass again, runtime values and Chinese bytes stay identical, and a second
+    write is a no-op.
+    """
     source = tmp_path / "format_fixture.py"
     source.write_text(
         f'"""{DOC}"""\n\n'

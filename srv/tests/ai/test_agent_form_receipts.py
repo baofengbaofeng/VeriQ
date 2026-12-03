@@ -1,4 +1,8 @@
-"""通过独立员工登录、真实管理请求和回环供应商协议确认私有表单回执的事务边界、可见字段及撤权结果。"""
+"""Verify transaction boundaries and visible fields of private form receipts.
+
+Use independent employee login, real management requests, and the loopback provider protocol, and check
+results after revocation.
+"""
 
 import json
 
@@ -11,7 +15,11 @@ from employee_fixture import client, new_member
 
 @pytest.fixture(name="credential_form")
 async def _credential_form(site):
-    """成员以可降级的管理角色在自己的会话中打开凭据表单，空间所有者独立登录以验证同权限员工的操作隔离。"""
+    """A member opens the credential form in their own session with a downgradable administrative role.
+
+    The workspace owner logs in separately to verify operation isolation between employees with the same
+    permission.
+    """
     owner, _ = site
     ws = await _scope(owner)
     user_id = await new_member(owner, ws, role="ADMIN")
@@ -27,7 +35,10 @@ async def _credential_form(site):
 
 
 def credential(ref):
-    """用彼此不同的私有标记生成合法凭据请求，从出站模型报文中能够独立检查每个表单字段是否泄露。"""
+    """Generate valid credential requests with distinct private markers.
+
+    Each form field can then be independently checked for leakage in the outbound model messages.
+    """
     return {
         "secretRef": ref,
         "value": {"token": f"synthetic-secret-for-{ref}"},
@@ -36,14 +47,21 @@ def credential(ref):
 
 
 async def history(admin, turns):
-    """通过同一员工在授权会话中的公开历史接口重新读取结果，并按轮次编号保留回执与原提案的对应关系。"""
+    """Re-read results through the public history endpoint under the same employee's authorized session.
+
+    Preserve the mapping between receipts and the original proposal by turn identifier.
+    """
     result = await admin.get(turns)
     assert result.is_success, result.text
     return {turn["id"]: turn for turn in result.json()["data"]["items"]}
 
 
 async def test_auth_adapter_form_receipts_cover_only_state_changes(credential_form):
-    """每次提交后读取原会话历史，核对创建和首次撤销各写一条指向同一适配器版本的回执，重复撤销保留两条原回执。"""
+    """Read the original session history after each submission.
+
+    Creating and first revoking each write one receipt pointing to the same adapter version, and repeated
+    revocation keeps the two original receipts.
+    """
     _, admin, _, base, _, turns, original = credential_form
     route = base + "/auth-adapters"
     headers = {"X-VeriQ-Agent-Form": original["id"]}
@@ -67,7 +85,11 @@ async def test_auth_adapter_form_receipts_cover_only_state_changes(credential_fo
 
 
 async def test_wrong_actor_and_wrong_workflow_roll_back_credential_creation(credential_form):
-    """有领域权限的其他员工以及持有别种表单的原员工都不能借用轮次；拒绝后凭据和对话回执都不存在。"""
+    """Another employee with domain permission cannot borrow the turn.
+
+    The original employee holding a different form is likewise rejected; after rejection neither the
+    credential nor the conversation receipt exists.
+    """
     owner, admin, _, base, model, turns, original = credential_form
     model.output = {
         "reply": "Open the member form.",
@@ -93,7 +115,10 @@ async def test_wrong_actor_and_wrong_workflow_roll_back_credential_creation(cred
 async def test_private_credential_receipt_has_bounded_model_projection_and_live_role_gate(
     credential_form,
 ):
-    """同一员工在其他标签页的普通写入不归入会话；表单写入后核对历史、模型上下文和角色降级后的再次读取。"""
+    """Ordinary writes by the same employee in another tab are not attributed to the conversation.
+
+    After a form write, check history, model context, and re-reads after a role downgrade.
+    """
     owner, admin, user_id, base, model, turns, original = credential_form
     route = base + "/credentials"
     async with client(owner, "member@example.com") as other_tab:

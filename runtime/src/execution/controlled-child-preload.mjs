@@ -17,8 +17,11 @@ if (raw !== undefined) {
     const frames = [];
 
     /**
-     * 激活后先消费标记并捕获公开退出入口，任何故障都先置粘滞位再同步结束当前进程；通道订阅异常可能被 Node 延迟处理，
-     * 因此这里绝不能以 throw 充当派生闸门。
+     * After activation it first consumes the marker and captures the public exit entry, and any fault first sets a
+     * sticky
+     * bit and then synchronously ends the current process; a channel subscription exception may be handled late by
+     * Node,
+     * so a throw must never serve as the derivation gate here.
      */
     function fail() {
         fault = true;
@@ -30,8 +33,11 @@ if (raw !== undefined) {
         inspectJournalFd(fd, true);
 
         /**
-         * 单写者明确从零定位写入，不依赖父子共享的隐含文件偏移；短写循环必须取得正进展且每条完整帧刷新成功，
-         * 只有这样构造回调返回才表示意图已经持久写入。
+         * The single writer explicitly writes from offset zero and does not depend on an implicit file offset shared
+         * with
+         * the parent; a short-write loop must make positive progress and flush each complete frame, and only then does
+         * the
+         * construction callback return to mean the intent is durably written.
          */
         function append(type, fields = {}) {
             const frame = Buffer.from(`${JSON.stringify({ version: 1, seq, type, ...fields })}\n`);
@@ -61,14 +67,21 @@ if (raw !== undefined) {
 
         append("OBSERVER_READY", binding);
         /**
-         * 未捕获异常的默认退出码也可能是一，不能与固定 CLI 的正常业务失败混同；公开 monitor 不吞掉异常，
-         * 而是在异常终止路径先置观察故障并同步退出专用码，保留保守语义。
+         * The default exit code of an uncaught exception may also be one and cannot be conflated with a fixed CLI's
+         * normal
+         * business failure; the public monitor does not swallow the exception but sets the observation fault on the
+         * abnormal termination path and synchronously exits with the dedicated code, preserving the conservative
+         * semantics.
          */
         process.on("uncaughtExceptionMonitor", fail);
 
         /**
-         * 保存真正的 ChildProcess 对象而非复用 PID，先提交 INTENT 再订阅该同一对象的生命周期；error
-         * 不猜测是否派生成功，任何不完整构造或异常事件都阻止封存。
+         * It saves the real ChildProcess object rather than reusing the PID, submits INTENT first and then subscribes
+         * to
+         * the
+         * same object's lifecycle; error does not guess whether derivation succeeded, and any incomplete construction
+         * or
+         * abnormal event blocks sealing.
          */
         channel("child_process").subscribe(({ process: child }) => {
             if (fault || sealed || terminating) fail();
@@ -101,8 +114,11 @@ if (raw !== undefined) {
         });
 
         /**
-         * 唯一正常封存点位于同步 exit handler，空 roster 仍须通过完整协议检查；先置终结闸防止重入，封存后任何后续
-         * exit handler 再构造对象都必须在派生前同步退出 73。
+         * The only normal sealing point is in the synchronous exit handler, and an empty roster must still pass the
+         * complete
+         * protocol check; the terminal gate is set first to prevent reentry, and after sealing any later exit handler
+         * that
+         * constructs an object must synchronously exit 73 before derivation.
          */
         process.on("exit", () => {
             if (fault || sealed || terminating || roster.size !== 0) fail();

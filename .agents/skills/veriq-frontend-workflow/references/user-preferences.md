@@ -1,22 +1,37 @@
-# 已确认的 VeriQ 界面偏好
+# Confirmed VeriQ UI Preferences
 
-来源：本项目已采用的界面规范，以及 2026-11-29 的元素目录验收与整体优化请求。后续出现新的明确要求时更新本页；不要将推导冒充用户原话。
+Source: the UI standards already adopted by this project, plus the 2026-11-29 element catalog acceptance and the
+overall optimization request. Update this page when new explicit requirements appear; do not present inferences as
+the user's own words.
 
-## 已确认方向
-- 所有弹窗内容区的左右留白等宽，纵向滚动条不能使一侧看起来更宽；标题、正文、表单及操作区遵循同一对称边界。
-- 所有使用徽章样式的地方去掉文字前的圆点；工作区状态及其他徽章遵循同一要求。
-- 同类功能应遵循同一操作结构。用户已明确要求元素目录详情参照数据集，按表单、JSON、版本、设置与引用分区。
-- 用户要求创建资源使用弹窗，不要在列表页常驻一块独立创建区域。复杂资源编辑使用可刷新、可分享的详情页。
-- 用户希望主动从已确认偏好推导同类页面改进并整体回归，不接受依赖人工逐页发现和重复描述同类问题。
-- 延续既有字号、TailAdmin/Radix组件、线型页签、表格工具栏、必填标记、双语及焦点规范；细节以ui-standards.md为准。
+## Confirmed Direction
+- All dialogs have equal left and right padding in the content area, and a vertical scrollbar must not make one side
+  look wider; the title, body, form, and action area follow the same symmetric boundaries.
+- Every place that uses a badge style removes the dot before the text; workspace status and other badges follow the
+  same requirement.
+- Similar features should follow the same operation structure. The user explicitly required element catalog details
+  to follow datasets, organized into form, JSON, versions, settings, and references sections.
+- The user requested a dialog for resource creation instead of a permanent standalone creation area on the list page.
+  Complex resource editing uses a refreshable, shareable details page.
+- The user wants improvements derived proactively from confirmed preferences for similar pages and verified as a
+  whole, and does not accept relying on manual page-by-page discovery and repeated descriptions of the same issue.
+- Continue the existing font sizes, TailAdmin/Radix components, line-style tabs, table toolbars, required markers,
+  bilingual support, and focus standards; see ui-standards.md for details.
 
-## 从上述方向采用的一致性准则
-- 列表承担查找和选择，短创建/编辑表单使用受控弹窗，复杂详情按任务分区；不要把所有辅助设置和历史堆在同一长页面。
-- 同一反馈弹窗展示等待与最终结果，失败保留输入。切换页签保留草稿，返回列表保留查询位置。
-- 修复共享模式后检查所有同类调用，验证中英文、1280×800、键盘、空态/失败、只读/归档和工作区切换。
-- 明确区分业务差异：录制、报告和AI会话按各自工作任务组织，不机械套用资源编辑器。
+## Consistency Guidelines Adopted from the Direction Above
+- Lists handle finding and selection, short create/edit forms use controlled dialogs, and complex details are
+  partitioned by task; do not pile all auxiliary settings and history into the same long page.
+- The same feedback dialog shows both waiting and the final result, and input is preserved on failure. Switching tabs
+  preserves drafts, and returning to the list preserves the query position.
+- After fixing a shared pattern, check all similar invocations and verify Chinese and English, 1280×800, keyboard,
+  empty/failure states, read-only/archived states, and workspace switching.
+- Distinguish business differences explicitly: recordings, reports, and AI sessions are organized by their own tasks
+  and do not mechanically copy the resource editor.
 
-## 执行与边界
-用户已授权的统一优化直接实施，不再逐页重复征求同类确认。只有新增业务语义或新的实质性取舍才集中说明。
-2026-11-29本次整体优化中数据集作为稳定参照而不改变功能；该范围约束不等于永久禁止后续修改数据集。
-本页不授予未来推送、合并或发布权限，这些仍按当次指令处理。
+## Execution and Boundaries
+Optimizations already authorized by the user are implemented directly without repeatedly seeking confirmation for
+similar cases page by page. Only new business semantics or new material trade-offs are explained collectively.
+In the overall optimization on 2026-11-29, datasets serve as a stable reference without changing functionality; this
+scope constraint does not permanently forbid later changes to datasets.
+This page does not grant permission for future pushes, merges, or releases, which are still handled according to the
+instructions of each occasion.

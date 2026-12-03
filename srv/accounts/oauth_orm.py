@@ -1,4 +1,7 @@
-"""已验证员工 OAuth 凭据使用现行会话与授权墓碑，业务请求在独立事务中重新验证结果。"""
+"""Verified employee OAuth credentials use current sessions and grant tombstones.
+
+Business requests revalidate the result in an independent transaction.
+"""
 
 from datetime import UTC, datetime, timedelta
 
@@ -15,7 +18,11 @@ from srv.operations.models import InstallationRow
 
 
 def establish_native_oauth(alias: str, hours: int, identity: OAuthIdentity) -> str:
-    """以安装锁串行登记或恢复员工授权，使用数据库时间复核当前账号撤销界限、授权墓碑和会话期限。"""
+    """Serialize grant registration or restoration with the installation lock.
+
+    Database time is used to recheck the current account revocation bound, grant tombstones, and
+    session expiry.
+    """
     invalid = Problem(401, "OAUTH_REAUTHENTICATION_REQUIRED", "New employee authorization required")
     try:
         with transaction.atomic(using=alias):
@@ -85,7 +92,11 @@ def establish_native_oauth(alias: str, hours: int, identity: OAuthIdentity) -> s
 def resolve_native_oauth(
     alias: str, identity: OAuthIdentity, session_id: str
 ) -> tuple[EmployeeRow, SessionRow]:
-    """在调用方事务内按原授权指纹复核当前员工、有效会话和撤销边界，不持事务等待外部身份源。"""
+    """Recheck the current employee, valid session, and revocation boundary in the caller's transaction.
+
+    The check uses the original grant fingerprint and never holds the transaction while waiting for
+    an external identity source.
+    """
     invalid = Problem(401, "AUTHENTICATION_REQUIRED", "Employee authorization has ended")
     if identity.expires_at <= now():
         raise invalid

@@ -1,4 +1,7 @@
-"""核对尚未结算的制品发布和证据保留期，在维护事务中登记需要提交后删除的实际存储实例。"""
+"""Check unsettled artifact publishes and evidence retention.
+
+The maintenance transaction registers physical storage instances that must be deleted after commit.
+"""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -26,7 +29,10 @@ from srv.resources.models import ValidationReceiptRow
 
 @dataclass(frozen=True)
 class _Retention:
-    """保存当前维护事务的数据库别名、已授权工作区、操作者和数据库时间，供恢复与保留扫描共用。"""
+    """Store the current maintenance transaction's database alias, authorized workspaces, actor, and time.
+
+    Recovery and retention scans share them.
+    """
 
     alias: str
     actor: str
@@ -34,11 +40,19 @@ class _Retention:
     clock: datetime
 
     def scoped[Row: PublishedRow](self, model: type[Row]) -> QuerySet[Row]:
-        """先按本次已授权工作区限定制品查询，再应用摘要、围栏或上传编号，防止清理邻近工作区的对象。"""
+        """First limit the artifact query to this run's authorized workspaces.
+
+        Then apply digest, fence, or upload ID, preventing cleanup of objects in neighboring
+        workspaces.
+        """
         return model.objects.using(self.alias).filter(workspace_id=self.workspace)
 
     def retire(self, row: ArtifactRow) -> None:
-        """在事务内标记已过期制品，记录外置对象的准确存储实例及重试信息，实际删除交由提交后操作。"""
+        """Mark expired artifacts within the transaction.
+
+        Record the exact storage instance and retry information for external objects; actual deletion
+        is left to a post-commit operation.
+        """
         fields = {"expired_at": self.clock, "has_expired_at": True, "updated_by": self.actor}
         if row.storage_backend == "INLINE":
             fields.update(
@@ -59,15 +73,26 @@ class _Retention:
         self.scoped(ArtifactRow).filter(pk=row.pk).update(**fields)
 
     def offline_uploads(self, digest: str) -> QuerySet[OfflineImportUploadRow]:
-        """限定工作区内仍可能引用同一摘要的离线传输，用于判断当前维护批次能否退役共享的存储实例。"""
+        """Limit offline transfers in the workspace that may still reference the same digest.
+
+        This decides whether the current maintenance batch can retire a shared storage instance.
+        """
         return self.scoped(OfflineImportUploadRow).filter(sha256=digest, has_expired_at=False)
 
     def online_uploads(self, digest: str) -> QuerySet[AttemptUploadRow]:
-        """查询本次工作区中尚处在有效期的在线上传，为并发分片传输和证据注册保留其引用的制品字节。"""
+        """Query unexpired online uploads in this workspace.
+
+        Artifact bytes they reference are retained for concurrent shard transfers and evidence
+        registration.
+        """
         return self.scoped(AttemptUploadRow).filter(sha256=digest, has_expired_at=False)
 
     def recover_publications(self, limit: int) -> None:
-        """按已完成引用恢复对应发布，正在上传的制品保留原围栏，确认孤立的存储实例才进入删除队列。"""
+        """Restore the corresponding publish from a completed reference.
+
+        Artifacts still uploading keep their original fence; only storage instances confirmed as
+        orphaned enter the deletion queue.
+        """
         publications = self.scoped(ArtifactPublicationRow)
         pending = list(publications.filter(state="PENDING").order_by("business_id")[:limit])
         active_job = self.scoped(JobRow).filter(
@@ -132,7 +157,10 @@ class _Retention:
         )
 
     def _pinned(self, digest: str) -> bool:
-        """证据到期后核对冻结输入、编译回执和归档是否仍持有同摘要内容，确认所有引用释放后再回收。"""
+        """After evidence expires, check whether frozen inputs, receipts, and archives hold the digest.
+
+        Reclaim only after every reference is confirmed released.
+        """
         jobs = self.scoped(JobRow).alias(
             cleanup_hash=Cast(
                 KeyTextTransform("cleanupSnapshotSha256", "required_capabilities"), CharField()
@@ -150,7 +178,11 @@ class _Retention:
         return any(root.exists() for root in roots)
 
     def expire_online(self, upload: AttemptUploadRow) -> int:
-        """标记保留期已过的原始证据，以同工作区的其他持有者和引用判断实际存储实例可否一并退役。"""
+        """Mark raw evidence whose retention has passed.
+
+        Use other holders and references in the same workspace to decide whether the physical storage
+        instance can be retired too.
+        """
         count = 0
         if not upload.has_expired_at:
             self.scoped(AttemptUploadRow).filter(pk=upload.pk).update(
@@ -185,7 +217,10 @@ class _Retention:
         return count
 
     def expire_offline(self, limit: int, after: str) -> tuple[int, str, bool]:
-        """按本次剩余批次预算标记过期补传，再依其他有效传输的当前引用决定是否保留共享的存储数据。"""
+        """Mark expired uploads within this batch's remaining budget.
+
+        Current references from other valid transfers decide whether shared storage data is retained.
+        """
         writes = self.scoped(OfflineImportUploadRow)
         rows = list(
             writes.filter(
@@ -224,7 +259,10 @@ class _Retention:
 def expire_artifacts(
     alias: str, actor: str, settings: Settings, workspace: str, limit: int, cursor: str
 ) -> tuple[int, bool, str | None]:
-    """在安装事务内按预算恢复发布并扫描在线或离线证据，保存处理结果及可交给下一次请求的游标。"""
+    """Restore publishes and scan online or offline evidence within budget in the installation transaction.
+
+    Store the processing result and the cursor handed to the next request.
+    """
     clock = database_utc(alias)
     retained = _Retention(alias, actor, workspace, clock)
     retained.recover_publications(limit)

@@ -6,7 +6,8 @@ import { recoveryTest as test } from "../../../tests/e2e/owned-recovery";
 import { stopFixture, trackFixture } from "../../../tests/e2e/lifecycle";
 
 /**
- * 由外层单测在私有目录单独启动真实测试进程，故意让正文用完预算，同时让后继启动等到夹具实际撤销所有权才完成。
+ * The outer unit test starts a real test process separately in a private directory, deliberately lets the body
+ * exhaust its budget, and lets the successor startup complete only after the fixture actually revokes ownership.
  */
 test("the runner tears down an owner while its body is suspended", async ({ owned }) => {
     test.setTimeout(1500);

@@ -1,5 +1,6 @@
 /**
- * 资源专页共用稳定路由与工作区身份，详情、面包屑和工作区切换都从同一映射计算返回列表的位置。
+ * Dedicated resource pages share stable routes and workspace identity; details, breadcrumbs, and workspace switches
+ * all compute the return-to-list position from the same mapping.
  */
 import type { ResourceKind } from "@veriq/contracts";
 export const resourcePages = {

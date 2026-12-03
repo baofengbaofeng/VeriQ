@@ -56,7 +56,8 @@
     gap: 16px;
 }
 /*
- * * 一级页签下的面板保留内层表格滚动，搜索框随抽屉收窄，表单与编辑器本身从内容区左侧起始位置对齐。
+ * * Panels under the top-level tabs keep the inner table scroll; the search box narrows with the drawer,
+ * * and forms and editors align to the content area's left starting edge.
  */
 .vq-dataset-panels .vq-user-search {
     max-width: 100%;
@@ -97,7 +98,8 @@ fieldset.vq-dataset-control-lock {
     white-space: nowrap;
 }
 /*
- * * 数据记录使用原生表格，列宽由表头与列定义统一约束，超宽内容仅在所在表格内横向滚动。
+ * * Data records use a native table; the header and column definitions constrain widths together, and
+ * * oversized content scrolls horizontally only within its own table.
  */
 .vq-dataset-table-scroll {
     min-width: 0;
@@ -109,7 +111,8 @@ fieldset.vq-dataset-control-lock {
     table-layout: fixed;
 }
 /*
- * 字段定义以可换列的卡片网格展示，区块标题与新增入口并排，数据行仍在独立表格中展示查询结果。
+ * Field definitions display as a wrapping card grid; the section heading and add entry sit side by side,
+ * and data rows still show query results in a separate table.
  */
 .vq-dataset-field-header {
     display: flex;
@@ -301,7 +304,8 @@ fieldset.vq-dataset-control-lock {
     margin-inline-end: 6px;
 }
 /*
- * * 导入表单复用上方表格的面板层次和边距，格式与上传同排，窄工作区通过比例列宽保留文件拖放目标空间。
+ * * The import form reuses the panel hierarchy and margins of the table above; format and upload share a
+ * * row, and a narrow workspace keeps room for the file drop target via proportional column widths.
  */
 .vq-dataset-import-body {
     min-inline-size: 0;
@@ -344,7 +348,8 @@ fieldset.vq-dataset-control-lock {
     white-space: nowrap;
 }
 /*
- * * 导入页签的原生单选保留同组方向键导航，圆形选中标记在两种主题下保持清晰，较窄时整组选项自然折行。
+ * * The import tab's native radios keep arrow-key navigation within the group, and the circular selection
+ * * marker stays clear in both themes; the options wrap naturally as a group when narrower.
  */
 .vq-dataset-import-formats {
     margin-block-end: 12px;
@@ -411,7 +416,8 @@ fieldset.vq-dataset-control-lock {
     }
 }
 /*
- * * 按 TailAdmin 的文件拖放样式安排虚线边框和居中操作，原生按钮负责键盘选文件，拖入反馈沿用当前主题变量。
+ * * Following TailAdmin's file-drop style, the dashed border and centered action are laid out here; the
+ * * native button handles keyboard file selection, and drop feedback uses the current theme variables.
  */
 .vq-dataset-import-file .vq-dataset-dropzone {
     inline-size: 100%;
@@ -452,7 +458,8 @@ fieldset.vq-dataset-control-lock {
     margin-block-start: 12px;
 }
 /*
- * * 独立导入的两种输入按边框盒共用默认高度，长文件名仍可折行以免遮挡下方的文件类型及容量提示。
+ * * The two standalone import inputs share a default border-box height, and long file names may still wrap
+ * * so they do not cover the file type and size hints below.
  */
 .vq-dataset-import-fields .vq-dataset-import-text > textarea,
 .vq-dataset-import-fields .vq-dataset-dropzone {
@@ -472,7 +479,8 @@ fieldset.vq-dataset-control-lock {
     margin-inline-start: 8px;
 }
 /*
- * * 预检列名与样例值来自文件，换行和内部滚动可保留原文，同时避免推窗被超长内容撑开或遮挡应用操作。
+ * * Preflight column names and sample values come from the file; wrapping and inner scrolling preserve the
+ * * original text while keeping the window from being stretched or app actions covered by oversized content.
  */
 .vq-dataset-import-columns {
     table-layout: fixed;
@@ -593,7 +601,8 @@ fieldset.vq-dataset-control-lock {
     resize: vertical;
 }
 /*
- * * 独立详情继续允许手动调整多行单元格高度，焦点离开时保持行高，避免下方保存按钮在一次鼠标点击过程中移位。
+ * * Standalone detail still allows manually resizing multiline cell height and keeps that height on blur,
+ * * preventing the save button below from shifting during a single mouse click.
  */
 .vq-dataset-cell > .vq-value > label > textarea:focus:where(:not(.vq-resource-editor[data-standalone] *)) {
     height: 6rem;
@@ -717,7 +726,8 @@ fieldset.vq-dataset-control-lock {
 }
 
 /*
- * 宽表的空态提示固定在可视滚动区域并居中，紧凑高度只用于占位单元格，正常数据行按内容布局。
+ * The empty-state hint for a wide table stays fixed and centered within the visible scroll area; the
+ * compact height applies only to placeholder cells, while normal data rows lay out by content.
  */
 .vq-data-table .vq-dataset-record-table td.vq-dataset-placeholder-cell {
     height: 80px;

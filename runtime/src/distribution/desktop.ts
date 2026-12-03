@@ -6,12 +6,16 @@ import { loadRuntimeDistribution, loadMacRuntimeDistribution, type RuntimeDistri
 import type { MacChromeLayout } from "./manifest-v2.ts";
 
 /**
- * 安装身份由构建命令核对独立期望后随原生安装包一起携带，摘要仅代表字节一致而发布者真实性仍来自安装器签名；普通档案、环
- * 境覆盖和业务包都不能替换此处的固定资源成员。candidate 保留不可变候选名，sourceCommit
- * 指向实际源码而非 GUI 自报版本。productVersion 与独立 Node、engineVersion 分别保存，避免更新桌面时偷偷更换引擎。
- * trustedRuntime.layout 来自独立审核输入，不能从待校验的
- * Mac 清单自举链接政策。更新公钥只允许 Ed25519，缺少公钥时禁用人工安装更新入口而不尝试在线取得信任。
- * DEVELOPMENT_UNSIGNED 与 AD_HOC 均不表示正式可发布，诊断和交接一直保留这个区别。
+ * The installation identity is verified against an independent expectation by the build command and carried with the
+ * native installer package; the digest only represents byte consistency, while publisher authenticity still comes from
+ * the installer signature; an ordinary profile, environment override, and business package cannot replace the fixed
+ * resource members here. candidate keeps the immutable candidate name, and sourceCommit points to the actual source
+ * rather than a GUI-reported version. productVersion is stored separately from the standalone Node and engineVersion,
+ * avoiding a silent engine change when the desktop is updated. trustedRuntime.layout comes from independent review
+ * input and cannot bootstrap the link policy from the Mac manifest awaiting verification. An update public key may
+ * only be Ed25519, and when it is missing the manual install-update entry is disabled rather than trying to obtain
+ * trust online. Neither DEVELOPMENT_UNSIGNED nor AD_HOC means formally releasable, and diagnostics and handover always
+ * keep this distinction.
  */
 export interface DesktopRelease {
     schemaVersion: 1;
@@ -37,10 +41,13 @@ export interface DesktopRelease {
 }
 
 /**
- * 资源描述读取前核对实际普通文件、大小与固定安装身份，再验证目标宿主和版本关系；验证失败直接中止，不能通过已运行
- * Agent 或开发环境路径绕过这个安装入口的完整性要求。此函数只解析身份，不装载原生模块，也不运行任何证书或信任库工具。
- * 明确限制 JSON 到一 MiB，拒绝链接和指向其它目录的资源位置。原生安装包签名负责保护这份描述本身，自签名候选不能借此获得
- * 生产来源信任。
+ * Before reading the resource description, verify the actual regular file, size, and fixed installation identity, then
+ * validate the target host and version relationships; a validation failure aborts directly, and an already running
+ * Agent or a development environment path cannot bypass this installation entry's integrity requirements. This function
+ * only parses identity, does not load native modules, and does not run any certificate or trust-store tool. JSON is
+ * explicitly limited to one MiB, rejecting links and resource locations pointing to other directories. The native
+ * installer signature protects this description itself, and a self-signed candidate cannot thereby gain production
+ * source trust.
  */
 export async function readDesktopRelease(resources: string): Promise<DesktopRelease> {
     const root = resolve(resources);
@@ -52,10 +59,12 @@ export async function readDesktopRelease(resources: string): Promise<DesktopRele
 }
 
 /**
- * 发布描述只允许受支持的四种目标组合并要求 Runtime 身份与桌面版本一致，公钥还必须由标准密码库实际解析；这里不会因为字
- * 段存在、文件名正确或自报签名模式就给出正式发行结论。Mac 的两种架构均必须提供独立 Chrome 布局，
- * Windows 与 Ubuntu 只接受 x64。版本包含可选预发布段，结尾锚定拒绝换行及带路径的任意字符串。运行时宿主与架构匹配仍由
- * loadDesktopRuntime 在装载时检查。
+ * The release description allows only the four supported target combinations and requires the Runtime identity to match
+ * the desktop version; the public key must also actually parse through the standard crypto library; this does not
+ * conclude a formal release just because a field exists, a file name is correct, or a signature mode is self-reported.
+ * Both Mac architectures must provide an independent Chrome layout, and Windows and Ubuntu accept only x64. The version
+ * includes an optional pre-release segment, and the ending is anchored to reject newlines and arbitrary strings with
+ * paths. Runtime host and architecture matching is still checked by loadDesktopRuntime at load time.
  */
 export function parseDesktopRelease(input: unknown): DesktopRelease {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("DESKTOP_RELEASE_INVALID");
@@ -97,11 +106,13 @@ export function parseDesktopRelease(input: unknown): DesktopRelease {
 }
 
 /**
- * 正式宿主始终从资源固定 Runtime 根及同级描述装载，Mac 调用保留外部布局政策的第二版解析器；返回原始核验对象以保留其私
- * 有能力品牌，复制字段不能获得 Node、原生插件或保险库辅助程序授权。这层不自动绑定插件，
- * Electron main 和独立角色在取得对象后各自明确绑定。Windows/Linux 保留既有完整库存检查，另用描述摘要绑定安装器选择的清
- * 单身份。不存在安装材料时应保留失败，不能回落到系统 Node、源码或 Linux
- * 浏览器替代物。
+ * The formal host always loads from the fixed Runtime root under the resources and the sibling description, and the
+ * Mac call keeps the second-version resolver with the external layout policy; it returns the original verified object
+ * to preserve its private capability brand, and copying fields cannot obtain authorization for Node, native plugins,
+ * or the vault helper. This layer does not automatically bind plugins, and Electron main and the standalone role
+ * explicitly bind after obtaining the object. Windows/Linux keep the existing complete inventory check and additionally
+ * bind the installer-selected manifest identity with the description digest. When installation material is absent it
+ * must keep failing and cannot fall back to the system Node, source, or a Linux browser substitute.
  */
 export async function loadDesktopRuntime(runtimeRoot: string): Promise<RuntimeDistribution> {
     const release = await readDesktopRelease(dirname(resolve(runtimeRoot)));

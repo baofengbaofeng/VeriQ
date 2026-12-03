@@ -1,4 +1,4 @@
-"""为报告游标和通知已读水位提供带用途和期限的签名。"""
+"""Sign report cursors and notification read watermarks with purpose and expiration."""
 
 import base64
 import hmac
@@ -17,7 +17,7 @@ def _field(value: bytes) -> bytes:
 def sign_value(
     secret: str, name: str, value: str | bytes, *, clock: Callable[[], float] = time.time
 ) -> bytes:
-    """以 SHA-256 HMAC 保护游标用途、签发时间和内容。"""
+    """Protect the cursor purpose, issue time, and content with a SHA-256 HMAC."""
     payload = value.encode() if isinstance(value, str) else value
     signed = b"2|" + b"".join(
         _field(part)
@@ -49,7 +49,10 @@ def verify_value(
     max_age_days: int,
     clock: Callable[[], float] = time.time,
 ) -> bytes | None:
-    """仅接受带指定名称、有效签名和有效期限的 v2 游标，失败返回空结果。"""
+    """Accept only v2 cursors with the specified name, valid signature, and valid lifetime.
+
+    Return no result on failure.
+    """
     try:
         raw = value.encode() if isinstance(value, str) else value
         if not raw.startswith(b"2|"):

@@ -1,4 +1,4 @@
-"""读取已授权的展示数据与历史并在两次授权之间访问原始证据存储。"""
+"""Read authorized presentation data and history and access raw evidence storage between authorizations."""
 
 from collections.abc import Callable
 
@@ -63,7 +63,10 @@ class _EvidenceRead(NativeAPIView):
 
 class _History(_EvidenceRead):
     def get(self, request: Request, workspace_id: str, attempt_id: str) -> Response:
-        """校验公开事件序号的整数边界，核对员工的工作区读取权限，然后读取尝试在已确认序号之后的事件历史。"""
+        """Validate integer bounds of the public event sequence and check employee workspace read permission.
+
+        Then read the attempt's event history after the confirmed sequence.
+        """
         raw = request.query_params.get("after", "0").strip()
         if not raw.isascii() or not raw.isdecimal() or len(raw) > 16 or int(raw) > 9007199254740991:
             raise Problem(400, "INVALID_CURSOR", "Invalid event sequence")
@@ -77,7 +80,11 @@ class _History(_EvidenceRead):
 
 class _Display(_EvidenceRead):
     def get(self, request: Request, workspace_id: str, run_id: str, attempt_id: str) -> Response:
-        """仅展示约定属于本次运行的尝试信息，在线尝试从冻结材料读取标签，离线导入只返回允许的脱敏环境字段。"""
+        """Show only attempt data agreed to belong to this run.
+
+        Online attempts read labels from frozen material; offline imports return only permitted
+        redacted environment fields.
+        """
         workspace, run = authorized_run(request, workspace_id, run_id)
         alias = native_state(request).alias
         assert self.config is not None
@@ -86,7 +93,11 @@ class _Display(_EvidenceRead):
 
 class _Artifacts(_EvidenceRead):
     def get(self, request: Request, workspace_id: str, attempt_id: str) -> Response:
-        """先限定授权工作区、尝试和保留状态，再从登记且实际存在的制品中筛选及分页，列表仅返回证据元数据。"""
+        """First limit to the authorized workspace, attempt, and retention state.
+
+        Filter and page among registered artifacts that actually exist; the list returns only
+        evidence metadata.
+        """
         page = Page.read(DjangoQueryArguments(request.query_params))
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
         alias = native_state(request).alias
@@ -262,7 +273,10 @@ class _Download(_EvidenceRead):
     verifier: OAuthVerifier | None = None
 
     def get(self, request: Request, workspace_id: str, attempt_id: str, upload_id: str) -> Response:
-        """读取并验证制品字节后重新核对当前员工及尝试权限，审计提交成功才返回带私有缓存限制的二进制附件。"""
+        """Read and verify artifact bytes, then recheck current employee and attempt permission.
+
+        A binary attachment with private cache restrictions is returned only after the audit commits.
+        """
         _, artifact = _authorized_artifact(request, workspace_id, attempt_id, upload_id)
         state = native_state(request)
         assert self.config is not None
@@ -321,7 +335,11 @@ class _Download(_EvidenceRead):
 def report_evidence_views(
     config: Settings, verifier: OAuthVerifier | None
 ) -> dict[tuple[str, str], Callable[..., Response]]:
-    """登记事件历史、展示数据、制品列表和下载路由，各视图按报告读权限限制数据范围，下载独立执行二次确认。"""
+    """Register event history, presentation data, artifact list, and download routes.
+
+    Each view limits data by report read permission; download performs independent second
+    confirmation.
+    """
     return {
         ("report-history", "GET"): _History.as_view(config=config),
         ("report-display", "GET"): _Display.as_view(config=config),

@@ -1,6 +1,8 @@
 /*
- * 数据表格由工具栏、可横向滚动的数据区和页脚组成。单元格及业务行操作保留所在视图的字号和列宽配置。
- * 工具栏与页脚在小容器内自然换行，操作始终在滚动区外，避免抽屉内需要横向拖动才能触达工具。
+ * The data table consists of a toolbar, a horizontally scrollable data area, and a footer. Cells and business row
+ * actions keep the font size and column width configuration of their view.
+ * The toolbar and footer wrap naturally in small containers, and actions always stay outside the scroll area, so tools
+ * in a drawer do not require horizontal dragging to reach.
  */
 .vq-data-table {
     --vq-table-control-height: 34px;

@@ -1,4 +1,7 @@
-"""在当前工作区处理资源元数据、草稿及固定版本，校验入口复用发布闭包，依赖目录在数据库分页。"""
+"""Handle resource metadata, drafts, and fixed versions in the current workspace.
+
+The validation entry reuses the publish closure, and the dependency catalog pages in the database.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -54,14 +57,21 @@ from srv.workspaces.native_access import authorize_workspace
 
 
 class ResourceUpdate(RequestSerializer[Any]):
-    """资源更新正文包含显示名及可选归档状态，原业务键和已发布版本身份继续由持久记录提供。"""
+    """The resource update body contains the display name and optional archive state.
+
+    The original business key and published version identity continue to come from persistent
+    records.
+    """
 
     name = serializers.CharField(trim_whitespace=False)
     archived = serializers.BooleanField(required=False)
 
 
 class ResourceCreate(RequestSerializer[Any]):
-    """资源创建正文指定类型、显示名、业务键和工作副本，调用方可提供稳定草稿编号以支持重放。"""
+    """The resource creation body specifies kind, display name, business key, and working copy.
+
+    Callers may provide a stable draft ID to support replay.
+    """
 
     kind = serializers.CharField(trim_whitespace=False)
     key = serializers.CharField(trim_whitespace=False)
@@ -71,29 +81,46 @@ class ResourceCreate(RequestSerializer[Any]):
 
 
 class ResourceDraftWrite(RequestSerializer[Any]):
-    """保存工作副本时提交观察到的修订和完整资源文档，领域层核对修订、资源类型及引用边界。"""
+    """Saving the working copy submits the observed revision and full resource document.
+
+    The domain layer checks the revision, resource kind, and reference boundaries.
+    """
 
     revision = serializers.IntegerField()
     content = serializers.DictField()
 
 
 class ValidationRequest(RequestSerializer[Any]):
-    """校验请求提交草稿修订及预览源摘要，入队时复算闭包并比对来源，以实际冻结输入作为作业依据。"""
+    """The validation request submits the draft revision and preview source digest.
+
+    Enqueue recomputes the closure and compares the source, using the actually frozen input as the
+    job basis.
+    """
 
     revision = serializers.IntegerField()
     sourceHash = serializers.CharField(trim_whitespace=False)
 
 
 class ResourceDetails(NativeAPIView):
-    """在已授权工作区读取资源头或修改名称与归档状态，环境类资源的更新另需环境管理能力。"""
+    """Read the resource header or change name and archive state in the authorized workspace.
+
+    Updating environment resources additionally requires environment management capability.
+    """
 
     def get(self, request: Request, workspace_id: str, resource_id: str) -> Response:
-        """先核对当前工作区查看权限，再读取目标资源的公开元数据及最新已发布版本指针等固定字段。"""
+        """First check current workspace view permission.
+
+        Then read fixed fields such as the target resource's public metadata and latest published
+        version pointer.
+        """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         return Response(resource_metadata(workspace_resource(request, workspace_id, resource_id)))
 
     def patch(self, request: Request, workspace_id: str, resource_id: str) -> Response:
-        """在可写工作区验证编辑权限和资源类型权限，更新名称或归档状态并在本事务写入结果审计。"""
+        """Verify edit permission and resource-kind permission in a writable workspace.
+
+        Update the name or archive state and write the result audit in this transaction.
+        """
         data = self.body(request, "ResourceUpdate", ResourceUpdate)
         authorize_workspace(request, workspace_id, Permission.EDIT, write=True)
         row = workspace_resource(request, workspace_id, resource_id)
@@ -126,17 +153,26 @@ class _ResourceWriter(NativeAPIView):
     def write_body(
         self, request: Request, schema: str, serializer: type[serializers.Serializer[Any]]
     ) -> dict[str, Any]:
-        """共享创建和草稿写入的请求体大小约束，使用指定的公开契约与 DRF 序列化器解析正文。"""
+        """Share the request body size bound for creation and draft writes.
+
+        Parse the body with the specified public contract and DRF serializer.
+        """
         return read_resource_write(
             len(request._request.body), lambda: self.body(request, schema, serializer)
         )
 
 
 class CreateResource(_ResourceWriter):
-    """创建资源和首次工作副本使用同一原生事务，按类型核对编辑或环境管理权限，返回新资源资料。"""
+    """Create the resource and first working copy in the same native transaction.
+
+    Check edit or environment management permission by kind and return the new resource data.
+    """
 
     def post(self, request: Request, workspace_id: str) -> Response:
-        """校验正文及当前工作区能力后创建资源与首份草稿，保留业务键、来源请求及适用的表单回执。"""
+        """After validating the body and current workspace capabilities, create the resource and first draft.
+
+        The business key, source request, and applicable form receipt are preserved.
+        """
         data = self.write_body(request, "ResourceCreate", ResourceCreate)
         kind = data["kind"]
         permission = Permission.MANAGE_ENVIRONMENT if kind == "ENVIRONMENT" else Permission.EDIT
@@ -146,17 +182,27 @@ class CreateResource(_ResourceWriter):
 
 
 class ResourceDraftDetails(_ResourceWriter):
-    """按已授权资源读取工作副本，保存时复核预期修订和文档内容，避免覆盖另一次成功编辑。"""
+    """Read the working copy for the authorized resource.
+
+    Saving rechecks the expected revision and document content, avoiding overwrite of another
+    successful edit.
+    """
 
     def get(self, request: Request, workspace_id: str, resource_id: str) -> Response:
-        """确认工作区查看权限与资源归属后输出当前草稿，包含修订、完整正文和供后续比对的内容摘要。"""
+        """After confirming workspace view permission and resource ownership, emit the current draft.
+
+        It includes the revision, full body, and a content digest for later comparison.
+        """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         workspace_resource(request, workspace_id, resource_id)
         row = workspace_resource_draft(request, workspace_id, resource_id)
         return _draft_response(row)
 
     def put(self, request: Request, workspace_id: str, resource_id: str) -> Response:
-        """基于员工所在可写工作区授权保存当前草稿，使用请求修订避免丢失并发结果，并返回更新后的草稿。"""
+        """Save the current draft under the employee's writable workspace authorization.
+
+        The request revision prevents lost concurrent results; the updated draft is returned.
+        """
         data = self.write_body(request, "DraftWrite", ResourceDraftWrite)
         workspace = authorize_workspace(request, workspace_id, Permission.EDIT, write=True)
         row = update_draft_resource(
@@ -171,13 +217,20 @@ class ResourceDraftDetails(_ResourceWriter):
 
 
 class ValidationPreview(NativeAPIView):
-    """预览与实际校验使用发布前相同的闭包冻结规则，计算原始源摘要和候选编号供入队请求比对。"""
+    """Preview and actual validation use the same pre-publish closure-freezing rules.
+
+    Compute the original source digest and candidate IDs for the enqueue request to compare.
+    """
 
     config: Settings | None = None
     database: Database | None = None
 
     def get(self, request: Request, workspace_id: str, resource_id: str) -> Response:
-        """从现行资源和精确草稿冻结校验预览，返回候选版本、文档摘要、冻结源摘要及配置的引擎版本。"""
+        """Freeze the validation preview from the current resource and exact draft.
+
+        Return candidate versions, document digest, frozen source digest, and the configured engine
+        version.
+        """
         assert self.config is not None
         authorize_workspace(request, workspace_id, Permission.VIEW)
         resource = workspace_resource(request, workspace_id, resource_id)
@@ -207,7 +260,10 @@ class ValidationPreview(NativeAPIView):
         )
 
     def post(self, request: Request, workspace_id: str, resource_id: str) -> Response:
-        """在写事务比对当前草稿修订和新算出的源摘要，登记同一输入的校验作业、审计和表单回执。"""
+        """Compare the current draft revision and newly computed source digest in the write transaction.
+
+        Register the validation job, audit, and form receipt for the same input.
+        """
         assert self.config is not None and self.database is not None
         data = self.body(request, "ValidationRequest", ValidationRequest)
         _, resource = editable_resource(request, workspace_id, resource_id)
@@ -248,10 +304,16 @@ class ValidationPreview(NativeAPIView):
 
 
 class ResourceVersions(NativeAPIView):
-    """查看权限覆盖本资源的固定版本历史，目录按版本序号稳定分页并保留不可变发布来源信息。"""
+    """View permission covers this resource's fixed version history.
+
+    The catalog pages stably by version sequence and keeps immutable publish source information.
+    """
 
     def get(self, request: Request, workspace_id: str, resource_id: str) -> Response:
-        """限定已获准工作区及父资源后按业务编号或版本号检索，计算匹配总数并返回按序号排列的目标页。"""
+        """After limiting to the approved workspace and parent resource, search by business ID or version number.
+
+        Compute the match total and return the target page ordered by sequence.
+        """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         workspace_resource(request, workspace_id, resource_id)
         page = Page.read(DjangoQueryArguments(request.query_params))
@@ -263,12 +325,18 @@ class ResourceVersions(NativeAPIView):
 
 
 class ResourceVersionDetails(NativeAPIView):
-    """指定版本读取同时要求工作区、父资源与版本标识匹配，读取留存的发布文档和关联回执。"""
+    """Exact version reads require workspace, parent resource, and version ID to match.
+
+    Read the retained published document and associated receipt.
+    """
 
     def get(
         self, request: Request, workspace_id: str, resource_id: str, version_id: str
     ) -> Response:
-        """核对工作区访问及目标资源归属，从同一资源的版本集合读取明确指定的不可变版本记录。"""
+        """Check workspace access and target resource ownership.
+
+        Read the explicitly specified immutable version record from the same resource's version set.
+        """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         workspace_resource(request, workspace_id, resource_id)
         row = get_workspace_version(
@@ -278,10 +346,17 @@ class ResourceVersionDetails(NativeAPIView):
 
 
 class ResourceDependents(NativeAPIView):
-    """从已有版本依赖关系反查工作区内引用目标资源的其他资源，使用可搜索的公开元数据目录。"""
+    """Reverse-look up other resources in the workspace that reference the target through version dependencies.
+
+    It uses a searchable public metadata catalog.
+    """
 
     def get(self, request: Request, workspace_id: str, resource_id: str) -> Response:
-        """先认证目标资源范围，再在数据库沿目标版本与反向依赖查找来源资源，在授权集合内计数分页。"""
+        """First authenticate the target resource scope.
+
+        Then find source resources in the database along target versions and reverse dependencies,
+        counting and paging within the authorized set.
+        """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         workspace_resource(request, workspace_id, resource_id)
         page = Page.read(DjangoQueryArguments(request.query_params))
@@ -293,7 +368,10 @@ class ResourceDependents(NativeAPIView):
 def resource_views(
     config: Settings, db: Database
 ) -> dict[tuple[str, str], Callable[..., Response]]:
-    """装配资源创建、详情、工作副本、校验及版本依赖入口，向需要冻结或入队的视图注入运行依赖。"""
+    """Assemble resource creation, detail, working copy, validation, and version dependency entry points.
+
+    Runtime dependencies are injected into views that freeze or enqueue.
+    """
     detail = ResourceDetails.as_view()
     draft = ResourceDraftDetails.as_view(config=config)
     validation = ValidationPreview.as_view(config=config, database=db)

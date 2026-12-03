@@ -10,8 +10,9 @@ import {
 } from "@dnd-kit/core";
 
 /**
- * 排序项标识必须来自稳定业务 id，界面顺序由父应用保存并从服务端重新读取；同一记录可改变位置，但 data-record-key
- * 与拖动 id 不能随视觉下标变化。
+ * Order item identifiers must come from stable business ids; the UI order is saved by the parent application and read
+ * back from the server. The same record may change position, but data-record-key and the drag id must not change with
+ * the visual index.
  */
 export interface OrderItem {
     id: string;
@@ -19,10 +20,12 @@ export interface OrderItem {
 }
 
 function Row({ item, pending }: { item: OrderItem; pending: boolean }) {
-    // 拖动柄使用原生按钮承接 dnd-kit 的键盘监听与 ref，放置目标使用同一业务 id，记录容器保留稳定身份，确保键盘 Space、
-    // 箭头及 Escape 能完成正常用户操作。拖动变换只改变视觉位置，最终顺序由
-    // onDragEnd 提交给父应用持久化。pending 期间不继续发起排序写入，失败留给父组件显示并恢复原服务端顺序。
-    // 不提供测试专用排序接口，DSL 可以通过 press 作用于正常拖动按钮。
+    // The drag handle uses a native button to host dnd-kit's keyboard listeners and ref; the drop target uses the same
+    // business id, and the record container keeps a stable identity, so keyboard Space, the arrow keys, and Escape
+    // perform normal user operations. The drag transform changes only the visual position, and the final order is
+    // submitted to the parent application for persistence by onDragEnd. No order writes are issued while pending;
+    // failures are left to the parent component to display and restore the original server order.
+    // No test-only ordering interface is provided; the DSL can act on the normal drag button through press.
     const drag = useDraggable({ id: item.id, disabled: pending });
     const drop = useDroppable({ id: item.id });
     return (
@@ -48,11 +51,12 @@ function Row({ item, pending }: { item: OrderItem; pending: boolean }) {
 }
 
 /**
- * 本组件通过正常键盘拖动重新排列并调用真实持久化回调，不把拖动动画当成保存成功；父应用需要等待写入及只读查询完成后更新
- * items，失败时保留原顺序并向用户显示错误。
- * dnd-kit core 已在仓库基线中声明，不要求新增 sortable 依赖。
- * 键盘传感器默认支持 Space/Enter 开始和结束、Escape 取消。
- * 正式页面还应通过翻译系统提供动作标签，示例默认使用英文。
+ * This component reorders through normal keyboard dragging and calls the real persistence callback; it does not treat
+ * the drag animation as a successful save. The parent application must update items only after the write and the
+ * read-only query both complete, and keep the original order and show an error to the user on failure.
+ * dnd-kit core is already declared in the repository baseline, so no new sortable dependency is required.
+ * The keyboard sensor supports starting and ending with Space/Enter and cancelling with Escape by default.
+ * A production page should also provide action labels through the translation system; this example defaults to English.
  */
 export function KeyboardOrder({
     items,

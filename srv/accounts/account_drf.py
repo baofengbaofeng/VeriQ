@@ -1,4 +1,8 @@
-"""账号接口在现行员工和会话表上读取自助资料、分页登录会话，收到撤销与改密请求时同步更新认证状态。"""
+"""Account endpoints read self-service profile data and paginate login sessions.
+
+They operate on the current employee and session tables, and update auth state in sync when
+receiving revoke and password-change requests.
+"""
 
 from collections.abc import Callable, Mapping
 from typing import Any, cast
@@ -82,7 +86,11 @@ class _SessionRepresentation(RepresentationSerializer[SessionRow]):
 
 
 class _Empty(RequestSerializer[Any]):
-    """批量撤销会话使用公开空对象契约，账号和撤销范围均来自当前认证会话及该接口绑定的操作。"""
+    """Batch session revocation uses the public empty-object contract.
+
+    Both the account and revocation scope come from the current authenticated session and the
+    operation bound to this endpoint.
+    """
 
 
 class _PasswordChange(RequestSerializer[Any]):
@@ -114,7 +122,8 @@ def _enrich_version_metadata(request: Request, current: SessionRow) -> None:
     metadata = session_client_metadata(request.headers)
     if not _version_updates(current, metadata):
         return
-    # 检测到可补充的设备版本后才锁定会话行，锁内再次比较元数据，保护其他标签页已经保存的详细版本。
+    # Lock the session row only after detecting a supplementable device version; compare metadata
+    # again inside the lock to preserve detailed versions already saved by other tabs.
     sessions = SessionRow.objects.using(state.alias)
     latest = sessions.select_for_update().filter(pk=current.pk, expires_at__gt=now()).first()
     if latest is None:
@@ -156,7 +165,10 @@ def _device_label(other_browser: str, other_system: str) -> Case:
 
 
 def _session_search(query: QuerySet[SessionRow], current: str, text: str) -> QuerySet[SessionRow]:
-    """以设备名称、会话状态及北京时间展示格式构造搜索条件，先匹配当前员工整组会话再查询目标页。"""
+    """Build search conditions from device names, session state, and Beijing-time display formats.
+
+    The query matches the current employee's whole session group before fetching the target page.
+    """
     activity = Case(
         When(has_last_active_at=True, then=F("last_active_at")),
         output_field=DateTimeField(),
@@ -208,20 +220,33 @@ def _record_revocation(request: Request, action: str, target: str) -> None:
 
 
 class AccountDetail(NativeAPIView):
-    """账号详情从已认证员工读取公开资料，保持员工业务编号、邮箱、显示名、启用状态和登记时间。"""
+    """Account details read public profile data from the authenticated employee.
+
+    The response keeps the business ID, email, display name, enabled state, and registration time.
+    """
 
     def get(self, request: Request) -> Response:
-        """根据当前请求已验证的员工构造账号资料响应，使用共享投影保持网页和桌面看到相同字段。"""
+        """Build the account profile response from the employee verified on the current request.
+
+        The shared projection keeps the same fields visible on web and desktop.
+        """
         return Response(_AccountRepresentation(native_employee(request)).data)
 
 
 class SessionCollection(NativeAPIView):
-    """当前员工会话目录在数据库中按有效期和搜索限定结果，再按创建时间与业务编号稳定计数和取页。"""
+    """Filter the current employee's session directory by expiry and search in the database.
+
+    Results are counted and paged stably by creation time and business ID.
+    """
 
     def get(self, request: Request) -> Response:
-        """读取当前账号未过期的会话，补充可用的设备版本信息并标记当前会话，返回授权范围内的总数。"""
+        """Read the current account's unexpired sessions and fill in available device version metadata.
+
+        The current session is marked, and the response returns the total within the authorized scope.
+        """
         state = native_state(request)
-        # 关闭会话列表请求的活动时间更新，用户可检查当前与其他设备的时间记录而不把查询当作登录活动。
+        # Disable activity-time updates for session list requests so users can inspect current and
+        # other-device time records without treating the query as login activity.
         state.activity = None
         current = cast(SessionRow, request.auth)
         _enrich_version_metadata(request, current)
@@ -243,10 +268,17 @@ class SessionCollection(NativeAPIView):
 
 
 class RevokeSession(NativeAPIView):
-    """单会话撤销限制为当前员工所有的其他有效会话，同时关闭与该会话绑定的 OAuth 授权。"""
+    """Revoke one of the current employee's other active sessions.
+
+    The OAuth grants bound to that session are closed as well.
+    """
 
     def delete(self, request: Request, session_id: str) -> Response:
-        """检查目标会话属于当前员工且未过期，单独撤销保留当前会话，并在本次事务登记目标审计。"""
+        """Check the target session belongs to the current employee and has not expired.
+
+        The target is revoked separately while the current session is kept, and its audit is
+        recorded in this transaction.
+        """
         state = native_state(request)
         current = cast(SessionRow, request.auth)
         session_id = session_id.lower()
@@ -274,7 +306,10 @@ class _SessionInvalidation(NativeAPIView):
     def signed_out(
         self, request: Request, action: str, password_hash: str | None = None
     ) -> Response:
-        """按当前员工撤销全部会话和已见 OAuth 授权，改密时一并删除重置令牌并清除浏览器会话。"""
+        """Revoke all sessions and seen OAuth grants for the current employee.
+
+        On password change, reset tokens are deleted and the browser session is cleared as well.
+        """
         state = native_state(request)
         user_id = native_employee(request).business_id
         if password_hash is not None:
@@ -299,19 +334,33 @@ class _SessionInvalidation(NativeAPIView):
 
 
 class RevokeAccountSessions(_SessionInvalidation):
-    """为当前员工提供全部会话撤销入口，旧 OAuth 授权由账号撤销时间界限和登记墓碑共同失效。"""
+    """Provide the current employee with a full session revocation endpoint.
+
+    Old OAuth grants are invalidated by both the account revocation time bound and the recorded
+    tombstones.
+    """
 
     def post(self, request: Request) -> Response:
-        """接受公开空对象，在当前员工范围内撤销会话并记入审计，响应同步清除当前浏览器会话。"""
+        """Accept the public empty object, then revoke sessions within the current employee's scope.
+
+        The revocation is audited and the current browser session is cleared in the response.
+        """
         self.body(request, "Empty", _Empty)
         return self.signed_out(request, "sessions.revoked")
 
 
 class AccountPassword(_SessionInvalidation):
-    """员工自助改密须持有当前认证并验证旧口令，新散列、会话撤销和密码变更审计同事务写入。"""
+    """Employee self-service password change requires current authentication and the old password.
+
+    The new hash, session revocation, and password-change audit are written in the same transaction.
+    """
 
     def post(self, request: Request) -> Response:
-        """验证当前口令后计算新口令散列，经共用注销路径更新账户、删除重置链接并撤销现行会话。"""
+        """Verify the current password, then compute the new password hash.
+
+        The shared sign-out path updates the account, deletes reset links, and revokes existing
+        sessions.
+        """
         data = self.body(request, "ChangePasswordRequest", _PasswordChange)
         state = native_state(request)
         employee = native_employee(request)
@@ -325,7 +374,11 @@ class AccountPassword(_SessionInvalidation):
 
 
 def account_views(*, secure_cookie: bool = False) -> dict[tuple[str, str], Callable[..., Response]]:
-    """将账号详情、会话目录、单项撤销、全部撤销及改密装配到已发布方法，注入部署 Cookie 策略。"""
+    """Assemble account and session endpoints into the published methods.
+
+    This covers account details, the session directory, single revocation, full revocation, and
+    password change, and injects the deployment cookie policy.
+    """
     return {
         ("account", "GET"): AccountDetail.as_view(),
         ("sessions", "GET"): SessionCollection.as_view(),

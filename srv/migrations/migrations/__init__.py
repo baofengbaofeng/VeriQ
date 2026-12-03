@@ -1,1 +1,4 @@
-"""登记 VeriQ 应用物理结构迁移，独立于读写现行数据库的非托管 Django 模型。"""
+"""Register VeriQ application physical-structure migrations, independent of the unmanaged Django models that read.
+
+Write the current database.
+"""

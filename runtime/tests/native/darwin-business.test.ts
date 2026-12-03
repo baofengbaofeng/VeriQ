@@ -1,7 +1,8 @@
 /**
- * 此入口只在真实 macOS15 原生宿主运行完整业务，复用现有真实 SDK/compiler/npm 离线闭包与 Playwright CLI；所有扫描在私有
- * 配置之外执行，诊断只输出计数，任何真实端点命中都会令当前交付门禁失败
- * 并保留窄范围泄漏结论。
+ * This entry point runs the complete business flow only on a real macOS 15 native host, reusing the existing real
+ * SDK/compiler/npm offline closure and Playwright CLI; all scans run outside the private configuration, diagnostics
+ * output only counts, and any hit on a real endpoint fails the current delivery gate and preserves a narrow-scope leak
+ * conclusion.
  */
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
@@ -68,8 +69,10 @@ after(async () => {
 });
 
 /**
- * 私有控制成员与第三方异常只在夹具内转换为固定阶段，TAP 不得借 JSON 语法片段、错误 cause 或动态 message 输出端点和控制
- * nonce；真正的原始对象与结果仍由测试保留，诊断只输出受限枚举与布尔分类。
+ * Private control members and third-party exceptions are converted to fixed stages only inside the fixture, and TAP
+ * must not output endpoints and control nonces through JSON syntax fragments, error causes, or dynamic messages; the
+ * actual original objects and results are still retained by the test, and diagnostics output only bounded enumerations
+ * and boolean classifications.
  */
 function privateJson(bytes: string | Buffer): any {
     try {
@@ -83,8 +86,10 @@ function reportNativeFailure(...args: Parameters<typeof nativeBusinessFailure>):
 }
 
 /**
- * 夹具收尾只等待原对象的实际操作，并共用首次收尾得到的现有 source 上限绝对期限；到期或拒绝只产生未确认失败，不猜测 PID
- * 、不调用 test-force-exit，也不会把随后由夹具终止得到的事实写回产品停止回执。
+ * Fixture teardown only waits for the original object's actual operation and shares the existing absolute source-upper
+ * deadline obtained by the first teardown; expiry or rejection produces only an unconfirmed failure, does not guess a
+ * PID, does not call test-force-exit, and does not write facts later obtained by fixture termination back into the
+ * product stop receipt.
  */
 async function fixtureBefore<T>(operation: Promise<T>, deadline: number): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -106,9 +111,10 @@ async function fixtureBefore<T>(operation: Promise<T>, deadline: number): Promis
 }
 
 /**
- * Playwright 的真实错误正文只在测试内存分类，投影有限错误数量和预先固定的连接、模块、类型与断言特征；既不复制错误消息、
- * 源码片段和堆栈，也不由某个分类直接推断 SDK 根因或受控停止成功，实际修复仍须协调者按新证据裁定
- * 。
+ * Playwright's actual error text is classified only in test memory, projecting a bounded error count and pre-fixed
+ * connection, module, type, and assertion features; it neither copies error messages, source fragments, and stacks, nor
+ * infers an SDK root cause or controlled-stop success directly from a classification, and the actual fix must still be
+ * adjudicated by the coordinator from new evidence.
  */
 async function reportPlaywrightFacts(path: string): Promise<void> {
     const facts = {
@@ -144,8 +150,9 @@ async function reportPlaywrightFacts(path: string): Promise<void> {
 }
 
 /**
- * ZIP 解析只复用已有 yauzl，以输入、条目数量、单项及总解压字节四重限额读取真实归档；条目名字同样受扫描，嵌套只允许
- * HTML 选定数据与 Trace 两层，不把压缩原字节未命中当成已检查正文。
+ * ZIP parsing reuses only the existing yauzl and reads real archives under four limits: input, entry count,
+ * single-entry, and total decompressed bytes; entry names are likewise scanned, nesting is allowed only for the HTML
+ * selected data and Trace layers, and a miss on compressed raw bytes is not treated as inspected text.
  */
 async function scanArchive(bytes: Buffer, check: (bytes: Buffer) => void): Promise<number> {
     assert.ok(bytes.length <= 32 * 1024 * 1024, "Archive input limit");
@@ -209,9 +216,9 @@ async function scanArchive(bytes: Buffer, check: (bytes: Buffer) => void): Promi
 }
 
 /**
- * 观察器只保留测试内存中的完整端点和随机路径，检查 URL/JSON/百分号/base64 编码；产品私有 invocation/PW config 不属于上
- * 传容器，报告 JSON、JUnit、HTML 内嵌 ZIP 与 Tra
- * ce 解压正文则必须逐项经过真实读取。
+ * The observer retains complete endpoints and random paths only in test memory and checks URL/JSON/percent/base64
+ * encodings; the product-private invocation/PW config is not part of the upload container, while report JSON, JUnit,
+ * HTML-embedded ZIP, and Trace decompressed text must each pass through real reads.
  */
 async function observeBusiness(
     label:
@@ -253,8 +260,10 @@ async function observeBusiness(
     const check = (bytes: Buffer) => {
         buffers++;
         /**
-         * 引用检查覆盖同一个原始字节和归档成员入口，避免端点仅存在于未交付缓存时把报告中的缓存链接当作安全；任何已验证
-         * 操作输入的引用仍计入总命中和独立桶，原工作流的阳性阻断条件保持有效。
+         * Reference checks cover both the same raw bytes and the archive member entry, avoiding treating a cache link
+         * in the report as safe when the endpoint exists only in an undelivered cache; references to any verified
+         * operation input still count toward total hits and the independent bucket, and the original workflow's
+         * positive blocking condition remains in effect.
          */
         if (operationalReferences.some((contains) => contains(bytes))) {
             hits++;
@@ -389,8 +398,10 @@ async function observeBusiness(
             await emitBusinessDiagnostic("WORKER_EXIT", args[1].cwd, undefined);
             await reportPlaywrightFacts(join(invocation.tmp, "playwright.json"));
             /**
-             * 配置编译缓存只有在来源、成对文件及稳定内容均已确认时才进入独立操作清单；回调先登记引用检查，再扫描所有真
-             * 实交付字节和解码成员，因此复制、嵌入或引用缓存仍增加阳性计数并阻断原交付门禁。
+             * The compile cache configuration enters the independent operation list only after its provenance, paired
+             * files, and stable content are all confirmed; the callback registers the reference check first, then scans
+             * all actual delivered bytes and decoded members, so copying, embedding, or referencing the cache still
+             * increases the positive count and blocks the original delivery gate.
              */
             await visitBusinessArtifacts(invocation.tmp, args[1].cwd, inspect, (inventory) => {
                 operationalInputs.files += inventory.files;
@@ -473,8 +484,9 @@ async function observeBusiness(
 }
 
 /**
- * 线上业务复用原 physical 的真实失败与第二次成功，并在清理前扫描实际上传和报告容器；HTTP 夹具只确认传输封套，容量、
- * fence 服务事务和真实 MySQL 结论仍由独立 Linux 服务门禁证明。
+ * Online business reuses the original physical's real failure and second success, and scans actual uploads and report
+ * containers before cleanup; the HTTP fixture only confirms the transport envelope, while capacity, fence service
+ * transactions, and real MySQL conclusions are still proven by an independent Linux service gate.
  */
 for (const browserMode of ["headless", "headed"] as const)
     test(
@@ -505,7 +517,9 @@ for (const browserMode of ["headless", "headed"] as const)
     );
 
 /**
- * 原生在线 Attempt 移除浏览器后必须在真实业务认证和夹具前失败关闭，零派生回执不冒充受控浏览器已经成功启动或停止。
+ * After the native online Attempt removes the browser, it must fail closed before real business authentication and
+ * fixture actions, and a zero-spawn receipt does not pretend that a controlled browser has successfully started or
+ * stopped.
  */
 test("online missing browser fails before business credentials and fixture actions", { timeout: 180000 }, async () => {
     const source = await createDarwinSource({ temporaryDirectory: root });
@@ -517,8 +531,9 @@ test("online missing browser fails before business credentials and fixture actio
 });
 
 /**
- * 已存在且可执行的无头专用候选也必须在在线 TEST 的认证、凭据及夹具前拒绝；真实控制面夹具断言零请求和未派生证明，
- * 不能仅凭 SDK 生命周期单元模拟来推断提前拒绝已成立。
+ * An existing and executable headless-only candidate must also be rejected before authentication, credentials, and
+ * fixtures of the online TEST; the real control-plane fixture asserts zero requests and a no-spawn proof, and a mere
+ * SDK lifecycle unit simulation cannot be used to infer that early rejection is established.
  */
 test(
     "online headed shell alias misconfiguration fails before credentials and fixtures",
@@ -565,8 +580,10 @@ test(
 );
 
 /**
- * 离线执行只访问测试业务 HTTP 页面而没有控制平台客户端，正常与断言失败均走真正冻结 npm 闭包和 CLI；重新打开 SQLite 报
- * 告与恢复入口保留同代受控范围，不把普通业务失败解释为进程生命周期失败。
+ * Offline execution accesses only the test business HTTP page without a control platform client, and both normal and
+ * assertion-failure runs go through the genuinely frozen npm closure and CLI; reopening the SQLite report and recovery
+ * entry retains the same-generation controlled scope, and ordinary business failure is not interpreted as a process
+ * lifecycle failure.
  */
 async function offlineReportScenario(failing: boolean, connectFailure = false) {
     const server = createServer((request, response) => {
@@ -746,8 +763,9 @@ test(
 );
 
 /**
- * 私有配置真实读取与发布使用 B 能力，宽权限、ALLOW ACL 和超过调用者限额都拒绝；这里不修复对象权限，提交失败保留不确定
- * 性，公开大包读取也不会因此扩大原生两兆硬上限。
+ * Real reading and publication of private configuration use the B capability, rejecting wide permissions, ALLOW ACLs,
+ * and violations of the caller limit; this does not repair object permissions, a submission failure retains
+ * uncertainty, and a public large-package read does not thereby widen the native two-megabyte hard limit.
  */
 test("Darwin private config rejects insecure mode and ALLOW ACL without repair", async () => {
     const directory = join(root, "private-config");
@@ -767,9 +785,9 @@ test("Darwin private config rejects insecure mode and ALLOW ACL without repair",
 });
 
 /**
- * Broker 只使用可信短临时根的独占目录，构造器按实际 UTF8 字节拒绝 sockaddr_un 溢出；业务根再长也不会被静默 realpath，
- * 真实传输仍验证 nonce、EOF 以及关闭后只退休当前拥有的套接字和标记目
- * 录。
+ * The Broker uses only the exclusive directory of a trusted short temporary root, and the constructor rejects
+ * sockaddr_un overflow by actual UTF8 bytes; even a longer business root is not silently realpath'd, and real transport
+ * still verifies nonce, EOF, and retirement of only the currently owned socket and marker directory after close.
  */
 test("Darwin broker validates UTF8 boundary and transports through an owned short B directory", async () => {
     assert.doesNotThrow(() => new AttemptBroker("x".repeat(103), async () => null));
@@ -814,8 +832,10 @@ test("Darwin broker validates UTF8 boundary and transports through an owned shor
 });
 
 /**
- * 本夹具在真实离线包周围提供实际业务服务器、可取消请求与原 BrowserServer 句柄，异常后只终止本次真正创建的 Chrome 并等
- * 原对象退出；不以 PID 查询补证明，也不把启动取消或提交不确定性假称没有派生。
+ * This fixture provides an actual business server, cancellable requests, and the original BrowserServer handle around
+ * the real offline bundle, and after an exception terminates only the Chrome actually created in this run and waits for
+ * the original object to exit; it does not supplement proof with PID queries, nor pretend that startup cancellation or
+ * submission uncertainty means no spawn.
  */
 async function offlineScenario(
     run: (value: {
@@ -1001,8 +1021,10 @@ async function offlineScenario(
 }
 
 /**
- * 离线操作一创建就附加拒绝处理，结果的有界阶段投影在目录清理前完成；异常只输出固定代码和类型分类，不能把内部错误 cause
- * 或私有控制配置交给 TAP，同时原始业务枚举与停止断言保持不变。
+ * The offline operation attaches rejection handling as soon as it is created, and the bounded stage projection of the
+ * result completes before directory cleanup; exceptions output only fixed codes and type classifications, must not hand
+ * the internal error cause or private control configuration to TAP, while the original business enumeration and stop
+ * assertions remain unchanged.
  */
 function diagnosedOfflineRun(bundle: Parameters<typeof runOffline>[0], config: Parameters<typeof runOffline>[1]) {
     return runOffline(bundle, config).then(
@@ -1019,8 +1041,9 @@ function diagnosedOfflineRun(bundle: Parameters<typeof runOffline>[0], config: P
 }
 
 /**
- * 取消在真实页面请求已到达后发生，CLI 必须按同代授权退出并完成观察封存，在线与离线的终结调用数均保持一次；这里不把取消
- * ACK 或 BrowserServer.close 返回单独作为停止结论。
+ * Cancellation occurs after the real page request has arrived, and the CLI must exit under same-generation
+ * authorization and complete observation sealing, with the terminal call count for both online and offline remaining
+ * one; here neither the cancellation ACK nor the BrowserServer.close return alone is treated as a stop conclusion.
  */
 test(
     "offline real running CLI cancellation immediately uses one stop operation and actual CONTROLLED proof",
@@ -1103,9 +1126,10 @@ test(
 );
 
 /**
- * 启动中的取消发生在真实 start 已同步登记且尚未返回 child 的窗口，后台准入必须立即关闭；后续 start 拒绝与 finally 复用
- * 首次停止，SQLite 保留隔离，不允许重贴恢复代际或把空 child 当成未派
- * 生。
+ * Mid-start cancellation occurs in the window where the real start has been synchronously registered and has not yet
+ * returned a child, and background admission must close immediately; a subsequent start is rejected and finally reuses
+ * the first stop, SQLite retains isolation, and it is not allowed to reattach a recovery generation or treat an empty
+ * child as no spawn.
  */
 test(
     "offline cancel while awaiting actual start closes admission without late business START",
@@ -1148,8 +1172,9 @@ test(
 );
 
 /**
- * 过期和非有限截止在真实 worker 已登记但尚未 START 时触发，终结 promise 必须粘滞且立即保守失败；之后更长的预算不能延长
- * 首次租约，也不能因浏览器或 worker 最终退出而改写未知证明。
+ * Expired and non-finite deadlines trigger while the real worker has been registered but has not yet STARTed, and the
+ * termination promise must be sticky and immediately fail conservatively; a later longer budget cannot extend the first
+ * lease, nor can a browser or worker eventually exiting rewrite the unknown proof.
  */
 for (const invalid of ["expired", "nan", "infinity"] as const)
     test(`actual Darwin ${invalid} stop deadline closes admission and remains sticky`, { timeout: 180000 }, async () =>
@@ -1180,8 +1205,9 @@ for (const invalid of ["expired", "nan", "infinity"] as const)
     );
 
 /**
- * 原生目录包装只在真实 replace 完成后注入不确定结果，全部实际 B 文件核验、刷新及 Chrome 生命周期仍保留；私有
- * invocation 已经可见也不能宣称没有派生，重开恢复继续保留未知容量。
+ * The native directory wrapper injects an indeterminate result only after a real replace completes, while all actual B
+ * file verification, refresh, and Chrome lifecycle are retained; even if the private invocation is already visible it
+ * cannot claim no spawn, and reopening recovery continues to retain unknown capacity.
  */
 test(
     "actual private invocation publication uncertainty cannot become NO_PROCESS or release offline owner",
@@ -1226,8 +1252,10 @@ test(
 );
 
 /**
- * 线上 RUNNING 发布故障发生于真实 B 原子提交之后，outer 已存在而业务 START 尚未发送；后续只能复用真实受控停止结论，不
- * 能用 child 或普通路径提交猜测没有派生，也不能继续进入页面或上传成功完成清单。
+ * The online RUNNING publication fault occurs after the real B atomic commit, with the outer already existing and the
+ * business START not yet sent; subsequently only the real controlled stop conclusion can be reused, neither the child
+ * nor an ordinary path commit may be used to guess no spawn, and it must not continue into the page or upload success
+ * completion list.
  */
 test(
     "online RUNNING journal publication uncertainty blocks business START and preserves controlled stopping",
@@ -1286,9 +1314,10 @@ test(
 );
 
 /**
- * SQLite 的故障点先执行真实 RUNNING COMMIT 再抛错，因此调用方手中的旧 SPAWNING token 不能授权后续状态写入；停止仍立即
- * 执行，持久占用保持可恢复未知，不能在 finally 中用状态失配释放容
- * 量或补发业务 START。
+ * The SQLite fault point first executes the real RUNNING COMMIT and then throws, so the stale SPAWNING token in the
+ * caller's hand cannot authorize subsequent state writes; the stop still executes immediately, persistent occupancy
+ * remains recoverably unknown, and capacity must not be released in finally on a state mismatch or a business START
+ * resent.
  */
 test(
     "offline actual RUNNING commit uncertainty retains capacity and never sends late START",
@@ -1340,9 +1369,10 @@ test(
 );
 
 /**
- * 真正重试为每个 Attempt 写独立控制证明，第二次 LAUNCH 使用 SQLite 已提交的新代际而不是覆盖第一份历史；断言失败后通过
- * 仍显示 UNSTABLE，重开报告保留两个受控范围，不把新 owner generat
- * ion 重贴到旧 proof。
+ * A genuine retry writes an independent control proof for each Attempt, and the second LAUNCH uses the new generation
+ * already committed by SQLite rather than overwriting the first history; after an assertion failure the report still
+ * shows UNSTABLE, reopening reports both controlled scopes, and it does not reattach a new owner generation to the old
+ * proof.
  */
 test(
     "offline real retry retains both launch generations and CONTROLLED report scopes",
@@ -1420,8 +1450,9 @@ test(
 );
 
 /**
- * 即使停止先于任何实际 start 登记，首次终结也必须关闭该 Attempt 的未来准入，否则旧去重 promise 可能遮蔽后来创建的活进
- * 程；非法可见模式和下载目录同样必须在 Chrome 派生之前由真实受信入口拒绝。
+ * Even if the stop precedes any actual start registration, the first termination must close the Attempt's future
+ * admission, otherwise the old deduplication promise may mask an active process created later; invalid visible mode and
+ * download directory must likewise be rejected by the real trusted entry point before Chrome spawns.
  */
 test("Darwin first stop closes future admission and rejects untrusted browser options", async () => {
     const source = await createDarwinSource({ temporaryDirectory: root }),
@@ -1457,8 +1488,10 @@ test("Darwin first stop closes future admission and rejects untrusted browser op
 });
 
 /**
- * 最终日志读取故障发生在真实 outer 与 CLI 已经结束之后，仍不能把普通 EOF、业务断言结果或已返回读字节提升成受控停止；包
- * 装保留实际 B File 拥有者，只注入读取结果不确定性，生产终结路径必须保留未知范围和容量。
+ * The final log read fault occurs after the real outer and CLI have already ended, and it still cannot elevate an
+ * ordinary EOF, business assertion result, or already-returned read bytes into a controlled stop; the wrapper retains
+ * the actual B File owner and injects only read-result uncertainty, and the production termination path must retain the
+ * unknown scope and capacity.
  */
 test(
     "online actual final B journal read uncertainty prevents delivery and positive scope",
@@ -1513,9 +1546,10 @@ test(
 );
 
 /**
- * 真实业务先生成完整停止证明，再只改变在线 journal 中的 Claim fence，恢复必须拒绝把有效旧 proof 借给不同代际；此测试不
- * 重写 proof、不伪造进程退出，也不以 HTTP 夹具的 reconcile A
- * CK 代替服务端真实容量事务。
+ * The real business first generates a complete stop proof, then changes only the Claim fence in the online journal, and
+ * recovery must refuse to lend a valid old proof to a different generation; this test does not rewrite the proof, does
+ * not fake process exit, and does not replace the server's real capacity transaction with the HTTP fixture's reconcile
+ * ACK.
  */
 test(
     "online actual controlled history cannot reconcile a different claim generation or kind",
@@ -1551,9 +1585,10 @@ test(
 );
 
 /**
- * 持久取消通过第二个真实 SQLite 连接写入，故意不派发 AbortSignal，实际 Chrome 已创建但 BrowserServer 返回受测试闸门控
- * 制；后台必须在释放闸门前观察取消并关闭启动准入，不能等待完整 sta
- * rt 返回或把未赋值 child 当成未派生。
+ * Persistent cancellation is written through a second real SQLite connection, deliberately without dispatching an
+ * AbortSignal; the actual Chrome has been created but BrowserServer returns under a test gate; the background must
+ * observe the cancellation and close startup admission before releasing the gate, and must not wait for the full start
+ * to return or treat an unassigned child as no spawn.
  */
 test(
     "persisted offline cancellation closes pending real BrowserServer admission before barrier release",
@@ -1661,9 +1696,10 @@ test(
 );
 
 /**
- * Mac 发布只允许本次独占根在 rename 时暂存七百权限，所有内部目录和成员必须已经只读；返回前通过原 fd 将同一个根封为五百
- * ，测试比较真实 inode 并拒绝覆盖已有目标，不能由字符串 chmod 修复已安装或用户目录
- * 。
+ * Mac publication only allows this exclusive root to temporarily hold seven hundred permissions during rename, and all
+ * internal directories and members must already be read-only; before returning, the same root is sealed to five hundred
+ * through the original fd, and the test compares the real inode and refuses to overwrite an existing target, and a
+ * string chmod cannot repair an installed or user directory.
  */
 test("Darwin bundle publication renames only its owned writable root and returns a fully sealed tree", async () => {
     const f = await fixture(),
@@ -1709,8 +1745,10 @@ test("Darwin bundle publication renames only its owned writable root and returns
 });
 
 /**
- * fd 封存先真实成功再注入不确定性，发布后的同一树必须保留且接口拒绝成功返回；finally 不得拿已经退出 staging 所有权的
- * installed 字符串去改权限或递归删除，更不能因此覆盖调用者原有目录。
+ * The fd seal first succeeds for real and then injects uncertainty, and the same tree after publication must be
+ * retained while the interface rejects a success return; finally must not take the installed string that has already
+ * exited staging ownership to change permissions or recursively delete, and even less overwrite the caller's original
+ * directory.
  */
 test("Darwin post-publication fd seal uncertainty retains the published sealed inode without success", async () => {
     const f = await fixture(),
@@ -1752,8 +1790,10 @@ test("Darwin post-publication fd seal uncertainty retains the published sealed i
 });
 
 /**
- * 启动闸门内的取消查询若真实 SQLite 包装报告读取不确定，观察器必须走同一首次停止并关闭后端准入；测试只在实际 Chrome 已
- * 创建后注入固定读取错误，不伪造取消位、不派发用户信号，也不把失败解释成正常业务成功。
+ * If the cancellation query inside the startup gate reports read uncertainty from the real SQLite wrapper, the observer
+ * must go through the same first stop and close backend admission; the test injects a fixed read error only after the
+ * actual Chrome has been created, does not fake the cancellation bit, does not dispatch a user signal, and does not
+ * interpret failure as normal business success.
  */
 test(
     "pending-start persisted cancellation read failure closes admission with one conservative stop",
@@ -1842,9 +1882,10 @@ test(
 );
 
 /**
- * 在同一个真实 CLI 已返回一的进程对象上破坏最终 JSON，观察器只保存故障而仍返回原始退出事实；这两个独立门禁负例不属于完
- * 整保密扫描组，必须证明报告拒绝并不损伤实际 CONTROLLED 停机回执，而且不会产生附件、交付请
- * 求或可读本地证据。
+ * On the same process object where the real CLI has returned one, break the final JSON, and the observer only saves the
+ * fault while still returning the original exit fact; these two independent gate negative cases do not belong to the
+ * complete confidentiality scan group, and must prove that report rejection does not damage the actual CONTROLLED stop
+ * receipt, and does not produce attachments, delivery requests, or readable local evidence.
  */
 async function invalidFinalJson(label: "ONLINE_JSON_INVALID" | "OFFLINE_JSON_INVALID", run: () => Promise<void>) {
     const start = ProcessSupervisor.prototype.start,

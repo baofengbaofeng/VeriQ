@@ -1,4 +1,5 @@
-"""追加独立操作审计，MySQL 不可用时保存本机副本供服务恢复后重放。"""
+"""Append independent operation audits; when MySQL is unavailable, save a local copy for replay after service recovery.
+"""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -31,13 +32,19 @@ def _record(event: OperationAuditEvent) -> AuditRecord:
 
 
 async def _write(db: Database, record: AuditRecord) -> None:
-    """向现行审计表写入原始事件，提交回执丢失时按业务编号确认同一内容。"""
+    """Write the raw event to the current audit table; when the commit receipt is lost.
+
+    Confirm the same content by business ID.
+    """
     alias = orm_alias(db.settings)
     from srv.operations.domain_audit_orm import record_domain_audit
     from srv.operations.models import AuditRow
 
     def write() -> None:
-        """独立保存点隔离唯一索引冲突，使同一连接可以核对已提交的事件。"""
+        """An independent savepoint isolates unique-index conflicts.
+
+        The same connection can verify already-committed events.
+        """
         try:
             with transaction.atomic(using=alias):
                 record_domain_audit(
@@ -98,7 +105,7 @@ async def _defer(spool: OperationAuditSpool, record: AuditRecord, cause: str | N
 
 
 async def defer_operation_audit(settings: Settings, event: OperationAuditEvent) -> None:
-    """将需要保持离线的 CLI 结果写入本机队列，落盘失败时发出诊断。"""
+    """Write CLI results that must remain offline into the local queue, emitting diagnostics when persistence fails."""
     try:
         spool = OperationAuditSpool(settings)
     except ValueError as error:
@@ -115,7 +122,10 @@ async def defer_operation_audit(settings: Settings, event: OperationAuditEvent) 
 
 
 async def record_operation_audit(db: Database, event: OperationAuditEvent) -> None:
-    """审计写入由数据库生命周期持有，响应完成或客户端断开时继续结算。"""
+    """Audit writes are held by the database lifecycle.
+
+    Continue settling when the response completes or the client disconnects.
+    """
     pending = asyncio.create_task(_persist(db, _record(event)))
     db.pending_operation_audits.add(pending)
     pending.add_done_callback(db.pending_operation_audits.discard)
@@ -123,7 +133,10 @@ async def record_operation_audit(db: Database, event: OperationAuditEvent) -> No
 
 
 async def _persist(db: Database, record: AuditRecord) -> None:
-    """使用固定编号和原始时间；数据库重试耗尽时将完成结果提交本机队列。"""
+    """Use fixed IDs and original times; when database retries are exhausted.
+
+    Submit the completion result to the local queue.
+    """
     try:
         async with asyncio.timeout(2):
             for attempt in range(2):
@@ -142,7 +155,10 @@ async def _persist(db: Database, record: AuditRecord) -> None:
 
 
 async def replay_operation_audit_batch(db: Database) -> int:
-    """按批恢复待送达记录，拒绝本地篡改和同 ID 异内容的冲突，保留重试项。"""
+    """Restore pending records in batches, reject local tampering and same-ID different-content conflicts.
+
+    Keep retry items.
+    """
     spool = db.operation_audit_spool
     settled = 0
     unavailable: set[Path] = set()
@@ -178,7 +194,10 @@ async def replay_operation_audit_batch(db: Database) -> int:
 
 @asynccontextmanager
 async def replaying_operation_audits(db: Database) -> AsyncIterator[None]:
-    """控制面和 MCP 启动即开启补传，退出时先停止重试，再释放 MySQL 连接池。"""
+    """The control plane and MCP start replay on startup, and on exit first stop retries.
+
+    Then release the MySQL connection pool.
+    """
 
     async def replay() -> None:
         while True:

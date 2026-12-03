@@ -1,5 +1,6 @@
 /*
- * * 顶栏使用 TailAdmin 可搜索选择器的紧凑输入和圆角选项，独立列表滚动让增减加载入口始终留在浮层底部。
+ * * The top bar uses the TailAdmin searchable selector's compact input and rounded options; an independent list scroll
+ * keeps the incremental loading entry at the bottom of the popover at all times.
  */
 .vq-workspace-combobox {
     position: relative;
@@ -242,7 +243,8 @@
 }
 
 /*
- * 表单和弹窗中的组合框共用控件尺寸与浮层样式，空间不足时可向上展开，禁用选项使用统一的弱化提示。
+ * Comboboxes in forms and dialogs share control sizing and popover styles, can expand upward when space is
+ * insufficient, and disabled options use a consistent muted hint.
  */
 .vq-agent-combobox {
     flex: 1;
@@ -313,7 +315,8 @@
 }
 
 /*
- * 表格单元格中的选择浮层脱离横向滚动容器以避开裁切，并复用组合框的选项字号与弹层外观。
+ * The selection popover in table cells escapes the horizontal scroll container to avoid clipping, and reuses the
+ * combobox's option font size and popover appearance.
  */
 .vq-combobox-portal {
     z-index: 4000;

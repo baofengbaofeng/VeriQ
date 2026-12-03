@@ -1,4 +1,7 @@
-"""将可执行领域操作与 MCP 可公开的输入、输出和副作用契约绑定，员工身份始终来自平台认证。"""
+"""Bind executable domain operations to MCP-public input, output, and side-effect contracts.
+
+Employee identity always comes from platform authentication.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +27,10 @@ type ReadOperation = Callable[[str, str, JsonObject], JsonObject]
 
 @dataclass(frozen=True, kw_only=True)
 class ApprovalPreview:
-    """领域预览分别产出面向人员的审阅差异和服务端需复核的版本基准，两者随输入冻结在同一审批记录中。"""
+    """Domain previews produce a human review diff and a server-revalidated version baseline.
+
+    Both are frozen with the input in the same approval record.
+    """
 
     action: str
     summary: str
@@ -35,7 +41,10 @@ class ApprovalPreview:
 
 @dataclass(frozen=True, kw_only=True)
 class ApprovalAccess:
-    """以领域能力、可选资源范围和活动状态表达网页审阅及 MCP 协议应用共用的授权条件。"""
+    """Express shared authorization conditions for Web review and MCP application.
+
+    They combine domain capabilities, optional resource scopes, and active state.
+    """
 
     permission: Permission
     resource_id: str | None = None
@@ -43,13 +52,20 @@ class ApprovalAccess:
     active_resource: bool = False
 
     def resource_permission(self, kind: str) -> Permission:
-        """按目标资源类型补足操作授权，环境资源采用环境管理权限，其余资源沿用已声明的领域权限。"""
+        """Complete operation authorization based on the target resource kind.
+
+        Environment resources require environment management permission; other resources reuse the
+        declared domain permission.
+        """
         return Permission.MANAGE_ENVIRONMENT if kind == "ENVIRONMENT" else self.permission
 
 
 @dataclass(frozen=True, kw_only=True)
 class OperationContract:
-    """由代码登记可公开字段及契约版本，部署清单只能在这些约束范围内选择工具公开的数据。"""
+    """Code registers public fields and contract versions.
+
+    Deployment manifests may select tool-public data only within those constraints.
+    """
 
     operation_id: str
     input_schema: JsonObject
@@ -62,7 +78,10 @@ class OperationContract:
 
 @dataclass(frozen=True, kw_only=True)
 class OrmReadOperation(OperationContract):
-    """在调用方事务内使用已复核的员工标识查询当前业务数据，授权、计数及分页共用同一数据库快照。"""
+    """Query current business data in the caller's transaction using the verified employee ID.
+
+    Authorization, counting, and paging share the same database snapshot.
+    """
 
     read: ReadOperation
     effect: Literal["query"] = field(default="query", init=False)
@@ -75,7 +94,10 @@ type QueueOperation = Callable[
 
 @dataclass(frozen=True, kw_only=True)
 class OrmQueueOperation(OperationContract):
-    """在安装锁内登记持久作业并返回安全回执，通过可选回调于事务提交后唤醒本进程工作器。"""
+    """Register a persistent job under the installation lock and return a safe receipt.
+
+    An optional callback wakes this process's worker after commit.
+    """
 
     enqueue: QueueOperation
     effect: Literal["async"] = field(default="async", init=False)
@@ -83,7 +105,11 @@ class OrmQueueOperation(OperationContract):
 
 @dataclass(frozen=True)
 class OrmApprovalCall:
-    """标识已重新核验的原员工及授权，提交阶段另外携带同一事务加载的审批编号和冻结基准。"""
+    """Identify the revalidated original employee and authorization.
+
+    The submission stage also carries the approval ID and frozen baseline loaded in the same
+    transaction.
+    """
 
     alias: str
     employee_id: str
@@ -96,7 +122,10 @@ class OrmApprovalCall:
 
 @dataclass(frozen=True, kw_only=True)
 class OrmApprovalPolicy:
-    """为 Django 审批提供同步授权、预览、基准复核和变更函数，回执在同一外层事务验证和写入。"""
+    """Provide Django approval with synchronous authorization, preview, baseline recheck, and change functions.
+
+    The receipt is validated and written in the same outer transaction.
+    """
 
     authorize: Callable[[OrmApprovalCall, JsonObject], None]
     preview: Callable[[OrmApprovalCall, JsonObject], ApprovalPreview]
@@ -108,7 +137,10 @@ class OrmApprovalPolicy:
 
 @dataclass(frozen=True, kw_only=True)
 class OrmApprovalOperation(OperationContract):
-    """声明需原员工确认的 Django 领域操作，准备与应用分别使用同一审批策略上的事务入口。"""
+    """Declare Django domain operations requiring original employee confirmation.
+
+    Preparation and application use separate transactional entry points on the same approval policy.
+    """
 
     approval: OrmApprovalPolicy
     effect: Literal["approval"] = field(default="approval", init=False)
@@ -116,7 +148,11 @@ class OrmApprovalOperation(OperationContract):
 
 @dataclass(frozen=True, kw_only=True)
 class ApprovalLifecycleOperation(OperationContract):
-    """声明查询或提交审批的协议契约，分派器直接调用共享状态机核对原授权和冻结操作。"""
+    """Declare the protocol contract for querying or submitting approvals.
+
+    The dispatcher calls the shared state machine directly to check the original authorization and
+    frozen operation.
+    """
 
     effect: Literal["query", "approval"]
 
@@ -127,7 +163,11 @@ type RegisteredOperation = (
 
 
 class StaleApproval(Problem):
-    """领域基准发生变化时携带明确的冲突码，审批服务捕获此信号并在事务内将原操作标记为失效。"""
+    """Carry an explicit conflict code when the domain baseline changes.
+
+    The approval service catches this signal and marks the original operation invalid within the
+    transaction.
+    """
 
     def __init__(self, code: str, message: str):
         super().__init__(409, code, message)

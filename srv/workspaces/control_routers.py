@@ -1,4 +1,7 @@
-"""生产工作区与其目录由 DRF 路由装配，控制面复用这些实际视图匹配现有公开操作。"""
+"""Production workspaces and their directories are assembled by DRF routes.
+
+The control plane reuses these actual views to match existing public operations.
+"""
 
 from collections.abc import Callable
 from functools import cache
@@ -28,7 +31,8 @@ from srv.workspaces.workspace_drf import (
 _IDENTIFIER = r"[0-9a-fA-F-]{36}"
 
 
-# ViewSetMixin 为每个 URL 绑定独立的显式方法，已有视图的 get 签名在组装层不会被直接访问。
+# ViewSetMixin binds a separate explicit method for each URL, so existing view get signatures are
+# never accessed directly at the assembly layer.
 class _WorkspaceRoutes(ViewSetMixin, WorkspaceCollection, WorkspaceDetail, WorkspacePolicy):  # type: ignore[misc]
     schema = PublishedOperationSchema()
     lookup_url_kwarg = "id"
@@ -37,7 +41,11 @@ class _WorkspaceRoutes(ViewSetMixin, WorkspaceCollection, WorkspaceDetail, Works
     create = WorkspaceCollection.post
 
     def retrieve(self, request: Request, id: str) -> Response:  # pylint: disable=redefined-builtin
-        """以公开路径标识读取具体工作区，由原生视图复核当前成员角色并返回实际生效的权限集合。"""
+        """Read a specific workspace by its public path ID.
+
+        The native view rechecks the current member role and returns the actually effective
+        permission set.
+        """
         return WorkspaceDetail.get(self, request, id)
 
     def partial_update(
@@ -45,11 +53,19 @@ class _WorkspaceRoutes(ViewSetMixin, WorkspaceCollection, WorkspaceDetail, Works
         request: Request,
         id: str,  # pylint: disable=redefined-builtin
     ) -> Response:
-        """把现行工作区路径标识转交改名处理器，按已发布的请求及响应契约维持原有工作区业务键。"""
+        """Pass the current workspace path ID to the rename handler.
+
+        The original workspace business key is preserved per the published request and response
+        contract.
+        """
         return WorkspaceDetail.patch(self, request, id)
 
     def destroy(self, request: Request, id: str) -> Response:  # pylint: disable=redefined-builtin
-        """将公开删除方法转交归档事务，由领域入口复核所有者权限并保留工作区标识和历史关系。"""
+        """Pass the public delete method to the archive transaction.
+
+        The domain entry point rechecks owner permission and preserves the workspace ID and
+        historical relations.
+        """
         return WorkspaceDetail.delete(self, request, id)
 
     @action(detail=True, methods=["get", "put"], url_path="role-policy")
@@ -58,7 +74,11 @@ class _WorkspaceRoutes(ViewSetMixin, WorkspaceCollection, WorkspaceDetail, Works
         request: Request,
         id: str,  # pylint: disable=redefined-builtin
     ) -> Response:
-        """在同一角色策略路径分派读取与完整更新，具体视图负责当前权限、版本冲突和所有者恢复能力。"""
+        """Dispatch reads and full updates on the same role-policy path.
+
+        The concrete view handles current permission, version conflicts, and owner recovery
+        capabilities.
+        """
         method = WorkspacePolicy.get if request.method == "GET" else WorkspacePolicy.put
         return method(self, request, id)
 
@@ -99,7 +119,10 @@ class _RoutedView(Protocol):  # pylint: disable=too-few-public-methods
 
 @cache
 def workspace_router_patterns() -> tuple[URLPattern, ...]:
-    """装配主工作区和角色策略、嵌套成员与邀请及审计目录，同时注册不含工作区路径参数的邀请接纳。"""
+    """Assemble the main workspace and role policy, nested members and invitations, and audit.
+
+    It also registers invitation acceptance without a workspace path parameter.
+    """
     prefix = "api/v1/workspaces"
     root = SimpleRouter(trailing_slash=False)
     root.register(prefix, _WorkspaceRoutes, basename="workspace")
@@ -117,7 +140,10 @@ def workspace_router_patterns() -> tuple[URLPattern, ...]:
 
 @cache
 def workspace_router_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将生成视图绑定到现有操作名，并在启动时通过 drf-spectacular 校验实际方法与契约。"""
+    """Bind generated views to existing operation names.
+
+    At startup, drf-spectacular validates the actual methods against the contract.
+    """
     names = {
         "workspace-list": "workspaces",
         "workspace-detail": "workspace",

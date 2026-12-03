@@ -1,7 +1,9 @@
 /**
- * 本机保留期退休只接受受信任清单列出的有限普通文件，正文按固定缓冲区交给系统 SHA256 后才删除同一实际句柄；只读缓存先通
- * 过真实目录句柄隔离到专用退休名字，之后才清除只读位，不扩大凭据或配置读取容量，也不向 JavaScript
- * 返回正文或句柄。
+ * Local retention retirement accepts only the finite regular files listed by a trusted manifest;
+ * the body is passed to the system SHA256 in fixed buffers and only then is the same actual handle
+ * deleted. A read-only cache is first isolated to a dedicated retirement name through a real
+ * directory handle, and only afterward is the read-only bit cleared. This expands no credential or
+ * configuration read capacity and returns neither body nor handle to JavaScript.
  */
 #pragma once
 #include "windows-files.h"
@@ -13,8 +15,10 @@
 
 namespace veriq {
 /**
- * 每个清单条目都由宿主已验签资源或已上传报告给出准确长度和摘要，原生再次核对普通单链接文件并流式读取；同句柄拒绝写共享
- * ，实际删除仍由这个已核验实体完成，不在检查后按完整路径重开。
+ * Every manifest entry gets its exact length and digest from a host-verified resource or an
+ * uploaded report, and native code rechecks the regular single-link file and reads it in a stream.
+ * The same handle refuses write sharing, and the actual deletion is still performed by this
+ * verified entity rather than reopening by full path after the check.
  */
 struct RetentionFile { std::wstring path; unsigned long long size; std::string sha256; };
 inline std::string retentionDigest(HANDLE file, unsigned long long expected) {
@@ -51,8 +55,10 @@ inline std::string retentionDigest(HANDLE file, unsigned long long expected) {
     }
 }
 /**
- * 系统文件标识与长度在流式摘要前后都必须稳定，硬链接、非当前用户、重解析或目录对象全部拒绝；只读属性只允许已隔离缓存清
- * 除，报告 evidence 原始目录不会因此被赋予改变权限或删除未知文件的能力。
+ * The system file ID and length must stay stable before and after the streaming digest, and hard
+ * links, non-current users, reparse points, or directory objects are all rejected. The read-only
+ * attribute may be cleared only for an already-isolated cache; the report evidence original
+ * directory does not thereby gain the ability to change permissions or delete unknown files.
  */
 inline void retireRetentionFile(const DirectoryChain& parent, const std::wstring& name, const RetentionFile& expected,
     bool isolated) {
@@ -90,8 +96,10 @@ inline void retireRetentionFile(const DirectoryChain& parent, const std::wstring
     requireWin32(CloseHandle(removed) != 0, "NATIVE_RETENTION_REMOVE_UNCONFIRMED");
 }
 /**
- * 原始证据入口的目录后缀固定为 offline/work/Attempt/evidence，文件名字只能是一段报告清单成员；它没有递归或权限修复行为
- * ，真实缺失由外层明确映射幂等完成，其他读取、摘要或关闭错误保持失败。
+ * The raw evidence entry's directory suffix is fixed to offline/work/Attempt/evidence, and the file
+ * name can only be one report manifest member. It performs no recursion or permission repair; a
+ * genuine absence is completed idempotently by an explicit outer mapping, while other read, digest,
+ * or close errors remain failures.
  */
 inline void retirePrivateEvidence(const std::wstring& input, const RetentionFile& expected) {
     const FilePath path(input);
@@ -105,8 +113,11 @@ inline void retirePrivateEvidence(const std::wstring& input, const RetentionFile
     parent.close();
 }
 /**
- * 清单路径只能在隔离缓存根内逐级打开，每个中间目录保持祖先链且不共享删除；先枚举全部有限对象确认没有清单外文件，再删除
- * 允许成员，因此未知子目录、链接或额外内容会保留整个退休现场而不是被递归 rm。
+ * Manifest paths can be opened only step by step inside the isolated cache root, and every
+ * intermediate directory keeps the ancestor chain and does not share deletion. All finite objects
+ * are enumerated first to confirm there is no file outside the manifest, and only then are allowed
+ * members deleted; therefore an unknown subdirectory, link, or extra content preserves the whole
+ * retirement scene instead of being recursively rm'd.
  */
 inline void retirePrivateInventory(const std::wstring& input, const std::wstring& original,
     const std::wstring& retiring,

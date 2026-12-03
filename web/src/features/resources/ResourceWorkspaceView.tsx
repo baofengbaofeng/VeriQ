@@ -53,8 +53,10 @@ type ResourceWorkspaceViewProps = {
 };
 
 /**
- * 按工作区读取资源表并管理创建和编辑。Web 专页绑定当前类型，元素目录和桌面入口继续使用行内创建与标识入口。
- * 确认创建结果后打开新的编辑抽屉，退出时将焦点还给列表入口；桌面沿用宿主已有的抽屉档位与页面布局。
+ * Reads the resource table per workspace and manages creation and editing. Web-specific pages bind the current kind,
+ * while the element catalog and desktop entries keep using inline creation and ID entries.
+ * After the creation result is confirmed, open a fresh edit drawer and return focus to the list entry on exit; the
+ * desktop reuses the host's existing drawer position and page layout.
  */
 export function ResourceWorkspaceView(props: ResourceWorkspaceViewProps) {
     return (
@@ -98,7 +100,8 @@ function ResourceWorkspaceContent({
     const createdDataset = useRef<Resource | null>(null);
     const copiedResource = useRef<Resource | null>(null);
     const writeScope = useRef({ workspace, adapter, signal });
-    // 工作区归档或角色变化可能保留同一个页面实例，操作确认及复制抽屉关闭时必须读取最新提交的页面权限。
+    // Workspace archiving or role changes may keep the same page instance, so operation confirmation and copy-drawer
+    // close must read the latest committed page permission.
     useLayoutEffect(() => {
         writeScope.current = { workspace, adapter, signal };
     }, [workspace, adapter, signal]);
@@ -114,7 +117,8 @@ function ResourceWorkspaceContent({
             editableRole(current.workspace, kind)
         );
     }
-    // 主动返回时焦点交回新建按钮；提交成功紧接着打开编辑抽屉，避免在抽屉接管焦点后再次争抢。
+    // Returning actively restores focus to the create button; right after a successful submission, open the edit
+    // drawer, avoiding a second focus grab after the drawer takes over.
     const returnToList = useRef(false);
     useLayoutEffect(() => {
         if (creatingPage) heading.current?.focus();
@@ -141,7 +145,8 @@ function ResourceWorkspaceContent({
             resourceStatuses.find((status) => status === datasetPosition?.status) ?? "",
         ),
         [busy, setBusy] = useState(false);
-    // 只有聚合入口允许筛选和切换新建类型；专页的查询键及提交正文均直接使用路由提供的固定类型。
+    // Only the aggregate entry allows filtering and switching the creation kind; a dedicated page's query key and
+    // submission body both use the fixed kind provided by the route directly.
     const kind = fixedKind ?? filterKind;
     const createKind = fixedKind ?? selectedCreateKind;
     const resources = useCollectionPage({
@@ -159,7 +164,8 @@ function ResourceWorkspaceContent({
     });
     const deniedError = resources.error instanceof ApiError && [401, 403, 404].includes(resources.error.status);
     const accessDenied = deniedError || (readDeniedAt > 0 && resources.dataUpdatedAt <= readDeniedAt);
-    // 失去读取权限后立即移除旧列表及编辑入口，切换查询键也不能借旧缓存恢复权限，须等待服务端重新读取成功。
+    // After losing read permission, immediately remove the old list and edit entries; switching query keys must not
+    // restore permission from old caches, and a successful server re-read must be awaited.
     useLayoutEffect(() => {
         listReadAllowed.current = !accessDenied;
         if (deniedError) {
@@ -199,7 +205,8 @@ function ResourceWorkspaceContent({
     };
     const refresh = () => client.invalidateQueries({ queryKey: ["workspace", workspace.id] });
     const datasetColumns = useMemo(() => {
-        // 表格和 CSV 共享同一套摘要文案与格式化规则，使下载始终与可见列对应，并沿用界面的语言和时区。
+        // The table and CSV share the same summary wording and formatting rules, so downloads always match the
+        // visible columns and follow the UI's language and time zone.
         const locale = language === "zh" ? "zh-CN" : "en";
         const number = new Intl.NumberFormat(locale);
         const missing = "—";
@@ -215,7 +222,8 @@ function ResourceWorkspaceContent({
                     if (!datasetSummary) return missing;
                     const { fieldCount, entryCount, format } = datasetSummary;
                     const fields = t("datasetList.fields", { count: fieldCount, number: number.format(fieldCount) });
-                    // 动态来源显示声明字段数和动态标记，静态来源按表行或树节点显示数量，零条也使用相应计数。
+                    // Dynamic sources show the declared field count and a dynamic marker; static sources show the
+                    // count of table rows or tree nodes, including zero.
                     const entries =
                         entryCount === undefined
                             ? t("datasetList.dynamic")
@@ -405,7 +413,8 @@ function ResourceWorkspaceContent({
                             size={webConsole ? "compact" : undefined}
                             aria-label={t("detailsLabel", { name: resource.name, key: resource.key })}
                             onClick={(event) => {
-                                // 点击时主动聚焦实际触发键，确保没有自动聚焦按钮的浏览器也能在抽屉关闭后回到同一行。
+                                // Actively focus the actual trigger on click, ensuring browsers without automatic
+                                // button focusing can also return to the same row after the drawer closes.
                                 event.currentTarget.focus({ preventScroll: true });
                                 setSelected(resource);
                             }}
@@ -432,7 +441,8 @@ function ResourceWorkspaceContent({
         data: view.rows,
         columns,
         getCoreRowModel: getCoreRowModel(),
-        // 资源标识维持列表中每行的身份，刷新与重新排序后，关闭编辑抽屉仍能回到原来触发操作的那一行。
+        // The resource ID preserves each row's identity in the list, so after refresh and re-sorting, closing the edit
+        // drawer still returns to the row that originally triggered the action.
         getRowId: (resource) => resource.id,
     });
     const filter = (
@@ -474,7 +484,8 @@ function ResourceWorkspaceContent({
             </label>
         </div>
     );
-    // 首次读取成功后显示列标题，后台刷新失败时保留已有的可见缓存行，空态依据已经成功读取的结果呈现。
+    // Show column headings after the first successful read; on a background refresh failure, keep the existing
+    // visible cached rows, and present the empty state based on the already successful read.
     const rows = (
         <>
             {resources.isPending && <p role="status">{t("loading")}</p>}
@@ -661,7 +672,9 @@ function ResourceWorkspaceContent({
         resetCreateFields();
     };
     /**
-     * * 结果确认后重新检查目录权限及资源所属空间，再由专页或共享抽屉打开编辑器，防止旧操作跳到已离开的工作区。
+     * * After result confirmation, recheck directory permission and the resource's owning space, then open the
+     * editor via the dedicated page or shared drawer, preventing an old operation from jumping to a workspace that
+     * was left behind.
      */
     function announceDraft(resource: Resource, kind: ResourceKind, opener: RefObject<HTMLElement>, message: string) {
         showSuccess(message, () => {
@@ -678,7 +691,8 @@ function ResourceWorkspaceContent({
         copyRequest.current = pending;
         setCopyBusy(pending);
     }
-    // 页面、弹窗和桌面表单共用提交路径，当前请求完成前同步拒绝重复写入，只交付已经返回的新资源。
+    // Pages, dialogs, and desktop forms share one submission path; synchronously reject duplicate writes until the
+    // current request completes, delivering only the already-returned new resource.
     const form = (
         <form
             className={
@@ -929,7 +943,8 @@ function ResourceWorkspaceContent({
                     onAfterClose={() => {
                         if (signal.aborted) return;
                         newResource.current?.focus({ preventScroll: true });
-                        // 创建窗口先释放模态焦点，再显示操作结果，确认后由当前入口在正确的工作区打开刚创建的草稿。
+                        // The create dialog first releases modal focus, then shows the operation result; after
+                        // confirmation, the current entry opens the just-created draft in the correct workspace.
                         const resource = createdDataset.current;
                         createdDataset.current = null;
                         if (resource) announceDraft(resource, createKind, newResource, t("created"));
@@ -952,7 +967,8 @@ function ResourceWorkspaceContent({
                         opener?.focus({ preventScroll: true });
                         const resource = copiedResource.current;
                         copiedResource.current = null;
-                        // 复制权限变化也会关闭对话框，因此关闭后统一清除复制状态，防止重新获权时自动打开先前的表单。
+                        // A copy-permission change also closes the dialog, so clear copy state uniformly after
+                        // closing, preventing the previous form from opening automatically when permission returns.
                         setCopying(false);
                         if (resource) announceDraft(resource, "DATASET", copyDatasetButton, t("copied"));
                     }}
@@ -968,7 +984,9 @@ function ResourceWorkspaceContent({
                         size={webConsole ? "third" : "default"}
                         resizable={webConsole}
                         onAfterClose={() => {
-                            // 复制窗先归还焦点并释放模态范围，再打开目标草稿，连续使用键盘时不会被退出的抽屉抢回焦点。
+                            // The copy dialog returns focus and releases its modal scope before opening the target
+                            // draft, so continuous keyboard use is not interrupted by the exiting drawer reclaiming
+                            // focus.
                             const resource = copiedResource.current;
                             copiedResource.current = null;
                             if (resource?.workspaceId === workspace.id && canWrite("DATASET")) setSelected(resource);

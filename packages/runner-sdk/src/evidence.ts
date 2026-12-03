@@ -1,5 +1,6 @@
 /**
- * 本文件落实证据策略：保护敏感路径、按能力截图与停止 Trace：禁止把原始本地路径写入普通报告（evidence）（evidence）。
+ * This file implements the evidence policy: protects sensitive paths, takes screenshots and stops Trace according to
+ * capability: and forbids writing raw local paths into ordinary reports (evidence) (evidence).
  */
 
 import type { BrowserContext, Page } from "@playwright/test";
@@ -8,11 +9,14 @@ import { mkdir, chmod } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 /**
- * 可信编译桥在开始受保护任务前要求当前 SDK 明确提供写前证据策略，旧归档不会仅因支持连接数据传输而获准启动浏览器用例。
+ * Before starting a protected task, the trusted compilation bridge requires the current SDK to explicitly provide a
+ * pre-write evidence policy; old archives are not allowed to launch browser cases merely because they support
+ * connected data transfer.
  */
 export const datasetEvidencePolicyVersion = 2;
 /**
- * 公开接口 RestrictedEvidence 描述受控证据句柄：含制品标识与访问策略：普通报告只保留元数据（RestrictedEvidence）。
+ * Public interface RestrictedEvidence describes a controlled evidence handle: includes artifact identity and access
+ * policy: ordinary reports retain metadata only (RestrictedEvidence).
  */
 export interface RestrictedEvidence {
     kind: "TRACE" | "SCREENSHOT" | "DOWNLOAD";
@@ -20,14 +24,15 @@ export interface RestrictedEvidence {
     path: string;
 }
 /**
- * 公开类 EvidencePolicy 管理敏感值保护与受限证据采集：截图/Trace 写入 mode-0700 目录（EvidencePolicy）。
+ * Public class EvidencePolicy manages sensitive value protection and restricted evidence collection: screenshots/Trace
+ * are written to mode-0700 directories (EvidencePolicy).
  */
 export class EvidencePolicy {
     constructor(private readonly datasetProtected = false) {}
     private readonly values = new Set<string>();
     /**
-     * 公开方法 protect 登记敏感字符串：后续投影时脱敏：避免密钥进入普通事件（protect），说明 protect 在 evidence
-     * 中的专属行为。
+     * Public method protect registers sensitive strings: redacted during later projection: prevents secrets from
+     * entering ordinary events (protect), describing protect's dedicated behavior in evidence.
      */
     protect(value: JsonValue): void {
         if (typeof value === "string" && value) {
@@ -52,7 +57,8 @@ export class EvidencePolicy {
         }
         if (Array.isArray(value)) return value.map(this.redact);
         if (value && typeof value === "object") {
-            // 动态对象的键也可能包含凭据，发现受保护值后遮蔽整个对象，避免逐键替换造成同名键并覆盖数据。
+            // Keys of dynamic objects may also contain credentials; after a protected value is found, mask the whole
+            // object to avoid per-key replacement creating duplicate keys and overwriting data.
             if (Object.keys(value).some((key) => [...this.values].some((secret) => key.includes(secret))))
                 return "[REDACTED]";
             const restricted = value.sensitivity === "CREDENTIAL_RESTRICTED" || value.kind === "download";
@@ -74,12 +80,14 @@ export class EvidencePolicy {
         return value;
     };
     /**
-     * 引擎记录中的协议标识和枚举保持原值，预期值、变量等动态字段按普通证据脱敏，以保留事件间的关联。
+     * Protocol identifiers and enums in engine records keep their original values; dynamic fields such as expected
+     * values and variables are redacted as ordinary evidence to preserve correlation between events.
      */
     readonly redactProtocol = (value: JsonValue): JsonValue => {
         if (Array.isArray(value)) return value.map(this.redactProtocol);
         if (!value || typeof value !== "object") return this.redact(value);
-        // 数据集任务的观察窗口仅上报计数及状态；URL、弹窗、请求与下载名称都可能由上游派生。
+        // Observation windows for dataset tasks report only counts and status; URLs, dialogs, requests, and download
+        // names may all be derived by upstream.
         if (this.datasetProtected) {
             const { message, ...safe } = value;
             value = safe;
@@ -138,7 +146,8 @@ export class EvidencePolicy {
         );
     };
     /**
-     * 公开方法 access 在具备 credentialEvidence 能力时允许读取受限证据：否则拒绝返回原始字节或路径。
+     * Public method access allows reading restricted evidence when the credentialEvidence capability is present:
+     * otherwise refuses to return raw bytes or paths.
      */
     access(evidence: RestrictedEvidence, capability: { credentialEvidence: boolean }): RestrictedEvidence {
         if (!capability.credentialEvidence) throw new Error("CREDENTIAL_EVIDENCE_FORBIDDEN");
@@ -150,7 +159,8 @@ export class EvidencePolicy {
         return join(directory, `${randomUUID()}.${extension}`);
     }
     /**
-     * 公开方法 screenshot 在页面未关闭时截图到受限目录：返回 RestrictedEvidence：取消后不得再截。
+     * Public method screenshot takes a screenshot into the restricted directory while the page is not closed:
+     * returns RestrictedEvidence: no screenshot after cancellation.
      */
     async screenshot(page: Page, directory: string): Promise<RestrictedEvidence> {
         const path = await this.path(directory, "png");
@@ -159,7 +169,8 @@ export class EvidencePolicy {
         return { kind: "SCREENSHOT", sensitivity: "CREDENTIAL_RESTRICTED", path };
     }
     /**
-     * 公开方法 stopTrace 停止浏览器上下文 Trace 并保存到受限目录：供授权操作员本机查看：不上传公共服务（stopTrace）。
+     * Public method stopTrace stops the browser context Trace and saves it to the restricted directory: for
+     * authorized operators to view locally: does not upload to public services (stopTrace).
      */
     async stopTrace(context: BrowserContext, directory: string): Promise<RestrictedEvidence> {
         const path = await this.path(directory, "zip");

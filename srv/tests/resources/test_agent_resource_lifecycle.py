@@ -1,4 +1,8 @@
-"""通过真实工作区资源和受管编译器核对对话动作的修订、回执、授权与不可变发布结果，验证失败时保留原始草稿。"""
+"""Verify conversation actions' revision, receipt, authorization.
+
+Immutable publication results with real workspace resources and a managed compiler, and confirm the original draft
+survives failure.
+"""
 
 import json
 from pathlib import Path
@@ -18,7 +22,10 @@ from srv.config.settings import Settings
 
 @pytest.fixture(name="catalog_action")
 async def _catalog_action(site):
-    """从正常管理界面创建资源并读取数据库中的当前成员，向同一个工作区提交确切版本的校验及发布。"""
+    """Create a resource from the normal management interface and read the current member from the database.
+
+    Submit the exact version for validation and publication in the same workspace.
+    """
     client, db = site
     await setup(client)
     await login(client)
@@ -74,7 +81,10 @@ def _progress(confirmation, locator):
 
 
 async def test_review_queue_compile_publish_exact_resource(catalog_action):
-    """用户确认一次后真实编译器消费作业，进度返回受管回执，再用确认卡发布同一修订并读取不可变版本。"""
+    """After one user confirmation, the real compiler consumes the job, progress returns a managed receipt.
+
+    The confirmation card publishes the same revision and reads the immutable version.
+    """
     client, db, workspace_id, path, uid, settings, choice = catalog_action
     call = await native_agent_action(client, db, workspace_id, uid, settings)
     proposal = await call(_prepare, choice)
@@ -126,7 +136,10 @@ async def test_review_queue_compile_publish_exact_resource(catalog_action):
 
 
 async def test_stale_and_failed_reviews_refuse_publication(catalog_action):
-    """草稿在审阅后被编辑、权限在入队后被撤销时均不得发布，读取失败进度只返回确定的状态和结论。"""
+    """When the draft is edited after review or permission is revoked after queuing, publication must not proceed.
+
+    Reading failed progress returns only definite state and outcome.
+    """
     client, db, workspace_id, path, uid, settings, choice = catalog_action
     call = await native_agent_action(client, db, workspace_id, uid, settings)
     proposal = await call(_prepare, choice)
@@ -156,7 +169,11 @@ async def test_stale_and_failed_reviews_refuse_publication(catalog_action):
 async def test_connected_draft_uses_registered_binding_without_projecting_configuration(
     catalog_action,
 ):
-    """编辑器保存的连接数据集可按绑定校验；审阅与查询均隐藏请求参数，确认时若用户已失去连接授权则拒绝排队。"""
+    """A connection dataset saved by the editor can be validated by binding.
+
+    Review and queries both hide request parameters, and confirmation refuses to queue if the user has
+    lost connection authorization.
+    """
     client, db, workspace_id, _, uid, settings, _ = catalog_action
     doc = http_configuration()
     doc["source"]["auth"] = {"kind": "NONE"}
@@ -193,7 +210,10 @@ async def test_connected_draft_uses_registered_binding_without_projecting_config
 
 
 async def test_workspace_check_and_foreign_receipts(catalog_action):
-    """即使同一用户也是两个空间的所有者，查询作业与准备发布仍必须绑定选中资源的工作区、修订和成功回执。"""
+    """Even when the same user owns both spaces, querying a job.
+
+    Preparing publication must still bind the selected resource's workspace, revision, and successful receipt.
+    """
     client, db, workspace_id, _, uid, settings, choice = catalog_action
     other_workspace_id = await workspace(client, "other")
     other_rid = (await create(client, other_workspace_id)).rsplit("/", 1)[1]
@@ -216,7 +236,11 @@ async def test_workspace_check_and_foreign_receipts(catalog_action):
 
 
 async def test_native_fixture_revision_available_without_endpoint_projection(catalog_action):
-    """用户在专用表单保存夹具后，对话目录仅展示其修订便可准备校验，夹具地址和完整请求不会传入模型。"""
+    """After the user saves a fixture in the dedicated form.
+
+    The conversation catalog exposes only its revision to prepare validation; the fixture address and full request are
+    not passed to the model.
+    """
     client, db, workspace_id, _, uid, settings, _ = catalog_action
     examples = json.loads(
         Path("packages/contracts/fixtures/compatibility.json").read_text(encoding="utf-8")

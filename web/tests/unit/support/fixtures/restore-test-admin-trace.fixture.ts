@@ -1,6 +1,8 @@
 /**
- * 此夹具只由隔离配置启动真实测试运行器，故意保留正文失败的追踪，以检查恢复请求的认证内容是否进入最终制品。
- * 文件名不参与普通 GUI 或 Node 单测匹配；合成哨兵在运行时生成，私有侧车供外层逐字节审计。
+ * This fixture is started by an isolated configuration to run the real test runner, deliberately retaining
+ * traces of body failures to check whether recovery-request authentication content enters the final artifact.
+ * The file name does not participate in ordinary GUI or Node unit-test matching; synthetic sentinels are
+ * generated at runtime, and the private sidecar lets the outer layer audit byte by byte.
  */
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -14,8 +16,10 @@ import { test, expect } from "@playwright/test";
 import { restoreTestAdmin } from "../../../support/restore-test-admin";
 
 /**
- * 失败后的清理真实执行握手、登录和固定目标补丁，成功与网络中断各一例；服务器只接受本轮生成的凭据和令牌。
- * 最终侧车只在恢复 promise 与服务关闭均已结算后落盘，因此审计覆盖清理完成后的保留追踪。
+ * Cleanup after failure really performs the handshake, login, and fixed-target patch, with one success case and
+ * one network-interruption case; the server accepts only credentials and tokens generated in the current round.
+ * The final sidecar is written only after both the recovery promise and service shutdown have settled, so the
+ * audit covers the retained trace after cleanup completes.
  */
 test.afterEach(async () => {
     const testInfo = test.info();
@@ -24,8 +28,11 @@ test.afterEach(async () => {
     if (!directory) throw new Error("Missing isolated recovery probe directory");
 
     /**
-     * 成功响应按仓库现有接口契约校验后才能进入恢复夹具，普通登录用户不得附加管理员字段，避免合成数据掩盖真实差异。
-     * 校验器复用契约包已锁定的依赖与原始定义，不创建第二套用户字段表；诊断只报告校验结果，不输出认证内容。
+     * Successful responses must pass the repository's existing interface contract before entering the
+     * recovery fixture; an ordinary signed-in user must not carry administrator fields, preventing synthetic
+     * data from masking real differences. The validator reuses the dependencies and original definitions
+     * already locked by the contracts package and does not create a second user-field table; diagnostics report
+     * only the validation result and never output authentication content.
      */
     const contractRequire = createRequire(import.meta.resolve("@veriq/contracts"));
     const { Ajv2020 } = contractRequire("ajv/dist/2020.js");
@@ -161,8 +168,10 @@ test.afterEach(async () => {
 });
 
 /**
- * 正文故意失败以触发原生 afterEach 与 retain-on-failure，两个固定错误应由外层识别，不能误报为浏览器通过。
- * 明确的步骤标记用于证明实际追踪存在且包含运行器事件，空 ZIP 或没有 trace 的结果必须被拒绝。
+ * The body deliberately fails to trigger the native afterEach and retain-on-failure; the two fixed errors
+ * should be recognized by the outer layer and must not be misreported as a browser pass. Explicit step markers
+ * prove that an actual trace exists and contains runner events; an empty ZIP or a result without a trace must
+ * be rejected.
  */
 for (const mode of ["success", "network-failure"]) {
     test(mode, async () => {

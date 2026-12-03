@@ -9,8 +9,10 @@ const startOnline = { operation: "onlineStart" };
 const unavailableExecution = process.platform === "darwin" ? /DARWIN_NATIVE_DISTRIBUTION_REQUIRED/ : /ENOENT/;
 
 /**
- * 启动阶段复用真实 DesktopAgent 与私有文件状态，只延迟本机最早的发行/自检门禁到测试明确释放。
- * Darwin 缺少安装能力、其它平台缺少引擎时仍由真实门禁失败，测试借此检查等待期间的并发预留。
+ * The startup stage reuses the real DesktopAgent and private file state, and only delays the earliest local
+ * release/self-check gate until the test explicitly releases it. When Darwin lacks installation capability or
+ * other platforms lack the engine, the real gate still fails, and the test uses this to check concurrent
+ * reservation during waiting.
  */
 async function pendingStart() {
     const root = await realpath(await mkdtemp("/tmp/veriq-startup-"));
@@ -68,8 +70,9 @@ async function pendingStart() {
 }
 
 /**
- * 两个启动请求以及工作区、在线模式切换不能同时占有尚未完成的启动事务，读取状态却应继续返回；第一个真实在线自检失败之后
- * ，预留必须释放，后续请求不得永远停留在 BUSY。
+ * Two startup requests, workspace and online-mode switches cannot simultaneously hold an incomplete startup
+ * transaction, while status reads should continue to return; after the first real online self-check fails, the
+ * reservation must be released and later requests must not stay BUSY forever.
  */
 test("pending startup rejects competing mutations and releases after failure", async () => {
     const fixture = await pendingStart();
@@ -94,8 +97,9 @@ test("pending startup rejects competing mutations and releases after failure", a
 });
 
 /**
- * 取消引用状态中那一次启动的独立标识，陈旧标识必须拒绝而不能伤及当前启动；取消成功仅说明该启动已收敛，不能伪造 Run 或
- * 进程停止回执，之后允许用户重新发起新的操作。
+ * Cancellation references the independent identifier of that startup in the status, and a stale identifier must
+ * be rejected without harming the current startup; a successful cancellation only means that startup has settled,
+ * and it cannot fake a Run or process-stop receipt, after which the user may start a new operation.
  */
 test("startup cancellation targets its operation and waits for release", async () => {
     const fixture = await pendingStart();
@@ -145,8 +149,9 @@ test("startup cancellation targets its operation and waits for release", async (
 });
 
 /**
- * 停止后台先撤销已经预留的启动并等待它退出，不允许在等待间隙接受新启动；实例关闭后继续收到的旧 IPC 也应失败，以覆盖
- * broker 发完停止回执到实际关闭 socket 之间的小窗口。
+ * Stopping the background first revokes the already reserved startup and waits for it to exit, and a new startup
+ * must not be accepted during the wait; old IPC received after the instance closes should also fail, covering the
+ * small window between the broker sending the stop receipt and actually closing the socket.
  */
 test("stop drains the reserved startup and prevents later work", async () => {
     const fixture = await pendingStart();
@@ -164,8 +169,10 @@ test("stop drains the reserved startup and prevents later work", async () => {
 });
 
 /**
- * 人工升级准备在真实临时档案取得合作锁与 SQLite 空闲事务之后才返回，准备完成立即封住后续执行并等待显式停止释放；测试不
- * 运行安装器或伪造进程排空记录，空历史只证明这个新建测试档案没有旧执行。
+ * Manual upgrade preparation returns only after the real temporary profile obtains the cooperative lock and an
+ * idle SQLite transaction; once preparation completes it immediately seals later execution and waits for an
+ * explicit stop to release; the test does not run the installer or fabricate a process-drain record, and an empty
+ * history only proves this newly created test profile has no old executions.
  */
 test("maintenance holds idle ownership until explicit stop and prevents a new run", async () => {
     const root = await realpath(await mkdtemp("/tmp/veriq-maintenance-"));

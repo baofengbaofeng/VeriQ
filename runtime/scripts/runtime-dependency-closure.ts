@@ -7,8 +7,10 @@ import type { Edge, PackageInstance, SourceBindingV1 } from "./runtime-payload-i
 import type { GeneratedWorkspacePackage } from "./runtime-workspace-packages.ts";
 
 /**
- * 物理布局记录直接复用现有 CI 观察器输出，包实例与文件归属保持原始安装路径而非包名；仅在本次已完成离线冻结安装后读取这
- * 些记录，不能把外部提供的 JSON 记录当作已观察的本地布局。
+ * Physical-layout records directly reuse the existing CI observer output, and package instances and
+ * file ownership keep the original installation path rather than the package name. These records
+ * are read only after this run's offline frozen install has completed, and externally supplied JSON
+ * records are never treated as an observed local layout.
  */
 export type LayoutRecord = {
     kind: string;
@@ -22,8 +24,10 @@ export type LayoutRecord = {
     target?: string;
 };
 /**
- * 每个闭包节点同时保存安装物理根、最终根、实际原清单和生成包选择，嵌套 peer 实例不按名称合并；后续复制只能读取该节点的
- * 自有文件，node_modules 子树归属由独立物理实例承担。
+ * Each closure node stores the installation physical root, final root, actual original manifest, and
+ * generated-package selection together, and nested peer instances are not merged by name. Later
+ * copying may read only the node's self-owned files, and node_modules subtree ownership belongs to
+ * the independent physical instance.
  */
 export type ClosurePackage = {
     id: string;
@@ -34,14 +38,17 @@ export type ClosurePackage = {
     generated: GeneratedWorkspacePackage | null;
 };
 /**
- * 声明边与来源消费者维持原包正文语义，optional 覆盖 dependency 而 peerMeta 决定可缺失 peer；重复 alias 的两种声明分别保
- * 留，最终解析证据仍按实际消费者和 specifier 唯一化。
+ * Declared edges and source consumers keep the original package-body semantics, with optional
+ * overriding dependency and peerMeta deciding which peers may be absent. Both declarations of a
+ * repeated alias are retained separately, and final resolution evidence is still uniqued by the
+ * actual consumer and specifier.
  */
 export type ClosureDeclaration = { alias: string; requested: string; kind: Edge["kind"] };
 
 /**
- * 包依赖字段必须为非空字符串映射且不能夹带路径 specifier，普通依赖不会被缺失的 optional 声明代替；此读取结果稍后仍由已
- * 有 verifyPackageContents 针对输出清单逐条交叉核验。
+ * Package dependency fields must be non-empty string maps with no path specifier, and a regular
+ * dependency is never replaced by a missing optional declaration. This read result is later
+ * cross-checked item by item against the output manifest by the existing verifyPackageContents.
  */
 export function dependencyDeclarations(manifest: Record<string, unknown>): ClosureDeclaration[] {
     const read = (key: string) => {
@@ -95,8 +102,10 @@ export function dependencyDeclarations(manifest: Record<string, unknown>): Closu
 }
 
 /**
- * 固定 pnpm 锁的两级块只提取真实原始 snapshot 键和包平台字段，不实现 YAML 或 exports 的通用解释器；仅接受当前锁生成器的
- * 缩进和标量形式，新的复杂语法立即拒绝而不是猜测或制造同名匹配。
+ * The two-level block of the fixed pnpm lock extracts only real original snapshot keys and package
+ * platform fields and implements no general YAML or exports interpreter. It accepts only the
+ * indentation and scalar forms of the current lock generator; new complex syntax is rejected
+ * immediately rather than guessed or matched by name.
  */
 export function lockSections(bytes: Buffer) {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -130,9 +139,10 @@ export function lockSections(bytes: Buffer) {
 }
 
 /**
- * 缺失 optional 必须由同一锁中的精确名称版本以及明确不适用的 os 或 cpu 证明，磁盘未安装本身不足以声称目标排除；无法解析
- * 的范围、别名或新平台元数据形式保持失败，optional peer 则由真实查找缺失单独证
- * 明。
+ * A missing optional must be proven by the exact name and version in the same lock plus an
+ * explicitly inapplicable os or cpu; being absent from disk is not enough to claim target exclusion.
+ * A range that cannot be parsed, an alias, or a new platform-metadata form remains a failure, while
+ * an optional peer is proven separately by a genuine lookup miss.
  */
 export function targetExcluded(lock: ReturnType<typeof lockSections>, alias: string, requested: string, arch: string) {
     const key = `${alias}@${requested}`,
@@ -159,8 +169,10 @@ export function targetExcluded(lock: ReturnType<typeof lockSections>, alias: str
 }
 
 /**
- * 最终根保留已支持的 hoisted 物理嵌套关系，工作区普通目录转换为明确包根而不保留目录链接；如果不同安装域会映射到同一个最
- * 终路径，调用方必须拒绝该布局，不能悄悄去重或把另一个 peer 实例覆盖掉。
+ * The final root preserves the supported hoisted physical nesting relation, and a workspace regular
+ * directory becomes an explicit package root without retaining a directory link. If different
+ * installation domains map to the same final path, the caller must reject that layout rather than
+ * quietly deduplicate or overwrite another peer instance.
  */
 function outputRoot(physical: string, generated: GeneratedWorkspacePackage | null) {
     if (generated) return `node_modules/${generated.name}`;
@@ -173,8 +185,10 @@ function outputRoot(physical: string, generated: GeneratedWorkspacePackage | nul
 }
 
 /**
- * 实例发现使用 Node 提供的真实包查找路径和物理清单，不解析 exports 推测安装归属；工作区链接仅可指向已绑定的原始工作区根
- * ，最终输出复制真实生成包，任何其它目录链接或越界端点均拒绝。
+ * Instance discovery uses the real package lookup paths and physical manifests provided by Node and
+ * does not resolve exports to guess installation ownership. A workspace link may point only at an
+ * already-bound original workspace root, final output copies the real generated package, and any
+ * other directory link or out-of-bounds endpoint is rejected.
  */
 export async function collectRuntimeDependencyClosure(
     options: Readonly<{
@@ -247,8 +261,10 @@ export async function collectRuntimeDependencyClosure(
                 let candidates = [...lock.snapshots.keys()].filter(
                     (key) => key === baseKey || key.startsWith(baseKey + "("),
                 );
-                // 多 peer snapshot 以每个真实已安装 peer 的版本消歧，括号文本只作为锁的精确键比较；无法唯一选择时明确失
-                // 败，不按名称或第一个候选伪造上下文身份。
+                // Multiple peer snapshots are disambiguated by the version of each really installed
+                // peer, and the parenthesized text only serves as the lock's exact key comparison. When
+                // a unique choice is impossible it fails explicitly, never forging a context identity
+                // from a name or the first candidate.
                 if (candidates.length > 1) {
                     const peers = dependencyDeclarations(manifest).filter(
                         (item) => item.kind === "peer" || item.kind === "optional-peer",
@@ -357,8 +373,10 @@ export async function collectRuntimeDependencyClosure(
 }
 
 /**
- * 根导入允许合法包子路径并提取安装 alias，整个原 specifier 仍保留给目标 Node 解析；这里不重写子路径、条件导出或 npm
- * alias，真实目标包身份稍后从物理清单与解析所有权再次确认。
+ * Root import permits a legal package subpath and extracts the installation alias, while the whole
+ * original specifier stays for target Node resolution. This rewrites no subpath, conditional
+ * export, or npm alias, and the real target package identity is confirmed later from the physical
+ * manifest and resolution ownership.
  */
 export function packageAlias(specifier: string) {
     relative(specifier);

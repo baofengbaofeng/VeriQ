@@ -1,10 +1,16 @@
-"""账号应用登记员工、认证授予、密码、会话与重置令牌的 Django 模型，覆盖员工身份生命周期。"""
+"""Accounts app registers Django models for employees, grants, passwords, sessions, and reset tokens.
+
+These models cover the employee identity lifecycle.
+"""
 
 from django.apps import AppConfig
 
 
 class AccountsConfig(AppConfig):
-    """员工账户模型通过此标签跟踪登录与重置数据，工作区成员身份和设备凭据各归所属领域管理。"""
+    """Employee account models use this label to track login and reset data.
+
+    Workspace membership and device credentials are each managed by their own domains.
+    """
 
     name = "srv.accounts"
     label = "veriq_accounts"

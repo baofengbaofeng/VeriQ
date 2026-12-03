@@ -1,4 +1,7 @@
-"""通过真实员工会话检查到期生成内容的读取和写入边界，并验证历史仅保留独立核对过的状态与计费字段。"""
+"""Check read and write boundaries of expired generated content through real employee sessions.
+
+Verify history retains only independently verified state and billing fields.
+"""
 
 from __future__ import annotations
 
@@ -43,7 +46,11 @@ _BODY_KEYS = {"code", "message", "details", "requestId"}
 
 
 def _body(response: httpx.Response) -> dict[str, Any]:
-    """在失败时只报告响应结构不符，避免解析异常或差异展示携带尚未通过公开模式检查的原始响应内容。"""
+    """Report only a response structure mismatch on failure.
+
+    Avoid parsing exceptions or diff output carrying raw response content not yet checked against the public
+    schema.
+    """
     try:
         body = response.json()
     except ValueError:
@@ -54,13 +61,19 @@ def _body(response: httpx.Response) -> dict[str, Any]:
 
 
 def _request_id(response: httpx.Response, body: dict[str, Any]) -> None:
-    """校验请求关联编号贯穿响应头与标准信封，出现缺失或不一致时只输出固定信息而不披露响应字段。"""
+    """Verify the request correlation identifier spans the response header and standard envelope.
+
+    On missing or inconsistent values, output only a fixed message without disclosing response fields.
+    """
     if not body.get("requestId") or body["requestId"] != response.headers.get("x-request-id"):
         pytest.fail("Response request ID is missing or differs from the header", pytrace=False)
 
 
 def error_response(response: httpx.Response, status: int, code: str, message: str) -> None:
-    """固定错误信封必须没有旧业务正文或附加详情，避免过期投影意外进入响应以及测试失败报告的差异输出。"""
+    """The fixed error envelope must have no legacy business body or extra details.
+
+    Prevent expired projections from leaking into responses and into test failure diff output.
+    """
     assert response.status_code == status
     if (
         not response.headers.get("content-type", "").startswith("application/json")
@@ -79,7 +92,10 @@ def error_response(response: httpx.Response, status: int, code: str, message: st
 
 
 def success_data(response: httpx.Response, status: int = 200) -> dict[str, Any]:
-    """读取已通过隐私检查和站点模式验证的成功信封，继续核对禁止缓存及请求编号一致的公开响应约定。"""
+    """Read a success envelope that passed the privacy check and site schema verification.
+
+    Then check the public response conventions of no-store caching and a consistent request identifier.
+    """
     assert response.status_code == status
     assert response.headers["content-type"].startswith("application/json")
     assert response.headers["cache-control"] == "no-store"
@@ -89,7 +105,10 @@ def success_data(response: httpx.Response, status: int = 200) -> dict[str, Any]:
 
 
 class ExpiryResponseGuard:
-    """在原站点模式钩子与造数助手读取正文之前扫描已知私有值，并用固定诊断拒绝预期外的状态与信封。"""
+    """Scan known private values before the original site schema hook and authoring fixture read the body.
+
+    Reject unexpected statuses and envelopes with fixed diagnostics.
+    """
 
     def __init__(
         self,
@@ -97,7 +116,10 @@ class ExpiryResponseGuard:
         expiry: tuple[str, str],
         setup_status: Callable[[httpx.Request], int | None] | None = None,
     ) -> None:
-        """在站点构建之前保存已知合成凭据并准备登录守卫，后续才从同一客户端的首次真实响应登记密钥。"""
+        """Save known synthetic credentials before the site is built and prepare the login guard.
+
+        Only later register the key from the same client's first real response.
+        """
         self._auth = FixtureGuard()
         self._private = private
         self._expiry = expiry
@@ -106,14 +128,20 @@ class ExpiryResponseGuard:
         self._employee_cookie: str | None = None
 
     def _check_private(self, text: str) -> None:
-        """检查当前请求未必携带的合成业务密钥与旧匿名令牌，失败时不输出候选私有值、消息内容或原始字节。"""
+        """Check synthetic business keys and the old anonymous token the current request may not carry.
+
+        On failure emit no candidate private value, message content, or raw bytes.
+        """
         if any(value in text for value in self._private) or (
             self._anonymous_csrf is not None and self._anonymous_csrf in text
         ):
             pytest.fail("Response exposed private expiry fixture data", pytrace=False)
 
     def _bootstrap_copy(self, response: httpx.Response) -> tuple[str, str]:
-        """匿名安装态只豁免约定字段和一次配对的防伪 Cookie，副本中其他位置仍按已登记私值严格扫描。"""
+        """The anonymous installation state exempts only agreed fields and one paired anti-forgery cookie.
+
+        Other positions in the copy are still strictly scanned for registered private values.
+        """
         body = _body(response)
         data = body.get("data")
         if not isinstance(data, dict):
@@ -126,7 +154,10 @@ class ExpiryResponseGuard:
         return json.dumps({**body, "data": masked}), f"_xsrf={token};"
 
     def _check_employee_cookie(self, response: httpx.Response) -> None:
-        """私下固定首次登录会话并核对之后每个请求实际发送的 Cookie，拒绝任何替换或移除且不展示值。"""
+        """Privately fix the first login session and check the cookie actually sent on every later request.
+
+        Reject any replacement or removal without showing the value.
+        """
         request = response.request
         if self._employee_cookie is None:
             if (
@@ -157,13 +188,20 @@ class ExpiryResponseGuard:
             pytest.fail("Employee session cookie was reissued or removed", pytrace=False)
 
     def check_archive(self, raw: bytes, request: httpx.Request) -> None:
-        """逐个扫描压缩归档的文件名和解压字节，保留字节逐一对应关系以免二进制解码吞掉已知凭据。"""
+        """Scan the file names and decompressed bytes of the compressed archive one by one.
+
+        Keep the byte correspondence so binary decoding cannot swallow a known credential.
+        """
         text = raw.decode("latin-1")
         self._check_private(text)
         self._auth.check(text, request)
 
     async def inspect_response(self, response: httpx.Response, validate: ResponseValidator) -> None:
-        """从初次安装态开始先保护真实响应，再核对到期错误并运行原有模式钩子，始终保留响应原件不变。"""
+        """Protect the real response starting from initial installation.
+
+        Then check the expiry error and run the original schema hook, always keeping the response original
+        unchanged.
+        """
         self._check_employee_cookie(response)
         await self._auth.buffered(response)
         self._check_private(response.content.decode("latin-1"))
@@ -196,7 +234,11 @@ class ExpiryResponseGuard:
 
 
 async def owner_login(client: httpx.AsyncClient) -> str:
-    """在响应守卫就绪后通过真实安装和登录取得系统管理员员工会话，再从公开账户接口取得持久化主体标识。"""
+    """Obtain the system administrator employee session through real installation and login.
+
+    Do this after the response guard is ready, then get the persisted subject identifier from the public
+    account endpoint.
+    """
     assert (await _setup(client)).status_code == 201
     assert (await _login(client)).status_code == 200
     account = success_data(await client.get("/api/v1/account"))
@@ -207,7 +249,10 @@ async def owner_login(client: httpx.AsyncClient) -> str:
 async def change_membership(
     database: Database, workspace_id: str, actor_id: str, role: str | None
 ) -> None:
-    """只调整已生效的目标空间与主体成员记录以控制访问前提，同一员工会话继续使用原有登录身份。"""
+    """Adjust only the effective target workspace and subject membership records to control access.
+
+    The same employee session keeps using its original login identity.
+    """
     from srv.workspaces.models import MemberRow
 
     alias = orm_alias(database.settings)
@@ -226,7 +271,10 @@ async def change_membership(
 
 @dataclass(frozen=True)
 class _AiFixture:
-    """将真实员工会话和工作区与合成生成记录关联，后续所有读取和事务都绑定到同一记录标识及空间。"""
+    """Associate real employee sessions and workspaces with synthetic generation records.
+
+    All later reads and transactions bind to the same record identifier and workspace.
+    """
 
     site: Site
     workspace_id: str
@@ -234,23 +282,35 @@ class _AiFixture:
 
     @property
     def history(self) -> str:
-        """为详情、取消、人工审核与历史提供一致的工作区作用域路径，跨空间检查单独构造已授权的路径。"""
+        """Provide a consistent workspace-scoped path for detail, cancel, manual review, and history.
+
+        Cross-workspace checks construct an authorized path separately.
+        """
         return f"/api/v1/workspaces/{self.workspace_id}/ai/generations"
 
     @property
     def detail(self) -> str:
-        """使用已持久化的合成生成记录标识定位公开详情，后续写入请求沿用这条路径而不重新寻找会话。"""
+        """Use the persisted synthetic generation record identifier to locate the public detail.
+
+        Later write requests reuse this path without searching for the session again.
+        """
         return f"{self.history}/{self.generation.business_id}"
 
 
 async def _deny_provider_call(gateway: ProviderGateway, context: DraftContext) -> NoReturn:
-    """若访问边界误触发模型调用就在构造网络传输前终止，固定消息不包含供应商参数、密钥或上下文。"""
+    """If the access boundary triggers a model call by mistake, stop before constructing network transport.
+
+    The fixed message contains no provider parameters, keys, or context.
+    """
     del gateway, context
     pytest.fail("AI metadata expiry must never call a model", pytrace=False)
 
 
 async def _create_provider(client: httpx.AsyncClient, workspace_id: str) -> dict[str, Any]:
-    """通过真实所有者写入回环供应商配置并核对密钥已配置，测试不会尝试连通性验证或调用模型接口。"""
+    """Write the loopback provider configuration through the real owner and verify the key is configured.
+
+    The test does not attempt connectivity checks or call model endpoints.
+    """
     response = await client.post(
         f"/api/v1/workspaces/{workspace_id}/ai/providers",
         json={
@@ -282,7 +342,11 @@ async def _seed_generation(
     *,
     sibling: bool = False,
 ) -> AiGenerationRow:
-    """按显式合成输出持久化成功记录，与真实供应商版本和员工主体关联，仅用实际数据库 UTC 确定记录年代。"""
+    """Persist a successful record from explicit synthetic output.
+
+    Associate it with the real provider revision and employee subject, using only the actual database UTC to
+    determine record age.
+    """
     from srv.ai.models import AiGenerationRow
 
     alias = orm_alias(database.settings)
@@ -325,7 +389,10 @@ async def _seed_generation(
 
 @pytest.fixture(name="veriq_response_guard", autouse=True)
 def _ai_site_hook(monkeypatch: pytest.MonkeyPatch) -> ResponseGuardHook:
-    """在站点首个匿名请求之前登记供应商密钥、回环代理豁免与网关熔断，并让之后的响应复用同一守卫。"""
+    """Register the provider key, loopback proxy exemption, and gateway breaker before the first request.
+
+    Let the site's later responses reuse the same guard.
+    """
     monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
     monkeypatch.setattr(ProviderGateway, "generate", _deny_provider_call)
@@ -335,7 +402,10 @@ def _ai_site_hook(monkeypatch: pytest.MonkeyPatch) -> ResponseGuardHook:
 
 @pytest.fixture(name="active_generation")
 async def _active_generation(site: Site) -> _AiFixture:
-    """创建真实供应商并写入合成的成功结果用于元数据验收，模型网关装有拒绝调用的回环测试熔断。"""
+    """Create a real provider and persist a synthetic success result for metadata acceptance.
+
+    The model gateway has a loopback test circuit breaker that rejects calls.
+    """
     client, database = site
     actor_id = await owner_login(client)
     workspace_id = await workspace(client, "ai-expiry")
@@ -358,7 +428,10 @@ async def _active_generation(site: Site) -> _AiFixture:
 
 
 def _accounting(row: AiGenerationRow) -> dict[str, Any]:
-    """使用已知夹具成本字面值与独立生成标识定义历史基本投影，同时保留原始 UTC 时间的公开精度。"""
+    """Define the basic history projection using known fixture cost literals and an independent identifier.
+
+    Preserve the public precision of the raw UTC time.
+    """
     return {
         "id": row.business_id,
         "providerId": row.provider_id,
@@ -373,7 +446,10 @@ def _accounting(row: AiGenerationRow) -> dict[str, Any]:
 
 
 def _live_output(dto: dict[str, Any]) -> None:
-    """活跃详情必须实际交付合成输出以及将被历史过滤的各字段，先建立观察到的前态再写入到期墓碑。"""
+    """Live detail must actually deliver the synthetic output and fields later filtered from history.
+
+    Establish the observed prior state before writing the expiry tombstone.
+    """
     fields = {
         "output": _OLD_OUTPUT,
         "context": {"requirement": "Example form"},
@@ -388,7 +464,10 @@ def _live_output(dto: dict[str, Any]) -> None:
 
 
 async def _expire(fixture: _AiFixture) -> str:
-    """仅在匹配工作区且保有成功载荷的记录上追加到期标记，旧输出和状态账务故意完整保留在数据库中。"""
+    """Append an expiry marker only to a record matching the workspace and retaining a successful payload.
+
+    Old output and state accounting are deliberately kept complete in the database.
+    """
     from srv.ai.models import AiGenerationRow
 
     alias = orm_alias(fixture.site[1].settings)
@@ -409,7 +488,10 @@ async def _expire(fixture: _AiFixture) -> str:
 
 
 async def _assert_retained(fixture: _AiFixture, retired_at: str) -> None:
-    """从新事务重读已到期生成记录及其审核取消审计，证明被拒绝的请求未改动状态、账务数据或旧载荷。"""
+    """Re-read the expired generation and its review/cancel audit from a new transaction.
+
+    Prove rejected requests changed no state, accounting data, or old payload.
+    """
     initial = fixture.generation
     from srv.ai.models import AiGenerationRow
     from srv.operations.models import AuditRow
@@ -440,7 +522,10 @@ async def _assert_retained(fixture: _AiFixture, retired_at: str) -> None:
 async def _generation_request(
     client: httpx.AsyncClient, detail: str, action: str
 ) -> httpx.Response:
-    """按公开方法发起真实详情读取、有效拒绝审核或无正文取消，使参数解析错误无法冒充生成到期拒绝。"""
+    """Issue a real detail read, a valid review rejection, or a cancel without a body.
+
+    Error handling must not let argument parsing errors masquerade as a generation expiry rejection.
+    """
     if action == "detail":
         return await client.get(detail)
     if action == "review":
@@ -451,7 +536,11 @@ async def _generation_request(
 
 @pytest.mark.parametrize("action", ["detail", "review", "cancel"])
 async def test_expired_generation_route(active_generation: _AiFixture, action: str) -> None:
-    """原员工会话可先读取完整成功记录，到期后指定入口必须拒绝且原会话、生成状态和审核审计保持完整。"""
+    """The original employee session can first read the complete successful record.
+
+    After expiry, the specified entry points must reject while the original session, generation state, and
+    review audit stay intact.
+    """
     client = active_generation.site[0]
     live = success_data(await client.get(active_generation.detail))
     assert live["id"] == active_generation.generation.business_id
@@ -467,7 +556,10 @@ async def test_expired_generation_route(active_generation: _AiFixture, action: s
 async def test_history_keeps_accounting_and_withholds_expired_payload(
     active_generation: _AiFixture,
 ) -> None:
-    """同空间历史仅交付到期行的会计摘要与错误码，另一条活跃记录的独立输出仍正常可见且外空间为空。"""
+    """Same-workspace history delivers only the accounting summary and error code of the expired row.
+
+    Another active record's independent output is still visible and the foreign workspace is empty.
+    """
     client, database = active_generation.site
     generation = active_generation.generation
     sibling = await _seed_generation(
@@ -510,7 +602,11 @@ async def test_history_keeps_accounting_and_withholds_expired_payload(
 
 
 async def test_generation_authorizes_before_expiry(active_generation: _AiFixture) -> None:
-    """相同 Cookie 在外空间得到不存在结果，在原空间仅查看成员不能写入，系统管理员失去成员关系后也拒绝读写。"""
+    """The same cookie gets a not-found result in a foreign workspace.
+
+    Read-only membership in the original workspace cannot write, and the system administrator is rejected
+    after losing membership.
+    """
     client, database = active_generation.site
     generation = active_generation.generation
     assert success_data(await client.get(active_generation.detail))["id"] == generation.business_id

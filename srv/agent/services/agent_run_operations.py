@@ -1,4 +1,7 @@
-"""将已经授权的运行报告裁剪成模型可用的统计与诊断，并将员工审阅过的运行标识交给既有领域服务处理。"""
+"""Trim authorized run reports into model-usable statistics and diagnostics.
+
+Employee-reviewed run IDs are handed to the existing domain services.
+"""
 
 from collections import Counter
 from typing import Any
@@ -14,7 +17,10 @@ _ERROR_LIMIT = 8
 
 
 def _attempt_evidence(attempt: dict[str, Any], codes: set[str]) -> dict[str, Any]:
-    """仅选择可定位尝试的引用和受控结果；诊断文本、源数据、设备身份及租约信息都不进入模型证据。"""
+    """Select only references that locate an attempt and controlled results.
+
+    Diagnostic text, source data, device identity, and lease information never enter model evidence.
+    """
     result = {
         "attemptId": attempt["id"],
         "attemptNo": attempt["attemptNo"],
@@ -39,7 +45,11 @@ def _attempt_evidence(attempt: dict[str, Any], codes: set[str]) -> dict[str, Any
 
 
 def project_run_report(report: dict[str, Any], *, diagnose: bool = False) -> dict[str, Any]:
-    """投影授权报告的用例、最近尝试和门禁；诊断对完整报告计数，优先展示异常用例并标注抽样省略数量。"""
+    """Project the authorized report's cases, recent attempts, and gates.
+
+    Diagnostics count the full report, prioritizing abnormal cases and noting the number omitted by
+    sampling.
+    """
     cases = report["cases"]
     run = report["run"]
     codes = set(_schema()["$defs"]["ProtectedExecutionErrorCode"]["enum"])
@@ -98,7 +108,10 @@ def project_run_report(report: dict[str, Any], *, diagnose: bool = False) -> dic
 
 
 def format_run_report(projected: dict[str, Any], *, chinese: bool = False) -> str:
-    """直接用已授权的有界报告生成结论、门禁原因及用例尝试引用，保留未结束状态和抽样边界供员工核对。"""
+    """Generate conclusions, gate reasons, and case/attempt references from the bounded report.
+
+    Unfinished states and sampling boundaries are preserved for employee verification.
+    """
     stats = projected["statistics"]
     lines = [
         f"Run {projected['runId']} · {projected['state']} · {projected['outcome'] or '—'}",

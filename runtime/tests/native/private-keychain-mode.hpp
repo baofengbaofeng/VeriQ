@@ -1,6 +1,7 @@
 /**
- * 此守卫仅供新建专用测试钥匙串使用，在持有目录和文件描述符时收紧固定成员的权限并核对命名身份；它不处理生产存储、ACL 或
- * 旁路文件，也不声称多次 POSIX 观察能够对抗同 UID 的并发替换。
+ * This guard is used only for newly created dedicated test keychains, tightening fixed member permissions while holding
+ * directory and file descriptors and verifying named identity; it does not handle production storage, ACLs, or bypass
+ * files, nor does it claim that repeated POSIX observations can defend against concurrent replacement by the same UID.
  */
 #pragma once
 #include <sys/stat.h>
@@ -13,40 +14,48 @@
 
 namespace veriq::test {
 /**
- * 失败对象只保存紧接失败系统调用读取的 errno，纯策略拒绝使用零表示没有系统错误；固定异常正文不携带路径、模式或身份，控
- * 制器可以把非零号码交给已有有限诊断而不泄漏文件信息。
+ * The failure object stores only the errno read immediately after the failing system call, and a pure policy exclusion
+ * uses zero to indicate no system error; the fixed exception text carries no path, mode, or identity, so the controller
+ * can pass a non-zero number to existing bounded diagnostics without leaking file information.
  */
 struct PrivateModeFailure : std::runtime_error {
     const int error;
     /**
-     * 构造器接收调用点已经保存的错误号码，标准异常文本始终为固定英文标识；即使构造过程需要分配内存，也不会重新读取可能
-     * 变化的 errno 或把上一次成功调用遗留的号码写入本次失败。
+     * The constructor receives the error number already saved at the call site, and the standard exception text is
+     * always a fixed English identifier; even if construction requires allocating memory, it does not re-read a
+     * possibly changed errno or write a number left over from the previous successful call into this failure.
      */
     explicit PrivateModeFailure(int value) : std::runtime_error("PRIVATE_KEYCHAIN_MODE_REFUSED"), error(value) {}
 };
 
 /**
- * 阶段式对象把目录绑定、文件绑定、权限建立与最终身份核验分开，供真实控制器在已有创建及路径校验之后调用；固定成员名称不
- * 来自请求，预期 UID 由控制器的原生身份读取并保持不变。
+ * The staged object separates directory binding, file binding, permission establishment, and final identity
+ * verification so the real controller can call them after existing creation and path validation; the fixed member name
+ * does not come from the request, and the expected UID is read from the controller's native identity and held constant.
  */
 class PrivateKeychainMode {
     /**
-     * 描述符仅由守卫内部持有且不可复制，槽位取走后永不重新接管同一编号；析构释放与显式成功关闭共用单次消费操作，避免
-     * close 中断后重试误关闭后来复用编号的其他对象。
+     * Descriptors are held only inside the guard and are not copyable, and a slot never re-adopts the same number after
+     * being taken; destructor release and explicit successful close share a single consume operation, so a retry after
+     * an interrupted close cannot mistakenly close another object that later reused the number.
      */
     class Descriptor {
         int value = -1;
     public:
         /**
-         * 空描述符从无效槽位开始，绑定函数只有在系统打开成功后才交接实际编号；默认构造不进行文件操作，从而使后续构造异
-         * 常不会产生尚未登记所有权或必须靠外层猜测释放的资源。
+         * An empty descriptor starts from an invalid slot, and the binding function hands over the actual number only
+         * after the system open succeeds; default construction performs no file operation, so a subsequent
+         * construction exception cannot produce a resource whose ownership was never registered or that the outer
+         * layer must guess how to release.
          */
         Descriptor() = default;
         Descriptor(const Descriptor &) = delete;
         Descriptor &operator=(const Descriptor &) = delete;
         /**
-         * 异常展开时只尽力关闭自己仍持有的一个描述符，保留进入析构前的 errno 且不抛新异常；先前属性或权限拒绝因此始终
-         * 是主错误，关闭失败不会替换它或诱发再次使用同一编号。
+         * During exception unwinding, only make a best effort to close the one descriptor it still holds, preserve the
+         * errno from before entering the destructor, and throw no new exception; an earlier attribute or permission
+         * rejection therefore remains the primary error, and a close failure does not replace it or induce reuse of the
+         * same number.
          */
         ~Descriptor() noexcept {
             const int saved = errno;
@@ -54,18 +63,22 @@ class PrivateKeychainMode {
             errno = saved;
         }
         /**
-         * 读取只返回当前内部槽位供固定系统调用使用，不转移关闭责任也不允许调用方指定任意编号；对象在阶段机中保持有效直
-         * 到最终关闭，使属性查询始终针对原先绑定的同一个持有对象。
+         * get returns only the current internal slot for fixed system calls, does not transfer close responsibility,
+         * and does not let the caller specify an arbitrary number; the object stays valid in the phase machine until
+         * the final close, so attribute queries always target the same held object bound earlier.
          */
         int get() const noexcept { return value; }
         /**
-         * 接管仅由完成打开检查的绑定阶段调用一次，阶段机阻止重复绑定覆盖仍有效的槽位；赋值本身不抛异常，确保成功打开与
-         * 资源进入作用域所有权之间没有会遗失描述符的额外操作。
+         * take is called exactly once by the binding phase that completes the open checks, and the phase machine
+         * prevents repeated binding from overwriting a still-valid slot; the assignment itself throws no exception,
+         * ensuring there is no extra operation between a successful open and the resource entering scoped ownership
+         * that could lose the descriptor.
          */
         void take(int fd) noexcept { value = fd; }
         /**
-         * 单次关闭先使槽位失效再进入内核，返回值和即时 errno 由调用者决定是否作为成功路径拒绝；即便 EINTR 使系统关闭状
-         * 态不确定，也绝不重试或让析构再次关闭可能已复用的编号。
+         * The single close invalidates the slot before entering the kernel, and the caller decides whether the return
+         * value and immediate errno are used to reject the success path; even if EINTR makes the system close state
+         * uncertain, it never retries or lets the destructor close again a number that may have been reused.
          */
         int closeOnce() noexcept {
             const int fd = value;
@@ -99,8 +112,9 @@ class PrivateKeychainMode {
         require(identity(value, boundFile) && (value.st_mode & 07777) == mode);
     }
     /**
-     * 每次目录复核都同时查询已持有描述符和不跟随末级链接的原始名称，二者必须仍是绑定的私有目录；不修复权限或替代路径，
-     * 观察到任何身份或权限变化即拒绝后续文件操作。
+     * Every directory recheck queries both the already-held descriptor and the original name without following the
+     * final link, and both must still be the bound private directory; it does not repair permissions or substitute
+     * paths, and any identity or permission change observed rejects subsequent file operations.
      */
     void verifyDirectory() const {
         struct stat held {}, named {};
@@ -112,8 +126,9 @@ class PrivateKeychainMode {
         require(identity(named, boundDirectory));
     }
     /**
-     * 文件复核分别观察持有对象与目录描述符下的固定名称，比较单链接、类型、属主、身份和完整权限位；时间戳不参与身份相等
-     * 判断，因为合法 fchmod 本来就会改变文件元数据时间。
+     * The file recheck observes the held object and the fixed name under the directory descriptor separately, comparing
+     * single link, type, owner, identity, and complete permission bits; timestamps do not participate in identity
+     * equality judgment, because a legitimate fchmod inherently changes file metadata times.
      */
     void verifyFile(mode_t mode) const {
         struct stat held {}, named {};
@@ -124,16 +139,19 @@ class PrivateKeychainMode {
     }
 public:
     /**
-     * 构造仅保存控制器已经生成的目录和从当前原生身份取得的预期 UID，不执行文件操作或接收成员选择；目录打开推迟到明确诊
-     * 断阶段，使构造失败和系统调用失败保持各自原有的异常传播边界。
+     * Construction only stores the directory already generated by the controller and the expected UID taken from the
+     * current native identity, and performs no file operation or accepts member selection; directory opening is
+     * deferred to the explicit diagnostic phase, keeping construction failure and system call failure in their
+     * respective original exception propagation boundaries.
      */
     PrivateKeychainMode(std::string path, uid_t expectedOwner) : directory(std::move(path)), owner(expectedOwner) {}
     PrivateKeychainMode(const PrivateKeychainMode &) = delete;
     PrivateKeychainMode &operator=(const PrivateKeychainMode &) = delete;
 
     /**
-     * 目录绑定发生于 mkdtemp 之后及 Security 创建之前，nofollow 与目录标志阻止接受末级符号链接或普通文件；取得的描述符
-     * 立即归入作用域所有权，后续任何属性拒绝都会在异常展开时单次关闭。
+     * Directory binding occurs after mkdtemp and before Security creation, and nofollow and directory flags prevent
+     * accepting a final symbolic link or regular file; the obtained descriptor immediately enters scoped ownership, and
+     * any subsequent attribute rejection triggers a single close during exception unwinding.
      */
     void bindDirectory() {
         require(phase == 0);
@@ -146,8 +164,10 @@ public:
         phase = 1;
     }
     /**
-     * 文件绑定只在原有创建成功与精确路径校验成功之后调用，先检查目录锚点下的不跟随条目再只读打开；非阻塞标志防止替换成
-     * FIFO 时阻塞，打开后的身份和权限必须与先前条目完全一致。
+     * File binding is called only after the original creation succeeds and exact path validation succeeds; it first
+     * checks the non-followed entry under the directory anchor and then opens it read-only. The nonblocking flag
+     * prevents blocking when replaced by a FIFO, and the identity and permissions after opening must exactly match the
+     * earlier entry.
      */
     void bindFile() {
         require(phase == 1);
@@ -162,8 +182,10 @@ public:
         phase = 2;
     }
     /**
-     * 权限建立紧接父目录和成员重新核验之后，仅对已持有文件描述符执行一次 fchmod；目标取观察到的属主位且只移除组和其他
-     * 用户权限，已私有文件保持无操作，失败不会回退路径 chmod 或重试。
+     * Permission establishment immediately follows the re-verification of the parent directory and member, and performs
+     * fchmod exactly once on the already-held file descriptor; the target takes the observed owner bits and only
+     * removes group and other user permissions, an already-private file is left unchanged, and failure does not fall
+     * back to path chmod or retry.
      */
     void establishMode() {
         require(phase == 2);
@@ -173,8 +195,10 @@ public:
         phase = 3;
     }
     /**
-     * 修改之后重新核对持有文件、目录中的固定成员以及原始父目录名称，权限必须精确等于目标而不是仅检查私有位；通过仍需控
-     * 制器执行原有独立 lstat 短路链，本守卫不能替代该最终后置条件。
+     * After modification, recheck the held file, the fixed member in the directory, and the original parent directory
+     * name, and permissions must exactly equal the target rather than only checking the private bits; passing still
+     * requires the controller to execute the existing independent lstat short-circuit chain, and this guard cannot
+     * replace that final postcondition.
      */
     void verifyIdentity() {
         require(phase == 3);
@@ -183,8 +207,10 @@ public:
         phase = 4;
     }
     /**
-     * 正常路径在控制器最后属性检查之后显式关闭两个描述符，任一关闭错误都会令创建拒绝且保留首个即时 errno；槽位在 close
-     * 前失效以禁止 EINTR 重试或重复关闭，异常路径析构不会覆盖已有主错误。
+     * The normal path explicitly closes both descriptors after the controller's final attribute check, and any close
+     * error causes creation to be rejected while preserving the first immediate errno; the slot is invalidated before
+     * close to forbid EINTR retry or repeated close, and destructor on the exception path does not overwrite an
+     * existing primary error.
      */
     void close() {
         require(phase == 4);

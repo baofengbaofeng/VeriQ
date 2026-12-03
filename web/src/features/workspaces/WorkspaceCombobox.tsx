@@ -1,5 +1,6 @@
 /**
- * 顶栏参照 TailAdmin 的可搜索选择器，仅合并用户明确加载的后端页；搜索、授权和排序仍由工作区接口完成。
+ * The top bar follows TailAdmin's searchable picker and only merges backend pages the user explicitly loaded;
+ * search, authorization, and ordering are still performed by the workspace API.
  */
 import { useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useQueries } from "@tanstack/react-query";
@@ -11,7 +12,8 @@ import { useWorkspaceDirectory } from "./WorkspaceDirectory";
 import "../../components/search-combobox.css";
 
 /**
- * 归档空间沿用目录中的只读标识，搜索输入只作为后端条件，不会修改当前工作区的名称或已选身份。
+ * Archived spaces keep the read-only marker from the directory; the search input acts only as a backend condition
+ * and never modifies the current workspace's name or selected identity.
  */
 function workspaceLabel(item: Workspace) {
     return item.archived ? `${item.name} ${tx("(Archived)")}` : item.name;
@@ -34,7 +36,8 @@ export function WorkspaceCombobox() {
         const timer = setTimeout(() => setQuery({ search: search.trim(), pages: 1 }), 250);
         return () => clearTimeout(timer);
     }, [search, searching]);
-    // 每个缓存键对应一次 size=100 的后端请求；减少加载直接移除末页订阅，保留选中项的独立授权对象。
+    // Each cache key corresponds to one backend request with size=100; loading fewer pages removes the last page's
+    // subscription directly while keeping the selected item's separate authorization object.
     const batches = useQueries({
         queries: Array.from({ length: query.pages }, (_, index) => {
             const params = { page: index + 1, size: 100, q: query.search || undefined };

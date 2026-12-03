@@ -1,8 +1,9 @@
 import { rm } from "node:fs/promises";
 
 /**
- * 原始证据的临时导出只在一次宿主动作期间存在，调用方必须先验证该路径属于当前私有 exports 目录；原生保存取消、查看失败
- * 或正常完成都使用同一清理边界，删除副本而不触碰持久报告中的原始文件。
+ * Temporary export of raw evidence exists only during a single host action, and the caller must first verify that the
+ * path belongs to the current private exports directory; native save cancellation, view failure, or normal completion
+ * all use the same cleanup boundary, deleting the copy without touching the original file in the persistent report.
  */
 export async function withArtifactExport<T>(path: string, work: () => Promise<T>): Promise<T> {
     try {

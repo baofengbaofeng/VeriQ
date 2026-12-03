@@ -1,5 +1,6 @@
 /**
- * 会话的 Run 关联只用于定位真实授权报告。一个会话最多由最新的非终态卡片使用实时订阅，其余卡片读取各自报告快照。
+ * The session's Run association only locates the real authorized report. At most the newest non-terminal card in a
+ * session uses a live subscription; other cards read their own report snapshots.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +13,8 @@ import { AgentError } from "../feedback";
 type Receipt = AgentSchemas["AgentReceipt"];
 
 /**
- * 父级根据时间线去重后的运行项只提供标识，报告卡仍需从现有报告服务读取并检查工作区和运行关系。
+ * The parent provides only IDs from run items deduplicated by the timeline; the report card must still read from the
+ * existing report service and check the workspace and run relationship.
  */
 export interface RunReference {
     id: string;
@@ -20,7 +22,8 @@ export interface RunReference {
 }
 
 /**
- * 工作区报告入口可由 Web 渲染为链接、由 Electron 切换本机页面，仅在取得被授权的真实报告后呈现。
+ * The workspace report entry can be rendered as a link by Web or switch a local page in Electron, and appears only
+ * after an authorized real report is obtained.
  */
 export type ReportNavigation = (runId: string) => React.ReactNode;
 
@@ -29,7 +32,8 @@ const matching = (workspaceId: string, runId: string, report: ReportHeader) => {
     return report;
 };
 
-// Web 提供标准 HTTP Problem，桌面保留授权代号；任一来源已明确拒绝时都要隐藏此前缓存的报告和跳转入口。
+// Web provides a standard HTTP Problem, and the desktop keeps the authorization code; when either source explicitly
+// denies, hide the previously cached report and navigation entry.
 function accessDenied(error: unknown): boolean {
     const code = agentErrorCode(error);
     return (
@@ -41,7 +45,8 @@ function accessDenied(error: unknown): boolean {
 }
 
 /**
- * 为已读取的工作区 Run 显示派发回执、用例进度和真实门禁。订阅失效保留已授权的最近快照并提供恢复入口。
+ * Shows dispatch receipts, case progress, and the real gate for an already-read workspace Run. When the subscription
+ * becomes invalid, it keeps the most recent authorized snapshot and provides a recovery entry.
  */
 export function RunCard({
     workspaceId,
@@ -83,7 +88,8 @@ export function RunCard({
             const active = AbortSignal.any([signal, request]);
             const value = await observeAgentRead(reports.header(id, active), active, onWorkspaceReadDenied);
             const snapshot = matching(workspaceId, id, value);
-            // 拥有本次读请求时记录的代际用于阻止慢 GET 覆盖已到达的较新 SSE 帧，显式刷新则停止旧流后重新读取。
+            // The generation captured while owning this read request prevents a slow GET from overwriting a newer SSE
+            // frame that already arrived; an explicit refresh stops the old stream and re-reads.
             if (version !== generation.current) return cache.getQueryData<ReportHeader>(key) ?? snapshot;
             return snapshot;
         },
@@ -99,7 +105,8 @@ export function RunCard({
         const lifetime = new AbortController();
         const active = AbortSignal.any([signal, lifetime.signal, refreshSignal.signal]);
         setStreamError(undefined);
-        // 订阅只在首份授权快照到达后启动，避免较慢的初始读取覆盖已接收的更新；终态主体由同一报告源提供。
+        // Start the subscription only after the first authorized snapshot arrives, avoiding a slower initial read
+        // overwriting received updates; the terminal body comes from the same report source.
         void reports
             .subscribeHeader(
                 id,
@@ -122,12 +129,15 @@ export function RunCard({
                     return;
                 }
                 setStreamError(error);
-                // 桌面开流可能仅从状态推导错误代号，缺少授权码的帧也只说明流受限；以当前报告读取复核工作区。
+                // The desktop may derive an error code only from status when opening the stream, and a frame lacking an
+                // authorization code only indicates a restricted stream; recheck the workspace with the current
+                // report read.
                 if (workspaceDenied || agentErrorCode(error) === "REPORT_ACCESS_CHANGED") {
                     try {
                         await observeAgentRead(reports.header(id, active), active, onWorkspaceReadDenied);
                     } catch (failure) {
-                        // 报告读取若明确拒绝，只更新卡片的受限原因；临时传输中断仍保留已经观察到的首次订阅限制。
+                        // If the report read is explicitly denied, update only the card's restriction reason; a
+                        // temporary transport interruption still keeps the first observed subscription restriction.
                         if (!active.aborted && accessDenied(failure)) {
                             setStreamError(failure);
                         }
@@ -137,12 +147,14 @@ export function RunCard({
         return () => lifetime.abort();
     }, [streaming, reports, id, signal, cache, key, workspaceId, refreshSignal, onWorkspaceReadDenied]);
 
-    // 根据报告快照通知父级当前运行是否到达终态，以便把独占订阅名额转给尚未结束的其他运行。
+    // Notify the parent from the report snapshot whether the current run reached a terminal state, so the exclusive
+    // subscription slot can pass to another run that has not finished.
     useEffect(() => {
         if (loaded) reportTerminal(id, terminal);
     }, [id, loaded, reportTerminal, terminal]);
 
-    // 显式刷新先关闭旧订阅再读取授权快照，避免延迟快照覆盖同一次运行已经观察到的权威终态。
+    // An explicit refresh closes the old subscription before reading the authorized snapshot, preventing a delayed
+    // snapshot from overwriting the authoritative terminal state already observed for the same run.
     const refresh = async () => {
         refreshSignal.abort();
         await report.refetch();

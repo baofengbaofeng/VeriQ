@@ -1,4 +1,7 @@
-"""读取现行工作区作业诊断和校验回执，REST 与 MCP 使用同一真实作业及编译来源。"""
+"""Read current workspace job diagnostics and validation receipts.
+
+REST and MCP use the same real job and compilation source.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +17,10 @@ if TYPE_CHECKING:
 
 
 def get_workspace_job(alias: str, workspace_id: str, job_id: str) -> JobRow:
-    """在调用方已经核验的工作区内按作业编号读取业务记录，避免跨空间读取状态或编译来源。"""
+    """Read the business record by job ID in the caller-verified workspace.
+
+    This avoids cross-space reads of state or compilation source.
+    """
     from srv.execution.models import JobRow
 
     row = JobRow.objects.using(alias).filter(workspace_id=workspace_id, business_id=job_id).first()
@@ -24,7 +30,10 @@ def get_workspace_job(alias: str, workspace_id: str, job_id: str) -> JobRow:
 
 
 def job_details(alias: str, job: JobRow) -> dict[str, Any]:
-    """从同一空间及作业的当前尝试提取事实，根据持久化来源投影错误码、等待原因和诊断。"""
+    """Extract facts from the current attempt of the same space and job.
+
+    Project error codes, wait reasons, and diagnostics from the persisted source.
+    """
     from srv.execution.models import AttemptRow
 
     facts = None
@@ -43,7 +52,10 @@ def job_details(alias: str, job: JobRow) -> dict[str, Any]:
 
 
 def get_validation_receipt(alias: str, job: JobRow) -> ValidationReceiptRow:
-    """按真实工作区和作业检索回执，并核对结果与编译来源，再把持久编号和摘要提供给调用方。"""
+    """Retrieve the receipt by real workspace and job.
+
+    Check the result and compilation source, then provide the persisted ID and digest to the caller.
+    """
     from srv.resources.models import ValidationReceiptRow
 
     receipt = (
@@ -63,7 +75,10 @@ def get_validation_receipt(alias: str, job: JobRow) -> ValidationReceiptRow:
 def published_validation_receipt(
     alias: str, version: ResourceVersionRow
 ) -> tuple[JobRow, ValidationReceiptRow]:
-    """只复核发布版本、不可变校验回执与完成作业的来源关系，预览阶段无需读取编译制品正文。"""
+    """Recheck only the source relations among published version, immutable validation receipt, and completed job.
+
+    The preview stage need not read the compilation artifact body.
+    """
     from srv.resources.models import ValidationReceiptRow
 
     receipt = (

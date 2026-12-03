@@ -1,5 +1,6 @@
 /**
- * 页面开始解析时先应用本地主题，避免等待 React 和编辑器分包期间闪过浅色背景；无法读取偏好时采用浅色。
+ * Apply the stored theme while the page parses, avoiding a light background flash while React and the editor
+ * bundle load; fall back to light when no preference can be read.
  */
 try {
     document.documentElement.dataset.theme = localStorage.getItem("veriq.theme") === "dark" ? "dark" : "light";

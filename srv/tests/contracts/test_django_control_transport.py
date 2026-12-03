@@ -1,4 +1,4 @@
-"""Django 控制面路由与现行 OpenAPI 的真实 ASGI 行为。"""
+"""Real ASGI behavior of Django control-plane routes and the current OpenAPI."""
 
 import asyncio
 from collections import defaultdict
@@ -64,7 +64,10 @@ async def test_django_live_probe_not_found_and_method_errors(control):
 
 
 async def test_django_keeps_wire_path_and_audits_oversize_requests(control, monkeypatch):
-    """解析正文前拒绝并记录固定操作名，来路宣称的员工和工作区都不能进入事件。"""
+    """Reject before parsing the body and record a fixed action name.
+
+    Neither employee nor workspace claimed by the request can enter the event.
+    """
     events = []
 
     async def record(db, event):
@@ -138,7 +141,10 @@ async def test_django_stream_client_disconnect_releases_handler(control):
 async def test_report_stream_audits_poll_failure_after_first_frame(
     control, monkeypatch, caplog, server_failure
 ):
-    """在原生报告路由保留已写帧，观察服务端故障和权限终止各自的实际审计。"""
+    """Keep already-written frames on the native report route.
+
+    Observe the actual audits for server failure and permission termination respectively.
+    """
     from srv.transport import native_control
     from srv.reports import report_stream_drf
     from srv.accounts.models import EmployeeRow

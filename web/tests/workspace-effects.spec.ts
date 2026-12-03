@@ -1,7 +1,8 @@
 import { test, acknowledgeOperation, origin as testOrigin } from "./editor-fixture";
 /**
- * VeriQ 的作用域测试直接挂载产品 Provider 与真实 QueryClient，并以已提交信号、订阅关闭及查询取消为观察依据；页面测试仅
- * 延迟真实服务器响应，不构造资源或替换权限数据。
+ * VeriQ scope tests directly mount the product Provider and a real QueryClient, observing via committed
+ * signals, subscription closure, and query cancellation; page tests only delay real server responses,
+ * constructing no resources or replacing permission data.
  */
 import {
     chooseWorkspace,
@@ -18,8 +19,10 @@ import { expect, request, type Request } from "@playwright/test";
 import { withCleanup } from "./support/case-profile-cleanup";
 
 /**
- * 请求观测仅保留本例列表请求的标识、阶段和时间，栈也必须截断并删除查询参数；字段不包含用户、凭据、请求头或响应正文，
- * 供后续真实浏览器证据区分旧入口和当前入口的请求所有权。
+ * Request observation retains only this case's list request identifiers, phases, and times; stacks must also be
+ * truncated with query parameters removed. Fields contain no user, credentials, request headers, or response
+ * bodies, letting later real-browser evidence distinguish request ownership between the old entry and the
+ * current entry.
  */
 type WorkspaceOwnershipEvent = {
     kind: string;
@@ -39,8 +42,9 @@ type WorkspaceOwnershipEvent = {
 
 declare global {
     /**
-     * 此全局只存在于本用例的新页面中，保存被动观测的有限记录和当前操作阶段；不向产品组件传入数据，也不改变查询控制器或
-     * 将任何敏感传输字段复制到最终测试附件。
+     * This global exists only in this case's new page, storing a bounded record of passive observation and the
+     * current operation phase; it passes no data to product components, changes no query controller, and copies
+     * no sensitive transport fields into the final test artifact.
      */
     interface Window {
         workspaceRequestOwnership?: {
@@ -66,8 +70,9 @@ test("actual Provider preserves scopes and releases the latest committed scope",
             $RefreshSig$: () => (type: unknown) => type,
             __vite_plugin_react_preamble_installed__: true,
         });
-        // 私有 Vite 缓存中的依赖带各自的浏览器版本参数，这里只读取实际模块地址以共享产品使用的 React 与查询上下文；断言
-        // 始终观察真实组件行为而不检查源码字符串。
+        // Dependencies in the private Vite cache carry their own browser version parameters; here only the
+        // actual module address is read to share the React and query context used by the product; assertions
+        // always observe real component behavior rather than checking source strings.
         const source = await (await fetch("/src/features/workspaces/WorkspaceContext.tsx")).text();
         const reactPath = source.match(/from "([^"\n]+\/react\.js[^"\n]*)"/)?.[1];
         if (!reactPath) throw new Error("Missing browser React module");
@@ -82,8 +87,9 @@ test("actual Provider preserves scopes and releases the latest committed scope",
         let scope: ReturnType<typeof useWorkspace>;
         let client: ReturnType<typeof useQueryClient>;
         const events: string[] = [];
-        // 组件须在浏览器序列化回调内定义，每项测试只执行一次并复用同一函数身份，不能捕获 Node 测试进程的模块或状态。
-        // biome-ignore lint/correctness/noComponentHookFactories: 测试回调组件须在隔离回调内定义
+        // Components must be defined inside the browser serialized callback, executed once per test and reusing
+        // the same function identity; they must not capture modules or state from the Node test process.
+        // biome-ignore lint/correctness/noComponentHookFactories: components must be defined in an isolated callback
         function Probe() {
             scope = useWorkspace();
             client = useQueryClient();
@@ -199,8 +205,10 @@ test("actual Provider preserves scopes and releases the latest committed scope",
 });
 
 /**
- * 三个入口先完成导航与真实列表查询，再用合成可见性事件触发现有焦点刷新；持有当前入口的新响应后切换空间并保留草稿，
- * 此处不把入口交接时淘汰的请求误认为稳定页面的刷新，也不声明操作系统焦点验收。
+ * The three entries first complete navigation and real list queries, then trigger the existing focus refresh
+ * with synthetic visibility events; after holding the current entry's new response, switch spaces and keep the
+ * draft. Do not mistake requests evicted during entry handoff for a stable page refresh, and do not claim OS
+ * focus acceptance.
  */
 test("three GUI routes retain manual selection across real directory refetch", async ({ page }, testInfo) => {
     test.setTimeout(180_000);
@@ -249,8 +257,10 @@ test("three GUI routes retain manual selection across real directory refetch", a
     await withCleanup(
         async () => {
             /**
-             * 仅检查列表调用使用的字符串地址及普通属性，不读取 signal 访问器；转发原始参数与 this 并原样返回原 fetch
-             * Promise，监听器只观察终止和结算，不接管取消、重试或网络响应。
+             * Check only the string address and ordinary properties used by the list call, without reading the
+             * signal accessor; forward the original arguments and this and return the original fetch Promise
+             * unchanged, and listeners only observe termination and settlement without taking over cancel,
+             * retry, or network responses.
              */
             await page.addInitScript(() => {
                 const probe = { events: [] as WorkspaceOwnershipEvent[], overflow: 0, phase: "initial document" };
@@ -349,8 +359,10 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 ).toBe(201);
             }
             /**
-             * 站点已初始化不能证明本例操作者存在；独立管理员会话创建活跃系统管理员，页面仍须正常登录，并由该身份
-             * 在界面创建自己的两个空间，避免共享管理员列表污染三个入口。
+             * Site initialization does not prove this case's operator exists; an independent administrator
+             * session creates an active system administrator, the page must still sign in normally, and that
+             * identity creates its own two spaces in the UI, avoiding a shared administrator list polluting the
+             * three entries.
              */
             const actorEmail = `w2b-${randomUUID()}@example.com`;
             const administrator = await request.newContext({ baseURL: testOrigin });
@@ -490,8 +502,9 @@ test("three GUI routes retain manual selection across real directory refetch", a
                 ).toBeVisible();
                 await expect.poll(() => pendingLists.size).toBe(0);
                 /**
-                 * 保存当前入口的选择器节点，持有响应期间只能操作这个仍连接的节点，不能让定位器在卸载后暗中重试新页；
-                 * 输入框允许随合法空间子视图重建，选择器和标题归属则必须保持。
+                 * Save the current entry's picker node; while holding the response only this still-connected node
+                 * may be operated, so the locator cannot silently retry a new page after unmount; the input may
+                 * be rebuilt with a valid space subview, but the picker and title ownership must remain.
                  */
                 const ownedPicker = await selector.elementHandle();
                 if (!ownedPicker) throw new Error("Stable entry Workspace picker is missing");
@@ -648,7 +661,8 @@ test("three GUI routes retain manual selection across real directory refetch", a
                     page.off("requestfinished", requestFinished);
                     page.off("requestfailed", requestFailed);
                     /**
-                     * 先写入结果目录再按路径附加有界观测，使通过场景也能保留同一份文件；写入失败仍传播原始错误。
+                     * First write the result directory then attach bounded observation by path, so passing
+                     * scenarios retain the same file; write failures still propagate the original error.
                      */
                     const evidencePath = testInfo.outputPath("workspace-request-ownership.json");
                     const payload = Buffer.from(

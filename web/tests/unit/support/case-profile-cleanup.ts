@@ -1,6 +1,7 @@
 /**
- * 这些独立 Node 用例只验证错误结算和测试目录保留策略，受控日志不代表真实 Agent 停止证据；真实进程生命周期、浏览器发布
- * 及恢复目录释放仍必须在独立受管理引擎验收中观察。
+ * These standalone Node cases verify only error settlement and test-directory retention policy; controlled logs
+ * are not real Agent stop evidence. The real process lifecycle, browser publication, and recovery-directory
+ * release must still be observed in the independent managed-engine acceptance.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,8 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupCaseProfile, withCleanup } from "../../support/case-profile-cleanup.js";
 
-// 四种结算组合以及抛出 undefined 的情况都必须区分错误存在性，单项失败检查原始对象身份，双失败检查错误顺序与 cause，保证
-// 清理无法覆盖首先发生的正文失败。
+// All four settlement combinations and the thrown-undefined case must distinguish error presence; a single
+// failure checks original object identity, a double failure checks error order and cause, ensuring cleanup
+// cannot mask a body failure that happened first.
 test("body and cleanup preserve exact outcomes including thrown undefined", async () => {
     for (const bodyFailed of [false, true]) {
         for (const cleanupFailed of [false, true]) {
@@ -59,8 +61,9 @@ test("body and cleanup preserve exact outcomes including thrown undefined", asyn
     assert.equal(failed, true);
 });
 
-// 文件系统回归使用本测试创建的隔离目录，分别构造没有日志、路径不可读、坏 JSON、未知停止状态和证据写入失败；任何失败都必
-// 须保留原目录，只有明确 STOPPED 才允许删除。
+// The filesystem regression uses isolated directories created by this test to construct missing journals, an
+// unreadable path, bad JSON, an unknown stop state, and an evidence write failure; any failure must retain the
+// original directory, and only an explicit STOPPED permits deletion.
 test("profile cleanup retains uncertain journals and failed evidence writes", async () => {
     const root = await mkdtemp(join(tmpdir(), "veriq-web-cleanup-"));
     try {

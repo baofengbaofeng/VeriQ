@@ -1,6 +1,7 @@
 /**
- * 本用例运行独立测试编译体，在真实 START 之后控制原算法进入取消发生于未来 ReadFile 之前的窗口；正式 guardian 和 addon
- * 没有测试入口，调度成功也不能替代实际 Job 排空、身份回执和真实资源清理。
+ * This case runs an independent test compilation unit and, after the real START, controls the original algorithm into
+ * the window where cancellation occurs before the future ReadFile; the production guardian and addon have no test
+ * entry, and scheduling success cannot replace actual Job drain, identity receipts, and real resource cleanup.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -20,8 +21,9 @@ const schedule = require("../../build/native-tests/veriq_test_schedule.node") as
 };
 
 /**
- * 测试保存的身份字段与正式日志中的字符串 FILETIME 完全一致，工作与守护 PID 分开记录；该类型仅用于校验本次真实启动返回
- * 的日志，不能把不确定身份补成默认值或经浮点计算重建创建时间。
+ * The identity fields saved by the test exactly match the string FILETIME in the formal log, and work and guardian PIDs
+ * are recorded separately; this type is used only to validate the log returned by this real startup, and an uncertain
+ * identity must not be filled with a default or a creation time reconstructed through floating-point arithmetic.
  */
 interface ScheduleJournal {
     nonce: string;
@@ -33,8 +35,10 @@ interface ScheduleJournal {
 }
 
 /**
- * 清理只在既有五秒测试预算内等待真实操作，超时保留原始失败与私有目录而不能伪造进程已停止；调度等待自身也在原生工作线程
- * 有界完成，因此本定时器保持可执行而非依赖同步阻塞调用返回。
+ * Cleanup waits for real operations only within the existing five-second test budget, and a timeout retains the
+ * original failure and private directory without forging that the process stopped; the scheduling wait itself completes
+ * within bounds on the native worker thread, so this timer remains runnable rather than depending on a synchronous
+ * blocking call returning.
  */
 async function bounded<T>(operation: () => Promise<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,9 +55,9 @@ async function bounded<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 /**
- * 已消费 START 的控制线程停在原始 closed 检查之后，只有真实 CancelSynchronousIo 返回无挂起操作才放行下一次系统读取；请
- * 求必须在原有期限内产生真实 DRAINED，不能靠测试关闭输入流才能获得首
- * 次成功回执。
+ * The control thread that consumed START stops after the original closed check, and the next system read is released
+ * only when real CancelSynchronousIo reports no pending operation; the request must produce a real DRAINED within the
+ * original deadline, and the first successful receipt must not depend on the test closing the input stream.
  */
 test("Windows guardian drains when cancellation precedes its next synchronous control read", async (context) => {
     const root = await mkdtemp(join(tmpdir(), "veriq scheduled 中文 "));

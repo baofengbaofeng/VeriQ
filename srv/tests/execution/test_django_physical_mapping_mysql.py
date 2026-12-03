@@ -1,4 +1,7 @@
-"""在独立 MySQL 上以真实 Django 模型验证现行迁移的业务标识、物理代理主键和历史读取语义。"""
+"""Use real Django models on independent MySQL to verify the current migration's business identifiers.
+
+Physical surrogate primary keys, and historical read semantics.
+"""
 
 from datetime import datetime
 import json
@@ -23,7 +26,10 @@ _POLICY = RolePolicy.load({}).storage()
 
 
 async def test_native_models_read_frozen_schema_without_creating_tables(migrated_settings):
-    """在数据库直接写入物理编号、复合关系、长修订号和明确的零值，并用非托管模型按业务身份读取。"""
+    """Write physical identifiers, composite relations, a long revision number.
+
+    Explicit zeros directly into the database, then read by business identity with unmanaged models.
+    """
     alias = orm_alias(migrated_settings)
 
     def verify() -> None:

@@ -1,18 +1,22 @@
 import { pageQueryString, type PageQuery } from "../../lib/page-query";
 /**
- * 对话适配器将工作区、会话、轮次标识和查询条件交给现有员工传输，Web Cookie 与桌面白名单使用相同的返回契约。
- * 计划确认不接收模型参数，所有真实副作用必须通过服务端对已持久化提议的校验。
+ * The conversation adapter hands workspace, session, turn IDs, and query conditions to the existing employee
+ * transport; Web Cookie and desktop allowlist use the same response contract.
+ * Plan confirmation accepts no model parameters, and all real side effects must pass server-side validation of the
+ * persisted proposal.
  */
 import type { PlatformComponents } from "@veriq/contracts";
 import { ApiError, request, streamRequest } from "../../transport/api";
 
 /**
- * 使用平台生成类型保留各业务操作的可辨识联合与可空引用，设置、轮次和报告可共享同一套版本定义。
+ * Uses platform-generated types to preserve each business operation's discriminated union and nullable references;
+ * settings, turns, and reports can share the same version definitions.
  */
 export type AgentSchemas = PlatformComponents["schemas"];
 
 /**
- * 适配器绑定构造时的授权工作区。页面切换时调用方取消旧信号，并以新身份和新工作区重建视图。
+ * The adapter binds the authorized workspace at construction. On page switches, the caller cancels the old signal and
+ * rebuilds the view with the new identity and workspace.
  */
 export class CloudAgentAdapter {
     private readonly base: string;
@@ -20,18 +24,22 @@ export class CloudAgentAdapter {
         this.base = `/workspaces/${encodeURIComponent(workspaceId)}/agent`;
     }
 
-    // 在路径中独立编码会话标识，获取详情、归档以及历史时都保持当前工作区和该会话的父子关系。
+    // Encode the session ID separately in the path, preserving the parent relationship between the current workspace
+    // and that session for details, archiving, and history.
     private sessionPath = (id: string) => `${this.base}/sessions/${encodeURIComponent(id)}`;
 
-    // 模型设置的写入是完整替换，两项都显式可空，不能用遗漏字段表达对当前设置的保留操作。
+    // Model settings writes are full replacements, and both entries are explicitly nullable; omitting a field cannot
+    // express retaining the current setting.
     settings = (signal?: AbortSignal) =>
         request<AgentSchemas["AgentSettingsDTO"]>(`${this.base}/settings`, "GET", undefined, signal);
 
-    // 调用者以服务器回传解析状态更新表单，保存完成不直接从本地选项推断 Provider 已经可以使用。
+    // The caller updates the form with the parsed state returned by the server; after saving, it must not infer from
+    // local options that the Provider is already usable.
     saveSettings = (data: AgentSchemas["AgentSettingsWrite"], signal?: AbortSignal) =>
         request<AgentSchemas["AgentSettingsDTO"]>(`${this.base}/settings`, "PUT", data, signal);
 
-    // 会话页码随搜索条件重新计算，归档状态始终作为明确的后端条件提交，归档列表不与活动列表共享相同的分页状态。
+    // Session page numbers are recalculated with the search conditions, and archived status is always submitted as an
+    // explicit backend condition; archived lists do not share pagination state with active lists.
     sessions = (archived: boolean, options?: PageQuery, signal?: AbortSignal) => {
         const query = pageQueryString({ ...options, archived });
         return request<AgentSchemas["AgentSessionDTOPageEnvelope"]["data"]>(
@@ -42,23 +50,28 @@ export class CloudAgentAdapter {
         );
     };
 
-    // 标题缺省时由服务端生成统一名称，同时分配私有会话的正式标识，客户端可据此继续读取本人会话。
+    // When the title is omitted, the server generates a uniform name and assigns the private session's official ID,
+    // which the client can use to continue reading its own sessions.
     createSession = (data: AgentSchemas["AgentSessionCreate"], signal?: AbortSignal) =>
         request<AgentSchemas["AgentSessionDTO"]>(`${this.base}/sessions`, "POST", data, signal);
 
-    // 会话详情保留归档标记，另一端变更状态后重新读取详情，才能更新当前聊天是否具备写入能力。
+    // Session details preserve the archived marker; after the other side changes the state, re-read the details to
+    // update whether the current chat has write capability.
     session = (id: string, signal?: AbortSignal) =>
         request<AgentSchemas["AgentSessionDTO"]>(this.sessionPath(id), "GET", undefined, signal);
 
-    // 重命名向指定会话提交新的标题字段，调用方用服务端返回的会话对象更新列表里对应的会话名称。
+    // Rename submits the new title field to the specified session; the caller updates the corresponding session name
+    // in the list with the session object returned by the server.
     renameSession = (id: string, data: AgentSchemas["AgentSessionRename"], signal?: AbortSignal) =>
         request<AgentSchemas["AgentSessionDTO"]>(this.sessionPath(id), "PATCH", data, signal);
 
-    // 归档只改变历史筛选状态，当前会话及轮次仍存在，因此无需提交任何正文或额外业务修订。
+    // Archiving only changes the history filter state; the current session and turns still exist, so no body or extra
+    // business revision needs to be submitted.
     archive = (id: string, signal?: AbortSignal) =>
         request<AgentSchemas["Empty"]>(this.sessionPath(id), "DELETE", undefined, signal);
 
-    // 轮次页码查询和精确详情始终绑定所属会话，通知通过目标轮次标识直接读取正文，不需要遍历前面的历史页。
+    // Turn pagination queries and exact details are always bound to the owning session; notifications read the body
+    // directly via the target turn ID without traversing earlier history pages.
     turns = (id: string, options?: PageQuery, signal?: AbortSignal) =>
         request<AgentSchemas["AgentTurnDTOPageEnvelope"]["data"]>(
             `${this.sessionPath(id)}/turns${pageQueryString(options)}`,
@@ -75,7 +88,8 @@ export class CloudAgentAdapter {
             signal,
         );
 
-    // 后台跟进状态来自当前员工的私有会话，切换会话时旧列表的取消信号会随同读取一起结束。
+    // Background follow-up state comes from the current employee's private session; on session switch, the old
+    // list's cancellation signal ends along with its reads.
     tasks = (id: string, options: PageQuery & { runId?: string }, signal: AbortSignal) =>
         request<AgentSchemas["AgentTaskCollection"]>(
             `${this.sessionPath(id)}/tasks` + pageQueryString(options),
@@ -84,11 +98,13 @@ export class CloudAgentAdapter {
             signal,
         );
 
-    // 手动委托只接收已有运行标识和幂等编号，请求成功即返回服务器记录的任务，无需等待运行结束。
+    // A manual delegation accepts only an existing run ID and an idempotency number; a successful request returns the
+    // server-recorded task without waiting for the run to finish.
     follow = (id: string, data: AgentSchemas["AgentTaskCreate"], signal: AbortSignal) =>
         request<AgentSchemas["AgentTask"]>(`${this.sessionPath(id)}/tasks`, "POST", data, signal);
 
-    // 停止操作使用任务标识定位会话内的跟进记录，底层运行继续由原有的测试运行服务管理。
+    // The stop operation uses the task ID to locate the follow-up record within the session; the underlying run
+    // continues to be managed by the existing test-run service.
     stopFollowing = (id: string, taskId: string, signal: AbortSignal) =>
         request<AgentSchemas["AgentTask"]>(
             `${this.sessionPath(id)}/tasks/${encodeURIComponent(taskId)}/stop`,
@@ -97,7 +113,8 @@ export class CloudAgentAdapter {
             signal,
         );
 
-    // 点击入口时只发送已保存的会话和轮次标识，目标能力由服务器按当前成员权限从持久化的卡片重新取得。
+    // Clicking the entry sends only the saved session and turn IDs; the server re-obtains the target capability from
+    // the persisted card according to current member permissions.
     getAgentWorkspaceForm = (sessionId: string, turnId: string, signal: AbortSignal) =>
         request<AgentSchemas["AgentWorkspaceForm"]>(
             `${this.sessionPath(sessionId)}/turns/${encodeURIComponent(turnId)}/workspace-form`,
@@ -106,15 +123,18 @@ export class CloudAgentAdapter {
             signal,
         );
 
-    // 请求 UUID 属于单次文本提交，重试在服务器端复用原始轮次，后续新消息使用不同 UUID。
+    // The request UUID belongs to a single text submission; retries reuse the original turn on the server, and later
+    // new messages use different UUIDs.
     submit = (id: string, data: AgentSchemas["AgentTurnSubmit"], signal?: AbortSignal) =>
         request<AgentSchemas["AgentTurnDTO"]>(`${this.sessionPath(id)}/turns`, "POST", data, signal);
 
-    // 流式提交沿用同一提交正文，返回原始 Response 供 SSE 解析；确认等即时路径仍走 submit。
+    // Streaming submission reuses the same submission body and returns the raw Response for SSE parsing; immediate
+    // paths such as confirmation still go through submit.
     submitStream = (id: string, data: AgentSchemas["AgentTurnSubmit"], signal: AbortSignal) =>
         streamRequest(`${this.sessionPath(id)}/turns/stream`, data, signal);
 
-    // 确认只选择服务器已保存的轮次，禁止在请求体增加覆盖参数，成功后读取该轮真实回执。
+    // Confirmation selects only a turn already saved by the server; adding override parameters to the request body is
+    // forbidden, and on success it reads that turn's real receipt.
     confirm = (id: string, turnId: string, signal?: AbortSignal) =>
         request<AgentSchemas["AgentTurnDTO"]>(
             `${this.sessionPath(id)}/turns/${encodeURIComponent(turnId)}/confirm`,
@@ -125,7 +145,8 @@ export class CloudAgentAdapter {
 }
 
 /**
- * Web 直接提供 Problem code，Electron 将同一代号放入 IPC 异常消息，仅提取受限标识并保留统一展示能力。
+ * Web provides the Problem code directly, while Electron places the same code in the IPC exception message; extract
+ * only the constrained identifier and preserve unified display capability.
  */
 export function agentErrorCode(error: unknown): string | undefined {
     if (error instanceof ApiError) return error.code;
@@ -134,7 +155,8 @@ export function agentErrorCode(error: unknown): string | undefined {
 }
 
 /**
- * 只有来自当前读接口的这些明确代号证明工作区对话不可读，报告专属错误和普通传输异常由各调用方继续处理。
+ * Only these explicit codes from the current read API prove that the workspace conversation is unreadable; report-
+ * specific errors and ordinary transport exceptions remain each caller's responsibility.
  */
 export function agentWorkspaceReadDenied(error: unknown): boolean {
     const code = agentErrorCode(error);
@@ -142,7 +164,8 @@ export function agentWorkspaceReadDenied(error: unknown): boolean {
 }
 
 /**
- * 在读取所属的取消边界仍有效时交付失败，先把明确拒绝传给视图，再让查询各自保留原始错误以供反馈。
+ * Delivery failure occurs while the read's owning cancellation boundary is still valid; hand the explicit denial to
+ * the view first, then let each query keep the original error for feedback.
  */
 export async function observeAgentRead<T>(
     read: Promise<T>,

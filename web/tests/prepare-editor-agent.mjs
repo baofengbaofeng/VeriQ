@@ -1,5 +1,6 @@
 /**
- * 仅为编辑器测试准备真实的锁定引擎发行，缓存按源码与锁文件指纹命中，验证回执与发布仍走正式执行流程。
+ * Prepare only the real locked engine release for editor tests; the cache hits by source and lockfile
+ * fingerprint, and verification receipts and publication still go through the official execution flow.
  */
 import {
     mkdirSync,
@@ -38,13 +39,15 @@ const build = join(root, "build");
 const release = join(root, "release");
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 mkdirSync(root, { recursive: true });
-// Linux 领取依赖原生 guardian；其他宿主由各自原生入口准备，编辑器候选不能调用明确拒绝当前平台的构建脚本。
+// Linux claims dependencies through the native guardian; other hosts are prepared by their own native
+// entries, and the editor candidate must not invoke a build script that explicitly rejects the current platform.
 if (process.platform === "linux") {
     execFileSync("pnpm", ["--filter", "@veriq/runtime", "build:launcher"], {
         stdio: "inherit",
     });
 }
-// 缓存印记同时绑定源码指纹与发行清单摘要，复用前再逐一核对清单成员的真实路径、大小与哈希。
+// The cache stamp binds both the source fingerprint and the release manifest digest; before reuse, check each
+// manifest member's real path, size, and hash.
 function cachedReleaseMatches() {
     try {
         const directory = realpathSync(release);
@@ -86,7 +89,8 @@ function cachedReleaseMatches() {
 }
 
 if (cachedReleaseMatches()) process.exit(0);
-// 用空输入触发预期编译失败，仅收集引擎归档与清单。编辑器用例走正式草稿验证流程，验证通过才发布。
+// Trigger an expected compilation failure with empty input and collect only the engine archive and manifest.
+// Editor cases use the official draft verification flow and publish only after verification passes.
 const source = join(root, "source.json");
 writeFileSync(source, "{}");
 try {

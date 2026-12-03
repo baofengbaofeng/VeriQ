@@ -20,8 +20,9 @@ import { runBoundedAssetCli } from "../../runtime/scripts/runtime-assets-ci-proc
 
 const JSON_LIMIT = 4 * 1024 ** 2,
     ARTIFACT_LIMIT = 2 * 1024 ** 2;
-// 已交付构建与安装脚本只保留 Git 对象身份，不参与入口来源或执行；选择和最终完整清单共用冻结的精确排序集合，新增邻近钩子
-// 仍应拒绝，不能从目录扫描或当前执行位自动扩张此政策。
+// Delivered build and install scripts keep only their Git object identity and do not participate in entry sourcing or
+// execution; selection and the final complete inventory share the frozen exact ordered set, and newly added nearby
+// hooks are still rejected, so this policy cannot expand automatically from directory scans or current executable bits.
 const EXECUTABLE_EXCLUSIONS = Object.freeze([
     "build.sh",
     "deploy/desktop/linux/before-install.sh",
@@ -56,8 +57,9 @@ const same = (a, b) =>
     ["dev", "ino", "mode", "nlink", "size", "mtimeNs", "ctimeNs"].every((k) => a[k] === b[k]);
 const contained = (a, b) => b === a || b.startsWith(a + sep);
 
-// 路径在 Git、来源和保留副本三个边界共用有限可移植规则，逐级大小写冲突另由清单检查；禁止先规范化点组件，
-// 否则非法原始路径可能被消除后悄悄取得一个合法文件的身份。
+// Paths share limited portability rules across the three boundaries of Git, source, and retained copy, while per-level
+// case collisions are checked separately by the inventory; normalizing dot components first is forbidden, or an illegal
+// raw path could be erased and quietly assume the identity of a legitimate file.
 function portable(path, code) {
     if (
         typeof path !== "string" ||
@@ -82,8 +84,9 @@ function portable(path, code) {
 }
 
 /**
- * 原生准入同时绑定人工用途、完整已审阅提交、真实 Darwin 内核和当前进程架构，声明的目标不能覆盖宿主事实；Linux
- * 单元测试只调用显式事实样本，正式入口始终从系统与 CI 环境重新取得这些字段。
+ * Native admission binds the manual purpose, the complete reviewed commit, the real Darwin kernel, and the current
+ * process architecture together, and a declared target cannot override host facts; Linux unit tests call only explicit
+ * fact samples, while the production entry point always re-acquires these fields from the system and CI environment.
  */
 export function admitEntryRun(value) {
     if (
@@ -102,8 +105,9 @@ export function admitEntryRun(value) {
 }
 
 /**
- * 来源选择依据完整提交树的原始 Git 模式而非当前执行位，只排除六个已批准脚本；保留每个对象身份与排除原因，链接、
- * 子模块、新执行文件、重复路径及父目录大小写碰撞全部拒绝。
+ * Source selection is based on the raw Git mode of the complete commit tree rather than the current executable bit,
+ * excluding only the six approved scripts; it retains each object's identity and exclusion reason, and rejects all
+ * links, submodules, newly executable files, duplicate paths, and parent-directory case collisions.
  */
 export function selectGitInventory(raw) {
     if (!Buffer.isBuffer(raw) || raw.length > JSON_LIMIT || !raw.length || raw.at(-1) !== 0)
@@ -140,8 +144,9 @@ export function selectGitInventory(raw) {
     };
 }
 
-// 从真实根到文件父目录逐级记录普通目录身份，根以上只允许平台的普通路径；文件读取前后复核祖先，拒绝观察到的替换，
-// 但不宣称同 UID 对手无法在两次观察间实施不可见竞争。
+// Records plain directory identities level by level from the real root down to the file's parent, allowing only
+// platform plain paths above the root; ancestors are rechecked before and after reading the file, rejecting observed
+// replacement, but it does not claim that a same-UID adversary cannot conduct an invisible race between observations.
 async function ancestors(root, path, code) {
     if (!isAbsolute(root) || resolve(root) !== root || (await realpath(root)) !== root) fail(code);
     const observations = [];
@@ -162,8 +167,9 @@ async function ancestors(root, path, code) {
 }
 
 /**
- * 每个来源文件必须物理单链接且权限恰为四百四十四或六百四十四，提交模式不能代替实际属性；持有描述符读前读后比较身份与预
- * 期字节，不会 chmod、重写或把私有副本包装成合格来源。
+ * Every source file must be physically single-linked with permissions of exactly 444 or 644, and the commit mode cannot
+ * substitute for the actual attributes; the held descriptor compares identity and expected bytes before and after
+ * reading, and it never chmods, rewrites, or packages a private copy as a qualified source.
  */
 export async function readSourceFile(root, ref) {
     portable(ref.path, "ENTRY_SOURCE");
@@ -199,8 +205,9 @@ export async function readSourceFile(root, ref) {
 }
 
 /**
- * 默认环境文件即使被 Git 跟踪仍不准进入构建，包与配置候选则必须具有同路径来源绑定；检查覆盖每个来源祖先和仓库以外的祖
- * 先，缺失只接受 ENOENT，权限或链接错误不能伪装成不存在。
+ * Default environment files may not enter the build even when tracked by Git, while package and configuration
+ * candidates must have a same-path source binding; the check covers every source ancestor and ancestors outside the
+ * repository, absence accepts only ENOENT, and permission or link errors cannot masquerade as non-existence.
  */
 export async function qualifyAmbientInputs(root, refs) {
     const bound = new Set(refs.map((v) => v.path)),
@@ -237,8 +244,9 @@ export async function qualifyAmbientInputs(root, refs) {
     return { absent: absent.sort(), present: present.sort() };
 }
 
-// 保留区只复制已持有并核过摘要的元数据，消费者引用完整保留在独立映射而不是改写生产收据；固定两 MiB 总量比既有六十四
-// MiB 更紧，避免失败日志使上传目录失控或误带源码正文。
+// The retention area copies only metadata already held and digest-verified, and complete consumer references remain in
+// a separate map rather than rewriting the production receipt; the fixed two MiB total is tighter than the existing
+// sixty-four MiB, preventing failure logs from letting the upload directory grow unbounded or carrying source bodies.
 function metadataPlan(documents) {
     if (!Array.isArray(documents) || documents.length > 128) fail("ENTRY_METADATA");
     const seen = new Set();
@@ -266,8 +274,10 @@ function metadataPlan(documents) {
 }
 
 /**
- * 调用者提供尚不存在的独占保留根，所有文档在创建目录之前一次性检查并复制持有；清单只描述本次有限副本，
- * 收据原路径与摘要不变，最终使用者能够据此区分原消费命名空间和下载元数据位置。
+ * The caller supplies an exclusive retention root that does not yet exist, and all documents are checked and copied as
+ * held in one pass before the directory is created; the manifest describes only this run's limited copies, receipt
+ * original paths and digests stay unchanged, and end users can use it to distinguish the original consumed namespace
+ * from the download metadata location.
  */
 export async function sealMetadata(root, documents) {
     const planned = metadataPlan(documents);
@@ -293,8 +303,9 @@ export async function sealMetadata(root, documents) {
 }
 
 /**
- * 下载或上传前独立核查保留根、清单以及恰好这些普通单链接副本，额外文件和链接一律拒绝；这里核的是元数据副本自身字节，
- * 绝不根据下载后的收据声称已重新哈希未保留的入口或依赖正文。
+ * Before download or upload, independently verify the retention root, the manifest, and exactly these regular
+ * single-linked copies, rejecting extra files and links outright; this checks the metadata copy's own bytes and never
+ * claims, based on a downloaded receipt, to have re-hashed entry or dependency bodies that were not retained.
  */
 export async function verifyMetadata(root) {
     const rootInfo = await lstat(root);
@@ -362,8 +373,10 @@ export async function verifyMetadata(root) {
 }
 
 /**
- * 生产回调完成仍只是暂定结果，实际命令观察必须在返回生产器之前先记入调用者日志；未知关闭或事务不完整立即禁止最终扫描和
- * 清理，普通失败则保留首错并在已确认关闭后释放调用者资源。
+ * A completed production callback is still only a provisional result, and actual command observations must be
+ * written to the caller's log before returning to the producer; an unknown close or incomplete transaction
+ * immediately forbids final scanning and cleanup, while an ordinary failure keeps the first error and releases
+ * caller resources only after close is confirmed.
  */
 export async function runEntryOperation({ journal, produce, verifyFinal, cleanup }) {
     let first,
@@ -417,8 +430,10 @@ export async function runEntryOperation({ journal, produce, verifyFinal, cleanup
 }
 
 /**
- * 已安装 TypeScript 负责解析真实 JSONC 与 extends，读取钩子只允许完整来源绑定中的配置字节；配置结果不写入制品，
- * 记录仅含路径和摘要，并用空目录枚举避免无关源码 glob 扩大资格检查范围。
+ * The installed TypeScript is responsible for parsing real JSONC and extends, and the read hook permits only
+ * configuration bytes from the complete source binding; the configuration result is not written into artifacts, records
+ * contain only path and digest, and empty-directory enumeration keeps unrelated source globs from broadening the
+ * qualification check.
  */
 export function qualifyTypeScriptConfigs(root, refs, ts) {
     const bound = new Map(refs.map((v) => [resolve(root, v.path), v])),
@@ -456,9 +471,10 @@ export function qualifyTypeScriptConfigs(root, refs, ts) {
     return { reads: [...reads.values()].sort((a, b) => a.path.localeCompare(b.path)) };
 }
 
-// 此私有错误只承载由固定环境门禁构造的有限诊断，仍保留原有 ENTRY_ENVIRONMENT 消息与失败退出；
-// 序列化在构造时固定且不接受
-// 底层错误正文，CLI 只渲染这个类，避免任意异常伪造同名属性泄漏输入值。
+// This private error carries only the limited diagnostic constructed by the fixed environment gate and still keeps the
+// original ENTRY_ENVIRONMENT message and failing exit; serialization is fixed at construction and does not accept the
+// underlying error body, and the CLI renders only this class, preventing an arbitrary exception from forging same-named
+// properties and leaking input values.
 class EntryEnvironmentError extends Error {
     constructor(diagnostic) {
         super("ENTRY_ENVIRONMENT");
@@ -468,8 +484,10 @@ class EntryEnvironmentError extends Error {
 }
 
 /**
- * 正式进程只接收工作流显式传入的最小环境，启动 Node 与注册 tsx 之前已由 env 清空继承值；这里再次验证键集合与生产模式，
- * 不打印环境值、凭据或配置正文；此谓词始终严格，批准的 Mac 元数据删除只能在上游启动边界完成。
+ * The production process receives only the minimal environment explicitly passed by the workflow, and inherited values
+ * were already cleared by env before starting Node and registering tsx; here the key set and production mode are
+ * verified again, environment values, credentials, and configuration bodies are not printed, and this predicate is
+ * always strict, with approved Mac metadata deletion possible only at the upstream startup boundary.
  */
 export function checkCleanEnvironment(env) {
     const allowed = new Set([
@@ -505,8 +523,10 @@ export function checkCleanEnvironment(env) {
         productionModeMatch = env.NODE_ENV === "production",
         compileCacheDisabled = env.NODE_DISABLE_COMPILE_CACHE === "1";
     if (unexpected.length || !productionModeMatch || !compileCacheDisabled) {
-        // 键名仅截取排序后的前十六项，合法 ASCII 环境名最长九十六字符，空白、换行或非 ASCII 一律替换固定占位；
-        // 加上固定字段后序列化小于四 KiB，实际环境值从未进入诊断对象。
+        // Key names take only the first sixteen entries after sorting; a valid ASCII environment name is at most
+        // ninety-six characters, and whitespace, newlines, or non-ASCII characters are all replaced with a fixed
+        // placeholder; with the fixed fields the serialization is under four KiB, and actual environment values never
+        // enter the diagnostic object.
         const names = unexpected
             .slice(0, 16)
             .map((key) =>
@@ -532,9 +552,11 @@ export function checkCleanEnvironment(env) {
 }
 
 /**
- * 启动边界先核完整原生资格，再丢弃唯一批准的自有元数据键并执行原严格门禁；宿主样本仅供便携测试。
- * 正式入口只传实际进程事实。不合格调用不修改环境，先保留原严格诊断再拒绝；丢弃结果只记录布尔值，
- * 不声称框架内部状态或子进程环境已被重置。
+ * The startup boundary first checks full native eligibility, then drops the single approved owned metadata key and
+ * applies the original strict gate; host samples are for portable tests only. The production entry point passes only
+ * actual process facts. A nonconforming call does not modify the environment and rejects only after preserving the
+ * original strict diagnostic; the drop result records only a boolean and does not claim that framework internal state
+ * or the subprocess environment was reset.
  */
 export function qualifyEntryStartup(env, host) {
     let admission;
@@ -568,8 +590,10 @@ export function qualifyEntryStartup(env, host) {
 }
 
 /**
- * 后置环境检查保留原主函数的九项固定路径与下载标志比较，并在同一创建目录之后的位置调用；独立导出仅为逐项验证真实拒绝边
- * 界，不接受调用者提供期望映射，也不修改现有环境、命令顺序或允许集合。
+ * The post-check environment check keeps the original main function's nine fixed paths and download-flag comparisons
+ * and is called at the same position after directory creation; the independent export exists only to verify the real
+ * rejection boundary item by item, does not accept an expected map supplied by the caller, and does not modify the
+ * existing environment, command order, or allowed set.
  */
 export function checkOwnedEnvironment(env, owned) {
     for (const [key, expected] of Object.entries({
@@ -588,9 +612,11 @@ export function checkOwnedEnvironment(env, owned) {
 }
 
 /**
- * 工具不属于来源树，允许 pnpm 安装的真实链接与工具执行权限，但固定真实路径并流式读取有界文件；只保留身份、模式、
- * 链接数和摘要，不把本机可执行内容或整份依赖包上传为所谓载荷证据。
- * 私有安装已观察到的0700仅在此工具资格集合接纳，模式按实记录，不改变来源或输出文件的权限规则。
+ * Tools do not belong to the source tree; real links installed by pnpm and tool execute permission are allowed, but the
+ * real path is pinned and bounded files are streamed; only identity, mode, link count, and digest are retained, and
+ * native executable content or an entire dependency package is not uploaded as so-called payload evidence.
+ * The 0700 mode observed for a private installation is accepted only within this tool qualification set, the mode is
+ * recorded as-is, and the permission rules for source or output files are not changed.
  */
 export async function toolIdentity(path) {
     const fixed = await realpath(path),
@@ -631,8 +657,10 @@ export async function toolIdentity(path) {
     };
 }
 
-// 完整 Git 清单按一百个路径分批读取，避免现有进程管理器六十四 KiB stdout 限制；对象正文经原生 Git 和系统 shasum
-// 的有界管道流过，不落盘或上传，工作字节摘要与对象摘要独立取得后逐项相等。
+// The complete Git inventory is read in batches of one hundred paths to avoid the existing process manager's
+// sixty-four KiB stdout limit; object bodies flow through a bounded pipe of native Git and system shasum without
+// landing on disk or being uploaded, and the working-byte digest and object digest are obtained independently and
+// then compared item by item for equality.
 async function bindCheckout(root, commit, command) {
     const invoke = async (args) => {
         const result = await command({
@@ -725,8 +753,10 @@ async function bindCheckout(root, commit, command) {
     };
 }
 
-// 原始日志来自已结算管理器观察，持有副本不会重新访问未知构建目录；单份日志若超过保留预算则明确保存有限前缀及原始全长摘
-// 要，日志清单也会注明截断，禁止把前缀摘要冒充完整原始日志身份。
+// Raw logs come from settled manager observations, and the held copy never revisits an unknown build directory; if a
+// single log exceeds the retention budget, a limited prefix and the digest of the original full length are explicitly
+// saved, the log manifest also notes the truncation, and a prefix digest must not masquerade as the identity of the
+// complete raw log.
 function journalDocuments(journal) {
     const documents = [],
         serial = { ...journal, commands: [] };
@@ -756,8 +786,10 @@ function journalDocuments(journal) {
     return documents;
 }
 
-// 消费窗口只读取生产器已经登记的两个树，文档复用正式 schema 与 reader，正文另外从树根读取；原始来源快照、实际 trace、
-// 完整库存和字面导入都在窗口内核验，返回的保留物只含元数据而无源代码或入口正文。
+// The consumption window reads only the two trees already registered by the producer, reuses the official schema and
+// reader for documents, and reads bodies separately from the tree root; the original source snapshot, actual trace,
+// complete inventory, and literal imports are all verified inside the window, and the returned retained material
+// contains only metadata with no source code or entry body.
 async function verifyLiveViews({
     inputRoot,
     trees,
@@ -954,8 +986,10 @@ async function verifyLiveViews({
     return { reader, receipts };
 }
 
-// 入口函数在显式执行时才加载 tsx 和 TypeScript 产品模块，全部安装及命令仍经现有有界管理器；独占父根内的事务和构建目录互
-// 为兄弟，最终来源、配置与工具复核成功后才把回调暂定结果升级为输入物化通过。
+// The entry function loads tsx and the TypeScript product module only on explicit execution, and all installations and
+// commands still go through the existing bounded manager; the transaction and build directories inside the exclusive
+// parent root are siblings, and the callback's provisional result is upgraded to input-materialization pass only after
+// the final source, configuration, and tool review succeeds.
 async function main() {
     const env = process.env,
         { admission, qualification, macTextEncodingDiscarded } = qualifyEntryStartup(env, {
@@ -1118,8 +1152,10 @@ async function main() {
                 10 * 60000,
             );
             journal.stages.install = "PASS";
-            // 工具版本同时与已绑定包清单的精确声明核对，tsx 注册 API、实际 loader、Vite CLI 与模块以及 TypeScript
-            // 实现都各有身份；这只说明本次构建工具资格，并不认证完整传递依赖闭包。
+            // The tool version is also checked against the exact declaration in the bound package manifest, and the tsx
+            // registration API, the actual loader, the Vite CLI and modules, and the TypeScript implementation each
+            // have their own identity; this only establishes tool eligibility for this build and does not certify the
+            // complete transitive dependency closure.
             const runtimePackage = JSON.parse(
                     await readSourceFile(
                         sourceRoot,
@@ -1289,8 +1325,10 @@ async function main() {
     journal.claim =
         "Two-tree entry input materialization only; no Runtime readiness, candidate execution, installed or MVP acce" +
             "ptance.";
-    // 失败和未知关闭都只汇总早已持有的观察与元数据，不再扫描工作或构建目录；独立保留根经完整清单读回后才公开上传路径，
-    // 后续工作流只允许上传这个根，工具缓存和源码目录绝不混入制品。
+    // Both failure and unknown close aggregate only observations and metadata already held, never scanning the work or
+    // build directory again; the upload path is exposed only after the independent retention root is read back through
+    // the complete manifest, and later workflows may upload only this root, so tool caches and source directories never
+    // mix into artifacts.
     documents.push(...journalDocuments(journal));
     await sealMetadata(join(owned, "metadata"), documents);
     await appendFile(

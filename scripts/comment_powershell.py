@@ -1,4 +1,7 @@
-"""PowerShell 注释桥接只信任固定官方运行时的 Parser API，拒绝版本、输入、输出或坐标不确定性且从不执行被测文件。"""
+"""Trust only the fixed official PowerShell runtime's Parser API and never execute the inspected file.
+
+The bridge rejects any uncertainty in version, input, output, or coordinates.
+"""
 
 import hashlib
 import json
@@ -59,11 +62,14 @@ try {
 
 
 class PowerShellError(ValueError):
-    """桥接错误仅传递固定类别给统一诊断层，不允许运行时异常包含的源码、进程输出或临时文件路径进入审计日志。"""
+    """Expose only fixed error categories so runtime exceptions cannot leak source, output, or temporary paths."""
 
 
 def runtime_path() -> str:
-    """显式工具路径优先，其次使用已准备的项目缓存和系统路径；这里只定位运行时，不执行安装或从网络获取任何文件。"""
+    """Prefer an explicit tool path, then the prepared project cache and system path.
+
+    This locate-only step performs no installation or network download.
+    """
     explicit = os.environ.get("VERIQ_POWERSHELL_PATH")
     if explicit:
         candidate = Path(explicit)
@@ -95,7 +101,10 @@ def runtime_path() -> str:
 
 
 def _run(runtime: str, source: bytes) -> bytes:
-    """固定辅助脚本与源文件使用绝对路径参数，进程树与有界普通文件输出共享期限，任何运行时错误都只返回固定诊断类别。"""
+    """Pass the fixed helper and source by absolute path with one deadline for the process tree and output.
+
+    Any runtime error returns only a fixed diagnostic category.
+    """
     directory = Path(tempfile.mkdtemp(prefix="veriq-powershell-parser-"))
     cleanup_complete = True
     try:
@@ -126,7 +135,11 @@ def _run(runtime: str, source: bytes) -> bytes:
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """结构化回包禁止重复键覆盖已核验的版本或输入绑定，完整 JSON 消耗与精确字段集合一起防止混入额外输出或协议片段。"""
+    """Reject duplicate keys so a structured response cannot overwrite verified version or input bindings.
+
+    Full JSON consumption and an exact field set together prevent extra output or protocol fragments from being mixed
+    in.
+    """
     result = dict(pairs)
     if len(result) != len(pairs):
         raise PowerShellError("Invalid PowerShell parser response")
@@ -134,7 +147,7 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _coordinates(text: str) -> tuple[dict[int, int], int]:
-    """映射仅登记完整 UTF16 码点的末端和相应 UTF8 字节位置，补充字符的中间代理位置永不成为可接纳的源码边界。"""
+    """Map only complete UTF-16 code point ends to UTF-8 byte positions, never intermediate surrogate boundaries."""
     boundaries = {0: 0}
     byte_offset = unit_offset = 0
     for character in text:
@@ -145,7 +158,7 @@ def _coordinates(text: str) -> tuple[dict[int, int], int]:
 
 
 def comment_spans(source: bytes) -> list[tuple[int, int, bytes]]:
-    """只返回官方 Comment token 的原字节范围；UTF16 中间代理没有映射，输入摘要和边界核验结束前不交付部分结果。"""
+    """Return only raw byte ranges of official Comment tokens and no partial results before checks."""
     if len(source) > MAX_SOURCE_BYTES:
         raise PowerShellError("PowerShell source budget exceeded")
     if source.startswith(b"\xef\xbb\xbf"):

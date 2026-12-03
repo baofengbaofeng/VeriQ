@@ -1,4 +1,7 @@
-"""在校验事务内写入提交节点的短期领取优先权，等外层提交完成才唤醒本机 Worker 读取持久作业。"""
+"""Write short-lived claim priority for the committing node within the validation transaction.
+
+Wake the local Worker to read the persistent job only after the outer commit completes.
+"""
 
 import asyncio
 from datetime import timedelta
@@ -13,10 +16,17 @@ LOCAL_COMPILER_PREFERENCE = timedelta(seconds=30)
 
 
 class LocalCompiler:
-    """服务启动时生成独立节点标识，只有此次启动的本地槽共享该身份，各槽通过独立事件接收提交信号。"""
+    """Generate an independent node ID at service startup.
+
+    Only local slots from this startup share the identity; each slot receives commit signals through
+    its own event.
+    """
 
     def __init__(self, settings: Settings) -> None:
-        """按本地 Worker 配置与部署编译总配额中的较小值分配槽，同时登记当前配置声明的本地引擎版本。"""
+        """Allocate slots from the smaller of the local Worker config and deployment compilation quota.
+
+        The local engine versions declared by the current configuration are registered too.
+        """
         self.node_id = str(uuid4())
         self.workers: list[asyncio.Task[None]] = []
         self.healthy_until = 0.0
@@ -29,19 +39,22 @@ class LocalCompiler:
             self.versions.add(settings.validation_engine_version)
 
     def notify_queued(self) -> None:
-        """唤醒本节点已启动的编译槽。"""
+        """Wake the compilation slots already started by this node."""
         for wakeup in self.wakeups:
             wakeup.set()
 
 
 def local_compiler_for(db: Database, engine_version: str) -> LocalCompiler | None:
-    """选出可优先领取指定引擎作业的服务端编译节点。"""
+    """Choose a server compilation node that may preferentially claim jobs for the given engine."""
     local = db.local_compiler
     return local if local is not None and engine_version in local.versions else None
 
 
 def compiler_checks(db: Database) -> dict[str, bool]:
-    """仅当前进程启动了内置编译槽才提供能力检查，公开响应复用采样结论且不返回全局队列数据。"""
+    """Provide capability checks only when this process started built-in compilation slots.
+
+    Public responses reuse sampling results and return no global queue data.
+    """
     local = db.local_compiler
     if local is None:
         return {}

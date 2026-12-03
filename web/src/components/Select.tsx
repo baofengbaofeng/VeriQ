@@ -1,6 +1,8 @@
 /**
- * Select 组件基于 Radix Select 提供可访问的下拉选择：触发器、弹层与选项均保留键盘方向键、屏幕阅读器和焦点管理语义。用于
- * 表单下拉与后续把语言切换等原生 select 迁移到统一组件库；样式类统一使用 vq-select 前缀。
+ * The Select component builds on Radix Select to provide accessible dropdown selection: triggers, popovers, and options
+ * all preserve keyboard arrow-key, screen reader, and focus management semantics. It is used for form dropdowns and
+ * for later migrating native selects such as language switching to the unified component library; style classes
+ * uniformly use the vq-select prefix.
  */
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -8,8 +10,10 @@ import * as SelectPrimitive from "@radix-ui/react-select";
 import icons from "../styles/admin-icons.svg?no-inline";
 
 /**
- * 受控下拉将必填要求传给 Radix，并让触发器保留调用方提供的标签、字段说明以及管理台菜单外观。
- * 嵌入抽屉的菜单可先消费自身的退出键事件，让外层对话框保留焦点和未保存草稿。
+ * The controlled dropdown passes the required requirement to Radix and lets the trigger preserve the caller-provided
+ * label, field description, and admin console menu appearance.
+ * A menu embedded in a drawer can consume its own exit-key event first, letting the outer dialog keep focus and the
+ * unsaved draft.
  */
 export function Select({
     value,
@@ -47,7 +51,8 @@ export function Select({
         const button = trigger.current;
         const view = button?.ownerDocument.defaultView;
         if (!escapeClosesSelectOnly || !open || !view) return;
-        // 在 Radix 的文档捕获监听器之前消费归属当前菜单的退出键，关闭后仍由 Radix 把焦点还给触发按钮。
+        // Consume the exit key belonging to the current menu before Radix's document capture listener; after closing,
+        // Radix still returns focus to the trigger button.
         function closeSelect(event: KeyboardEvent) {
             const target = event.target;
             if (event.key !== "Escape" || !(target instanceof Node)) return;
@@ -100,7 +105,8 @@ export function Select({
 }
 
 /**
- * 单个选项沿用 Radix 的选择和禁用语义，对勾独立于选项文本，使触发器显示选值时只复制对应的文本。
+ * A single option follows Radix's selection and disabled semantics; the check mark is independent of the option text,
+ * so the trigger copies only the corresponding text when showing the selected value.
  */
 export function SelectItem({ value, children, disabled }: { value: string; children: ReactNode; disabled?: boolean }) {
     return (

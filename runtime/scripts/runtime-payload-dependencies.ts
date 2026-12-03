@@ -43,8 +43,10 @@ import type {
 import { RuntimePayloadError } from "./runtime-payload-inputs.ts";
 
 /**
- * 依赖生产输入固定源码、真实消费者和独占离线安装位置，宿主动作沿用已有有界进程接口；调用者提供的是工具路径而不是依赖收
- * 据或 NODE_RESOLVE 声明，所有成功事实都必须来自本次实际动作及物理读取。
+ * Dependency production input fixes the source, real consumers, and exclusive offline install
+ * location, and host actions reuse the existing bounded process interface. The caller provides tool
+ * paths, not dependency receipts or NODE_RESOLVE declarations, and every success fact must come from
+ * this run's actual actions and physical reads.
  */
 export type DependencyInputOptions = Readonly<{
     source: SourceBindingV1;
@@ -91,8 +93,10 @@ type ResolverRow = {
 };
 
 /**
- * 来源策略绑定当前生产器及冻结锁原文，不接受与来源绑定无关的 config 或任意工具集合；源文件不能占用依赖树与证据前缀，预
- * 算在复制前执行，生成包的来源和输出因此不会互相覆盖。
+ * The source policy binds the current producer and the frozen lock raw text and accepts no config or
+ * arbitrary tool set unrelated to the source binding. Source files cannot occupy the dependency-tree
+ * and evidence prefixes, budgets are enforced before copying, and generated-package source and
+ * output therefore never overwrite each other.
  */
 function sourcePolicy(source: SourceBindingV1, build: Omit<Build, "commandEvidence">) {
     checked(source, schemas.source);
@@ -133,8 +137,11 @@ function sourcePolicy(source: SourceBindingV1, build: Omit<Build, "commandEviden
 }
 
 /**
- * 原始安装布局由既有 CI 观察器真实采集，再逐个读取它刚写出的有界片段并核对摘要；观察器记录完整安装事实，最终依赖树只选
- * 择真实消费者可达闭包，未选择的包不会因位于同一 node_modules 就获得运行时根身份。
+ * The raw installation layout is genuinely collected by the existing CI observer, then each
+ * bounded fragment it just wrote is read and its digest checked. The observer records complete
+ * installation facts, and the final dependency tree selects only the closure reachable by real
+ * consumers; an unselected package does not gain runtime-root identity merely by sharing the same
+ * node_modules.
  */
 async function observeInstallation(
     installation: string,
@@ -163,8 +170,10 @@ async function observeInstallation(
 }
 
 /**
- * 消费者需求直接从已经完成的入口和执行树字节分析，并保留实际 Runtime 相对路径；独立 tsx 根显式加入，内建和相对边仍由已
- * 有分类器检查，不从包清单把所有 Runtime 声明误当成实际入口根。
+ * Consumer requirements are analyzed directly from the completed entry and execution-tree bytes,
+ * preserving the actual Runtime-relative path. The standalone tsx root is added explicitly, built-in
+ * and relative edges are still checked by the existing classifier, and the package manifest is never
+ * used to mistake every Runtime declaration for an actual entry root.
  */
 async function readConsumers(options: DependencyInputOptions["consumers"], signal: AbortSignal | undefined) {
     const reader = new InputReader(options.inputRoot, signal, [options.entries.root, options.execution.root]);
@@ -202,17 +211,21 @@ async function readConsumers(options: DependencyInputOptions["consumers"], signa
 }
 
 /**
- * 包自有目录只从实际目录记录或真实生成文件父路径建立，嵌套 node_modules 由其它实例负责；父目录在最终完整库存中显式闭合
- * ，空目录也保留，不能只复制文件后忽略安装树的其它普通成员。
+ * A package's self-owned directories are built only from actual directory records or the parent
+ * paths of genuinely generated files, and nested node_modules are the responsibility of other
+ * instances. Parent directories are closed explicitly in the final complete inventory and empty
+ * directories are retained; copying files alone while ignoring other regular members of the
+ * installation tree is not allowed.
  */
 function parents(path: string, directories: Set<string>) {
     for (let current = posix.dirname(path); current !== "."; current = posix.dirname(current)) directories.add(current);
 }
 
 /**
- * 单个 bin 声明保持原始目标正文和包路径，字符串简写按 npm 无 scope 名称展开；命令 alias 在最终 runtime 中重新生成，所以
- * 原安装 shim 仅留原始布局证据，不复制成改变相对查找语义的伪造可执行正文
- * 。
+ * A single bin declaration keeps the original target text and package path, and the string
+ * shorthand expands by the unscoped npm name. The command alias is regenerated in the final
+ * runtime, so the original installation shim remains only as raw-layout evidence and is never
+ * copied into a fake executable body that would change relative lookup semantics.
  */
 function binDeclarations(pkg: Record<string, unknown>) {
     if (pkg.bin === undefined) return [] as [string, string][];
@@ -233,8 +246,10 @@ function binDeclarations(pkg: Record<string, unknown>) {
 }
 
 /**
- * 原安装域的 bin 目录只能映射到与包根相同的有限 Runtime 安装域，Desktop 或其它工作区的命令不得意外获得公共胜者身份；这
- * 里处理路径归属，不分析 exports 或执行任意安装脚本正文。
+ * A bin directory of the original installation domain may map only to the same finite Runtime
+ * installation domain as the package root; commands from Desktop or another workspace must not
+ * accidentally gain public-winner identity. This handles path ownership and neither analyzes exports
+ * nor executes arbitrary install-script bodies.
  */
 function runtimeAliasPath(path: string): string | null {
     if (path.startsWith("node_modules/")) return path;
@@ -246,8 +261,10 @@ function runtimeAliasPath(path: string): string | null {
 }
 
 /**
- * 依赖输入在调用者持有的单独 work 事务内生产，真正安装、编译、复制和目标解析完成后才进入回调；路径仅在这次所有权窗口内
- * 可消费，返回后继续核来源、工具、布局和视图，既不发布也不生成 Expected 或 ready。
+ * Dependency input is produced inside a separate work transaction held by the caller, and the
+ * callback runs only after real install, compile, copy, and target resolution complete. Paths are
+ * consumable only within this ownership window; after return, source, tools, layout, and view
+ * continue to be verified, with no publication and no Expected or ready generated.
  */
 export async function withDependencyInputViews<T>(
     work: ArchiveTransaction,
@@ -297,8 +314,10 @@ export async function withDependencyInputViews<T>(
         const bytes = await source.ref(ref, true, contentLimit(ref.path), false);
         await writeDependencySource(installation, ref.path, bytes);
     }
-    // 新生产器和观察器必须同时匹配当前执行源码，不能只把一个自报 SourceBinding 复制到安装目录；模块 URL 固定相对当前生
-    // 产器，调用者无法替换宿主代码路径选择另一份生成实现。
+    // The new producer and observer must both match the currently executing source; a self-reported
+    // SourceBinding alone cannot be copied into the installation directory. Module URLs are fixed
+    // relative to the current producer, and the caller cannot substitute a host code path to select
+    // another generation implementation.
     for (const path of requiredSources.filter((path) => path.endsWith(".ts") || path.endsWith(".mjs"))) {
         const expected = metadata.source.files.find((ref) => ref.path === path)!;
         const url = path.startsWith(".github/")
@@ -382,8 +401,10 @@ export async function withDependencyInputViews<T>(
         "--store-dir",
         host.pnpmStore,
     ]);
-    // 原始来源和锁在安装动作之后全部逐字复核，安装留下的元数据由独立观察器采集；生产生成包只写另一个目录，绝不会通过改
-    // 原始 manifests 或锁文件使冻结安装看起来成功。
+    // The original source and lock are fully rechecked verbatim after the install action, and
+    // metadata left by the installation is collected by an independent observer. The production
+    // generated package writes only to another directory and never makes a frozen install appear
+    // successful by altering original manifests or lock files.
     for (const ref of metadata.source.files) {
         const bytes = await files.read(join(installation, ref.path), contentLimit(ref.path));
         if (bytes.length !== ref.sizeBytes || sha(bytes) !== ref.sha256) fail("PAYLOAD_SOURCE_CHANGED");
@@ -602,9 +623,10 @@ export async function withDependencyInputViews<T>(
                 inspection,
             });
         }
-    // 公共 alias 的胜者必须来自持有的真实安装链接或固定 pnpm shim 的 exec 目标，不能按包遍历顺序选一个覆盖其它声明；其
-    // 余命令保留完整正文并使用 owner 摘要派生的私有命名空间，使每个声明都有唯一可检查的启
-    // 动路径。
+    // The winner of a public alias must come from a held real installation link or the exec target of
+    // the fixed pnpm shim, never chosen by package traversal order to override other declarations.
+    // Remaining commands keep their complete bodies and use a private namespace derived from the
+    // owner digest, giving every declaration a unique checkable launch path.
     const aliasGroups = new Map<string, Bin[]>();
     for (const bin of bins) aliasGroups.set(bin.aliasPath, [...(aliasGroups.get(bin.aliasPath) ?? []), bin]);
     for (const [alias, group] of aliasGroups) {
@@ -784,9 +806,10 @@ export async function withDependencyInputViews<T>(
             if (matching.length !== 1) fail("PAYLOAD_GRAPH_MISMATCH");
             return matching[0]!;
         });
-        // 部分真实平台包只有 bin/esbuild 这样的子路径而没有可导入的包根，优先使用实际 bin 再回退可导出的 package.json；
-        // 所有候选都交给真实 Node，不能自己解释 exports 或把文件存在等同于
-        // 已解析成功。
+        // Some real platform packages have only a subpath such as bin/esbuild and no importable
+        // package root, so the actual bin is preferred and the exportable package.json is the
+        // fallback. Every candidate goes to real Node; exports are never interpreted here and file
+        // existence is never equated with successful resolution.
         const row =
             rows.find((candidate) => candidate.import.path !== null || candidate.require.path !== null) ?? rows[0]!;
         const choices = [row.import.path, row.require.path].filter((path): path is string => path !== null);

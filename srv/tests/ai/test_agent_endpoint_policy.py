@@ -1,4 +1,8 @@
-"""通过真实会话与本机模型协议验证出口授权撤销前后的历史边界、付费调用次数、流式披露和预留结算。"""
+"""Verify history boundaries, paid call counts, streaming disclosure, and reservation settlement.
+
+Cover the time before and after outbound authorization revocation through real conversations and the local
+model protocol.
+"""
 
 import asyncio
 import json
@@ -17,7 +21,11 @@ from srv.ai.providers import DraftContext, ProviderGateway
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_revocation_between_reservation_and_dispatch(site, monkeypatch, stream):
-    """在真实预留成功后撤销运营方许可，普通和流式轮次都不应送出请求；此前合法保存的普通会话仍可恢复。"""
+    """Revoke operator permission after a real reservation succeeds.
+
+    Neither ordinary nor streaming turns should send the request, and a previously saved valid ordinary
+    conversation is still recoverable.
+    """
     from srv.agent.services import agent_model_turn_orm
 
     c, db = site
@@ -33,7 +41,11 @@ async def test_revocation_between_reservation_and_dispatch(site, monkeypatch, st
         reserve = agent_model_turn_orm.reserve_model_usage
 
         def revoke_after_reserve(*args, **kwargs):
-            """用正常账本方法建立预留，在返回业务编排器前直接变更部署许可，以稳定覆盖两次事务之间的窗口。"""
+            """Establish the reservation with the normal ledger method.
+
+            Then change deployment permission before returning to the business orchestrator to stably cover
+            the window between the two transactions.
+            """
             usage = reserve(*args, **kwargs)
             db.settings.ai_allowed_base_urls.remove(model.base_url)
             return usage
@@ -68,7 +80,11 @@ async def test_revocation_between_reservation_and_dispatch(site, monkeypatch, st
 async def test_stream_revocation_blocks_tool_followup_and_settles_usage(
     site, adapter, reports_usage
 ):
-    """在供应商已收到首轮后撤销当前选择；首轮已产生的费用照实结算，后续内容、工具回填与下一次请求均被拦截。"""
+    """Revoke the current selection after the provider has received the first round.
+
+    The cost already incurred is settled truthfully, and later content, tool backfill, and the next request
+    are all blocked.
+    """
     c, db = site
     ws = await _scope(c)
     async with emulator() as model:
@@ -146,7 +162,10 @@ async def _unexpected_callback(*_args):
 
 
 async def test_round_denied_before_first_sdk_request_retains_no_charge():
-    """网关收到首轮拒绝时直接返回零用量；通过环回端点记录确认没有发送包含凭据或上下文的请求。"""
+    """When the gateway receives a first-round denial it returns zero usage directly.
+
+    The loopback endpoint record confirms that no request containing credentials or context was sent.
+    """
 
     async def denied():
         return "AI_ENDPOINT_FORBIDDEN"
@@ -174,7 +193,10 @@ async def test_round_denied_before_first_sdk_request_retains_no_charge():
 
 @pytest.mark.parametrize("adapter", ["ANTHROPIC", "OPENAI_COMPATIBLE"])
 async def test_stream_tool_schema_exceeding_round_limit_is_never_sent(adapter):
-    """验证首轮也将完整工具声明计入请求上限，超限时不向供应商发送任何请求，并将确定未发出的调用用量记为零。"""
+    """Verify that the first round also counts the complete tool declarations in the request limit.
+
+    When exceeded, send no request to the provider and record zero usage for the call known not to be sent.
+    """
     async with emulator(port=0) as model:
         gateway = ProviderGateway(
             {"adapter": adapter, "baseURL": model.base_url, "model": "emulator"}, "test"
@@ -196,7 +218,10 @@ async def test_stream_tool_schema_exceeding_round_limit_is_never_sent(adapter):
     [("OPENAI_COMPATIBLE", True), ("OPENAI_COMPATIBLE", False), ("ANTHROPIC", True)],
 )
 async def test_stream_history_exceeding_reservation_stops_before_followup(adapter, reports_usage):
-    """两次请求各自都低于冻结总额，合计超过预留时停止；只结算已发送轮次，缺失用量时保留预留。"""
+    """Each of the two requests is below the frozen total, but their sum exceeds the reservation.
+
+    Stop there; settle only sent rounds, and keep the reservation when usage is missing.
+    """
 
     async def large_result(name, arguments):
         assert name == "check" and arguments == {}

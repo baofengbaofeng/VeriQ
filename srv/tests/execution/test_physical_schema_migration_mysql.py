@@ -1,4 +1,7 @@
-"""以独立 MySQL 会话验证 Django 初始化、提交边界后的恢复及对来源不明结构的拒绝。"""
+"""Use an independent MySQL session to verify Django initialization, recovery after a commit-boundary interruption.
+
+Rejection of structures of unknown origin.
+"""
 
 from django.db import connections
 from django.db.backends.utils import CursorWrapper
@@ -25,7 +28,10 @@ from srv.persistence.schema_integrity import (
 async def test_interrupted_django_initialization_resumes(
     migration_settings, monkeypatch, checkpoint
 ):
-    """模拟表和触发器已隐式提交、种子事务回滚和 Django 头已提交四个边界，并由另一实际连接观察恢复。"""
+    """Simulate four boundaries: tables and triggers implicitly committed, seed transaction rolled back.
+
+    The Django head committed; another real connection observes recovery.
+    """
     alias = orm_alias(migration_settings)
     execute = CursorWrapper.execute
     seed = bootstrap._seed
@@ -93,7 +99,10 @@ async def test_interrupted_django_initialization_resumes(
 
 
 async def test_exact_existing_table_without_initialization_marker_is_rejected(migration_settings):
-    """即使已有表和发行定义完全一致，也仅允许由持久化初始化标记证明归属的中断表进入续跑。"""
+    """Even if an existing table exactly matches the release definition.
+
+    Only an interrupted table whose ownership is proven by a persisted initialization marker may enter resumption.
+    """
     alias = orm_alias(migration_settings)
     table = next(iter(initial_table_statements().values()))
 
@@ -118,7 +127,10 @@ async def test_exact_existing_table_without_initialization_marker_is_rejected(mi
 
 
 async def test_mutated_current_table_is_rejected_even_when_already_applied(migrated_settings):
-    """在本次实际测试库改动已冻结的注释，验证有效迁移记录不能掩盖真正的物理结构漂移。"""
+    """Change a frozen comment in this actual test database.
+
+    Verifying that a valid migration record cannot mask real physical-structure drift.
+    """
     alias = orm_alias(migrated_settings)
 
     def alter() -> None:

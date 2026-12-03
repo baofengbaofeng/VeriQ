@@ -1,6 +1,7 @@
 /**
- * VeriQ Windows 守护进程把挂起的角色 Node 分配到禁止脱离的 Job 后才发出 READY；控制管道关闭会终止整个 Job，只有根进程句
- * 柄已信号且活动进程计数为零才持久写入排空证明。
+ * The VeriQ Windows guardian emits READY only after assigning the suspended role Node to a
+ * breakaway-forbidden Job; closing the control pipe terminates the whole Job, and the drain proof is
+ * persisted only when the root process handle is signaled and the active process count is zero.
  */
 #include "windows-common.h"
 #include <atomic>
@@ -26,8 +27,10 @@ static std::string hex(const char* bytes, DWORD count) {
     return result;
 }
 /**
- * 同步取消可能发生在目标线程下一次 ReadFile 之前，因此反复取消并等待真实线程句柄信号，不能只请求一次就无限 join；所有线
- * 程共用原有 Job 排空截止时间，只有已经观察到线程退出才回收其 C++ 对象。
+ * A synchronous cancel may arrive before the target thread's next ReadFile, so cancel repeatedly
+ * and wait for the real thread-handle signal instead of requesting once and joining forever. All
+ * threads share the original Job drain deadline, and a thread's C++ object is reclaimed only after
+ * its exit has been observed.
  */
 static bool finishThread(std::thread& thread, ULONGLONG deadline) {
     const HANDLE handle = thread.native_handle();
@@ -103,8 +106,10 @@ int wmain(int argc, wchar_t** argv) {
         CloseHandle(std::exchange(inputRead.value, INVALID_HANDLE_VALUE));
         const auto workerTime = creationTime(worker.value), guardianTime = creationTime(GetCurrentProcess());
         /**
-         * 工作进程已经挂起归属 Job 且双进程身份可读后，才创建绑定这一完整关系的停止事件并准备 READY；创建失败会由 Job
-         * 句柄关闭终止尚未放行的工作进程，不留下可被其他 Attempt nonce 交叉命中的事件。
+         * Only after the worker process is suspended, belongs to the Job, and both process identities
+         * are readable does it create the stop event bound to this complete relation and prepare
+         * READY. A creation failure terminates the not-yet-released worker via Job handle closure and
+         * leaves no event that another Attempt nonce could cross-hit.
          */
         const auto eventName = stopEventName(nonce, GetCurrentProcessId(), guardianTime, created.dwProcessId,
             workerTime);
@@ -162,8 +167,10 @@ int wmain(int argc, wchar_t** argv) {
         }
         closed = true;
         /**
-         * 截止时间内仍不能证明本进程线程退出时，不写任何 DRAINED 并只终止守护自身，让自有 Job 句柄按既有策略关闭；宿主
-         * 保持未知容量隔离，异常退出和真正完成排空明确区分，不能把计时器到期伪造成成功。
+         * If the process's thread exit still cannot be proven within the deadline, write no DRAINED,
+         * terminate only the guardian itself, and let its own Job handle close under the existing
+         * policy. The host keeps the unknown-capacity isolation, distinguishing abnormal exit from a
+         * genuine drain completion; timer expiry must never be forged into success.
          */
         if (!finishThread(control, deadline) || !finishThread(output, deadline)) {
             TerminateProcess(GetCurrentProcess(), 125);

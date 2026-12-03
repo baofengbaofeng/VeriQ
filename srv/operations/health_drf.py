@@ -1,4 +1,4 @@
-"""公开和兼容探针共用就绪监视器与启动时已验证的发行描述。"""
+"""Public and compatibility probes share the readiness monitor and the release description validated at startup."""
 
 from collections.abc import Callable
 
@@ -18,11 +18,18 @@ class _AnonymousProbe(NativeAPIView):
 
 
 class Liveness(_AnonymousProbe):
-    """存活探针只反映当前控制进程已经能够接收请求，数据库与发布路径另由就绪探针按独立预算核对。"""
+    """The liveness probe only reflects that the current control process can already receive requests; the database.
+
+    Publish paths are checked separately by the readiness probe under independent budgets.
+    """
 
     def get(self, request: Request) -> Response:
-        """按当前绑定的公开或兼容探针形状报告进程存活，避免旧监控调用方收到不同的字段或状态语义。"""
-        # DRF 按调用约定传入原请求，存活形状由路由装配设置，不允许从动态路径或查询参数改变探针契约。
+        """Report process liveness in the currently bound public or compatibility probe shape.
+
+        Avoiding different field or status semantics for legacy monitoring callers.
+        """
+        # DRF passes the original request by call convention; the liveness shape is set by route assembly and must not
+        # change the probe contract from dynamic paths or query parameters.
         del request
         if self.public_checks:
             return Response({"status": "ok", "checks": {"process": True}})
@@ -53,13 +60,20 @@ class Readiness(_AnonymousProbe):
 
 
 class BuildIdentity(_AnonymousProbe):
-    """从通过检查的静态发布库存提供安装身份，开发实例缺少任何发布清单时返回固定错误供客户端识别。"""
+    """Serve the installation identity from the checked static publish inventory.
+
+    Development instances lacking any publish manifest return a fixed error the client can recognize.
+    """
 
     site: PublishedSite | None = None
 
     def get(self, request: Request) -> Response:
-        """直接返回经过静态库存验证的公开构建元数据，保持实际安装版本、源码身份和前端构建摘要一致。"""
-        # 构建探针从当前应用实例的发布库存读取版本，调用方提供的请求路径或参数不能替换已授权的公开资源。
+        """Return the public build metadata verified by the static inventory directly.
+
+        Keeping the actual installed version, source identity, and frontend build digest consistent.
+        """
+        # The build probe reads the version from the current application instance's publish inventory; a request path or
+        # parameter supplied by the caller cannot replace the authorized public resource.
         del request
         if self.site is None:
             raise Problem(

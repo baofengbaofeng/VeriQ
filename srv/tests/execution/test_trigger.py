@@ -1,5 +1,7 @@
-"""通过实际 HTTP、已发布套件与隔离数据库验证计划触发的幂等和重叠协议，发布助手仅负责构造可信资产，
-运行结果仍由执行层负责而不在此伪造成功状态。
+"""Verify idempotency and overlap protocols of plan triggers through actual HTTP, published suites.
+
+An isolated database; the publish helper only constructs trusted assets, and run results remain the execution layer's
+responsibility without fabricating success here.
 """
 
 import asyncio
@@ -25,7 +27,7 @@ from srv.core.clock import stamp
 
 
 async def test_native_execution_plan_crud_preserves_scope_revision_and_resolution(site):
-    """通过实库验证计划查询、写入和精确复用的引用及修订校验。"""
+    """Verify plan queries, writes, and the reference and revision checks for exact reuse through the real database."""
 
     c, _, ws, _, original = await plan_fixture(site)
     foreign = await workspace(c, "foreign-plan")
@@ -58,7 +60,7 @@ async def test_native_execution_plan_crud_preserves_scope_revision_and_resolutio
 
 
 async def test_native_resource_reads_and_metadata_keep_nested_scope(site):
-    """关闭旧资源读取和元数据写入口后，验证正式版本、草稿、依赖及归档恢复。"""
+    """Verify published versions, drafts, dependencies, and archive restoration after disabling legacy reads."""
 
     c, db = site
     await setup(c)
@@ -86,8 +88,10 @@ async def test_native_resource_reads_and_metadata_keep_nested_scope(site):
 
 
 async def test_trigger_reuses_key_and_conflicts_on_changed_input(site):
-    """外部重试必须复用原运行而不能重复入队，同时相同幂等键携带不同构建信息必须返回冲突；该测试同时要求首次触发返回可轮
-    询的状态地址与明确准入决策。
+    """An external retry must reuse the original run without enqueuing again.
+
+    The same idempotency key with different build information must conflict; the test also requires the first trigger to
+    return a pollable status URL and an explicit admission decision.
     """
     c, _, ws, _, plan = await plan_fixture(site)
     path = f"/api/v1/workspaces/{ws}/execution-plans/{plan['id']}/trigger"
@@ -104,8 +108,10 @@ async def test_trigger_reuses_key_and_conflicts_on_changed_input(site):
 
 
 async def test_maintenance_requires_independent_authentication(site):
-    """维护入口即使收到已登录浏览器的 Cookie 也必须要求独立服务令牌，避免将普通用户会话误作后台维护权限，
-    并验证未认证调用不会进入批次处理或生成可重放回执。
+    """Even when the maintenance entry point receives a logged-in browser's Cookie.
+
+    It must require an independent service token, avoiding mistaking an ordinary user session for background maintenance
+    permission, and verify that unauthenticated calls do not enter batch processing or generate a replayable receipt.
     """
     c, _ = site
     await setup(c)
@@ -123,8 +129,10 @@ async def test_maintenance_requires_independent_authentication(site):
 
 
 async def service_token(c, ws, plan, operations=None):
-    """服务测试通过实际管理接口签发一次性显示的执行令牌，并明确限定计划和操作；测试返回账号标识用于验证当前禁用与吊销，
-    不把管理员 Cookie 当成自动化请求已经通过认证的证据。
+    """Service tests issue a one-time-display execution token through the actual management endpoint.
+
+    Explicitly limiting the plan and operations; the test returns the account identifier to verify current disablement
+    and revocation, and does not treat the administrator Cookie as evidence that an automated request has authenticated.
     """
     account = await c.post(f"/api/v1/workspaces/{ws}/service-accounts", json={"name": "CI account"})
     assert account.status_code == 201, account.text
@@ -143,8 +151,10 @@ async def service_token(c, ws, plan, operations=None):
 
 
 async def test_three_parallel_triggers_serialize_claims_and_freeze_revision(site):
-    """三个并发触发应产生三个稳定序号且只有最早运行可领取，修改计划后原始键重试仍指向旧快照；首运行未释放物理占用时即使
-    逻辑取消，也不得让后继任务穿过重叠保护。
+    """Three concurrent triggers should produce three stable sequence numbers and only the earliest run is claimable.
+
+    After modifying the plan, replaying the original key still points to the old snapshot; when the first run has not
+    released physical occupancy, even a logical cancellation must not let a successor task pass the overlap protection.
     """
 
     c, db, ws, runtime, plan = await plan_fixture(site)
@@ -193,8 +203,10 @@ async def test_three_parallel_triggers_serialize_claims_and_freeze_revision(site
 
 
 async def test_skip_creates_terminal_run_without_jobs(site):
-    """SKIP 的重叠触发必须留下独立终态记录且没有执行任务，避免调度方把 HTTP 成功误认为业务通过；
-    相同键重放仍保留该跳过记录，安全 JUnit 与 CI 摘要必须继续呈现失败门禁。
+    """A SKIP overlap trigger must leave an independent terminal record with no execution job.
+
+    Preventing the scheduler from mistaking HTTP success for business pass; replaying the same key still retains the
+    skip record, and safe JUnit and the CI summary must keep showing the failed gate.
     """
 
     c, db, ws, _, plan = await plan_fixture(site, "SKIP")
@@ -232,7 +244,10 @@ async def test_skip_creates_terminal_run_without_jobs(site):
 
 
 async def test_plan_notifications_follow_runtime_claim_and_overlap_skip(site):
-    """生产触发、设备领取和重叠终止入口必须生成对应通知，排队和重放不产生额外消息，跳过的执行只有结束通知。"""
+    """Production trigger, device claim, and overlap termination entry points must generate corresponding notifications.
+
+    Queuing and replay produce no extra messages, and a skipped execution has only a finish notification.
+    """
 
     client, _, workspace_id, runtime, plan = await plan_fixture(site, "SKIP")
     trigger = f"/api/v1/workspaces/{workspace_id}/execution-plans/{plan['id']}/trigger"
@@ -262,8 +277,11 @@ async def test_plan_notifications_follow_runtime_claim_and_overlap_skip(site):
 
 
 async def test_service_scope_private_runtime_revoke_and_no_cookie_fallback(site):
-    """执行令牌只能触发列入范围的计划且不能借管理员 Cookie 派发私人设备，明确共享后可执行；令牌吊销立即阻断状态读取和任
-    务领取，错误 Bearer 即使附带有效 Cookie 也不会回退成功。
+    """An execution token can trigger only plans in scope.
+
+    Cannot dispatch a private device through an administrator Cookie; explicit sharing allows execution; token
+    revocation immediately blocks status reads and job claims, and a wrong Bearer does not fall back to success even
+    with a valid Cookie.
     """
 
     c, db, ws, runtime, plan = await plan_fixture(site)
@@ -283,8 +301,9 @@ async def test_service_scope_private_runtime_revoke_and_no_cookie_fallback(site)
     run = trigger.json()["data"]
     assert (await c.get(run["statusUrl"], headers=headers)).status_code == 200
     assert (await c.get(run["statusUrl"] + "/report", headers=headers)).status_code == 401
-    # 普通报告仍按当前 Cookie 读取；没有 Cookie 的自动化客户端不能借此读取原始报告内容，下面独立客户端验证该限制和非法令
-    # 牌拒绝。
+    # Ordinary reports still read via the current Cookie; an automated client without a Cookie cannot use this
+    # to read raw report content. The independent client below verifies this restriction and the invalid-token
+    # rejection.
 
     async with httpx.AsyncClient(base_url=str(c.base_url)) as external:
         assert (
@@ -321,8 +340,10 @@ async def test_service_scope_private_runtime_revoke_and_no_cookie_fallback(site)
 
 
 async def test_maintenance_five_operations_and_strict_purpose_scopes(site):
-    """完整五项维护权限应能一次签发，但重复、未知操作和跨用途混合都必须在契约校验时被拒绝；执行令牌独立要求计划范围，
-    既有登记令牌不能通过额外字段获得触发或维护能力。
+    """All five maintenance permissions should be issuable at once, but duplicates, unknown operations.
+
+    Cross-purpose mixing must all be rejected at contract validation; execution tokens independently require plan scope,
+    and an existing enrollment token cannot gain trigger or maintenance capability through extra fields.
     """
     c, _ = site
     await setup(c)
@@ -357,8 +378,10 @@ async def test_maintenance_five_operations_and_strict_purpose_scopes(site):
 
 
 async def test_scope_removal_cancels_active_lease_and_blocks_reads(site):
-    """所有者撤销设备共享必须同时阻止计划状态读取、后续领取和现有租约续期，心跳仅返回取消而不能延长已失去授权的执行；
-    重新共享不能恢复已经吊销的令牌或把旧 lease 变成新执行许可。
+    """Revoking device sharing by the owner must simultaneously block plan status reads, later claims.
+
+    Renewal of an existing lease; heartbeat returns only cancellation and cannot extend an execution that lost
+    authorization; re-sharing cannot restore a revoked token or turn an old lease into a new execution permit.
     """
 
     c, _, ws, runtime, plan = await plan_fixture(site)
@@ -403,7 +426,7 @@ async def test_scope_removal_cancels_active_lease_and_blocks_reads(site):
 
 
 async def test_native_employee_run_report_header_and_cases(site):
-    """验证员工报告三个读入口的分页、访问控制、保留期和独立服务身份边界。"""
+    """Verify pagination, access control, retention, and the service-identity boundary of report reads."""
 
     c, db, ws, runtime, plan = await plan_fixture(site)
     triggered = await c.post(
@@ -447,7 +470,8 @@ async def test_native_employee_run_report_header_and_cases(site):
         "/api/v1/runtime/jobs/claim", json=claim_body(runtime), headers=auth(runtime)
     )
     assert claim.status_code == 200, claim.text
-    # 持久化历史完成事实，验证报表读路径，不依赖当前操作系统支持启动执行进程。
+    # Persist historical completion facts to verify the report read path without depending on the current
+    # operating system supporting execution-process startup.
     alias = orm_alias(db.settings)
 
     def record_finished_report():
@@ -526,7 +550,10 @@ async def test_native_employee_run_report_header_and_cases(site):
 
 
 async def test_native_historical_offline_report(site):
-    """历史离线数据仍可由员工读报表，回归使用持久化夹具及生产读入口。"""
+    """Historical offline data remains readable as an employee report.
+
+    The regression uses persisted fixtures and the production read entry point.
+    """
 
     client, db, workspace_id, _, plan = await plan_fixture(site)
     trigger = await client.post(
@@ -711,7 +738,10 @@ async def test_native_historical_offline_report(site):
 
 
 async def test_native_cancel_service_scope_rolls_back_with_notification(site, monkeypatch):
-    """服务取消必须检查独立范围，通知出现故障时不得提前提交运行和队列终态。"""
+    """Service cancellation must check the independent scope.
+
+    When notification fails, run and queue terminal states must not be committed early.
+    """
     c, db, ws, runtime, plan = await plan_fixture(site)
     shared = await c.put(
         f"/api/v1/workspaces/{ws}/runtimes/{runtime['runnerId']}/grants",
@@ -767,8 +797,10 @@ async def test_native_cancel_service_scope_rolls_back_with_notification(site, mo
 
 
 async def test_ci_timeout_is_nonzero_and_requests_real_run_cancellation(site, tmp_path):
-    """外部 CI 在真实 HTTP 运行始终排队时必须按总预算超时并非零退出，同时尝试取消它已经获得的运行；
-    测试检查持久化终态而不依赖脚本日志宣称取消成功，确保没有消费者时不会伪造通过。
+    """When a real HTTP run stays queued, external CI must time out on its total budget and exit non-zero.
+
+    Attempting to cancel the run it already obtained; the test checks the persisted terminal state rather than relying
+    on script logs claiming cancellation, ensuring no fabricated pass without a consumer.
     """
 
     c, _, ws, runtime, plan = await plan_fixture(site)
@@ -815,8 +847,10 @@ async def test_ci_timeout_is_nonzero_and_requests_real_run_cancellation(site, tm
 
 
 async def test_parallel_admission_never_exceeds_ten_unfinished_runs(site):
-    """九个排队运行之后同时提交三个新触发只能再接受一个，另外两个必须返回容量上限；安装锁使计数与入队原子化，
-    同键重试仍能读取已接受回执而不消耗第十一个运行名额。
+    """After nine queued runs, three new triggers submitted together can accept only one more.
+
+    The other two must return the capacity limit; the installation lock makes counting and enqueueing atomic, and a
+    same-key retry can still read the accepted receipt without consuming an eleventh run slot.
     """
 
     c, db, ws, _, plan = await plan_fixture(site)
@@ -835,8 +869,11 @@ async def test_parallel_admission_never_exceeds_ten_unfinished_runs(site):
 
 
 async def test_terminal_prior_run_with_quarantined_process_blocks_another_runtime(site):
-    """前驱租约过期成为逻辑终态后，另一台空闲设备仍不可领取同计划后继运行；只有管理员记录物理停止并安全释放占用后才继续
-    ，证明串行条件不只是 Run 状态或同设备容量碰巧不足。
+    """After the predecessor lease expires into a logical terminal state.
+
+    Another idle device still cannot claim the same plan's successor; execution continues only after an administrator
+    records the physical stop and safely releases occupancy, proving the serial condition is not merely run state or the
+    same device's capacity happening to be insufficient.
     """
 
     c, db, ws, first, plan = await plan_fixture(site)
@@ -902,8 +939,11 @@ async def test_terminal_prior_run_with_quarantined_process_blocks_another_runtim
 
 
 async def test_plan_nested_references_archival_and_cookie_csrf_fail_closed(site):
-    """计划管理不能把环境版本当套件、使用不存在角色或越过设备作用域，归档需当前修订并阻止后续触发；普通浏览器写入仍要求
-    CSRF，而执行令牌范围不能因为知道另一个计划编号而扩大。
+    """Plan management cannot treat an environment version as a suite, use a nonexistent role.
+
+    Or exceed the device scope; archiving requires the current revision and blocks later triggers; ordinary browser
+    writes still require CSRF, and an execution token's scope cannot widen just because another plan identifier is
+    known.
     """
     c, _, ws, _, plan = await plan_fixture(site)
     path = f"/api/v1/workspaces/{ws}/execution-plans"
@@ -943,8 +983,11 @@ async def test_plan_nested_references_archival_and_cookie_csrf_fail_closed(site)
 
 
 async def test_plan_management_rejects_bearer_instead_of_falling_back_to_cookie(site):
-    """即使请求同时携带有效管理员 Cookie 和 CSRF，计划管理也不能忽略显式 Bearer 后退回员工权限；
-    执行令牌的管理请求必须失败关闭，调用方只有移除错误认证协议才能按普通浏览器会话编辑。
+    """Even when a request carries a valid administrator Cookie and CSRF together.
+
+    Plan management cannot ignore an explicit Bearer and fall back to employee permission; a management request with an
+    execution token must fail closed, and the caller can edit as an ordinary browser session only after removing the
+    wrong authentication scheme.
     """
     c, _, ws, _, plan = await plan_fixture(site)
     response = await c.get(
@@ -955,8 +998,10 @@ async def test_plan_management_rejects_bearer_instead_of_falling_back_to_cookie(
 
 
 async def test_token_management_rejects_explicit_bearer_with_valid_employee_cookie(site):
-    """令牌列表和签发都只接受员工会话，即使同一请求有有效 Cookie 与 CSRF 也不能忽略显式无效或有效执行 Bearer；
-    移除认证头后普通管理流程仍可成功，而缺少 CSRF 的签发继续失败关闭。
+    """Token listing and issuance accept only an employee session; even if the same request has a valid Cookie and CSRF.
+
+    An explicit invalid or valid execution Bearer cannot be ignored; after removing the authentication header, the
+    ordinary management flow still succeeds, while issuance missing CSRF continues to fail closed.
     """
     c, _, ws, _, plan = await plan_fixture(site)
     account, token = await service_token(c, ws, plan)
@@ -980,7 +1025,10 @@ async def test_token_management_rejects_explicit_bearer_with_valid_employee_cook
 
 
 async def test_resolve_plan_matches_configuration_beyond_first_page(site):
-    """同名计划超过第一页时仍须精确复用配置，第二次解析不同配置应独立创建并保留原有全部计划。"""
+    """When same-named plans exceed the first page, reuse the configuration exactly.
+
+    A second resolution with a different configuration creates independently and retains all existing plans.
+    """
     c, _, ws, _, initial = await plan_fixture(site)
     path = f"/api/v1/workspaces/{ws}/execution-plans"
     selection = {

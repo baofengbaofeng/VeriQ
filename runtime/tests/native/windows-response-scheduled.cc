@@ -1,6 +1,8 @@
 /**
- * 本测试编译体在真实响应写入之后暂停会话线程，观测关闭对同一线程执行真实取消却尚无同步 I/O 的窗口；它保留生产读写与关闭
- * 算法，正式 addon 不含包装器或测试事件，也不声称两个二进制逐字节相同。
+ * This test compilation unit pauses the session thread after the real response write, observing the window where close
+ * performs a real cancel on the same thread while no synchronous I/O exists yet; it retains the production read/write
+ * and close algorithms, and the production addon contains no wrapper or test event and is not claimed to be
+ * byte-identical to the other binary.
  */
 #include "windows-schedule.h"
 #include <napi.h>
@@ -12,8 +14,9 @@
 
 namespace veriq_test {
 /**
- * 三个私有事件只服务一个独立 Agent 的单次响应会话，真实线程标识在发布状态时一起保存；固定端点前缀后的随机 nonce 绑定测
- * 试控制器，不从全局环境获取能力，也不开放任意事件名称。
+ * The three private events serve only a single response session of one independent Agent, and the real thread identity
+ * is saved together with the published state; a random nonce after the fixed endpoint prefix binds the test
+ * controller, and capability is not obtained from the global environment nor are arbitrary event names exposed.
  */
 struct ResponseSchedule {
     veriq::Handle ready, missed, release;
@@ -23,8 +26,10 @@ struct ResponseSchedule {
 };
 static std::atomic<ResponseSchedule*> responseSchedule{nullptr};
 /**
- * 只有原算法完成真实响应写入才进入此门，测试状态持续存活到模块卸载以覆盖关闭线程的观察；五秒内未得到显式放行必须失败，
- * 不把超时当作已复现取消窗口，也不替代下一次真实系统调用。
+ * This gate is entered only after the original algorithm completes the real response write, and test state lives until
+ * module unload to cover close-thread observation; failure to receive an explicit release within five seconds must
+ * fail, and a timeout is not treated as a reproduced cancellation window or a substitute for the next real system
+ * call.
  */
 static void responseWritten(const std::wstring& name) {
     const std::wstring prefix = L"\\\\.\\pipe\\veriq-close-";
@@ -37,8 +42,9 @@ static void responseWritten(const std::wstring& name) {
         "NATIVE_TEST_RESPONSE_GATE_TIMEOUT");
 }
 /**
- * 包装器始终调用真实取消接口，只在目标确为已暂停的响应线程且内核返回 ERROR_NOT_FOUND 时记录阶段；随后恢复原始错误码，不
- * 伪造取消成功，也不让其他线程或其他失败满足测试前提。
+ * The wrapper always calls the real cancel interface and records the stage only when the target is exactly the paused
+ * response thread and the kernel returns ERROR_NOT_FOUND; it then restores the original error code, without forging
+ * cancellation success or allowing another thread or another failure to satisfy the test precondition.
  */
 static BOOL cancelSynchronousIo(HANDLE thread) {
     const BOOL result = ::CancelSynchronousIo(thread);

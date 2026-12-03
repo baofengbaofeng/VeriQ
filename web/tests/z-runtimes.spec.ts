@@ -8,7 +8,8 @@ import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// 测试报告只提取符合 CLI 固定格式的错误码，避免把可能含验证码或注册凭据的原始进程输出写入报告。
+// The test report extracts only error codes conforming to the CLI's fixed format, avoiding writing raw process
+// output that may contain verification codes or registration credentials into the report.
 function runtimeFailureCode(stderr: string) {
     return /^VeriQ: ([A-Z][A-Z0-9_]{2,99})\. Check doctor, connectivity and current authorization, then retry\.$/m.exec(
         stderr,
@@ -61,7 +62,7 @@ async function attachDoctorChecks(directory: string, origin: string) {
 }
 
 /**
- * 通过真实工作区搜索选择测试空间，再从该空间验证设备操作。
+ * Select the test space through real workspace search, then verify device operations from that space.
  */
 async function selectRuntimeWorkspace(page: Page, workspaceId: string) {
     await page.goto("/runtimes");
@@ -70,7 +71,8 @@ async function selectRuntimeWorkspace(page: Page, workspaceId: string) {
 }
 
 /**
- * 通过真实部署账号接口签发令牌，确认创建与禁用需要关闭结果弹窗，令牌仍仅在原有的一次性窗口内显示。
+ * Issue a token through the real deployment account API, confirming creation and disabling require closing the
+ * result dialog, and the token still shows only in the original one-time window.
  */
 test("Runtime account operations retain the one-time enrollment token dialog", async ({ page }) => {
     await installed(page);
@@ -153,7 +155,8 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
     let stdout = "";
     let stderr = "";
     const issuedCode = Promise.withResolvers<string>();
-    // 进程完成真实自检并收到登记回执后才输出审批码，使用标准输出或退出事件等待，沿用用例的总期限。
+    // Output the approval code only after the process completes a real self-check and receives the
+    // registration receipt, waiting on standard output or the exit event and reusing the case's overall deadline.
     child.stdout.on("data", (chunk) => {
         stdout += String(chunk);
         const code = /^Approval code: ([A-Z2-7]{12})\r?\n/m.exec(stdout)?.[1];

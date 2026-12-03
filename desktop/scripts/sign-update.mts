@@ -5,12 +5,16 @@ import { parseDesktopRelease, readBoundedRegularFile } from "@veriq/runtime/desk
 import { verifyUpdateEnvelope } from "../src/main/update.ts";
 
 /**
- * 发布者必须显式提供已经保管的 Ed25519 私钥与经过审核的更新正文，本命令只产生标准签名封套而不申请密钥、证书或发布权限
- * ；正文仍通过当前发行公钥和全部目标兼容约束，不能签出 GUI 自己不会接受的更新策略。私钥从独立绝对路径读取，
- * 不通过 argv、日志或生成物回显任何密钥内容。POSIX 私钥必须属于当前用户并禁止组和其它用户访问，链接与多硬链接均拒绝。
- * Windows 私钥访问依赖原生发布账户 ACL，正式密钥操作前仍须独立完成该环境审查。输出只允许新文件，
- * 重签或修订必须另选路径，已有发布材料不会被隐式覆盖。此命令不执行原生代码签名，installer 的 Authenticode/pkg 签名由既
- * 有平台工具独立完成。
+ * The publisher must explicitly provide the Ed25519 private key they already hold and an audited update payload; this
+ * command only produces the standard signed envelope and does not request keys, certificates, or publishing
+ * permissions. The payload must pass the current release public key and all target compatibility constraints, so it
+ * cannot sign an update policy the GUI itself would not accept. The private key is read from a separate absolute
+ * path, and no key content is echoed through argv, logs, or generated artifacts. A POSIX private key must belong to
+ * the current user and deny group and other access; links and multiple hard links are all rejected. Windows private
+ * key access relies on the native publishing-account ACL, and that environment review must still be completed
+ * independently before formal key operations. Output permits only new files, so re-signing or revision must choose
+ * another path and existing release material is never implicitly overwritten. This command does not perform native
+ * code signing; the installer's Authenticode/pkg signing is completed independently by existing platform tools.
  */
 async function main(): Promise<void> {
     const flags = new Map<string, string>();

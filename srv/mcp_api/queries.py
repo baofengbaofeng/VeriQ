@@ -1,4 +1,7 @@
-"""共享 MCP 员工查询的工作区授权、分页参数和输出字段约束，供各业务目录绑定现有查询入口。"""
+"""Share MCP employee query workspace authorization, paging parameters, and output field constraints.
+
+Business catalogs bind their existing query entry points through them.
+"""
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -24,12 +27,18 @@ WORKSPACE = {"workspaceId": IDENTIFIER}
 
 
 def page_args(args: JsonObject) -> Page:
-    """使用与 REST 一致的默认页码和每页数量，将搜索词去除首尾空白后交给共用的后端分页对象。"""
+    """Use REST-consistent default page and page size.
+
+    The search term is trimmed and handed to the shared backend paging object.
+    """
     return Page(args.get("page", 1), args.get("size", 25), args.get("q", "").strip())
 
 
 def object_schema(fields: JsonObject, required: tuple[str, ...] = ()) -> JsonObject:
-    """由领域调用方显式声明对象的允许字段与必填键，并关闭额外属性，使派生契约能够继续收紧字段范围。"""
+    """Let the domain caller explicitly declare allowed fields and required keys.
+
+    Additional properties are closed so derived contracts can further tighten the field scope.
+    """
     return {
         "type": "object",
         "properties": fields,
@@ -47,7 +56,10 @@ def orm_query_operation(
     outputs: JsonObject,
     paginated: bool = False,
 ) -> OrmReadOperation:
-    """为原生查询复用工作区与分页契约，在同一 Django 事务内复核员工成员权限后执行领域读取。"""
+    """Reuse the workspace and paging contracts for native queries.
+
+    Domain reads run after rechecking employee membership permission in the same Django transaction.
+    """
 
     def execute(alias: str, employee_id: str, args: JsonObject) -> JsonObject:
         from srv.workspaces.services.access_orm import authorize_workspace_member

@@ -3,8 +3,9 @@ import test from "node:test";
 import { authorizeSender } from "../src/main/ipc/scope.ts";
 
 /**
- * 可信来源是当前窗口的顶层框架加本地固定文档，单独比对应用协议或窗口编号不足以防止子框架代为调用；这些行为断言不依赖
- * Electron 二进制是否已安装。
+ * A trusted source is the current window's top-level frame plus a local fixed document; comparing only the app
+ * protocol or window id is not enough to prevent a subframe from invoking on its behalf; these behavioral
+ * assertions do not depend on whether the Electron binary is installed.
  */
 test("the owned main frame can invoke its bundled local entry", () => {
     const frame = {};

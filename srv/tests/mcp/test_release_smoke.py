@@ -1,4 +1,7 @@
-"""核对启用独立 MCP 进程所用的部署模板、默认配置和 Shell 启动入口保持一致的进程选择语义。"""
+"""Verify that the deployment template, default configuration.
+
+Shell startup entry point used to enable the independent MCP process all keep consistent process-selection semantics.
+"""
 
 import json
 from pathlib import Path
@@ -8,7 +11,10 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_release_ships_independent_mcp_process(tmp_path):
-    """检查系统服务、容器和示例配置中的 MCP 入口，并运行启动脚本核对传给 Python 的参数。"""
+    """Check the MCP entry point in the system service, container, and example configuration.
+
+    Run the startup script to verify the arguments passed to Python.
+    """
     deploy = ROOT / "deploy"
     service = (deploy / "veriq-mcp.service").read_text()
     assert "After=network-online.target veriq-migrate.service" in service

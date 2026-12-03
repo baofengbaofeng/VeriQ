@@ -36,8 +36,10 @@ import {
 } from "../src/distribution/manifest-v2.ts";
 
 /**
- * 私有事务把磁盘、来源身份和当前候选生命周期集中在一个拥有者中，扫描器不能自行选择输出根或删除路径；输入仍按固定配方重
- * 新读取，随机名字与标记只用于清理归属而不授予后续执行能力。
+ * The private transaction centralizes disk, source identity, and current candidate lifecycle in one
+ * owner, and a scanner cannot choose an output root or delete a path itself. Input is still reread by
+ * the fixed recipe; random names and markers serve only cleanup ownership and grant no later
+ * execution ability.
  */
 export class ArchiveTransaction {
     readonly nonce = randomUUID();
@@ -65,8 +67,10 @@ export class ArchiveTransaction {
     private closureUnconfirmed = false;
     private scratchCreated = false;
     /**
-     * 路径和信号已由入口在首次等待之前固定，这里只派生本次随机目录与独占锁名；构造函数不进行任何异步写入，因此准入失败
-     * 不会留下缺少身份记录的候选或可被误接管的事务元数据。
+     * Paths and signals are already fixed by the entry before the first wait, and this only derives
+     * this run's random directory and exclusive lock name. The constructor performs no async write, so
+     * an admission failure leaves neither a candidate missing its identity record nor transaction
+     * metadata that could be mistakenly taken over.
      */
     constructor(
         readonly inputRoot: string,
@@ -80,15 +84,19 @@ export class ArchiveTransaction {
         this.scratch = join(outputParent, `.veriq-${candidateName}-${this.nonce}`);
     }
     /**
-     * 每个真实等待与数据块周围都调用相同取消检查，首个信号后不再准入新写入；已确认提交的目录不因后来取消而撤回，发布前
-     * 的最后检查由 publish 明确执行，阶段诊断始终保持固定英文分类。
+     * The same cancellation check runs around every real wait and data chunk, and no new write is
+     * admitted after the first signal. A directory already confirmed committed is not withdrawn
+     * because of later cancellation; publish explicitly performs the last pre-publication check, and
+     * phase diagnostics always keep a fixed English classification.
      */
     check() {
         if (this.signal?.aborted && !this.committed) this.fail("PAYLOAD_CANCELLED");
     }
     /**
-     * 所有事务拒绝统一携带实际阶段和最终候选路径，不拼接压缩库消息或原始输入正文；cleanup 只由已执行且确认的资源关闭及
-     * 归属检查产生，默认尚未清理时不能预先声称删除已成功完成。
+     * Every transaction rejection uniformly carries the actual phase and final candidate path,
+     * concatenating no compression-library message or raw input body. cleanup results only from
+     * executed and confirmed resource closure plus ownership checks; when nothing has been cleaned up
+     * yet, it must not claim deletion has already succeeded.
      */
     fail(code: PayloadErrorCode, cleanup: Cleanup = "NOT_NEEDED", causeCode: string | null = null): never {
         throw new RuntimePayloadError(code, causeCode, cleanup, {
@@ -97,9 +105,10 @@ export class ArchiveTransaction {
         });
     }
     /**
-     * 根目录复用已核 reader 的逐级无链接及 ASAR 检查，输入输出必须是互不覆盖的真实绝对路径；受控父目录由调用者持有，本
-     * 实现明确只检测已观察替换，不把普通 JS rename 描述为恶意同 UID 下的原子独占原
-     * 语。
+     * The root directory reuses the verified reader's step-by-step no-link and ASAR checks, and input
+     * and output must be real absolute paths that do not overlap. The controlled parent is held by the
+     * caller; this implementation explicitly detects only observed replacement and does not describe
+     * ordinary JS rename as an atomic exclusivity primitive against a malicious same UID.
      */
     async initialize() {
         this.check();
@@ -154,8 +163,10 @@ export class ArchiveTransaction {
         }
     }
     /**
-     * 不存在检查只把明确 ENOENT 当作空位置，其它系统错误必须传播并停止事务；检查既在独占锁之前执行也紧邻 rename 再执行
-     * ，避免把已有目录或符号链接当作可覆盖的旧候选而悄悄删除。
+     * The absence check treats only explicit ENOENT as an empty position; any other system error must
+     * propagate and stop the transaction. The check runs both before the exclusive lock and again
+     * immediately before rename, avoiding treating an existing directory or symlink as an
+     * overwritable old candidate and silently deleting it.
      */
     private async absent(path: string) {
         try {
@@ -167,8 +178,10 @@ export class ArchiveTransaction {
         this.check();
     }
     /**
-     * 固定空间模型使用真实剩余写入量和保守元数据占用，额外预留至少十六 MiB 而不要求十六 GiB 空闲；每阶段重新制定计划，
-     * 每个新条目及八 MiB 数据写入后再次查询，实际 ENOSPC 与配额错误仍会失败关闭。
+     * The fixed space model uses the real remaining writable amount and conservative metadata
+     * occupancy, reserving at least sixteen MiB extra without requiring sixteen GiB free. A plan is
+     * remade per phase and queried again after each new entry and every eight MiB written; a real
+     * ENOSPC or quota error still fails closed.
      */
     async plan(bytes: number, entries: number) {
         if (!Number.isSafeInteger(bytes) || bytes < 0 || !Number.isSafeInteger(entries) || entries < 0)
@@ -177,8 +190,10 @@ export class ArchiveTransaction {
         await this.checkSpace();
     }
     /**
-     * 空闲量以 statfs 可用块计算并使用 BigInt 避免设备块乘积失去整数精度，调用者不能覆盖保留量或预算；本检查是保守计划
-     * 而非物理磁盘精确计量，不能因此忽略后续真实写入失败或删除他人候选腾空间。
+     * Free space is computed from statfs available blocks with BigInt so the device-block product keeps
+     * integer precision, and the caller cannot override the reserve or budget. This check is a
+     * conservative plan, not exact physical-disk measurement, so a later real write failure cannot be
+     * ignored and another candidate cannot be deleted to make space.
      */
     async checkSpace() {
         this.check();
@@ -190,8 +205,10 @@ export class ArchiveTransaction {
         this.sinceCheck = 0;
     }
     /**
-     * 目录只按已核可移植组件逐层建立，物理权限固定私有且不沿归档权限落盘；重复推导父目录共享同一已记录身份，任何外来同
-     * 名路径都会被 exclusive mkdir 拒绝，无法通过递归 mkdir 默默接受符号链接。
+     * Directories are created level by level only from verified portable components, with fixed private
+     * physical permissions not following archive permissions. A repeatedly derived parent shares the
+     * same recorded identity; any foreign same-name path is rejected by exclusive mkdir, and recursive
+     * mkdir cannot silently accept a symlink.
      */
     async mkdir(path: string) {
         if (!path || this.directories.has(path)) return;
@@ -202,9 +219,10 @@ export class ArchiveTransaction {
         await this.checkSpace();
         await mkdir(join(this.scratch, path), { mode });
         const directory = await open(join(this.scratch, path), constants.O_RDONLY | constants.O_NOFOLLOW);
-        // 目录权限或刷新失败必须作为第一错误继续向真实 intake 与 stage 边界传播，关闭只是独立收尾事实；即使真实 close
-        // 后又报告异常，也只记录清理不确定，不能把原 ENOSPC 或 EDQUOT 换成后来的
-        // EIO。
+        // A directory permission or flush failure must propagate as the first error to the real intake
+        // and stage boundaries; close is only an independent finalization fact. Even if a real close
+        // later reports an exception, only cleanup uncertainty is recorded; the original ENOSPC or
+        // EDQUOT is not replaced by the later EIO.
         let failed = false;
         let closeError: unknown;
         try {
@@ -228,8 +246,10 @@ export class ArchiveTransaction {
         this.remaining = Math.max(0, this.remaining - 4096);
     }
     /**
-     * 流写入只接受内部扫描器确认的相对路径，使用独占六百权限普通文件并分块写到完整长度；关闭确认前保留 writer 计数，任
-     * 何 sync 或 close 失败都会阻止安全清理声明，绝不把仍可能写入的目录递归删除。
+     * Stream writing accepts only relative paths confirmed by the internal scanner, using an exclusive
+     * six-hundred-permission regular file written in chunks to the full length. The writer count is
+     * retained until close confirmation; any sync or close failure blocks a safe-cleanup claim, and a
+     * directory that may still be written is never recursively deleted.
      */
     async write(path: string, chunks: AsyncIterable<Uint8Array>, expected?: Ref, requestedMode?: number) {
         let handle: FileHandle | undefined;
@@ -307,8 +327,11 @@ export class ArchiveTransaction {
         return result;
     }
     /**
-     * I 的来源观察在初次 b1a 成功后独立建立，保存实际消费文件与五树成员及全部父目录身份；它不继承 b1a 私有早期观察，也
-     * 不承诺发现两个观察边界间的同字节 inode 替换，最终仍重调 b1a 固定内容政策。
+     * I's source observation is established independently after the initial b1a succeeds, saving the
+     * actually consumed files, five-tree members, and all parent-directory identities. It does not
+     * inherit b1a's private early observation and does not promise to detect a same-byte inode
+     * replacement between two observation boundaries; it finally re-applies b1a's fixed content
+     * policy.
      */
     async observeSources(report: InputInspection) {
         const names = new Set(report.checkedEvidence.map((r) => r.path));
@@ -335,8 +358,10 @@ export class ArchiveTransaction {
         await this.registerSources(names);
     }
     /**
-     * 有限资产观察入口同步复制严格引用后才开始等待，最多八个普通文件并支持私有证据权限；登记只证明当前身份和长度，摘要
-     * 必须继续由 snapshot 的真实 held FD 流核验，不能把声明当作可信内容。
+     * The bounded asset observation entry synchronously copies strict references before starting to
+     * wait, with at most eight regular files and support for private evidence permissions. Registration
+     * proves only current identity and length; the digest must still be verified through the
+     * snapshot's real held-FD stream, and a declaration must not be treated as trusted content.
      */
     async observeRefs(refs: readonly Ref[]): Promise<void> {
         if (!Array.isArray(refs) || refs.length > 8) this.fail("PAYLOAD_LIMIT");
@@ -372,8 +397,10 @@ export class ArchiveTransaction {
         await this.registerSources(names, new Map(copied.map((r) => [r.path, r])));
     }
     /**
-     * 旧五树入口与新有限引用共用同一个身份登记点，重复观察绝不覆盖较早事实；旧入口仍保存全部链接和树成员，新入口才额外
-     * 限制普通文件权限与父目录，祖先身份收尾依然使用原本的比较政策。
+     * The legacy five-tree entry and the new bounded-reference path share the same identity registration
+     * point, and a repeated observation never overwrites earlier facts. The legacy entry still saves
+     * all links and tree members; only the new entry additionally restricts regular-file permissions
+     * and parents, and ancestor identity finalization still uses the original comparison policy.
      */
     private async registerSources(names: ReadonlySet<string>, refs?: ReadonlyMap<string, Ref>) {
         let hostParent = dirname(this.inputRoot);
@@ -413,8 +440,10 @@ export class ArchiveTransaction {
         }
     }
     /**
-     * 收尾重新观察同一来源身份集合，纳秒时间、长度、权限与 inode 均需保持一致，逻辑链接不解引用；所有归档复制和两遍解析
-     * 完成后才接受该事实，变化时不重试到某个偶然成功的版本。
+     * Finalization re-observes the same source identity set, with nanosecond time, length, permissions,
+     * and inode all required to match; logical links are not dereferenced. The fact is accepted only
+     * after all archive copying and both parse passes complete, and on a change it never retries until
+     * some accidental successful version.
      */
     async finishSources() {
         for (const [path, before] of this.ancestors) {
@@ -431,8 +460,10 @@ export class ArchiveTransaction {
         }
     }
     /**
-     * 原归档从重新观察的单链接普通文件描述符复制为独立快照，打开前后及收尾均核同一身份与完整原始摘要；复制绝不使用
-     * hardlink 或再次按外部路径提取，后续扫描只消费本事务快照。
+     * The original archive is copied into an independent snapshot from a re-observed single-link regular
+     * file descriptor, with the same identity and complete raw digest checked before opening, after
+     * opening, and at finalization. Copying never uses a hardlink or re-extracts by external path;
+     * later scanning consumes only this transaction's snapshot.
      */
     async snapshot(ref: Ref, destination: string) {
         this.check();
@@ -483,15 +514,20 @@ export class ArchiveTransaction {
         if (closeError !== undefined) throw closeError;
     }
     /**
-     * 次要关闭失败必须进入事务的可观察清理状态，不能被首个路径或内容错误覆盖成虚假成功；扫描器保留原始正式错误，同时用
-     * 该记录阻止删除尚未确认资源边界的 scratch，CLI 仍有独立五秒期限处理无法返回的关闭。
+     * A secondary close failure must enter the transaction's observable cleanup state and cannot be
+     * overridden into false success by an earlier path or content error. The scanner keeps the original
+     * official error while using this record to block deletion of scratch whose resource boundary is
+     * not yet confirmed; the CLI still has an independent five-second deadline for a close that cannot
+     * return.
      */
     noteCloseFailure() {
         this.closureUnconfirmed = true;
     }
     /**
-     * 固定容器不属于发行成员深度与长度预算，移除唯一内部前缀后仍逐组件检查完整逻辑路径；绝对路径、点组件和逃逸不会因为
-     * 容器豁免而放行，默认 intake 保持原有路径政策供后续单独整改。
+     * The fixed container is outside the release member depth and length budgets, and after removing
+     * the single internal prefix the complete logical path is still checked component by component.
+     * An absolute path, dot component, or escape is not allowed because of the container exemption,
+     * and the default intake keeps the existing path policy for later separate remediation.
      */
     private validatePath(path: string) {
         if (this.profile === "runtime" && path.startsWith("runtime/")) relative(path.slice(8));
@@ -499,8 +535,10 @@ export class ArchiveTransaction {
         else relative(path);
     }
     /**
-     * 只有最终 runtime 与临时 views 两个固定树使用可分发权限，其它证据和事务目录继续保持私有；权限由内部 profile 和路径
-     * 共同派生，不开放任意调用者 chmod 或可绕过 audit 的文件系统钩子。
+     * Only the two fixed trees, final runtime and temporary views, use distributable permissions; other
+     * evidence and transaction directories remain private. Permissions are derived jointly from the
+     * internal profile and path, exposing no arbitrary caller chmod or filesystem hook that could
+     * bypass audit.
      */
     private publicPath(path: string) {
         return (
@@ -509,8 +547,10 @@ export class ArchiveTransaction {
         );
     }
     /**
-     * Chrome 链接只接受已独立核验布局中明确列出的 Framework 成员，真实普通树先写完再落地精确原目标；登记集合被 audit 逐
-     * 项读回，其它任何链接路径都不能借该方法获得一般文件系统写权限。
+     * Chrome links accept only Framework members explicitly listed in the independently verified layout,
+     * and the real regular tree is written completely before the exact original target lands. The
+     * registered set is read back item by item by audit; no other link path can use this method to gain
+     * general filesystem write permission.
      */
     async createChromeLinks(layout: MacChromeLayout) {
         if (this.profile !== "runtime") this.fail("PAYLOAD_PATH");
@@ -522,9 +562,10 @@ export class ArchiveTransaction {
         }
     }
     /**
-     * 临时 npm alias 只有原收据明确声明并且每跳原始链接都与本次 intake 完全一致时才建立，终点必须是真实普通文件且等于
-     * bin 目标；链接仅用于物理内容核验并归一到投影内目标，最终 Runtime 不复制它
-     * 们。
+     * A temporary npm alias is created only when the original receipt declares it explicitly and every
+     * original link hop matches this intake exactly, and the endpoint must be a real regular file equal
+     * to the bin target. Links serve only physical content verification and are normalized to
+     * projection-internal targets; the final Runtime does not copy them.
      */
     async createProjectionBinAliases(node: NodeReceipt, members: readonly ArchiveMember[]) {
         if (this.profile !== "work") this.fail("PAYLOAD_PATH");
@@ -570,9 +611,12 @@ export class ArchiveTransaction {
         }
     }
     /**
-     * 依赖 producer 只能重建已有 bin 计划精确声明的原始别名链接，目标必须是同一事务已写入并匹配摘要的普通成员；不能用本
-     * 入口为包目录、任意源码或未纳入图的路径建立一般链接能力。
-     * 公开赢家和保留私有命名空间的合法性仍由完整 graph 核验，事务这里只负责精确目标与受控视图所有权。
+     * The dependency producer may rebuild only the original alias links precisely declared by the
+     * existing bin plan, and the target must be a regular member already written by the same
+     * transaction with a matching digest. This entry cannot establish general link capability for a
+     * package directory, arbitrary source, or path outside the graph.
+     * The legality of the public winner and reserved private namespace is still verified by the
+     * complete graph; the transaction here only owns exact targets and controlled-view ownership.
      */
     async createDependencyInputLinks(bins: readonly Bin[], links: readonly LinkFact[]) {
         if (this.profile !== "work") this.fail("PAYLOAD_PATH");
@@ -593,8 +637,10 @@ export class ArchiveTransaction {
         }
     }
     /**
-     * 有限消费者完成各自政策检查之后才进入同一个私有链接写入点，逐级父目录必须为本事务已登记的真实目录；链接与文件目录
-     * 集合互斥，原始目标在 audit 中逐字读回而不会被当作目录递归跟随。
+     * Bounded consumers enter the same private link-write point only after completing their own policy
+     * checks, and each parent directory must be a real directory registered by this transaction. Link
+     * and file-directory sets are mutually exclusive; the original target is read back verbatim in
+     * audit and never recursively followed as a directory.
      */
     private async trackedLink(path: string, target: string) {
         this.validatePath(path);
@@ -613,8 +659,10 @@ export class ArchiveTransaction {
         this.check();
     }
     /**
-     * 每个快照与普通输出都通过 held FD 再次完整流 hash，目录则精确枚举已拥有集合拒绝额外或缺失路径；最终路径复核不受已
-     * 提交后取消影响，无法确认内容时保留发布事实并返回提交不确定错误。
+     * Every snapshot and regular output is fully stream-hashed again through a held FD, while a
+     * directory precisely enumerates its owned set and rejects extra or missing paths. Final-path
+     * re-verification is not affected by cancellation after commit; when content cannot be confirmed,
+     * the publication fact is retained and a commit-uncertain error is returned.
      */
     async audit(root = this.scratch) {
         const expected = new Set([...this.directories, ...this.outputs.keys(), ...this.links.keys()]);
@@ -676,8 +724,10 @@ export class ArchiveTransaction {
         if (expected.size) this.fail("PAYLOAD_SOURCE_CHANGED");
     }
     /**
-     * 发布前刷新所有私有目录并再核自有根与锁，然后紧邻 rename 检查不存在和取消；rename 一旦开始即进入不确定边界，任何失
-     * 败或最终复核失败都不冒充已回滚，也不会递归删除可能已经发布的目录。
+     * Before publication all private directories are flushed and the owned root and lock rechecked, then
+     * absence and cancellation are checked immediately before rename. Once rename starts it enters an
+     * uncertain boundary; any failure or final re-verification failure never impersonates a rollback and
+     * never recursively deletes a directory that may already be published.
      */
     async publish(): Promise<Cleanup> {
         if (this.profile !== "intake" && !this.runtimePolicy) this.fail("PAYLOAD_PATH");
@@ -736,9 +786,11 @@ export class ArchiveTransaction {
         return this.cleanup();
     }
     /**
-     * Runtime 发布复用原独占锁和 rename 边界，但锁收尾前还必须在真正最终目录执行完整 D3a 并匹配同一 manifest 摘要；提交
-     * 后无法核验时保留候选并报告不确定，绝不通过替换旧临时 root 字段冒充最
-     * 终物理观察。
+     * Runtime publication reuses the original exclusive lock and rename boundary, but before lock
+     * finalization it must also run the complete D3a in the real final directory and match the same
+     * manifest digest. When verification is impossible after commit, the candidate is retained and
+     * uncertainty reported; replacing an old temporary root field must never impersonate the final
+     * physical observation.
      */
     async publishRuntime(policy: {
         arch: MacRuntimeArch;
@@ -756,8 +808,10 @@ export class ArchiveTransaction {
         return { cleanup, inventory: this.finalInventory };
     }
     /**
-     * 清理归属以真实父目录、随机根 inode、独占锁 inode 与 nonce 字节共同确认，标记本身不允许接管旧目录；被观察到替换或
-     * 尚有 writer 时拒绝删除，成功提交后只收尾锁而永远保留最终内容。
+     * Cleanup ownership is confirmed jointly by the real parent directory, random root inode, exclusive
+     * lock inode, and nonce bytes; the marker alone does not authorize taking over an old directory.
+     * Deletion is refused when a replacement is observed or a writer remains, and after a successful
+     * commit only the lock is finalized while the final content is always retained.
      */
     private async owned() {
         if (!this.parentIdentity || !sameNode(this.parentIdentity, await lstat(this.outputParent, { bigint: true })))
@@ -777,8 +831,10 @@ export class ArchiveTransaction {
         }
     }
     /**
-     * 仅当前事务持有的目录与锁可进入删除流程，所有写句柄关闭和原始身份确认是前置条件；清理失败只返回 INCOMPLETE 而不覆
-     * 盖原始拒绝分类，既有候选、输入以及其它随机目录都不会按名字模式扫描回收。
+     * Only directories and locks held by the current transaction may enter deletion, and closing all
+     * write handles plus confirming the original identity are preconditions. A cleanup failure returns
+     * only INCOMPLETE without overriding the original rejection classification; existing candidates,
+     * inputs, and other random directories are never scanned and reclaimed by name pattern.
      */
     async cleanup(): Promise<Cleanup> {
         if (!this.lock && !this.rootIdentity && !this.scratchCreated) return "NOT_NEEDED";
@@ -825,15 +881,19 @@ export class ArchiveTransaction {
 }
 
 /**
- * 身份比较区分会随目录正常写入变化的时间与固定归属字段，根和父目录只比较后者；普通源文件使用完整纳秒事实，避免同长度重
- * 写或权限改变在重新 hash 相同内容后被当作从未变化。
+ * Identity comparison distinguishes time fields that change with normal directory writes from fixed
+ * ownership fields, and roots and parents compare only the latter. A regular source file uses
+ * complete nanosecond facts, preventing a same-length rewrite or permission change from being treated
+ * as unchanged after re-hashing identical content.
  */
 function sameNode(a: BigIntStats, b: BigIntStats) {
     return a.dev === b.dev && a.ino === b.ino && a.mode === b.mode && a.uid === b.uid && a.gid === b.gid;
 }
 /**
- * 完整来源比较额外保留链接数、长度与纳秒修改状态，读取不会改变参与比较的 atime；这些字段形成有界观察证据，不提供敌对同
- * UID 目录替换时不存在的原子整树快照保证。
+ * Full source comparison additionally retains link count, length, and nanosecond modification state,
+ * and reading does not change the atime participating in comparison. These fields form bounded
+ * observation evidence and provide no atomic whole-tree snapshot guarantee that does not exist under
+ * adversarial same-UID directory replacement.
  */
 function sameIdentity(a: BigIntStats, b: BigIntStats) {
     return (
@@ -841,15 +901,20 @@ function sameIdentity(a: BigIntStats, b: BigIntStats) {
     );
 }
 /**
- * 错误码提取只接受对象上的字符串系统分类，公开错误映射另外使用白名单；这里不读取或传播底层 message，避免压缩库或文件系
- * 统把不受信任归档路径及输入正文拼入英文诊断。
+ * Error-code extraction accepts only a string system classification on the object, and public error
+ * mapping separately uses an allowlist. This neither reads nor propagates an underlying message,
+ * preventing a compression library or filesystem from splicing untrusted archive paths and input
+ * bodies into English diagnostics.
  */
 export function errno(error: unknown): string | null {
     return error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : null;
 }
 /**
- * 受控文件系统错误在真实写入边界先分类，避免经过压缩适配器后被误当格式错误；仅固定 errno 白名单可产生 IO 或空间不足，压
- * 缩库与未知错误返回空值保留原解释路径，首个分类与次要关闭不确认分别记录。
+ * Controlled filesystem errors are classified at the real write boundary first, avoiding being
+ * mistaken for format errors after passing a compression adapter. Only the fixed errno allowlist can
+ * produce IO or insufficient-space; a compression-library or unknown error returns null and keeps the
+ * original interpretation path, with the first classification and secondary close uncertainty
+ * recorded separately.
  */
 export function controlledIoFailure(error: unknown): Readonly<{ code: PayloadErrorCode; causeCode: string }> | null {
     const code = errno(error);
@@ -877,8 +942,10 @@ export function controlledIoFailure(error: unknown): Readonly<{ code: PayloadErr
     };
 }
 /**
- * 独占锁标识使用同一个无链接 held FD 有界读取，仅接受当前事务的短 nonce 长度；它与目录和锁 inode 检查组合使用，不把任意
- * 同名字 JSON 或用户可写标记解释为清理其它目录的权限。
+ * The exclusive-lock identifier is read bounded through the same link-free held FD and accepts only
+ * the short nonce length of the current transaction. It combines with directory and lock inode checks
+ * and never interprets an arbitrary same-name JSON or user-writable marker as permission to clean up
+ * another directory.
  */
 async function readSmall(path: string) {
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);

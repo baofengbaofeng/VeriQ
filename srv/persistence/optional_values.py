@@ -1,4 +1,7 @@
-"""使用存在标记和统一的空时间表达物理可选值，使数据库能区分实际记录的时间和逻辑上的缺失状态。"""
+"""Use presence flags and a unified absent-time representation for physical optional values.
+
+The database can distinguish an actually recorded time from a logical missing state.
+"""
 
 from datetime import datetime
 

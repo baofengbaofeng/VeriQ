@@ -1,4 +1,5 @@
-# 设备注册和授权用例复用认证套件的站点夹具，在同一个专用 MySQL 测试库中沿用表归属检查和清理流程。
+# Device enrollment and authorization tests reuse the authentication suite's site fixture, following
+# the same table-ownership checks and cleanup flow in the dedicated MySQL test database.
 import sys
 from pathlib import Path
 

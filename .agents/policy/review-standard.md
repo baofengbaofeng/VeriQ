@@ -1,91 +1,108 @@
 # Review Standard
 
-规定代码与规格审查的职责、必查项与拒绝标准，避免「看起来绿」的合入。
+Define the responsibilities, mandatory checks and rejection criteria for code and specification review, preventing merges
+that only "look green".
 
-## 1. 角色
+## 1. Roles
 
-| 角色 | 职责 |
+| Role | Responsibilities |
 | --- | --- |
-| 实现者 | 按切片交付；自检清单；如实报告限制 |
-| 协调者 | 拆分任务、集成、向用户确认未决项、组织审查 |
-| 审查者 | 对照规格与规范检查行为、安全、测试与注释实质 |
+| Implementer | Deliver by slice; self-check; report limitations truthfully |
+| Coordinator | Split tasks, integrate, confirm open items with the user, organize reviews |
+| Reviewer | Check behavior, security, tests and comment substance against the specification and standards |
 
-实现者不得自审自合；涉及安全/停止/契约的变更须有独立审查意见。
+Implementers must not review and merge their own work; changes involving security/stop proof/contracts require an
+independent review opinion.
 
-## 2. 审查输入
+## 2. Review Inputs
 
-- 任务简报与所属规格章节
-- diff 与测试输出（含失败史，不只最终绿）
-- 契约/生成物是否同步
-- ADR 是否需要新增或更新
-- 平台声明（是否触及 Darwin 停止范围、IPC、凭证等）
+- The task brief and the relevant specification section
+- The diff and test output (including failure history, not just the final green)
+- Whether contracts/generated artifacts are synchronized
+- Whether an ADR needs to be added or updated
+- Platform declarations (whether Darwin stop scope, IPC, credentials and similar are touched)
 
-## 3. 必查清单
+## 3. Mandatory Checklist
 
-### 3.1 正确性与范围
+### 3.1 Correctness and Scope
 
-- [ ] 实现未越出批准范围；未把局部闭环宣称为完整模块交付
-- [ ] 失败关闭点与规格一致
-- [ ] 无无关大重构混入
+- [ ] The implementation stays within the approved scope; a partial closed loop is not presented as a complete module
+  delivery
+- [ ] Fail-closed points match the specification
+- [ ] No unrelated large refactor is mixed in
 
-### 3.2 安全与授权
+### 3.2 Security and Authorization
 
-- [ ] Workspace / 角色校验完整
-- [ ] 无密钥、token、明文凭证进入仓或日志
-- [ ] Electron IPC / 上传路径 / 维护接口未引入后门
+- [ ] Workspace/role checks are complete
+- [ ] No secrets, tokens or plaintext credentials enter the repository or logs
+- [ ] Electron IPC/upload paths/maintenance interfaces introduce no back door
 
-### 3.3 测试诚实性
+### 3.3 Test Honesty
 
-- [ ] 存在可观察行为测试；关键负例存在
-- [ ] 无固定 sleep 用于同步或掩盖问题，无假报告、弱断言、缺夹具假绿
-- [ ] 产品重试/UNSTABLE/停止 scope 语义未被测试配置扭曲
+- [ ] Observable behavior tests exist; key negative cases exist
+- [ ] No fixed sleep is used for synchronization or to hide problems, and there are no fake reports, weak assertions,
+  or fake green from missing fixtures
+- [ ] Product retry/UNSTABLE/stop-scope semantics are not distorted by test configuration
 
-### 3.4 工程与注释
+### 3.4 Engineering and Comments
 
-- [ ] 4 空格与工具链检查通过
-- [ ] `python3 scripts/line_width.py` 无超限，计算口径见[显示列宽的统一计算](./coding-standard.md#11-显示列宽的统一计算)
-- [ ] 中文注释实质合格（非灌水），符合[正文长度要求](./coding-standard.md#12-注释正文长度)，公开 API 已覆盖
-- [ ] 全仓注释覆盖率由 `scripts/comment_audit.py` 单独验证 **> 40%**。根目录 `pnpm lint` 中的 `lint:comments` 检查块注释排版。命令见[测试规范](./testing-standard.md)
-- [ ] 日志英文且无敏感字段
-- [ ] 锁文件与基线变更有理由
+- [ ] 4-space indentation and toolchain checks pass
+- [ ] `python3 scripts/line_width.py` reports no violations; see
+  [Unified Display-Column Width Calculation](./coding-standard.md#11-unified-display-column-width-calculation)
+- [ ] English comments are substantively adequate (not filler), comply with the
+  [body length requirement](./coding-standard.md#12-comment-body-length), and cover public APIs
+- [ ] Repository-wide comment coverage is verified separately with `scripts/comment_audit.py` at **> 40%**. The
+  `lint:comments` check in the root `pnpm lint` checks block-comment layout. For commands see the
+  [Testing Standard](./testing-standard.md)
+- [ ] Logs are English and contain no sensitive fields
+- [ ] Lockfile and baseline changes have a rationale
 
-### 3.5 文档与契约
+### 3.5 Documentation and Contracts
 
-- [ ] Schema/OpenAPI/类型/样例一致
-- [ ] 用户可见行为变更有文档或规格同步（若需要）
+- [ ] Schema/OpenAPI/types/samples are consistent
+- [ ] User-visible behavior changes have synchronized documentation or specification (if needed)
 
-### 3.6 分页、搜索与筛选
+### 3.6 Pagination, Search and Filtering
 
-- [ ] 列表及表格使用后端分页、搜索、筛选和稳定排序，草稿、导入映射、消息表格、采集预览及桌面本地历史均已纳入范围
-- [ ] HTTP、IPC 和临时查询使用 `page`、`size`，默认 `1`、`25` 且 `size` 最大 `100`，可直接请求指定页；现存游标列表的兼容与迁移状态明确
-- [ ] 前端未全量遍历后本地筛选或切页；后端先授权和筛选再分页，总数与当前条件及读取视图一致
-- [ ] 临时查询具备归属、版本和清理规则，编辑不依赖页内数组下标，遵守草稿保存与数据正文存储边界
-- [ ] 行为测试证明跨页搜索、直接跳页、条件切换和权限撤销正确，未用源码关键词匹配代替验收
+- [ ] Lists and tables use backend pagination, search, filtering and stable sorting; drafts, import mappings, message
+  tables, capture previews and desktop local history are all in scope
+- [ ] HTTP, IPC and temporary queries use `page`, `size`, defaulting to `1` and `25`, with a maximum `size` of `100`, and
+  can request a specific page directly; the compatibility and migration status of existing cursor lists is explicit
+- [ ] The frontend does not fetch everything and then filter or page locally; the backend authorizes and filters before
+  pagination, and the total matches the current conditions and read view
+- [ ] Temporary queries have ownership, version and cleanup rules; editing does not depend on in-page array indexes and
+  respects draft-save and data-body storage boundaries
+- [ ] Behavior tests prove cross-page search, direct page jumps, condition switches and permission revocation; source
+  keyword matching is not used as acceptance
 
-## 4. 明确拒绝标准
+## 4. Explicit Rejection Criteria
 
-出现下列情形应拒绝或要求返工：
+Reject or require rework in the following cases:
 
-- 静默改变范围、架构、许可证或平台停止保证
-- 将 Mac 受控停止证据表述为全后代排空
-- AI 输出自动发布或测试依赖未授权真实 Provider
-- 未经用户明确批准跳过提交钩子或禁用提交签名，强制推送主分支，提交密钥
-- 以占位 UI / TODO 模块 / 默认 skip 声称功能完成
-- 注释门禁靠粘贴口号「冲比例」
-- 新增或已声明完成迁移的列表仍在前端分页、搜索或筛选，使用 `cursor`、`limit` 替代 `page`、`size`，或通过前端逐页追游标伪装指定页查询
+- Silently changing scope, architecture, license or platform stop guarantees
+- Describing Mac controlled-stop evidence as a full descendant drain
+- Auto-publishing AI output, or tests depending on an unauthorized real Provider
+- Skipping commit hooks or disabling commit signing without explicit user approval, force pushing the main branch, or
+  committing secrets
+- Claiming a feature is complete with placeholder UI/TODO modules/default skips
+- Meeting the comment gate by pasting slogans to "pad the ratio"
+- New lists, or lists declared migrated, that still paginate, search or filter on the frontend, use `cursor`/`limit`
+  instead of `page`/`size`, or fake specific-page queries by chasing a cursor page by page on the frontend
 
-## 5. 审查结论写法
+## 5. Writing the Review Conclusion
 
-审查意见应区分：
+Review opinions should distinguish:
 
-- **阻断**：必须修复才能集成
-- **重要**：应在合入前修复或获协调者书面延期
-- **建议**：不阻断，记入后续
+- **Blocking**: must be fixed before integration
+- **Important**: should be fixed before merge or explicitly deferred in writing by the coordinator
+- **Suggestion**: non-blocking, recorded for follow-up
 
-结论中禁止把「未跑」写成「已通过」。对平台相关声明，须写明证据来自哪类机器/架构。
+The conclusion must never write "passed" for something "not run". For platform-related claims, state what kind of
+machine/architecture the evidence comes from.
 
-## 6. 代理相关
+## 6. Agent-Related
 
-- 子代理不负责最终合入裁决。
-- 协调者不得用「合理默认」代替用户对未决架构/范围的确认。
-- 审查发现规范冲突时，先停实现，升级文档或问用户。
+- Subagents do not make the final merge decision.
+- The coordinator must not substitute "reasonable defaults" for the user's confirmation of open architecture/scope.
+- When review finds a standards conflict, stop implementation first and escalate by updating documentation or asking the
+  user.

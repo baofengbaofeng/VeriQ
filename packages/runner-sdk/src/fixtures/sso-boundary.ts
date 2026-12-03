@@ -1,6 +1,8 @@
 /**
- * 浏览器在发出请求之前先检查目标与当前登录阶段，重定向子请求单独鉴权，禁止把密码表单重放到业务站。
- * Playwright Context 路由补齐单页面 DevTools 会话不覆盖的子框架、弹窗和 WebSocket。
+ * The browser checks the target and current login stage before sending requests, redirect subrequests are authorized
+ * separately, and the password form is not allowed to be replayed to the business site.
+ * Playwright Context routing covers subframes, popups, and WebSockets that a single-page DevTools session
+ * does not cover.
  */
 import { createHmac, randomBytes } from "node:crypto";
 import type { Page } from "@playwright/test";
@@ -8,7 +10,8 @@ import { identityTimeoutMs, SsoLineage, type Admission, type Owner } from "./sso
 import { applySsoDocumentPolicy, hasExactPolicyOrigin, type SsoDocumentResponse } from "./sso-response-policy.js";
 
 /**
- * 所有地址来自调用者已检查的冻结环境与认证配置，服务端可授权的站点不会因为请求中的重定向而新增。
+ * All addresses come from the caller's already-checked frozen environment and authentication configuration; sites the
+ * server may authorize are not added by redirects in requests.
  */
 export interface SsoNetworkScope {
     app: string;
@@ -36,7 +39,8 @@ interface PausedRequest extends SsoDocumentResponse {
 }
 
 /**
- * 公开安装接口只允许所选页面的网络途径保持活动，处理器保留至 Context 关闭，调用者不能提前卸除保护。
+ * The public installation interface allows only the selected page's network path to remain active; handlers are kept
+ * until the Context closes, and callers cannot remove protection early.
  */
 export async function guardSsoPage(
     page: Page,
@@ -45,7 +49,8 @@ export async function guardSsoPage(
     protect: (value: string) => void,
 ) {
     const context = page.context();
-    // 该原生响应策略仅在锁定的 Chromium 158 系列验收，未被验证的版本不得静默继续执行。
+    // This native response policy is only accepted on the locked Chromium 158 series; unverified versions must not
+    // silently continue execution.
     if (!/^158\.\d+\.\d+\.\d+$/u.test(context.browser()?.version() ?? "")) throw new Error("SSO_SCOPE_UNAVAILABLE");
     if (![scope.app, scope.api, scope.idp].every(hasExactPolicyOrigin)) throw new Error("SSO_SCOPE_UNAVAILABLE");
     const session = await context.newCDPSession(page);
@@ -69,7 +74,8 @@ export async function guardSsoPage(
     const violation = new Promise<never>((_, reject) => {
         rejectViolation = reject;
     });
-    // 登录完成后仍可收到违反范围的请求；整案通过 onViolation 观察，拒绝 Promise 不作为未处理异常传播。
+    // After login completes, out-of-scope requests may still arrive; the whole case observes via onViolation, and the
+    // rejected Promise is not propagated as an unhandled exception.
     void violation.catch(() => {});
 
     if (!mainFrameId || mainFrameId.length > 256) throw new Error("SSO_SCOPE_UNAVAILABLE");
@@ -159,7 +165,8 @@ export async function guardSsoPage(
     }
 
     /**
-     * 浏览器已证明旧跳取消，迟到暂停仍单次拒绝；只有该拒绝返回明确的已失效拦截标识时允许继续认证。
+     * The browser has proven the old hop cancelled, and a late pause is still rejected once; authentication is allowed
+     * to continue only when that rejection returns an explicit expired interception identifier.
      */
     function rejectCanceled(key: string, id: string, tag: string) {
         const alreadyRejected = lineage.isCanceledFetch(id, true);
@@ -181,7 +188,8 @@ export async function guardSsoPage(
     }
 
     /**
-     * URL 只检查明确保存的登录字段及常见编码；短值要求整段匹配，避免误拦正常回调参数中的偶然字符。
+     * URLs check only explicitly saved login fields and common encodings; short values require a whole-segment match to
+     * avoid falsely blocking incidental characters in normal callback parameters.
      */
     function carriesLoginMaterial(url: URL): boolean {
         if (!loginValues.size) return false;
@@ -193,7 +201,8 @@ export async function guardSsoPage(
     }
 
     /**
-     * 真正的密码提交只有一次机会进入导航链，网络暂停事件里的父请求标识用来区分回跳与站点另发的请求。
+     * The real password submission has only one chance to enter the navigation chain; the parent request identifier in
+     * network pause events distinguishes a return hop from a separately initiated site request.
      */
     function authorized(event: PausedRequest): Admission | boolean {
         const url = new URL(event.request.url);
@@ -241,12 +250,14 @@ export async function guardSsoPage(
         if (lineage.confirmed("landing") && document) return appOrigins.has(url.origin) && "handoff";
         if (!document && appOrigins.has(url.origin)) return "resource";
         if (url.origin === scope.idp && !callback) {
-            // 填写阶段的身份站读请求必须是已批准提交的主文档跳转，脚本发起的并发请求没有这条链。
+            // Identity-site read requests during the fill phase must be an approved submission's main-document
+            // navigation; concurrently initiated script requests do not have this chain.
             if (!document || !redirectedLogin) return false;
             loginParent = event.requestId;
             return "chain";
         }
-        // 回调放行并不代表旧登录页已卸载；只放行该表单的导航链，其他业务请求等到主文档实际换成业务站页面。
+        // Releasing the callback does not mean the old login page has unloaded; only the form's navigation chain is
+        // released, and other business requests wait until the main document actually becomes the business site page.
         if (!document || !redirectedLogin || url.origin !== scope.app || method !== "GET") return false;
         if (!callback && url.pathname !== scope.callbackPath) return false;
         callback = true;
@@ -314,7 +325,9 @@ export async function guardSsoPage(
     }
 
     /**
-     * 主框架在填写前读取固定身份站不依赖业务文档归属；填写后同一目标直接拒绝，迟到的网络通知不能成为其他跳的准入证明。
+     * The main frame reading the fixed identity site before filling does not depend on business document ownership;
+     * after filling, the same target is rejected directly, and late network notifications cannot become admission
+     * proof for other hops.
      */
     function isIdpRead(origin: string, type: string, method: string) {
         return owner(origin) === "IDP" && !!type && type !== "Document" && (method === "GET" || method === "HEAD");
@@ -372,7 +385,9 @@ export async function guardSsoPage(
     }
 
     /**
-     * 在当前暂停事件返回前完成敏感地址检查。稍后配对或等待文档履约时只持有协议标识和分类，响应正文始终由原有策略处理。
+     * Completes sensitive address checks before the current pause event returns. When pairing later or waiting for
+     * document fulfillment, only protocol identifiers and classification are held; response bodies are always handled
+     * by the existing policy.
      */
     session.on("Fetch.requestPaused", (event: PausedRequest) => {
         const id = event.requestId;
@@ -417,7 +432,9 @@ export async function guardSsoPage(
                         if (successfulDocument && !failed && !denying) lineage.response(id, true);
                     })
                     .catch((error: unknown) => {
-                        // 仅当浏览器确认同一主文档已取消且流开启报告拦截失效时，撤销票据和对应子资源的候选权限。
+                        // Revoke the ticket and candidate permission for the corresponding subresource only when the
+                        // browser confirms the same main document was cancelled and the stream-open report shows
+                        // interception failed.
                         if (
                             !failed &&
                             !denying &&
@@ -488,24 +505,28 @@ export async function guardSsoPage(
         }
     });
 
-    // Context 路由用于排除其它页面或无法归属的 HTTP 请求；CDP 在主页面逐跳验证而不依赖首次路由回调。
+    // Context routing is used to exclude HTTP requests from other pages or those that cannot be attributed; CDP
+    // verifies hop by hop on the main page without relying on the first route callback.
     await context.route("**/*", async (route) => {
         let main = false;
         try {
             main = route.request().frame() === page.mainFrame();
         } catch {
-            // 尚无页面归属的首次弹窗请求和无 frame 的请求必须拒绝，不能根据来源字符串推测同一上下文。
+            // First popup requests with no page ownership yet and requests without a frame must be rejected; the same
+            // context cannot be inferred from the source string.
         }
         if (!failed && main) return route.continue();
         await route.abort("blockedbyclient");
         markViolation();
     });
     await context.routeWebSocket("**/*", async (route) => {
-        // 禁止建立远端 WebSocket，只关闭页面一侧的连接，从而避免不经过普通 HTTP 路由的消息离开浏览器。
+        // Forbid establishing remote WebSockets and close only the page-side connection, so messages do not leave the
+        // browser without passing through the ordinary HTTP route.
         await route.close({ code: 1008, reason: "Blocked by SSO network policy" });
         markViolation();
     });
-    // 即使弹窗或内嵌框架还未发出 HTTP 请求，也在观察到新目标时停止该尝试并禁止继续出站。
+    // Even if a popup or embedded frame has not yet sent an HTTP request, stop the attempt and forbid further egress
+    // when a new target is observed.
     context.on("page", markViolation);
     context.once("close", stop);
     page.on("frameattached", markViolation);
@@ -534,13 +555,15 @@ export async function guardSsoPage(
     return {
         violation,
         /**
-         * 开始填写前收紧可访问目标，在真实回跳前暂停业务方向的请求，登录字段只出现在既定身份站点。
+         * Tightens reachable targets before filling begins, pauses business-direction requests before the real return
+         * hop, and keeps login fields only at the established identity site.
          */
         prepareSubmission() {
             submitting = true;
         },
         /**
-         * 从给定字段派生有限的匹配集合，仅在认证阶段使用，任何原值或匹配结果都不进入报告或错误文本。
+         * Derives a bounded match set from the given fields, used only during the authentication phase; no original
+         * value or match result enters reports or error text.
          */
         protectLoginMaterial(username: string, password: string) {
             for (const value of [username, password]) {
@@ -557,13 +580,15 @@ export async function guardSsoPage(
             }
         },
         /**
-         * 观察已提交的原生导航链进入配置里的业务回调，仅凭页面重载或匹配路由不能证明身份已建立。
+         * Observes the submitted native navigation chain entering the configured business callback; a page reload or
+         * matching route alone cannot prove the identity was established.
          */
         observedDocument(kind: "landing" | "identity") {
             return lineage.committed(kind);
         },
         /**
-         * 同一浏览器的单次身份导航沿用 Chromium 的证书信任与 Cookie，固定地址的任何重定向均在发出前拒绝。
+         * A single identity navigation in the same browser reuses Chromium's certificate trust and Cookies; any
+         * redirect of the fixed address is rejected before sending.
          */
         prepareIdentity(target: string) {
             if (identityTarget !== undefined) {
@@ -578,7 +603,8 @@ export async function guardSsoPage(
             identityDeadline = performance.now() + identityTimeoutMs;
         },
         /**
-         * 身份成功后停用身份站点的出站权限，业务请求继续由同一边界检查但不再受登录方法限制。
+         * After identity success, disables outbound permission for the identity site; business requests continue to be
+         * checked by the same boundary but are no longer limited by the login method.
          */
         authorizeBusiness() {
             const waiting = canAuthorizeBusiness() && lineage.waitForResources(identityDeadline - performance.now());
@@ -589,7 +615,8 @@ export async function guardSsoPage(
             });
         },
         /**
-         * 认证失败或取消后立即关闭网络授权，直至调用方依现有租约与 Context 收尾流程关停浏览器。
+         * Closes network authorization immediately after authentication failure or cancellation, until the caller shuts
+         * down the browser following the existing lease and Context finalization flow.
          */
         stop,
     };

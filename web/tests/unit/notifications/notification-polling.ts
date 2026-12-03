@@ -1,5 +1,6 @@
 /**
- * 测试原生收件箱的轮询间隔、授权失效和父会话取消；浏览器订阅只在待处理邀请需要刷新时保留慢速更新。
+ * Test the native inbox's polling interval, authorization expiry, and parent-session cancellation; the browser
+ * subscription keeps slow updates only while a pending invitation needs refreshing.
  */
 import assert from "node:assert/strict";
 import test from "node:test";

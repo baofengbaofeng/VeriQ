@@ -1,5 +1,7 @@
 /**
- * 真实组件验证临时编辑的稳定身份和迟到同步，导入记录及树候选只渲染可信查询返回的指定页，不能恢复前端全量筛选。
+ * Real components verify stable identity and late synchronization of temporary editing; import records and
+ * tree candidates render only the specified page returned by a trusted query and cannot restore full
+ * client-side filtering.
  */
 import assert from "node:assert/strict";
 import test from "node:test";

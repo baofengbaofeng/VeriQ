@@ -4,7 +4,8 @@ import { datasetDetailRoute, datasetListPath } from "../features/resources/datas
 import { resourcePageAt } from "../features/resources/resource-routes";
 
 /**
- * 详情页切换工作区时退回该类资源的列表路径，包括目录和数据集详情，避免在新空间继续使用旧资源编号。
+ * When the workspace changes on a detail page, fall back to the list path of that resource kind, including catalog
+ * and dataset details, so the new workspace does not keep using the old resource identifier.
  */
 export function resourceListPathForDetail(pathname: string): string | undefined {
     const resource = resourcePageAt(pathname);

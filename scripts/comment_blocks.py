@@ -1,7 +1,9 @@
-"""VeriQ 注释排版工具只调整真实独立块注释的分隔符和正文前缀，保持字符串内容及行内注解所在的代码语义不变。
+"""Adjust only real standalone block-comment delimiters and body prefixes while preserving strings and inline semantics.
 
-JavaScript 使用仓库已有的 TypeScript 注释桥接；原生语言跳过引号和原始字符串，生成源码必须经生成器更新。
-正文长度与语义质量由既有注释审计负责，本工具不填充说明，不把格式通过解释为整个质量门禁通过。
+JavaScript uses the repository's existing TypeScript comment bridge; native languages skip quoted and raw strings, and
+generated sources must be updated through their generators. Existing comment auditing owns body length and semantic
+quality; this tool does not add filler explanations and does not interpret format success as the whole quality gate
+passing.
 """
 
 import argparse
@@ -28,11 +30,17 @@ PRAGMA = re.compile(
 
 
 class UnsupportedBlockLanguage(ValueError):
-    """尚未接入词法解析器的源码语言出现块注释标记时明确中止检查，避免把未扫描的内容错误报告为零违规通过。"""
+    """Abort when an unadapted source language contains block-comment markers.
+
+    Unscanned content is never reported as a zero-violation pass.
+    """
 
 
 def normalize_block(comment: str, indent: str = "", newline: str = "\n") -> str:
-    """独立块注释保留原有正文的相对缩进和空白段落，仅将开闭分隔符移到独占行并为正文补齐统一星号前缀。"""
+    """Preserve body indentation and blank paragraphs while moving delimiters to their own lines.
+
+    A uniform star prefix is added to the body.
+    """
     opening = comment[:3] if comment.startswith(("/**", "/*!")) else "/*"
     body = comment[len(opening) : -2]
     rows = body.split("\n")
@@ -62,7 +70,10 @@ def normalize_block(comment: str, indent: str = "", newline: str = "\n") -> str:
 
 
 def native_ranges(text: str, *, styles: bool = False) -> list[dict[str, Any]]:
-    """原生与样式源码按引号及注释的词法边界前进，跳过字符串中的注释样本并保留真实块注释的码点起止位置。"""
+    """Advance across quote and comment boundaries and skip comment samples inside strings.
+
+    Real block-comment code point positions are retained.
+    """
     result = []
     index = 0
     size = len(text)
@@ -116,7 +127,11 @@ def native_ranges(text: str, *, styles: bool = False) -> list[dict[str, Any]]:
 def comment_ranges(
     root: Path, paths: list[Path], typescript: str | None = None
 ) -> dict[str, list[dict[str, Any]]]:
-    """多语言源码统一返回码点注释区间，脚本语言复用正式解析器桥接且在桥接不可用时明确失败而非假报零问题。"""
+    """Return code point comment ranges for all supported source languages through official parser bridges.
+
+    Script languages reuse the formal parser bridge and fail explicitly when it is unavailable instead of falsely
+    reporting zero issues.
+    """
     output: dict[str, list[dict[str, Any]]] = {}
     for path in paths:
         if path.suffix in UNSUPPORTED_BLOCK_LANGUAGES:
@@ -159,7 +174,11 @@ def comment_ranges(
 def replacements(
     text: str, ranges: list[dict[str, Any]], *, preserve_crlf: bool = False
 ) -> list[tuple[int, int, str]]:
-    """仅接受起止行都没有其他代码的独立块注释，保留行内注解和格式化指令以避免换行触发自动分号或工具指令变化。"""
+    """Accept only standalone block comments with no other code on their start or end line.
+
+    Inline annotations and format directives are preserved so wrapping cannot trigger automatic semicolons or change
+    tool directives.
+    """
     changes = []
     for item in ranges:
         start, end = item["offsetCodePoint"], item["limitCodePoint"]
@@ -183,7 +202,10 @@ def replacements(
 
 
 def inline_violations(text: str, ranges: list[dict[str, Any]]) -> list[int]:
-    """真实行内说明不能被格式检查悄悄忽略，保留工具注解后返回需人工移动的位置且绝不自动插入可能改变语义的换行。"""
+    """Report real inline explanatory comments that need manual placement after preserving tool annotations.
+
+    The check never silently ignores such comments and never inserts a newline that could change semantics.
+    """
     violations = []
     for item in ranges:
         start, end = item["offsetCodePoint"], item["limitCodePoint"]
@@ -202,7 +224,10 @@ def inline_violations(text: str, ranges: list[dict[str, Any]]) -> list[int]:
 
 
 def select_paths(root: Path, scopes: list[str]) -> list[Path]:
-    """按真实 Git 范围筛选调用者指定的文件或目录前缀，生成源码仍参与检查且不会通过目录名称猜测排除旧代码。"""
+    """Filter caller prefixes by the real Git scope while keeping generated sources in the check.
+
+    Callers may specify file or directory prefixes, and old code is never excluded by guessing from a directory name.
+    """
     prefixes = [Path(value).as_posix().rstrip("/") for value in scopes]
     return [
         path
@@ -216,7 +241,10 @@ def select_paths(root: Path, scopes: list[str]) -> list[Path]:
 
 
 def main() -> None:
-    """默认只报告注释格式的真实位置并以非零退出拒绝违规，显式修复只写普通源码且保留生成器所有权与正文质量门禁。"""
+    """Report actual format positions and reject violations with a non-zero exit by default.
+
+    Explicit fix writes only ordinary source and preserves generator ownership and body quality gates.
+    """
     parser = argparse.ArgumentParser(description="Check source block-comment layout.")
     parser.add_argument(
         "scopes",
@@ -240,7 +268,8 @@ def main() -> None:
         for name, spans in ranges.items():
             path = root / name
             if path.suffix == ".html":
-                # 此处已完成全部 HTML 范围提取与验证，块排版只处理具有正式斜杠分隔符的语言。
+                # All HTML range extraction and validation is complete here; block layout handles only languages with
+                # formal slash delimiters.
                 continue
             with path.open(encoding="utf-8", newline="") as source:
                 text = source.read()

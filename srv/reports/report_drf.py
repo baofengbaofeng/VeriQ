@@ -1,4 +1,4 @@
-"""员工按工作区权限读取完整运行报告、报告头和用例页。"""
+"""Employees read full run reports, report headers, and case pages under workspace permission."""
 
 from collections.abc import Callable
 
@@ -14,21 +14,30 @@ from srv.transport.pagination import Page, enums
 
 class _FullReport(NativeAPIView):
     def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
-        """先由运行访问策略核对当前员工和工作区，再读取该运行的完整报告，包括服务端计算的用例与尝试汇总。"""
+        """First verify the current employee and workspace with the run access policy.
+
+        Then read the run's full report, including server-computed case and attempt summaries.
+        """
         workspace, run = authorized_run(request, workspace_id, run_id)
         return Response(RunReport(native_state(request).alias, workspace, run).full())
 
 
 class _ReportHeader(NativeAPIView):
     def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
-        """按与完整报告相同的运行权限读取报告头，让调用方只为概览查询状态及汇总，避免取回完整用例列表。"""
+        """Read the report header under the same run permission as the full report.
+
+        Callers query state and summaries for an overview without fetching the full case list.
+        """
         workspace, run = authorized_run(request, workspace_id, run_id)
         return Response(RunReport(native_state(request).alias, workspace, run).header())
 
 
 class _ReportCases(NativeAPIView):
     def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
-        """授权后才解析页码和结果筛选并提交数据库查询，让当前页条目及总量始终来自同一个运行和相同筛选范围。"""
+        """Parse the page and result filters and query the database only after authorization.
+
+        Current-page items and the total always come from the same run and filter scope.
+        """
         workspace, run = authorized_run(request, workspace_id, run_id)
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
@@ -39,7 +48,10 @@ class _ReportCases(NativeAPIView):
 
 
 def report_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """提供完整报告、报告头、用例页三个员工读取操作，由统一路由装配定位对应的视图并保留各自的响应契约。"""
+    """Provide three employee read operations: full report, report header, and case page.
+
+    Unified route assembly locates the corresponding view and preserves each response contract.
+    """
     return {
         ("report", "GET"): _FullReport.as_view(),
         ("report-header", "GET"): _ReportHeader.as_view(),

@@ -1,10 +1,12 @@
 /**
- * 本文件定义编译后用例/步骤/断言的不可变结构：保留源路径与展示用 sourceId：供运行与报告共用（compiled）。
+ * This file defines the immutable structure of compiled cases/steps/assertions: it preserves source paths and
+ * display sourceId for shared use by execution and reporting (compiled).
  */
 
 import type { AssertionV1, StepV1, CaseDslV1, JsonValue } from "./types.generated.js";
 /**
- * 公开接口 CompiledAssertion 表示展开后的不可变断言：含源路径、可选 sourceId 与参数行：排除 template 类型。
+ * Public interface CompiledAssertion represents an expanded immutable assertion: includes the source path,
+ * optional sourceId, and parameter rows: excludes the template type.
  */
 export interface CompiledAssertion {
     assertion: Exclude<
@@ -15,19 +17,22 @@ export interface CompiledAssertion {
     >;
     sourcePath: string;
     /**
-     * 报告可用此字段显示断言在原始 DSL 中的标识，历史编译计划允许缺失该字段，仍保留独立的来源路径。
+     * Reports can use this field to display the assertion's identifier in the original DSL; historical
+     * compilation plans may omit it and still retain an independent source path.
      */
     sourceId?: string;
     parameters: Record<string, JsonValue>[];
 }
 /**
- * 公开接口 CompiledStep 表示编译后步骤树节点：含前后断言、响应断言与可选子步骤（CompiledStep）。
+ * Public interface CompiledStep represents a compiled step tree node: includes before/after assertions,
+ * response assertions, and optional child steps (CompiledStep).
  */
 export interface CompiledStep {
     step: StepV1;
     sourcePath: string;
     /**
-     * 报告可用此字段显示步骤在原始 DSL 中的标识，历史编译计划允许缺失该字段，子步骤仍各有自己的来源路径。
+     * Reports can use this field to display the step's identifier in the original DSL; historical compilation
+     * plans may omit it, and child steps still each have their own source path.
      */
     sourceId?: string;
     before: CompiledAssertion[];
@@ -36,7 +41,8 @@ export interface CompiledStep {
     children?: CompiledStep[];
 }
 /**
- * 公开接口 CompiledCase 绑定 caseVersionId、DSL 文档与编译步骤树：可选 persistenceCheckpointStepId。
+ * Public interface CompiledCase binds caseVersionId, the DSL document, and the compiled step tree: optional
+ * persistenceCheckpointStepId.
  */
 export type CaseCleanupCondition = "SUCCESS" | "FAILURE" | "CANCELLED";
 export type CaseStepPhase = "PREPARE" | `CLEANUP_${CaseCleanupCondition}`;
@@ -51,7 +57,8 @@ export interface CompiledCase {
 }
 
 /**
- * 给编译器与执行器提供统一的预期值类型约束，保持数据集返回的 JSON 类型，不对字符串、真假或数字做隐式转换。
+ * Provides a unified expected value type constraint for the compiler and executor, preserving the JSON types
+ * returned by datasets without implicitly converting strings, booleans, or numbers.
  */
 export function assertionExpectedTypes(a: CompiledAssertion["assertion"]): import("./types.generated.js").ValueType[] {
     if (a.type === "ui") {

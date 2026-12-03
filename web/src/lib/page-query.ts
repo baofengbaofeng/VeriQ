@@ -1,5 +1,6 @@
 /**
- * 共享页面与桌面宿主使用相同的页码、检索条件和计数结构，每个模块根据生成契约声明各自允许的筛选。
+ * Shared pages and the desktop host use the same page number, search criteria and count structure;
+ * each module declares its permitted filters from the generated contract.
  */
 import type { PlatformPaths } from "@veriq/contracts";
 
@@ -11,7 +12,8 @@ export type CollectionQuery<Path extends keyof PlatformPaths> =
         : never;
 
 /**
- * 序列化时跳过未指定的条件并保留显式假值与零值，后端负责授权、校验和计算匹配记录的总数。
+ * Serialization skips unspecified conditions while preserving explicit false and zero values;
+ * the backend handles authorization, validation and counting matching records.
  */
 export function pageQueryString(options: Record<string, string | number | boolean | undefined> = {}) {
     const query = new URLSearchParams();

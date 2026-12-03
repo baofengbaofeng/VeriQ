@@ -34,8 +34,10 @@ import {
 } from "../src/distribution/manifest-v2.ts";
 
 /**
- * 候选结果只包含最终路径实际完成的 D3a 库存和外部 receipt 摘要，所有嵌套事实返回前深冻结；已提交但锁或工作目录收尾不确
- * 认仍明确 INCOMPLETE，不能改写 committed 或删除候选伪称已经回滚。
+ * The candidate result contains only the D3a inventory actually completed at the final path and the
+ * external receipt digest, and every nested fact is deeply frozen before return. A commit whose lock
+ * or work-directory finalization is unconfirmed still explicitly reports INCOMPLETE; committed
+ * cannot be rewritten and the candidate cannot be deleted to falsely claim a rollback.
  */
 export type PayloadResult = Readonly<{
     kind: "MAC_RUNTIME_PAYLOAD_CANDIDATE";
@@ -51,9 +53,10 @@ type Copy = { fact: OutputFact; root: string; source: Ref };
 const rootPackage = Buffer.from('{"private":true,"type":"module"}\n');
 
 /**
- * 所有实际复制到包外 input-evidence 的 Ref 必须共享固定六十四 MiB 总额，原配方、独立 expected 和本次 intake 收据也逐份
- * 计入；该检查只核数值预算而不冒充来源或文件真实性验证，磁盘剩余写入
- * 计划另行处理。
+ * All Refs actually copied to the out-of-package input-evidence share a fixed sixty-four MiB total,
+ * and the original recipe, independent expected, and this intake receipt are each counted. This
+ * check verifies numeric budgets only and does not impersonate source or file-authenticity
+ * verification; the remaining-disk write plan is handled separately.
  */
 export function assertPayloadEvidenceBudget(receipts: readonly Ref[]): void {
     let total = 0;
@@ -66,8 +69,11 @@ export function assertPayloadEvidenceBudget(receipts: readonly Ref[]): void {
 }
 
 /**
- * 完整 stage 首次等待前私有复制配方与独立 policy 并快照全部选项，之后真实重验五树和本次归档 intake；最终 Runtime 只从已
- * 核源独立复制和固定模板生成，未知子事务状态会保留父目录而不会被外层清理覆盖。
+ * Before the first wait, the complete stage privately copies the recipe and independent policy and
+ * snapshots all options, then genuinely re-verifies the five trees and this run's archive intake.
+ * The final Runtime is generated only from independent copies of verified sources and fixed
+ * templates; an unknown subtransaction state retains the parent directory and is not overwritten by
+ * outer cleanup.
  */
 export async function stageMacRuntimePayload(
     bytes: Uint8Array,
@@ -102,8 +108,10 @@ export async function stageMacRuntimePayload(
         await final.observeSources(report);
         await work.initialize();
         work.phase = "INTAKE";
-        // 子 intake 使用工作目录内固定短候选名，必须等待实际返回或异常后才能决定是否清理父目录；任何关闭或提交不确定立
-        // 即粘住 work 归属，独立 final 的成功清理不能覆盖这份未知事实。
+        // The sub-intake uses a fixed short candidate name inside the work directory, and whether to
+        // clean the parent directory can be decided only after an actual return or exception. Any
+        // close or commit uncertainty immediately pins the work ownership; a successful independent
+        // final cleanup cannot override this unknown fact.
         let intake: IntakeResult;
         try {
             intake = await intakeRuntimeArchives(admitted.bytes, admitted.expected, {
@@ -131,8 +139,10 @@ export async function stageMacRuntimePayload(
         await explicitZipModes(intake, work);
         work.phase = "COPY";
         const npm = await projectNpm(report, intake, work);
-        // 目标所有权先在内存中登记完整逻辑成员，文件与大小写冲突即使正文摘要相同也拒绝，只有明确普通目录可合并；真实写
-        // 入尚未开始，因此空间计划与后续清单来自同一最终输出集合。
+        // Target ownership registers every logical member in memory first; file and case collisions are
+        // rejected even with identical body digests, and only an explicit regular directory may be
+        // merged. Real writing has not started yet, so the space plan and later inventory come from
+        // the same final output set.
         const files: OutputFact[] = [],
             directories = new Set<string>(),
             copies: Copy[] = [],
@@ -170,8 +180,10 @@ export async function stageMacRuntimePayload(
             copies.push({ fact, root, source });
             files.push(fact);
         };
-        // 生成来源只能从本次实际宿主源码与输入副本三方匹配后的固定清单选择，不能用任意 producer 别名或伪造空路径代替；
-        // 每个固定生成文件都必须取得真实 Ref 才进入候选输出集合。
+        // Generated sources may be chosen only from the fixed list after this run's real host source
+        // and input copy match three ways; an arbitrary producer alias or forged empty path cannot
+        // substitute. Every fixed generated file must obtain a real Ref before entering the candidate
+        // output set.
         const code = (path: string, transform: Origin["transform"]): Origin => {
             const ref = generation.files.find((file) => file.path === `runtime/scripts/${path}`);
             if (!ref) throw new RuntimePayloadError("PAYLOAD_RECEIPT_MISMATCH");
@@ -287,8 +299,10 @@ export async function stageMacRuntimePayload(
                 );
         }
         addGenerated("package.json", rootPackage, 0o644, [code("runtime-payload-stage.ts", "runtime-package-v1")]);
-        // 原 alias 先被真实内容核验并从普通复制集合精确跳过，原 target 永远保留原包位置；现在才生成独立普通 shim，并把
-        // package.json、目标正文、原始 alias 链及固定模板代码来源一起记入收据。
+        // The original alias is first verified by real content and skipped exactly from the regular
+        // copy set, and the original target always stays at its original package location. Only now is
+        // an independent regular shim generated, with package.json, target body, original alias chain,
+        // and fixed template code source recorded together in the receipt.
         for (const [graph, input, inventory] of [
             [report.nodeReceipt.npmGraph, "node", npm.inventory],
             [report.trees.dependencies.receipt.graph, "dependencies", report.trees.dependencies.inventory],
@@ -350,8 +364,11 @@ export async function stageMacRuntimePayload(
             report.chromeLayout.layout.allowedLinks,
         );
         addGenerated("runtime-manifest.json", manifest, 0o644, [code("runtime-payload-manifest.ts", "manifest-v2")]);
-        // 大源码和原压缩归档只保留外部身份，不复制进安装树；必需的小证据使用 refs 子目录保持原相对路径，原配方、独立
-        // expected 与本次 intake 原回执另占固定名称，避免与输入证据的命名冲突。
+        // Large source and original compressed archives keep only their external identity and are not
+        // copied into the installation tree. Required small evidence uses the refs subdirectory to
+        // keep its original relative path, while the original recipe, independent expected, and this
+        // intake's original receipt occupy separate fixed names, avoiding naming conflicts with input
+        // evidence.
         const sourceNames = new Set(report.sourceBinding.files.map((file) => file.path));
         const excluded = new Set([
             report.recipe.source.archive.path,
@@ -408,8 +425,10 @@ export async function stageMacRuntimePayload(
         for (const ref of inputReceipts)
             for (let parent = dirname(ref.path); parent !== "input-evidence"; parent = dirname(parent))
                 evidenceDirectories.add(parent);
-        // 当前磁盘已实际容纳 work 内的快照、解压树和 npm 投影，此处只计算尚未写入的最终独立副本与完整证据；三角色逐份收
-        // 费，不能按相同摘要去重，也不把已经占用的 work 字节再次加入 remaining。
+        // The current disk already holds the snapshot, extracted trees, and npm projection inside work,
+        // so this calculates only the final independent copies and complete evidence not yet written.
+        // The three roles are charged individually and cannot be deduplicated by identical digest, and
+        // already occupied work bytes are not added to remaining again.
         await final.plan(
             files.reduce((sum, file) => sum + file.sizeBytes, 0) +
                 inputReceipts.reduce((sum, file) => sum + file.sizeBytes, 0) +
@@ -437,8 +456,10 @@ export async function stageMacRuntimePayload(
         for (let index = 0; index < descriptors.length; index++)
             await final.write(descriptorRefs[index]!.path, once(descriptors[index]!.bytes), descriptorRefs[index]);
         const receiptFact = await final.write("payload-receipt.json", once(receiptBytes));
-        // 临时 D3a 与包外回执写完后，先复核原输入和实际生成代码再进入发布边界；publishRuntime 内部必须在 rename 后真正
-        // 再核最终 runtime，不能把此处库存对象的 root 改成最终路径冒充实测。
+        // After the temporary D3a and out-of-package receipt are written, the original input and actual
+        // generated code are rechecked before crossing the publication boundary. publishRuntime must
+        // genuinely re-verify the final runtime after rename internally; changing the inventory
+        // object's root here to the final path must not impersonate a real measurement.
         await final.finishSources();
         await verifyRuntimePayloadInputs(admitted.bytes, admitted.expected, {
             inputRoot,
@@ -462,8 +483,10 @@ export async function stageMacRuntimePayload(
             cleanup: published.cleanup === "INCOMPLETE" || workCleanup === "INCOMPLETE" ? "INCOMPLETE" : "CONFIRMED",
         });
     } catch (error) {
-        // 两个事务独立关闭和清理，并用最保守的实际结果聚合失败状态；已提交或尚有 writer 的 artifact 由各自事务保留，原
-        // 始磁盘分类和首错误不能被后续成功清理或次要关闭异常覆盖。
+        // The two transactions close and clean up independently, and failure state is aggregated from
+        // the most conservative actual results. An artifact that committed or still has a writer is
+        // retained by its own transaction; the original disk classification and first error cannot be
+        // overridden by later successful cleanup or a secondary close exception.
         const finalCleanup = await final.cleanup();
         workCleanup = await work.cleanup();
         const cleanup: Cleanup = [
@@ -495,9 +518,10 @@ export async function stageMacRuntimePayload(
 }
 
 /**
- * 所有 resolution consumer 与目标都必须是本次真实复制的普通成员，只有固定根 tsx consumer 由 stage 生成 package.json；此
- * 处补齐静态证据闭合，不执行目标 Node 解析，也不把
- * GraphProof 自报结果提升为实际运行证明。
+ * Every resolution consumer and target must be a regular member really copied this run, and only
+ * the fixed root tsx consumer has its package.json generated by stage. This completes the static
+ * evidence closure, executes no target Node resolution, and does not raise a self-reported
+ * GraphProof result to actual-run proof.
  */
 function verifyConsumers(report: InputInspection, output: readonly OutputFact[], tx: ArchiveTransaction) {
     const files = new Map(output.map((file) => [file.path, file]));
@@ -512,9 +536,10 @@ function verifyConsumers(report: InputInspection, output: readonly OutputFact[],
 }
 
 /**
- * ZIP 的第二消费者只用 yauzl 公开 central metadata 施加明确 Unix 原模式政策，并逐项对照 fresh intake 的成员集合；不解压
- * 、不重计同一归档资源，也不试图补造 descriptor 或
- * 完整 ZIP 语法解码器来掩盖 I 的延期模式 fallback。
+ * The ZIP second consumer uses only yauzl public central metadata to apply the explicit Unix
+ * original-mode policy and compares item by item with the fresh intake member set. It extracts
+ * nothing, does not re-charge the same archive resource, and does not try to fabricate a descriptor
+ * or complete ZIP syntax decoder to hide I's deferred-mode fallback.
  */
 async function explicitZipModes(intake: IntakeResult, tx: ArchiveTransaction) {
     const archive = intake.receipt.archives.find((item) => item.kind === "chrome")!;
@@ -620,8 +645,10 @@ async function explicitZipModes(intake: IntakeResult, tx: ArchiveTransaction) {
 }
 
 /**
- * 每次 metadata 请求只保留当前 entry、结束和错误监听，任一完成后立即卸载其它监听避免旧事件影响下一成员；取消导致的关闭
- * 也明确拒绝，库不会预取下一条目或访问 yauzl 私有状态来猜测收尾事实。
+ * Each metadata request keeps only the current entry, end, and error listeners, and removes the
+ * others immediately after any completes so an old event cannot affect the next member. A close
+ * caused by cancellation is also rejected explicitly; the library pre-reads no next entry and
+ * touches no yauzl private state to guess finalization facts.
  */
 function zipEntry(zip: ZipFile): Promise<Entry | null> {
     return new Promise((resolve, reject) => {

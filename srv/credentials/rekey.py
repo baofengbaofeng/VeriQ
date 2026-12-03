@@ -1,6 +1,7 @@
-"""
-VeriQ 主密钥轮换生成保留完整历史环的私有新配置，再依据显式停机声明分批重新封装凭据和模型密钥。
-版本身份与业务明文不变，任何解密失败都会回滚该批而不丢弃旧密钥。
+"""VeriQ master-key rotation generates a private new configuration that retains the complete historical ring.
+
+It then rewraps credentials and model keys in batches based on an explicit shutdown declaration. Version identity and
+business plaintext stay unchanged, and any decryption failure rolls back that batch without discarding old keys.
 """
 
 import json
@@ -21,9 +22,11 @@ if TYPE_CHECKING:
 
 
 def rotate_configuration(settings: Settings, output: Path, key_id: str) -> None:
-    """
-    生成新的外置配置并保留当前及历史密钥字节，拒绝复用已有标识或覆盖正在使用的配置。
-    操作员切换到新配置后再重封装，命令不会打印新密钥或擅自替换服务配置文件。
+    """Generate a new external configuration retaining the current and historical key bytes.
+
+    Rejecting reuse of an existing identifier or overwriting the in-use configuration. After the operator switches to
+    the new configuration and then rewraps, the command never prints new keys or replaces the service configuration file
+    on its own.
     """
     if (
         not output.is_absolute()
@@ -39,7 +42,10 @@ def rotate_configuration(settings: Settings, output: Path, key_id: str) -> None:
 
 
 def validate_rekey_request(*, services_stopped: bool, limit: int) -> None:
-    """命令与服务入口在访问数据库前应用同一停机声明及批次约束，直接调用同样受原有边界限制。"""
+    """The command and service entry apply the same shutdown declaration.
+
+    Batch constraints before accessing the database; direct calls are likewise bounded by the original limits.
+    """
     if not services_stopped or not 1 <= limit <= 1000:
         raise ValueError("REKEY_QUIESCENCE_AND_BOUNDED_LIMIT_REQUIRED")
 
@@ -47,13 +53,15 @@ def validate_rekey_request(*, services_stopped: bool, limit: int) -> None:
 async def rekey(
     db: "orm_db.Database", settings: Settings, *, services_stopped: bool, limit: int
 ) -> dict[str, Any]:
-    """
-    在安装锁下按有限批次解密旧密钥版本并用当前密钥重新封装，凭据与供应商的版本标识原样保留。
-    完成后统计仍引用历史密钥的行数，只有两个表都为零才能考虑移除历史密钥。
+    """Under the installation lock, decrypt old key versions in bounded batches and rewrap with the current key.
+
+    Credential and provider version identifiers are preserved as-is. After completion, count rows still referencing
+    historical keys, and historical keys may be considered for removal only when both tables are zero.
     """
     validate_rekey_request(services_stopped=services_stopped, limit=limit)
     alias = orm_alias(db.settings)
-    # 独立 CLI 在首次访问需要数据库的命令时才初始化应用，模型导入必须晚于安装别名的注册。
+    # The standalone CLI initializes the app only when a command first needs the database, so model imports must come
+    # after installation alias registration.
     from srv.ai.models import AiProviderRow
     from srv.credentials.models import CredentialVersionRow
     from srv.credentials.service import configured_keyring
@@ -62,7 +70,10 @@ async def rekey(
     active_key = settings.master_key_id.encode()
 
     def rewrap() -> dict[str, Any]:
-        """按物理密钥标识的原始字节选择待处理行，任一解封或写入失败都由安装事务回滚整个批次。"""
+        """Select rows to process by the raw bytes of the physical key identifier.
+
+        Any unsealing or write failure rolls back the whole batch through the installation transaction.
+        """
         pending = []
         for model, purpose in (
             (CredentialVersionRow, "veriq-credential-v1"),

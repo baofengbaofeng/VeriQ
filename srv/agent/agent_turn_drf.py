@@ -1,4 +1,7 @@
-"""原生对话发送、实时流和显式确认校验当前员工及会话，领域服务统一承担预算、确认与应答结算。"""
+"""Native conversation send, live stream, and explicit confirmation validate employee and session.
+
+The domain service uniformly handles budget, confirmation, and reply settlement.
+"""
 
 from __future__ import annotations
 
@@ -52,7 +55,10 @@ def _conversation(
     owned: AgentSessionRow,
     permission: Permission,
 ) -> _ConversationCall:
-    """以已验证的员工和登录编号建立对话调用，模型等待前后每次业务事务重新核对当前登录资格。"""
+    """Build a conversation call from the verified employee and login ID.
+
+    Every business transaction before and after a model wait rechecks current login eligibility.
+    """
     employee_id, session_id = session.user_id, session.business_id
     state = native_state(request)
     alias, oauth = state.alias, state.oauth_identity
@@ -66,13 +72,19 @@ def _conversation(
                 raise Problem(401, "OAUTH_TOKEN_INVALID", "Employee authorization changed")
 
     async def refresh_oauth() -> None:
-        """在接纳、工具调用和结算之前更新外部身份结论，并在独立数据库事务检查授权撤销状态。"""
+        """Refresh the external identity conclusion before admission, tool calls, and settlement.
+
+        Revocation state is checked in an independent database transaction.
+        """
         assert oauth is not None
         await refresh_token()
         await run_orm_transaction(alias, lambda: resolve_native_oauth(alias, oauth, session_id))
 
     def current_employee(database_alias: str) -> EmployeeRow:
-        """使用当前读写事务重复核对本地员工会话及原 OAuth 授权，确保模型操作始终绑定原员工。"""
+        """Use the current read-write transaction to recheck the local session and original OAuth grant.
+
+        Model operations therefore stay bound to the original employee.
+        """
         if oauth is not None:
             return resolve_native_oauth(database_alias, oauth, session_id)[0]
         employee = (
@@ -90,7 +102,10 @@ def _conversation(
         return employee
 
     def verify_delivery() -> None:
-        """在同一数据库事务复核当前登录、工作区策略和原私有会话，才能继续投递已经产生的流式事件。"""
+        """Recheck current login, workspace policy, and the original private session in one transaction.
+
+        Only then can delivery of already-produced streamed events continue.
+        """
         current_employee(alias)
         workspace = (
             member_workspaces(alias, employee_id).filter(business_id=scope.workspace_id).first()
@@ -111,7 +126,11 @@ def _conversation(
             raise Problem(409, "AGENT_SESSION_ARCHIVED", "Conversation session is archived")
 
     async def authorize_delivery() -> None:
-        """外部令牌更新不占用数据库连接，实际发送前再复核当前员工会话、工作区权限和私有会话。"""
+        """External token refresh does not hold a database connection.
+
+        Current employee session, workspace permission, and private session are rechecked before
+        actual delivery.
+        """
         await refresh_token()
         await run_orm_transaction(alias, verify_delivery)
 
@@ -154,7 +173,10 @@ class _ConversationCall:
     authorize_delivery: Callable[[], Awaitable[None]]
 
     async def response(self, result: Awaitable[dict[str, Any]]) -> JsonResponse:
-        """采用已核验员工身份和当前请求编号执行对话调用，把结算后的业务数据包装成公开响应。"""
+        """Execute the conversation call with the verified employee identity and current request ID.
+
+        Settled business data is wrapped into a public response.
+        """
         trace = current_trace()
         assert trace is not None
         with audit_request():
@@ -211,7 +233,8 @@ def _stream(
             await call.authorize_delivery()
 
     async def frames() -> AsyncGenerator[bytes, None]:
-        # 断开时关闭消息投递队列，已开始的业务仍沿用原尝试围栏结算模型用量和持久轮次结果。
+        # On disconnect, close the message delivery queue; business already started still settles
+        # model usage and persists turn results under the original attempt fence.
         worker = asyncio.create_task(produce())
         active_tasks.add(worker)
         worker.add_done_callback(active_tasks.discard)
@@ -243,13 +266,21 @@ class _AgentWrite(NativeAPIView):
     verifier: OAuthVerifier | None = None
 
     def perform_authentication(self, request: Request) -> None:
-        """将实际员工认证延到正文校验后，实时入口由此可按已发布的流契约交付身份或权限错误帧。"""
+        """Defer actual employee authentication until after body validation.
+
+        The live entry point can then deliver identity or permission error frames per the published
+        stream contract.
+        """
         return
 
     def bind(
         self, request: Request, workspace_id: str, session_id: str, permission: Permission
     ) -> _ConversationCall:
-        """复核员工、工作区权限与私有活动会话，将当前登录和会话编号交给对话服务以便事务内重复验证。"""
+        """Recheck the employee, workspace permission, and private active session.
+
+        The current login and session ID are handed to the conversation service for in-transaction
+        revalidation.
+        """
         native_employee(request)
         session = cast(SessionRow, request.auth)
         owned = owned_agent_session(
@@ -262,14 +293,21 @@ class _AgentWrite(NativeAPIView):
 
 
 class AgentTurnSubmission(_AgentWrite):
-    """普通和实时轮次共用正文校验及私有会话授权，模型或确认处理在原生接入事务提交后执行。"""
+    """Normal and live turns share body validation and private session authorization.
+
+    Model or confirmation processing runs after the native access transaction commits.
+    """
 
     body_limit = AGENT_TURN_BODY_LIMIT
     active_tasks: set[asyncio.Task[Any]] | None = None
     streaming = False
 
     def post(self, request: Request, workspace_id: str, session_id: str) -> Response:
-        """按正文是否为确定性确认选择当前所需权限，校验私有会话后调度普通应答或实时流的领域结算。"""
+        """Choose the required permission based on whether the body is a deterministic confirmation.
+
+        After validating the private session, schedule domain settlement for a normal reply or live
+        stream.
+        """
         data = self.body(request, "AgentTurnSubmit", _TurnInput)
         state = native_state(request)
         permission = Permission.VIEW if confirmation_actions(data["text"]) else Permission.EDIT
@@ -305,17 +343,27 @@ class AgentTurnSubmission(_AgentWrite):
 
 
 class AgentTurnStream(AgentTurnSubmission):
-    """使用普通发送的同一会话接入规则，实时通道单独控制投递及断开后的结算，等待时复查原授权。"""
+    """Use the same session access rules as normal sending.
+
+    The live channel separately controls delivery and post-disconnect settlement, rechecking the
+    original grant while waiting.
+    """
 
     streaming = True
     lock_installation_on_write = False
 
 
 class AgentTurnConfirmation(_AgentWrite):
-    """显式确认使用已授权会话和历史轮次编号交给对话服务，领域事务负责应用原提议和写入回执。"""
+    """Explicit confirmation hands the authorized session and historical turn ID to the service.
+
+    The domain transaction applies the original proposal and writes the receipt.
+    """
 
     def post(self, request: Request, workspace_id: str, session_id: str, turn_id: str) -> Response:
-        """检查请求为空并绑定当前员工的私有活动会话，原生事务提交后恢复指定轮次并完成确认。"""
+        """Check that the request is empty and bind the current employee's private active session.
+
+        After the native transaction commits, resume the given turn and complete confirmation.
+        """
         if request._request.body:
             raise Problem(400, "INVALID_REQUEST", "Turn confirmation does not take a request body")
         call = self.bind(request, workspace_id, session_id, Permission.VIEW)
@@ -333,7 +381,10 @@ def agent_turn_views(
     verifier: OAuthVerifier | None,
     active_tasks: set[asyncio.Task[Any]],
 ) -> dict[tuple[str, str], Callable[..., Response]]:
-    """将普通发送、实时发送和显式确认装配到生产路径，向各入口传递数据库、登录验证器和进程上下文。"""
+    """Assemble normal send, live send, and explicit confirmation into production paths.
+
+    Each entry point receives the database, login verifier, and process context.
+    """
     return {
         ("agent-confirm", "POST"): AgentTurnConfirmation.as_view(
             configuration=settings, database=database, verifier=verifier

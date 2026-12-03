@@ -1,4 +1,8 @@
-"""用共享格式样例对照服务端输出，并单独验证日志接近字节上限时多字节字符和转义分隔符的截断边界。"""
+"""Compare server output against shared format fixtures.
+
+Separately verify truncation boundaries for multibyte characters and escaped delimiters when logs
+approach the byte limit.
+"""
 
 from datetime import datetime
 import json
@@ -17,13 +21,19 @@ CASES = json.loads(
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["name"])
 def test_shared_formatter_cases(case):
-    """把每个共享样例中的时间戳转换成日期对象再交给渲染器，输出须与该样例约定的整行日志逐字相符。"""
+    """Convert each shared fixture's timestamp to a date object before passing it to the renderer.
+
+    The output must match the fixture's expected full log line verbatim.
+    """
     inputs = {**case["input"], "timestamp": datetime.fromisoformat(case["input"]["timestamp"])}
     assert render_log(**inputs) == case["expected"]
 
 
 def test_formatter_caps_utf8_without_splitting_code_points_or_escape_sequences():
-    """用汉字、表情和需转义的竖线填满日志，检查结尾停在完整字符或转义序列之后，并省去后续字段。"""
+    """Fill the log with Chinese characters, emoji, and a pipe that needs escaping.
+
+    Check that the end stops after a complete character or escape sequence and omits later fields.
+    """
     result = render_log(
         "DEBUG",
         datetime.fromisoformat("2026-10-15T06:03:27.812Z"),

@@ -8,8 +8,10 @@ import { ArchiveTransaction } from "../scripts/runtime-payload-transaction.ts";
 import { assetsFixture, fact } from "./fixtures/runtime-assets.ts";
 
 /**
- * 正例直接消费生产下载路径同用的有界流生成器并接入真实私有事务，真实摘要来自测试字节而非替换官方常量；负例逐一改变
- * HTTP 元数据与流事实，确认失败不会被写入成功证据或发布结果。
+ * Positive cases directly consume the bounded stream generator shared with the production download path and
+ * connect it to a real private transaction, with real digests computed from test bytes rather than replacing
+ * official constants; negative cases change HTTP metadata and stream facts one by one, confirming that a failure is
+ * not written as success evidence or a published result.
  */
 async function* body(value = Buffer.from("tiny verified body")) {
     yield value;
@@ -131,9 +133,10 @@ for (const args of [[], ["--arch", "x64"], ["--unknown", "x64"], ["--arch", "x64
     });
 
 /**
- * 请求替身只替换内部 node:https.request，并以真实 EventEmitter 与流触发有限网络拒绝路径，不创建 TCP 服务或真实请求；计
- * 划空间在此单独替换以绕开本机七十三 MiB 限制，但输出、来源读取、事务
- * 清理和正文校验仍是真实实现。
+ * The request double replaces only the internal node:https.request and triggers the bounded network rejection path
+ * with a real EventEmitter and streams, without creating a TCP server or real request; planned space is replaced
+ * separately here to bypass the local 73 MiB limit, but output, source reads, transaction cleanup, and body
+ * verification remain real implementations.
  */
 test("wrong source and altered actual host facts create zero requests", async () => {
     const https = (await import("node:https")).default;
@@ -203,8 +206,10 @@ test("wrong source and altered actual host facts create zero requests", async ()
 });
 
 /**
- * 受控网络错误使用真正流及 close 事件来检验 owner 的资源收尾，官方顶层成功仍只能在真实 Mac CI 中证明；超时用测试虚拟时
- * 钟推进固定生产期限，不通过暴露可覆盖限额或放宽描述符来缩短生产政策。
+ * Controlled network errors use real streams and close events to check the owner's resource finalization, while
+ * top-level official success can still be proven only in real Mac CI; timeouts advance the fixed production
+ * deadline with the test's virtual clock, rather than shortening production policy by exposing an overridable limit
+ * or relaxing descriptors.
  */
 for (const scenario of ["status", "redirect", "headers-timeout", "cancel", "close"] as const)
     test(`acquisition owner bounded rejection ${scenario}`, async (t) => {
@@ -286,8 +291,10 @@ for (const scenario of ["status", "redirect", "headers-timeout", "cancel", "clos
     });
 
 /**
- * 磁盘不足通过事务真实消费的内部空间检查注入固定错误，不能为了测试启动网络或把有限预算改成环境可配置项；请求替身只统计
- * 是否误触发，事务仍执行真实锁、目录及最终清理，输出父根必须恢复为空。
+ * Insufficient disk injects a fixed error through the internal space check actually consumed by the transaction, and
+ * testing must not start the network or turn the bounded budget into an environment-configurable item; the request
+ * double only counts accidental triggers, while the transaction still performs real locking, directories, and final
+ * cleanup, and the output parent root must return to empty.
  */
 test("forced disk failure issues zero requests and cleans owned transaction", async () => {
     const https = (await import("node:https")).default,
@@ -323,8 +330,10 @@ test("forced disk failure issues zero requests and cleans owned transaction", as
 });
 
 /**
- * 提交夹具保留完整官方校验文本原字节，正例必须同时核长度、真实摘要和生产消费者中的两架构记录，再改变一个字节证明拒绝；
- * 测试不读取私有计划证据、不联网、不替换密码学，也不把微型正文伪装成固定官方归档。
+ * The commit fixture retains the complete original official checksum bytes, and the positive case must check the
+ * length, real digest, and two-architecture records in the production consumer together before changing one byte to
+ * prove rejection; the test does not read private plan evidence, access the network, replace cryptography, or disguise
+ * a miniature body as a fixed official archive.
  */
 test("actual stored checksum text validates and altered text fails", async () => {
     const { officialNodeChecksumFixture } = await import("./fixtures/runtime-assets.ts");
@@ -339,8 +348,10 @@ test("actual stored checksum text validates and altered text fails", async () =>
 });
 
 /**
- * 小型镜像只复制已提交测试及其三份微型夹具，借用现有只读生产脚本和依赖链接以隔离真正缺失的私有证据路径；目标测试必须成
- * 功加载并真实通过，而不是因模块缺失提前失败，也不声称这等同全新独立依赖安装或完整克隆验收。
+ * The small image copies only the committed test and its three miniature fixtures, borrowing existing read-only
+ * production scripts and dependency links to isolate a genuinely missing private evidence path; the target test must
+ * load successfully and really pass rather than fail early on a missing module, and this is not claimed to equal a
+ * fresh independent dependency install or full clone acceptance.
  */
 test("committed checksum regression runs without any private evidence directory", async () => {
     const { mkdtemp, mkdir, copyFile, symlink, lstat, rm } = await import("node:fs/promises"),
@@ -362,8 +373,10 @@ test("committed checksum regression runs without any private evidence directory"
         await symlink(join(root, "runtime/node_modules"), join(runtime, "node_modules"), "dir");
         await symlink(join(root, "node_modules"), join(base, "node_modules"), "dir");
         await assert.rejects(lstat(join(base, ".superpowers")), { code: "ENOENT" });
-        // 嵌套测试进程必须移除父 runner 的内部 IPC 上下文并显式使用文本报告，否则 Node 会把独立 child 当作已有 runner
-        // 通道而直接退出；这里仅复制子环境，不修改当前进程或跳过目标回归的任何断言。
+        // The nested test process must remove the parent runner's internal IPC context and explicitly use text
+        // reporting, or Node treats the independent child as an existing runner channel and exits directly; here only
+        // the child environment is copied, without modifying the current process or skipping any assertion of the
+        // target regression.
         const childEnvironment = { ...process.env };
         delete childEnvironment.NODE_TEST_CONTEXT;
         const result = spawnSync(

@@ -1,7 +1,9 @@
 import { test } from "./editor-fixture";
 /**
- * 语言回归通过真实安装状态、浏览器表单和已挂载的独立翻译实例观察当前界面，不构造权限、资源或报告响应；切换语言只改变展
- * 示与持久化偏好，未提交输入及其实际 DOM 节点必须保持原样。
+ * The language regression observes the current interface through the real installation state, browser forms,
+ * and a mounted standalone translation instance, constructing no permission, resource, or report responses;
+ * switching language only changes display and persisted preference, and unsubmitted input and its actual DOM
+ * nodes must stay unchanged.
  */
 import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";

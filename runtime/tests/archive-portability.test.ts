@@ -6,8 +6,10 @@ import { tmpdir } from "node:os";
 import { create } from "tar";
 
 /**
- * 归档检查直接调用运行时实际使用的成熟 tar 适配，不执行完整引擎构建；相同内容在源时间变化后必须得到相同字节，解压后的
- * 中文与空格路径则必须保留原始内容而不依赖宿主 tar 程序。
+ * Archive checks call directly into the mature tar adapter actually used at runtime and do not perform a full
+ * engine build; identical content must produce identical bytes after source timestamps change, and extracted paths
+ * containing Chinese characters and spaces must preserve the original content without relying on the host tar
+ * program.
  */
 test("portable engine archive is deterministic and extracts actual files", async () => {
     const { archive, extractCompiler } = await import(new URL("../src/execution/archive.mjs", import.meta.url).href);
@@ -30,8 +32,9 @@ test("portable engine archive is deterministic and extracts actual files", async
 });
 
 /**
- * 已核验归档仍不能带入可逃逸编译目录的链接，先扫描后写入的边界必须在任何实际成员落盘之前拒绝；测试以成熟 tar 生成真实
- * 链接归档，避免用模拟对象绕过解析器行为。
+ * A verified archive still must not introduce a link that can escape the compilation directory, and the
+ * scan-before-write boundary must reject before any actual member is written to disk; the test uses mature tar to
+ * generate a real link archive, avoiding mocks that bypass parser behavior.
  */
 test("compiler extraction rejects links before writing any member", async () => {
     const { extractCompiler } = await import(new URL("../src/execution/archive.mjs", import.meta.url).href);

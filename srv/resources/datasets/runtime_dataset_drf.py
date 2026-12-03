@@ -1,4 +1,7 @@
-"""执行侧读取以当前设备租约、围栏和冻结来源为范围，分别交付静态输入、在线数据与分配制品。"""
+"""Execution-side reads are scoped by the current device lease, fence, and frozen source.
+
+Static input, online data, and assigned artifacts are delivered separately.
+"""
 
 import json
 from collections.abc import Callable
@@ -73,10 +76,17 @@ def _document(content: bytes) -> dict[str, Any]:
 
 
 class StaticDataset(NativeMachineAPIView):
-    """在同一事务核对执行来源与设备授权，按冻结选择返回验证源、数据集版本或当前矩阵行的规范字节。"""
+    """Check the execution source and device authorization in the same transaction.
+
+    Return canonical bytes of the validation source, dataset version, or current matrix row per the
+    frozen selection.
+    """
 
     def post(self, request: Request, attempt_id: str) -> Response:
-        """校验设备和尝试证明，按选择项恢复已有冻结数据，受管校验设备和活跃执行设备分别遵循各自门禁。"""
+        """Validate the device and attempt proof, then restore existing frozen data per the selection.
+
+        Managed validation devices and active execution devices follow their own gates.
+        """
         selection = self.body(request, "StaticDatasetSelection", _StaticSelection)
         scope = require_native_attempt(
             request,
@@ -87,7 +97,8 @@ class StaticDataset(NativeMachineAPIView):
         job = scope.job
         if job.state not in {"LEASED", "RUNNING"}:
             raise Problem(403, "DATASET_NOT_ASSIGNED", "Attempt is not current")
-        # Django 实例的外键描述符已解析绑定设备，类属性上的 ForeignKey 仅定义数据库列。
+        # The Django instance's foreign-key descriptor has already resolved the bound device; the
+        # ForeignKey on the class attribute only defines the database column.
         # pylint: disable-next=no-member
         if job.kind == "VALIDATE" and scope.binding.runtime.trust_status != "MANAGED":
             raise Problem(403, "MANAGED_RUNTIME_REQUIRED", "Managed validation required")
@@ -114,7 +125,10 @@ class StaticDataset(NativeMachineAPIView):
 
 
 class HttpDataset(NativeMachineAPIView):
-    """实时采样在每页、允许的重试和返回前重新核对租约与批准连接，等待网络时释放数据库连接。"""
+    """Live sampling rechecks the lease and approved connection on each page, allowed retry, and return.
+
+    The database connection is released while waiting on the network.
+    """
 
     configuration: Settings | None = None
     body_limit = 65536
@@ -122,7 +136,10 @@ class HttpDataset(NativeMachineAPIView):
     lock_installation_on_write = False
 
     def post(self, request: Request, attempt_id: str) -> Response:
-        """验证冻结用例绑定的 HTTP 版本及发起者权限，再获取实时映射行并返回源版本和采样时间。"""
+        """Validate the frozen case's bound HTTP version and initiator permission.
+
+        Then fetch live mapped rows and return the source version and sampling time.
+        """
         settings = self.configuration
         assert settings is not None
         selection = self.body(request, "HttpDatasetSelection", _HttpSelection)
@@ -138,7 +155,8 @@ class HttpDataset(NativeMachineAPIView):
             if (
                 job.state != "RUNNING"
                 or job.kind != "TEST"
-                # Django 从当前作业行取出 JSON 对象，Pylint 推断的 JSONField 仅用于模型声明。
+                # Django extracts the JSON object from the current job row; the Pylint-inferred
+                # JSONField is used only in model declarations.
                 # pylint: disable-next=no-member
                 or job.required_capabilities.get("httpDatasets") != "1.0"
             ):
@@ -152,7 +170,9 @@ class HttpDataset(NativeMachineAPIView):
             document = async_to_sync(assigned_http_dataset)(
                 workspace_id,
                 job.run_id if job.has_run_id else None,
-                # 当前作业行的 JSON 已由 Django 解码，使用冻结能力中的环境版本复核采样所属的执行输入。
+                # The current job row's JSON has been decoded by Django; use the environment
+                # version in the frozen capability to recheck the execution input the sample belongs
+                # to.
                 # pylint: disable-next=no-member
                 job.required_capabilities.get("environmentVersionId"),
                 version_id,
@@ -212,12 +232,19 @@ class HttpDataset(NativeMachineAPIView):
 
 
 class AssignedContent(NativeMachineAPIView):
-    """制品下载限制在当前租约清单的冻结摘要范围，含有完整数据的历史来源须先走联网重校验。"""
+    """Artifact downloads are limited to frozen digests in the current lease manifest.
+
+    Historical sources containing complete data must first go through connected revalidation.
+    """
 
     lock_installation_on_read = True
 
     def get(self, request: Request, workspace_id: str, attempt_id: str, digest: str) -> Response:
-        """核对尝试证明和路径工作区，再按冻结清单与编译文件列表限定摘要，成功返回二进制制品。"""
+        """Check the attempt proof and path workspace.
+
+        Limit digests by the frozen manifest and compiled file list, then return the binary artifact
+        on success.
+        """
         authority = require_native_attempt(
             request, attempt_id, native_attempt_header_proof(request), active=False
         )
@@ -230,7 +257,8 @@ class AssignedContent(NativeMachineAPIView):
         def load(identifier: str) -> bytes:
             return read_native_artifact(state.alias, workspace_id, identifier).content
 
-        # Django 读取作业的 JSONField 后交付字典，使用其中的冻结编译标志决定兼容路径。
+        # Django delivers a dictionary after reading the job's JSONField; use its frozen compilation
+        # flag to decide the compatibility path.
         # pylint: disable-next=no-member
         if job.kind in {"TEST", "VALIDATE"} and not job.required_capabilities.get(
             "connectedDatasets"
@@ -264,7 +292,10 @@ class AssignedContent(NativeMachineAPIView):
 
 
 def runtime_dataset_views(settings: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
-    """装配尝试的静态数据、在线数据和制品下载回调，向实时采样入口注入部署批准的连接配置。"""
+    """Assemble attempt static data, online data, and artifact download callbacks.
+
+    The deployment-approved connection configuration is injected into the live sampling entry point.
+    """
     return {
         ("dataset-static", "POST"): StaticDataset.as_view(),
         ("dataset-http", "POST"): HttpDataset.as_view(configuration=settings),

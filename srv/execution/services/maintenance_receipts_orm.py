@@ -1,4 +1,7 @@
-"""同一工作区的维护操作共用按请求编号定位的批次回执，复跑前核对原操作类型及完整查询参数。"""
+"""Maintenance operations in the same workspace share batch receipts located by request ID.
+
+Before rerunning, the original operation type and full query parameters are checked.
+"""
 
 from hashlib import sha256
 from typing import Any
@@ -12,7 +15,10 @@ from srv.execution.models import MaintenanceReceiptRow
 def begin_maintenance(
     alias: str, actor: str, workspace_id: str, operation: str, key: str, limit: int, cursor: str
 ) -> tuple[MaintenanceReceiptRow, bool]:
-    """在调用方持安装锁并通过维护权限后登记新批次，重放已有请求前核对原操作类型和参数摘要。"""
+    """Register a new batch after the caller holds the installation lock and passes maintenance permission.
+
+    Before replaying an existing request, check the original operation type and parameter digest.
+    """
     if not key or len(key) > 160:
         raise Problem(400, "IDEMPOTENCY_KEY_REQUIRED", "Bounded idempotency key required")
     request_hash = sha256(canonical_bytes([operation, limit, cursor])).hexdigest()
@@ -37,7 +43,10 @@ def begin_maintenance(
 def finish_maintenance(
     alias: str, row: MaintenanceReceiptRow, count: int, more: bool, cursor: str | None
 ) -> dict[str, Any]:
-    """在维护批次写入的同一事务保存最终结果与审计主体，让网络重试返回与首次提交一致的公开回执。"""
+    """Save the final result and audit subject in the same transaction as the maintenance batch write.
+
+    A network retry returns the same public receipt as the first commit.
+    """
     result = {
         "id": row.business_id,
         "status": "FINISHED",

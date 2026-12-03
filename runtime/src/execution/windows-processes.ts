@@ -1,6 +1,8 @@
 /**
- * Windows Attempt 监督器把持久身份日志与原生 Job 守护的 START 门相连，业务输出和可信状态分帧处理；停止只接受匹配 SID、
- * nonce、精确创建时间的排空证明，守护消失而无证明时保留隔离状态。
+ * The Windows Attempt supervisor links the persistent identity journal to the native Job guardian's START gate,
+ * handling
+ * business output and trusted status in separate frames; stop accepts only a drain proof matching SID, nonce, and exact
+ * creation time, and keeps isolation when the guardian disappears without proof.
  */
 import { spawn } from "node:child_process";
 import { join } from "node:path";
@@ -20,8 +22,10 @@ interface Journal {
     guardianStartTime?: string;
 }
 /**
- * Windows 实现保持与 Linux 相同的有限 Attempt 生命周期接口，独立保存每次启动的 Job 身份和退出承诺；
- * 恢复停止不能依赖内存映射存在，必须重新检查持久日志和内核对象身份再发出请求。
+ * The Windows implementation keeps the same bounded Attempt lifecycle interface as Linux and independently saves each
+ * launch's Job identity and exit promise; recovery stop cannot depend on an in-memory mapping existing and must
+ * re-check
+ * the persistent journal and kernel object identity before issuing a request.
  */
 export class WindowsProcesses {
     private live = new Map<string, OwnedProcess>();
@@ -46,8 +50,10 @@ export class WindowsProcesses {
         );
     }
     /**
-     * 启动先创建私有日志，再让守护挂起并归属 Job；只有 READY 中的双进程身份与内核查询一致且 RUNNING
-     * 日志落盘后才允许原生 START，因此取消或宿主死亡不会留下已运行却尚未登记的业务进程。
+     * Startup first creates the private journal, then suspends the guardian and assigns it to the Job; native START is
+     * allowed only after the dual-process identity in READY matches the kernel query and the RUNNING journal is on
+     * disk, so
+     * cancellation or host death leaves no running but unregistered business process.
      */
     async start(id: string, command: Command): Promise<OwnedProcess> {
         const native = windowsNative();
@@ -211,22 +217,30 @@ export class WindowsProcesses {
         }
     }
     /**
-     * 查询仅返回本次真实内核进程句柄的运行状态，访问被拒绝或身份不可读时抛出异常而不是当作已停止；
-     * 业务停止证明仍必须走完整 Job 回执流程，不能把单个 PID 不存在等价为后代排空。
+     * The query returns only the running state of this run's real kernel process handle, and access denied or
+     * unreadable
+     * identity throws rather than being treated as stopped; the business stop proof must still go through the complete
+     * Job
+     * receipt flow, and a single absent PID cannot be equated with descendant drain.
      */
     async isRunning(pid: number) {
         return windowsNative().identity(pid)?.running ?? false;
     }
     /**
-     * 内存中的活跃 Attempt 只用于宿主状态展示与重复启动保护，恢复流程仍以磁盘日志为准；释放连接不会删除未知日志，
-     * 也不会把正在隔离的容量转换为可用执行配额。
+     * The in-memory active Attempt is only for host status display and duplicate-launch protection, and recovery still
+     * follows the disk journal; releasing the connection does not delete an unknown journal or convert isolated
+     * capacity
+     * into available execution quota.
      */
     active() {
         return [...this.live.keys()];
     }
     /**
-     * 同一 Attempt 的同时停止请求共享一个有界操作，身份和证明检查的任何失败都返回负回执；只有确认根进程已信号且 Job
-     * 为空的守护证明才能把持久状态转为 STOPPED 并释放宿主句柄。
+     * Concurrent stop requests for the same Attempt share one bounded operation, and any identity or proof check
+     * failure
+     * returns a negative receipt; only a guardian proof confirming the root process was signaled and the Job is empty
+     * can
+     * turn the persistent state to STOPPED and release host handles.
      */
     terminateAttempt(id: string, reason: string): Promise<StopReceipt> {
         const existing = this.stopping.get(id);
@@ -236,8 +250,10 @@ export class WindowsProcesses {
         return operation;
     }
     /**
-     * 凭据迁移只观察既有停止日志及匹配 SID、nonce 和双进程创建时间的原生排空证明，不向守护发送停止事件；
-     * 任何私有读取或身份核验失败都保持未确认，不能通过缺失 PID 或人工 STOPPED 文本放行。
+     * Credential migration only observes the existing stop journal and a native drain proof matching SID, nonce, and
+     * dual-process creation time, and sends no stop event to the guardian; any private read or identity check failure
+     * stays
+     * unconfirmed, and neither a missing PID nor a manual STOPPED text can grant passage.
      */
     async confirmStopped(id: string): Promise<boolean> {
         try {
@@ -293,8 +309,11 @@ export class WindowsProcesses {
     }
     private async stop(id: string, reason: string): Promise<StopReceipt> {
         /**
-         * 范围仅随本次真实排空成功分支声明，所有身份、nonce 与原生证明核验仍在下方完成；失败回执不借根进程消失补成全后
-         * 代保证，旧证明本次重新核验后才生成新的明确范围。
+         * The scope is declared only along this run's real drain-success branch, and all identity, nonce, and native
+         * proof
+         * verification still completes below; a failure receipt does not backfill an all-descendant guarantee from the
+         * root
+         * process disappearing, and a new explicit scope is generated only after the old proof is re-verified this run.
          */
         const receipt = (processStopped: boolean, why = reason): StopReceipt => ({
             attemptId: id,
@@ -334,8 +353,14 @@ export class WindowsProcesses {
             if (guardian.sid !== journal.sid || guardian.startTime !== journal.guardianStartTime)
                 return receipt(false, "PROCESS_IDENTITY_CHANGED");
             /**
-             * 日志中真实的守护身份不能替代工作进程身份核验，二者必须同时属于当前用户并匹配精确创建时间；
-             * 原生层还会用同时持有的两个句柄和同一 nonce 打开绑定事件，避免独立真实字段被跨 Attempt 拼接。
+             * The real guardian identity in the journal cannot replace worker identity verification, and both must
+             * belong to
+             * the current user and match the exact creation time; the native layer also opens the binding event with
+             * the
+             * two
+             * simultaneously held handles and the same nonce, preventing independent real fields from being
+             * concatenated
+             * across Attempts.
              */
             const worker = native.identity(journal.pid);
             if (!worker || worker.sid !== journal.sid || worker.startTime !== journal.startTime)
@@ -353,14 +378,20 @@ export class WindowsProcesses {
                 await delay(20);
             }
             /**
-             * 停止请求和等待期限均不能替代排空证明，即便此前核验通过也保留现有守护连接与占用状态；
-             * 之后再次查询可以接受迟到的真实证明，不能靠关闭输入流造成新的终止副作用来掩盖未知状态。
+             * Neither the stop request nor the wait deadline can replace the drain proof, and even if a previous check
+             * passed, the existing guardian connection and occupation state are kept; a later query may accept a late
+             * real
+             * proof, and closing the input stream cannot create a new termination side effect to mask the unknown
+             * state.
              */
             return receipt(false, "PROCESS_STOP_UNCONFIRMED");
         } catch {
             /**
-             * 身份查询或停止事件打开失败不授予关闭活跃守护标准输入的权限，因为管道 EOF 本身会终止整个 Job；
-             * 保留宿主连接和隔离日志，等待真实所有权恢复后的显式停止与排空证明。
+             * A failure to query identity or open the stop event does not grant permission to close the active
+             * guardian's
+             * stdin, because the pipe EOF itself terminates the whole Job; the host connection and isolation journal
+             * are
+             * kept, awaiting an explicit stop and drain proof after real ownership recovery.
              */
             return receipt(false, "PROCESS_IDENTITY_UNKNOWN");
         }

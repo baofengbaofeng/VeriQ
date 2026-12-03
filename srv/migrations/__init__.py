@@ -1,1 +1,4 @@
-"""Django 注册的服务端 MySQL 物理迁移始终从发行包内读取已冻结定义，并通过显式 CLI 执行。"""
+"""Django-registered server-side MySQL physical migrations always read the frozen definitions inside the release.
+
+Package and run through an explicit CLI.
+"""

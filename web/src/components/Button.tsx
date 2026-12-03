@@ -1,13 +1,16 @@
 /**
- * 全站按钮基元通过 class-variance-authority 集中管理语气与尺寸，供独立表单和密集表格选择各自的操作规格。
- * 默认 type=button，防止在表单里误提交；样式统一使用 vq-btn 前缀，与共享包的按钮类区分。
+ * The site-wide button primitive centrally manages tone and size through class-variance-authority, letting standalone
+ * forms and dense tables choose their own operation specs.
+ * It defaults to type=button to prevent accidental submits inside forms; styles uniformly use the vq-btn prefix to
+ * distinguish them from the shared package's button classes.
  */
 
 import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 /**
- * 语气描述操作的优先级或风险，尺寸描述实际点击区域。只有显式传入尺寸时才添加尺寸类，保留现有入口的布局。
+ * Tone describes an operation's priority or risk, and size describes the actual click area. A size class is added only
+ * when a size is explicitly passed, preserving the layout of existing entries.
  */
 const button = cva("vq-btn", {
     variants: {
@@ -26,12 +29,14 @@ const button = cva("vq-btn", {
 });
 
 /**
- * 按钮组件保留原生按钮属性，额外接受 tone 语气与 size 尺寸。紧凑档用于行操作，常规档用于表单或工具栏。
+ * The button component preserves native button attributes and additionally accepts a tone and a size. The compact tier
+ * is for row actions, and the regular tier is for forms or toolbars.
  */
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof button>;
 
 /**
- * 按钮默认具有主要语气，不会提交所属表单。原生类型、禁用状态和 ref 透传给实际按钮，保留键盘焦点行为。
+ * The button has the primary tone by default and does not submit its owning form. The native type, disabled state, and
+ * ref pass through to the actual button, preserving keyboard focus behavior.
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ({ tone, size, className, type = "button", ...props }, ref) => (

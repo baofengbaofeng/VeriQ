@@ -1,4 +1,4 @@
-"""在现行 MySQL 审计表上执行原生查阅和客户端事件补传。"""
+"""Perform native review and client event replay on the current MySQL audit table."""
 
 from collections.abc import Callable
 from datetime import datetime, time, timedelta
@@ -172,7 +172,10 @@ def _query_page(
 
 
 class AuditCollection(NativeAPIView):
-    """同一个事务判断读权限，并返回该权限可见的分页与每日统计。"""
+    """Judge read permission within the same transaction and return the pages.
+
+    Daily statistics visible to that permission.
+    """
 
     def get(self, request: Request, workspace_id: str | None = None) -> Response:
         args = DjangoQueryArguments(request.query_params)
@@ -252,7 +255,7 @@ def _append_events(request: Request, events: list[dict[str, Any]], source: str) 
 
 
 class DesktopAuditIngest(NativeAPIView):
-    """只有已经通过验证的员工 OAuth 可以投递原生桌面事件。"""
+    """Only a verified employee OAuth may deliver native desktop events."""
 
     def perform_authentication(self, request: Request) -> None:
         if native_state(request).oauth_identity is None:
@@ -265,7 +268,10 @@ class DesktopAuditIngest(NativeAPIView):
 
 
 class UiAuditIngest(NativeAPIView):
-    """根据有效账号及提交时工作区权限接收有限的浏览器操作观察。"""
+    """Accept limited browser operation observations based on the valid account.
+
+    Workspace permission at submission time.
+    """
 
     def post(self, request: Request) -> Response:
         body = self.body(request, "UiAuditBatch", _UiBatch)

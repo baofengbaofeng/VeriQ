@@ -1,8 +1,10 @@
-"""独立 wheel 验证器核对 ZIP 唯一成员、RECORD 摘要、迁移与完整静态库存，并可在仓库外进行离线安装和生产 HTTP 探测；
-它不接受 editable 包作为已验证发行。
+"""Verify ZIP members, RECORD digests, and migration plus static inventory, and optionally install offline.
 
-归档成员先检查路径及文件类型，再写入临时目录。干净安装只从显式 wheelhouse 取依赖，不能回退网络索引。生产探测进程的 PATH
-为空，数据根位于只读包目录之外。
+The standalone verifier can perform an offline installation and production HTTP probe outside the repository; it does
+not accept an editable package as a verified release. Archive members are checked for paths and file types before
+extraction to a temporary directory. A clean install takes dependencies only from an explicit wheelhouse and cannot
+fall back to a network index. The production probe process has an empty PATH, and its data root is outside the read-only
+package directory.
 """
 
 import argparse
@@ -22,12 +24,13 @@ import zipfile
 from release_processes import RunProcess
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-# 独立命令可从任意目录按路径执行，需要先定位与 Hatch 钩子共用的发布校验模块，再导入固定入口。
+# The standalone command can run by path from any directory, so locate the release validation module shared with the
+# Hatch hook before importing the fixed entry point.
 from srv.release_support import validate_static  # pylint: disable=wrong-import-position
 
 
 def _verify_record(archive: zipfile.ZipFile, names: set[str]) -> str:
-    """检查唯一的 RECORD、每个成员的真实字节及完整闭包，返回经过验证的包元数据目录供版本检查继续使用。"""
+    """Check the sole RECORD, every member's bytes, and closure, returning the verified metadata directory."""
     records = [name for name in names if name.endswith(".dist-info/RECORD")]
     if len(records) != 1:
         raise ValueError("Wheel RECORD missing or ambiguous")
@@ -51,11 +54,13 @@ def _verify_record(archive: zipfile.ZipFile, names: set[str]) -> str:
 
 
 def verify_wheel(wheel: Path) -> dict[str, Any]:
-    """检查真实 wheel 的所有成员与 RECORD 精确对应，再用同一静态校验器验证解压资源；返回可绑定 release.json 的构建身份，
-    发现重复、额外或篡改字节即失败。
+    """Match every wheel member exactly to RECORD and validate extracted resources with the same static validator.
 
-    RECORD 自身不带散列是 wheel 标准规定的唯一例外。ZIP 中的路径不能携带绝对地址或父目录段。迁移、OpenAPI 和 Schema
-    都是控制服务运行所需资源。文件权限只允许普通文件，归档链接不能成为安装路径跳转。
+    The function returns a build identity bindable to release.json and fails on duplicate, extra, or tampered bytes.
+    RECORD itself has no hash, which is the sole exception defined by the wheel standard. ZIP paths cannot carry
+    absolute addresses or parent-directory segments. Migrations, OpenAPI, and Schema are all resources required to run
+    the control service. File permissions allow regular files only, and archive links cannot become installation path
+    jumps.
     """
     with (
         zipfile.ZipFile(wheel) as archive,
@@ -113,7 +118,8 @@ def verify_wheel(wheel: Path) -> dict[str, Any]:
             raise ValueError("Required server package resources are missing")
         metadata = metadata_directory + "METADATA"
         version = BytesParser().parsebytes(archive.read(metadata))["Version"]
-        # 进程先取得刚创建的私有临时目录的实际路径，消除宿主目录别名的影响，再对归档中的文件及父级逐一执行链接检查。
+        # The process first resolves the real path of the newly created private temporary directory to eliminate host
+        # directory aliases, then checks each archive file and its parents for links.
         extraction_root = Path(temporary).resolve(strict=True)
         archive.extractall(extraction_root)
         info = validate_static(extraction_root / "srv/static/dist", version)
@@ -127,7 +133,10 @@ def verify_wheel(wheel: Path) -> dict[str, Any]:
 def _installed_probe(
     python: Path, root: Path, log: TextIO, evidence: Path, run_process: RunProcess
 ) -> dict[str, Any]:
-    """使用安装解释器从隔离工作目录运行探测，并在成功或失败时保留生产服务诊断，方便区分启动和请求阶段的失败。"""
+    """Run the probe from an isolated working directory and retain diagnostics on success or failure.
+
+    Production service diagnostics remain available so startup and request failures can be distinguished.
+    """
     probe = Path(__file__).with_name("probe_install.py").read_text(encoding="utf-8")
     try:
         result = run_process(
@@ -155,11 +164,15 @@ def clean_install(
     evidence: Path,
     run_process: RunProcess = subprocess.run,
 ) -> dict[str, Any]:
-    """在仓库外创建空虚拟环境并仅通过离线 wheelhouse 安装候选，随后以只读包和空 PATH 启动真实生产服务；安装依赖、HTTP
-    行为及进程退出任何一步失败都不能形成成功证明。
+    """Install the candidate offline outside the repository, then start the real production service with an empty PATH.
 
-    临时环境验证后删除，避免占用发行构建机的有限空间。安装日志写入调用方指定证据目录，而非输出机密配置。
-    探测使用合成的 S3 配置和回环占位端点，只核对安装后的静态运行与依赖缺失时的健康状态。数据库迁移独立验收。
+    An empty virtual environment is created outside the repository, and the candidate is installed only from an offline
+    wheelhouse before the real production service starts with a read-only package and empty PATH. Any failure in
+    dependency installation, HTTP behavior, or process exit cannot form a success proof. The temporary environment is
+    deleted after verification to avoid consuming limited space on the release builder. Installation logs are written
+    to the caller's evidence directory, not to secret configuration. The probe uses synthetic S3 configuration and a
+    loopback placeholder endpoint, checking only the installed static runtime and degraded health when dependencies are
+    missing. Database migrations are accepted separately.
     """
     evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="veriq-clean-install-") as directory:
@@ -218,10 +231,11 @@ def clean_install(
 
 
 def main() -> None:
-    """命令行默认只验证 wheel 字节，显式指定 wheelhouse 后再做真实离线安装；两种模式的报告字段不同，
-    因此调用方不能把静态检查误写成已经完成无 Node 生产启动验收。
+    """Verify wheel bytes by default and perform a real offline installation only when a wheelhouse is named.
 
-    错误保留英文操作诊断，并以非零退出码阻断发布。evidence 只记录构建输入和结果，不携带业务数据。
+    The two modes return different report fields, so callers cannot mistake a static check for a completed Node-free
+    production startup acceptance. Errors retain English operational diagnostics and block release with a non-zero exit
+    code. evidence records only build inputs and results, never business data.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("wheel", type=Path)

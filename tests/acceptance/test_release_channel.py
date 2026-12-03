@@ -1,4 +1,7 @@
-"""直接验证发行目录晋升、离线安装及 CI 交付的渠道边界，确保跳过测试的产物不能进入正式发布流程。"""
+"""Directly verify the channel boundaries of release promotion, offline installation, and CI delivery.
+
+Artifacts that skipped tests must not enter the official release flow.
+"""
 
 from hashlib import sha256
 import json
@@ -15,7 +18,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _candidate(root: Path, fields: dict[str, object]) -> Path:
-    """在临时目录写入一份候选发行清单，使每个用例可以独立指定期望渠道与测试状态的字段组合。"""
+    """Write a candidate release manifest into a temporary directory.
+
+    Each case can independently specify the desired field combination of channel and test status.
+    """
     root.mkdir()
     (root / "release.json").write_text(
         json.dumps({"buildId": "candidate", **fields}), encoding="utf-8"
@@ -24,7 +30,10 @@ def _candidate(root: Path, fields: dict[str, object]) -> Path:
 
 
 def _checksums(root: Path) -> None:
-    """按实际文件内容生成摘要清单，包含部署脚本和离线输入，模拟合法的已解压发行目录供安装入口读取。"""
+    """Generate a digest list from actual file contents, including deployment scripts and offline inputs.
+
+    This simulates a legal extracted release directory for the installation entry point to read.
+    """
     (root / "sha256sums").write_text(
         "".join(
             f"{sha256(path.read_bytes()).hexdigest()}  {path.relative_to(root).as_posix()}\n"
@@ -51,7 +60,10 @@ def _checksums(root: Path) -> None:
     ],
 )
 def test_normal_publication_rejects_skipped_or_ambiguous_candidates(tmp_path, fields):
-    """即使候选摘要和构建标识有效，只要跳测状态缺失、含糊或属于应急渠道就必须保留已有正式指针。"""
+    """Even when candidate digests and the build ID are valid, an existing official pointer must be kept.
+
+    This applies when the skip-test status is missing, ambiguous, or belongs to the emergency channel.
+    """
     output = tmp_path / "output"
     (output / "server-existing").mkdir(parents=True)
     (output / "server").symlink_to("server-existing")
@@ -67,7 +79,10 @@ def test_normal_publication_rejects_skipped_or_ambiguous_candidates(tmp_path, fi
 
 
 def test_emergency_publication_uses_its_own_immutable_directory(tmp_path):
-    """显式应急构建只能创建隔离的不可变版本，正式指针和旧版本字节不发生变化且不能二次覆盖。"""
+    """An explicit emergency build may create only an isolated immutable version.
+
+    The official pointer and old version bytes stay unchanged and cannot be overwritten twice.
+    """
     output = tmp_path / "output"
     previous = output / "server-existing"
     previous.mkdir(parents=True)
@@ -99,7 +114,11 @@ def test_emergency_publication_uses_its_own_immutable_directory(tmp_path):
 def test_normal_installer_rejects_valid_emergency_checksums_before_creating_venv(
     tmp_path,
 ):
-    """运行真实离线安装入口，带合法摘要的应急候选须在创建虚拟环境前被拒绝并保留可辨识的拒绝原因。"""
+    """Run the real offline installation entry.
+
+    An emergency candidate with valid digests must be rejected before a virtual environment is created, with a
+    recognizable reason.
+    """
     fields = {
         "status": "EMERGENCY_VERIFIED",
         "testsSkipped": True,
@@ -125,7 +144,11 @@ def test_normal_installer_rejects_valid_emergency_checksums_before_creating_venv
 
 
 def test_ci_candidate_requires_regression_and_image_acceptance():
-    """读取真实工作流依赖与上传规则，核对两类回归都完成才构建正式包，失败时只保留诊断证据。"""
+    """Read real workflow dependencies and upload rules.
+
+    Verify the official package is built only after both regression suites complete, and only diagnostic evidence
+    is kept on failure.
+    """
     workflows = ROOT / ".github/workflows"
     workflow = yaml.safe_load((workflows / "server-release.yml").read_bytes())
     jobs = workflow["jobs"]

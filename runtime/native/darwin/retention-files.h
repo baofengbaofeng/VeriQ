@@ -1,6 +1,9 @@
 /**
- * 保留期专用原生操作只处理已上传报告的精确证据和受信任缓存清单，流式摘要核验后才退休同一 inode；只读包必须先原子移动到
- * 持久退休命名空间，随后才改变其目录权限，已有配置与凭据的一般两兆读取额度保持不变。
+ * Retention-specific native operations handle only the exact evidence of an uploaded report and a
+ * trusted cache manifest, retiring the same inode only after streaming-digest verification. A
+ * read-only package must first be atomically moved to the persistent retirement namespace before its
+ * directory permissions change; the existing general two-megabyte read quota for configuration and
+ * credentials stays unchanged.
  */
 #pragma once
 #include "private-files.h"
@@ -11,14 +14,18 @@
 
 namespace veriq::VERIQ_DARWIN_NAMESPACE {
 /**
- * 清单条目只携带有限相对路径、长度与系统 SHA256 摘要，正文永远不返回 JavaScript；每次删除都在原始普通单链接 inode 上完
- * 成身份、ACL、大小与摘要核验，未知对象或预算超限保留现场。
+ * A manifest entry carries only a bounded relative path, length, and system SHA256 digest, and the
+ * body is never returned to JavaScript. Every deletion completes identity, ACL, size, and digest
+ * verification on the original regular single-link inode; an unknown object or over-budget retains
+ * the scene.
  */
 struct RetentionFile { std::string path; uint64_t size; std::string sha256; };
 
 /**
- * 路径遍历持有各级无链接目录直至操作结束，最终私有根必须属于当前 uid 且精确七百模式；缓存的五百目录只允许从已核验并隔离
- * 的根相对打开，不能通过修改原始路径权限绕过首次授权。
+ * Path traversal holds each level's link-free directory until the operation ends, and the final
+ * private root must belong to the current uid with exact seven-hundred mode. The cache's five hundred
+ * directories may be opened relatively only from a verified and isolated root; modifying original
+ * path permissions must not bypass the first authorization.
  */
 class RetentionParents {
     std::vector<Descriptor> parents;
@@ -54,8 +61,10 @@ public:
 };
 
 /**
- * 摘要循环只使用六十四 KiB 栈缓冲区与固定预期长度，尾字节检查和前后元数据比较发现并发改写；同一文件描述符贯穿核验与退休
- * ，不以另一次字符串读取结果为删除授权，也不分配整个证据大小的 Buffer。
+ * The digest loop uses only a sixty-four KiB stack buffer and the fixed expected length, and
+ * trailing-byte checks plus before/after metadata comparison detect concurrent rewriting. The same
+ * file descriptor spans verification and retirement; another string-read result is not deletion
+ * authorization, and no Buffer the size of the whole evidence is allocated.
  */
 inline std::string retentionDigest(int fd, uint64_t expected) {
     CC_SHA256_CTX context;
@@ -87,8 +96,10 @@ inline std::string retentionDigest(int fd, uint64_t expected) {
 }
 
 /**
- * 单成员退休只接受当前 uid 的六百证据或隔离缓存四百文件，文件必须单链接且长度、摘要及同名 inode 全部匹配；unlink 后刷新
- * 父目录，必要刷新或关闭失败保留提交不确定，不重建旧文件或按路径回滚。
+ * Single-member retirement accepts only a current-uid six-hundred evidence file or isolated cache
+ * four-hundred file, and the file must be single-link with length, digest, and same-name inode all
+ * matching. After unlink the parent is flushed; a required flush or close failure retains commit
+ * uncertainty and never rebuilds the old file or rolls back by path.
  */
 inline void retireRetentionFile(int parent, const std::string& name, const RetentionFile& expected, bool isolated) {
     component(name);
@@ -116,8 +127,10 @@ inline void retireRetentionFile(int parent, const std::string& name, const Reten
 }
 
 /**
- * 报告证据的原始路径必须以固定 offline/work/Attempt/evidence/成员结尾，父链持有到删除和刷新结束；这里只允许一段已声明文
- * 件名，不访问凭据、引擎或任意工作目录文件，也不通过大额度读取接口返回正文。
+ * A report evidence raw path must end with the fixed offline/work/Attempt/evidence/member, and the
+ * parent chain is held until deletion and flushing finish. Only one declared filename segment is
+ * allowed here; no credential, engine, or arbitrary working-directory file is accessed, and the body
+ * is not returned through a large-quota read interface.
  */
 inline void retirePrivateEvidence(const std::string& path, const RetentionFile& expected) {
     const auto end = path.rfind('/'); require(end != std::string::npos, "retention.evidence-path");
@@ -135,9 +148,11 @@ inline void retirePrivateEvidence(const std::string& path, const RetentionFile& 
 }
 
 /**
- * 缓存树退休先检查有限库存再原子隔离，持有目标目录 inode 后只通过 openat 访问其子项；递归深度、总对象、总字节均有硬边界
- * ，任何链接、清单外成员或错误拥有者都会保留退休现场，不使用递归路径 rm 或修改仍在原命名空间的只读
- * 树。
+ * Cache-tree retirement checks the bounded inventory first, then isolates atomically; after holding
+ * the target directory inode it accesses children only through openat. Recursion depth, total objects,
+ * and total bytes all have hard bounds, and any link, out-of-manifest member, or wrong owner retains
+ * the retirement scene; it never uses a recursive path rm or modifies a read-only tree still in the
+ * original namespace.
  */
 inline void retirePrivateInventory(const std::string& input, const std::string& original, const std::string& retiring,
     const std::vector<RetentionFile>& files) {

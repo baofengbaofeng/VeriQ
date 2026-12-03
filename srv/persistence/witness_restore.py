@@ -1,4 +1,7 @@
-"""源记录触发器重建派生关系后，验证归档描述的业务引用并恢复逻辑删除状态及原始审计。"""
+"""After source-record triggers rebuild derived relations, verify the archived description's business references.
+
+Restore logical deletion state and original audit.
+"""
 
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -16,7 +19,10 @@ def restore_witness_rows(
     *,
     expected_rows: int,
 ) -> None:
-    """按备份的源行顺序核验派生关系，恢复逻辑删除状态和审计值，保留数据库生成的内部关系行号。"""
+    """Verify derived relations in the backup's source row order, restore logical deletion state and audit values.
+
+    Preserve the database-generated internal relation row numbers.
+    """
     quote = connection.ops.quote_name
     name = quote(table)
     columns = set(table_columns)

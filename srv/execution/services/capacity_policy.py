@@ -1,4 +1,7 @@
-"""容量池键与上限由作业范围及冻结能力派生，设备领取和过期回收使用同一固定排序及占用粒度。"""
+"""Capacity pool keys and limits derive from job scope and frozen capability.
+
+Device claims and expired reclamation use the same fixed order and occupancy granularity.
+"""
 
 from typing import Any
 
@@ -12,7 +15,11 @@ def capacity_requirements(
     capabilities: dict[str, Any],
     runtime_id: str,
 ) -> list[tuple[str, int]]:
-    """返回从全局到资源的有序容量键，重复资源只占一个槽位，独占与一般执行复用相同的账本键。"""
+    """Return ordered capacity keys from global to resource.
+
+    A repeated resource occupies one slot, and exclusive and ordinary execution reuse the same ledger
+    key.
+    """
     kind = "browser" if job_kind == "TEST" else "compile" if job_kind == "VALIDATE" else "cleanup"
     global_limit = 4 if kind == "browser" else getattr(settings, kind + "_slots")
     pools = [

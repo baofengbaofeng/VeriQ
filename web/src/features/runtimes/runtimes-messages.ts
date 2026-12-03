@@ -1,6 +1,7 @@
 /**
- * 设备登记、共享信任与服务账号的中英文文案明确区分登记和真实执行能力，展示用语不会改变硬件信任或凭证投递权限；设备上报
- * 事实、原始技术标识和秘密值不参与翻译。
+ * The Chinese/English strings for device enrollment, shared trust, and service accounts clearly distinguish
+ * enrollment from real execution capability; display wording never changes hardware trust or credential-delivery
+ * permission. Device-reported facts, raw technical identifiers, and secret values are not translated.
  */
 export const runtimesMessages: Record<string, readonly [string, string]> = {
     "Manage device": ["管理设备", "Manage device"],

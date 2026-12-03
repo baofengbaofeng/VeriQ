@@ -9,7 +9,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { PublishedVersion } from "./workspace-data";
 
 /**
- * 精确恢复固定版本只读取已选标识。切换工作区或选择后，旧查询与当前选择拥有不同缓存键。
+ * Exact restoration of a fixed version reads only the selected identifier. After a workspace switch or selection, the
+ * old query and current selection hold different cache keys.
  */
 export function publishedVersion(value: ResourceVersionDetail): PublishedVersion {
     return {

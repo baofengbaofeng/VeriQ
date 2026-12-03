@@ -1,4 +1,4 @@
-"""限制数据库验收目标和可重建的表，错误消息不包含连接凭据。"""
+"""Restrict database acceptance targets and rebuildable tables; error messages contain no connection credentials."""
 
 import json
 from pathlib import Path
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 def _target(dsn: str) -> tuple[str, int, str]:
-    """以有效的套接字地址或标准 TCP 主机、端口和库名识别测试数据库。"""
+    """Identify the test database by a valid socket address or the standard TCP host, port, and name."""
     url = parse_mysql_url(dsn)
     if socket := url.query.get("unix_socket"):
         return str(Path(socket).resolve()), 0, url.database
@@ -25,14 +25,18 @@ def _target(dsn: str) -> tuple[str, int, str]:
 
 
 def assert_isolated_database(dsn: str, *, home: Path | None = None) -> None:
-    """相同主机、端口、库名即视为同一数据库，不允许以更换用户名或驱动绕过隔离。"""
+    """Treat the same host, port, and database name as the same database.
+
+    Changing the username or driver must not bypass isolation.
+    """
     target = _target(dsn)
     if target[2] != "veriq_test":
         raise RuntimeError("Database tests require the dedicated veriq_test database")
     profile = (home or Path.home()) / ".local/share/veriq-dev/veriq.json"
     if profile.exists():
         configured = json.loads(profile.read_text(encoding="utf-8"))
-        # 维护机器可能还保留之前的配置文件，比较实际地址时不依赖其中记录的驱动名称。
+        # The maintenance machine may still keep an earlier configuration file, so comparing actual
+        # addresses does not rely on the driver name recorded there.
         address = urlsplit(configured["database_url"])._replace(scheme="mysql")
         if _target(address.geturl()) == target:
             raise RuntimeError(
@@ -41,7 +45,10 @@ def assert_isolated_database(dsn: str, *, home: Path | None = None) -> None:
 
 
 async def reset_isolated_tables(db: "Database") -> None:
-    """仅重建专用库内登记过的表，遇到未知表时拒绝执行任何删除。"""
+    """Rebuild only the tables registered in the dedicated database.
+
+    Refuse any deletion when an unknown table is found.
+    """
     from srv.persistence.schema_integrity import expected_tables
 
     assert_isolated_database(db.settings.database_url.get_secret_value())
@@ -49,7 +56,10 @@ async def reset_isolated_tables(db: "Database") -> None:
     allowed = expected_tables() | {"django_migrations"}
 
     def reset() -> None:
-        """在同一测试连接核对实际库名和全部表，再临时关闭本会话的外键检查来清理已登记表。"""
+        """Verify the actual database name and all tables on the same test connection.
+
+        Then temporarily disable this session's foreign key checks to clean the registered tables.
+        """
         connection = connections[alias]
         with connection.cursor() as cursor:
             cursor.execute("SELECT DATABASE()")

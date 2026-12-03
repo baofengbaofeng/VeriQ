@@ -1,4 +1,7 @@
-"""使用真实运行、数据库和供应商协议检查后台分析的证据范围、预算结算以及停止和撤权后的可见性。"""
+"""Check the evidence scope, budget settlement, and visibility after stop and revocation.
+
+Use real runs, the database, and the provider protocol for background analysis.
+"""
 
 import asyncio
 import json
@@ -19,7 +22,11 @@ from srv.config.settings import Settings
 
 
 async def _claimed(site, model, *, claim=True):
-    """从已认证接口创建会话和执行并取消运行，再模拟调度器已经提交的领取，保留真实回执和供应商配置。"""
+    """Create a session and execution through authenticated endpoints and cancel the run.
+
+    Then simulate a claim already committed by the scheduler, keeping the real receipt and provider
+    configuration.
+    """
     c, db, ws, _, plan = await plan_fixture(site)
     turns, _, config = await conversation(c, ws, model)
     task_id, run = await _follow_cancelled(c, ws, plan, turns)
@@ -40,7 +47,11 @@ async def _claimed(site, model, *, claim=True):
 
 
 async def _analysis_state(db, task_id):
-    """在一个读事务中核对任务及其唯一计费行，同时读取权威运行结论，保持状态与原始执行编号一致。"""
+    """Check the task and its single billing row in one read transaction.
+
+    Read the authoritative run outcome at the same time, keeping state consistent with the original execution
+    identifier.
+    """
     from srv.agent.models import AgentTaskRow
     from srv.ai.models import AiGenerationRow
     from srv.execution.models import RunRow
@@ -57,7 +68,11 @@ async def _analysis_state(db, task_id):
 
 
 def _expire_report(alias, run_id):
-    """为目标运行的确切用例添加到期标记，保留原有溯源内容以检查当前保留期能否遮蔽已结算建议。"""
+    """Add an expiry marker to the exact case of the target run.
+
+    Preserve the original provenance so the current retention period can be checked against the already
+    settled advice.
+    """
     from srv.execution.models import CaseExecutionRow
 
     case = CaseExecutionRow.objects.using(alias).get(run_id=run_id)
@@ -66,7 +81,10 @@ def _expire_report(alias, run_id):
 
 
 async def _follow_cancelled(c, ws, plan, turns):
-    """通过正常接口跟踪员工选定的执行并记录取消原因，保留业务身份与权限供后续模型及费用检查使用。"""
+    """Track the employee-selected execution through the normal endpoint and record the cancellation reason.
+
+    Preserve business identity and permission for later model and cost checks.
+    """
     base = f"/api/v1/workspaces/{ws}"
     fired = await c.post(
         f"{base}/execution-plans/{plan['id']}/trigger",
@@ -85,7 +103,10 @@ async def _follow_cancelled(c, ws, plan, turns):
 
 
 def _worker_settings(db, c, model):
-    """给独立工作器注入与测试站点相同的数据库和密钥配置，部署出口清单仅允许本例的回环模型服务。"""
+    """Inject the same database and key configuration as the test site into the standalone worker.
+
+    The deployment egress list allows only this test's loopback model service.
+    """
     return Settings.model_validate(
         {
             "database_url": db.settings.database_url,
@@ -113,7 +134,11 @@ def _worker_settings(db, c, model):
     ],
 )
 async def test_paid_analysis_respects_authority_after_call_and_settles_usage(site, change):
-    """让真实模型请求停在回环端点，在另一事务中检查预留和权限变更，再验证迟到回复的可见性与已知费用。"""
+    """Stop the real model request at the loopback endpoint.
+
+    Check the reservation and permission changes in another transaction, then verify the late reply's
+    visibility and known cost.
+    """
     async with emulator() as model:
         db, settings, task_id, run_id, key = await _claimed(site, model)
         model.output = {
@@ -156,7 +181,10 @@ async def test_paid_analysis_respects_authority_after_call_and_settles_usage(sit
 
 
 async def _change_during_call(client, db, settings, task_id, change):
-    """在供应商等待期间变更真实权限、保留标记或任务状态，结算时再依据数据库中的原始预留核验结果。"""
+    """Change real permissions, retention markers, or task state while the provider waits.
+
+    Settlement then verifies results against the original reservation in the database.
+    """
     from django.db.models import F
 
     from srv.accounts.models import EmployeeRow
@@ -211,7 +239,10 @@ async def _change_during_call(client, db, settings, task_id, change):
 
 
 def _assert_report_request(calls, run_id, key):
-    """按模型实际收到的 HTTP 请求检查精确运行标识和诊断投影，同时排除原始制品、密钥及任何工具能力。"""
+    """Check the exact run identifier and diagnosis projection in the HTTP request the model actually receives.
+
+    Exclude raw artifacts, keys, and any tool capability.
+    """
     assert len(calls) == 1
     body = calls[0]["body"]
     assert "tools" not in body
@@ -224,7 +255,11 @@ def _assert_report_request(calls, run_id, key):
 async def test_revoked_endpoint_before_dispatch_leaves_no_charge_or_analysis(
     site, monkeypatch, when
 ):
-    """在调用开始前收回真实模型地址时仍从权威运行取得终态，但不能预留费用、发送证据或保存生成的结论。"""
+    """Revoke the real model address before the call starts.
+
+    Still obtain the terminal state from the authoritative run, but do not reserve cost, send evidence, or
+    save the generated conclusion.
+    """
     async with emulator() as model:
         db, settings, task_id, run_id, _ = await _claimed(site, model)
         if when == "before_reserve":
@@ -256,7 +291,10 @@ async def test_revoked_endpoint_before_dispatch_leaves_no_charge_or_analysis(
 
 @pytest.mark.parametrize("malformed", [False, True])
 async def test_finished_task_does_not_repeat_unknown_provider_charge(site, malformed):
-    """供应商已经收到请求但无法返回用量时保留该笔预算，重新到达的工作消息不能生成第二条请求或新的结论。"""
+    """When the provider received the request but cannot return usage, keep that budget.
+
+    A work message that arrives again cannot produce a second request or a new conclusion.
+    """
     async with emulator() as model:
         db, settings, task_id, run_id, _ = await _claimed(site, model, claim=False)
         if malformed:
@@ -275,7 +313,10 @@ async def test_finished_task_does_not_repeat_unknown_provider_charge(site, malfo
 
 
 async def test_report_projection_holds_no_installation_lock_and_runs_once(site, monkeypatch):
-    """在真实报告投影期间通过独立事务取得安装行锁，检查模型返回前的授权和保留检查不会重复构建完整报告。"""
+    """Acquire the installation row lock in an independent transaction during the real report projection.
+
+    Check that authorization and retention checks before the model returns do not rebuild the full report.
+    """
     async with emulator() as model:
         db, settings, task_id, _, _ = await _claimed(site, model)
         model.output = {"basis": "Cancelled by the employee", "suggestions": []}
@@ -309,7 +350,11 @@ async def test_report_projection_holds_no_installation_lock_and_runs_once(site, 
 
 
 async def test_completed_advice_hides_after_authoritative_report_expires(site):
-    """员工在同一会话查看已结算分析，正式报告元数据留存到期后仍可看到真实运行结果而无法再次读取模型建议。"""
+    """An employee views settled analysis in the same session.
+
+    After the formal report metadata retention expires, the real run result remains visible but the model
+    suggestion can no longer be read.
+    """
     async with emulator() as model:
         db, settings, task_id, run_id, _ = await _claimed(site, model)
         model.output = {"basis": "Employee cancellation", "suggestions": []}
@@ -339,7 +384,10 @@ async def test_completed_advice_hides_after_authoritative_report_expires(site):
 async def test_unreserved_worker_cannot_charge_or_complete_a_replaced_claim(
     site, monkeypatch, change
 ):
-    """持久预留之前，已超时或被新领取取代的工作实例只能放弃；即使旧投影失败，也不能覆盖新任务的期限或状态。"""
+    """Before a persistent reservation, a work instance that timed out or was replaced can only give up.
+
+    Even if the old projection fails, it cannot overwrite the new task's deadline or state.
+    """
     async with emulator() as model:
         db, settings, task_id, _, _ = await _claimed(site, model)
         from srv.agent.models import AgentTaskRow

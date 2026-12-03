@@ -1,5 +1,7 @@
 /**
- * 在认证窗口内关联同一主框架的两类浏览器事件。只保留有限协议标识、来源分类和授权结果，原始请求不进入等待队列。
+ * Correlates two types of browser events for the same main frame within the authentication window. Retains only bounded
+ * protocol identifiers, origin classification, and authorization results; original requests do not enter the
+ * wait queue.
  */
 export type Owner = "APP" | "API" | "IDP" | "OTHER";
 export type Admission = "initial" | "initialIdpRead" | "chain" | "landing" | "handoff" | "identity" | "resource";
@@ -48,9 +50,12 @@ export const identityTimeoutMs = 10000;
 const validId = (id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length <= 256;
 
 /**
- * 逐项计算待配对请求、已使用的导航父跳以及可加载资源的文档标识，另为主框架、当前父跳与响应票据预留十个位置。
- * 普通资源在浏览器确认继续命令后释放，导航历史保留到认证结束。
- * 每次转发前验证父跳与单次使用约束，防止陈旧事件覆盖同一网络请求的下一跳。
+ * Computes item by item the document identifiers of requests awaiting pairing, used navigation parent hops, and
+ * loadable resources, and reserves ten slots for main frames, current parent hops, and response tickets.
+ * Ordinary resources are released after the browser confirms the continue command, while navigation history is
+ * retained until authentication ends.
+ * Validates parent hops and single-use constraints before each forwarding, preventing stale events from overwriting the
+ * next hop of the same network request.
  */
 export class SsoLineage {
     private pairs = new Map<string, Pair>();
@@ -79,7 +84,8 @@ export class SsoLineage {
     ) {}
 
     /**
-     * 导航配对、取消凭据与业务响应共享有限协议标识预算，新增项目超过上限时立即关闭认证而不扩大原有容量。
+     * Navigation pairs, cancellation credentials, and business responses share a bounded protocol identifier budget;
+     * when new items exceed the limit, authentication closes immediately without expanding the original capacity.
      */
     withinBudget(additional: number): boolean {
         let count = 10 + this.documents.size * 2 + this.continuing.size + this.canceled.size;
@@ -188,7 +194,8 @@ export class SsoLineage {
 
     private match(key: string, pair: Pair) {
         /**
-         * 身份收口快照中的旧导航只等待浏览器提供真实取消证明，即使其它文档已履约，也不能进入请求继续路径。
+         * Old navigations in the identity-closing snapshot wait only for the browser to provide real cancellation
+         * proof; even if other documents have been fulfilled, they cannot enter the request-continue path.
          */
         if (pair.superseded) return;
         const { network, paused } = pair;
@@ -264,8 +271,10 @@ export class SsoLineage {
     }
 
     /**
-     * 只等待已经由履约文档证明来源而尚未收到 Fetch 的资源。冻结现有记录，不重建配对计时器，
-     * 收到真实配对后重新执行原业务授权检查，等待期间新增请求不扩展本次集合。
+     * Waits only for resources whose source has been proven by a fulfilled document but whose Fetch has not yet been
+     * received. Freezes existing records and does not rebuild pairing timers;
+     * after a real pair is received, re-executes the original business authorization check, and new requests during the
+     * wait do not extend this set.
      */
     waitForResources(remaining: number): Promise<void> | undefined {
         if (!this.active || !this.pairs.size || this.resourceWait || remaining <= 0) return;
@@ -298,7 +307,8 @@ export class SsoLineage {
     }
 
     /**
-     * 身份导航开始时冻结已验证的旧业务主文档，后续调用不扩展快照，记录继续占用原有标识和计时预算。
+     * When identity navigation starts, freezes the verified old business main documents; subsequent calls do not extend
+     * the snapshot, and records continue to occupy the original identifier and timing budget.
      */
     prepareIdentityHandoffs(): void {
         if (this.identityPreparing) return;
@@ -322,7 +332,8 @@ export class SsoLineage {
     }
 
     /**
-     * 识别身份收口前已经冻结或确认取消的旧跳，仅为挂起与拒绝分支提供查找入口，不授予网络权限。
+     * Identifies old hops already frozen or confirmed cancelled before identity closing; provides only a lookup entry
+     * for pause and rejection branches and grants no network permission.
      */
     isIdentityHandoff(key: string): boolean {
         return !!this.pairs.get(key)?.superseded || this.canceled.has(key);
@@ -338,7 +349,8 @@ export class SsoLineage {
     }
 
     /**
-     * 核对旧跳的冻结摘要并保存唯一暂停标识，等待浏览器取消证明，换绑或重复标识冲突均使认证失败关闭。
+     * Verifies the frozen digest of the old hop and stores the unique pause identifier, waits for browser cancellation
+     * proof; rebinding or duplicate identifier conflicts fail closed.
      */
     holdIdentityHandoff(key: string, id: string, tag: string): void {
         const pair = this.pairs.get(key),
@@ -364,7 +376,8 @@ export class SsoLineage {
     }
 
     /**
-     * 仅根据本阶段冻结的旧跳和浏览器时间确认取消并保留拒绝凭证，已批准导航仍沿用原有履约检查。
+     * Confirms cancellation based only on the old hop frozen in this phase and the browser time, and retains a
+     * rejection credential; approved navigations still use the original fulfillment check.
      */
     canceledHandoff(
         key: string,
@@ -405,21 +418,24 @@ export class SsoLineage {
     }
 
     /**
-     * 查询浏览器已确认终止的旧跳记录，业务阶段仍保留这些标识，防止迟到暂停重新取得继续请求的许可。
+     * Queries old hop records the browser has confirmed terminated; the business phase still retains these identifiers
+     * to prevent late pauses from regaining permission to continue requests.
      */
     isCanceledFetch(id: string, rejectedOnly = false): boolean {
         return [...this.canceled.values()].some((record) => record.id === id && (!rejectedOnly || record.rejected));
     }
 
     /**
-     * 查询取消凭据中保留的原网络标识，身份和业务阶段均不得让同一网络标识通过新事件重新取得授权。
+     * Queries the original network identifier retained in the cancellation credential; neither identity nor business
+     * phase may let the same network identifier regain authorization through new events.
      */
     isCanceledHandoff(key: string): boolean {
         return this.canceled.has(key);
     }
 
     /**
-     * 校验取消凭证与唯一暂停标识并登记单次拒绝，重复事件不重发命令，新增标识仍计入原有认证额度。
+     * Validates the cancellation credential and unique pause identifier and registers a one-time rejection; duplicate
+     * events do not resend commands, and new identifiers still count against the original authentication budget.
      */
     rejectCanceledHandoff(key: string, id: string, tag: string): boolean {
         const record = this.canceled.get(key);

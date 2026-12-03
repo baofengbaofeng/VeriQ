@@ -44,7 +44,8 @@ const scopedPaths = new Set(
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 /**
- * 仅对域内已实现的工作区表单承认来源标记；个人收件箱遵循员工身份，本机缓存使用桌面资料而非工作区地址。
+ * Recognize source markers only for workspace forms implemented within the domain; the personal inbox follows employee
+ * identity, and the local cache uses the desktop profile rather than a workspace address.
  */
 export function isScopedFormPath(path: string) {
     const detail = resourcePageAt(path);
@@ -57,7 +58,8 @@ export function isScopedFormPath(path: string) {
 }
 
 /**
- * 根据已验证的卡片能力选择固定页面目的地，两个宿主共享网页映射，桌面资源、证据及保留设置使用原生视图。
+ * Choose a fixed page destination according to the verified card capability; both hosts share the web mapping, while
+ * desktop resources, evidence, and retention settings use native views.
  */
 export function formDestination(
     card: WorkspaceFormCard,
@@ -87,7 +89,8 @@ export function formDestination(
 }
 
 /**
- * 桌面保留既有导航回调，由适配器按宿主类型把 Agent 业务引用解析成目标，并传递取消和关闭回调。
+ * The desktop keeps the existing navigation callback; the adapter resolves an Agent business reference into a
+ * destination by host type and passes cancel and close callbacks.
  */
 export type DesktopFormLauncher = {
     platform: WorkspaceFormPlatform;

@@ -43,7 +43,7 @@ test(
                 build: {
                     outDir: directory,
                     emptyOutDir: false,
-                    // 此夹具由 Electron 运行，可以保留 Chromium 支持的私有字段语法。
+                    // This fixture runs under Electron, so it may keep private-field syntax supported by Chromium.
                     target: "esnext",
                     rollupOptions: { output: { inlineDynamicImports: true } },
                     lib: {

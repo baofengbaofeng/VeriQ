@@ -1,12 +1,16 @@
 /**
- * 此默认关闭的测试编译体在真实首实例管道和 TSFN 已分配后注入标准线程构造异常，用于观察真实资源清理；它不是自然系统资源
- * 耗尽证据，正式 addon 编译不定义该宏，也没有运行时故障开关或额外导出。
+ * This test compilation unit, disabled by default, injects a standard thread-construction exception after the real
+ * first-instance pipe and TSFN have been allocated, to observe real resource cleanup; it is not evidence of natural
+ * system resource exhaustion, the production addon build does not define this macro, and there is no runtime fault
+ * switch or extra export.
  */
 #include <system_error>
 
 /**
- * 故障明确位于监听线程尚未创建而 callback 已经存在的窗口，异常类型与标准线程资源不可用失败一致；固定标记只让测试确认确
- * 实到达该路径，不伪造 HANDLE、成功回执、回调释放或正常进程退出。
+ * The fault is located precisely in the window where the listener thread has not been created but the callback
+ * already exists, and its exception type matches a standard thread-resource-unavailable failure; a fixed marker only
+ * lets the test confirm that this path was actually reached, without forging a HANDLE, success receipt, callback
+ * release, or normal process exit.
  */
 static void failPipeListener() {
     throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again),

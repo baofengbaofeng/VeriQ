@@ -1,5 +1,8 @@
-"""VeriQ 已安装示例包只包含可审阅的固定 DSL、标准库导入客户端及受限读取器，控制服务可以在没有 Git、Node
-或仓库目录的环境提供同一份示例清单与资源。
+"""The VeriQ installed examples package contains only fixed reviewable DSL, standard-library import clients.
 
-模块导入不访问网络、不创建数据库记录，也不自动启动导入任务。真实验证与发布仍由显式员工请求及获批准的 Runtime 完成。
+A reader. It lets the control service offer the same example manifest and resources in environments without Git, Node,
+or repository directories.
+
+Module import does not access the network, create database records, or automatically start import jobs. Real validation
+and publishing are still completed by explicit employee requests and approved Runtimes.
 """

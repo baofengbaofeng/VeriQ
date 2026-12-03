@@ -4,8 +4,9 @@ import { mkdtemp, rm, realpath, symlink } from "node:fs/promises";
 import { DesktopAgent } from "../../runtime/src/agent/desktop-service.ts";
 
 /**
- * 后台测试在真实私有临时目录创建持久状态，状态接口必须反映独立 Node 版本与空历史；未知命令及任意文件路径在触及执行引擎
- * 之前被拒绝，不依赖模拟浏览器结果。
+ * The background test creates durable state in a real private temporary directory, and the status interface must
+ * reflect the independent Node version and empty history; unknown commands and arbitrary file paths are rejected
+ * before touching the execution engine, without relying on simulated browser results.
  */
 test("independent Node24 agent reports an idle durable profile", async () => {
     const root = await realpath(await mkdtemp("/tmp/veriq-t19-agent-"));
@@ -48,8 +49,9 @@ test("agent refuses arbitrary path and process operations", async () => {
 });
 
 /**
- * 可见模式不能仅凭配置里存在一个路径就启用，真实已安装 headless shell 通过版本探测后仍只能用于无头运行；缺失文件必须返
- * 回不可用而不能把宿主路径或异常细节透传到 renderer。
+ * Headed mode cannot be enabled merely because a path exists in the configuration; a real installed headless shell,
+ * even after passing version probing, may only be used for headless runs; a missing file must return unavailable
+ * and must not leak host paths or exception details to the renderer.
  */
 test("browser capability distinguishes the installed headless shell from headed distribution", async () => {
     const { probeBrowser } = await import("../../runtime/src/browser/capability.ts");
@@ -72,8 +74,9 @@ test("browser capability distinguishes the installed headless shell from headed 
 });
 
 /**
- * 自检版本上下文只能来自实际库存核验，缺失发行目录时后台必须拒绝诊断而不能用配置中的版本字符串制造能力；这个失败发生在
- * 任何设备注册之前，状态中仍没有设备授权。
+ * The self-check version context may only come from actual inventory verification, and when the release directory
+ * is missing the background must refuse diagnosis instead of fabricating capabilities from a version string in the
+ * configuration; this failure occurs before any device registration, so the status still has no device authorization.
  */
 test("missing production release cannot produce advertised capabilities", async () => {
     const root = await realpath(await mkdtemp("/tmp/veriq-release-missing-"));
@@ -95,7 +98,8 @@ test("missing production release cannot produce advertised capabilities", async 
 });
 
 /**
- * 后台投影测试保留真实领取循环、恢复日志、磁盘探测入口和状态请求，只替代浏览器自检、设备会话及操作系统空闲块结果。
+ * The background projection test keeps the real claim loop, recovery log, disk probe entry points and status
+ * requests, and replaces only the browser self-check, device session and OS idle-block results.
  */
 test("online disk pause preserves another error and keeps retained scratch visible after stop", async (t) => {
     const { default: fs, mkdir, writeFile } = await import("node:fs/promises");
@@ -117,7 +121,8 @@ test("online disk pause preserves another error and keeps retained scratch visib
         const { createDarwinSource } = await import("../../runtime/src/execution/darwin-source.ts");
         await mkdir(temporary, { mode: 0o700 });
         const source = await createDarwinSource({ temporaryDirectory: temporary });
-        // 本用例隔离外部安装身份，实际私有日志和观察器仍消费真实源码探针签发的品牌能力，不能用空对象冒充。
+        // This case isolates the external installation identity; the actual private log and observer still consume
+        // the brand capability issued by the real source probe, so an empty object cannot stand in.
         Reflect.set(agent, "darwinExecution", async () => source);
     }
     t.mock.method(DeviceSession.prototype, "open", async () => {});

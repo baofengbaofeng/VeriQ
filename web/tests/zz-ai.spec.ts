@@ -37,14 +37,16 @@ test.beforeAll(async ({ request }) => {
 });
 
 /**
- * 提供方触发器展示真实名称和启用状态，审核测试用后端返回的配置核对当前选项，对应请求体仍验证提供方标识。
+ * The provider trigger shows the real name and enabled state; the review test verifies the current option
+ * against the backend-returned configuration, and the corresponding request body still verifies the provider ID.
  */
 function providerLabel(provider: Pick<PlatformComponents["schemas"]["ProviderDTO"], "name" | "enabled">) {
     return `${provider.name} · ${provider.enabled ? "Enabled" : "Disabled"}`;
 }
 
 /**
- * 关闭等待反馈后再访问历史或切换工作区；这个操作只解除界面焦点圈，不应取消后台对模型发出的请求。
+ * After closing the waiting feedback, access history or switch workspaces; this operation only releases the UI
+ * focus trap and should not cancel the background request sent to the model.
  */
 async function dismissGenerationWait(page: Page) {
     const dialog = page.getByRole("dialog", { name: "Operation in progress" });
@@ -164,7 +166,8 @@ test("workspace AI provider connection results are acknowledged and retained in 
     const save = panel.getByRole("button", { name: "Save provider", exact: true });
     await save.click();
     await acknowledgeOperation(page, "Provider saved");
-    // 等 Radix 把焦点交还给底层供应商表单的保存按钮，再按 Escape 验证关闭的是该表单。
+    // Wait for Radix to return focus to the underlying provider form's save button, then press Escape to
+    // verify the form being closed is that one.
     await expect(save).toBeFocused();
     await save.press("Escape");
     await expect(panel).toBeHidden();
@@ -390,8 +393,9 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
             );
         };
         await generate();
-        // 现有 CASE 的人工接受只依赖当前草稿修订号，因此这里保持新资源名称与键字段为空，以真实验证更新既有草稿的分支而
-        // 不意外创建第二份资源或绕过并发修订检查。
+        // The existing CASE manual acceptance depends only on the current draft revision; keep the new resource
+        // name and key fields empty here to genuinely verify the branch updating an existing draft, without
+        // accidentally creating a second resource or bypassing concurrent revision checks.
         const acceptance = page.waitForResponse((r) => r.url().endsWith("/review") && r.request().method() === "POST");
         await page.getByRole("button", { name: "Accept as DRAFT" }).click();
         await acknowledgeOperation(page, "Generation review saved.");
@@ -451,8 +455,9 @@ test("fix1 existing CASE review increments only its draft and rejects a stale re
 });
 
 /**
- * 真实列表中的必要记录必须经过存在性检查后才能参与默认选择和预算断言；缺少记录立即使测试失败，避免以非空断言隐藏准备失
- * 败或给新增回归引入静态诊断。
+ * Essential records in the real list must pass an existence check before participating in default-selection
+ * and budget assertions; a missing record fails the test immediately, avoiding non-null assertions that hide
+ * preparation failures or introducing static diagnostics into new regressions.
  */
 function aiEffectItem<T>(items: readonly T[] | undefined, index = 0): T {
     const item = items?.[index];
@@ -461,8 +466,9 @@ function aiEffectItem<T>(items: readonly T[] | undefined, index = 0): T {
 }
 
 /**
- * VeriQ 的 AI 钩子回归从真实登录后的空选中作用域开始，通过服务端创建独立空间与启用的回环 Provider，避免编辑器夹具提前
- * 选择空间而掩盖默认选择错误。
+ * The VeriQ AI hook regression starts from the real signed-in empty selection scope, creating an independent
+ * space and an enabled loopback Provider through the server, avoiding editor fixtures selecting a space early
+ * and masking a default-selection error.
  */
 async function aiEffectScope(page: Page) {
     await page.goto("/login");
@@ -485,8 +491,9 @@ async function aiEffectScope(page: Page) {
 }
 
 /**
- * 每个测试 Provider 都经过真实权限、密钥加密与预算验证，唯一允许的模型目标是文件级 HTTP 夹具；不同预算使断言能够识别实
- * 际被选中的 Provider 状态而非浏览器默认选项。
+ * Each test Provider goes through real permission, key encryption, and budget validation, and the only allowed
+ * model target is the file-level HTTP fixture; different budgets let assertions identify the actually selected
+ * Provider state rather than the browser's default option.
  */
 async function aiEffectProvider(page: Page, headers: Record<string, string>, workspaceId: string, budget: number) {
     const response = await page.request.post(`/api/v1/workspaces/${workspaceId}/ai/providers`, {
@@ -544,8 +551,9 @@ test("AI call history filters across real numbered pages", async ({ page }) => {
 });
 
 /**
- * 作用域完成以三个真实列表响应为依据，所有等待都在导航或选择事件之前安装；返回服务端数据供空空间断言使用，不拦截或伪造
- * 业务响应，也不等待固定时长。
+ * Scope completion is based on three real list responses, with all waits installed before navigation or
+ * selection events; return server data for empty-space assertions without intercepting or forging business
+ * responses, and without waiting a fixed duration.
  */
 function aiEffectLists(page: Page, workspaceId: string) {
     const wait = async <T>(path: string) => {
@@ -569,8 +577,10 @@ function aiEffectLists(page: Page, workspaceId: string) {
 }
 
 /**
- * 从真实空间分页响应核对新增选项，再用工作区菜单中的分页操作寻找自有夹具，避免误点同名的提供方或历史分页按钮。
- * 空页、重复记录或游标、列表耗尽及超过百页都明确失败，不改变默认选择或请求页大小。
+ * Check new options from the real space paging response, then find its own fixture through paging operations
+ * in the workspace menu, avoiding clicking a same-named provider or a history paging button. Empty pages,
+ * duplicate records or cursors, list exhaustion, and more than one hundred pages all fail explicitly without
+ * changing the default selection or requested page size.
  */
 async function aiEffectWorkspaces(page: Page, firstPage: Response, workspaceIds: readonly string[]) {
     await openWorkspaceMenu(page);
@@ -653,7 +663,8 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
         ).toBeVisible();
     }
     await aiEffectWorkspaces(page, await firstPage, [scope.alpha, scope.beta]);
-    // 默认首项允许没有提供方；正向预算断言改用自有空间，并以创建返回且独立排序的标识核对真实列表和默认提供方。
+    // The default first item may have no provider; positive budget assertions switch to its own space and
+    // verify the real list and default provider by identifiers returned by creation and independently sorted.
     let alphaProviders = firstProviders;
     if (firstWorkspaceId !== scope.alpha) {
         const alphaLists = aiEffectLists(page, scope.alpha);
@@ -739,8 +750,10 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     await invalidated();
     await selectResourceOption(page.getByRole("combobox", { name: "Purpose" }), "Case draft");
     await preview();
-    // 八个请求字段分别触发审核失效，版本、资源及运行标识仅编辑后立即恢复再预览，避免把虚构引用提交服务端；每次恢复仍需
-    // 重新预览，证明编辑再撤销不会复活旧审核结果。
+    // The eight request fields each invalidate review; version, resource, and run identifiers are restored
+    // immediately after editing and then previewed again, avoiding submitting a fabricated reference to the
+    // server; every restore still requires a fresh preview, proving that edit-then-undo cannot revive a stale
+    // review result.
     const fieldLabels: Record<string, string> = {
         prompt: "Requirement / expected-result basis",
         versions: "Selected immutable version IDs (comma separated)",
@@ -894,7 +907,8 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
 });
 
 /**
- * 从 AI 调用历史的公共目录筛选菜单选择状态，沿用既有 HTTP 枚举作为请求里的状态筛选值。
+ * Select the status from the AI call history's public directory filter menu, reusing the existing HTTP enum as
+ * the status filter value in the request.
  */
 async function chooseAiCallStatus(page: Page, status: string) {
     const section = page.getByRole("region", { name: "Call history", exact: true });

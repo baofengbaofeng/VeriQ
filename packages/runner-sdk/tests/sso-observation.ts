@@ -1,6 +1,8 @@
 /**
- * 浏览器认证正例失败时记录网络事件与认证阶段的次序，所有输入字段在进入缓冲区前转换为固定标签。
- * 旁路只关联本次独占浏览器上下文的协议事件，真实网络命令始终使用调用者原有的参数和返回值。
+ * Records the order of network events and authentication stages when the positive browser authentication case fails;
+ * all input fields are converted to fixed labels before entering the buffer.
+ * The side channel associates only protocol events of this exclusively owned browser context; real network commands
+ * always use the caller's original arguments and return values.
  */
 import { Buffer } from "node:buffer";
 import type { BrowserContext, CDPSession } from "@playwright/test";
@@ -44,7 +46,8 @@ function label(value: unknown, permitted: string[]) {
 }
 
 /**
- * 识别已知的协议失败类型但不保存异常的描述或任意类名，未知错误保留一个可与命令关联的固定分类。
+ * Identifies known protocol failure types but does not retain exception descriptions or arbitrary class names;
+ * unknown errors keep a fixed category that can be associated with the command.
  */
 function errorCategory(error: unknown) {
     const name = fields(error).name;
@@ -120,7 +123,9 @@ export function createSsoObservation(app: string, idp: string) {
     }
 
     /**
-     * 原方法同步调用且只调用一次，独立监听原 Promise 完成或拒绝并原样将它交还调用者，释放时还原自有属性描述符。
+     * The original method is called synchronously and only once; the original Promise is independently observed for
+     * fulfillment or rejection and returned to the caller unchanged, and disposing restores the own property
+     * descriptor.
      */
     function observeMethod(owner: object, key: string, start: (args: unknown[]) => CallObserver) {
         const descriptor = Object.getOwnPropertyDescriptor(owner, key);
@@ -183,7 +188,8 @@ export function createSsoObservation(app: string, idp: string) {
                     else if (canRetain(result.stream, streams.has(result.stream)))
                         streams.set(result.stream, { request });
                 }
-                // 等真实关闭成功后才释放标识槽位，等待中的回调只保存数值关联，原始句柄由共享预算限制的流表持有。
+                // Release the identifier slot only after the real close succeeds; waiting callbacks hold only numeric
+                // associations, and the original handle is held by the stream table limited by the shared budget.
                 if (name === "IO.close" && stream) {
                     for (const [key, entry] of streams)
                         if (entry === stream) {

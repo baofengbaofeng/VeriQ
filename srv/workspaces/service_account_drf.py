@@ -1,4 +1,7 @@
-"""工作区服务账号及其令牌逐级限定管理范围，签发、停用和撤销在同一安装事务记录业务审计。"""
+"""Workspace service accounts and their tokens scope management hierarchically.
+
+Issue, disable, and revoke record business audits in the same installation transaction.
+"""
 
 from collections.abc import Callable
 from datetime import timedelta
@@ -63,7 +66,10 @@ class _IssueToken(RequestSerializer[Any]):
 
 
 class _Empty(RequestSerializer[Any]):
-    """停用服务账号和撤销令牌使用公开空对象，由已授权的工作区路径和下级业务编号选择目标。"""
+    """Disabling a service account and revoking a token use the public empty object.
+
+    The authorized workspace path and lower-level business IDs select the target.
+    """
 
 
 def _account_payload(row: ServiceAccountRow) -> dict[str, str | bool]:
@@ -152,7 +158,10 @@ def _token_search(query: QuerySet[ServiceTokenRow], text: str) -> QuerySet[Servi
 
 class _ServiceAccounts(NativeAPIView):
     def get(self, request: Request, workspace_id: str) -> Response:
-        """校验工作区管理权，按业务编号与搜索条件筛选服务账号，返回相同工作区范围的稳定页与总数。"""
+        """Check workspace management permission, then filter service accounts by ID and search.
+
+        The stable page and total are returned within the same workspace scope.
+        """
         authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
@@ -172,7 +181,11 @@ class _ServiceAccounts(NativeAPIView):
         return Response(page.result([_account_payload(row) for row in rows], count))
 
     def post(self, request: Request, workspace_id: str) -> Response:
-        """校验当前工作区可写和管理权限后创建服务账号，记录当前员工为发起人并在同一事务登记审计。"""
+        """Check current workspace writability and management permission, then create the service account.
+
+        The current employee is recorded as initiator and the audit is registered in the same
+        transaction.
+        """
         data = self.body(request, "ServiceAccountCreate", _NewAccount)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
@@ -194,7 +207,11 @@ class _ServiceAccounts(NativeAPIView):
 
 class _DisableServiceAccount(NativeAPIView):
     def post(self, request: Request, workspace_id: str, account_id: str) -> Response:
-        """核对工作区与账号归属，首次停用写入受限机器主体的禁用状态和审计，重复操作返回当前账号。"""
+        """Check workspace and account ownership before disabling the account.
+
+        The first disable writes the restricted machine principal's disabled state and an audit;
+        repeated operations return the current account.
+        """
         self.body(request, "EmptyObject", _Empty)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
@@ -209,7 +226,10 @@ class _DisableServiceAccount(NativeAPIView):
 
 class _ServiceTokens(NativeAPIView):
     def get(self, request: Request, workspace_id: str, account_id: str) -> Response:
-        """先验证服务账号属于可管理工作区，再按用途及搜索分页读取令牌公开元数据和当前命中总数。"""
+        """First verify the service account belongs to a manageable workspace.
+
+        Token public metadata is then paged by purpose and search, with the current match total.
+        """
         authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
         _account(request, workspace_id, account_id)
         args = DjangoQueryArguments(request.query_params)
@@ -227,7 +247,11 @@ class _ServiceTokens(NativeAPIView):
         return Response(page.result([_token_payload(row) for row in rows], count))
 
     def post(self, request: Request, workspace_id: str, account_id: str) -> Response:
-        """按用途和范围签发令牌并检查当前活动计划，在同一事务写入令牌摘要及审计，当前响应交付明文。"""
+        """Issue a token by purpose and scope, checking the current active plan.
+
+        The token digest and audit are written in the same transaction; the current response
+        delivers the plaintext.
+        """
         data = self.body(request, "ServiceTokenIssue", _IssueToken)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
@@ -275,7 +299,10 @@ class _ServiceTokens(NativeAPIView):
 
 class _RevokeServiceToken(NativeAPIView):
     def post(self, request: Request, workspace_id: str, account_id: str, token_id: str) -> Response:
-        """在已授权工作区核对账号和令牌的父子归属，首次写入撤销时刻与审计，重复操作返回空对象。"""
+        """Check the parent-child ownership of account and token in the authorized workspace.
+
+        The first revoke writes the time and audit; repeated operations return an empty object.
+        """
         self.body(request, "EmptyObject", _Empty)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
@@ -298,7 +325,10 @@ class _RevokeServiceToken(NativeAPIView):
 
 
 def service_account_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将服务账号、令牌及各自撤销操作注册到生产工作区路径，依方法使用授权列表、写入和停用处理器。"""
+    """Register service accounts, tokens, and their revoke operations on production workspace paths.
+
+    Each method uses the authorized list, write, and disable handlers.
+    """
     accounts, tokens = _ServiceAccounts.as_view(), _ServiceTokens.as_view()
     return {
         ("service-accounts", "GET"): accounts,

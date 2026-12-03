@@ -41,9 +41,10 @@ test("npm physically projects real package bytes before shared package content v
     }
 });
 
-// 每个 npm 物理投影场景都使用真实 fresh intake 和独立工作事务，清理只针对本场景根；坏 ownTree 或 package 声明必须在共享
-// 内容 helper 读到真实正文后拒绝，不能被已有静态 graph 声明或原输入
-// 同名路径代替。
+// Each npm physical projection scenario uses a real fresh intake and an independent work transaction, with
+// cleanup limited to this scenario's root; a bad ownTree or package declaration must be rejected after the shared
+// content helper reads the real body, and must not be replaced by an existing static graph declaration or a
+// same-named path from the original input.
 async function projectionCase(
     run: (value: Awaited<ReturnType<typeof stageModel>>) => void,
     inspect: (projection: Awaited<ReturnType<typeof projectNpm>>, tx: ArchiveTransaction) => Promise<void>,

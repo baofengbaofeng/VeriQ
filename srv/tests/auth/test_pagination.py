@@ -1,4 +1,7 @@
-"""为公开分页接口准备超过单页上限的用户和会话记录，核对页码、匹配总数、账号范围及时间并列时的稳定排序。"""
+"""Prepare user and session records exceeding one page for public pagination endpoints, verifying page numbers.
+
+Matched totals, account scope, and stable ordering for tied times.
+"""
 
 import asyncio
 from datetime import timedelta
@@ -17,7 +20,10 @@ from test_auth import setup, login
 
 
 def _test_employee(admin, email, name, *, disabled=False, identifier=None):
-    """复用同一散列为分页样本生成账号，保留各自真实业务编号和管理员审计归属。"""
+    """Generate pagination-sample accounts that reuse the same hash.
+
+    Preserve each real business identifier and administrator audit attribution.
+    """
     actor = f"USER:{admin.business_id}"
     return EmployeePasswordRow(
         business_id=identifier or str(uuid4()),
@@ -33,7 +39,10 @@ def _test_employee(admin, email, name, *, disabled=False, identifier=None):
 
 
 async def test_users_filtered_direct_pages_and_caps(site):
-    """按状态筛选后逐页遍历管理员用户列表，比对插入顺序与结果标识，并验证所有页共享相同的筛选与权限范围。"""
+    """Filter by status and traverse the administrator user list page by page, comparing insertion order.
+
+    Result identifiers, and verifying all pages share the same filter and permission scope.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -55,7 +64,8 @@ async def test_users_filtered_direct_pages_and_caps(site):
         return [row.business_id for row in rows if row.disabled]
 
     expected = await run_orm_transaction(alias, seed)
-    # 直接请求第三页且不读取此前两页，范围外账号和未命中的筛选项不得出现在返回总数或当前记录中，防止先分页再过滤。
+    # Request the third page directly without reading the previous two; out-of-scope accounts and unmatched
+    # filters must not enter the returned total or current records, preventing paginate-then-filter.
     params = {"q": "team-", "disabled": "true", "systemAdmin": "false", "size": "7"}
     for number in [3, 1, 8, 9]:
         response = await c.get("/api/v1/admin/users", params={**params, "page": number})
@@ -87,13 +97,17 @@ async def test_users_filtered_direct_pages_and_caps(site):
         )
     ).json()["data"]["items"]
     assert len(admins) == 1 and admins[0]["email"] == "admin@example.com"
-    # 退出登录后再次请求相同有效页码，管理员列表仍必须拒绝未认证主体，不能因为查询条件或缓存相同而恢复旧数据。
+    # After logout, request the same valid page again; the administrator list must still reject unauthenticated
+    # subjects and cannot restore old data because query conditions or cache match.
     await c.post("/api/v1/auth/logout", json={})
     assert (await c.get("/api/v1/admin/users", params={"page": 2})).status_code == 401
 
 
 async def test_own_sessions_stable_ties_scope_and_caps(site):
-    """为同一用户批量插入创建时间相同的会话，核对跨页时的标识次序和其他账号的独立可见范围。"""
+    """Bulk-insert sessions with the same creation time for one user.
+
+    Verify identifier order across pages and other accounts' independent visibility.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -155,7 +169,10 @@ async def test_own_sessions_stable_ties_scope_and_caps(site):
 
 
 async def test_persisted_search_runs_on_all_authorized_collection_routes(site):
-    """向真实路由提交搜索和越界页，覆盖联合查询、空页及通知独立水位，制品路由由在线和离线报告测试覆盖。"""
+    """Submit searches and out-of-range pages to real routes, covering joined queries, empty pages.
+
+    The notification's independent watermark; artifact routes are covered by online and offline report tests.
+    """
     from test_workspace import workspace
 
     client, _ = site
@@ -248,7 +265,10 @@ async def test_persisted_search_runs_on_all_authorized_collection_routes(site):
 async def test_page_transaction_reads_membership_count_and_rows_in_one_snapshot(
     site, monkeypatch
 ):
-    """管理员在真实列表请求计数后暂停读页，待另一个连接提交员工，再比较本次快照和下一次请求的可见范围。"""
+    """After the real list request counts, pause page reading while another connection commits an employee.
+
+    Then compare this snapshot's and the next request's visible scope.
+    """
     from django.db.models import QuerySet
     from srv.accounts.models import EmployeeRow
 
@@ -259,7 +279,10 @@ async def test_page_transaction_reads_membership_count_and_rows_in_one_snapshot(
     original_count = QuerySet.count
 
     def wait_for_new_employee(query):
-        """保留生产计数查询，将暂停点放在其返回之后，等待独立写事务提交后才放行同一请求的分页读取。"""
+        """Keep the production count query and place the pause after it returns.
+
+        Release the same request's page read only after the independent write transaction commits.
+        """
         total = original_count(query)
         if query.model is EmployeeRow and not counted.is_set():
             counted.set()
@@ -294,10 +317,14 @@ async def test_page_transaction_reads_membership_count_and_rows_in_one_snapshot(
 
 
 async def test_search_session_device_as_displayed(site):
-    """同一账号的浏览器和操作系统组成可复制设备名称，缺失一侧保留占位，两个本地化 OTHER 名称也可整体命中。"""
+    """The browser and operating system of the same account form a copyable device name.
+
+    A missing side keeps a placeholder, and both localized OTHER names also match as a whole.
+    """
     client, db = site
     await setup(client)
-    # 当前测试客户端也拥有有效会话，将其设备类型固定为不参与下列四组目标投影的 Firefox / Linux。
+    # The current test client also has a valid session; fix its device type to Firefox / Linux, which does not
+    # participate in the four target projections below.
     client.headers["User-Agent"] = "Mozilla/5.0 (X11; Linux x86_64) Firefox/123.0"
     await login(client)
     pairs = [
@@ -347,7 +374,10 @@ async def test_search_session_device_as_displayed(site):
 
 
 async def test_single_identifier_filters_reject_ambiguous_inputs(site):
-    """可选标识缺省与显式空值必须区分，重复标识和带空白的 UUID 均不能由传输框架选取或裁剪后接受。"""
+    """Optional-identifier omission and an explicit empty value must be distinguished; duplicate identifiers.
+
+    Whitespace-padded UUIDs cannot be selected or trimmed and accepted by the transport framework.
+    """
     from test_workspace import workspace
 
     client, _ = site
@@ -380,7 +410,10 @@ async def test_single_identifier_filters_reject_ambiguous_inputs(site):
 
 
 async def test_invitation_filter_and_dto_share_request_time(site, monkeypatch):
-    """在查询和序列化之间模拟邀请刚好到期，筛选与 DTO 必须遵循同一次请求取得的时间。"""
+    """Simulate an invitation expiring exactly between query and serialization.
+
+    The filter and DTO must follow the time obtained by the same request.
+    """
     from test_workspace import invite, workspace
     from srv.workspaces import workspace_drf
 

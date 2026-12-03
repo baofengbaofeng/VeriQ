@@ -1,4 +1,7 @@
-"""编排员工私有会话的模型调用及确定性确认，用短事务隔离付费网络等待，按保存的轮次围栏提交结果。"""
+"""Orchestrate model calls and deterministic confirmations for employee private sessions.
+
+Short transactions isolate paid network waits, and results commit under the saved turn fence.
+"""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -104,25 +107,37 @@ CONFIRM = {
 
 
 def confirmation_actions(text: str) -> set[str] | None:
-    """规范化固定确认指令并返回允许的提议动作集合，未匹配时交由普通规划和模型处理路径判断。"""
+    """Normalize a fixed confirmation command and return the allowed proposal action set.
+
+    Unmatched input goes to the normal planning and model-handling path.
+    """
     return CONFIRM.get(text.strip().casefold().rstrip(".!。！"))
 
 
 @cache
 def _tool_catalog() -> dict[str, AgentTool]:
-    """以当前版本化配置定义生成一次工具注册表，供同一轮次的模型声明及服务端执行复用，杜绝形状漂移。"""
+    """Generate the tool registry once from the current versioned configuration definitions.
+
+    The same turn's model declarations and server execution reuse it, preventing shape drift.
+    """
     return configuration_tools(agent_response_schema()["$defs"])
 
 
 @cache
 def _agent_tools() -> list[dict[str, Any]]:
-    """从同一个目录向两种供应商协议公开已登记的版本化工具，调用时也按该名称查找处理函数。"""
+    """Expose registered versioned tools to both provider protocols from the same catalog.
+
+    Calls look up handlers by the same name.
+    """
     return [tool.advertised() for tool in _tool_catalog().values()]
 
 
 @cache
 def _model_call_errors() -> tuple[type[Exception], ...]:
-    """把供应商 SDK 的首次加载放到工作线程，避免导入代码占用网络事件循环及已经等待的流式首帧。"""
+    """Run the provider SDK's first load in a worker thread.
+
+    This keeps import code off the network event loop and the already-waiting first streaming frame.
+    """
     from anthropic import APIError as AnthropicError
     from openai import APIError as OpenAIError
 
@@ -130,7 +145,11 @@ def _model_call_errors() -> tuple[type[Exception], ...]:
 
 
 class ConversationalAgent:
-    """组织授权、预算、上下文和提议确认，领域表写入继续委托实际业务服务，整个模型网络等待期间不占用安装锁。"""
+    """Organize authorization, budget, context, and proposal confirmation.
+
+    Domain table writes stay delegated to actual business services, and no installation lock is held
+    during the entire model network wait.
+    """
 
     def __init__(
         self,
@@ -140,7 +159,10 @@ class ConversationalAgent:
         *,
         native_identity: Callable[[str], EmployeeRow],
     ):
-        """使用请求绑定的员工校验为每段持久化事务重新确认当前身份，使外部模型尝试始终受原授权约束。"""
+        """Reconfirm the current identity for every persistence transaction using request-bound checks.
+
+        External model attempts therefore always remain bound by the original authorization.
+        """
         self.db = db
         self.settings = settings
         self.refresh_identity = refresh_identity
@@ -154,7 +176,11 @@ class ConversationalAgent:
         tools: list[dict[str, Any]] | None = None,
         max_rounds: int = 1,
     ) -> TurnReservation | dict[str, Any]:
-        """在事务外更新外部 OAuth 身份，再锁定安装记录重查当前员工和会话后才预留一次模型调用。"""
+        """Refresh the external OAuth identity outside the transaction.
+
+        The installation record is then locked and the current employee and session rechecked before
+        reserving one model call.
+        """
         if self.refresh_identity:
             await self.refresh_identity()
         alias = orm_alias(self.db.settings)
@@ -176,7 +202,11 @@ class ConversationalAgent:
         )
 
     async def _authorize_attempt(self, scope: WorkspaceScope, reserved: TurnReservation) -> None:
-        """在网络发送或推送增量前，使用短事务重查原身份、会话及尝试，释放数据库连接后等待供应商。"""
+        """Before a network send or delta push, recheck identity in a short transaction.
+
+        The original identity, session, and attempt are rechecked, then the database connection is
+        released before waiting on the provider.
+        """
         if self.refresh_identity:
             await self.refresh_identity()
         alias = orm_alias(self.db.settings)
@@ -194,7 +224,10 @@ class ConversationalAgent:
         session_id: str,
         operation: Callable[[AgentConfirmation], AgentHistoryTurnRow],
     ) -> dict[str, Any]:
-        """在确认事务完整提交以后，才通过已登记的回调唤醒后台工作，保证后台不会接触未提交的提议结果。"""
+        """Wake background work through registered callbacks only after the confirmation transaction commits.
+
+        This ensures background work never touches uncommitted proposal results.
+        """
         if self.refresh_identity:
             await self.refresh_identity()
         alias = orm_alias(self.db.settings)
@@ -229,13 +262,21 @@ class ConversationalAgent:
         return result
 
     async def confirm(self, scope: WorkspaceScope, session_id: str, turn_id: str) -> dict[str, Any]:
-        """在当前私有会话中确认已经保存的提议，使用同一个安装事务提交领域动作和能安全重放的实际回执。"""
+        """Confirm a saved proposal in the current private session.
+
+        One installation transaction commits the domain action and the safely replayable actual
+        receipt.
+        """
         return await self._confirm(scope, session_id, lambda command: command.confirm(turn_id))
 
     async def submit(
         self, scope: WorkspaceScope, session_id: str, req: dict[str, Any]
     ) -> dict[str, Any]:
-        """确认短语只应用精确指向的已保存提议，其余文本使用独立付费尝试，并保留原请求编号的意图。"""
+        """Confirmation phrases apply only the exactly targeted saved proposal.
+
+        Other text uses an independent paid attempt while preserving the original request ID's
+        intent.
+        """
         actions = confirmation_actions(req["text"])
         if actions:
             return await self._confirm(
@@ -252,7 +293,11 @@ class ConversationalAgent:
     async def _submit_model(
         self, scope: WorkspaceScope, session_id: str, req: dict[str, Any]
     ) -> dict[str, Any]:
-        """等待模型时释放数据库连接，异常和模型拒绝仍按原冻结尝试与预算在独立写入中得到结算。"""
+        """Release the database connection while waiting for the model.
+
+        Errors and model refusals still settle under the original frozen attempt and budget in an
+        independent write.
+        """
         admission = await self._admit_model(scope, session_id, req)
         if isinstance(admission, dict):
             return admission
@@ -260,7 +305,8 @@ class ConversationalAgent:
         try:
             await self._authorize_attempt(scope, admission)
         except Problem as problem:
-            # 尚未发送供应商请求时，按零用量释放原预留，即使员工或出口权限恢复也不再次发起这次调用。
+            # When no provider request was sent, release the original reservation as zero usage;
+            # even if employee or egress permission recovers, this call is not reissued.
             return await self._finish(scope, admission, ModelReply(None, 0, 0, problem.code))
         model_errors = await asyncio.to_thread(_model_call_errors)
 
@@ -270,7 +316,9 @@ class ConversationalAgent:
                 timeout=35,
             )
         except model_errors:
-            # 上游可能已收费，必须在独立结算事务保留未知用量，不能把网络异常记为零用量或自动重试。
+            # The upstream may already have charged, so unknown usage must be retained in an
+            # independent settlement transaction; a network error must not be recorded as zero
+            # usage or auto-retried.
             pass
         return await self._finish(scope, admission, reply)
 
@@ -281,9 +329,13 @@ class ConversationalAgent:
         req: dict[str, Any],
         emit: Callable[[str, dict[str, Any]], Awaitable[None]],
     ) -> dict[str, Any]:
-        """流式提交：确认与重放是确定性即时路径，复用 submit；普通文本在短事务内建 turn 并预留预算后，先回调
-        emit("start", turn_dto) 暴露轮次标识，再边生成边回调 emit("delta", ...) 透传增量，最终仍经 _finish 校验并落库，
-        返回权威 turn_dto。模型调用超时放宽到 300s，允许长输出逐块到达。
+        """Submit the conversation as a stream and return the authoritative turn result.
+
+        Confirmation and replay are deterministic immediate paths and reuse submit. For ordinary
+        text, a short transaction creates the turn and reserves budget, then emit("start", turn_dto)
+        exposes the turn ID; increments are passed through emit("delta", ...) while generating. The
+        result still goes through _finish validation and persistence and returns the authoritative
+        turn_dto. The model call timeout is relaxed to 300s so long output can arrive chunk by chunk.
         """
         actions = confirmation_actions(req["text"])
         if actions or req.get("expectedProposalId"):
@@ -307,7 +359,10 @@ class ConversationalAgent:
         denied: str | None = None
 
         async def authorize_round() -> str | None:
-            """每次推送或网络续轮复核原始许可，一旦观察到撤销就终止后续传输，已发出的用量仍需结算。"""
+            """Recheck the original grant on every push or network continuation.
+
+            Once revocation is observed, later transfer stops; usage already emitted still settles.
+            """
             nonlocal denied
             if denied is None:
                 try:
@@ -317,7 +372,10 @@ class ConversationalAgent:
             return denied
 
         def authorize_tool(alias: str) -> str | None:
-            """在工具自己的授权事务内复用同一次尝试的持久围栏，并让已发现的撤权阻止这一轮重试。"""
+            """Reuse the same attempt's persistent fence inside the tool's own authorization transaction.
+
+            A discovered revocation prevents retrying this round.
+            """
             nonlocal denied
             if denied is None:
                 try:
@@ -337,7 +395,8 @@ class ConversationalAgent:
 
         async def on_thinking(text: str) -> None:
             nonlocal reasoning_summary
-            # 网关交付已经闭合的摘要块，先整段脱敏再截断和广播，避免密钥恰好跨两个供应商增量时漏出。
+            # The gateway delivers closed summary blocks; redact the whole block before truncating
+            # and broadcasting, so a key spanning two provider deltas does not leak.
             available = _MAX_REASONING_SUMMARY_LENGTH - len(reasoning_summary)
             separator = "\n\n" if reasoning_summary else ""
             if available <= len(separator):
@@ -381,7 +440,9 @@ class ConversationalAgent:
                     {"id": step_id, "name": step_name, "status": "SUCCEEDED", "summary": summary},
                 ):
                     return {"error": "AGENT_ACCESS_REVOKED"}
-                # 员工看到确切的完整草稿，模型只收到提议动作及种类，控制面不会再次发送原始配置正文。
+                # The employee sees the exact full draft, while the model receives only the
+                # proposal action and kind; the control plane never resends the raw configuration
+                # body.
                 if tool.result_kind == "resource_proposal":
                     return {"type": RESOURCE_ACTION, "kind": result["resource"]["kind"]}
                 if tool.result_kind == "resource_batch_proposal":
@@ -450,7 +511,11 @@ class ConversationalAgent:
         thinking: str | None = None,
         stream: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """先在事务外更新外部身份结论，再用独立安装锁事务结算已发出的模型尝试并复核当前授权。"""
+        """Refresh the external identity conclusion outside the transaction.
+
+        An independent installation-locked transaction then settles the emitted model attempt and
+        rechecks current authorization.
+        """
         denied = None
         if self.refresh_identity:
             try:
@@ -488,7 +553,11 @@ class ConversationalAgent:
         protected: set[str],
         authorize_tool: Callable[[str], str | None],
     ) -> dict[str, Any]:
-        """校验目录规定的工具参数，在同一事务检查当前员工及原会话后，读取业务数据或形成待确认提议。"""
+        """Validate tool arguments defined by the catalog.
+
+        After checking the current employee and original session in the same transaction, read
+        business data or form a pending proposal.
+        """
         tool.validate_arguments(arguments)
         prepares = tool.result_kind in PREVIEWS
         if self.refresh_identity:
@@ -516,7 +585,10 @@ class ConversationalAgent:
 
     @staticmethod
     def _step_summary(result_kind: str, result: dict[str, Any]) -> str:
-        """根据目录定义的结果类型投影固定信息作为工具步骤摘要，完整候选列表或资源正文只出现在获授权的审阅卡片。"""
+        """Project fixed information as the tool step summary by the catalog result kind.
+
+        Full candidate lists or resource bodies appear only in authorized review cards.
+        """
         if result_kind == "run":
             return f"{result.get('state', '')} · {result.get('outcome') or '—'}"
         if result_kind == "resource_proposal":

@@ -1,4 +1,7 @@
-"""使用真实账号和令牌接口核验对话表单回执的事务边界，检查一次性签发的令牌材料不会进入对话历史。"""
+"""Use real account and token endpoints to verify conversation form receipt boundaries.
+
+Also check that one-time issued token material never enters conversation history.
+"""
 
 import json
 from uuid import uuid4
@@ -11,7 +14,11 @@ from srv.persistence.django_orm import orm_alias, run_orm_transaction
 
 
 async def test_ci_account_and_token_receipts_follow_successful_mutations_and_hide_token(site):
-    """从私有对话打开 CI 表单并执行每种支持的治理操作，无效来源撤销整个签发事务，合法回执只存动作及实体编号。"""
+    """Open the CI form from a private conversation and run every supported governance operation.
+
+    An invalid origin revokes the whole issuance transaction, and valid receipts store only the action and
+    entity identifier.
+    """
     client, db, workspace, _, plan = await plan_fixture(site)
     from srv.agent.models import FormReceiptRow
     from srv.workspaces.models import ServiceTokenRow

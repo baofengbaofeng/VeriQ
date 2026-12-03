@@ -22,7 +22,8 @@ const sample = JSON.parse(
 };
 
 /**
- * 示例接口返回带种类的资产信封，定位契约应校验其中的目录正文，避免只检查外层字段而漏掉真实标记迁移。
+ * The sample interface returns asset envelopes with kinds; the locator contract should validate the catalog
+ * document inside them, avoiding checking only outer fields and missing the real marker migration.
  */
 test("packaged sample catalog document satisfies the current locator contract", () => {
     expect(validateSchema("ElementCatalogV1", sample.assets.catalog!.document)).toEqual([]);
@@ -40,7 +41,8 @@ test("sample catalogs reject the retired locator discriminator without an alias"
 });
 
 /**
- * 安装包读取器计算的库存须对应真实源码字节，仓库兼容副本也须逐字节相同，不能用重新序列化掩盖两份资源漂移。
+ * The inventory computed by the package reader must correspond to the real source bytes, and the repository
+ * compatibility copy must also be byte-identical; re-serialization must not mask drift between the two resources.
  */
 test("sample package inventory binds every mirrored manifest and asset byte", () => {
     for (const [path, hash] of Object.entries(sample.sourceInventory)) {

@@ -14,7 +14,8 @@ import { useEditorTranslationOptions } from "./i18n";
 import { ResourceTableValue } from "./ResourceTableValue";
 
 /**
- * 生成文件列表只向接口查询当前页的路径、字节数和摘要，用户打开文件时才读取并核验原始源码。
+ * The generated file list queries only the current page's paths, byte sizes, and digests from the API; raw source
+ * is read and verified only when the user opens a file.
  */
 export function GeneratedSources({
     resourceId,

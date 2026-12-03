@@ -1,5 +1,7 @@
 /**
- * 本文件实现 Attempt 私有 Unix 套接字代理：仅校验一次性 nonce 授权控制消息：绝不向工作进程转发任何设备凭证。
+ * This file implements the Attempt private Unix socket broker: it authorizes control messages only with a one-time
+ * nonce
+ * and never forwards any device credential to the worker process.
  */
 
 import { createServer, type Server, type Socket } from "node:net";
@@ -10,9 +12,11 @@ import { darwinNative, type DarwinPrivateDirectory } from "../native/darwin.ts";
 import { windowsNative } from "../native/windows.ts";
 import { validateSchema, type HttpDatasetSelection } from "@veriq/contracts";
 /**
- * Mac 业务调用显式申请系统固定短临时根下的独占目录，B 锚点与随机 owner 标记共同约束关闭清理；只删除同一 inode
- * 的自有标记和空目录，陌生成员、路径替换或未关闭 socket 都保留原现场，不静默规范化任何用户配
- * 置路径。
+ * A Mac business call explicitly requests an exclusive directory under the system's fixed short temporary root, and the
+ * B anchor and random owner marker jointly constrain close cleanup; only its own marker and empty directory with the
+ * same
+ * inode are deleted, and an unknown member, path replacement, or unclosed socket keeps the original scene, without
+ * silently normalizing any user configuration path.
  */
 export async function createDarwinBrokerDirectory(): Promise<{
     path: string;
@@ -62,8 +66,9 @@ export async function createDarwinBrokerDirectory(): Promise<{
     };
 }
 /**
- * 公开类 AttemptBroker 监听 Attempt 私有 Unix 套接字：用一次性 nonce 授权单行 JSON 控制消息。
- * 超限或失配时销毁连接且不转发设备凭证。
+ * The public class AttemptBroker listens on the Attempt private Unix socket and authorizes single-line JSON control
+ * messages with a one-time nonce. It destroys the connection when over the limit or mismatched and does not forward
+ * device credentials.
  */
 export class AttemptBroker {
     readonly nonce = randomBytes(32).toString("hex");
@@ -97,14 +102,16 @@ export class AttemptBroker {
         return frame;
     }
     /**
-     * 公开方法 open 创建 Attempt 私有套接字并开始监听：将文件权限收紧为 0600：只接受以换行结束的单行控制消息。
+     * The public method open creates the Attempt private socket and starts listening: it tightens file permissions to
+     * 0600 and accepts only single-line control messages ending with a newline.
      */
     async open() {
         if (this.closed) throw new Error("IPC_BROKER_CLOSED");
         /**
-         * Windows 服务端由原生适配器创建受保护且禁止远程连接的首实例管道，TypeScript 仍负责一次性 nonce
-         * 和有限业务分派；原生传输失败不会回退 TCP 或公共默认 ACL，也不会改写 Linux
-         * 的套接字路径。
+         * On Windows the native adapter creates a protected first-instance pipe that forbids remote connections, while
+         * TypeScript still handles the one-time nonce and bounded business dispatch; a native transport failure does
+         * not
+         * fall back to TCP or a public default ACL, and does not rewrite the Linux socket path.
          */
         if (process.platform === "win32") {
             this.nativeServer = new (windowsNative().PrivatePipeServer)(this.path, (frame, reply) => {
@@ -121,8 +128,11 @@ export class AttemptBroker {
                         reply(response);
                     } catch {
                         /*
-                         * 原生端已经关闭或响应超过固定字节预算时必须结束当前请求，不能在异步回调外抛出未处理异常，
-                         * 也不能重新连接后把同一业务命令重复发送给不同的监听实例。
+                         * When the native side has closed or the response exceeds the fixed byte budget, the current
+                         * request must end; an unhandled exception must not be thrown outside the asynchronous
+                         * callback,
+                         * nor may the same business command be sent again to a different listener instance after
+                         * reconnecting.
                          */
                     }
                 })();
@@ -138,8 +148,11 @@ export class AttemptBroker {
             const chunks: Buffer[] = [];
             let handled = false;
             /**
-             * 单行请求的完整字节帧才是 UTF-8 解码边界，任意 socket 分块可能切开中文或四字节字符；保留既有六十四 KiB
-             * 原始上限，并在认证和业务回调之前拒绝非法编码或不完整 JSON。
+             * The complete byte frame of a single-line request is the UTF-8 decoding boundary, since an arbitrary
+             * socket
+             * chunk may split a CJK or four-byte character; keep the existing sixty-four-KiB raw limit and reject
+             * invalid
+             * encoding or incomplete JSON before authentication and the business callback.
              */
             socket.on("data", (chunk: Buffer) => {
                 if (handled) return;
@@ -181,7 +194,8 @@ export class AttemptBroker {
         }
     }
     /**
-     * 公开方法 close 销毁 AttemptBroker 上的活跃连接：关闭监听端点并删除套接字文件：对本不存在的路径错误保持静默。
+     * The public method close destroys active connections on the AttemptBroker, closes the listening endpoint, and
+     * deletes the socket file; a non-existent path error is kept silent.
      */
     async close() {
         if (this.closed) return;
@@ -221,7 +235,8 @@ export class AttemptBroker {
 }
 
 /**
- * 每个 Attempt 独占有界的分片表，读操作只持自己的取消句柄；过期、丢租或消费者结束都会丢弃未发送的字节。
+ * Each Attempt has its own bounded chunk table, and a read holds only its own cancellation handle; expiry, lease loss,
+ * or consumer termination discards unsent bytes.
  */
 export class HttpDatasetTransfers {
     private readonly live = new Map<
@@ -242,13 +257,16 @@ export class HttpDatasetTransfers {
         this.live.delete(id);
     }
     /**
-     * 工作进程报告取消或监督器完成本次 Attempt 后立即回收全部响应，不等待后续续读或下一次轮询清理。
+     * After the worker reports cancellation or the supervisor completes this Attempt, all responses are reclaimed
+     * immediately without waiting for a later continuation read or the next polling cleanup.
      */
     close() {
         for (const id of this.live.keys()) this.drop(id);
     }
     /**
-     * 首帧携带封闭的读取正文，之后只接受同一标识和精确偏移；上游错误仅保留协议允许的分类，原始正文不会进入 IPC。
+     * The first frame carries the closed read body, and afterward only the same identifier and exact offset are
+     * accepted;
+     * an upstream error keeps only the protocol-allowed classification, and the raw body never enters IPC.
      */
     async receive(message: Record<string, unknown>) {
         const id = message.id;

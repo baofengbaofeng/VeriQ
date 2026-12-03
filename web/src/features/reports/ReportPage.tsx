@@ -1,7 +1,8 @@
 import { useCollectionPage, CollectionControls } from "../../components/collection-page";
 /**
- * 报告页：按 Workspace 列出 Run，选中后加载报告、时间线、证据与审计。SSE 断开后按 signal 停止重连。
- * CloudReportAdapter(selected)；订阅随 Workspace signal abort。
+ * Report page: lists Runs per Workspace, and once selected loads the report, timeline, evidence, and audit. After
+ * an SSE disconnect, reconnection stops when the signal aborts.
+ * Uses CloudReportAdapter(selected); subscriptions abort along with the Workspace signal.
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -44,11 +45,13 @@ const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stri
 const object = (value: unknown): Record<string, unknown> =>
     value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
-// 版本较旧的报告可能包含当前枚举表没有的状态，展示已知状态的翻译并原样保留未知的技术值。
+// Older report versions may contain states absent from the current enum table; show translations for known states
+// and preserve unknown technical values verbatim.
 const reportCode = (t: ReturnType<typeof useLabels>, group: string, value: unknown, fallback: string) =>
     typeof value === "string" ? t(`${group}.${value}`, { defaultValue: value }) : fallback;
 /**
- * 报告历史跟随顶栏空间，链接中的运行标识只交给已确认授权的目标；身份、空间或运行变化会重建视图。
+ * Report history follows the top-bar space, and a run ID from the link is handed only to a target with confirmed
+ * authorization; changing identity, space, or run rebuilds the view.
  */
 export function ReportPage({
     initialAuditOpen = false,
@@ -87,7 +90,8 @@ export function ReportPage({
     );
 }
 /**
- * 运行清单在授权空间按标识、来源、状态和结果搜索后返回指定页；筛选与分页不影响已打开报告的历史订阅。
+ * The run list searches by ID, source, status, and outcome within the authorized space and returns the requested
+ * page; filtering and pagination do not affect the history subscription of an already open report.
  */
 export function ReportWorkspaceView({
     initialRunId = "",
@@ -166,7 +170,7 @@ export function ReportWorkspaceView({
                         },
                     ]}
                 >
-                    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 为键盘用户保留独立的历史表格横向滚动位置。 */}
+                    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep independent horizontal scroll. */}
                     <section className="table-scroll" aria-label={t("history")} tabIndex={0}>
                         <table className="report-history-table" aria-label={t("history")}>
                             <colgroup>
@@ -237,7 +241,8 @@ export function ReportWorkspaceView({
     );
 }
 /**
- * 空间审计与单次运行证据使用独立入口；展开时才按页码读取审计记录，断开空间会话后立即停止请求。
+ * Workspace audit and per-run evidence use separate entry points; audit records are read page by page only when
+ * expanded, and requests stop immediately after the workspace session disconnects.
  */
 function WorkspaceAudit({
     adapter,
@@ -261,7 +266,8 @@ function WorkspaceAudit({
         queryFn: ({ pageParam, signal: querySignal }) =>
             adapter.audit(pageParam, signal ? AbortSignal.any([signal, querySignal]) : querySignal),
     });
-    // 后续页可能因成员资格变化而被拒绝；加载失败时停止显示此前缓存的空间审计，重新读取成功后再恢复。
+    // Later pages may be rejected after a membership change; on load failure, stop showing previously cached
+    // workspace audit entries and restore them only after a successful re-read.
     const pages = audit.error ? undefined : audit.data?.items;
     return (
         <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -305,8 +311,10 @@ function WorkspaceAudit({
 }
 
 /**
- * 单个 Run 的报告主体展示其门禁、用例树和 Attempt 事件，证据元数据与当前角色可执行的下载操作分开呈现。
- * subscribe 更新 report 头；history 按 after 增量追加，不做 Playwright 重试展示。
+ * A single Run's report body shows its gate, case tree, and Attempt events; evidence metadata and the download
+ * operations allowed for the current role are presented separately.
+ * subscribe updates the report header; history appends incrementally by `after` and does not present Playwright
+ * retries.
  */
 export function ReportView({
     adapter,
@@ -342,8 +350,9 @@ export function ReportView({
         setReport(undefined);
         setRestart((r) => r + 1);
     };
-    // 订阅始终占据同一子节点位置，报告由加载态变为成功态时不能重挂载；只有显式 Retry 的 key 改变才结束旧订阅，并保留父
-    // 组件拥有的选中项和分页数量。
+    // The subscription always occupies the same child position and must not remount when the report goes from
+    // loading to success; only a key change from an explicit Retry ends the old subscription, preserving the
+    // selected item and page size owned by the parent.
     const subscription = (
         <ReportSubscription
             key={restart}
@@ -439,7 +448,8 @@ function ReportSubscription({
     setGeneration: Dispatch<SetStateAction<number>>;
 }) {
     useAppLocale();
-    // 首个流快照接管本代报告后取消初始读取，使迟到的快照及其传输层认证错误都失效；流继续使用视图的生命周期信号。
+    // Once the first stream snapshot takes over this report generation, cancel the initial read so late snapshots and
+    // their transport-layer authentication errors become invalid; the stream keeps using the view's lifetime signal.
     useEffect(() => {
         const lifetime = new AbortController();
         const active = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
@@ -617,8 +627,9 @@ function AttemptDetails({
         queryFn: ({ signal }) => adapter.display(runId, attemptId, AbortSignal.any([signal, active])),
     });
     const cursor = useRef(0);
-    // 游标只供下一次显式加载读取，推进它不触发额外请求；并发响应仍按 sequence 合并且游标单调前进，既不自动排空分页，也
-    // 不引入额外的过期代次丢弃协议。
+    // The cursor is read only by the next explicit load, and advancing it triggers no extra request; concurrent
+    // responses still merge by sequence and the cursor moves forward monotonically, neither draining pagination
+    // automatically nor introducing an extra stale-generation discard protocol.
     const load = useCallback(async () => {
         try {
             const page = await adapter.history(attemptId, cursor.current, active);
@@ -643,12 +654,14 @@ function AttemptDetails({
         typeof observedVersion === "string" && /^[0-9]+(?:\.[0-9]+){3}$/.test(observedVersion)
             ? observedVersion
             : undefined;
-    // 仅当前尝试可以反馈显式打开或下载证据的失败，历史查询错误则继续保留在步骤区，供用户判断是否重新载入。
+    // Only the current attempt may report failures from explicitly opening or downloading evidence; history query
+    // errors remain in the step area so the user can decide whether to reload.
     const evidenceFailed = (failure: unknown) => {
         if (!active.aborted) feedback.showFailure(failure instanceof Error ? failure.message : t("evidenceFailed"));
     };
     const saveEvidence = (artifact: ReportArtifact) => {
-        // 宿主确认取消与实际保存都返回空值，所以桌面仍由原生窗口呈现处理结果，共享弹窗只报告明确失败。
+        // Both a host-confirmed cancellation and an actual save return void, so on desktop the native window still
+        // presents the outcome, and the shared dialog reports only explicit failures.
         if (adapter.nativeArtifact) {
             void adapter.nativeArtifact(attemptId, artifact.id, "save", active).catch(evidenceFailed);
             return;
@@ -684,7 +697,8 @@ function AttemptDetails({
             void adapter.nativeArtifact(attemptId, artifact.id, "preview", active).catch(evidenceFailed);
             return;
         }
-        // 浏览器先确认本次读取的内容可解码，再显示预览和成功回执；切换运行时只回收本次创建的临时对象地址。
+        // The browser first confirms that the content read this time is decodable, then shows the preview and
+        // success receipt; on unmount it revokes only the temporary object URL created this time.
         const trigger = document.activeElement;
         if (!(trigger instanceof HTMLElement)) return;
         const result = feedback.showPending(tx("Working…"), { trigger, onClose: () => {}, dismissible: false });
@@ -923,8 +937,9 @@ function AttemptDetails({
 
 function HistoryPageLoader({ load }: { load: () => Promise<void> }) {
     useAppLocale();
-    // 每次服务端报告代次提交仅挂载一个无界面加载器，累计事件仍属于 AttemptDetails；证据查询完成或历史状态变化不会重挂载
-    // 它，手动 More 也只调用同一加载函数一次。
+    // Each server report-generation commit mounts only one headless loader, while accumulated events still belong
+    // to AttemptDetails; neither evidence-query completion nor a history state change remounts it, and a manual
+    // More also calls the same load function only once.
     useEffect(() => {
         void load();
     }, [load]);

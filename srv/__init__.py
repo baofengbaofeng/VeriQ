@@ -1,3 +1,6 @@
-"""控制服务的包版本供构建信息和安装检查读取；导入此包不会启动监听器或创建数据库连接。"""
+"""The control service package version read by build information and installation checks.
+
+Importing this package does not start a listener or open a database connection.
+"""
 
 __version__ = "0.1.0"

@@ -1,8 +1,11 @@
-"""发行验收在隔离的源码副本中调用真实 Hatchling 构建后端，明确区分无需前端的开发安装与必须携带完整管理台的正式 wheel，
-避免仓库中的旧暂存资源掩盖缺失输入。
+"""Release acceptance invokes the real Hatchling build backend in an isolated source copy.
 
-构建副本不携带 Git 元数据，覆盖源码归档安装的路径解析。现有合同资源仍从相同的工作区相对目录提供。测试只读取当前解释器中
-已锁定的构建工具，不访问包索引。
+It clearly distinguishes a frontend-free development install from an official wheel that must carry the complete admin
+console, preventing old staging resources in the repository from masking missing inputs.
+
+The build copy carries no Git metadata, covering path resolution for source-archive installs. Existing contract
+resources are still provided from the same workspace-relative directories. Tests read only the build tools
+already pinned in the current interpreter and do not access package indexes.
 """
 
 from pathlib import Path
@@ -21,7 +24,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_compose_probe_supplies_valid_role_specific_configs(tmp_path: Path, monkeypatch) -> None:
-    """用生产配置解析器核对引导前两份 Compose 配置，确保独立迁移进程拥有同库维护身份和完整安装密钥。"""
+    """Use the production configuration parser to check both pre-bootstrap Compose configurations.
+
+    This ensures the independent migration process has same-database maintenance identity and complete
+    installation keys.
+    """
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     from scripts.probe_container import _fixture_environment
     from srv.config.settings import load_settings
@@ -40,11 +47,14 @@ def test_compose_probe_supplies_valid_role_specific_configs(tmp_path: Path, monk
 
 @pytest.fixture(name="checkout")
 def checkout_fixture(tmp_path: Path) -> Path:
-    """复制服务源码和合同输入到没有 Git 信息的临时目录，刻意排除现有静态产物与虚拟环境，使每个构建断言只依赖该测试明确准
-    备的文件而非开发机器缓存。
+    """Copy service source and contract inputs into a temporary directory without Git metadata.
 
-    源码使用普通复制，不修改与人工维护工作区共享的依赖 inode。构建依赖由执行 pytest 的已锁定 Python 环境提供。
-    正式产物写入本次测试目录，避免污染正常发行输出。
+    Existing static artifacts and virtual environments are deliberately excluded, so each build assertion depends
+    only on files this test explicitly prepares rather than developer-machine caches.
+
+    Source uses plain copying, not modifying dependency inodes shared with the manually maintained workspace. Build
+    dependencies come from the pinned Python environment running pytest. Official artifacts are written into this test's
+    directory to avoid polluting normal release output.
 
     """
     target = tmp_path / "checkout"
@@ -69,11 +79,14 @@ def checkout_fixture(tmp_path: Path) -> Path:
 
 
 def test_standard_wheel_refuses_missing_frontend(checkout: Path) -> None:
-    """正式 wheel 必须在缺少管理台时明确失败，而不能生成仅含 Python 的可安装空壳；此断言检查真实构建退出码及可操作诊断，
-    并确认失败没有留下可误发的 wheel。
+    """The official wheel must fail explicitly when the admin console is missing.
 
-    当前解释器来自 srv 的冻结开发环境。不使用隔离环境下载来掩盖缺失的构建依赖。英文错误必须指出前端输入，
-    便于流水线定位失败阶段。
+    It must not produce an installable Python-only shell; this assertion checks the real build exit code and actionable
+    diagnostics, and confirms failure leaves no wheel that could be published by mistake.
+
+    The current interpreter comes from srv's frozen development environment. An isolated environment download is
+    not used to hide missing build dependencies. The English error must identify the frontend input so pipelines
+    can locate the failing stage.
 
     """
     result = subprocess.run(
@@ -98,11 +111,14 @@ def test_standard_wheel_refuses_missing_frontend(checkout: Path) -> None:
 
 
 def test_editable_install_does_not_require_frontend(checkout: Path) -> None:
-    """干净源码的 editable 构建必须允许首次安装开发依赖，不要求先运行 Vite；这里直接调用真实 PEP660 后端，
-    防止正式资源钩子意外破坏开发者启动顺序。
+    """An editable build of clean source must allow first-time installation of development dependencies.
 
-    editable 输出仅用于开发，不应伪装成可部署 wheel。与正式构建使用同一个项目配置，区别来自后端的版本参数。不引入 uv
-    网络解析，从而将失败限定在本地构建契约。
+    It must not require running Vite first; the real PEP660 backend is called directly, preventing an official resource
+    hook from accidentally breaking the developer startup order.
+
+    Editable output is for development only and must not masquerade as a deployable wheel. It uses the same project
+    configuration as the official build, with the difference coming from the backend's version parameter. uv network
+    resolution is not introduced, confining failures to the local build contract.
 
     """
     environment = checkout / "editable"
@@ -129,7 +145,10 @@ def test_editable_install_does_not_require_frontend(checkout: Path) -> None:
 
 @pytest.fixture(name="server_wheel")
 def server_wheel_fixture(checkout: Path) -> Path:
-    """使用最小但完整的前端库存构建正式服务端包，让启动探测和篡改检查共享相同的独立构建条件和包入口。"""
+    """Build the official server package with a minimal but complete frontend inventory.
+
+    Startup probing and tamper checks share the same independent build conditions and package entry.
+    """
     source = checkout / "web/dist"
     (source / ".vite").mkdir(parents=True)
     (checkout / "package.json").write_text('{"version":"0.1.0"}')
@@ -172,7 +191,11 @@ def server_wheel_fixture(checkout: Path) -> Path:
 def test_installed_wheel_serves_static_routes_without_external_services(
     server_wheel: Path, tmp_path: Path
 ) -> None:
-    """把真实构建的 wheel 装入隔离解释器，借用冻结依赖且不接触索引，验证缺少外部服务时仍可完成生产静态探测。"""
+    """Install the really built wheel into an isolated interpreter.
+
+    Borrow frozen dependencies without touching indexes; verify production static probing still completes when
+    external services are missing.
+    """
     environment = tmp_path / "installed"
     subprocess.run(["uv", "venv", "--python", sys.executable, str(environment)], check=True)
     python = environment / "bin/python"
@@ -191,7 +214,9 @@ def test_installed_wheel_serves_static_routes_without_external_services(
         ],
         check=True,
     )
-    # 链接已锁定的第三方依赖目录。隔离环境优先从自己的安装目录读取服务端包，避免源码检出参与静态路由探测。
+    # Link the already-pinned third-party dependency directory. The isolated environment prefers its own installation
+    # directory when reading the server package, preventing the source checkout from participating in static-route
+    # probing.
     site_packages = next(environment.glob("lib/python*/site-packages"))
     (site_packages / "frozen-dependencies.pth").write_text(
         sysconfig.get_path("purelib") + "\n", encoding="utf-8"
@@ -212,7 +237,10 @@ def test_installed_wheel_serves_static_routes_without_external_services(
 
 
 def test_sdist_rebuild_keeps_production_source_boundary(server_wheel: Path, tmp_path: Path) -> None:
-    """在没有原检出和 Git 的目录重建正式 wheel，验证源码归档保留正常业务文件且排除被忽略的本机数据。"""
+    """Rebuild the official wheel in a directory without the original checkout or Git.
+
+    Verify the source archive keeps normal business files and excludes ignored local data.
+    """
     source = server_wheel.parent.parent / "srv"
     archives = tmp_path / "archives"
     build = [sys.executable, "-m", "build", "--no-isolation"]
@@ -243,7 +271,10 @@ def test_sdist_rebuild_keeps_production_source_boundary(server_wheel: Path, tmp_
 def test_wheel_verifier_checks_real_resources_and_rejects_tampering(
     server_wheel: Path,
 ) -> None:
-    """真实 wheel 必须携带入口、图外资源、合同和迁移。独立验证器须拒绝缺少清单或保留旧库存的可解压篡改包。"""
+    """A real wheel must carry the entry, graph-external resources, contracts, and migrations.
+
+    The independent verifier must reject an extractable tampered package that lacks a manifest or keeps stale inventory.
+    """
     wheel = server_wheel
     with zipfile.ZipFile(wheel) as archive:
         assert "srv/core/local-only.py" not in archive.namelist()

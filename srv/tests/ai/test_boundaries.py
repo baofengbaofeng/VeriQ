@@ -1,4 +1,7 @@
-"""以相同密钥材料、不同请求配置和畸形模型响应分别覆盖供应商凭据、输入预算和输出解析的边界。"""
+"""Cover provider credentials, input budgets, and output parsing boundaries.
+
+Use identical key material, different request configurations, and malformed model responses.
+"""
 
 import json
 
@@ -14,7 +17,10 @@ from srv.config.settings import resolve_settings_values
 
 
 def test_provider_key_ciphertext_is_not_a_business_credential():
-    """使用相同密钥字节分别初始化凭据和供应商密钥环，检查改变用途或工作区后均无法通过认证解密。"""
+    """Initialize credential and provider keyrings with the same key bytes.
+
+    Check that changing the purpose or workspace prevents authenticated decryption.
+    """
     business = Keyring("primary", {"primary": bytes(32)})
     provider = Keyring("primary", {"primary": bytes(32)}, purpose="veriq-ai-provider-v1")
     ciphertext = provider.encrypt("workspace", "ref", "version", "synthetic-api-key")
@@ -26,7 +32,11 @@ def test_provider_key_ciphertext_is_not_a_business_credential():
 
 
 def test_token_bound_includes_unicode_system_schema_and_all_context():
-    """用中文需求及长结构描述构造上下文，核对预算上界按含系统消息的完整请求字节数加固定余量计算。"""
+    """Build the context from a Chinese requirement and a long structural description.
+
+    Verify the budget upper bound counts the full request bytes, including system messages, plus a fixed
+    margin.
+    """
     value = DraftContext(
         {"requirement": "中文" * 100, "data": {"selected": "x" * 2000}},
         {"type": "string", "description": "x" * 3000},
@@ -40,7 +50,10 @@ def test_token_bound_includes_unicode_system_schema_and_all_context():
 
 
 def test_ai_endpoint_allowlist_uses_normal_environment_precedence(monkeypatch, tmp_path):
-    """分别从文件、环境变量与显式参数提供一个不同地址，核对供应商端点白名单沿用服务设置的覆盖顺序。"""
+    """Provide a different address from the file, environment variable, and explicit argument.
+
+    Verify the provider endpoint allowlist follows the service settings override order.
+    """
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"ai_allowed_base_urls": ["https://file.example/v1"]}))
     monkeypatch.setenv("VERIQ_AI_ALLOWED_BASE_URLS", '["https://environment.example/v1"]')
@@ -53,14 +66,20 @@ def test_ai_endpoint_allowlist_uses_normal_environment_precedence(monkeypatch, t
 
 
 async def test_gateway_rejects_encoded_response_before_decompression():
-    """提供声明压缩编码的供应商响应，在读取任何解压内容前核对网关返回的错误码及异常类型。"""
+    """Provide a provider response declaring a compressed encoding.
+
+    Check the gateway error code and exception type before reading any decompressed content.
+    """
     response = httpx.Response(200, headers={"Content-Encoding": "gzip"})
     with pytest.raises(ValueError, match="AI_RESPONSE_ENCODING"):
         await limit_response(response)
 
 
 async def test_fix1_sdk_raw_unicode_failure_retains_usage():
-    """让供应商返回包含孤立代理码点的正文，确认生成失败时仍保留协议报告的确切输入和输出用量。"""
+    """Have the provider return content containing an isolated surrogate code point.
+
+    Confirm that a failed generation still retains the exact input and output usage reported by the protocol.
+    """
     async with emulator() as model:
         model.raw_content = "\ud800"
         gateway = ProviderGateway(

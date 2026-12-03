@@ -1,112 +1,154 @@
-# VeriQ 前端界面规范
+# VeriQ Frontend UI Standards
 
-## 字号、视口和布局
+## Font Sizes, Viewports, and Layout
 
-- 界面文字最大 16px，菜单 14px，正文、表头和单元格 12px，字段输入提示 10px。常规操作按钮显式
-  设置尺寸，核对实际占用和点击区域。若与现有字号偏好冲突，在方案中说明影响与处理方式。调整字号
-  偏好前须取得用户明确同意。
-- Web 最低支持视口为 1280 × 800 CSS 像素。保留该尺寸下的字号要求，核对现有紧凑断点对改动区域的
-  影响。界面及表格文字保持单行，下拉选项的长文案按组件规则处理。先安排表头和内容列宽，仍需截断
-  时，提供可通过键盘访问完整值的入口。宽表格在自身区域横向滚动，页面整体保持宽度稳定且无横向溢出。
-- 在现有页面壳层内安排标题、页面操作、筛选区和表格。筛选和换页时保留表头与列对齐。
-  通过面包屑及当前导航状态表示层级，明确主操作和行内操作的作用范围。[组件索引][组件]
-- 共享视图还须在 Electron 原有独立窗口尺寸下验证，保留宿主窗口尺寸规则。[Electron 窗口]
+- UI text is at most 16px, menus 14px, body text, table headers, and cells 12px, and field input hints 10px. Set
+  the size of regular action buttons explicitly and check their actual footprint and click area. If these conflict
+  with existing font-size preferences, explain the impact and how it will be handled in the plan. Obtain the user's
+  explicit consent before adjusting font-size preferences.
+- The minimum supported Web viewport is 1280 × 800 CSS pixels. Preserve the font-size requirements at that size and
+  check the impact of existing compact breakpoints on the changed areas. Keep UI and table text on a single line;
+  handle long dropdown option copy according to component rules. Set table header and content column widths first;
+  if truncation is still needed, provide an entry to access the full value via the keyboard. Wide tables scroll
+  horizontally within their own area, and the page as a whole keeps a stable width without horizontal overflow.
+- Arrange the title, page actions, filter area, and table within the existing page shell. Keep table headers and
+  column alignment when filtering or changing pages. Indicate hierarchy through breadcrumbs and the current
+  navigation state, and clarify the scope of primary actions and row actions. [Component index][components]
+- Shared views must also be verified at Electron's existing standalone window sizes, preserving host window size
+  rules. [Electron window]
 
-## 数据表格
+## Data Tables
 
-- 所有表格统一复用 VeriQ 的 `DataTable`，表身和页脚只采用 Data Table 3。适用于 Web 和 Electron
-  共享视图、只读详情、弹窗和抽屉内的编辑或预览表，也适用于消息中实际渲染的数据表格。沿用现有字号、
-  主题和控件风格。
-  [TailAdmin React 示例][Data Table 3] · [共享表格][DataTable]
-- 工具栏采用 Basic Table 5 的分组。左侧只放每页数量，右侧依次放常显的独立搜索框、筛选（Filter）、
-  查看全部（See all）、下载（Download）。下载图标与文字在按钮内垂直居中。各项业务筛选集中在
-  筛选入口，保留查询语义和权限。无业务筛选的表格省略筛选按钮。已有新增及行内操作沿用各自的职责
-  和授权。邀请成员的加号按钮放在 Invitations 区块标题的右侧。
-  [TailAdmin React 示例][Basic Table 5]
-- 查看全部清空本表的搜索与筛选并回到第一页，保留每页数量和当前可见数据的授权范围。筛选面板与
-  工具栏沿用现有字号及深浅主题。筛选入口支持键盘打开和操作，关闭后焦点回到触发按钮。
-- 所有列表、选择器和临时预览的分页、搜索、筛选及排序均由可信后端完成，前端只提交条件和渲染当前页。
-  HTTP、IPC 和临时查询统一 `page`、`size`，默认 `1`、`25`，`size` 最大 `100`。不得全量取回后本地查询。
-- Data Table 3 的页脚左侧显示后端返回的当前记录范围和实际匹配总数，右侧放上一页、页码和下一页。
-  支持直接指定页；每页数量、搜索或筛选变化后回到第一页。窄容器内工具栏
-  与页脚可换行，表身单独横向滚动。分页字号沿用正文，页码按钮高度由行高和内边距自然撑开，支持
-  键盘选值、换页和可见焦点。
-- 下载将当前页可见且已授权的业务列写入 CSV，由调用方显式声明导出字段。过滤、分页与读取权限沿用屏幕
-  当前展示范围。排除操作列和未展示的内部字段，正确转义分隔符、引号、换行及可能被当成公式的文本。
-  工作区表格按当前工作区的下载权限启用导出；授权未确认、没有可下载的行或数据未就绪时禁用下载。
-- 表格无记录或筛选无匹配时，保留 `thead`、列标题语义、工具栏和页脚。在 `tbody` 的一行内用一个单元格
-  横跨所有可见列，居中显示相应空态。加载和读取失败沿用所在页面的提示。
+- All tables reuse VeriQ's `DataTable`, and the table body and footer use only Data Table 3. This applies to Web and
+  Electron shared views, read-only details, editing or preview tables in dialogs and drawers, and data tables
+  actually rendered in messages. Preserve existing font sizes, themes, and control styles.
+  [TailAdmin React example][Data Table 3] · [Shared table][DataTable]
+- Toolbars use Basic Table 5's grouping. On the left, place only the page size; on the right, place the
+  always-visible standalone search box, filter, see all, and download, in that order. The download icon and text are
+  vertically centered within the button. Collect business filters in the filter entry, preserving query semantics and
+  permissions. Tables without business filters omit the filter button. Existing create and row actions follow their
+  own responsibilities and authorization. Place the add-member plus button to the right of the Invitations block
+  title.
+  [TailAdmin React example][Basic Table 5]
+- See all clears this table's search and filters and returns to the first page, preserving page size and the
+  authorization scope of currently visible data. The filter panel and toolbar preserve existing font sizes and
+  light/dark themes. The filter entry supports keyboard opening and operation, and focus returns to the trigger
+  button after closing.
+- Pagination, search, filtering, and sorting for all lists, selectors, and temporary previews are performed by a
+  trusted backend; the frontend only submits conditions and renders the current page. HTTP, IPC, and temporary
+  queries use `page` and `size` uniformly, with defaults `1` and `25` and a maximum `size` of `100`. Do not fetch
+  everything and query locally.
+- Data Table 3's footer shows the backend-returned current record range and actual total match count on the left, and
+  previous page, page numbers, and next page on the right. Support specifying a page directly; return to the first
+  page after changing page size, search, or filters. In narrow containers, the toolbar and footer may wrap, and the
+  table body scrolls horizontally on its own. Pagination uses body font size; page-number button height grows
+  naturally from line height and vertical padding, and supports keyboard value selection, page changes, and visible
+  focus.
+- Download writes the currently visible and authorized business columns of the current page to CSV, with the caller
+  explicitly declaring exported fields. Filtering, pagination, and read permissions follow the scope currently shown
+  on screen. Exclude the action column and hidden internal fields, and correctly escape delimiters, quotes, newlines,
+  and text that might be treated as formulas. Workspace tables enable export according to the current workspace's
+  download permission; disable download when authorization is unconfirmed, there are no downloadable rows, or data is
+  not ready.
+- When a table has no records or filters match nothing, keep the `thead`, column header semantics, toolbar, and
+  footer. In one row of `tbody`, use a single cell spanning all visible columns to display the corresponding empty
+  state centered. Loading and read failures follow the prompt of the page they are on.
 
-## 操作、状态和授权
+## Operations, States, and Authorization
 
-- 提交按钮用蓝色 `primary`，删除入口和确认删除按钮用红色 `danger`。其他按钮按操作用途选择颜色。
-- 执行前确认使用 `ConfirmDialog`。用户主动发起且需要等待的操作在单个共享 Dialog 中显示进行中，收到
-  最终结果后在原弹窗切换成成功或失败。受理或排队作为进度显示。弹窗期间背景的表单、列表和工具栏
-  保持原布局。键盘快捷键走同一反馈路径，每次操作只发布一次结果。列表加载沿用页面内的 `status`。
-- 导航、打开抽屉和纯视图切换通过对应界面状态体现。区分加载、无记录、筛选无匹配、失败和无权访问，
-  保留可重试或可继续编辑的状态。记录状态用本地化文字表示，并以颜色辅助辨识。
-- 菜单、批量操作和确认入口沿用当前工作区、资源与角色的权限判断；用可观察的禁用或只读状态表达
-  当前范围。受限入口、数据读取和写操作须遵守相应服务端授权。切换工作区后同步核对当前选择和
-  可操作项。[公共契约]
+- Submit buttons use blue `primary`; delete entries and delete confirmation buttons use red `danger`. Choose colors
+  for other buttons according to their operation purpose.
+- Use `ConfirmDialog` for pre-execution confirmation. Operations initiated by the user that require waiting show in
+  progress in a single shared Dialog, and after the final result arrives, switch to success or failure in the same
+  dialog. Acceptance or queuing is displayed as progress. While the dialog is open, the background form, list, and
+  toolbar keep their original layout. Keyboard shortcuts follow the same feedback path, and each operation publishes
+  its result only once. List loading follows the page's `status`.
+- Navigation, opening drawers, and pure view switching are reflected through the corresponding UI state. Distinguish
+  loading, no records, no filter matches, failure, and unauthorized access, and preserve states that allow retry or
+  continued editing. Record status is shown with localized text, with color aiding recognition.
+- Menus, bulk operations, and confirmation entries follow the permission determination of the current workspace,
+  resource, and role; express the current scope with observable disabled or read-only states. Restricted entries,
+  data reads, and write operations must respect the corresponding server-side authorization. After switching
+  workspaces, check the current selection and operable items in sync. [Public contracts]
 
-## 弹窗留白
+## Dialog Padding
 
-- 所有弹窗（表单、确认、操作反馈和详情弹窗）内容区的左右留白必须相等，Web、Electron 与共享组件一致。
-- 使用同一个横向内边距值，标题、正文、表单和底部操作区沿用相同的左右内容边界；内层表单不得额外
-  添加单侧边距或为对齐写一侧补丁。
-- 有纵向滚动的弹窗与抽屉正文使用 `scrollbar-gutter: stable both-edges` 或等效的对称布局。验收同时
-  比较内容未溢出和出现传统滚动条时的实际左右距离，须同时测量标题、表单输入区域和操作区；不能只测
-  标题或 CSS 的两个 padding 值。检查内层表单是否仍有固定列宽或单侧空列，避免外框对称而输入框偏向一侧。
+- All dialogs (form, confirmation, operation feedback, and detail dialogs) must have equal left and right padding in
+  the content area, consistent across Web, Electron, and shared components.
+- Use the same horizontal padding value; the title, body, form, and bottom action area follow the same left and right
+  content boundaries; inner forms must not add an extra one-sided margin or a one-sided patch for alignment.
+- Dialogs and drawers with vertical scrolling use `scrollbar-gutter: stable both-edges` or an equivalent symmetric
+  layout for the body. During acceptance, compare the actual left and right distances both when content does not
+  overflow and when a traditional scrollbar appears; measure the title, form input area, and action area together,
+  not just the title or two CSS padding values. Check whether inner forms still have fixed column widths or a
+  one-sided empty column, so the outer frame is not symmetric while inputs lean to one side.
 
-## 徽章
+## Badges
 
-- 所有徽章依靠本地化文字、文字颜色和背景色区分状态或角色，不显示文字前的圆点。
-- 移除文字前的圆点，包括伪元素、独立元素、圆点字符及圆点移除后留下的占位和额外间距。
-- 该要求覆盖 Web、Electron 和共享视图中的全部徽章。
+- All badges use localized text, text color, and background color to distinguish status or role, and do not show a
+  dot before the text.
+- Remove the dot before the text, including pseudo-elements, standalone elements, dot characters, and the placeholder
+  and extra spacing left after removing the dot.
+- This requirement covers all badges in Web, Electron, and shared views.
 
-## 字段、键盘和本地化
+## Fields, Keyboard, and Localization
 
-- 表单字段按标签、控件、提示的顺序排列。按业务或控件的必填规则在标签文案左侧显示红色 `*`，带有
-  默认值或预选项的必填字段同样标记。可选字段和可选筛选控件省略星号。必填控件保留必填语义，星号
-  从无障碍名称中隐藏。为控件关联可见标签，并通过 `aria-describedby` 关联其下方的可见提示。
-  密集布局可在控件下方使用与字段关联的 `?` 帮助入口，支持键盘聚焦并展开完整说明。短提示与展开
-  后的输入说明文案均使用 10px。占位符只补充输入示例。字段校验错误使用预留区域或浮层，避免表单
-  内容随反馈跳动。[字段入口][Field]
-- 列表工具栏的搜索和筛选省略 `?` 帮助入口。搜索框使用简短的占位提示和可访问名称，筛选的可见
-  标签与控件同行。下拉控件中的选值和展开后的选项沿用相邻标签或正文的字号。[成员工具栏][成员工具栏]
-- 下拉菜单宽度取触发控件宽度和选项所需宽度中的较大者，以视口内的可用宽度为上限。短选项菜单保持
-  紧凑，长选项可拓宽菜单，达到宽度上限时换行。单行选项与收起的触发控件等高，文字垂直居中。多行
-  选项随内容撑开，菜单上下边缘和相邻选项保持紧凑。共享下拉沿用 TailAdmin 默认底色，通过对勾标明
-  已选项。鼠标悬停时使用轻微的背景色变化，方向键移动焦点时使用可辨识的独立背景色。
-- Web 和桌面控件通常通过背景色变化呈现焦点和选中，已选中控件的背景仍可提示焦点进入。普通输入框和
-  文本域聚焦时保留 TailAdmin 默认底色，通过自身的品牌色边框提示焦点。省略额外的灰色外框或阴影描边。
-  浅色、深色主题和系统强制配色均须保留可见的键盘焦点，强制配色使用系统色。保留用于识别控件边界和
-  表达校验状态的边框。[Web 样式][Web 样式] · [桌面样式][桌面样式]
-- Tabs 采用 Line Variant。横向页签以底部品牌色下划线标记当前项，以背景色变化提示键盘焦点。
-  当前页签获得焦点时保留下划线，焦点离开后页签恢复常态背景。省略额外的灰色外框或阴影描边。
-- 为图标按钮提供可访问名称，用键盘走通激活、选择、关闭和焦点返回。嵌套弹层的 Escape 先关闭最
-  上层。关闭后焦点回到仍在页面的可操作入口。入口已移除时，使用当前页面或列表的适当焦点目标。
-- 所有产品文案提供简体中文和英文，包括菜单、帮助、操作反馈、无障碍名称、枚举与状态的显示名称、
-  类型与字典标签、下拉选项及错误文案。在 Web 和共享视图复用 `tx`、`useAppLocale` 与现有 i18n
-  字典。Electron 渲染层沿用现有双语入口。可按业务含义保留明确的领域术语、标识和用户原始数据。
-  产品枚举值应在显示层映射到当前语言。[Web 本地化] · [Electron 文案]
+- Form fields are arranged in the order label, control, hint. Show a red `*` to the left of the label text according
+  to the business or control's required rule; required fields with default values or preselected options are marked
+  the same way. Optional fields and optional filter controls omit the asterisk. Required controls retain required
+  semantics, and the asterisk is hidden from the accessible name. Associate a visible label with the control, and
+  associate its visible hint below through `aria-describedby`. Dense layouts may use a `?` help entry below the
+  control associated with the field, supporting keyboard focus and expanding full instructions. Both short hints and
+  expanded input instruction copy use 10px. Placeholders only add input examples. Field validation errors use a
+  reserved area or floating layer to avoid form content jumping with feedback. [Field entry][Field]
+- Search and filters in list toolbars omit the `?` help entry. The search box uses a short placeholder and an
+  accessible name, and the filter's visible label is on the same line as the control. Dropdown values and expanded
+  options inherit the font size of the adjacent label or body text. [Member toolbar][member-toolbar]
+- Dropdown menu width takes the larger of the trigger control width and the width required by the options, capped at
+  the available width in the viewport. Menus with short options stay compact; long options may widen the menu and
+  wrap at the width limit. Single-line options are the same height as the collapsed trigger control, with text
+  vertically centered. Multi-line options grow with content, and the menu's top and bottom edges and adjacent options
+  stay compact. Shared dropdowns use the TailAdmin default background and mark the selected item with a checkmark.
+  Use a subtle background color change on mouse hover and a distinguishable separate background color when arrow
+  keys move focus.
+- Web and desktop controls usually present focus and selection through background color changes, and a selected
+  control's background can still indicate focus entering. When ordinary inputs and text areas are focused, keep the
+  TailAdmin default background and indicate focus through their own brand-color border. Omit extra gray outer borders
+  or shadow outlines. Visible keyboard focus must be preserved in light and dark themes and in system forced colors;
+  forced colors use system colors. Preserve borders used to identify control boundaries and express validation state.
+  [Web styles][web-styles] · [Desktop styles][desktop-styles]
+- Tabs use the Line Variant. Horizontal tabs mark the current item with a brand-color underline at the bottom and use
+  a background color change to indicate keyboard focus. The current tab keeps its underline when focused, and the tab
+  returns to its normal background after focus leaves. Omit extra gray outer borders or shadow outlines.
+- Provide accessible names for icon buttons, and use the keyboard to complete activation, selection, closing, and
+  focus return. Escape in nested floating layers closes the topmost layer first. After closing, focus returns to an
+  operable entry still on the page. When the entry has been removed, use an appropriate focus target of the current
+  page or list.
+- All product copy is provided in Simplified Chinese and English, including menus, help, operation feedback,
+  accessible names, display names of enums and states, type and dictionary labels, dropdown options, and error copy.
+  Reuse `tx`, `useAppLocale`, and existing i18n dictionaries in Web and shared views. The Electron renderer follows
+  the existing bilingual entry. Clear domain terms, identifiers, and raw user data may be kept according to business
+  meaning. Product enum values should be mapped to the current language at the display layer.
+  [Web localization] · [Electron copy]
 
-## 右侧抽屉
+## Right-Side Drawer
 
-- 右侧抽屉采用直角，初始宽度为当前视口的三分之一，左缘可拖动。顶部按钮在全宽与三分之一宽度间
-  切换，保留编辑内容。`Sheet` 需显式传 `size="third"` 和 `resizable`，顶部按钮回到三分之一时
-  会清除拖动宽度。现有调用可能采用其它初始尺寸，核对本次涉及的场景。[抽屉入口][Sheet]
+- The right-side drawer uses square corners, has an initial width of one third of the current viewport, and can be
+  dragged from the left edge. The top button toggles between full width and one-third width, preserving edited
+  content. `Sheet` requires explicitly passing `size="third"` and `resizable`; returning to one third via the top
+  button clears the dragged width. Existing invocations may use other initial sizes; check the scenarios involved in
+  this change. [Drawer entry][Sheet]
 
-[组件]: component-catalog.md
+[components]: component-catalog.md
 [Field]: ../../../../web/src/components/Field.tsx
-[成员工具栏]: ../../../../web/src/features/workspaces/WorkspacePage.tsx
+[member-toolbar]: ../../../../web/src/features/workspaces/WorkspacePage.tsx
 [Data Table 3]: https://react-demo.tailadmin.com/data-tables
 [Basic Table 5]: https://react-demo.tailadmin.com/basic-tables
 [DataTable]: ../../../../web/src/components/table-view.tsx
 [Sheet]: ../../../../web/src/components/Sheet.tsx
-[Web 样式]: ../../../../web/src/styles/admin.css
-[桌面样式]: ../../../../desktop/src/renderer/style.css
-[Web 本地化]: ../../../../web/src/i18n/locale.ts
-[Electron 文案]: ../../../../desktop/src/renderer/app/App.tsx
-[Electron 窗口]: ../../../../desktop/src/main/index.ts
-[公共契约]: ../../../../docs/公共契约.md
+[web-styles]: ../../../../web/src/styles/admin.css
+[desktop-styles]: ../../../../desktop/src/renderer/style.css
+[Web localization]: ../../../../web/src/i18n/locale.ts
+[Electron copy]: ../../../../desktop/src/renderer/app/App.tsx
+[Electron window]: ../../../../desktop/src/main/index.ts
+[Public contracts]: ../../../../docs/公共契约.md

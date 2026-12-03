@@ -1,6 +1,9 @@
-"""通过真实 HTTP 和隔离的 MySQL 核对新分配与回执签发，合成发行库存及编译文件仅用于检验服务端的接纳策略。
+"""Verify new assignment and receipt issuance through real HTTP and isolated MySQL; synthetic release inventory.
 
-使用临时库存文件和已冻结的源码旁车。测试不启动编译器、引擎或浏览器，且不向 HTTP 数据源发送请求。
+Compiled files only test the server's acceptance policy.
+
+Use a temporary inventory file and a frozen source sidecar. Tests start no compiler, engine, or browser and send no
+request to an HTTP data source.
 """
 
 from collections.abc import Callable
@@ -48,7 +51,10 @@ _Claim = dict[str, str | int]
 
 @dataclass(frozen=True)
 class _Validation:
-    """记录真实草稿校验的设备、任务与摘要，以及由队列为本次验证生成的精确源码旁车，供领取和完成共同核对。"""
+    """Record the device, job, and digests of a real draft validation.
+
+    Plus the exact source sidecar the queue generated for this validation, for claim and completion to cross-check.
+    """
 
     workspace_id: str
     job_id: str
@@ -65,13 +71,19 @@ def _settings_with_inventory(
     /,
     **values: object,
 ) -> None:
-    """为现有真实站点的设置模型传入本次用例的临时库存路径，库存读取和结构校验仍由正式批准服务执行。"""
+    """Pass this case's temporary inventory path into the existing real site's settings model.
+
+    Inventory reading and structure validation still run in the formal approval service.
+    """
     original_init(settings, **{**values, "approved_engine_inventory_path": str(path)})
 
 
 @pytest.fixture(autouse=True, name="inventory_path")
 def _inventory_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """在站点创建配置前接入独立库存文件，使领取和完成从同一临时路径读取，而共享集成库存始终留在原处。"""
+    """Wire in an independent inventory file before the site creates configuration, so claim.
+
+    Completion read from the same temporary path while the shared integration inventory stays in place.
+    """
     path = tmp_path / "approved-engine-inventory.json"
     for name, content in _RELEASE_FILES:
         member = tmp_path / name
@@ -85,14 +97,20 @@ def _inventory_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture(name="dataset_deployment")
 def _dataset_deployment() -> dict[str, DatasetConnection]:
-    """提供真实站点夹具读取的独立连接登记表，待工作区和员工建好后再登记只允许无认证读取的合成定义。"""
+    """Provide an independent connection registry read by the real site fixture.
+
+    After the workspace and employee exist, register a synthetic definition allowing only unauthenticated reads.
+    """
     return {}
 
 
 async def _queue_validation(
     site: _Site, dataset_deployment: dict[str, DatasetConnection], mode: _DataKind
 ) -> _Validation:
-    """通过公开资源和受管设备入口排队，再从数据库核对冻结能力、草稿预览源摘要和投影旁车的字节绑定。"""
+    """Queue through public resource and managed-device endpoints, then verify frozen capabilities.
+
+    The draft-preview source digest, and the projected sidecar's byte binding from the database.
+    """
     client, database = site
     await setup(client)
     await login(client)
@@ -142,7 +160,10 @@ async def _read_validation(
     source_hash: str,
     required: dict[str, str | bool],
 ) -> _Validation:
-    """从已保存的校验任务读取原始快照与投影旁车，确认两个摘要均可追溯到预览阶段收到的同一源码身份。"""
+    """Read the raw snapshot and projected sidecar from the saved validation job.
+
+    Confirming both digests trace back to the same source identity received during preview.
+    """
     alias = orm_alias(database.settings)
     job = await JobRow.objects.using(alias).aget(business_id=job_id)
     assert job.required_capabilities == required
@@ -164,12 +185,18 @@ async def _read_validation(
 
 
 def _file_entry(path: str, content: bytes) -> dict[str, object]:
-    """以实际上传的文件字节计算摘要和长度，使批准库存、编译描述符和服务端保留的内容可以逐项交叉核对。"""
+    """Compute digest and length from the actually uploaded file bytes, allowing the approved inventory.
+
+    Compilation descriptor, and server-retained content to be cross-checked item by item.
+    """
     return {"path": path, "sha256": sha256(content).hexdigest(), "sizeBytes": len(content)}
 
 
 def _release_identity() -> dict[str, object]:
-    """构造编译描述符和库存共同引用的固定合成版本与依赖，能力变化时维持原有文件和发行身份完全一致。"""
+    """Construct a fixed synthetic version and dependencies referenced by both the compilation descriptor and inventory.
+
+    Keeping the original files and release identity identical when capabilities change.
+    """
     return {
         "engineVersion": _ENGINE_VERSION,
         "compilerVersion": _ENGINE_VERSION,
@@ -183,7 +210,10 @@ def _release_identity() -> dict[str, object]:
 def _write_inventory(
     path: Path, features: dict[str, str], *, invalid_field: str | None = None
 ) -> str:
-    """保存真实库存读取器会读取的文件并生成单条发行摘要，明确区分合法空缺与原有结构校验能拒绝的错误版本。"""
+    """Save the file the real inventory reader reads and generate a single release digest.
+
+    Clearly distinguishing a legal absence from an invalid version the original structure validation rejects.
+    """
     engine = {
         **_release_identity(),
         **features,
@@ -198,7 +228,10 @@ def _write_inventory(
 
 
 def _claim_request(validation: _Validation) -> dict[str, object]:
-    """每次新领取都以不同请求标识自报完整联网支持，确认设备声明足以通过协议协商却不能补齐操作员证明。"""
+    """Each new claim self-reports full connected support under a different request identifier.
+
+    Confirming device declarations pass protocol negotiation but cannot substitute for operator proof.
+    """
     request = claim_body(validation.credential)
     request["capabilities"] = {
         **request["capabilities"],
@@ -229,7 +262,10 @@ async def test_server_claim_requires_approved_components(
     requirement: tuple[_DataKind, str],
     wrong_version: bool,
 ) -> None:
-    """逐项拒绝缺失或不匹配的批准声明，核对原任务保留在队列且没有设备尝试，再用完整库存领取同一任务。"""
+    """Reject a missing or mismatched approval declaration item by item.
+
+    Verify the original job stays queued with no device attempt, then claim the same job with the complete inventory.
+    """
     mode, field = requirement
     client, database = site
     validation = await _queue_validation(site, dataset_deployment, mode)
@@ -276,7 +312,10 @@ async def test_server_claim_requires_approved_components(
 
 
 async def _upload_bundle(client: httpx.AsyncClient, validation: _Validation, claim: _Claim) -> str:
-    """通过本次尝试正式上传合成文件、冻结源码与空入口计划，让完成服务可以检查真实保留的散列和长度。"""
+    """Formally upload synthetic files, frozen source, and an empty-entry plan through this attempt.
+
+    Letting the completion service check the actually retained hashes and lengths.
+    """
     members = dict(_RELEASE_FILES)
     members.update(
         {
@@ -311,7 +350,10 @@ async def _finish(
     bundle_hash: str,
     inventory_hash: str,
 ) -> httpx.Response:
-    """以与当前库存条目匹配的摘要提交完成清单，冻结任务、上传产物和租约证明均随本次完成请求保持绑定。"""
+    """Submit the completion manifest with a digest matching the current inventory entry; the frozen job.
+
+    Uploaded artifacts, and lease proof stay bound to this completion request.
+    """
     proof = {key: claim[key] for key in ("leaseToken", "fencingToken")}
     completion = {
         "schemaVersion": "1.0",
@@ -350,7 +392,10 @@ async def _finish(
 
 
 async def _claim_and_activate(site: _Site, validation: _Validation) -> _Claim:
-    """旧部署创建的受管验证尝试继续使用既有激活协议，保留原任务清单摘要、设备身份和租约证明。"""
+    """A managed validation attempt created by the old deployment continues to use the existing activation protocol.
+
+    Retaining the original job manifest digest, device identity, and lease proof.
+    """
     client, database = site
     claim: _Claim = await seed_historical_validation_attempt(
         database, validation.job_id, validation.credential["runnerId"], str(client.base_url)
@@ -367,7 +412,10 @@ async def _claim_and_activate(site: _Site, validation: _Validation) -> _Claim:
 
 
 async def _assert_no_receipt(site: _Site, validation: _Validation, receipt_path: str) -> None:
-    """用工作区公开入口与数据库同时确认拒绝后没有回执，避免只因任务尚未显示终态而忽略提前写入的记录。"""
+    """Use the workspace public endpoint and database together to confirm no receipt exists after rejection.
+
+    Avoiding missing an early-written record just because the job has not shown a terminal state.
+    """
     client, database = site
     unavailable = await client.get(receipt_path)
     assert unavailable.status_code == 409
@@ -390,7 +438,10 @@ async def test_finish_rechecks_current_approved_components(
     mode: _DataKind,
     missing: str | None,
 ) -> None:
-    """已领取并激活的任务在签发回执时仍需当前库存支持，恢复声明后应能用同一尝试与同一编译产物成功完成。"""
+    """A claimed and activated job still needs current inventory support when issuing a receipt.
+
+    After restoring the declaration, the same attempt and same compiled artifact should complete successfully.
+    """
     client = site[0]
     validation = await _queue_validation(site, dataset_deployment, mode)
     full = dict({"none": (), "static": _CONNECTED, "http": _CONNECTED + _HTTP}[mode])

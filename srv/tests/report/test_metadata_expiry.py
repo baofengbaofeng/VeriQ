@@ -1,5 +1,7 @@
-"""通过真实员工会话读取在线报告并观察元数据到期，覆盖首帧前的错误响应与首帧后的流式授权事件。
-场景只使用合成的执行事件和上传字节，报告保留期与原始制品的访问规则分别验证。
+"""Read online reports through real employee sessions and observe metadata expiry.
+
+Covering error responses before the first frame and streaming authorization events after it. The scenarios use only
+synthetic execution events and uploaded bytes; report retention and raw-artifact access rules are verified separately.
 """
 
 import asyncio
@@ -38,7 +40,8 @@ _EXPIRY_MESSAGES = {
     "ARTIFACT_EXPIRED": "Evidence retention has expired",
 }
 
-# 旧助手使用动态类型，保留原有创建与传输行为，只在调用处明确已核对的参数和返回值供静态检查使用。
+# The legacy helpers use dynamic types; keep their original creation and transport behavior and only
+# annotate verified parameters and return values at call sites for static checking.
 _queue_jobs = cast(
     Callable[[httpx.AsyncClient, Database, str, int], Awaitable[list[str]]],
     test_lease_mysql.queued_browser_jobs,
@@ -53,7 +56,10 @@ _upload = cast(
 
 @dataclasses.dataclass(frozen=True)
 class _OnlineRun:
-    """线上读取夹具保存同一个员工客户端及当前运行标识，设备凭据与领取证明不进入夹具的失败表示。"""
+    """The online read fixture stores the same employee client and current run identifier.
+
+    Device credentials and claim proof do not enter the fixture's failure representation.
+    """
 
     site: Site
     workspace_id: str
@@ -65,37 +71,58 @@ class _OnlineRun:
 
     @property
     def client(self) -> httpx.AsyncClient:
-        """将造数和报告读取复用同一个已登记响应守卫的客户端，后续会话断言继续检查原登录身份。"""
+        """Reuse the same client registered with the response guard for seeding and report reads.
+
+        Subsequent session assertions continue to check the original login identity.
+        """
         return self.site[0]
 
     @property
     def database(self) -> Database:
-        """到期和撤权事务沿用独立测试站点提供的数据库连接，继续保留原夹具的表白名单和迁移保护。"""
+        """Expiry and revocation transactions reuse the database connection from the independent test site.
+
+        This retains the original fixture's table whitelist and migration protection.
+        """
         return self.site[1]
 
     @property
     def alias(self) -> str:
-        """让直接读取与现行 HTTP 站点使用同一个安装数据库，测试写入仍在显式短事务内提交。"""
+        """Make direct reads and the current HTTP site use the same installation database.
+
+        Test writes still commit within explicit short transactions.
+        """
         return orm_alias(self.database.settings)
 
     @property
     def attempt_id(self) -> str:
-        """从已通过契约验证的领取回执读取 Attempt 标识，避免重复存储并意外混用其他派单的标识。"""
+        """Read the Attempt identifier from a claim receipt already validated by contract.
+
+        This avoids duplicate storage and accidental mixing with identifiers from another dispatch.
+        """
         return cast(str, self.claim["attemptId"])
 
     @property
     def run_url(self) -> str:
-        """运行路径携带原始 Workspace 作用域，报告、展示和实时流在这个共同前缀下读取该次运行。"""
+        """The run path carries the original Workspace scope.
+
+        Reports, display, and live streams read that run under this common prefix.
+        """
         return f"/api/v1/workspaces/{self.workspace_id}/runs/{self.run_id}"
 
     @property
     def attempt_url(self) -> str:
-        """独立 Attempt 路径用于历史及两类证据入口，这些读取直接在当前 Workspace 下校验归属。"""
+        """The independent Attempt path serves history and both evidence entry points.
+
+        These reads verify ownership directly under the current Workspace.
+        """
         return f"/api/v1/workspaces/{self.workspace_id}/attempts/{self.attempt_id}"
 
 
 def _validate(schema: str, value: Any) -> None:
-    """仍以完整公开模式验证响应，只在失败时压下校验器可能包含的实例内容，避免未知值进入日志。"""
+    """Still validate responses against the full public schema, suppressing validator instance content only on failure.
+
+    Unknown values do not enter logs.
+    """
     try:
         validation.validate_api(schema, value)
     except jsonschema.ValidationError:
@@ -107,7 +134,10 @@ def _validate(schema: str, value: Any) -> None:
 def _json(
     response: httpx.Response, schema: str, status: int = 200, *, message: str | None = None
 ) -> dict[str, Any]:
-    """响应钩子先扫描私有值，再检查公开状态与信封；到期消息在模式校验前用固定诊断拒绝旧投影。"""
+    """The response hook scans private values first, then checks public status and envelope.
+
+    Expiry messages reject old projections with fixed diagnostics before schema validation.
+    """
     assert response.status_code == status
     assert response.headers["content-type"].startswith("application/json")
     assert response.headers["cache-control"] == "no-store"
@@ -121,7 +151,10 @@ def _json(
 
 
 def _error(response: httpx.Response, status: int, code: str) -> None:
-    """报告到期与越界拒绝必须只有标准错误信封，连错误详情也不得携带旧展示、事件或证据元数据。"""
+    """Report expiry and out-of-scope rejection must return only the standard error envelope.
+
+    Even error details must not carry old display, event, or evidence metadata.
+    """
     body = _json(response, "ErrorEnvelope", status, message=_EXPIRY_MESSAGES.get(code))
     if body["code"] != code:
         pytest.fail("Error response code differs from the public contract", pytrace=False)
@@ -130,7 +163,10 @@ def _error(response: httpx.Response, status: int, code: str) -> None:
 
 
 def _synthetic_error(message: str, code: str = "REPORT_EXPIRED") -> httpx.Response:
-    """用合成错误隔离测试自身的诊断路径，员工请求不携带曾经由设备协议签发的租约与设备令牌。"""
+    """Use synthetic errors to isolate the test's own diagnostic path.
+
+    Employee requests carry no lease or device token previously issued by the device protocol.
+    """
     return httpx.Response(
         410,
         json={"code": code, "message": message, "details": {}, "requestId": "request"},
@@ -150,7 +186,10 @@ def _synthetic_error(message: str, code: str = "REPORT_EXPIRED") -> httpx.Respon
 async def test_known_fixture_credentials_are_rejected_before_diagnostics(
     path: str, field: str, credential: str
 ) -> None:
-    """员工响应夹带设备或租约凭据时，合规的错误信封也必须在模式校验和断言差异之前安全失败。"""
+    """When an employee response carries device or lease credentials.
+
+    Even a compliant error envelope must fail safely before schema validation and assertion comparison.
+    """
     guard = _FixtureGuard()
     request = httpx.Request("POST", f"https://veriq.invalid{path}")
     issued = httpx.Response(200, json={"data": {field: credential}}, request=request)
@@ -169,7 +208,10 @@ async def test_known_fixture_credentials_are_rejected_before_diagnostics(
 
 
 async def test_first_login_cookie_is_guarded_before_diagnostics() -> None:
-    """首次登录签发的合成会话值若同时出现在正文中，守卫应安全拒绝，正常签发后也要保护员工读取。"""
+    """If the synthetic session value issued at first login also appears in the body, the guard must reject safely.
+
+    After normal issuance it must protect employee reads as well.
+    """
     cookie = "synthetic-fixture-first-session"
     request = httpx.Request("POST", "https://veriq.invalid/api/v1/auth/login")
     headers = {"Set-Cookie": f"veriq_session={cookie}; Path=/; HttpOnly"}
@@ -199,14 +241,20 @@ async def test_first_login_cookie_is_guarded_before_diagnostics() -> None:
 
 @pytest.mark.parametrize("code", ("REPORT_EXPIRED", "ARTIFACT_EXPIRED"))
 def test_expiry_messages_cannot_expose_old_metadata(code: str) -> None:
-    """结构正确的错误消息也不能回显先前投影的合成哈希，失败诊断须使用不含消息原文的固定文本。"""
+    """An error message with correct structure still must not echo a previously projected synthetic hash.
+
+    Failure diagnostics must use fixed text without the original message.
+    """
     response = _synthetic_error("Old projection synthetic-fixture-projection-hash", code)
     with pytest.raises(pytest.fail.Exception, match="Expiry response message differs"):
         _error(response, 410, code)
 
 
 async def test_failed_workspace_fixture_keeps_body_out_of_diagnostics() -> None:
-    """夹具的真实状态检查在合成失败路径上使用固定信息，即使服务器故障正文含未知值也保持私有。"""
+    """The fixture's real-state check uses fixed information on the synthetic failure path.
+
+    It remains private even if a server fault body contains unknown values.
+    """
     transport = httpx.MockTransport(
         lambda request: httpx.Response(409, text="synthetic-fixture-helper-body", request=request)
     )
@@ -220,7 +268,10 @@ async def test_failed_workspace_fixture_keeps_body_out_of_diagnostics() -> None:
 
 
 async def _record_events(run: _OnlineRun, proof: dict[str, Any], headers: dict[str, str]) -> None:
-    """用真实设备事件接口写入两个连续事件，其中日志私有标记用于检查历史和实时流的读取边界。"""
+    """Use the real device event endpoint to write two consecutive events.
+
+    The private log marker checks the read boundary of history and live streams.
+    """
     envelope = {
         "schemaVersion": "1.0",
         "attemptId": run.attempt_id,
@@ -250,7 +301,10 @@ async def _record_events(run: _OnlineRun, proof: dict[str, Any], headers: dict[s
 
 @pytest.fixture(name="active_run")
 async def _active_run(site: Site) -> _OnlineRun:
-    """复用带迁移守护的真实服务和小型队列夹具，以员工和设备各自的身份完成登记、领取与激活。"""
+    """Reuse the real service with migration guards and the small queue fixture.
+
+    Complete enrollment, claim, and activation with employee and device identities respectively.
+    """
     client, database = site
     guard = _FixtureGuard()
     client.event_hooks["response"][:] = [guard.buffered]
@@ -292,7 +346,10 @@ async def _active_run(site: Site) -> _OnlineRun:
 async def _uploaded_trace(
     active_run: _OnlineRun, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> AsyncIterator[AttemptUploadRow]:
-    """在本进程私有临时路径使用真实文件后端，保留受限制品读取和内容校验并在用例结束后清理字节。"""
+    """Use the real file backend at a process-private temporary path.
+
+    Retain restricted-artifact reads and content verification, and clean up bytes after the test.
+    """
     run = active_run
     with tempfile.TemporaryDirectory(dir=tmp_path) as directory, monkeypatch.context() as scoped:
         scoped.chdir(directory)
@@ -319,7 +376,10 @@ async def _uploaded_trace(
 
 
 async def _expire_attempt(run: _OnlineRun) -> None:
-    """独立事务只写 Attempt 的保留期事实，继续保留原始事件和制品供读取路径自行判定是否拒绝。"""
+    """The independent transaction writes only the Attempt's retention fact.
+
+    Raw events and artifacts remain so read paths decide rejection themselves.
+    """
     alias = run.alias
 
     def expire():
@@ -333,13 +393,20 @@ async def _expire_attempt(run: _OnlineRun) -> None:
 
 
 async def _account(client: httpx.AsyncClient) -> dict[str, Any]:
-    """通过普通账户端点验证当前员工会话，读取用户标识和系统管理员标志以判断授权与保留期的独立性。"""
+    """Verify the current employee session through the ordinary account endpoint.
+
+    Read the user identifier and system-administrator flag to judge authorization and retention
+    independence.
+    """
     response = await client.get("/api/v1/account")
     return cast(dict[str, Any], _json(response, "AdminUserDTOEnvelope")["data"])
 
 
 def _session_digest(client: httpx.AsyncClient) -> str:
-    """只比较员工会话 Cookie 的摘要，原始值既不进入断言差异也不随测试夹具公开给失败日志。"""
+    """Compare only the digest of the employee session cookie.
+
+    The raw value enters neither assertion differences nor failure logs exposed by the test fixture.
+    """
     cookie = client.cookies.get("veriq_session")
     if not cookie:
         pytest.fail("Employee session cookie is missing", pytrace=False)
@@ -347,7 +414,10 @@ def _session_digest(client: httpx.AsyncClient) -> str:
 
 
 async def _other_report(run: _OnlineRun) -> str:
-    """以同一员工在另一个已授权空间建立独立的有效运行，使到期响应后的后续报告读取可观察。"""
+    """Create an independent valid run with the same employee in another authorized space.
+
+    Later report reads after the expiry response are then observable.
+    """
     workspace_id = await create_workspace(run.client, "still-visible")
     (job_id,) = await _queue_jobs(run.client, run.database, workspace_id, 1)
     alias = run.alias
@@ -362,7 +432,10 @@ async def _other_report(run: _OnlineRun) -> str:
 async def _assert_session(
     run: _OnlineRun, actor: str, session_digest: str, other_report: str
 ) -> None:
-    """使用原员工客户端继续读取账户和另一空间的有效报告，防止领域到期被解释为整条登录会话失效。"""
+    """Keep using the original employee client to read the account and a valid report in another space.
+
+    This prevents domain expiry from being interpreted as the whole login session failing.
+    """
     assert _session_digest(run.client) == session_digest
     assert (await _account(run.client))["id"] == actor
     report = _json(await run.client.get(other_report), "RunReportDTOEnvelope")["data"]
@@ -372,7 +445,10 @@ async def _assert_session(
 
 
 def _assert_events(events: list[dict[str, Any]], run: _OnlineRun) -> None:
-    """首次读取必须真的包含设备提交的两个事件，日志仍保留事件位置但私有正文不得进入报告投影。"""
+    """The first read must truly include the two events submitted by the device.
+
+    The log retains its event position but private content must not enter the report projection.
+    """
     for event in events:
         _validate("ReportEventDTO", event)
     assert [(event["sequence"], event["type"], event["attemptId"]) for event in events] == [
@@ -385,7 +461,10 @@ def _assert_events(events: list[dict[str, Any]], run: _OnlineRun) -> None:
 async def _frame(
     lines: AsyncIterator[str], request: httpx.Request, guard: _FixtureGuard
 ) -> dict[str, str]:
-    """读取一个由空行截断的真实流事件，逐行保护私有数据并跳过保活注释，保留可验证的原始事件名。"""
+    """Read one real stream event terminated by a blank line, guarding private data line by line.
+
+    Skip keepalive comments while retaining a verifiable raw event name.
+    """
     frame: dict[str, str] = {}
     async for line in lines:
         guard.check(line, request)
@@ -400,7 +479,10 @@ async def _frame(
 
 
 async def test_case_metadata_expiry_precedes_first_sse_frame(active_run: _OnlineRun) -> None:
-    """用例自身的保留期标记关闭运行报告和首帧前的订阅，并保留原员工在另一个空间的现有访问权。"""
+    """The case's own retention marker closes the run report and pre-first-frame subscription.
+
+    The original employee's existing access in another space is preserved.
+    """
     run = active_run
     actor = (await _account(run.client))["id"]
     cookie_digest = _session_digest(run.client)
@@ -431,7 +513,10 @@ async def test_case_metadata_expiry_precedes_first_sse_frame(active_run: _Online
 async def test_attempt_metadata_expiry_hides_live_report_projections(
     active_run: _OnlineRun, uploaded_trace: AttemptUploadRow
 ) -> None:
-    """历史和证据列表先返回真实事件与上传元数据，再根据 Attempt 自身标记一致返回无旧内容的错误。"""
+    """History and the evidence list first return real events and upload metadata.
+
+    They then consistently return the no-old-content error according to the Attempt's own marker.
+    """
     run = active_run
     report_path = run.run_url + "/report"
     history_path = run.attempt_url + "/history"
@@ -467,7 +552,10 @@ async def test_attempt_metadata_expiry_hides_live_report_projections(
 
 
 async def test_open_stream_emits_expiry_and_closes(active_run: _OnlineRun) -> None:
-    """等到真实报告帧送达后才提交保留期标记，客户端随后收到到期领域事件及干净的流结束。"""
+    """Commit the retention marker only after a real report frame is delivered.
+
+    The client then receives the expiry domain event and a clean stream end.
+    """
     run = active_run
     actor = (await _account(run.client))["id"]
     cookie_digest = _session_digest(run.client)
@@ -495,7 +583,10 @@ async def test_open_stream_emits_expiry_and_closes(active_run: _OnlineRun) -> No
 
 
 async def test_expired_report_respects_workspace_authorization(active_run: _OnlineRun) -> None:
-    """管理员也须具备目标空间的当前成员资格，跨空间引用与成员撤销均优先于报告保留期判定。"""
+    """Administrators must also hold current membership in the target space.
+
+    Cross-space references and membership revocation take precedence over report retention judgment.
+    """
     run = active_run
     account = await _account(run.client)
     assert account["systemAdmin"] is True
@@ -515,7 +606,8 @@ async def test_expired_report_respects_workspace_authorization(active_run: _Onli
     foreign_stream = stream_path.replace(run.workspace_id, other, 1)
     _error(await run.client.post(foreign_stream, json={}), 404, "RUN_NOT_FOUND")
 
-    # 先保留撤销记录，再移除成员行，两个已提交状态都应拒绝仍有效的系统管理员会话访问原空间。
+    # First keep a revocation record, then remove the member row; both committed states must deny the
+    # still-valid system-administrator session access to the original space.
     alias = run.alias
     members = MemberRow.objects.using(alias).filter(
         workspace_id=run.workspace_id, user_id=account["id"]
@@ -533,7 +625,10 @@ async def test_expired_report_respects_workspace_authorization(active_run: _Onli
 
 
 def _assert_download(response: httpx.Response, upload_id: str) -> None:
-    """仅在授权下载成功时比较合成原始字节，同时验证隔离内容的沙箱、附件、禁缓存与禁止嗅探响应头。"""
+    """Compare synthetic raw bytes only on an authorized successful download.
+
+    Also verify sandbox, attachment, no-cache, and no-sniff headers for isolated content.
+    """
     assert response.status_code == 200
     if response.content != _RAW_TRACE:
         pytest.fail("Downloaded bytes differ from the synthetic fixture", pytrace=False)
@@ -547,7 +642,10 @@ def _assert_download(response: httpx.Response, upload_id: str) -> None:
 async def test_raw_evidence_keeps_independent_acl_and_expiry(
     active_run: _OnlineRun, uploaded_trace: AttemptUploadRow
 ) -> None:
-    """元数据到期后原始字节仍取决于环境管理权限与制品自身期限，分别验证上传和存储行的到期。"""
+    """After metadata expiry, raw bytes still depend on environment management permission and the artifact's own expiry.
+
+    Upload and storage rows are verified separately.
+    """
     run = active_run
     actor = (await _account(run.client))["id"]
     path = f"{run.attempt_url}/artifacts/{uploaded_trace.business_id}"
@@ -560,7 +658,8 @@ async def test_raw_evidence_keeps_independent_acl_and_expiry(
     await run_orm_transaction(alias, lambda: member.update(role="EXECUTOR"), lock_installation=True)
     _error(await run.client.get(path), 403, "WORKSPACE_FORBIDDEN")
 
-    # 恢复环境管理权限并逐次提交两种原始制品到期状态，各自独立返回原始制品保留期的专用错误。
+    # Restore environment management permission and commit the two raw-artifact expiry states one at a
+    # time, each independently returning the raw-artifact retention error.
     def expire_evidence(expire_upload):
         upload = AttemptUploadRow.objects.using(alias).filter(
             workspace_id=run.workspace_id, business_id=uploaded_trace.business_id
@@ -589,7 +688,10 @@ async def test_raw_evidence_reauthorizes_after_external_read(
     uploaded_trace: AttemptUploadRow,
     monkeypatch,
 ) -> None:
-    """外部文件读取期间提交成员权限变更，生产下载必须在写入成功领域审计和发送字节前重新核对访问权。"""
+    """Commit a member permission change during an external file read.
+
+    A production download must re-verify access before writing the success domain audit and sending bytes.
+    """
     from srv.reports.services.artifact import FileArtifactStore
 
     run = active_run

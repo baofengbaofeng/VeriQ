@@ -1,8 +1,10 @@
-"""每个发行阶段使用独立 Linux 子监督进程收养其孤儿后代，覆盖 Playwright 浏览器另起 session 的实际路径；只有 waitpid
-确认没有任何子进程后才写完成证明并退出，继承的构建锁在此之前保持有效。
+"""Use an independent Linux supervisor for each release stage to adopt orphaned descendants before proving completion.
 
-本进程不属于产品运行时，也不改变调用方的全局 subreaper 属性。实际命令继承原环境、工作目录和标准流，
-不能继承构建锁描述符。
+The supervisor covers the actual path where a Playwright browser starts another session. Only after waitpid confirms
+that no child processes remain does it write a completion proof and exit, and the inherited build lock remains valid
+until then. This process is not part of the product runtime and does not change the caller's global subreaper
+attribute. The actual command inherits the original environment, working directory, and standard streams but cannot
+inherit the build-lock descriptor.
 """
 
 from collections.abc import Callable
@@ -17,10 +19,11 @@ import time
 
 
 def _children() -> list[int]:
-    """按内核记录的 PPID 枚举当前监督者的直接子进程，独立 session 的孤儿同样会被 subreaper 收养；单线程仅在下一轮
-    waitpid 才回收这些 PID，因此本轮投递信号不会误中复用后的无关进程。
+    """Enumerate direct children by kernel PPID, including separate-session orphans adopted by the subreaper.
 
-    不依赖可选的 proc children 文件，也不按名称或原进程组猜测归属。
+    This single-threaded process reaps those PIDs only in the next waitpid round, so signals sent in this round cannot
+    hit an unrelated reused process. Do not rely on the optional proc children file and do not guess ownership by name
+    or original process group.
     """
     result = []
     for path in Path("/proc").glob("[0-9]*/stat"):
@@ -34,18 +37,21 @@ def _children() -> list[int]:
 
 
 def supervise(argv: list[str], state: Path) -> int:
-    """安装仅记录取消的信号处理器后启用内核 subreaper，再启动唯一阶段命令；取消或首进程退出后清理全部被收养后代，
-    十秒后升级 KILL 但永不通过杀监督者来假装子树已经停止。
+    """Record cancellation, enable the kernel subreaper, start the stage command, and reap all adopted descendants.
 
-    ECHILD 是完成的唯一依据，僵尸由本监督者实际回收。失败诊断使用英文，未知清理状态不写 treeStopped 成功证明。
+    Signal handlers only record cancellation. After cancellation or first-process exit, all adopted descendants are
+    cleaned up, escalating to KILL after ten seconds but never killing the supervisor to pretend the subtree stopped.
+    ECHILD is the only proof of completion, and zombies are actually reaped by this supervisor. Failure diagnostics use
+    English, and an unknown cleanup state does not write a treeStopped success proof.
     """
     requested: int | None = None
 
     def cancel(number: int, _frame: object) -> None:
-        """监督者收到 TERM 或 INT 后只记录首次信号并继续履行后代回收职责，不能随首进程一起退出；重复信号也不打断等待，
-        因此外层保留的锁始终覆盖仍可写共享状态的后代。
+        """Record only the first TERM or INT and continue reaping descendants instead of exiting with the first process.
 
-        清理与宽限升级在单线程主循环执行，不在信号处理器中发起复杂操作。
+        Repeated signals also leave the wait uninterrupted, so the outer lock keeps covering descendants that can still
+        write shared state. Cleanup and grace escalation run in the single-threaded main loop, not in the signal
+        handler.
         """
         nonlocal requested
         if requested is None:
@@ -62,7 +68,10 @@ def supervise(argv: list[str], state: Path) -> int:
 def _reap_ready(
     leader: subprocess.Popen[bytes], signalled: set[tuple[int, int]]
 ) -> tuple[bool, int]:
-    """回收当前已退出的直接子进程并更新首进程的真实退出码，只有内核确认无子进程时才报告整棵树已停止。"""
+    """Reap exited direct children, update the leader exit code, and report completion only when none remain.
+
+    The kernel confirms that no child processes remain.
+    """
     reaped = 0
     while True:
         try:
@@ -79,7 +88,7 @@ def _reap_ready(
 
 
 def _signal_children(signalled: set[tuple[int, int]], number: int) -> None:
-    """仅向本轮已核实归属的直接子进程发送一次当前信号，消失的进程留待下一轮由内核确认并回收。"""
+    """Send the current signal once to verified direct children and leave disappeared processes for the next round."""
     for child in _children():
         if (child, number) in signalled:
             continue
@@ -93,7 +102,10 @@ def _signal_children(signalled: set[tuple[int, int]], number: int) -> None:
 def _wait_for_tree(
     leader: subprocess.Popen[bytes], state: Path, cancelled: Callable[[], int | None]
 ) -> int:
-    """负责首进程及被收养后代的全部回收，首次取消或首进程退出都会启动统一宽限期，确认退出后才写入证明。"""
+    """Reap the leader and adopted descendants, starting one grace period on cancellation or leader exit.
+
+    Proof is written only after exit is confirmed.
+    """
     deadline: float | None = None
     signalled: set[tuple[int, int]] = set()
     reaped = 0

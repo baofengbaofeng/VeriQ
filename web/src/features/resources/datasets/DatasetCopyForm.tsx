@@ -17,7 +17,8 @@ import { ResourceLifetime } from "../editor-support";
 export const datasetDialogSelect = "vq-dataset-dialog-select";
 
 /**
- * * 数据集列表上的新建和复制复用居中布局及关闭行为，子表单各自负责请求状态和关闭后应当恢复的焦点。
+ * * Create and copy dialogs on the dataset list reuse the centered layout and close behavior, while each child form
+ * owns its request state and the focus to restore after closing.
  */
 export function DatasetActionDialog({
     open,
@@ -78,8 +79,10 @@ export function DatasetActionDialog({
 }
 
 /**
- * 工作区列表按当前会话分页读取，只列出能够下载的来源工作区；版本查询和复制写入仍绑定目标适配器。
- * 搜索结果不含正文，提交时使用所选发布版本标识，由服务端重新检查两个工作区的授权。
+ * The workspace list is paged per the current session and shows only source workspaces that can be downloaded;
+ * version queries and copy writes remain bound to the target adapter.
+ * Search results contain no bodies, and submission uses the selected published version ID so the server rechecks
+ * authorization for both workspaces.
  */
 type DatasetCopyFormProps = {
     target: string;
@@ -101,7 +104,8 @@ export function DatasetCopyForm({ parent, ...props }: DatasetCopyFormProps) {
 }
 
 /**
- * 仅合并用户主动加载的后端页，选中项另行精确回读，避免搜索和收起批次丢失选中内容。
+ * Merge only backend pages the user explicitly loaded, and re-read the selected item precisely separately, so
+ * searching and collapsing batches do not lose the selection.
  */
 function PagedResourceCombobox<Row>({
     id,
@@ -246,7 +250,8 @@ function DatasetCopyFields({
                 event.preventDefault();
                 if (request.current || !source || !version || !canCopy()) return;
                 const fields = new FormData(event.currentTarget);
-                // 同步记录请求后再更新按钮状态，防止事件批处理前重复提交或通过退出键关闭仍在写入的复制窗。
+                // Record the request synchronously before updating button state, preventing duplicate submission
+                // before event batching or closing a copy dialog still writing via the Escape key.
                 request.current = true;
                 onBusyChange?.(true);
                 setBusy(true);

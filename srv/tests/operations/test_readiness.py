@@ -1,20 +1,28 @@
-"""通过真实生产应用与专用 MySQL 检查五项就绪依赖，文件故障和迁移漂移必须降级而进程存活保持成功。
+"""Verify the five readiness dependencies through the real production application and dedicated MySQL: file faults.
 
-数据库沿用认证套件的专用库白名单和迁移流程，调用方必须持有共享 flock，不能与其它用库测试并发。
-每个应用使用独立的小型安装包库存、临时 FILE 根和随机 HTTP 端口；不访问真实对象存储或模型服务。
-普通故障在应用启动后、首次就绪请求前注入，每轮从空缓存独立探测。
-缓存用例先取得健康结果，再移除 FILE 根并控制监视器时钟，验证两个别名在同一边界刷新。
-响应只允许稳定契约字段，另检查配置中的数据库地址、口令、密钥及本地路径均没有出现在 HTTP 正文。
-调度用例在真实应用中控制探针入口并测量等待预算；备份恢复、密钥轮换及正式发行仍需另行验收。
+Migration drift must degrade, while process liveness keeps succeeding.
 
-database 与 mysqlVersion 分别代表连接可用和版本匹配，schema 还要求迁移头与安装单例同时存在。
-这里保留三个独立字段，因此迁移行错误不能被误报成数据库连接故障。
-static 检查的是启动时绑定的安装身份及字节；文件仍然存在并不意味着库存继续有效。
-storage 检查的是 FILE 目录中的实际读写能力，不能用配置字符串存在代替成功探测。
-参数化故障每轮只破坏一个依赖，完整布尔映射能发现故障归因错误或其它探针被提前短路。
-新模块不会调用 fixture 的登录助手，所以匿名探针不会意外依赖已有认证会话。
-旧认证回归继续单独验证 Secure Cookie 和安装后的真实数据库结构。
-"健康"只用于已有有效库存的生产应用，开发模式跳过静态库存的路径不在这些用例中。
+The database follows the authentication suite's dedicated-database allowlist and migration flow; the caller must hold
+the shared flock and cannot run concurrently with other database tests. Each application uses a small independent
+installed-package inventory, a temporary FILE root, and a random HTTP port, and accesses no real object storage or model
+service. Normal faults are injected after application startup and before the first readiness request, and each round
+probes independently from an empty cache. The cache case first obtains a healthy result, then removes the FILE root and
+controls the monitor clock to verify both aliases refresh at the same boundary. Responses allow only stable contract
+fields; tests also check that the database address, password, keys, and local paths in configuration never appear in the
+HTTP body. Scheduling cases control the probe entry point in the real application and measure the wait budget; backup
+restore, key rotation, and formal release still require separate acceptance.
+
+database and mysqlVersion represent connection availability and version match respectively, and schema additionally
+requires both the migration head and the installation singleton. Three independent fields are kept here, so a
+migration-row error cannot be misreported as a database connection fault. static checks the installation identity and
+bytes bound at startup; a file still existing does not mean the inventory remains valid. storage checks actual
+read/write capability in the FILE directory, and the presence of a configuration string cannot substitute for a
+successful probe. A parameterized fault breaks only one dependency per round, and the complete boolean map can reveal
+misattribution or another probe being short-circuited early. The new module does not call the fixture's login helper, so
+anonymous probes do not accidentally depend on an existing authenticated session. Legacy authentication regression
+separately verifies Secure Cookie and the real database structure after installation. "Healthy" applies only to a
+production application with a valid inventory; paths where development mode skips the static inventory are not in these
+cases.
 """
 
 import asyncio
@@ -47,7 +55,8 @@ from srv.config import published_site as static
 
 from srv.tests.operations import readiness_support
 
-# 显式绑定两项公共夹具，让 pytest 在本模块发现同一守卫和启动器并正常解析它们的依赖关系。
+# Bind the two shared fixtures explicitly so pytest discovers the same guard and launcher here and resolves
+# their dependencies normally.
 create_readiness_server = readiness_support.create_readiness_server
 site = readiness_support.site_fixture
 
@@ -56,26 +65,36 @@ site = readiness_support.site_fixture
 async def _readiness_site(
     readiness_server: readiness_support.ReadinessServer,
 ) -> abc.AsyncIterator[readiness_support.ReadinessSite]:
-    """保留原就绪用例的夹具入口，进入共享应用上下文时使用默认 FILE 策略并由原认证夹具归还数据库。"""
+    """Keep the fixture entry point of the original readiness cases.
+
+    Entering the shared application context uses the default FILE strategy, and the original
+    authentication fixture returns the database.
+    """
     async with readiness_server({}) as context:
         yield context
 
 
 @pytest.mark.parametrize("location", ("top", "nested"))
 def test_private_response_is_rejected_before_schema_diagnostics(location):
-    """在顶层与嵌套额外字段放入合成口令，真实校验助手必须先给出固定失败消息，不能先输出含口令的模式诊断。
+    """Put a synthetic password in a top-level and a nested extra field.
 
-    这里直接构造真实 HTTP 响应对象，不启动服务，也不请求或清空数据库。
-    两个位置都违反公开 DTO；这正是旧顺序会先进入 jsonschema 错误诊断的输入。
-    顶层字段模拟额外的私有配置转储，嵌套字段模拟错误地附加到 data 的诊断信息。
-    响应的其它字段保持正常，避免无关状态码、缓存头或必需字段缺失提前中断测试。
-    Settings 完全使用此函数中的合成配置，禁止读取私有测试环境文件或复用真实数据库地址。
-    合成密码同时出现在配置和响应中，能触发实际私有值比较，而不是模拟助手的返回结果。
-    两种字段布局单独执行，避免第一个预期异常阻止第二种布局受到验证。
-    pytest 必须捕获固定失败类型，普通模式错误或 JSON 比较失败不能被当作成功拦截。
-    错误文本还需完全固定，防止追加原响应、私有字段名或底层校验异常。
-    明确比较标记不在错误消息中，使以后修改诊断文本仍须保持这条不泄漏约束。
-    本例只验证助手的异常消息，不声称任何服务日志、追踪或第三方错误输出已经脱敏。
+    The real validation helper must first give a fixed failure message and cannot output a schema diagnostic containing
+    the password.
+
+    Construct the real HTTP response object directly here, without starting the service or requesting or clearing the
+    database. Both positions violate the public DTO; exactly the input that, under the old order, would enter jsonschema
+    error diagnostics first. The top-level field simulates an extra private-configuration dump, and the nested field
+    simulates diagnostic information mistakenly attached to data. Other response fields stay normal, preventing an
+    unrelated status code, cache header, or missing required field from interrupting the test early. Settings uses
+    entirely synthetic configuration from this function; reading a private test-environment file or reusing a real
+    database address is forbidden. The synthetic password appears in both configuration and response, triggering actual
+    private-value comparison rather than simulating the helper's return. The two field layouts run separately,
+    preventing the first expected exception from keeping the second layout from being verified. pytest must catch the
+    fixed failure type; a normal schema error or JSON comparison failure cannot count as successful interception. The
+    error text must also be completely fixed, preventing appending the original response, private field name, or
+    underlying validation exception. Explicitly compare that the marker is not in the error message, so future edits to
+    diagnostic text must still preserve this non-leak constraint. This case verifies only the helper's exception message
+    and does not claim any service log, trace, or third-party error output has been redacted.
     """
     marker = "synthetic-readiness-leak-marker"
     config = settings.Settings(
@@ -105,7 +124,10 @@ def test_private_response_is_rejected_before_schema_diagnostics(location):
 def _synthetic_health_config(
     artifact_directory: str, password: str = "synthetic-unused-password"
 ) -> settings.Settings:
-    """只使用函数内构造的合成连接参数和路径，确保测试失败诊断不会携带真实库凭据或者操作者配置。"""
+    """Use only synthetic connection parameters and paths constructed inside the function.
+
+    This ensures test failure diagnostics carry no real database credentials or operator configuration.
+    """
     return settings.Settings(
         database_url=pydantic.SecretStr(
             f"mysql://synthetic:{quote(password, safe='')}@127.0.0.1/veriq_test"
@@ -129,7 +151,11 @@ def _synthetic_health_config(
 def test_json_escaped_private_response_is_rejected_before_diagnostics(
     location: str, marker: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """构造含转义文本的公开响应，确认字段名、数组成员与请求号中的私有值均会在模式诊断之前被拦截。"""
+    """Construct a public response containing escaped text.
+
+    Confirm that private values in field names, array members, and the request ID are all intercepted
+    before schema diagnostics.
+    """
     config = _synthetic_health_config(marker)
     request_id = "synthetic-request"
     data: dict[str, object] = {
@@ -181,7 +207,11 @@ def test_json_escaped_private_response_is_rejected_before_diagnostics(
 def test_health_header_names_reject_private_markers_before_decoding(
     name: str, reject: bool
 ) -> None:
-    """用真实头容器产生原始大写和标题式头名，验证其大小写规范化只用于隐私判定且不影响普通附加头。"""
+    """Use the real header container to produce original uppercase and title-case header names.
+
+    Verify that case normalization applies only to privacy decisions and does not affect ordinary
+    extra headers.
+    """
     marker = "FAKE-V02-READINESS-ACCESS"
     config = _synthetic_health_config("/synthetic/readiness/artifacts")
     headers = {
@@ -229,7 +259,10 @@ def test_health_header_names_reject_private_markers_before_decoding(
 def test_invalid_health_payload_has_fixed_diagnostic(
     raw: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """在不完整正文和非对象正文上核对相同固定诊断与空异常上下文，防止解码错误回显原响应实例。"""
+    """Verify the same fixed diagnostic and empty exception context on incomplete and non-object bodies.
+
+    This prevents decode errors from echoing the original response instance.
+    """
     config = _synthetic_health_config("/synthetic/readiness")
     response = httpx.Response(
         200,
@@ -252,19 +285,24 @@ def test_invalid_health_payload_has_fixed_diagnostic(
 
 
 async def test_healthy_readiness_checks_real_dependencies_and_removes_probe(readiness_site):
-    """真实 MySQL 版本、迁移头、Installation、安装库存和临时 FILE 根全部可用时，就绪接口返回精确成功信封。
+    """When the real MySQL version, migration head, Installation, installed inventory.
 
-    同时读取历史接口证明两个入口共享依赖结果；该步骤允许命中同一秒缓存，但不能省略任意检查字段。
-    探针之后临时根仍为空，证明随机读写探针完成同步和删除，没有把诊断文件留作业务制品。
+    Temporary FILE root are all available, the readiness endpoint returns the exact success envelope.
 
-    空目录断言放在首次成功响应之后，能够观察 FILE 探针的真实副作用和收尾结果。
-    目录由夹具独占，所以残留任何文件都属于本轮探测，不能被其它测试的制品误伤。
-    历史接口保留 ready 布尔值，不应把新接口的详细 checks 混入旧客户端契约。
-    此处不等待缓存失效；后续故障场景用全新应用，避免依赖两次请求之间的偶然耗时。
-    未安装初始化管理员不妨碍就绪，但迁移已创建的 Installation 单例必须真实存在。
-    FILE 探针成功意味着当前文件系统接受读写和同步调用，不能据此证明断电后的持久性。
-    根目录为空也不能单独证明同步顺序；这里结合成功的真实探针响应检查完整正常路径。
-    内核 I/O 卡住及 fsync 失败需要另设故障注入环境，不从本例的本地磁盘成功推断。
+    Also read the legacy endpoint to prove both entry points share dependency results; this step may hit the same-second
+    cache but cannot omit any check field. The temporary root is still empty after the probe, proving the random
+    read/write probe completed sync and deletion without leaving a diagnostic file as a business artifact.
+
+    The empty-directory assertion is placed after the first successful response so the FILE probe's real side effects
+    and teardown are observable. The directory is exclusive to the fixture, so any leftover file belongs to this round's
+    probe and cannot be mistaken for another test's artifact. The legacy endpoint keeps the ready boolean and should not
+    mix the new endpoint's detailed checks into the old client contract. This does not wait for cache expiry; later
+    fault scenarios use a fresh application to avoid depending on accidental timing between two requests. Not installing
+    an initial administrator does not prevent readiness, but the Installation singleton created by migration must really
+    exist. A successful FILE probe means the current filesystem accepts read, write, and sync calls; it cannot prove
+    durability after a power loss. An empty root directory alone cannot prove sync ordering; here it is combined with
+    the successful real probe response to check the complete normal path. Kernel I/O stalls and fsync failures require a
+    separate fault-injection environment and are not inferred from this case's local-disk success.
     """
     context = readiness_site
     response = await context["client"].get("/health/ready")
@@ -277,20 +315,27 @@ async def test_healthy_readiness_checks_real_dependencies_and_removes_probe(read
 
 @pytest.mark.parametrize("failed", ("storage", "schema", "static"))
 async def test_dependency_failure_degrades_ready_and_preserves_live(readiness_site, failed):
-    """分别删除真实存储根、修改真实迁移头及损坏静态字节，逐项验证降级检查且存活和历史失败语义保持稳定。
+    """Delete the real storage root, change the real migration head, and corrupt static bytes respectively.
 
-    故障发生在首次 readiness 请求前，无需 sleep 或篡改监视器缓存；应用启动时已校验的静态身份保持原值。
-    数据库故障只改专用库版本行，不迁移生产库；每轮复用夹具会重置隔离 schema，避免影响相邻场景。
-    静态故障直接改实际文件而非 mock 读取结果，缺失 FILE 根同样经过真实文件系统失败路径。
+    Verifying degradation item by item while liveness and legacy failure semantics stay stable.
 
-    storage 分支只移除空的任务目录，不删除制品或其它测试的路径；失败时探针也不应自动修复目录。
-    schema 分支提交不存在的版本标记，而数据库仍能正常 SELECT，故 database 与 mysqlVersion 必须为真。
-    迁移行修改在独立事务中提交，监视器自己的连接才会读到真实漂移，不能仅依靠会话内未提交状态。
-    static 分支保留文件和有效 HTML，故失败应来自原库存摘要不符，而非启动工厂已提前拒绝缺包。
-    首个 live 请求先于 ready，有助于暴露把依赖探针错误搬到所有请求公共前置逻辑的回归。
-    降级 ready 之后再读历史路由，两条路由必须对同一依赖故障给出各自约定的 HTTP 状态。
-    legacy 的错误 code、message 和 details 都精确检查，不能把底层异常字符串当作历史错误正文。
-    各场景未再次恢复依赖并探测，因此没有声称验证了缓存过期后的故障恢复速度。
+    The fault occurs before the first readiness request, so no sleep or monitor-cache tampering is needed; the static
+    identity validated at application startup keeps its original value. The database fault changes only the dedicated
+    database's version row, not the production database; each round reusing the fixture resets the isolated schema,
+    avoiding impact on adjacent scenarios. The static fault modifies the actual file rather than a mocked read result,
+    and a missing FILE root likewise goes through the real filesystem failure path.
+
+    The storage branch removes only the empty task directory, not artifacts or other tests' paths; on failure the probe
+    also must not repair the directory automatically. The schema branch commits a nonexistent version marker while the
+    database can still SELECT normally, so database and mysqlVersion must be true. The migration-row change is committed
+    in an independent transaction so the monitor's own connection reads the real drift and cannot rely only on
+    uncommitted session state. The static branch keeps the file and valid HTML, so failure must come from the original
+    inventory digest mismatch, not the startup factory already rejecting a missing package. The first live request
+    precedes ready, helping expose a regression that wrongly moves dependency probes into common pre-request logic.
+    After degraded ready, read the legacy route; both routes must give their own agreed HTTP status for the same
+    dependency fault. The legacy error code, message, and details are all checked exactly; an underlying exception
+    string cannot be treated as legacy error body. The scenarios do not restore the dependency and probe again, so they
+    do not claim to verify fault-recovery speed after cache expiry.
     """
     context = readiness_site
     if failed == "storage":
@@ -302,7 +347,8 @@ async def test_dependency_failure_degrades_ready_and_preserves_live(readiness_si
         )
     else:
         (context["static"] / "index.html").write_text("<html>Changed after startup</html>")
-    # 先读进程存活再读依赖状态，确认真实故障不会把公开 live 错误转为就绪失败或静态 HTML 回退页面。
+    # Read process liveness before dependency state, confirming a real fault does not turn public live into
+    # a readiness failure or a static HTML fallback page.
     live = await context["client"].get("/health/live")
     assert live.status_code == 200
     assert live.json()["data"] == {"status": "ok", "checks": {"process": True}}
@@ -318,11 +364,17 @@ async def test_dependency_failure_degrades_ready_and_preserves_live(readiness_si
 
 @contextlib.asynccontextmanager
 async def _without_installation(database: db.Database) -> abc.AsyncIterator[None]:
-    """提交删除安装单例以便独立探测连接读到缺失，并在断言失败时仍用新事务恢复夹具的原始行内容。"""
+    """Commit deletion of the installation singleton so an independent probe connection reads it as missing.
+
+    Restore the fixture's original row content in a new transaction even when an assertion fails.
+    """
     alias = orm_alias(database.settings)
 
     def remove() -> tuple[object, ...]:
-        """保留安装单例的完整物理行，包括审计、加密配置和存在标志，然后提交真实删除。"""
+        """Keep the installation singleton's complete physical row, including audit, encryption configuration.
+
+        Presence flags, then commit the real deletion.
+        """
         with connections[alias].cursor() as cursor:
             cursor.execute("SELECT * FROM veriq_installation WHERE singleton_key=1 FOR UPDATE")
             original = cursor.fetchone()
@@ -334,7 +386,10 @@ async def _without_installation(database: db.Database) -> abc.AsyncIterator[None
     original = await run_orm_transaction(alias, remove)
 
     def restore() -> None:
-        """只在同一专用夹具库重插原始行，每个字段都作为绑定值交给当前连接。"""
+        """Reinsert the original row only in the same dedicated fixture database.
+
+        Pass every field to the current connection as a bound value.
+        """
         with connections[alias].cursor() as cursor:
             placeholders = ", ".join(["%s"] * len(original))
             cursor.execute(f"INSERT INTO veriq_installation VALUES ({placeholders})", original)
@@ -346,7 +401,10 @@ async def _without_installation(database: db.Database) -> abc.AsyncIterator[None
 
 
 async def _execute_sql(database: db.Database, statement: str) -> None:
-    """在受夹具守卫的专用库提交当前用例固定的故障语句，使另一条探测连接能够观察实际变化。"""
+    """Commit the current case's fixed fault statement in the fixture-guarded dedicated database.
+
+    Another probe connection can then observe the actual change.
+    """
     alias = orm_alias(database.settings)
 
     def execute() -> None:
@@ -357,7 +415,10 @@ async def _execute_sql(database: db.Database, statement: str) -> None:
 
 
 def _wrap_version_connection(config: settings.Settings, patch: pytest.MonkeyPatch, wrapper) -> None:
-    """只在监视器的实际版本连接安装 Django 执行包装器，结构、请求和其他应用的 SQL 保持原执行路径。"""
+    """Install the Django execution wrapper only on the monitor's actual version connection.
+
+    Structure, request, and other application SQL keep their original execution path.
+    """
     version_alias = orm_alias(config, probe_timeout=readiness._DATABASE_SECONDS)
     original = readiness.run_orm_connection
 
@@ -378,11 +439,17 @@ def _wrap_version_connection(config: settings.Settings, patch: pytest.MonkeyPatc
 def _wrong_mysql_version(
     config: settings.Settings, marker: str, monkeypatch: pytest.MonkeyPatch
 ) -> abc.Iterator[None]:
-    """只替换版本查询的表达式，仍经真实 MySQL 连接执行；迁移状态和安装单例由独立探测实际读取。"""
+    """Replace only the version query's expression while it still executes through a real MySQL connection.
+
+    Migration state and the installation singleton are read by independent probes.
+    """
     rewrites = 0
 
     def rewrite_version(execute, statement, params, many, context):
-        """替代查询用绑定参数返回固定合成版本，其他 SQL 继续使用原语句及参数执行。"""
+        """The replacement query returns a fixed synthetic version using bound parameters.
+
+        Other SQL continues with its original statement and parameters.
+        """
         nonlocal rewrites
         if statement == "SELECT VERSION()":
             rewrites += 1
@@ -396,7 +463,10 @@ def _wrong_mysql_version(
 
 
 def _replace_static_inventory(context: readiness_support.ReadinessSite, marker: str) -> None:
-    """保留发布路径与构建版本，仅替换图外公开文件并同步库存摘要，使实际加载器承认新库存且身份确实变更。"""
+    """Keep the publish path and build version, replacing only the out-of-graph public file.
+
+    Synchronize the inventory digest so the actual loader accepts the new inventory and the identity truly changes.
+    """
     root = context["static"]
     asset = root / "favicon.svg"
     inventory_path = root / "static-manifest.json"
@@ -422,7 +492,10 @@ def _replace_static_inventory(context: readiness_support.ReadinessSite, marker: 
 
 @contextlib.contextmanager
 def _linked_file_root(artifacts: pathlib.Path) -> abc.Iterator[pathlib.Path]:
-    """只重定向夹具拥有的空根目录；探测后保留链接并检查目标未留下任何写入，以验证拒绝跟随的边界。"""
+    """Redirect only the fixture-owned empty root directory.
+
+    After probing, keep the link and check the target has no writes, verifying the refuse-to-follow boundary.
+    """
     target = artifacts.with_name("readiness-linked-target")
     target.mkdir()
     artifacts.rmdir()
@@ -437,7 +510,10 @@ def _linked_file_root(artifacts: pathlib.Path) -> abc.Iterator[pathlib.Path]:
 def _refuse_probe_creation(
     artifacts: pathlib.Path, monkeypatch: pytest.MonkeyPatch, marker: str
 ) -> abc.Iterator[None]:
-    """只在目录描述符确实属于当前 FILE 根时拒绝创建探针，沿途目录打开与其它文件操作继续调用真实系统边界。"""
+    """Refuse probe creation only when the directory descriptor truly belongs to the current FILE root.
+
+    Directory openings along the way and other file operations still call the real system boundary.
+    """
     original_open = os.open
     expected = artifacts.stat()
     refusals = 0
@@ -449,7 +525,10 @@ def _refuse_probe_creation(
         *,
         dir_fd: int | None = None,
     ) -> int:
-        """同时核对创建标志、探针名前缀与已打开目录的设备及索引号，避免将合成权限故障传播到其它路径。"""
+        """Check the creation flag, probe-name prefix, and the opened directory's device and inode together.
+
+        This prevents the synthetic permission fault from propagating to other paths.
+        """
         nonlocal refusals
         if flags & os.O_CREAT and isinstance(path, str) and path.startswith(".veriq-readiness-"):
             if dir_fd is not None and os.path.samestat(os.fstat(dir_fd), expected):
@@ -488,7 +567,11 @@ async def test_readiness_new_dependency_fault(
     failed: str,
     marker: str,
 ) -> None:
-    """在成功启动之后逐项破坏一个依赖，公开就绪必须精确归因，历史就绪保持错误信封且两个存活入口保持成功。"""
+    """After successful startup, break one dependency item at a time.
+
+    Public readiness must attribute it precisely, legacy readiness keeps the error envelope, and both
+    liveness entry points remain successful.
+    """
     context = readiness_site
     markers: tuple[str, ...] = (marker,) if marker else ()
     async with contextlib.AsyncExitStack() as cleanup:
@@ -519,7 +602,11 @@ async def test_readiness_new_dependency_fault(
 async def test_readiness_cache_expires_at_one_second(
     readiness_site: readiness_support.ReadinessSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """用公开入口建立成功缓存后以历史入口读到同一结果，并在精确一秒时观察 FILE 故障和下一轮恢复。"""
+    """After building a successful cache through the public entry point.
+
+    Read the same result through the legacy entry point, and observe the FILE fault and next recovery at exactly one
+    second.
+    """
     context = readiness_site
     started = 32.0
     now = started
@@ -530,7 +617,8 @@ async def test_readiness_cache_expires_at_one_second(
     artifacts = context["artifacts"]
     artifacts.rmdir()
     try:
-        # 历史入口首次请求发生在根目录移除之后，因此成功只能来自共享缓存而非历史入口单独启动的健康探测。
+        # The legacy entry point's first request occurs after the root directory is removed, so success can only
+        # come from the shared cache, not a health probe started separately by the legacy entry point.
         now = started + 0.999
         await readiness_support.assert_legacy_ready(context, ready=True)
         response = await context["client"].get("/health/ready")
@@ -551,15 +639,21 @@ async def test_readiness_cache_expires_at_one_second(
 
 
 async def test_liveness_never_calls_dependency_monitor(readiness_site, monkeypatch):
-    """给依赖监视器装入必定失败的调用边界后读取两条存活路由，证明存活处理器不会委派任何依赖探测工作。
+    """Install a call boundary that must fail into the dependency monitor.
 
-    应用和路由仍来自真实生产工厂，数据库与文件夹具保持真实；替换点只用于发现不应发生的跨边界调用。
-    此测试不替代上述实际故障探测，而是防止未来重构把 live 与 ready 合并后悄悄引入数据库或存储访问。
+    Then read both liveness routes to prove the liveness handlers delegate no dependency-probe work.
 
-    只替换该应用实例的 check 方法，其它应用和类定义均保持原样，monkeypatch 在本轮结束后自动还原。
-    两个存活入口使用不同 DTO，因此分别比较其公开字段，不能只凭共同的 200 状态判断兼容。
-    探针替身没有返回值；一旦调用，固定失败立即使路由请求暴露问题，不能偶然模拟为健康结果。
-    真实依赖已由前面的场景检查，此处不通过断网或修改全局驱动制造与路由无关的噪音。
+    The application and routes still come from the real production factory, and database and file fixtures stay real;
+    the replacement point only discovers cross-boundary calls that should not happen. This test does not replace the
+    actual fault probes above; it prevents a future refactor that merges live and ready from quietly introducing
+    database or storage access.
+
+    Replace only this application instance's check method; other applications and class definitions stay unchanged, and
+    monkeypatch restores automatically after this round. The two liveness entry points use different DTOs, so compare
+    their public fields separately; compatibility cannot be judged from a shared 200 status alone. The probe stand-in
+    has no return value; once called, the fixed failure immediately exposes the route request and cannot accidentally
+    simulate a healthy result. Real dependencies were already checked by earlier scenarios; here it does not create
+    route-unrelated noise by cutting the network or modifying the global driver.
     """
     monkeypatch.setattr(
         readiness_site["components"]["readiness_monitor"], "check", _unexpected_probe
@@ -574,7 +668,10 @@ async def test_liveness_never_calls_dependency_monitor(readiness_site, monkeypat
 
 
 async def _unexpected_probe():
-    """任何存活请求触及此边界都立刻使测试失败，固定英文消息不会带入真实数据库地址或文件系统路径。"""
+    """Any liveness request reaching this boundary fails the test immediately.
+
+    The fixed English message carries no real database address or filesystem path.
+    """
     pytest.fail("Liveness called the dependency monitor")
 
 
@@ -587,19 +684,30 @@ _LOGGER = logging.getLogger(__name__)
 
 @dataclasses.dataclass
 class _GatedDatabaseProbe:
-    """记录真正进入数据库探针的监视器任务，等待测试主动释放后再查真实库，供取消和外层截止测试复用。"""
+    """Record the monitor tasks that actually enter the database probe.
+
+    Query the real database only after the test actively releases them, reusable by cancellation and
+    outer-deadline tests.
+    """
 
     entered: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     release: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     workers: list[asyncio.Task[dict[str, bool]]] = dataclasses.field(default_factory=list)
 
     def install(self, monitor: readiness.ReadinessMonitor, patch: pytest.MonkeyPatch) -> None:
-        """只在当前应用的数据库边界控制开始时序，释放后仍由原探针执行版本、迁移头与安装单例的查询。"""
+        """Control timing only at the current application's database boundary.
+
+        After release, the original probe still performs the version, migration-head, and
+        installation-singleton queries.
+        """
         method = "_database"
         original: abc.Callable[[], abc.Awaitable[dict[str, bool]]] = getattr(monitor, method)
 
         async def probe() -> dict[str, bool]:
-            """把监视器启动的任务交给测试观察，等待上限只防止异常挂起，正常路径由测试明确释放事件。"""
+            """Hand the monitor-started task to the test for observation.
+
+            The wait ceiling only prevents an abnormal hang, and the normal path explicitly releases the event.
+            """
             worker = asyncio.current_task()
             assert worker is not None
             self.workers.append(worker)
@@ -613,7 +721,10 @@ class _GatedDatabaseProbe:
 
 @dataclasses.dataclass
 class _GatedFileProbe:
-    """用线程事件阻塞真实存储探针的入口，通过循环事件分别报告工作线程的开始与退出并记录实际返回值。"""
+    """Block the real storage probe's entry with a thread event.
+
+    Report worker start and exit through loop events and record actual return values.
+    """
 
     release: threading.Event = dataclasses.field(default_factory=threading.Event)
     returned: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
@@ -621,17 +732,28 @@ class _GatedFileProbe:
     results: list[bool] = dataclasses.field(default_factory=list)
 
     def install(self, monitor: readiness.ReadinessMonitor, patch: pytest.MonkeyPatch) -> None:
-        """保留监视器创建线程及等待结果的逻辑，线程获得测试发出的释放信号后仍执行真实文件读写和清理。"""
+        """Keep the monitor's thread-creation and result-waiting logic.
+
+        After the thread receives the test's release signal, it still performs real file reads, writes,
+        and cleanup.
+        """
         method = "_storage"
         original: abc.Callable[[], bool] = getattr(monitor, method)
         loop = asyncio.get_running_loop()
 
         def enter() -> None:
-            """跨线程通知交给事件循环计数，实际工作线程每次到达探针边界时均登记，供响应和关闭阶段核对。"""
+            """Hand cross-thread notifications to the event loop for counting.
+
+            Each arrival of the actual worker thread at the probe boundary is registered for response and
+            close-phase checks.
+            """
             self.calls += 1
 
         def probe() -> bool:
-            """线程等待达到安全上限将直接失败，只有测试发出释放信号才执行真实探针并记录它的返回值。"""
+            """The thread fails directly if its wait reaches the safety ceiling.
+
+            Only a release signal from the test executes the real probe and records its return value.
+            """
             loop.call_soon_threadsafe(enter)
             try:
                 if not self.release.wait(_GATE_CEILING):
@@ -647,13 +769,19 @@ class _GatedFileProbe:
 
 @dataclasses.dataclass
 class _GatedQueryProbe:
-    """阻塞指定的连通性查询并保留实际 Django 连接，供测试核对 HTTP 截止及线程释放后的物理连接关闭。"""
+    """Block the specified connectivity query and retain the actual Django connection.
+
+    Tests can then verify the HTTP deadline and physical connection closure after thread release.
+    """
 
     release: threading.Event = dataclasses.field(default_factory=threading.Event)
     calls: list[BaseDatabaseWrapper] = dataclasses.field(default_factory=list)
 
     def install(self, config: settings.Settings, patch: pytest.MonkeyPatch) -> None:
-        """先打开真实数据库连接，只推迟完整版本查询；释放线程后原样执行 SQL 并由生产代码关闭连接。"""
+        """Open the real database connection first and delay only the full version query.
+
+        After releasing the thread, execute SQL unchanged and let production code close the connection.
+        """
 
         def delay_version(execute, statement, params, many, context):
             if statement == "SELECT VERSION()":
@@ -668,7 +796,10 @@ class _GatedQueryProbe:
 def _observe_static_probe(
     monitor: readiness.ReadinessMonitor, patch: pytest.MonkeyPatch
 ) -> mock.Mock:
-    """记录真实静态探针的入口以区分缓存命中和新一轮检查，检查仍重新读取同一份启动时已验证的静态库存。"""
+    """Record the real static probe's entry to distinguish cache hits from a new round of checks.
+
+    The check still re-reads the same inventory validated at startup.
+    """
     method = "_static"
     observer = mock.Mock(wraps=getattr(monitor, method))
     patch.setattr(monitor, method, observer)
@@ -678,7 +809,10 @@ def _observe_static_probe(
 def _assert_scheduling_degraded(
     response: httpx.Response, config: settings.Settings, failed: tuple[str, ...]
 ) -> None:
-    """任何多项降级都先经过共享隐私筛查，再核对全部五项布尔值与公开信封，避免其他依赖的意外失败。"""
+    """Any multi-item degradation first passes the shared privacy screen, then verifies all five booleans.
+
+    The public envelope, avoiding accidental failure of other dependencies.
+    """
     payload = readiness_support.health_payload(response, config)
     assert response.status_code == 503
     validation.validate_api("HealthDTOEnvelope", payload)
@@ -692,7 +826,10 @@ def _assert_scheduling_degraded(
 async def _request_at_deadline(
     client: httpx.AsyncClient, label: str, seconds: int
 ) -> httpx.Response:
-    """独立单调时钟计时，留零点八秒调度余量，使两秒文件预算早于三秒外层兜底，十秒仅用于请求看门狗。"""
+    """Time with an independent monotonic clock, leaving a 0.8-second scheduling margin.
+
+    The two-second file budget precedes the three-second outer fallback; ten seconds is only the request watchdog.
+    """
     started = time.monotonic()
     response = await client.get("/health/ready", timeout=_SCHEDULING_WATCHDOG)
     elapsed = time.monotonic() - started
@@ -704,7 +841,10 @@ async def _request_at_deadline(
 async def test_readiness_concurrent_waiters_share_probe(
     readiness_site: readiness_support.ReadinessSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """两条真实就绪请求在同一探针等待期间均可读存活接口，明确取消第三个直接调用后，两条请求仍成功。"""
+    """While two real readiness requests wait on the same probe, both can read the liveness endpoints.
+
+    After explicitly cancelling a third direct call, both requests still succeed.
+    """
     monitor = readiness_site["components"]["readiness_monitor"]
     assert isinstance(monitor, readiness.ReadinessMonitor)
     probe = _GatedDatabaseProbe()
@@ -716,7 +856,10 @@ async def test_readiness_concurrent_waiters_share_probe(
     alias_calls = 0
 
     async def observe_alias() -> dict[str, bool]:
-        """通知第二条请求已抵达后直接执行原检查，在让出循环前两条就绪路径均已进入实际的共享等待。"""
+        """Notify that the second request has arrived, then run the original check directly.
+
+        Before yielding the loop, both readiness paths have entered the actual shared wait.
+        """
         nonlocal alias_calls
         alias_calls += 1
         if alias_calls == 2:
@@ -724,7 +867,11 @@ async def test_readiness_concurrent_waiters_share_probe(
         return await original_check()
 
     async def direct_check() -> dict[str, bool]:
-        """从测试协程直接进入实际监视器，通知后运行到真实等待点才让出控制权，避免推断断开引发取消。"""
+        """Enter the actual monitor directly from the test coroutine.
+
+        Yield control only after reaching the real wait point, avoiding a cancellation caused by inferred
+        disconnection.
+        """
         direct_entered.set()
         return await original_check()
 
@@ -756,7 +903,11 @@ async def test_readiness_concurrent_waiters_share_probe(
 async def test_readiness_blocking_timeout_keeps_one_worker(
     readiness_site: readiness_support.ReadinessSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """线程跨过真实两秒后仍由监视器持有，过期检查不得再次启动存储线程，关闭要等受控释放后才完成。"""
+    """After the thread crosses the real two seconds it is still owned by the monitor.
+
+    An expired check must not start another storage thread, and closure completes only after
+    controlled release.
+    """
     monitor = readiness_site["components"]["readiness_monitor"]
     assert isinstance(monitor, readiness.ReadinessMonitor)
     probe = _GatedFileProbe()
@@ -768,7 +919,11 @@ async def test_readiness_blocking_timeout_keeps_one_worker(
     close_entered = asyncio.Event()
 
     async def observe_close() -> None:
-        """先发出启动信号再执行原关闭方法，事件恢复时关闭任务已执行到真实等待点或已经过早结束。"""
+        """Signal startup before running the original close method.
+
+        When the event resumes, the close task has reached the real wait point or already ended
+        prematurely.
+        """
         close_entered.set()
         await monitor.close()
 
@@ -806,7 +961,10 @@ async def test_readiness_blocking_timeout_keeps_one_worker(
 async def test_readiness_response_deadline_keeps_one_database_worker(
     readiness_site: readiness_support.ReadinessSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """数据库协程晚于外层三秒完成时保留唯一工作者，晚到成功不会改写降级缓存，过期后真实查询可恢复。"""
+    """When the database coroutine finishes after the outer three seconds, keep the single worker.
+
+    A late success does not rewrite the degraded cache, and a real query can recover after expiry.
+    """
     monitor = readiness_site["components"]["readiness_monitor"]
     assert isinstance(monitor, readiness.ReadinessMonitor)
     probe = _GatedDatabaseProbe()
@@ -847,7 +1005,11 @@ async def test_readiness_response_deadline_keeps_one_database_worker(
 async def test_readiness_database_query_deadline(
     readiness_site: readiness_support.ReadinessSite, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """一秒截止后立即报告降级，同一查询由监视器保留到回收连接，期间任何重试都不得借出第二条版本连接。"""
+    """Report degradation immediately after the one-second deadline.
+
+    The monitor retains the same query until the connection is reclaimed, and no retry may lend out a
+    second version connection.
+    """
     probe = _GatedQueryProbe()
     monitor = readiness_site["components"]["readiness_monitor"]
     now = 32.0
@@ -911,7 +1073,7 @@ async def test_readiness_database_query_deadline(
     ),
 )
 async def test_current_revision_with_structural_drift_is_not_ready(readiness_site, ddl):
-    """即使版本号正确，实际默认值、索引及数据库更新时间漂移也必须阻断复流。"""
+    """Even with a correct version number, drift in actual defaults, indexes, and update time must block reflow."""
     context = readiness_site
     await _execute_sql(context["database"], ddl)
     response = await context["client"].get("/health/ready")
@@ -928,7 +1090,10 @@ async def test_current_revision_with_structural_drift_is_not_ready(readiness_sit
 async def test_schema_inspection_failure_never_reports_unverified_ready(
     readiness_site, monkeypatch
 ):
-    """版本头和连接正常时，新增结构检查自身失败仍须关闭就绪，不能沿用先前的 True。"""
+    """When the version head and connection are normal.
+
+    A failure of the new structure check itself must still close readiness and cannot reuse a previous True.
+    """
 
     def unavailable(_connection):
         raise DatabaseError("injected schema inspection failure")
@@ -944,7 +1109,10 @@ async def test_schema_inspection_failure_never_reports_unverified_ready(
 
 
 async def test_late_structure_probe_can_verify_a_later_request(readiness_site, monkeypatch):
-    """结构查询跨过一次 HTTP 期限时只保留一个探针，实际核验完成后才能接受就绪。"""
+    """When a structure query crosses one HTTP deadline, keep only one probe.
+
+    Readiness may be accepted only after actual verification completes.
+    """
     client = readiness_site["client"]
     monitor = readiness_site["components"]["readiness_monitor"]
     release = threading.Event()
@@ -952,7 +1120,10 @@ async def test_late_structure_probe_can_verify_a_later_request(readiness_site, m
     original = schema_integrity.inspect_schema_integrity
 
     def delay_inspection(connection):
-        """保持原结构连接已打开，收到释放事件后仍通过生产扫描检查真实的冻结表结构。"""
+        """Keep the original structure connection open.
+
+        After receiving the release event, still check the real frozen table structure through the production scan.
+        """
         inspected.append(connection)
         if not release.wait(_GATE_CEILING):
             raise AssertionError("Schema scan reached its test safety ceiling")

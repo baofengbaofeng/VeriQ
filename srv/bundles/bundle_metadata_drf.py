@@ -1,4 +1,4 @@
-"""Bundle 历史目录、详情及签发公钥走原生 Django 查询和设备身份。"""
+"""Bundle history directory, details, and issuer public keys use native Django queries and device identity."""
 
 from collections.abc import Callable
 
@@ -38,7 +38,10 @@ def _representation(row: BundleRow) -> dict[str, str]:
 
 
 class BundleMetadata(NativeAPIView):
-    """仅在当前授权范围内返回历史快照元数据，详情同时核对保留期限。"""
+    """Return historical snapshot metadata only within the current authorization scope.
+
+    Details also check the retention period.
+    """
 
     lock_installation_on_read = True
 
@@ -90,7 +93,7 @@ class BundleMetadata(NativeAPIView):
 
 
 class RuntimeIssuer(NativeMachineAPIView):
-    """只有当前设备能够读取运营方签发公钥。"""
+    """Only the current device can read the operator's issuer public key."""
 
     lock_installation_on_read = True
     issuer_path: str | None = None

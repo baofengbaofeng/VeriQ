@@ -1,4 +1,4 @@
-"""通过真实 Django 请求核对员工身份和包内样例读取。"""
+"""Verify employee identity and in-package sample reads through real Django requests."""
 
 from importlib.util import find_spec
 

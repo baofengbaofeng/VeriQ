@@ -5,19 +5,22 @@ import { request } from "../../transport/api";
 type Schemas = PlatformComponents["schemas"];
 
 /**
- * WorkspaceDTO 别名，描述空间元数据与当前用户在该空间的角色摘要。归档空间仍可只读查询历史；归档之后仍允许只读查询该空
- * 间历史记录。
- * 选择状态由 WorkspaceProvider 持有，本类型本身不含 AbortSignal。
+ * WorkspaceDTO alias describing space metadata and a summary of the current user's role in that space. Archived
+ * spaces still allow read-only history queries; after archiving, read-only queries of that space's history remain
+ * permitted.
+ * Selection state is held by WorkspaceProvider; this type itself contains no AbortSignal.
  */
 export type Workspace = Schemas["WorkspaceDTO"];
 /**
- * MemberDTO 别名，表示某 Workspace 内成员角色；更新走 PUT /workspaces/{ws}/members/{id}。
- * 移除成员不会级联删除资源，仅切断该用户对该空间的访问。
+ * MemberDTO alias representing a member's role within a Workspace; updates go through PUT
+ * /workspaces/{ws}/members/{id}.
+ * Removing a member does not cascade-delete resources; it only cuts off that user's access to the space.
  */
 export type Member = Schemas["MemberDTO"];
 
 /**
- * 工作区操作使用调用方已经核验的工作区编号定位资源，接受邀请请求继续通过现有员工鉴权通道提交。
+ * Workspace operations locate resources using the workspace ID already verified by the caller; invitation
+ * acceptance continues to be submitted through the existing employee authentication channel.
  */
 export const workspaceApi = {
     workspaces: (options?: CollectionQuery<"/api/v1/workspaces">, signal?: AbortSignal) =>

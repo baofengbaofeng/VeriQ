@@ -3,8 +3,9 @@ import addFormats from "ajv-formats";
 import schema from "../schemas/platform-v1.schema.json" with { type: "json" };
 
 /**
- * 默认契约校验器在可信 Node 或原有 Web 环境按需编译，桌面共享构建将本模块替换为同一 Ajv 配置生成的静态函数；便携 JSON
- * 检查和错误映射仍由统一契约入口负责。
+ * The default contract validator compiles on demand in trusted Node or the original Web environment; the desktop
+ * shared build replaces this module with a static function generated from the same Ajv configuration; portable
+ * JSON checks and error mapping are still handled by the unified contract entry.
  */
 const ajv = new Ajv2020({ allErrors: true, strict: true, validateFormats: true });
 addFormats.default(ajv);
@@ -12,8 +13,9 @@ ajv.addSchema(schema);
 let quick: Ajv2020 | undefined;
 
 /**
- * 按已存在的契约定义返回 Ajv 函数，调用方先验证名称后才会到达这里；这个窄边界允许受 CSP 限制的桌面在构建时编译全部定义
- * ，不引入第二套校验规则或删减字段检查。
+ * Returns an Ajv function from an already existing contract definition; callers reach here only after validating
+ * the name; this narrow boundary lets CSP-restricted desktops compile all definitions at build time without
+ * introducing a second validation rule set or trimming field checks.
  */
 export function schemaValidator(name: string, stopAtFirstError = false) {
     if (stopAtFirstError && !quick) {

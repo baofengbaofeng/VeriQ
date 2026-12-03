@@ -4,8 +4,10 @@ import { InputReader, decode } from "./runtime-payload-tree.ts";
 import { checked, schemas } from "./runtime-payload-receipts.ts";
 
 /**
- * inspect 只接受三个显式且不重复的参数，不从环境变量或隐式工作目录补选任何输入；成功只输出一份完整静态报告，失败仅输出
- * 固定英文分类，避免路径或 JSON 正文进入诊断。
+ * inspect accepts only three explicit, non-repeated arguments and never supplements any input from
+ * environment variables or an implicit working directory. Success emits one complete static
+ * report; failure emits only a fixed English classification, keeping paths and JSON bodies out of
+ * diagnostics.
  */
 function flags(args) {
     const values = new Map();
@@ -25,8 +27,10 @@ function flags(args) {
     return values;
 }
 /**
- * 信号处理与所有读取共享同一 AbortController，首次信号停止准入并等待 finally 关闭句柄；二次信号或五秒期限必须报告
- * INCOMPLETE，不声称关闭已确认，也绝不删除任何输入或转发给输入程序。
+ * Signal handling shares one AbortController with all reads; the first signal stops admission and
+ * waits for finally to close handles. A second signal or the five-second deadline must report
+ * INCOMPLETE, never claim that close was confirmed, and never delete any input or forward the
+ * signal to an input program.
  */
 const controller = new AbortController();
 let signalExit = 0,
@@ -50,8 +54,10 @@ const onInt = () => interrupt("SIGINT"),
 process.on("SIGINT", onInt);
 process.on("SIGTERM", onTerm);
 /**
- * 外层两个 JSON 使用相同只读身份策略和四 MiB 上限，expected 由独立文件提供而不从 recipe 自生成；持有句柄的 reader 在每
- * 次读取后关闭自身资源，核心 verify 随后重新绑定所有真实输入。
+ * Both outer JSON files use the same read-only identity policy and four MiB limit, and expected
+ * comes from an independent file rather than being generated from the recipe. The handle-holding
+ * reader closes its own resources after each read, and the core verify then rebinds all real
+ * inputs.
  */
 async function input(path) {
     const absolute = resolve(path),

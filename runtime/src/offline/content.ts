@@ -1,10 +1,11 @@
 /**
- * 本文件在签名与哈希校验通过后做跨成员来源检查：安装前核对快照、清单与资产引用一致性（
- * content/BUNDLE_DEPENDENCY_MISSING）。
+ * This file performs cross-member source checks after signature and hash verification, verifying snapshot, manifest,
+ * and asset reference consistency before installation (content/BUNDLE_DEPENDENCY_MISSING).
  */
 
 /**
- * 离线包通过签名与成员哈希校验后，安装前还要交叉核对清单、资源版本和快照引用所形成的依赖闭包。
+ * After the offline bundle passes signature and member hash verification, installation still cross-checks the
+ * dependency closure formed by the manifest, resource versions, and snapshot references.
  */
 import { createHash } from "node:crypto";
 import { analyze, verifyFiles, verifyDistribution } from "@veriq/compiler";
@@ -21,7 +22,8 @@ import {
 const hash = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const equal = (a: unknown, b: unknown) => Buffer.from(canonicalBytes(a)).equals(Buffer.from(canonicalBytes(b)));
 /**
- * 离线安装和执行都会重读快照。检查完整资产集合，以便识别套件覆盖隐藏的新版默认数据集，并保护来源快照中的同类依赖。
+ * Offline installation and execution both re-read the snapshot and check the complete asset set to identify suite
+ * coverage that hides a new default dataset and to protect same-kind dependencies in the source snapshot.
  */
 function requireLegacyDatasets(snapshot: AssetSnapshotV1): void {
     if (snapshot.assets.some((asset) => asset.kind === "DATASET" && asset.document.schemaVersion === "2.0"))
@@ -29,7 +31,9 @@ function requireLegacyDatasets(snapshot: AssetSnapshotV1): void {
 }
 
 /**
- * 公开函数 validateContent 核对清单、快照与成员哈希的交叉引用：发现漂移立即拒绝安装：防止签名通过但内容不一致的包落地。
+ * The public function validateContent cross-checks references among the manifest, snapshot, and member hashes and
+ * rejects installation immediately on drift, preventing a bundle that passes the signature but has inconsistent content
+ * from landing.
  */
 export function validateContent(
     contents: Map<string, Buffer>,
@@ -71,8 +75,10 @@ export function validateContent(
         throw new Error("BUNDLE_SNAPSHOT_MISMATCH");
     const environment = assets.get(selection.environmentVersionId);
     if (environment?.kind !== "ENVIRONMENT") throw new Error("BUNDLE_ENVIRONMENT_MISSING");
-    // 共享编译分析核对 Schema 引用及公开认证绑定，草稿的业务和类型诊断仍可保留，仅绑定诊断阻断检查。
-    // 组合包还将单独选中的 ENVIRONMENT 纳入执行根，一并核对依赖闭包。
+    // Shared compilation analysis verifies Schema references and public authentication bindings; draft business and
+    // type diagnostics may remain, and only binding diagnostics block the check.
+    // The composite bundle also incorporates the separately selected ENVIRONMENT into the execution root and verifies
+    // the dependency closure together.
     const bindings = new Set([
         "INVALID_ENTRY_CASE",
         "DUPLICATE_ENTRY_CASE",

@@ -1,4 +1,8 @@
-"""从真实对话接口准备资源校验，验证人员确认与回执重放分别遵循共享表单契约、工作区授权与队列幂等。"""
+"""Prepare resource validation from the real conversation endpoint.
+
+Verify that human confirmation and receipt replay follow the shared form contract, workspace authorization,
+and queue idempotency respectively.
+"""
 
 import json
 from uuid import uuid4
@@ -14,7 +18,11 @@ from srv.persistence.django_orm import orm_alias, run_orm_transaction
 
 
 async def test_turn_validation_confirmation_replays_only_with_current_access(site):
-    """从正常对话送入资源与修订，只在确认请求后排队；重复确认复用真实作业，后续撤销编辑权时拒绝旧回执重放。"""
+    """Send resources and revisions from a normal conversation and queue only after a confirmation request.
+
+    Repeated confirmation reuses the real job, and later revocation of edit permission rejects replaying the
+    old receipt.
+    """
     client, db = site
     await setup(client)
     await login(client)
@@ -64,7 +72,11 @@ async def test_turn_validation_confirmation_replays_only_with_current_access(sit
 
 
 async def _assert_streamed_progress(client, turns, model, receipt):
-    """通过本机供应商协议触发真实的进度查询，核对工具回传的内容与员工收到的编译回执一致且不含业务正文。"""
+    """Trigger a real progress query through the local provider protocol.
+
+    Check that the tool's returned content matches the compilation receipt the employee received and contains
+    no business body text.
+    """
     model.stream_responses[:] = [
         [
             _tool_delta(

@@ -2,9 +2,10 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 /**
- * 开发 GUI 沿用既有 Linux guardian 的原生产者，而 Mac 与 Windows 的正式原生材料由独立 Runtime 生产入口提供；不在桌面构
- * 建中重复实现进程监督器，也不会在非 Linux 宿主调用明确拒绝该
- * 平台的 C 编译脚本。
+ * The development GUI reuses the original producer of the existing Linux guardian, while the official native material
+ * for Mac and Windows is provided by the standalone Runtime production entry. Process supervision is not reimplemented
+ * in the desktop build, and the C compilation script that explicitly refuses that platform is not invoked on non-Linux
+ * hosts.
  */
 if (process.platform === "linux") {
     execFileSync(

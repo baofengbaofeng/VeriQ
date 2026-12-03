@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 
 /**
- * 从实际文件读取主键、默认值和索引，单独观测 SQLite 内部行号和原业务唯一键。
+ * Reads primary keys, defaults, and indexes from the actual file, separately observing SQLite internal row numbers
+ * and the original business unique keys.
  */
 export function assertAuditedSqliteTables(
     db: DatabaseSync,

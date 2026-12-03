@@ -1,4 +1,7 @@
-"""通过生产 Django HTTP 持久化可信创建人及修改人，并在审计写入失败时回滚业务变更。"""
+"""Persist trusted creators and modifiers through production Django HTTP.
+
+Roll back business changes when an audit write fails.
+"""
 
 from pathlib import Path
 import runpy
@@ -15,7 +18,10 @@ site = runpy.run_path(str(Path(__file__).parents[1] / "auth" / "conftest.py"))["
 async def test_workspace_preserves_creation_actor_and_rolls_back_failed_update(
     site, monkeypatch
 ):
-    """用两个真实员工会话检验创建审计不被后续写入覆盖、伪造请求头无效以及数据库事务失败后的原值。"""
+    """Use two real employee sessions to verify that creation audit data is not overwritten by later writes.
+
+    Forged request headers have no effect, and original values survive a database transaction failure.
+    """
     from srv.workspaces import workspace_drf
 
     browser, database = site
@@ -34,7 +40,10 @@ async def test_workspace_preserves_creation_actor_and_rolls_back_failed_update(
     )
 
     def reject_audit(*args, **kwargs):
-        """在业务更新事务内触发实际失败路径，使站点以相同连接回滚记录。"""
+        """Trigger the actual failure path inside the business update transaction.
+
+        The site then rolls back the record on the same connection.
+        """
         raise IntegrityError("Synthetic audit write failure")
 
     path = f"/api/v1/workspaces/{identifier}"

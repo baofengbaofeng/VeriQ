@@ -1,6 +1,8 @@
 /**
- * 元素目录和数据集复用表格浏览方式，向查询接口提交稳定行标识及可搜索的定位投影以取得当前页。
- * 短表单维护独立副本，应用后写回草稿；取消、查询和翻页均不会保存或发布资源。
+ * The element catalog and datasets reuse table browsing, submitting stable row IDs and searchable locator
+ * projections to the query API to obtain the current page.
+ * A short form maintains a separate copy and writes it back to the draft on apply; cancel, query, and paging never
+ * save or publish the resource.
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FormProvider, useFieldArray, useForm, useFormContext, type Control, type FieldValues } from "react-hook-form";

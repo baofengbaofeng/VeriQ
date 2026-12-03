@@ -17,19 +17,25 @@ import { desktopBuilderConfiguration } from "../electron-builder.config.mjs";
 type Expected = DesktopRelease & { runtimeReceiptSha256: string };
 
 /**
- * 打包入口只消费操作者显式提供的已构建 GUI、真实 Runtime 和独立期望文件，拒绝任何隐式最新目录或仅凭文件名的成功；这不
- * 是另一个引擎生产器，所有执行字节沿用 Runtime 已有库存合同。目标由期望指定并与宿主完全匹配，
- * Mac 两架构必须分别在真实目标构建。每个参数只能出现一次，不接受环境变量偷偷覆盖候选根或签名模式。签名选择和外部批准内
- * 容必须一致，未配置证书时保留候选失败而不降级。CLI 没有 publish、跳过库存和生成 expected
- * 的开关。
+ * The packaging entry consumes only the already-built GUI, real Runtime, and independent expected file explicitly
+ * provided by the operator, and rejects any implicit latest directory or success based on a file name; this is
+ * not another engine producer, and all execution bytes follow the Runtime's existing inventory contract. Targets
+ * are specified by the expectation and fully matched with the host, and the two Mac architectures must be built
+ * on their real targets separately. Each parameter may appear only once, and environment variables cannot
+ * secretly override the candidate root or signing mode. Signing choices and external approval content must
+ * agree, and when no certificate is configured the candidate remains failed rather than degraded. The CLI has no
+ * switch for publish, skipping inventory, or generating expected.
  */
 function argumentsOf(args: string[]): Map<string, string> {
     /**
-     * 参数名集合故意不提供跳过验证、自动挑选候选或执行发布选项，缺少任一核心位置都必须在读取大资源之前失败；额外签名参
-     * 数仅用于明确的原生签名模式，不会让 JSON 内的自报状态改变操作范围。每次循环消费一个键值对，
-     * 奇数长度或第二个开关当值都会拒绝。Map 保留是否已经出现的事实，重复参数不能悄悄覆盖前一个来源。核心五个文件位置全
-     * 部要求绝对路径，签名模式则必须是显式文本。不从 process.env 补齐这些材料，
-     * 后续资源核验仍会检查真实物理根。
+     * The parameter name set intentionally offers no option for skipping validation, automatically choosing a
+     * candidate, or executing publishing, and missing any core position must fail before large resources are read;
+     * extra signing parameters are used only for explicit native signing mode and do not let self-reported state
+     * inside JSON change the operation scope. Each loop consumes one key-value pair, so odd length or a second
+     * switch used as a value is rejected. The Map retains the fact of prior occurrence, and a duplicate parameter
+     * cannot silently override the previous source. All five core file positions require absolute paths, and
+     * signing mode must be explicit text. These materials are not filled in from process.env, and subsequent
+     * resource verification still checks the real physical root.
      */
     const permitted = [
         "--expected",
@@ -56,28 +62,36 @@ function argumentsOf(args: string[]): Map<string, string> {
 }
 
 /**
- * 外部身份和回执是有界普通 JSON 文件，符号链接及非规范祖先直接拒绝；不从待核验 Runtime 中寻找期望，也不让一个无限增长
- * 的回执在 JSON 解析之前耗尽内存。上层还会核对回执原始摘要，而不重新序列化后宣称绑定同一材料。
- * 真实运行结果与静态组装回执严格区分，后者不会被本入口提升为验收完成。
+ * The external identity and receipt are bounded regular JSON files, and symbolic links and non-canonical ancestors
+ * are rejected directly; expectations are not sought inside the Runtime under verification, and an unbounded
+ * receipt cannot exhaust memory before JSON parsing. The upper layer also checks the receipt's original digest
+ * rather than re-serializing and claiming to bind the same material. Real run results and static assembly
+ * receipts are strictly distinguished, and the latter is not promoted to completed acceptance by this entry.
  */
 async function bounded(path: string): Promise<Buffer> {
     return readBoundedRegularFile(path, 16 * 1024 * 1024);
 }
 
 /**
- * 清单摘要首先与独立期望精确相同，再调用原有全树验证器核对所有真实成员；Mac 保留受信布局的有限 Framework 链接规则，
- * Windows 与 Linux 沿用拒绝所有链接及额外文件的第一版完整库存。核验不会调用浏览器、
- * Agent、Keychain 或开发入口，不把静态完整性当成目标执行验收。产品、独立 Node 与引擎三个版本逐项相等，防止组合其它候选
- * 的库存与资源。builder 复制后的实际资源树还会再次执行本函数，
- * 避免只核对源目录却漏掉打包变换。
+ * The manifest digest must first exactly equal the independent expectation, and only then is the original
+ * full-tree verifier invoked to check all real members; Mac retains the limited Framework link rules of the
+ * trusted layout, while Windows and Linux follow the first-version complete inventory that rejects all links and
+ * extra files. Verification does not invoke the browser, Agent, Keychain, or development entry, and static
+ * integrity is not treated as target execution acceptance. The product, standalone Node, and engine versions are
+ * matched item by item to prevent combining inventories and resources from other candidates. The actual resource
+ * tree after builder copying also runs this function again, avoiding checking only the source directory and
+ * missing packaging transformations.
  */
 async function verifyRuntime(root: string, expected: Expected): Promise<void> {
     /**
-     * 原始清单摘要必须先匹配外部身份，随后全树验证器才解释成员与目标，避免拿其它合法发行的清单拼接当前候选；这里不重新
-     * 生成 inventory，也不把包内新增文件忽略为诊断材料。同一个 verifier 同时服务输入副本和
-     * builder 已暂存输出。Mac 的有限 Framework 链接必须来自外部 layout，不能从 manifest 扩张许可。Windows 和 Linux 保
-     * 持原版本清单对额外文件与链接的拒绝语义。具体 Node
-     * 版本与产品和引擎版本分开比较，兼容主版本不能替代精确身份。
+     * The raw manifest digest must match the external identity first, and only then does the full-tree verifier
+     * interpret members and targets, preventing a manifest from another legitimate release from being spliced into
+     * the current candidate; inventory is not regenerated here, and files added inside the package are not ignored
+     * as diagnostic material. The same verifier serves both the input copy and the builder's staged output. Mac's
+     * limited Framework links must come from the external layout and cannot expand permissions from the manifest.
+     * Windows and Linux retain the original manifest's rejection semantics for extra files and links. The concrete
+     * Node version is compared separately from product and engine versions, and a compatible major version cannot
+     * replace exact identity.
      */
     const bytes = await bounded(join(root, "runtime-manifest.json"));
     if (createHash("sha256").update(bytes).digest("hex") !== expected.trustedRuntime.manifestSha256)
@@ -106,11 +120,14 @@ async function verifyRuntime(root: string, expected: Expected): Promise<void> {
 }
 
 /**
- * 独立 Runtime 的依赖树必须已经物理闭合，GUI 宿主复用同一份受核字节而不从开发 node_modules 查找第三方包；顶层版本由真
- * 实 package.json 读取，避免 pnpm工作区链接进入安装包或触发第二次在线解析。
- * 本步骤只生成 Electron 应用的依赖声明，不重新安装、解析版本范围或执行包脚本。工作区代码已经由现有 Vite 入口编译进宿主
- * 产物，所以不把 workspace 协议交给安装器。原生依赖保持目标产物，不让
- * electron-builder 根据宿主猜测后自动重编。
+ * The standalone Runtime's dependency tree must already be physically closed, and the GUI host reuses the same
+ * verified bytes rather than looking up third-party packages from the development node_modules; top-level
+ * versions are read from the real package.json, avoiding pnpm workspace links entering the installer or
+ * triggering a second online resolution. This step only generates the Electron application's dependency
+ * declarations and does not reinstall, resolve version ranges, or run package scripts. Workspace code has already
+ * been compiled into the host artifact by the existing Vite entry, so the workspace protocol is not handed to the
+ * installer. Native dependencies keep target artifacts and are not automatically rebuilt after electron-builder
+ * guesses from the host.
  */
 async function dependencies(root: string): Promise<Record<string, string>> {
     const result: Record<string, string> = {};
@@ -134,20 +151,28 @@ async function dependencies(root: string): Promise<Record<string, string>> {
 }
 
 /**
- * 外部期望只允许位于候选和 GUI 树之外，回执必须绑定真实来源提交、目标和清单摘要；完成后仍标记 PACKAGED_UNVERIFIED，安
- * 装器签名与全部发布门禁不能由一次打包返回值替代。GUI 和 Runtime
- * 均先复制到本次自有临时目录再复验，未知旧输出不覆盖。输出父目录要求已经存在且没有链接，本候选目录独占创建，失败现场保
- * 留供后续排查。临时目录只由本次命令拥有，finally 不删除调用者输入、旧候选或外置用户数据。发布器永不运行，
- * Electron 获取能力仍受调用者环境与已有缓存约束。
+ * External expectations may only live outside the candidate and GUI trees, and the receipt must bind the real
+ * source commit, target, and manifest digest; on completion it is still marked PACKAGED_UNVERIFIED, and installer
+ * signing and all release gates cannot be replaced by a single packaging return value. Both GUI and Runtime
+ * are first copied into a temporary directory owned by this run and then re-verified, and unknown old output is
+ * not overwritten. The output parent directory must already exist and contain no links, this candidate directory
+ * is created exclusively, and the failure scene is retained for later investigation. The temporary directory is
+ * owned only by this command, and finally does not delete caller input, old candidates, or external user data.
+ * The publisher never runs, and Electron fetch capability remains constrained by the caller's environment and
+ * existing cache.
  */
 async function main(): Promise<void> {
     const flags = argumentsOf(process.argv.slice(2));
     /**
-     * 独立期望由操作者在前置审核阶段提供而本命令只读取，运行时解析检查固定产品身份与四种目标组合；没有期望文件时不能扫
-     * 描目录后自动把所见字节提升为可安装授权。本层不会检查 Git 工作区是否干净，更不会修改根锁或并发实现者的源码。
-     * sourceCommit 只是外层审批绑定的身份，真实来源字节必须已由 Runtime 准入链证明。Runtime 外部 receipt 和 GUI 摘要在
-     * 后续分别核验，不以单一版本字符串替代。包装成安装器后仍保留
-     * PACKAGED_UNVERIFIED，执行验收与发布保持独立。
+     * The independent expectation is provided by the operator during a prior review stage and this command only
+     * reads it; runtime parsing checks the fixed product identity and the four target combinations. Without an
+     * expectation file, the directory cannot be scanned and the observed bytes automatically promoted to
+     * installable authorization. This layer does not check whether the Git working tree is clean, much less modify
+     * the root lock or a concurrent implementer's source. sourceCommit is only the identity bound by outer
+     * approval, and the real source bytes must already be proven by the Runtime admission chain. The Runtime
+     * external receipt and GUI digest are verified separately below, with no single version string substituted for
+     * them. After being wrapped as an installer it still remains PACKAGED_UNVERIFIED, and execution acceptance and
+     * release stay independent.
      */
     const expectedPath = flags.get("--expected")!;
     const expected = JSON.parse((await bounded(expectedPath)).toString("utf8")) as Expected;
@@ -156,11 +181,14 @@ async function main(): Promise<void> {
         throw new Error("DESKTOP_NATIVE_TARGET_REQUIRED");
     if (flags.get("--signing") !== release.signing.mode) throw new Error("DESKTOP_SIGNING_MODE_MISMATCH");
     /**
-     * 签名模式必须与独立期望相同且原生身份必须逐字匹配，Mac 应用证书与 pkg Installer 证书分别提供；Linux 没有这个原生
-     * 签名协议，所以明确要求独立清单签名而不生成误导的 native-signed 状态。
-     * 未签名或 ad-hoc 候选拒绝额外 identity 参数，避免意外使用生产证书。不接收证书密码参数，不从输出打印任何签名环境变
-     * 量。两种 Mac 架构各自在原生宿主执行，不借跨架构配置掩盖未完成目标构建。这些检查只决定
-     * builder 配置，不能替代最终安装器原生签名验收。
+     * Signing mode must equal the independent expectation and the native identity must match exactly; the Mac
+     * application certificate and pkg Installer certificate are provided separately. Linux has no such native
+     * signing protocol, so it explicitly requires independent manifest signing instead of producing a misleading
+     * native-signed status. Unsigned or ad-hoc candidates reject extra identity parameters to avoid accidentally
+     * using a production certificate. No certificate password parameter is accepted, and no signing environment
+     * variables are printed to output. The two Mac architectures each run on their native host, and
+     * cross-architecture configuration is not used to conceal an incomplete target build. These checks only
+     * determine the builder configuration and cannot replace final installer native signing acceptance.
      */
     const identity = flags.get("--identity"),
         installerIdentity = flags.get("--installer-identity");
@@ -176,11 +204,13 @@ async function main(): Promise<void> {
     const runtime = flags.get("--runtime")!,
         gui = flags.get("--gui")!;
     /**
-     * expected 必须位于候选父树和 GUI 树之外，路径关系用组件计算而不是容易误判的字符串前缀；这不能自动证明审核者身份，
-     * 却能拒绝把候选自产文件直接作为它自己的政策来源。candidate 名称还必须等于 Runtime
-     * 的实际父目录名，旧目录不会被新身份复用。runtime-manifest 的摘要另行比较，目录命名符合不能成为库存成功依据。外部
-     * 回执可以位于候选旁边，因为它只是材料而不是自举授权来源。
-     * 这份位置限制不会删除或移动调用者提供的任何输入。
+     * expected must lie outside the candidate parent tree and the GUI tree, and path relationships are computed by
+     * components rather than error-prone string prefixes; this cannot automatically prove the reviewer's identity,
+     * but it can reject directly using a candidate's own file as its policy source. The candidate name must also
+     * equal the Runtime's actual parent directory name, so an old directory is not reused under a new identity. The
+     * runtime-manifest digest is compared separately, and matching directory naming cannot be grounds for inventory
+     * success. The external receipt may live next to the candidate because it is only material, not a bootstrap
+     * authorization source. This placement restriction does not delete or move any input provided by the caller.
      */
     for (const tree of [dirname(runtime), gui]) {
         const path = relative(resolve(tree), resolve(expectedPath));
@@ -189,11 +219,14 @@ async function main(): Promise<void> {
     }
     if (basename(dirname(runtime)) !== expected.candidate) throw new Error("DESKTOP_CANDIDATE_MISMATCH");
     /**
-     * 回执必须绑定原始字节摘要后再逐项匹配目标、来源和清单，额外的生产命令证据仍保留在外部材料中；不把一次 JSON 解析成
-     * 功、路径存在或自报 committed 当作完整发行真实性。Mac 沿用已有
-     * payload-receipt，不重写历史准入字段。Windows/Linux 使用原生产者同形合同，不能给 Mac 回执换平台标签冒充真实材料。
-     * 每个版本字段都参与比较，回执和 Runtime 不能混合两个候选。本入口没有
-     * issuer 配置，也没有引擎晋升或正式 release 授权动作。
+     * The receipt must bind the raw byte digest before matching target, source, and manifest item by item, and
+     * extra production command evidence remains in the external material; a successful JSON parse, an existing
+     * path, or self-reported committed status is not treated as complete release authenticity. Mac follows the
+     * existing payload-receipt without rewriting historical admission fields. Windows/Linux use the same-shaped
+     * contract as the original producer, and a Mac receipt cannot be relabeled for another platform to impersonate
+     * real material. Every version field participates in the comparison, and a receipt and Runtime cannot mix two
+     * candidates. This entry has no issuer configuration and no engine promotion or official release
+     * authorization action.
      */
     const receiptBytes = await bounded(flags.get("--receipt")!);
     if (
@@ -219,11 +252,14 @@ async function main(): Promise<void> {
     if ((await realpath(dirname(output))) !== dirname(output)) throw new Error("DESKTOP_OUTPUT_PATH_INVALID");
     await mkdir(output);
     /**
-     * 可用空间按真实清单大小提高最低预算，并分别检查输出与临时文件系统，不能把压缩包标称尺寸当成安装空间承诺；不足时保
-     * 留明确失败，绝不清理旧候选、共享缓存或用户档案换取空间。源码材料在前一步已经过完整清单验证，
-     * 累计大小不信任未校验输入。四倍 Runtime 预算覆盖角色副本、安装器暂存和应用依赖副本的主要开销。两 GiB 额外空间为
-     * Electron、GUI 和工具暂存留余量，实际验收还要记录峰值。输出目录独占创建，
-     * 不允许复用未知旧目录掩盖先前失败。
+     * Available space raises the minimum budget based on the real manifest size and checks the output and
+     * temporary file systems separately; a nominal archive size cannot be treated as an installation space
+     * commitment. When insufficient, an explicit failure is kept and old candidates, shared caches, or user
+     * profiles are never cleared to make room. Source material has already passed full manifest verification in
+     * the previous step, and cumulative size does not trust unverified input. A four-times Runtime budget covers
+     * the main cost of role copies, installer staging, and application dependency copies. Two GiB of extra space
+     * leaves room for Electron, GUI, and tool staging, and actual acceptance must also record the peak. The output
+     * directory is created exclusively, and an unknown old directory cannot be reused to hide a previous failure.
      */
     const runtimeManifest = JSON.parse((await bounded(join(runtime, "runtime-manifest.json"))).toString("utf8"));
     const runtimeBytes = runtimeManifest.files.reduce(
@@ -242,12 +278,14 @@ async function main(): Promise<void> {
             releaseFile = join(temporary, "desktop-release.json");
         await mkdir(appDirectory);
         /**
-         * 本次独有临时目录只承载真实已审核输入的副本，复制完成后复验目标位置而不是沿用源目录结果；GUI 的所有本地
-         * worker 与资源进入同一库存，Runtime 则保持原始 POSIX 模式和有限链接布局。Mac
-         * 临时根先 realpath，避免系统 /var 或 /tmp 别名破坏严格无链接路径合同。cp 不对 Runtime 做 dereference，合法
-         * Framework 链接要保留原始 target。
-         * 复制后全树检查会发现文件变化、缺少模式或多余成员，不能凭 copy 返回就成功。临时目录和用户输出不同，finally 只
-         * 清理本次 mkdtemp 的拥有物。
+         * The temporary directory owned by this run carries only copies of real audited input, and after copying the
+         * target location is re-verified rather than reusing the source directory result; all of the GUI's local
+         * workers and resources enter the same inventory, while the Runtime keeps its original POSIX modes and
+         * limited link layout. The Mac temporary root is realpath'ed first to prevent system /var or /tmp aliases
+         * from breaking the strict link-free path contract. cp does not dereference the Runtime, and legitimate
+         * Framework links must keep their original target. A full-tree check after copying detects changed files,
+         * missing modes, or extra members, and a copy return alone cannot mean success. The temporary directory
+         * differs from user output, and finally only cleans up what this mkdtemp owns.
          */
         await cp(gui, join(appDirectory, "out"), { recursive: true, dereference: false });
         await cp(runtime, runtimeDirectory, {
@@ -259,12 +297,15 @@ async function main(): Promise<void> {
         if ((await desktopInventory(join(appDirectory, "out"))).sha256 !== expected.guiInventorySha256)
             throw new Error("DESKTOP_GUI_IDENTITY_MISMATCH");
         /**
-         * GUI 主进程所需第三方包复用已核 Runtime 的物理生产依赖，不让 builder 解析开发工作区软链接或自行安装；
-         * @electron/fuses 已由现有 Vite 配置内联，GUI 专用
-         * React资源也已打入本地 renderer。root package.json 只为 Electron 描述应用入口与真实依赖版本，不携带开发脚本。
-         * 产品 LICENSE 和 NOTICE 由 GUI stage
-         * 复制并参与先前摘要，打包后仍保留原文本。不将独立 Agent 的执行根换成 ASAR，后台仍从原 resources/runtime 工作
-         * 。后续独立验收必须检查动态解析闭包，而不能仅看依赖目录数量。
+         * Third-party packages needed by the GUI main process reuse the verified Runtime's physical production
+         * dependencies, and the builder is not allowed to resolve development workspace symlinks or install on its
+         * own; @electron/fuses is already inlined by the existing Vite configuration, and GUI-only React resources
+         * are also bundled into the local renderer. The root package.json only describes the application entry and
+         * real dependency versions for Electron and carries no development scripts. The product LICENSE and NOTICE
+         * are copied by the GUI stage and participate in the earlier digest, and the original text is retained after
+         * packaging. The standalone Agent's execution root is not changed to ASAR; the background still works from
+         * the original resources/runtime. Subsequent independent acceptance must check the dynamic resolution
+         * closure, not just the number of dependency directories.
          */
         await cp(join(runtimeDirectory, "node_modules"), join(appDirectory, "node_modules"), {
             recursive: true,
@@ -304,13 +345,14 @@ async function main(): Promise<void> {
             },
         });
         /**
-         * 每个 builder 阶段都定位实际应用内的 Runtime 资源并复用原 expected，签名工具若改写任何 Node、原生或 Chrome 字
-         * 节就失败；这里不采用
-         * afterSign重新出清单的方式给改变后的文件自动授权。Mac 真实技术包名由小写 executableName 推导为 veriq.app，显
-         * 示名另设 VeriQ。Windows 与 Linux 的
-         * resources 位置按 builder 标准布局取得。signIgnore 保持 Runtime 自己的签名，GUI fuse 与主壳签名不进入这个库存
-         * 。真实安装资源和最终归档仍要在目标验收再次核对，hook
-         * 不是正式通过报告。
+         * Every builder stage locates the Runtime resources inside the actual application and reuses the original
+         * expected value; if the signing tool rewrites any Node, native, or Chrome byte it fails. This does not use
+         * afterSign to regenerate the inventory and thereby automatically authorize changed files. The real Mac
+         * technical package name is derived from the lowercase executableName as veriq.app, with the display name set
+         * separately as VeriQ. The Windows and Linux resources locations follow the builder's standard layout.
+         * signIgnore preserves the Runtime's own signature, and GUI fuses and main shell signing do not enter this
+         * inventory. Real installation resources and the final archive must still be re-checked during target
+         * acceptance, and the hook is not a formal pass report.
          */
         const checkPackaged = async (context: { appOutDir: string }) => {
             const resources =
@@ -326,11 +368,14 @@ async function main(): Promise<void> {
                   ? Platform.WINDOWS
                   : Platform.LINUX;
         /**
-         * 未签名模式不能因构建机偶然设置 CSC_LINK 而动用生产凭据，所以先保存有限环境键并在调用期间显式清除；所有模式关
-         * 闭自动证书发现，只允许命令行已经匹配的身份参与签名。密码和证书内容绝不进入日志或结果文件。
-         * finally 恢复原环境值，失败也不会污染这个进程中后续清理步骤。NATIVE_SIGNED 保留显式配置的证书存储能力，但本命
-         * 令不申请或导入证书。builder 始终 publish=never，
-         * 完成安装器也不会启动发布器。
+         * Unsigned mode must not use production credentials just because the build machine happens to set CSC_LINK,
+         * so limited environment keys are saved first and explicitly cleared during the call; all modes disable
+         * automatic certificate discovery, and only an identity already matched on the command line may participate
+         * in signing. Passwords and certificate content never enter logs or result files. finally restores the
+         * original environment values, so a failure does not pollute later cleanup steps in this process.
+         * NATIVE_SIGNED retains the explicitly configured certificate storage capability, but this command does not
+         * request or import certificates. The builder always uses publish=never, and completing the installer does
+         * not start the publisher.
          */
         const signingNames = [
             "CSC_LINK",
@@ -357,11 +402,14 @@ async function main(): Promise<void> {
             }
         }
         /**
-         * 返回列表必须含当前目标真正的安装器且每个产物都是本次输出根内的普通文件，再流式计算最终摘要；空目录、其它平台
-         * 扩展名或指向外部的链接不能产生形式上成功的包装结果。NSIS 可能另有附属产物，
-         * 所以保留全部真实返回文件的摘要和大小。输出清单只描述当前字节，不把签名模式字段当成系统验签结论。status 固定
-         * 未验收，测试、安装、可信来源和发布许可都不能从这里推导。未知错误只输出稳定英文分类，
-         * 避免泄露私有路径或原始签名工具消息。
+         * The returned list must contain the current target's real installer, and every artifact must be a regular
+         * file inside this output root before final digests are computed as streams; an empty directory, another
+         * platform's extension, or a link pointing outside cannot produce a formally successful packaging result.
+         * NSIS may have additional side artifacts, so the digest and size of every actually returned file are
+         * retained. The output manifest describes only current bytes and does not treat the signing mode field as a
+         * system signature verification conclusion. status is fixed as unverified, and tests, installation, trusted
+         * source, and release permission cannot be derived from here. Unknown errors emit only a stable English
+         * classification, avoiding leakage of private paths or raw signing tool messages.
          */
         const extension = expected.platform === "darwin" ? ".pkg" : expected.platform === "win32" ? ".exe" : ".deb";
         if (!artifacts.some((file) => file.endsWith(extension))) throw new Error("DESKTOP_INSTALLER_OUTPUT_MISSING");

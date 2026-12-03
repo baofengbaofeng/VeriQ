@@ -8,14 +8,16 @@ const logger = getLogger("desktop.agent");
 installDiagnosticConsole("desktop.agent.console");
 
 /**
- * 独立 Node24 后台入口只读取宿主已经写入的私有配置，通过现有 nonce broker 提供受限本机命令；锁持有期间才可删除陈旧
- * socket，防止并发 UI 启动抢占存活后台。
+ * The standalone Node24 background entry reads only the private configuration already written by the host and offers
+ * restricted local commands through the existing nonce broker; a stale socket may be deleted only while the lock is
+ * held, preventing a concurrent UI launch from seizing a live background.
  */
 async function main() {
     if (!isIndependentNode24(process.versions)) throw new Error("INDEPENDENT_NODE24_REQUIRED");
     const root = process.argv[2];
     if (!root) throw new Error("AGENT_PROFILE_REQUIRED");
-    // 兼容条件和必需参数先于执行模块加载完成，拒绝入口不必初始化浏览器、凭据提供者或解析整个运行时依赖图。
+    // Compatibility conditions and required parameters are established before execution modules finish loading, so the
+    // rejection entry does not need to initialize browsers, credential providers, or resolve the whole runtime graph.
     const [
         { acquireDesktopProfileOwner },
         { AttemptBroker },
@@ -35,8 +37,10 @@ async function main() {
     ]);
     process.title = "veriq_agent";
     /**
-     * 安装根从真实 Agent 角色可执行文件的固定发行布局取得，在任何档案访问前完成库存和原生能力绑定；开发 Node 入口保持
-     * 原契约，档案中的 distributionRoot 只能与已核验根一致，不能授权装载新代码。
+     * The installation root is taken from the fixed release layout of the real Agent-role executable, completing
+     * inventory and native capability binding before any profile access; the development Node entry keeps the original
+     * contract, and a distributionRoot in the profile may only match the verified root and cannot authorize loading new
+     * code.
      */
     const installed = /^veriq_agent(?:\.exe)?$/i.test(basename(process.execPath))
         ? await loadDesktopRuntime(dirname(dirname(dirname(process.execPath))))

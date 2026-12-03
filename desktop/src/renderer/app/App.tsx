@@ -86,8 +86,9 @@ const labels = {
 };
 
 /**
- * 桌面工作台把平台会话与本机后台明确区分，联网编辑复用共享视图，断网缓存继续使用验签后的只读适配器；状态轮询仅读取后台
- * 事实，窗口关闭和页面切换都不会改变执行归属。
+ * The desktop workbench clearly separates the platform session from the local Agent; networked editing reuses the
+ * shared views, whereas offline caching continues with the signature-verified read-only adapter; status polling reads
+ * only Agent facts, and closing the window or switching pages does not change execution ownership.
  */
 export function App() {
     const [language, setLanguage] = useState<"zh" | "en">(appI18n.language.startsWith("zh") ? "zh" : "en"),
@@ -122,7 +123,8 @@ export function App() {
     const [diagnostics, setDiagnostics] = useState<unknown>();
     const queries = useQueryClient();
     const workspaceId = workspace?.id;
-    // 在线对话和报告入口以真实会话身份及平台源为键，同一个 UUID 在另一登录或源下不能复用私有查询结果或运行选择。
+    // Online conversation and report entries are keyed by the real session identity and platform origin, so the same
+    // UUID under another sign-in or origin cannot reuse private query results or run selection.
     const userId = state?.user?.user.id;
     const conversationOwner = userId ? `${state?.origin}/${userId}` : "";
     const cloudScope = `${conversationOwner}/${workspaceId ?? ""}`;
@@ -132,8 +134,9 @@ export function App() {
         () => (localWorkspace ? new DesktopLocalReports(localWorkspace) : undefined),
         [localWorkspace],
     );
-    // 控制器随平台、员工、工作区和本机云端视图更改。清理允许旧订阅退出而不影响服务器执行。
-    // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖随授权视图作用域变化
+    // The controller changes with the platform, employee, workspace, and local cloud view. Cleanup allows old
+    // subscriptions to exit without affecting server execution.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: dependencies change with the authorized view scope
     const scope = useMemo(() => new AbortController(), [cloudScope, localWorkspace, reportLocal]);
     const agent = state?.agent;
     const installedRuntimeRequired = state?.sourceWorkbench === true;
@@ -152,8 +155,9 @@ export function App() {
         if (value.agent?.workspaceId) setLocalWorkspace(value.agent.workspaceId);
     }, []);
     /**
-     * 统一动作包装器只管理本次交互的忙碌、错误和刷新状态，不将捕获异常改写成成功结果；后台执行有独立的 preparing 和
-     * active 状态，因此 UI 请求结束并不代表业务 Run 已经终结。
+     * The unified action wrapper manages only this interaction's busy, error, and refresh state and does not rewrite a
+     * caught exception into a success result; Agent execution has separate preparing and active states, so ending a UI
+     * request does not mean the business Run has finished.
      */
     async function action(work: () => Promise<unknown>, showResult = true) {
         if (actionRunning.current) return;
@@ -186,7 +190,8 @@ export function App() {
     }
 
     /**
-     * 在线启动的进度由侧栏投影，保留同一预留的取消入口，收到后台确认的启动取消后只刷新实际状态。
+     * Online startup progress is projected by the sidebar, keeping the cancel entry of the same reservation; after
+     * receiving the Agent-confirmed startup cancellation it refreshes only the actual state.
      */
     function startOnline() {
         return action(async () => {
@@ -199,7 +204,8 @@ export function App() {
     }
 
     /**
-     * 取消使用按钮对应的预留标识并独立于其他在途动作，同一标识的请求未收敛时保持按钮可见且禁用。
+     * Cancellation uses the reservation identifier corresponding to the button and is independent of other in-flight
+     * actions; while a request with the same identifier has not converged, the button stays visible and disabled.
      */
     async function cancelStartup(startupId: string) {
         if (pendingStartupCancellation.current === startupId) return;
@@ -234,8 +240,9 @@ export function App() {
         [scope, queries],
     );
     /**
-     * 本地窗口只订阅共享应用实例，不再同时维护第二套编辑器和 AI 语言切换逻辑；Provider 负责各命名空间及偏好桥接，卸载
-     * 时这里移除自己的监听，不重建表单、Workspace 或报告请求作用域。
+     * The local window subscribes only to the shared application instance and no longer maintains a second editor and
+     * AI language-switch logic; the Provider handles namespaces and preference bridging, and unmount removes its own
+     * listener without rebuilding forms, Workspace, or report request scopes.
      */
     useEffect(() => {
         const changed = (next: string) => setLanguage(next.startsWith("zh") ? "zh" : "en");
@@ -247,8 +254,9 @@ export function App() {
     }, []);
 
     /**
-     * 云端工作区切换等待宿主完成成员检查后才更新页面，并清空共享查询缓存和旧资源报告选择；已有本机 Run 的持久状态由独
-     * 立Agent 保留，清除页面选择不会取消执行。
+     * Cloud workspace switching updates the page only after the host completes membership validation, and clears shared
+     * query caches and old resource report selections; the persisted state of an existing local Run is retained by the
+     * standalone Agent, and clearing page selection does not cancel execution.
      */
     async function selectWorkspace(id: string) {
         const selected = await bridge.select(id);

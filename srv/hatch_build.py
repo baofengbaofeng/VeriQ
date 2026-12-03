@@ -1,8 +1,11 @@
-"""Hatch 构建钩子区分开发 editable 与正式 wheel，只有正式产物强制包含经过完整库存校验的前端；源码归档携带合同和构建帮助
-模块，使没有 Git 或仓库父级时仍可重建。
+"""The Hatch build hook distinguishes development editable from formal wheels.
 
-服务代码位于当前项目目录，安装时映射到 srv 包内。静态目录、契约和发行元数据通过明确的路径加入制品。
-钩子只依赖标准库及 Hatchling，不导入尚未安装的应用。
+Only formal artifacts force inclusion of a frontend validated by the full inventory, and source archives carry contracts
+and build helper modules so they can be rebuilt without Git or a repository parent.
+
+Service code lives in the current project directory and maps into the srv package at install time. The static directory,
+contracts, and release metadata are added to artifacts through explicit paths. The hook depends only on the standard
+library and Hatchling and does not import the not-yet-installed application.
 """
 
 from collections.abc import Callable
@@ -48,7 +51,10 @@ SERVICE_DATA = (
 
 
 def _contract_targets(root: Path, source_archive: bool) -> dict[str, str]:
-    """源码归档携带公开契约副本，安装包映射同一批结构定义供控制面读取。"""
+    """Source archives carry a copy of the public contract.
+
+    The install package maps the same structural definitions for the control plane to read.
+    """
     contracts = root / "_release/contracts"
     if not contracts.exists():
         contracts = root.parent / "packages/contracts"
@@ -65,7 +71,10 @@ def _contract_targets(root: Path, source_archive: bool) -> dict[str, str]:
 
 
 def _release_metadata(root: Path, target: str) -> dict[str, str]:
-    """许可证和配置样例优先从归档读取，在工作树构建时回溯到各自受管的源文件。"""
+    """Read the license and configuration sample from the archive when available.
+
+    Falling back to their managed source files when building from the work tree.
+    """
     targets = {}
     for name, relative in (
         ("LICENSE", "LICENSE"),
@@ -82,19 +91,25 @@ def _release_metadata(root: Path, target: str) -> dict[str, str]:
 
 
 class CustomBuildHook(BuildHookInterface[BuilderConfig]):
-    """在后端选择具体产物类型后注入强制资源，editable 不检查前端，而正式 wheel 与 sdist 共享相同的静态校验；
-    归档内优先读取随包携带的合同副本，避免依赖外部工作区。
+    """Inject forced resources after the backend selects the concrete artifact type.
 
-    版本由 Hatch 已解析的项目元数据提供。缺失入口、库存或迁移属于构建失败，不生成空壳 wheel。不调用 Git，
-    也不会在构建时生成伪造的提交标识。
+    Editable does not check the frontend, while the formal wheel and sdist share the same static validation; inside the
+    archive, the bundled contract copy is preferred to avoid depending on an external workspace.
+
+    The version comes from the project metadata already resolved by Hatch. A missing entry, inventory, or migration is a
+    build failure and does not generate an empty-shell wheel. It does not call Git and does not generate a fake commit
+    identifier at build time.
     """
 
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:
-        """根据目标类型选择包内路径或源码相对路径，正式构建先检查静态字节再映射资源；开发安装只保留合同映射，因此干净
-        checkout 能在尚未构建 React 时安装开发依赖。
+        """Choose package-internal or source-relative paths by target type.
 
-        sdist 显式携带帮助模块和钩子，后续 wheel 无需原仓库。force_include 的键使用实际绝对源路径，避免受调用 cwd 影响。
-        此钩子不负责测试门禁，构建发行入口另行执行完整验证。
+        Formal builds check static bytes before mapping resources, while development installs keep only contract
+        mappings so a clean checkout can install development dependencies before React is built.
+
+        The sdist explicitly carries helper modules and the hook, so later wheels do not need the original repository.
+        force_include keys use actual absolute source paths to avoid depending on the invocation cwd. This hook is not
+        responsible for the test gate; the release entry performs full validation separately.
         """
         root = Path(self.root)
         source_archive = self.target_name == "sdist"
@@ -129,7 +144,10 @@ class CustomBuildHook(BuildHookInterface[BuilderConfig]):
     def _service_sources(
         self, root: Path, prefix: str, safe_path: Callable[[Path], None]
     ) -> dict[str, str]:
-        """仅映射生产 Python 和显式业务数据，沿用 Hatch 的版本控制忽略规则并逐文件检查来源。"""
+        """Map only production Python and explicit business data, following Hatch's version-control ignore rules.
+
+        Checking each source file.
+        """
         targets = {}
         program = [root / "__init__.py"]
         for package in SERVICE_PACKAGES:

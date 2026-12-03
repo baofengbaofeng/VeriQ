@@ -1,4 +1,7 @@
-"""在工作区写事务内接纳已验证邀请，更新成员关系及消费状态，同时推进收件箱和领域审计。"""
+"""Accept a verified invitation within the workspace write transaction.
+
+Membership and consumption state are updated while the inbox and domain audit advance together.
+"""
 
 from srv.core.problem import Problem
 from srv.notifications.notification_write_orm import invalidate_member_inbox
@@ -9,7 +12,11 @@ from srv.workspaces.models import InvitationRow, MemberRow
 def accept_invitation_membership(
     alias: str, actor: str, workspace_id: str, invitation: InvitationRow, user_id: str
 ) -> None:
-    """调用方验证邀请和员工身份后，同一写事务内接纳成员、消费邀请、推进收件箱并记入业务审计。"""
+    """After the caller verifies the invitation and employee identity, accept the member.
+
+    The same write transaction consumes the invitation, advances the inbox, and records the business
+    audit.
+    """
     members = MemberRow.objects.using(alias)
     if members.filter(workspace_id=workspace_id, user_id=user_id).exists():
         raise Problem(409, "MEMBER_EXISTS", "Account is already a Workspace member")

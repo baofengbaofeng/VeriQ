@@ -1,5 +1,6 @@
 /**
- * 同一窗口最多常驻八个签发上下文，瞬时读取最多并行四次。跨窗口达到账号配额时，只归还当前作用域已有的空闲实体。
+ * A single window keeps at most eight issued contexts resident, with at most four transient reads in parallel.
+ * When the account quota is reached across windows, only already-idle entities in the current scope are returned.
  */
 import type {
     TemporaryContext,
@@ -77,7 +78,8 @@ function retire(table: LogicalTable): Promise<void> {
 }
 
 /**
- * 一个逻辑句柄对应一份可重建的输入快照。只有当前宿主签发的空闲实体可参与降级，样本等外部句柄仍由原宿主关闭。
+ * One logical handle corresponds to a rebuildable input snapshot. Only idle entities issued by the current host can
+ * participate in degradation; external handles such as samples are still closed by their original host.
  */
 export function boundedTables(
     host: TemporaryTableTransport,
@@ -91,11 +93,13 @@ export function boundedTables(
         signal: AbortSignal,
         draft?: DatasetDraftSource,
     ) {
-        // 严格模式会同步撤销首次挂载，尚未发出的创建无需占用服务端容量。
+        // Strict mode synchronously revokes the first mount, so a creation not yet issued need not occupy server
+        // capacity.
         await Promise.resolve();
         signal.throwIfAborted();
         const create = async () => {
-            // 已提交的创建必须读到身份后才能精确归还，不能取消网络读取而遗失成功回执。
+            // A committed creation must be read to obtain the identity before it can be returned precisely; the
+            // network read cannot be cancelled and lose the success receipt.
             const receipt = await host.create(kind, rows, new AbortController().signal, draft);
             if (signal.aborted) {
                 await host.close(receipt.id);

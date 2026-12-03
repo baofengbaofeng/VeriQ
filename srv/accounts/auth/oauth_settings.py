@@ -1,4 +1,7 @@
-"""员工 OAuth 适配器只接受部署方明确配置的身份端点与员工映射，不自动注册用户或信任令牌指定的取钥地址。"""
+"""The employee OAuth adapter only accepts explicitly configured identity endpoints and mappings.
+
+It never auto-registers users or trusts a key URL specified by a token.
+"""
 
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -8,7 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 
 
 class EmployeeOAuthSettings(BaseModel):
-    """固定资源受众、原生客户端与外部验证端点，秘密仅供资源服务器 introspection 使用且不进入公开配置。"""
+    """Define the fixed resource audience, native client, and external validation endpoints.
+
+    Secrets are only used by resource-server introspection and never enter public configuration.
+    """
 
     model_config = ConfigDict(extra="forbid")
     issuer: str
@@ -26,7 +32,11 @@ class EmployeeOAuthSettings(BaseModel):
     @field_validator("issuer", "jwks_url", "introspection_url")
     @classmethod
     def endpoint(cls, value: str) -> str:
-        """生产身份端点必须是完整 HTTPS 地址，开发 loopback 由外层 Settings 再限制，始终拒绝凭据和改向参数。"""
+        """Production identity endpoints must be complete HTTPS addresses.
+
+        Development loopback is further restricted by the outer Settings, which always reject
+        credentials and redirect parameters.
+        """
         url = urlsplit(value)
         local = url.hostname in {"127.0.0.1", "localhost", "::1"}
         if (
@@ -45,13 +55,20 @@ class EmployeeOAuthSettings(BaseModel):
     @field_validator("subjects")
     @classmethod
     def employees(cls, value: dict[str, str]) -> dict[str, str]:
-        """员工身份只能绑定现有平台 UUID，未知主题或空标识不能通过邮箱推断归属，也不能在首次登录时自动开户。"""
+        """Employee identities can only bind to existing platform UUIDs.
+
+        Unknown subjects or empty identifiers cannot infer ownership from email or auto-create an
+        account on first login.
+        """
         if any(not subject or len(subject) > 256 for subject in value):
             raise ValueError("OAuth subject is invalid")
         return {subject: str(UUID(user)) for subject, user in value.items()}
 
     def public(self) -> dict[str, str]:
-        """桌面只得到系统浏览器授权所需的公开字段，静态员工映射和 introspection 密码始终留在控制服务。"""
+        """Desktop only receives the public fields needed for system-browser authorization.
+
+        The static employee mapping and introspection password always stay in the control service.
+        """
         return {
             "issuer": self.issuer,
             "clientId": self.client_id,
@@ -61,7 +78,10 @@ class EmployeeOAuthSettings(BaseModel):
 
 
 class McpSettings(BaseModel):
-    """为 MCP 单独配置资源受众和员工客户端范围，避免桌面令牌因共享员工映射而获得入口权限。"""
+    """Configure a separate resource audience and employee client scope for MCP.
+
+    This keeps desktop tokens from gaining entry permissions through a shared employee mapping.
+    """
 
     model_config = ConfigDict(extra="forbid")
     resource_url: str
@@ -76,7 +96,10 @@ class McpSettings(BaseModel):
     @field_validator("variable_keys")
     @classmethod
     def workspace_variables(cls, value: dict[str, tuple[str, ...]]) -> dict[str, tuple[str, ...]]:
-        """先限制各工作区可公开的变量键格式和数量，再将工作区 UUID 转为服务端索引使用的规范拼写。"""
+        """First limit the format and count of variable keys publishable per workspace.
+
+        Workspace UUIDs are then normalized to the canonical spelling used by server indexes.
+        """
         from srv.core.contracts import validate_schema
 
         if any(
@@ -91,7 +114,11 @@ class McpSettings(BaseModel):
     def workspace_debug_environments(
         cls, value: dict[str, tuple[str, ...]]
     ) -> dict[str, tuple[str, ...]]:
-        """将工作区和已发布环境版本统一为 UUID 格式，运行时只按部署配置中的确切版本判断草稿调试资格。"""
+        """Normalize workspaces and published environment versions to UUID format.
+
+        Runtime only grants draft debugging eligibility based on the exact versions in the
+        deployment configuration.
+        """
         return {
             str(UUID(workspace)): tuple(str(UUID(environment)) for environment in environments)
             for workspace, environments in value.items()
@@ -99,7 +126,10 @@ class McpSettings(BaseModel):
 
     @model_validator(mode="after")
     def validate_profile(self) -> "McpSettings":
-        """资源 URL 必须精确指向公开的 /mcp 路径并匹配令牌受众，开发环境沿用环回 HTTP 例外。"""
+        """The resource URL must point exactly at the public /mcp path and match the token audience.
+
+        Development environments keep the loopback HTTP exception.
+        """
         resource = EmployeeOAuthSettings.endpoint(self.resource_url)
         url = urlsplit(resource)
         if (

@@ -1,9 +1,13 @@
-"""本辅助器只在 Linux 的一次性测试进程内成为 subreaper，Node 驱动仍保留真正 CLI 的 ChildProcess；辅助器仅确认孤儿测试对
-象仍活并通过 pidfd 结束及实际回收，不改变宿主或产品进程策略。
+"""This helper becomes a subreaper only inside a one-shot Linux test process.
 
-驱动标准输出只传固定结构事实和本测试子对象编号，不传 argv、环境或日志原文。成功路径先确认驱动退出，再检查本进程已收养的
-精确测试对象，避免把不同进程当成持有对象。异常路径仅以 waitpid 回收自己的子对象，最多三个对象，
-未知句柄等待独立看门狗结束。测试子对象还具有独立短期自退出看门狗，避免测试驱动崩溃时永久遗留进程。
+The Node driver still retains the real CLI ChildProcess; the helper only confirms that the orphaned test object is still
+alive and ends it through a pidfd with actual reclamation, without changing host or product process policy.
+
+The driver stdout passes only fixed structural facts and this test's child object number, not argv, environment, or raw
+logs. The success path first confirms the driver exited, then checks the exact test object adopted by this process,
+avoiding treating a different process as the held object. The exception path reclaims only its own children with
+waitpid, at most three objects, and an unknown handle waits for an independent watchdog to finish. Test children also
+have an independent short self-exit watchdog, preventing a permanent leftover process if the test driver crashes.
 """
 
 import ctypes
@@ -16,11 +20,13 @@ import time
 
 
 def finish_owned() -> None:
-    """异常清理只用 waitpid 等待辅助器自己的真实子对象，未知身份不发送信号而等待测试子对象的独立看门狗；期限与对象数共同
-    限制回收范围，不依赖系统进程表或裸 PID 猜测。
+    """Exception cleanup uses waitpid only to wait for the helper's own real children.
 
-    waitpid 返回的真实退出是清理证据，信号函数返回或 pidfd 成功打开都不等同退出。
+    An unknown identity is not signaled but waits for the test child's independent watchdog. The deadline and object
+    count together bound the reclamation scope, without relying on the system process table or bare-PID guesses.
 
+    A real exit returned by waitpid is cleanup evidence; a signal function returning or a pidfd opening successfully is
+    not equivalent to exit.
     """
     deadline = time.monotonic() + 12
     count = 0

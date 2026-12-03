@@ -1,4 +1,7 @@
-"""Runtime 激活和心跳使用持安装锁的原生事务核对当前租约、围栏与发起人授权。"""
+"""Runtime activation and heartbeat use installation-locked native transactions.
+
+They check the current lease, fence, and initiator authorization.
+"""
 
 import json
 from collections.abc import Callable
@@ -77,10 +80,16 @@ def _activation_record(alias: str, scope: AttemptAuthority) -> dict[str, Any]:
 
 
 class Activate(NativeMachineAPIView):
-    """确认设备和发起人仍有资格后登记首次激活，在同一写事务保存冻结执行来源与当前授权事实。"""
+    """After confirming device and initiator eligibility, register the first activation.
+
+    The same write transaction saves the frozen execution source and current authorization facts.
+    """
 
     def post(self, request: Request, attempt_id: str) -> Response:
-        """核对租约及围栏并拒绝已激活或已请求取消的状态，以数据库时钟登记激活并推进作业状态。"""
+        """Check the lease and fence and reject already-activated or cancellation-requested states.
+
+        Register activation with the database clock and advance the job state.
+        """
         data = self.body(request, "LeaseProofRequest", _LeaseProof)
         scope = require_native_attempt(
             request, attempt_id, _body_proof(request, data), active=False
@@ -149,10 +158,17 @@ def _cancel_heartbeat(
 
 
 class Heartbeat(NativeMachineAPIView):
-    """按当前租约、阶段及发起人资格处理心跳，在运行预算内续租并及时传播取消与有限清理权限。"""
+    """Handle heartbeats by current lease, phase, and initiator eligibility.
+
+    Renew within the run budget and promptly propagate cancellation and limited cleanup permission.
+    """
 
     def post(self, request: Request, attempt_id: str) -> Response:
-        """检查阶段单向推进及原租约，显式取消的已激活测试仅在有效时限和原发起人授权内允许页面清理。"""
+        """Check one-way phase advancement and the original lease.
+
+        Page cleanup for an explicitly cancelled activated test is allowed only within the valid
+        deadline and original initiator authorization.
+        """
         data = self.body(request, "HeartbeatRequest", _Heartbeat)
         scope = require_native_attempt(
             request, attempt_id, _body_proof(request, data), active=False, requester=False
@@ -185,7 +201,8 @@ class Heartbeat(NativeMachineAPIView):
                 True,
                 state.actor,
             )
-            # Django 外键已经解析到 RuntimeRow，通过同一连接更新这台现行设备的活动时间。
+            # The Django foreign key has already resolved to RuntimeRow; update this current
+            # device's activity time through the same connection.
             runtime.save(  # pylint: disable=no-member
                 using=state.alias, update_fields=["last_seen_at", "has_last_seen_at", "updated_by"]
             )
@@ -218,5 +235,8 @@ class Heartbeat(NativeMachineAPIView):
 
 
 def attempt_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将激活和心跳装配到已发布 Runtime 路径，统一使用原生设备凭据、租约证明和安装事务。"""
+    """Assemble activation and heartbeat on published Runtime paths.
+
+    Native device credentials, lease proof, and installation transactions apply uniformly.
+    """
     return {("activate", "POST"): Activate.as_view(), ("heartbeat", "POST"): Heartbeat.as_view()}

@@ -1,6 +1,10 @@
-"""示例资源必须在导入前满足服务端实际使用的资源正文契约，覆盖安装包读取器和仓库兼容副本，防止定位标记迁移遗漏。
+"""Sample resources must satisfy the resource-document contract actually used by the server before import.
 
-读取真实资产而非重新构造测试目录，因此模式更新后未同步的包内资源会直接使回归失败。测试不连接数据库或启动浏览器。
+Covering the installed-package reader and the repository compatibility copy, preventing a missed locator-marker
+migration.
+
+Tests read real assets rather than reconstructing a test directory, so package resources not updated after a schema
+change directly fail the regression. Tests connect to no database and start no browser.
 """
 
 import copy
@@ -15,7 +19,10 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_sample_documents_follow_current_resource_contract():
-    """安装包与镜像的所有资源都经过发布入口使用的同一契约校验，且两份原始字节必须与读取器提供的库存摘要一致。"""
+    """All resources in the installed package and mirror pass the same contract validation used by the publish entry.
+
+    Point, and both raw byte copies must match the inventory digest provided by the reader.
+    """
     sample = resources.sample_package()
     for key in sample["manifest"]["order"]:
         asset = sample["assets"][key]
@@ -32,7 +39,10 @@ def test_sample_documents_follow_current_resource_contract():
 
 
 def test_sample_catalog_rejects_legacy_locator_discriminator():
-    """旧定位种类即使仍保留合法目录键也必须由实际服务端契约拒绝，避免迁移样例时意外引入破坏已选决策的兼容别名。"""
+    """An old locator kind must be rejected by the actual server contract even if it retains a valid catalog key.
+
+    Preventing an accidental compatibility alias from breaking already-chosen decisions during sample migration.
+    """
     catalog = copy.deepcopy(resources.sample_package()["assets"]["catalog"])
     catalog["document"]["elements"][0]["locator"]["by"] = "testId"
     assert contracts.validate_schema("ResourceDocumentV1", catalog)

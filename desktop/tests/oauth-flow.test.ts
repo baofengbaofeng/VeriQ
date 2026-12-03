@@ -105,7 +105,9 @@ for (const mode of ["state", "nonce"] as const) {
 }
 
 /**
- * 保护库写入可能等待系统交互，写入窗口内取消仍必须拒绝登录并清理刷新授权，不能只在兑换之前检查一次取消状态。
+ * Writing the protection store may wait for system interaction, so cancellation within the write window must still
+ * reject sign-in and clear the refresh authorization; the cancellation state cannot be checked only once before
+ * the exchange.
  */
 test("cancelling during credential persistence cannot complete sign-in", async () => {
     const app = await fixture();
@@ -137,7 +139,8 @@ test("cancelling during credential persistence cannot complete sign-in", async (
 });
 
 /**
- * 授权开始前的系统提供者检查同样属于本次生命周期，早期取消不能丢失并在随后悄悄打开浏览器或保存凭据。
+ * The system provider check before authorization starts also belongs to this lifecycle, and an early cancellation
+ * must not be lost with the browser then quietly opened or credentials saved.
  */
 test("cancelling during OS protection setup is retained", async () => {
     const app = await fixture();

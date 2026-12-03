@@ -1,10 +1,12 @@
 /**
- * 执行环境页面通过共同资源编辑器提供环境版本管理，运行计划可以引用已发布版本，认证与凭证由工作区设置管理。
+ * The execution environment page provides environment version management through the shared resource editor; run
+ * plans can reference published versions, and authentication and credentials are managed in workspace settings.
  */
 
 import { ResourcePage } from "../ResourcePage";
 /**
- * 固定资源类型并为环境路由保留独立挂载点，切换其他资源页面时不会沿用上一类资源的筛选和编辑状态。
+ * Fixes the resource kind and keeps a separate mount point for environment routes, so switching to other resource
+ * pages does not reuse the previous kind's filter and edit state.
  */
 export function EnvironmentPage() {
     return <ResourcePage fixedKind="ENVIRONMENT" />;

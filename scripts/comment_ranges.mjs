@@ -1,16 +1,18 @@
 /**
- * 注释审计复用 TypeScript 解析器定位真实注释及首参前的工具词元，输出原始位置、文本和已确认的语法角色。
+ * Comment auditing reuses the TypeScript parser to locate real comments and tool tokens before the first argument,
+ * then outputs raw positions, text, and confirmed syntax roles.
  *
- * Python 审计器负责语言、首行长度和覆盖率的统一判定。
- * 生成文件的排除由显式清单控制，不在这里猜测文件用途。
- * 同一注释可能属于多个节点，按起止偏移去重后再计数。
+ * The Python auditor performs unified language, first-line length, and coverage decisions.
+ * Generated-file exclusions are controlled by an explicit list instead of guessing file purpose here.
+ * The same comment may belong to multiple nodes, so it is deduplicated by start and end offsets before counting.
  */
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /**
- * 审计默认加载仓库冻结安装的编译器，也允许开发工具显式指定已有编译器路径，避免为静态扫描复制或安装另一套依赖。
+ * Auditing loads the compiler frozen into the repository by default, while developer tools may explicitly name an
+ * existing compiler path, avoiding a second dependency copy or installation just for static scanning.
  */
 const compilerPath = process.env.VERIQ_TYPESCRIPT_PATH;
 const { default: ts } = await import(
@@ -33,7 +35,8 @@ const sources = [];
 let invalid = false;
 let diagnosticCount = 0;
 /**
- * 所有文件先完成语法检查再提取注释，诊断只保留有界路径位置与编号；恢复生成的语法树不能被当作已验证的源码统计结果。
+ * Parse every file before extracting comments, and keep diagnostics to bounded path positions and codes; a recovered
+ * syntax tree must not be treated as a verified source statistics result.
  */
 const reject = (path, source, position, code) => {
     invalid = true;
@@ -58,7 +61,8 @@ for (const path of paths) {
     }
     const jsxTextRanges = [];
     /**
-     * 官方解析器确认的标签正文属于字面文字，遍历节点时即使发现斜杠也不能当作注释，区间过滤保持原始语法与方言判定。
+     * Tag text confirmed by the official parser is literal text, so a slash found while walking nodes must not be
+     * treated as a comment; range filtering preserves the original syntax and dialect decisions.
      */
     const validate = (node) => {
         if (ts.isJsxText(node)) jsxTextRanges.push([node.pos, node.end]);
@@ -76,8 +80,9 @@ const viteIgnore = /^\/\*\s*@vite-ignore\s*\*\/$/u;
 const output = Object.create(null);
 for (const { path, text, source, jsxTextRanges } of sources) {
     /**
-     * 每个文件只遍历一次原文建立 UTF16 有效边界到 Unicode 码点位置的映射，成对代理字符仅推进一个码点；解析器的注释边界
-     * 不会拆分字符，原始偏移仍保留给既有消费者使用。
+     * Traverse each file's original text once to map valid UTF16 boundaries to Unicode code point positions, advancing
+     * a surrogate pair by only one code point; parser comment boundaries never split characters, and raw offsets
+     * remain available to existing consumers.
      */
     const codePointOffsets = new Uint32Array(text.length + 1);
     let offset = 0;
@@ -95,7 +100,8 @@ for (const { path, text, source, jsxTextRanges } of sources) {
             node.expression.kind === ts.SyntaxKind.ImportKeyword &&
             node.arguments.length
         ) {
-            // 编译器给出的实参列表位置与首个表达式之间只有前导空白和注释，词元必须完整落在此区间内。
+            // Between the argument-list position from the compiler and the first expression there is only leading
+            // whitespace and comments; the token must fall entirely within this range.
             const { pos } = node.arguments;
             const argumentStart = node.arguments[0].getStart(source);
             for (const range of commentsAt(text, pos)) {

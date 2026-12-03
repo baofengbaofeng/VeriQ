@@ -1700,9 +1700,9 @@ export type CompiledAssetBundle = {
   validationOnly?: boolean;
 };
 /**
- * VeriQ
- * Runtime能力合同仅允许linux/x64、win32/x64、darwin/x64及darwin/arm64；Mac目标最低系统为macOS15，但合同接受不代表设备通
- * 过原生执行、进程监督、凭据或安装验收。
+ * The VeriQ Runtime capability contract allows only linux/x64, win32/x64, darwin/x64, and darwin/arm64; the minimum OS
+ * for Mac targets is macOS15, but contract acceptance does not mean the device passes native execution, process
+ * supervision, credential, or installation acceptance.
  *
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "RuntimeCapabilitiesV1".

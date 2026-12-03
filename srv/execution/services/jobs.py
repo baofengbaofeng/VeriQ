@@ -1,4 +1,8 @@
-"""现行设备领取在原生安装事务内核对当前授权、冻结候选、容量与领取回执，并用原请求编号恢复未确认响应。"""
+"""Current device claims check authorization, frozen candidates, and capacity.
+
+Native installation transactions also check claim receipts, and the original request ID recovers an
+unconfirmed response.
+"""
 
 import secrets
 from collections.abc import Awaitable, Callable, Iterator
@@ -51,14 +55,20 @@ _INTEGRITY_ERRORS = {"COMPILED_PROVENANCE_REQUIRED", "INVALID_ARTIFACT", "JOB_NO
 
 @dataclass(frozen=True)
 class ClosedClaim:
-    """仅在事务已终结过期未激活领取后登记原请求编号，设备可据此清除同一编号并启动下一次领取。"""
+    """Register the original request ID only after the transaction ends the expired unactivated claim.
+
+    The device can then clear the same ID and start the next claim.
+    """
 
     client_request_id: str
 
 
 @dataclass(frozen=True)
 class DeviceClaim:
-    """持有本次请求的已验证设备绑定和安装数据库，所有候选与原领取回执固定在同一个已授权工作区。"""
+    """Hold this request's verified device binding and installation database.
+
+    All candidates and the original claim receipt are fixed to the same authorized workspace.
+    """
 
     alias: str
     actor: str
@@ -70,7 +80,10 @@ class DeviceClaim:
 
     @property
     def runtime(self) -> RuntimeRow:
-        """返回已凭令牌和所有者规则核验的当前设备，入队候选不会从可伪造的请求能力替换设备归属。"""
+        """Return the current device verified by token and ownership rules.
+
+        Enqueue candidates cannot replace device ownership with forgeable request capabilities.
+        """
         return self.binding.runtime
 
     def _response(
@@ -535,7 +548,9 @@ class DeviceClaim:
                 self._wait_for(job, "QUARANTINED")
                 continue
             try:
-                # 每项冻结升级用独立保存点，来源永久不一致时本项结案，之后的候选仍可继续尝试获得容量。
+                # Each frozen upgrade uses an independent savepoint; when the source is
+                # permanently inconsistent this item closes and later candidates can still try to
+                # obtain capacity.
                 with transaction.atomic(using=self.alias):
                     ready = self._prepare(sources, job, run, compatible, http_compatible)
             except Problem as error:
@@ -555,7 +570,10 @@ class DeviceClaim:
         return None
 
     def claim(self, request: dict[str, Any]) -> dict[str, Any] | ClosedClaim | None:
-        """核对请求编号、设备与空回执上限后，优先恢复原尝试，否则以当前容量和围栏原子分配新的尝试。"""
+        """After checking the request ID, device, and empty-receipt limit, prefer restoring the original attempt.
+
+        Otherwise atomically allocate a new attempt with current capacity and fence.
+        """
         request = {
             **request,
             "clientRequestId": str(UUID(request["clientRequestId"])),
@@ -595,7 +613,8 @@ class DeviceClaim:
         )
         reported = request["capabilities"]
         registered = runtime.capabilities
-        # 旧版 Mac 探针将同一台 Apple Silicon 标为 x64，只有匹配原设备系统与引擎的再次申报才更正该记录。
+        # Old Mac probes label the same Apple Silicon as x64; only a re-report matching the original
+        # device system and engine corrects that record.
         if (
             registered.get("os") == reported.get("os") == "darwin"
             and registered.get("arch") == "x64"

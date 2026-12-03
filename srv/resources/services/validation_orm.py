@@ -1,4 +1,7 @@
-"""冻结并投递工作区资源校验作业，使用同一安装锁保护幂等键、编译制品及审计。"""
+"""Freeze and dispatch workspace resource validation jobs.
+
+The same installation lock protects the idempotency key, compilation artifact, and audit.
+"""
 
 from __future__ import annotations
 
@@ -32,7 +35,7 @@ def freeze_validation_draft(
     employee_id: str,
     target: SnapshotTarget,
 ) -> dict[str, Any]:
-    """冻结校验所需的 Django 持久化视图，所有查询复用同一事务连接。"""
+    """Freeze the Django persistence view needed for validation; all queries reuse the same transaction connection."""
     from srv.resources.models import ResourceVersionRow
     from srv.resources.resource_references_orm import (
         authorize_native_dataset,
@@ -79,7 +82,10 @@ def enqueue_resource_validation(
     snapshot: dict[str, Any],
     local_compiler: LocalCompiler | None,
 ) -> tuple[JobRow, bool]:
-    """以冻结输入去重，必要时交接失败作业的重试键，并在当前事务写入制品、新作业和领域审计。"""
+    """Deduplicate by frozen input and, when needed, hand over the failed job's retry key.
+
+    Write the artifact, new job, and domain audit in the current transaction.
+    """
     from srv.execution.models import JobRow
     from srv.operations.domain_audit_orm import record_domain_audit
     from srv.reports.artifact_orm import store_native_artifact

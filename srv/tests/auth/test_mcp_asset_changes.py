@@ -1,4 +1,7 @@
-"""通过真实 MCP 调用准备资产变更并经 Web 审批，再从专用数据库验证修订检查、回执和数据类型。"""
+"""Prepare asset changes through real MCP calls and approve them in the web UI, then verify revision checks, receipts.
+
+Data types from the dedicated database.
+"""
 
 from srv.operations.models import AuditRow
 from srv.persistence.django_orm import orm_alias
@@ -20,7 +23,10 @@ oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 @pytest.fixture(name="enable_mcp_review")
 def mcp_review_fixture(monkeypatch, oauth_deployment):
-    """在站点创建前将合成 OAuth 配置绑定至审批目录，使浏览器与模型客户端引用同一组业务操作。"""
+    """Bind the synthetic OAuth configuration to the approval catalog before site creation so the browser.
+
+    Model client reference the same set of business operations.
+    """
     endpoint = "http://127.0.0.1:18891/mcp"
     oauth = oauth_deployment.configuration.model_dump()
     oauth.update(audience=endpoint, client_id="test-mcp")
@@ -35,7 +41,10 @@ def mcp_review_fixture(monkeypatch, oauth_deployment):
 
 
 async def approve(web, workspace_id, operation_id):
-    """从浏览器会话读取待审批操作和冻结摘要，再凭相同摘要提交批准并核对服务器返回的操作状态。"""
+    """Read the pending operation and frozen digest from the browser session, then submit approval with the same digest.
+
+    Verify the operation status returned by the server.
+    """
     path = f"/api/v1/workspaces/{workspace_id}/mcp-operations/{operation_id}"
     review = await web.get(path)
     assert review.status_code == 200, review.text
@@ -52,7 +61,11 @@ async def approve(web, workspace_id, operation_id):
 
 @pytest.mark.usefixtures("enable_mcp_review")
 async def test_asset_approval_rechecks_revision(oauth_deployment, site):
-    """验证创建回执可重放，审批后的草稿修订或元数据变化会使提交失败，并核对整数草稿未变为布尔值。"""
+    """Verify that the create receipt can be replayed.
+
+    That draft revision or metadata changes after approval make commit fail, and that an integer draft does not become a
+    boolean.
+    """
     web, db = site
     _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     ws = await workspace(web, "mcp-assets")

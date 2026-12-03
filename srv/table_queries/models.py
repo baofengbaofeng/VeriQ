@@ -1,4 +1,4 @@
-"""映射由 Django 安装迁移建立的现行物理表。"""
+"""Map the current physical tables created by the Django installation migration."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ from srv.core.models import AttributedRow
 
 
 class TableQueryContextRow(AttributedRow):
-    """临时表上下文属于指定员工与工作区，保存工作副本修订、配额字节和到期时刻供分页锁内核对。"""
+    """A temporary-table context belongs to the specified employee and workspace, storing the working-copy revision.
+
+    Quota bytes, and expiration time for checks within the pagination lock.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     user_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -19,13 +22,19 @@ class TableQueryContextRow(AttributedRow):
     expires_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
     class Meta(AttributedRow.Meta):
-        """查询上下文按唯一业务编号与临时数据行关联，配额与修订通过控制面事务处理现行物理行。"""
+        """Query contexts associate with temporary data rows by unique business ID; quotas.
+
+        Revisions handle current physical rows through control-plane transactions.
+        """
 
         db_table = "veriq_table_queries"
 
 
 class TableQueryValueRow(AttributedRow):
-    """临时数据行以查询上下文和业务行编号定位，保存稳定顺序、结构化值与后台搜索所需的文本。"""
+    """Temporary data rows are located by query context and business row ID, storing stable order, structured values.
+
+    Text needed for background search.
+    """
 
     query_id: models.CharField[str, str] = models.CharField(max_length=36)
     row_id: models.CharField[str, str] = models.CharField(max_length=160)
@@ -34,6 +43,9 @@ class TableQueryValueRow(AttributedRow):
     search_text: models.TextField[str, str] = models.TextField()
 
     class Meta(AttributedRow.Meta):
-        """临时行物理表沿用上下文业务编号联结及位置字段，计数和取页在工作副本修订锁内完成。"""
+        """The temporary row physical table uses the context business ID join and position field; counting.
+
+        Paging complete within the working-copy revision lock.
+        """
 
         db_table = "veriq_table_query_rows"

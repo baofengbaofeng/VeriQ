@@ -1,12 +1,18 @@
-"""管理工作区内的凭据版本及撤销。写入使用当前主密钥，版本投影只提供引用和状态，供管理端选择后续执行所用的版本。"""
+"""Manage credential versions and revocation within a workspace.
+
+Writes use the current master key; version projections expose only references and state so the admin can choose versions
+for later execution.
+"""
 
 from srv.config.settings import Settings
 from srv.credentials.crypto import Keyring
 
 
 def configured_keyring(settings: Settings, *, purpose: str = "veriq-credential-v1") -> Keyring:
-    """从 Settings 组装含历史主密钥的 Keyring，供管理面写入与 Attempt 解析共用同一 purpose。configured_keyring
-    触及凭证材料：管理面不得回传明文，日志与审计只能保留摘要或引用标识。
+    """Assemble a Keyring containing historical master keys from Settings, so admin writes.
+
+    Attempt resolution share the same purpose. configured_keyring touches credential material: the admin must never
+    return plaintext, and logs and audits may keep only digests or reference identifiers.
     """
     return Keyring(
         settings.master_key_id,

@@ -356,7 +356,8 @@ async function validate(stored, generated) {
     const journal = expectJournal("bootstrap/execution.json", "BOOTSTRAP", "bootstrap", pass);
     evidence(stored.has("bootstrap/result.stdout.json") && stored.has("bootstrap/prepare.log"));
     if (pass) {
-        // 引导成功时逐项复核收据引用的观察结果、来源和成员文件，确保上传的证据对应同一次运行及同一份输入。
+        // When bootstrap succeeds, recheck the observation results, sources, and member files referenced by the receipt
+        // item by item, ensuring the uploaded evidence corresponds to the same run and the same input.
         const retainedRef = (item, prefix, path) => {
             const bytes = stored.get(prefix + "/" + path);
             evidence(bytes && isDeepStrictEqual(item, ref(path, bytes)));
@@ -472,7 +473,8 @@ async function collect(draft) {
     }
     const generated = new Map([["ci-step-outcomes.json", buffer(outcomes)]]);
     await validate(stored, generated);
-    // 从待上传目录重新打开每个文件并核对实际保留的字节，源目录身份复核结束后才能写清单并发布。
+    // Reopen every file from the directory awaiting upload and check the bytes actually retained; only after the
+    // source-directory identity review completes may the manifest be written and published.
     for (const [path, bytes] of stored) {
         const staged = join(draft, path),
             stat = await lstat(staged, { bigint: true });

@@ -1,4 +1,8 @@
-"""设备领取先经原生 DRF 校验请求，随后在共享执行事务内复核当前设备、候选作业和可用容量。"""
+"""Device claims first pass native DRF request validation.
+
+The shared execution transaction then rechecks the current device, candidate jobs, and available
+capacity.
+"""
 
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -27,7 +31,11 @@ class _ClaimInput(RequestSerializer[Any]):
 
 
 class JobClaim(NativeMachineAPIView):
-    """持设备凭据与原请求编号领取作业，由领域事务处理并发重放、旧领取关闭、围栏及容量占用。"""
+    """Claim a job with the device credential and original request ID.
+
+    The domain transaction handles concurrent replay, old claim closure, fence, and capacity
+    occupation.
+    """
 
     body_limit = CHUNK_BYTES
     audit_aborted_request = True
@@ -35,7 +43,10 @@ class JobClaim(NativeMachineAPIView):
     database: Database | None = None
 
     def post(self, request: Request) -> Response:
-        """校验领取正文与设备凭据输入，执行共享领域事务，关闭旧未激活领取时返回可重试的原请求编号。"""
+        """Validate the claim body and device credential input, then run the shared domain transaction.
+
+        When closing an old unactivated claim, return the original request ID as retryable.
+        """
         body = self.body(request, "ClaimRequest", _ClaimInput)
         configuration, database = self.configuration, self.database
         assert configuration is not None and database is not None
@@ -75,5 +86,9 @@ class JobClaim(NativeMachineAPIView):
 def claim_views(
     settings: Settings, database: Database
 ) -> dict[tuple[str, str], Callable[..., Response]]:
-    """将设备领取注册到生产 Runtime 路径，注入部署配置与共享数据库供作业领域核验和提交。"""
+    """Register device claim on the production Runtime path.
+
+    Deployment configuration and the shared database are injected for job-domain verification and
+    commit.
+    """
     return {("claim", "POST"): JobClaim.as_view(configuration=settings, database=database)}

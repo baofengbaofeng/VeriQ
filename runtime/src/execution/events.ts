@@ -1,12 +1,15 @@
 /**
- * 本文件实现 Attempt 事件缓冲与上报：附带 lease/fencing 令牌分批 POST：并把 SDK 事实翻译成 ExecutionEvent。
+ * This file implements Attempt event buffering and reporting: it attaches lease/fencing tokens to batched POSTs and
+ * translates SDK facts into ExecutionEvent.
  */
 
 import { validateSchema, type ExecutionEventV1 } from "@veriq/contracts";
 import type { LiveStepEvent, CaseResult } from "@veriq/runner-sdk";
 import type { AgentClient, Claim } from "../agent/transport.ts";
 /**
- * 公开类型 Fact 描述尚未编号的执行事实：含事件类型、可选 stepId/assertionId：以及写入 ExecutionEvent 前的 payload。
+ * The public type Fact describes an execution fact not yet numbered, with an event type, optional
+ * stepId/assertionId, and
+ * a payload before it is written into an ExecutionEvent.
  */
 export type Fact = {
     type: ExecutionEventV1["type"];
@@ -15,7 +18,9 @@ export type Fact = {
     payload: unknown;
 };
 /**
- * 公开类 EventBuffer 按序列号缓存事件：flush 时校验控制面 acceptedThrough：缓冲条数或字节超限即失败。
+ * The public class EventBuffer caches events by sequence number; flush verifies the control plane's acceptedThrough,
+ * and
+ * fails when the buffer count or bytes exceed the limit.
  */
 export class EventBuffer {
     private queue: ExecutionEventV1[] = [];
@@ -28,7 +33,8 @@ export class EventBuffer {
         private limit = 4 * 1024 * 1024,
     ) {}
     /**
-     * 公开方法 append 把 Fact 封装为下一序列 ExecutionEvent：schema 通过后计入缓冲：条数或字节超限立即抛错。
+     * The public method append wraps a Fact into the next sequence ExecutionEvent; after the schema passes it counts
+     * toward the buffer, and an over-limit count or bytes throws immediately.
      */
     append(fact: Fact) {
         const event = executionEvent(this.claim.attemptId, this.sequence + 1, fact);
@@ -39,13 +45,16 @@ export class EventBuffer {
         this.sequence++;
     }
     /**
-     * 公开方法 sdk 把 LiveStepEvent 或清理/整案结束通知转成 Fact：再交给 append 进入带序列号的上报缓冲。
+     * The public method sdk turns a LiveStepEvent or a cleanup/case-finished notification into a Fact and hands it to
+     * append for the numbered report buffer.
      */
     async sdk(event: SdkEvent) {
         this.append(sdkFact(event));
     }
     /**
-     * 公开方法 flush 每次最多上送一百条事件：核对 acceptedThrough 落在本批末序列与本地总序列之间：以防事件丢序。
+     * The public method flush sends at most one hundred events each time and verifies that acceptedThrough falls
+     * between
+     * this batch's last sequence and the local total sequence, preventing event reordering.
      */
     flush(): Promise<void> {
         if (this.flushing) return this.flushing;
@@ -78,7 +87,9 @@ export class EventBuffer {
 }
 
 /**
- * 公开类型 SdkEvent 联合步骤实时事件、清理结果与整案结束通知：供 EventBuffer.sdk 映射成平台 Fact。
+ * The public type SdkEvent unites step live events, cleanup results, and case-finished notifications for
+ * EventBuffer.sdk
+ * to map into platform Facts.
  */
 export type SdkEvent =
     | LiveStepEvent
@@ -92,7 +103,8 @@ export type SdkEvent =
           result: CaseResult;
       };
 /**
- * 公开函数 executionEvent 组装带序列号与时间戳的 ExecutionEventV1：schema 校验失败则拒绝进入缓冲。
+ * The public function executionEvent assembles an ExecutionEventV1 with a sequence number and timestamp, and rejects
+ * entry into the buffer if the schema check fails.
  */
 export function executionEvent(attemptId: string, sequence: number, fact: Fact): ExecutionEventV1 {
     const event = {
@@ -106,7 +118,8 @@ export function executionEvent(attemptId: string, sequence: number, fact: Fact):
     return event;
 }
 /**
- * 公开函数 sdkFact 将 SDK 事件翻译为平台 Fact：保留步骤/断言标识：并把 CASE_FINISHED 映射为 ATTEMPT_FINISHED。
+ * The public function sdkFact translates an SDK event into a platform Fact, preserves step/assertion identifiers, and
+ * maps CASE_FINISHED to ATTEMPT_FINISHED.
  */
 export function sdkFact(event: SdkEvent): Fact {
     switch (event.type) {

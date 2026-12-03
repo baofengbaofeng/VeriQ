@@ -1,4 +1,7 @@
-"""通过现有资源服务生成资产审批预览和执行变更，应用前复核冻结草稿修订、资源状态或发布回执。"""
+"""Generate asset approval previews and execute changes through existing resource services.
+
+Before application, the frozen draft revision, resource state, or publish receipt is rechecked.
+"""
 
 from __future__ import annotations
 
@@ -65,7 +68,10 @@ _RESOURCE_PATHS = {
 def resource_editor_url(
     settings: Settings, workspace_id: str, kind: str, resource_id: str | None = None
 ) -> str:
-    """根据当前部署的公开地址、资源类型和工作区生成网页编辑入口，指定资源时把业务编号编码到路径。"""
+    """Generate the Web edit entry from the current public address, resource kind, and workspace.
+
+    When a resource is specified, its business ID is encoded into the path.
+    """
     path = _RESOURCE_PATHS[kind]
     suffix = "/" + quote(resource_id, safe="") if resource_id else ""
     query = urlencode({"workspaceId": workspace_id})
@@ -73,7 +79,11 @@ def resource_editor_url(
 
 
 def asset_change_access(args: JsonObject) -> ApprovalAccess:
-    """根据冻结变更声明编辑权限，创建请求使用给定资源类型，已有资源由审批端从目标编号恢复类型。"""
+    """Declare edit permission from the frozen change.
+
+    Creation requests use the given resource kind; the approval side recovers the kind of an existing
+    resource from its target ID.
+    """
     change = args["change"]
     kind = change.get("kind")
     return ApprovalAccess(
@@ -84,14 +94,20 @@ def asset_change_access(args: JsonObject) -> ApprovalAccess:
 
 
 def asset_publication_access(args: JsonObject) -> ApprovalAccess:
-    """为资源发布审批要求工作区发布权及目标仍为活动资源，资源类型可进一步限定具体领域权限。"""
+    """Resource publish approval requires workspace publish permission and an active target resource.
+
+    The resource kind may further restrict the concrete domain permission.
+    """
     return ApprovalAccess(
         permission=Permission.PUBLISH, resource_id=args["resourceId"], active_resource=True
     )
 
 
 def authorize_asset_change(call: OrmApprovalCall, args: JsonObject) -> None:
-    """先核对员工的工作区编辑权与可写状态，再按现行资源类型检查环境等领域权限。"""
+    """First check the employee's workspace edit permission and writable state.
+
+    Environment and other domain permissions are then checked by the current resource kind.
+    """
     from srv.workspaces.services.access_orm import authorize_workspace_member
 
     access = asset_change_access(args)
@@ -120,13 +136,19 @@ def _diff(path: str, before: object, after: object) -> JsonObject:
 
 
 class AssetChanges:
-    """把可由模型安全提交的资源草稿变更分为预览、基准复核和原授权执行，沿用领域服务的写规则。"""
+    """Split model-safe resource draft changes into preview, baseline recheck, and authorized execution.
+
+    The domain services' write rules are reused.
+    """
 
     def __init__(self, settings: Settings):
         self.settings = settings
 
     def preview(self, call: OrmApprovalCall, args: JsonObject) -> ApprovalPreview:
-        """验证资源类型、工作副本和引用边界，冻结安全变更摘要、相关资源编号及现行修订供网页审批。"""
+        """Validate resource kind, working copy, and reference boundaries.
+
+        The safe change digest, related resource IDs, and current revision are frozen for Web review.
+        """
         workspace_id = args["workspaceId"]
         change = args["change"]
         action = change["action"]
@@ -233,7 +255,11 @@ class AssetChanges:
         )
 
     def is_current(self, call: OrmApprovalCall, args: JsonObject, base: JsonObject) -> bool:
-        """在预览确定的工作区重新读取相同资源，确认草稿修订及原业务键关联的显示状态仍与审批基准一致。"""
+        """Re-read the same resource in the workspace fixed by the preview.
+
+        Confirm that the draft revision and the display state linked to the original business key
+        still match the approval baseline.
+        """
         change = args["change"]
         if change["action"] == "CREATE":
             return True
@@ -253,7 +279,10 @@ class AssetChanges:
         return True
 
     def execute(self, call: OrmApprovalCall, args: JsonObject) -> JsonObject:
-        """在已批准的员工事务按冻结变更执行创建、保存草稿或元数据更新，返回领域服务实际写入的结果。"""
+        """Execute create, save-draft, or metadata update from the frozen change in the approved transaction.
+
+        The result actually written by the domain service is returned.
+        """
         from srv.resources.resource_references_orm import require_active_draft_references
 
         assert call.operation_id is not None
@@ -304,7 +333,10 @@ class AssetChanges:
 
 
 def authorize_asset_publication(call: OrmApprovalCall, args: JsonObject) -> None:
-    """核对当前员工的发布权限和活动资源范围，环境资源另行要求适用的具体领域权限。"""
+    """Check the current employee's publish permission and active resource scope.
+
+    Environment resources additionally require the applicable concrete domain permission.
+    """
     from srv.workspaces.services.access_orm import authorize_workspace_member
 
     access = asset_publication_access(args)
@@ -325,7 +357,11 @@ def authorize_asset_publication(call: OrmApprovalCall, args: JsonObject) -> None
 def validation_progress(
     alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject
 ) -> JsonObject:
-    """读取当前工作区的校验作业，投影安全状态、受限编译诊断和可用回执，区分设备与服务端编译来源。"""
+    """Read validation jobs for the current workspace.
+
+    Project safe state, restricted compilation diagnostics, and available receipts, distinguishing
+    device and server compilation sources.
+    """
     job = get_workspace_job(alias, workspace.business_id, args["jobId"])
     if job.kind != "VALIDATE":
         raise Problem(404, "JOB_NOT_FOUND", "Validation job not found")
@@ -365,7 +401,11 @@ def validation_progress(
 
 
 class AssetValidation:
-    """复用资源校验与发布服务处理审批步骤，当前草稿修订、编译引擎和持久回执共同确定发布来源。"""
+    """Reuse resource validation and publish services for approval steps.
+
+    The current draft revision, compilation engine, and persisted receipt jointly determine the
+    publish source.
+    """
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -378,7 +418,10 @@ class AssetValidation:
     def enqueue(
         self, alias: str, employee_id: str, database: Database, args: JsonObject
     ) -> tuple[JsonObject, Callable[[], None] | None]:
-        """核对当前员工、草稿修订与工具范围后冻结校验输入，返回数据库作业以及提交后可用的工作器通知。"""
+        """After checking the current employee, draft revision, and tool scope, freeze validation input.
+
+        Return the database job and the worker notification available after commit.
+        """
         from srv.execution.services.local_compiler import local_compiler_for
         from srv.resources.services.resource_queries import (
             get_workspace_draft,
@@ -421,7 +464,10 @@ class AssetValidation:
         }, (local.notify_queued if created and local is not None else None)
 
     def preview(self, call: OrmApprovalCall, args: JsonObject) -> ApprovalPreview:
-        """检查当前草稿修订及已有校验回执，在发布预览中冻结源摘要、基准修订和可追溯的回执编号。"""
+        """Check the current draft revision and existing validation receipt.
+
+        The publish preview freezes the source hash, baseline revision, and traceable receipt ID.
+        """
         from srv.resources.services.publication_orm import verify_resource_publication
 
         workspace_id = args["workspaceId"]
@@ -459,7 +505,10 @@ class AssetValidation:
         )
 
     def is_current(self, call: OrmApprovalCall, args: JsonObject, base: JsonObject) -> bool:
-        """用原审批确定的工作区和修订重新读取草稿，发现基准变化时要求员工重新准备审阅。"""
+        """Re-read the draft at the workspace and revision fixed by the original approval.
+
+        If the baseline changed, the employee must prepare a new review.
+        """
         draft = get_workspace_draft(call.alias, args["workspaceId"], args["resourceId"])
         if draft.revision != base["revision"]:
             raise StaleApproval(
@@ -468,7 +517,10 @@ class AssetValidation:
         return True
 
     def publish(self, call: OrmApprovalCall, args: JsonObject) -> JsonObject:
-        """按获批的原校验回执复核同一资源及修订，再原子保存发布版本、依赖与工作区审计。"""
+        """Recheck the same resource and revision against the approved original validation receipt.
+
+        The published version, dependencies, and workspace audit are then saved atomically.
+        """
         from srv.resources.services.publication_orm import (
             publish_verified_resource,
             verify_resource_publication,

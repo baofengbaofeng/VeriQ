@@ -1,5 +1,6 @@
 /**
- * 用可控时钟验证数据集断言何时可以取得预期值，以及预算耗尽后读取与断言结果各自应有的行为。
+ * Uses a controllable clock to verify when a dataset assertion may obtain its expected value, and the behavior each
+ * of the read and assertion result should have after budget exhaustion.
  */
 
 import { getEventListeners } from "node:events";
@@ -51,7 +52,8 @@ afterEach(() => {
 });
 
 function deferred<T>() {
-    // 由测试交付读取结果，推进业务时钟与完成异步工作可以独立发生，避免等待实际时间造成顺序不确定。
+    // The test delivers the read result, so advancing the business clock and completing asynchronous work can happen
+    // independently, avoiding order nondeterminism from waiting on real time.
     let resolve!: (value: T) => void;
     let reject!: (reason: unknown) => void;
     const promise = new Promise<T>((onResolve, onReject) => {
@@ -62,7 +64,8 @@ function deferred<T>() {
 }
 
 function context(datasets: DatasetResolver, actual: JsonValue = label) {
-    // 断言使用已捕获的网络交换，页面只占据上下文的必填位置，若意外调用页面方法则由测试直接暴露。
+    // The assertion uses an already captured network exchange; the page only occupies the required position in the
+    // context, and any unexpected page method call is exposed directly by the test.
     const ctx = createStepContext({
         page: {} as Page,
         environment: {
@@ -97,7 +100,8 @@ function context(datasets: DatasetResolver, actual: JsonValue = label) {
 }
 
 function httpPhase(read: HttpDatasetReader) {
-    // 只替换冻结版本的传输回调，继续走真实的联网数据求值、样本元数据投影及同阶段缓存路径。
+    // Replaces only the frozen version's transport callback, continuing through the real connected data evaluation,
+    // sample metadata projection, and same-phase cache path.
     const document = {
         schemaVersion: "2.0",
         shape: "TABLE",
@@ -121,7 +125,8 @@ function httpPhase(read: HttpDatasetReader) {
 }
 
 function expectTimeout(result: AssertionResult | undefined, severity: "BLOCK" | "WARN") {
-    // 只有在实际返回了预算错误并且没有样本出处时才算失效关闭，同时保留断言在编译产物中的定位信息。
+    // The assertion fails closed only when a budget error was actually returned and there is no sample provenance,
+    // while retaining the assertion's location in the compiled artifact.
     expect(result).toMatchObject({
         id: "label",
         sourcePath: "/steps/0/afterAssertions/0",
@@ -204,7 +209,8 @@ it.each(["BLOCK", "WARN"] as const)("aborts a pending HTTP reader at the %s dead
         completed = value;
     });
 
-    // 用时钟推进到临界点，验证断言先于忽略取消的读取完成，之后释放读取以验证迟到值无法再触发比较。
+    // Advance the clock to the threshold to verify the assertion completes before a read that ignores cancellation;
+    // then release the read to verify the late value can no longer trigger a comparison.
     try {
         await vi.advanceTimersByTimeAsync(19);
         expect(completed).toBeUndefined();
@@ -238,7 +244,8 @@ it("rejects a value delivered after the clock reaches the deadline before the ti
     const deadline = Date.now() + 20;
     const result = runAssertion(item, { ...ctx, deadline });
 
-    // 先交付元数据再推进挂钟，但不执行计时器，让同一轮抵达的值只能凭实际时钟判定为超时。
+    // Deliver metadata first and then advance the wall clock without running the timer, so a value arriving in the
+    // same round can only be judged timed out by the actual clock.
     vi.setSystemTime(deadline);
     pending.resolve(label);
     expectTimeout(await result, "BLOCK");

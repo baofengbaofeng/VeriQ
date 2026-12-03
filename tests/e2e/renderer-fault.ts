@@ -9,8 +9,11 @@ type Desktop = Awaited<ReturnType<typeof _electron.launch>>;
 const command = promisify(execFile);
 
 /**
- * 角色源只暴露 Electron 官方窗口和进程指标的必要字段，不读取 renderer 自报标签或 Linux 可改写的进程标题；实际
- * Electron 模块可直接满足这个窄接口，拒绝测试可以提供受控指标而无需创建或终止进程。
+ * The role source exposes only the required fields of official Electron window and process metrics.
+ *
+ * It reads no renderer-reported labels or Linux-rewritable process titles; the real Electron module satisfies
+ * this narrow interface directly, and rejection tests can supply controlled metrics without creating or
+ * terminating processes.
  */
 export interface RendererRoleSource {
     BrowserWindow: {
@@ -23,8 +26,11 @@ export interface RendererRoleSource {
 }
 
 /**
- * 快照把唯一应用窗、webContents、宿主 PID 和官方 Browser/Tab 创建时间绑定成一次故障目标，第二次采样必须逐字段保持同一
- * 身份；这些信息只来自可信主进程，不能作为业务 renderer 的通用参数入口。
+ * A snapshot binds the sole app window, webContents, host PID, and official Browser/Tab creation times into
+ * one fault target.
+ *
+ * A second sample must keep the same identity field by field; this information comes only from the trusted main
+ * process and cannot serve as a generic parameter entry for business renderers.
  */
 export type RendererTarget = {
     mainPid: number;
@@ -37,8 +43,10 @@ export type RendererTarget = {
 };
 
 /**
- * 同步读取官方进程角色并拒绝缺失、重复、错误类型或无效创建时间，前后快照变化也必须在调用信号辅助器之前失败；
- * 此函数可在 Electron main 内序列化执行，不解析 proc 标题或接受替代角色字符串。
+ * Synchronously read official process roles and reject missing, duplicate, wrong-type, or invalid creation times.
+ *
+ * Snapshot changes between calls must also fail before invoking the signal helper; this function can be
+ * serialized inside Electron main and does not parse proc titles or accept substitute role strings.
  */
 export function rendererTarget(source: RendererRoleSource, previous?: RendererTarget): RendererTarget {
     const windows = source.BrowserWindow.getAllWindows();
@@ -79,7 +87,10 @@ export function rendererTarget(source: RendererRoleSource, previous?: RendererTa
 }
 
 /**
- * 恢复证明冻结故障前的 DevTools target，同时只携带已经由主进程验证的新 renderer；它不是可由页面提交的重连参数入口。
+ * Recovery proof freezes the pre-fault DevTools target while carrying only the new renderer verified by the main
+ * process.
+ *
+ * It is not a reconnect-parameter entry that a page can submit.
  */
 export type RendererRecovery = {
     mainPid: number;
@@ -92,7 +103,9 @@ export type RendererRecovery = {
 };
 
 /**
- * Chromium 端口文件只允许两行有界 ASCII 结构，主机由测试固定为回环；任何 URL、额外字段或超界端口都返回有限错误码。
+ * The Chromium port file allows only a two-line bounded ASCII structure, with the host fixed to loopback by the test.
+ *
+ * Any URL, extra field, or out-of-range port returns a bounded error code.
  */
 export function parseRendererEndpoint(raw: Buffer): string {
     const browserPath = "/devtools/browser/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}";
@@ -117,7 +130,9 @@ type BindingSource = {
 };
 
 /**
- * 新驱动页面必须由官方 target 反查到原窗口与 webContents，并保持同主进程和已验证的新 renderer；身份不符不接受候选页面。
+ * A new driver page must reverse-look up from the official target to the original window and webContents.
+ *
+ * It must keep the same main process and the verified new renderer; an identity mismatch rejects the candidate page.
  */
 export function verifyRendererBinding(source: BindingSource, proof: RendererRecovery): RendererRecovery | null {
     const contents = source.webContents.fromDevToolsTargetId(proof.targetId);
@@ -146,8 +161,10 @@ export function verifyRendererBinding(source: BindingSource, proof: RendererReco
 }
 
 /**
- * 端点只读本轮自有档案的固定文件，规范路径和实际读取容量均受检查，辅助器不主动记录地址。
- * 框架原有调试策略仍由套件配置控制，此处不修改全局日志环境。
+ * The endpoint reads only the fixed file in this round's own profile; canonical path and actual read size are checked.
+ *
+ * The helper does not proactively record the address. The framework's original debugging policy remains
+ * controlled by suite configuration, and no global log environment is changed here.
  */
 async function rendererEndpoint(profile: string): Promise<string> {
     const path = join(profile, "electron", "DevToolsActivePort");
@@ -166,7 +183,10 @@ async function rendererEndpoint(profile: string): Promise<string> {
 }
 
 /**
- * 恢复后只重建驱动会话，新页面仍须匹配故障前 target、原窗口及可信主进程身份；自有连接负责断开。
+ * After recovery, rebuild only the driver session.
+ *
+ * The new page must still match the pre-fault target, original window, and trusted main-process identity; the owned
+ * connection performs disconnection.
  */
 export async function reconnectRenderer(electron: Desktop, profile: string, proof: RendererRecovery, evidence: string) {
     let endpoint: string;
@@ -260,9 +280,10 @@ export async function reconnectRenderer(electron: Desktop, profile: string, proo
 }
 
 /**
- * 故障目标只从真实 Electron 唯一应用窗口取得，不接受 renderer 传入 PID；测试用 pidfd 向该 UI renderer 注入异常死亡，
- * 产品恢复处理器仍负责加载原应用，不能由测试主动 reload 或停止
- * 后台来制造通过。
+ * The fault target comes only from the real Electron's sole app window and never accepts a renderer-supplied PID.
+ *
+ * The test uses pidfd to inject abnormal death into that UI renderer, while the product recovery handler still
+ * loads the original app; the test must not actively reload or stop the background to manufacture a pass.
  */
 export async function terminateRenderer(electron: Desktop, root: string, evidence: string): Promise<RendererRecovery> {
     if (process.platform !== "linux") throw new Error("RENDERER_FAULT_LINUX_REQUIRED");
@@ -338,8 +359,9 @@ export async function terminateRenderer(electron: Desktop, root: string, evidenc
     const failures: unknown[] = [];
     let recovery: RendererRecovery | undefined;
     try {
-        // 第二次官方角色/创建时间核对发生在 gone/load 监听已装好之后，信号辅助器尚未启动；角色漂移不会进入 Python，
-        // 也不以先前有效快照为由继续终止已变化的目标。
+        // The second official role/creation-time check happens after gone/load listeners are installed and before
+        // the signal helper starts; role drift never reaches Python, nor does a prior valid snapshot justify
+        // terminating a changed target.
         await electron.evaluate(rendererTarget, target);
         await appendFile(
             join(evidence, "renderer-fault.log"),

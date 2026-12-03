@@ -1,8 +1,9 @@
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCollectionPage, CollectionControls } from "../../components/collection-page";
 /**
- * Runtime 管理页：在选定 Workspace 下列出设备、审批登记、配置授权/信任与服务账号令牌。离线 Agent 心跳状态只读展示。
- * 数据经 runtimeApi 与 workspaceApi.workspaces；切换空间清空本地表单状态。
+ * Runtime management page: under the selected Workspace it lists devices, approves enrollment, configures
+ * authorization/trust, and manages service account tokens. Offline Agent heartbeat status is display-only.
+ * Data flows through runtimeApi and workspaceApi.workspaces; switching spaces clears local form state.
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -23,7 +24,8 @@ import "./runtimes.css";
 type DeviceForm = "access" | "credential-delivery";
 
 /**
- * 将顶栏目录确认的空间交给设备与服务账号面板，权限判断与设备信任操作继续使用当前工作区的身份。
+ * Hands the space confirmed by the top-bar directory to the device and service-account panels; permission checks
+ * and device trust operations continue to use the current workspace identity.
  */
 export function RuntimePage({ form }: { form?: DeviceForm } = {}) {
     useAppLocale();
@@ -76,8 +78,10 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                     const generation = ++inspectGeneration.current;
                     void a.submit(
                         async () => {
-                            // 用户可以在检查期间继续修改登记码，因此旧请求即使成功也不能恢复已清空的预览或审批入口
-                            // ；空间切换仍由现有 signal 取消，不改变平台审批和权限协议。
+                            // The user may keep editing the enrollment code during inspection, so even a
+                            // successful stale request must not restore an already-cleared preview or approval entry;
+                            // space switching is still cancelled by the existing signal and does not change the
+                            // platform approval and permission protocol.
                             try {
                                 const candidate = await runtimeApi.inspect(code, signal);
                                 if (!signal?.aborted && generation === inspectGeneration.current) setPreview(candidate);
@@ -279,7 +283,8 @@ function MemberShares({
     const rows = members.data?.items ?? [];
     const shown = new Set(rows.map(({ userId }) => userId));
     const missing = [...new Set(selected)].filter((id) => !shown.has(id));
-    // 页外授权按成员标识精确补读，成功返回空页时保留可移除的条目，避免把请求失败当成成员已停用。
+    // Out-of-page authorizations are back-read precisely by member ID; a successful empty page keeps the removable
+    // entry, avoiding mistaking a failed request for a disabled member.
     const details = useQueries({
         queries: missing.map((userId) => ({
             queryKey: ["workspace", ws, "share-member", userId],

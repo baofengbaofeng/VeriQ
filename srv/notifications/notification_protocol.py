@@ -1,4 +1,8 @@
-"""收件箱已读水位绑定员工和序号，生产入口与历史协议夹具共用签名规则，同一安装下切换节点可继续校验。"""
+"""The inbox read watermark binds the employee and sequence; production entries.
+
+Historical protocol fixtures share the signing rules, so nodes can continue verifying after switching within the same
+installation.
+"""
 
 import json
 
@@ -9,13 +13,19 @@ _READ_THROUGH = "veriq_inbox_read_through_v1"
 
 
 def issue_read_through(secret: str, user_id: str, sequence: int) -> str:
-    """用收件箱专用签名域封装员工、当前可见水位和固定模式，后续批量已读只在该员工身份下解释同一回执。"""
+    """Wrap the employee, current visible watermark, and fixed mode in an inbox-specific signing domain.
+
+    Later bulk read-all actions interpret the same receipt only under that employee identity.
+    """
     payload = json.dumps([user_id, sequence, False], separators=(",", ":"))
     return sign_value(secret, _READ_THROUGH, payload).decode()
 
 
 def read_through_position(secret: str, user_id: str, token: str) -> int:
-    """核验回执签名、一天有效期、当前员工和固定模式，拒绝越界序号及布尔值，统一返回无效水位错误。"""
+    """Verify the receipt signature, one-day validity, current employee, and fixed mode; reject out-of-range sequences.
+
+    Booleans, and uniformly return an invalid-watermark error.
+    """
     if token and len(token) <= 4096:
         raw = verify_value(secret, _READ_THROUGH, token, max_age_days=1)
         if raw:

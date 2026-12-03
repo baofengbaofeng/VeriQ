@@ -1,7 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 
 /**
- * 旧发布定义只允许不同的 SQL 空白排版。完整保留引号内的字面值以及类型、约束和运算符标记。
+ * The legacy release definition only allows different SQL whitespace layout. Literals inside quotes and type,
+ * constraint, and operator tokens are preserved completely.
  */
 export function sqliteDdlTokens(sql: string): string[] {
     return sql.match(/'(?:[^']|'')*'|[A-Za-z0-9_]+|<=|[^ \t\r\n\f]/g) ?? [];
@@ -20,7 +21,8 @@ export function legacySqliteObjects(db: DatabaseSync, limit: number) {
 }
 
 /**
- * 用调用模块的固定发布 DDL 生成参考清单，包括由 SQLite 为业务主键建立的隐式索引。
+ * Generates a reference manifest from the fixed release DDL of the calling module, including implicit indexes SQLite
+ * creates for business primary keys.
  */
 export function releasedSqliteObjects(ddl: string[]) {
     const reference = new DatabaseSync(":memory:");

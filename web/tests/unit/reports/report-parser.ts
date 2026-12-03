@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { reportAuthentication, type ReportEvent } from "../../../src/features/reports/adapters";
 
 /**
- * 只有终态事件中符合契约的固定认证事实可以进入报告摘要，历史缺省和带浏览器原文的异常资料保持隐藏。
+ * Only contract-conforming fixed authentication facts on the terminal event may enter the report summary;
+ * historical defaults and exceptional material containing raw browser text stay hidden.
  */
 test("reports accept only bounded authentication facts on the terminal Attempt event", () => {
     const finish = {

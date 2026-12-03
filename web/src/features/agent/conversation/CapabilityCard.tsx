@@ -1,5 +1,6 @@
 /**
- * 每次点击都向该员工保存的轮次重新取得表单卡；宿主只收到验证后的内部目标，切换会话或离开页面会取消等待。
+ * Each click re-obtains the form card from the turn saved for that employee; the host receives only the verified
+ * internal target, and switching sessions or leaving the page cancels the wait.
  */
 import { useLayoutEffect, useRef, useState } from "react";
 import { useAppLocale } from "../../../i18n/locale";

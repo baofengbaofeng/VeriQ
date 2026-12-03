@@ -1,5 +1,6 @@
 /**
- * 管理页用真实账户、会话与授权工作区数据检查分页替换、筛选全量可见摘要以及空表布局，不伪造服务端游标。
+ * The admin page uses real accounts, sessions, and authorized workspace data to check page replacement,
+ * filter-wide visible summaries, and empty-table layout, without forging server cursors.
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -10,7 +11,8 @@ import { chooseLanguage } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
 /**
- * 通过共享下拉的可访问选项设置每页数量，后续用例用真实的列表响应和可见结果验证新设置。
+ * Set the page size through the shared dropdown's accessible options; later cases verify the new setting with
+ * real list responses and visible results.
  */
 async function choosePageSize(page: Page, label: string, size: string) {
     await page.getByRole("combobox", { name: label, exact: true }).click();
@@ -20,7 +22,8 @@ async function choosePageSize(page: Page, label: string, size: string) {
 const fixtureAdmin = { email: "browser-admin@example.com", password: "Browser password 123!" };
 
 /**
- * 通过正常账户路由测量密码表单，只提供合成账号的读取响应，不发出改密请求或写入任何真实账户。
+ * Measure the password form through the normal account route, providing only synthetic account read
+ * responses; no password-change request is sent and no real account is written.
  */
 test("password editing stays inside a centered modal on both viewport sizes", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -97,8 +100,10 @@ test("password editing stays inside a centered modal on both viewport sizes", as
 });
 
 /**
- * 创建动作从用户目录打开集中弹窗，并在真实服务拒绝重复邮箱时保留输入，让管理员可以直接更正后重新提交。
- * 保存成功和每次权限变化都核对服务回读，再检查用户可见的结果提示和焦点恢复。
+ * The create action opens a centralized modal from the user directory and preserves input when the real
+ * service rejects a duplicate email, so an administrator can correct it and resubmit directly.
+ * Both successful saves and every permission change verify the server read-back, then check the user-visible
+ * result notice and focus restoration.
  */
 test("user creation and changes are acknowledged from the directory", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -156,7 +161,8 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     await expect(create).toBeFocused();
 
     /**
-     * 相同邮箱始终从真正的目录查询定位；每次写入后继续操作该行，确认按钮和访问标记由重新读取的状态驱动。
+     * The same email is always located through a real directory query; continue operating on that row after
+     * each write, confirming that the button and access marker are driven by the re-read state.
      */
     await page.getByLabel("Search email or display name").fill(email);
     await page.getByRole("button", { name: "Apply filters", exact: true }).click();
@@ -174,7 +180,8 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     await expect(row.getByRole("button", { name: "Make admin", exact: true })).toBeEnabled();
 
     /**
-     * 在窄视口中切换暗色主题并读取真实列宽，确保长邮箱和操作列只在目录滚动区内扩展，页面本身不出现横向滚动。
+     * Switch to the dark theme in a narrow viewport and read real column widths, ensuring that long emails
+     * and the action column expand only within the directory scroll area, with no horizontal page scroll.
      */
     await page.getByRole("banner").getByRole("button", { name: "Dark mode", pressed: false }).click();
     await chooseLanguage(page, "zh");
@@ -375,7 +382,8 @@ test("workspace identity tables search across pages without displaying credentia
 });
 
 /**
- * 从可写的真实工作区切到归档状态，通过原有管理权限读取两份版本摘要和详情，确认归档后只剩读取入口。
+ * Switch a writable real workspace to the archived state, read both version summaries and details through
+ * existing admin permissions, and confirm that only read entries remain after archiving.
  */
 test("archived workspace shows authentication and credential versions read-only", async ({ page }) => {
     await installed(page);
@@ -419,7 +427,8 @@ test("archived workspace shows authentication and credential versions read-only"
     expect((await rejected.json()).code).toBe("WORKSPACE_ARCHIVED");
 
     /**
-     * 保存了实际返回的版本号，归档后必须观察到重新读取并查看同一版本，避免旧缓存掩盖失败的查询。
+     * Persist the actually returned version number; after archiving, observe a re-read of the same version,
+     * preventing a stale cache from masking a failed query.
      */
     const read = (name: string) =>
         page.waitForResponse(

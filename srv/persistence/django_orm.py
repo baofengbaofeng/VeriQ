@@ -1,4 +1,7 @@
-"""维护每个安装的 Django MySQL 别名，让授权、行锁、数据库时钟与业务写入在同一个事务内读取和提交。"""
+"""Maintain the Django MySQL alias for each installation so authorization, row locks, database clock.
+
+Business writes read and commit within the same transaction.
+"""
 
 from __future__ import annotations
 
@@ -19,7 +22,10 @@ if TYPE_CHECKING:
 
 
 def database_utc(alias: str) -> datetime:
-    """在当前连接读取微秒精度 UTC 作为期限和保留时间的比较基准，使多节点的判断不依赖各自的应用时钟。"""
+    """Read microsecond-precision UTC on the current connection as the comparison baseline for deadlines.
+
+    Retention times, so multi-node decisions do not depend on each node's application clock.
+    """
     with connections[alias].cursor() as cursor:
         cursor.execute("SELECT UTC_TIMESTAMP(6)")
         row = cursor.fetchone()
@@ -28,7 +34,10 @@ def database_utc(alias: str) -> datetime:
 
 
 def lock_native_installation(alias: str, *, nowait: bool = False) -> InstallationRow:
-    """在调用方当前事务内锁定安装单例，串行化授权变更、共享容量和操作回执，释放时点由外层事务控制。"""
+    """Lock the installation singleton within the caller's current transaction, serializing authorization changes.
+
+    Shared capacity, and operation receipts; the release point is controlled by the outer transaction.
+    """
     from srv.operations.models import InstallationRow
 
     return (
@@ -39,7 +48,10 @@ def lock_native_installation(alias: str, *, nowait: bool = False) -> Installatio
 
 
 def orm_alias(config: Settings, *, probe_timeout: int | None = None) -> str:
-    """按安装连接配置派生私有 Django 数据库别名，传递 MySQL 连接时限与 TLS 规则，拒绝无法保真的参数。"""
+    """Derive a private Django database alias from the installation connection configuration.
+
+    Passing MySQL connection timeouts and TLS rules, and rejecting parameters that cannot be faithfully preserved.
+    """
     setup_django()
     raw = config.database_url.get_secret_value()
     url = parse_mysql_url(raw)
@@ -57,7 +69,8 @@ def orm_alias(config: Settings, *, probe_timeout: int | None = None) -> str:
         socket = query.pop("unix_socket", None)
         host = socket or url.host or "127.0.0.1"
         if host == "localhost" and socket is None:
-            # mysqlclient 会把 localhost 解释为本地套接字，这里保留安装连接地址的 TCP 语义。
+            # mysqlclient interprets localhost as a local socket; preserve the TCP semantics of the installation
+            # connection address here.
             host = "127.0.0.1"
         for name in ("read_default_file", "read_default_group", "sql_mode"):
             if name in query:
@@ -71,7 +84,8 @@ def orm_alias(config: Settings, *, probe_timeout: int | None = None) -> str:
         if "local_infile" in query:
             options["local_infile"] = mysql_option_flag(query.pop("local_infile"))
         if "client_flag" in query:
-            # 调用方指定客户端标志时也要保留匹配行计数，使未改变字段值的更新仍返回匹配的行数。
+            # When the caller specifies client flags, also preserve matched-row counting so updates that do not change
+            # field values still return the matched row count.
             from MySQLdb.constants.CLIENT import FOUND_ROWS  # type: ignore[import-untyped]
 
             options["client_flag"] = int(str(query.pop("client_flag"))) | FOUND_ROWS
@@ -111,7 +125,10 @@ def orm_alias(config: Settings, *, probe_timeout: int | None = None) -> str:
 async def run_orm_connection[Result](
     alias: str, operation: Callable[[], Result]
 ) -> Result:
-    """在一个工作线程持有当前安装连接，调用和清理共用该物理会话，维护及就绪操作可在其上自行划分事务。"""
+    """Hold the current installation connection in a worker thread; the call.
+
+    Cleanup share the same physical session, and maintenance and readiness operations can divide transactions on it.
+    """
 
     def execute() -> Result:
         try:
@@ -129,7 +146,10 @@ async def run_orm_transaction[Result](
     lock_installation: bool = False,
     read_committed: bool = False,
 ) -> Result:
-    """在异步业务的一个同步阶段内复用同一 Django 连接，事务结束后归还连接，跨域写可先取得共同安装锁。"""
+    """Reuse the same Django connection within one synchronous phase of an asynchronous business operation.
+
+    Return it when the transaction ends; cross-domain writes may first acquire the common installation lock.
+    """
 
     def execute() -> Result:
         if read_committed:

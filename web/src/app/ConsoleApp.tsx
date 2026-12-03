@@ -1,8 +1,10 @@
 import { additionalResourceKinds, resourcePages } from "../features/resources/resource-routes";
 /**
- * Web 入口先探测安装状态再读取当前会话与账户，向 Auth 注入稳定刷新入口并按用户身份挂载各功能路由，使启动、重试和退出共
- * 享明确的异步结果发布边界。
- * 每个需空间作用域的路由用 user.id 作 Provider key，身份切换即清空查询与订阅。
+ * The Web entry first probes the installation state, then reads the current session and account, injects a stable
+ * refresh entry into Auth, and mounts feature routes per user identity, so startup, retry, and sign-out share explicit
+ * asynchronous result publication boundaries.
+ * Each route that needs workspace scope uses user.id as the Provider key, so an identity switch clears queries and
+ * subscriptions.
  */
 
 import { tx, useAppLocale } from "../i18n/locale";
@@ -53,8 +55,9 @@ export function ConsoleApp() {
         loadGeneration = useRef(0),
         logoutIntent = useRef<number | null>(null);
     /**
-     * 会话探测与账户读取共用调用者分配的身份代次，每个 await 后都检查当前归属；过期事件先清除身份，旧成功及旧异常均不
-     * 能重新发布已失效的账户或故障状态。
+     * Session probing and account reading share the identity generation assigned by the caller, and ownership is
+     * checked after every await; an expired event clears the identity first, and neither a stale success nor a stale
+     * exception can republish an invalidated account or failure state.
      */
     const readIdentity = useCallback(async (request: number): Promise<void> => {
         const current = () => mounted.current && identityGeneration.current === request;
@@ -71,8 +74,10 @@ export function ConsoleApp() {
         }
     }, []);
     /**
-     * 稳定刷新入口只在退出意图仍拥有当前身份代次时拒绝旧操作回调，防止其抢走退出发布权；真实会话过期使旧意图失效后，后
-     * 来的成功登录可立即建立新身份而不必等待旧退出响应。
+     * The stable refresh entry rejects stale operation callbacks only while the logout intent still owns the current
+     * identity generation, preventing them from stealing logout publication rights; after a real session expiry
+     * invalidates the old intent, a later successful login can establish a new identity immediately without waiting
+     * for the old logout response.
      */
     const refresh = useCallback(async (): Promise<void> => {
         if (logoutIntent.current === identityGeneration.current) return;
@@ -80,8 +85,9 @@ export function ConsoleApp() {
         await readIdentity(++identityGeneration.current);
     }, [readIdentity]);
     /**
-     * 安装探测的所有权独立于身份探测，因此本轮匿名会话的正常 401 仍可完成启动；新的刷新、退出或卸载会使旧启动失效，防
-     * 止旧 Retry 覆盖当前就绪或失败状态。
+     * Installation probing owns its generation independently of identity probing, so a normal 401 from this anonymous
+     * session can still complete startup; a new refresh, sign-out, or unmount invalidates the old startup, preventing
+     * a stale Retry from overwriting the current ready or failure state.
      */
     const load = useCallback(async (): Promise<void> => {
         const request = ++loadGeneration.current;
@@ -115,8 +121,9 @@ export function ConsoleApp() {
         };
     }, [load]);
     /**
-     * 退出意图在发送请求前就撤销旧身份读取的发布权，随后复用同一代次探测真正的退出结果；只有仍归属于这次退出的异常可以
-     * 显示失败，避免旧 catch 干扰后续登录。
+     * The logout intent revokes the publication right of the old identity read before sending the request, then
+     * reuses the same generation to probe the actual logout result; only exceptions still owned by this logout can
+     * display a failure, avoiding a stale catch interfering with a subsequent login.
      */
     const logout = useCallback(async (): Promise<void> => {
         const request = ++identityGeneration.current;
@@ -154,7 +161,8 @@ export function ConsoleApp() {
             </main>
         );
     const shell = (invitation?: React.ReactNode) => {
-        // 认证页：独立全屏分栏，访客不挂载 Workspace 上下文与应用外壳，登录初始化与重置统一由 AuthLayout 居中承载。
+        // Authentication pages: an independent full-screen split layout; guests do not mount the Workspace context or
+        // the app shell, and login initialization and reset are centered consistently by AuthLayout.
         const authRoutes = (
             <Route element={<AuthLayout />}>
                 <Route path="/setup" element={<Setup />} />
@@ -166,7 +174,8 @@ export function ConsoleApp() {
                 <Route path="/reset/confirm" element={<ResetConfirm />} />
             </Route>
         );
-        // 已登录功能页：保留 Workspace 上下文与应用外壳，按用户身份重挂载以清空查询与订阅，邀请与兜底路由同组渲染。
+        // Signed-in feature pages: keep the Workspace context and app shell, remount per user identity to clear
+        // queries and subscriptions, and render invitations and fallback routes in the same group.
         const consoleRoutes = (
             <Route
                 element={
@@ -227,7 +236,8 @@ export function ConsoleApp() {
                 />
             </Route>
         );
-        // 浏览器使用自己的登录分区；在固定表单地址原地登录，只恢复当前内部页面而不接受任何嵌套跳转地址。
+        // The browser uses its own sign-in partition; sign in in place at the fixed form address, restoring only the
+        // current internal page and accepting no nested redirect address.
         if (
             !user &&
             initialized &&

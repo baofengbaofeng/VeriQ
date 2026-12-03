@@ -1,6 +1,7 @@
 /**
- * 将资产快照的模式、摘要与依赖语义检查汇合为问题列表，并构造供源码发射使用的类型化执行计划。
- * 分析过程可在报告问题后继续构造计划；发射方必须先确认问题列表为空。
+ * Merges schema, digest, and dependency semantic checks for asset snapshots into an issue list, and
+ * builds the typed execution plan used for source emission.
+ * Analysis may continue building the plan after reporting issues; emitters must first confirm the issue list is empty.
  */
 
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -26,18 +27,22 @@ import {
 import { validateDataset } from "./dataset.js";
 import { accepts, pointerKey, sha256, valueType, wireId, resolvePointer, type ValidationIssue } from "./dependency.js";
 /**
- * 断言展开预算同时计入模板调用与叶子节点，在每个用例或独立库的分析中累计，限制重复模板图的访问量。
+ * The assertion expansion budget counts both template invocations and leaf nodes, accumulating across
+ * analysis of each case or standalone library, limiting visits to repeated template graphs.
  */
 export const MAX_EXPANDED_ASSERTIONS = 5000;
 import type { CompiledAssertion, CompiledStep, CompiledCase } from "@veriq/contracts";
 /**
- * 从契约包再导出编译计划类型，使编译器调用方和执行端共享步骤阶段、源路径及模板参数栈的结构定义。
+ * Re-exports compilation plan types from the contracts package so compiler callers and the execution
+ * side share the structural definitions of step phases, source paths, and template parameter stacks.
  */
 export type { CompiledAssertion, CompiledStep, CompiledCase } from "@veriq/contracts";
 export { validateDataset };
 /**
- * 符号仅描述静态类型及属性可见性，联合候选与沿路径传播的可选标记用于拒绝可能缺值或类型不兼容的绑定。
- * properties 保存可推断的对象属性；它不承载实际数据，也不替代运行时的存在性与模式校验。
+ * Symbols describe only static types and property visibility; union candidates and optional markers
+ * propagated along paths reject bindings that may be missing values or have incompatible types.
+ * properties holds inferable object properties; it carries no actual data and does not replace the
+ * runtime existence and schema checks.
  */
 interface SymbolType {
     type: ValueType;
@@ -46,10 +51,14 @@ interface SymbolType {
     properties?: Map<string, SymbolType>;
 }
 /**
- * 作用域携带数据与变量符号、目录绑定和页面名称，递归调用按各字段的可见范围复制或共享这些分析状态。
- * 参数调用复制 data，流程共享 vars 与断言预算；步骤递归另复制 pages，子流程页面声明不会回传父层。
- * 独立库通过 library 容许调用方提供外部名称，localDefinitions 仍约束库内提取变量的定义顺序。
- * externalObservers 使独立模板暂缓检查观察器来源，具体用例展开时再按当前步骤验证。
+ * A scope carries data and variable symbols, catalog bindings, and page names; recursive calls copy or
+ * share this analysis state according to each field's visible range.
+ * Parameter calls copy data, while flows share vars and the assertion budget; step recursion additionally
+ * copies pages, and child-flow page declarations do not propagate to the parent layer.
+ * Standalone libraries use library to let the caller supply external names, while localDefinitions still
+ * constrains the definition order of variables extracted inside the library.
+ * externalObservers defers checking observer origins for standalone templates until a concrete case
+ * expands and validates them against the current step.
  */
 interface Scope {
     pages?: Set<string>;
@@ -67,15 +76,18 @@ interface Scope {
     };
 }
 /**
- * 分析结果同时保存问题与已构造的用例计划；存在问题时计划可能不完整，调用方不能据此直接发射可执行产物。
+ * The analysis result stores both issues and constructed case plans; when issues exist the plan may be
+ * incomplete, so callers must not emit executable artifacts from it.
  */
 export interface Analysis {
     issues: ValidationIssue[];
     cases: CompiledCase[];
 }
 /**
- * 先校验快照模式，再核对源码及文档摘要并分析所有资产；返回问题与执行计划，供编译发射和诊断投影共用。
- * 模式错误或源码规范化异常会提前返回；摘要不匹配则记入问题后继续收集语义错误。
+ * First validates the snapshot schema, then verifies source and document digests and analyzes all assets;
+ * returns issues and the execution plan for both compilation emission and diagnostic projection.
+ * Schema errors or source canonicalization exceptions return early; a digest mismatch is recorded as an
+ * issue before continuing to collect semantic errors.
  */
 export function analyze(snapshot: AssetSnapshotV1): Analysis {
     const issues: ValidationIssue[] = validateSchema("AssetSnapshotV1", snapshot);
@@ -93,7 +105,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         return { issues, cases };
     }
     /**
-     * 源码摘要覆盖契约定义的源投影，单份文档摘要另绑定资产种类与文档；两者分别核对并保留各自的问题位置。
+     * The source digest covers the contract-defined source projection, while each document digest additionally
+     * binds the asset kind and document; both are verified separately and keep their own issue locations.
      */
     const assets = new Map<string, AssetVersionV1>();
     const edges = new Map<string, Set<string>>();
@@ -108,7 +121,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             fail("DOCUMENT_HASH_MISMATCH", p + "/sha256");
     }
     /**
-     * 引用检查同时登记有向依赖边，缺失版本或种类不符仍保留边记录，末尾据根节点判断快照中资产是否可达。
+     * Reference checks also register directed dependency edges; a missing version or kind mismatch still keeps
+     * the edge record, and at the end the root nodes determine whether snapshot assets are reachable.
      */
     function ref(owner: string, id: string, kind: AssetVersionV1["kind"], p: string): AssetVersionV1 | undefined {
         edges.get(owner)?.add(id);
@@ -118,8 +132,10 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         else return found;
     }
     /**
-     * 独立发布允许空的参考数据集。CASE 默认引用或 SUITE 覆盖真正用作矩阵时，零行会使执行任务消失，须明确拒绝。
-     * 引用缺失和种类不匹配由引用校验处理，这里只报告合法数据集不能驱动矩阵这一问题。
+     * Standalone publishing allows an empty reference dataset. When a CASE default reference or SUITE override is
+     * actually used as the matrix, zero rows make execution tasks disappear, so it must be rejected explicitly.
+     * Missing references and kind mismatches are handled by reference validation; here only the problem that a
+     * valid dataset cannot drive the matrix is reported.
      */
     function checkMatrixDataset(dataset: AssetVersionV1 | undefined, path: string) {
         if (
@@ -141,7 +157,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
     for (const id of snapshot.entryCaseVersionIds)
         if (assets.get(id)?.kind !== "CASE") fail("INVALID_ENTRY_CASE", "/entryCaseVersionIds", id);
     /**
-     * 验证目标将根资源与入口集合关联起来：用例要求唯一对应入口，套件比较去重后的用例集合，库目标要求零入口。
+     * The validation target associates the root resource with the entry set: cases require exactly one matching
+     * entry, suites compare the deduplicated case set, and library targets require zero entries.
      */
     if (snapshot.validationTarget) {
         const t = snapshot.validationTarget;
@@ -159,7 +176,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             fail("INVALID_VALIDATION_TARGET", "/validationTarget");
     }
     /**
-     * 无显式验证目标时只接受一个与入口集合对应的套件根，以其变体数据分析用例；显式用例目标保留自身数据上下文。
+     * Without an explicit validation target, only one suite root corresponding to the entry set is accepted, and
+     * its variant data is used to analyze cases; an explicit case target keeps its own data context.
      */
     let suiteRoot: Extract<AssetVersionV1, { kind: "SUITE" }> | undefined;
     if (snapshot.validationTarget) {
@@ -176,7 +194,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         else suiteRoot = roots[0];
     }
     /**
-     * 预收集流程内及有界嵌套流程的提取名称，让独立库能区分尚未定义的本地变量与允许由未来调用方提供的变量。
+     * Pre-collects extraction names inside flows and bounded nested flows, so a standalone library can distinguish
+     * local variables not yet defined from variables that a future caller may supply.
      */
     function localDefinitions(list: StepV1[], seen = new Set<string>()): Set<string> {
         const names = new Set(list.flatMap((step) => (step.extract ?? []).map((e) => e.to)));
@@ -194,7 +213,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         return { type };
     }
     /**
-     * 从模式声明与本地引用推断值类型，保留类型联合和对象必填属性信息；未写类型时以所有候选类型表达不确定性。
+     * Infers value types from schema declarations and local references, preserving type unions and required object
+     * properties; when no type is written, all candidate types express the uncertainty.
      */
     function schemaSymbol(schema: unknown, root: unknown = schema, seen = new Set<string>()): SymbolType | undefined {
         if (!schema || typeof schema !== "object" || Array.isArray(schema)) return;
@@ -223,7 +243,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         return out;
     }
     /**
-     * 逐行合并数据集实际值的嵌套属性类型，并把仅部分行存在的属性标为可选，避免单行样例掩盖其它冻结行的缺值。
+     * Merges nested property types of actual dataset values row by row, marking properties present in only some
+     * rows as optional so a single-row sample cannot mask missing values in other frozen rows.
      */
     function dataSymbol(values: JsonValue[]): SymbolType {
         const types = [...new Set(values.map(valueType))];
@@ -244,8 +265,11 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         return result;
     }
     /**
-     * 完整占位符保留符号路径原类型，嵌入文本拒绝对象、数组与空值；可选祖先传播缺值风险，预期类型须兼容全部候选。
-     * 数组与对象只递归检查显式绑定值；这里不执行表达式，也不读取运行时变量的实际内容。
+     * Full placeholders preserve the original type of the symbol path, while embedded text rejects objects,
+     * arrays, and null; optional ancestors propagate missing-value risk, and the expected type must accept all
+     * candidates.
+     * Arrays and objects only recursively check explicit binding values; no expressions are evaluated here, and
+     * no runtime variable contents are read.
      */
     function binding(v: unknown, scope: Scope, p: string, expected?: ValueType): SymbolType | undefined {
         if (typeof v === "string") {
@@ -293,8 +317,11 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         return result;
     }
     /**
-     * 夹具输入中的变量值在此尚未知，只校验可确定的类型与结构；不含变量的子树结合冻结数据行交给原模式位置验证。
-     * 本地引用保留在同一模式根下；依赖未知值的完整约束留待组装与执行端使用实际值验证。
+     * Variable values in fixture input are not yet known here, so only determinable types and structure are
+     * checked; subtrees without variables, combined with frozen data rows, are verified at the original schema
+     * position.
+     * Local references stay under the same schema root; complete constraints that depend on unknown values remain
+     * for assembly and the execution side to verify with actual values.
      */
     function fixtureInput(
         input: JsonValue,
@@ -352,7 +379,9 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                 const declared =
                     properties && typeof properties === "object" && !Array.isArray(properties) ? properties : {};
                 /**
-                 * 对象键由输入字面结构确定，即使某些属性值仍依赖变量，也能立即验证必填键、属性数量和键名等结构约束。
+                 * Object keys are determined by the input literal structure, so even when some property values still
+                 * depend on variables, structural constraints such as required keys, property count, and key names
+                 * can be verified immediately.
                  */
                 const shape = Object.fromEntries(
                     ["required", "minProperties", "maxProperties", "propertyNames", "dependentRequired"]
@@ -363,7 +392,9 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                         ]),
                 );
                 /**
-                 * 额外键是否允许也受模式属性匹配影响，这里交给模式校验器，并在后续递归中验证每个命中的属性值约束。
+                 * Whether extra keys are allowed is also affected by schema property matching; this is delegated to
+                 * the schema validator here, and each matched property value constraint is verified in the subsequent
+                 * recursion.
                  */
                 const patterns = definition.patternProperties;
                 const patternKeys =
@@ -423,7 +454,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         visit(input, schema, "", path);
     }
     /**
-     * 参数实参在调用方当前作用域检查，随后仅复制数据名称表并覆盖已声明参数，保留调用前的变量表和共享预算。
+     * Parameter arguments are checked in the caller's current scope, then only the data name table is copied and
+     * declared parameters are overridden, preserving the pre-call variable table and shared budget.
      */
     function params(
         declared: ParameterTypes | undefined,
@@ -451,7 +483,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         }
     }
     /**
-     * 目标键先受已固定目录的可见集合约束，再校验该元素及其祖先作用域的动态记录键与角色名称都能解析为字符串。
+     * Target keys are first constrained by the visible set of the fixed catalog, then the dynamic record keys and
+     * role names of that element and its ancestor scopes are verified to resolve to strings.
      */
     function target(key: string, scope: Scope, p: string): void {
         if (scope.catalog && !scope.catalog.has(key)) fail("UNKNOWN_ELEMENT", p);
@@ -462,8 +495,10 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             fail("UNKNOWN_OBSERVER", p, source);
     }
     /**
-     * 模板展开保留外层到内层的实参栈与叶子源路径，执行端据此恢复断言数据作用域；模板警告级别会向叶子传播。
-     * 递归栈分别限制模板环与五层深度，所有调用和叶子在访问前消耗同一断言预算。
+     * Template expansion preserves the argument stack from outer to inner layers and the leaf source path, so the
+     * execution side can restore the assertion data scope; template warning severity propagates to leaves.
+     * The recursion stack separately limits template cycles and five-level depth, and all invocations and leaves
+     * consume the same assertion budget before being visited.
      */
     function assertions(
         list: AssertionV1[],
@@ -602,8 +637,10 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         return result;
     }
     /**
-     * 步骤展开为每次流程调用保留包装节点和子计划，调用边界也消耗五百步预算；流程环与五层深度另行检查。
-     * 前置断言先分析，流程子步骤随后共享变量表，当前步骤提取再加入符号表，最后分析后置断言。
+     * Step expansion keeps a wrapper node and sub-plan for each flow invocation, and call boundaries also consume
+     * the five-hundred-step budget; flow cycles and five-level depth are checked separately.
+     * Pre-assertions are analyzed first, flow child steps then share the variable table, the current step's
+     * extractions are added to the symbol table, and post-assertions are analyzed last.
      */
     function steps(
         list: StepV1[],
@@ -637,13 +674,15 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                 break;
             }
             /**
-             * 仅网络观察器可作为请求或响应来源，事件监听器与其一起检查名称重复；前置断言使用尚未注册观察器的空集合。
+             * Only network observers can serve as request or response sources, and event listeners are checked for
+             * duplicate names alongside them; pre-assertions use an empty set of not-yet-registered observers.
              */
             const obs = new Set((s.observers ?? []).filter((o) => "method" in o).map((o) => o.id));
             unique([...(s.observers ?? []).map((o) => o.id)], path + "/observers");
             const before = assertions(s.beforeAssertions ?? [], owner, scope, new Set(), path + "/beforeAssertions");
             /**
-             * 动作所选页面必须来自此前声明，当前步骤的新页面监听名称随后才加入作用域，供其后置断言及后续步骤引用。
+             * The page selected by an action must have been declared earlier; new page listener names from the
+             * current step are then added to the scope for its post-assertions and later steps to reference.
              */
             if (s.pageKey && !scope.pages?.has(s.pageKey) && !scope.library)
                 fail("UNKNOWN_PAGE_KEY", path + "/pageKey");
@@ -702,8 +741,11 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                     );
             }
             /**
-             * 流程内提取已通过共享变量表对后续分析可见，包装步骤的提取在子流程之后登记，并按必填声明标记是否可能缺值。
-             * 当前展开的步骤只将自身提取符号交给后置断言；模板完整传参沿用同一符号，字面值或内层覆盖会另建符号。
+             * Extractions inside a flow are already visible to later analysis through the shared variable table;
+             * wrapper-step extractions are registered after the child flow and marked as possibly missing according
+             * to the required declaration.
+             * The currently expanded step exposes only its own extraction symbols to post-assertions; complete
+             * template arguments reuse the same symbol, while literals or inner overrides create a separate symbol.
              */
             const observedFields = new Map<SymbolType, { source: string; pointer: string }>();
             for (const [j, e] of (s.extract ?? []).entries()) {
@@ -721,7 +763,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                 path + "/afterAssertions",
             );
             /**
-             * 写用例关键步骤须有非警告响应字段业务断言，允许相等、集合归属或包含操作；状态码或界面断言不满足此处。
+             * A critical step in a write case must have a non-warning response-field business assertion, allowing
+             * equality, set membership, or containment operations; status-code or UI assertions do not satisfy this.
              */
             if (
                 write &&
@@ -735,8 +778,11 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             )
                 fail("MISSING_BUSINESS_ASSERTION", path);
             /**
-             * 后置断言按是否依赖本步新变量分流；实参栈、预期值、查询及继承目录绑定都参与检查，响应模式内容保持字面值。
-             * 无依赖项进入 responseAssertions，执行端先验证响应再提取；依赖项进入 after，在提取赋值后执行。
+             * Post-assertions are split by whether they depend on variables new in this step; the argument stack,
+             * expected values, queries, and inherited catalog bindings all participate in the check, while response
+             * schema content stays literal.
+             * Independent items go into responseAssertions, where the execution side validates the response before
+             * extraction; dependent items go into after, executed after extraction assignment.
              */
             const extracts = new Set((s.extract ?? []).map((e) => e.to));
             const usesExtract = (value: unknown): boolean =>
@@ -754,7 +800,9 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                 (a.assertion.type === "eventually" && usesExtract(a.assertion.query)) ||
                 ("target" in a.assertion && usesExtract(scope.locatorBindings?.get(a.assertion.target) ?? []));
             /**
-             * 动作载荷移除原断言列表以免执行端重复运行，步骤及断言传输标识均由展开路径派生，保留原标识供报告映射。
+             * The action payload removes the original assertion lists to avoid duplicate execution; step and
+             * assertion wire identifiers are both derived from the expansion path, preserving the original
+             * identifiers for report mapping.
              */
             const { beforeAssertions: _before, afterAssertions: _after, ...action } = s;
             out.push({
@@ -775,7 +823,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             const d = a.document;
             const c = ref(a.versionId, d.catalogVersionId, "ELEMENT_CATALOG", p + "/catalogVersionId");
             /**
-             * 同一用例可能由套件覆盖为多种数据上下文，每种有效数据集都重新分析类型与变量；最终只保留第一份用例计划。
+             * The same case may be overridden by a suite into multiple data contexts, and each valid dataset
+             * re-analyzes types and variables; only the first case plan is ultimately kept.
              */
             const variants = suiteRoot?.document.cases.filter((c) => c.versionId === a.versionId);
             if (d.datasetVersionId) {
@@ -839,8 +888,10 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                     }
                 } else if (dataset?.source.kind === "STATIC") {
                     /**
-                     * 冻结行决定矩阵中的可能值：缺失字段使绑定可缺失，显式空值保留为联合成员，声明类型仍约束取值。
-                     * 按实际值收集列，避免为大量稀疏字段重复扫描整个行数组。
+                     * Frozen rows determine possible values in the matrix: a missing field makes the binding possibly
+                     * missing, an explicit null remains a union member, and the declared type still constrains values.
+                     * Columns are collected by actual value to avoid repeatedly scanning the entire row array for
+                     * many sparse fields.
                      */
                     const columns = new Map<string, JsonValue[]>();
                     for (const row of dataset.source.rows)
@@ -860,7 +911,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                     }
                 }
                 /**
-                 * 夹具输入只能使用数据行和已声明的初始变量，先检查输入再引入输出属性；输出模式须能声明单一对象类型。
+                 * Fixture input may use only data rows and declared initial variables; check the input first before
+                 * introducing output properties; the output schema must declare a single object type.
                  */
                 if (d.fixtureVersionId) {
                     const f = ref(a.versionId, d.fixtureVersionId, "FIXTURE", p + "/fixtureVersionId");
@@ -927,8 +979,11 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
                     ),
                 }));
                 /**
-                 * 持久化检查点按顶层定位，嵌套关键写入归入包装步骤排序；检查点不得早于最后写入，同位置须含最终查询。
-                 * 有效证明要求非警告断言：导航或重载后的界面检查、GET 请求的响应字段，或契约限定的最终一致性查询。
+                 * Persistence checkpoints are located at the top level, and nested critical writes are folded into
+                 * wrapper-step ordering; a checkpoint must not precede the last write, and the same position must
+                 * contain the final query.
+                 * Valid evidence requires a non-warning assertion: a UI check after navigation or reload, a response
+                 * field of a GET request, or a contract-limited eventual-consistency query.
                  */
                 if (d.kind === "WRITE") {
                     const index = d.steps.findIndex((s) => s.id === d.persistenceCheckpointStepId);
@@ -997,7 +1052,9 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
             }
         } else if (a.kind === "FLOW") {
             /**
-             * 独立流程按声明参数建立数据符号，目录及非本地变量可来自调用方；具体用例展开时再用实际调用上下文校验。
+             * A standalone flow builds data symbols from declared parameters, while the catalog and non-local
+             * variables may come from the caller; when a concrete case expands, it is validated again against the
+             * actual invocation context.
              */
             const scope: Scope = {
                 data: new Map(Object.entries(a.document.parameters ?? {}).map(([k, v]) => [k, sym(v)])),
@@ -1062,7 +1119,9 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
         }
     }
     /**
-     * 身份配置库存必须精确对应环境声明的适配器版本，同时核对所属空间与配置摘要；这里不解析秘密或校验外部账户。
+     * The identity configuration inventory must exactly correspond to the adapter versions declared by the
+     * environment, and the owning space and configuration digest are also verified; secrets are not parsed here and
+     * external accounts are not checked.
      */
     const expectedAdapters = new Set(
         snapshot.assets.flatMap((a) =>
@@ -1087,7 +1146,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
     for (const id of expectedAdapters)
         if (!adapters.some((a) => a.versionId === id)) fail("AUTH_ADAPTER_REQUIRED", "/authAdapters");
     /**
-     * 从验证目标或所选用例入口遍历已登记引用，并纳入唯一推断的套件根；未被任何根到达的资产作为多余闭包内容报告。
+     * Traverses registered references from the validation target or the selected case entries and includes the
+     * uniquely inferred suite root; assets not reached by any root are reported as excess closure content.
      */
     const reachable = new Set<string>();
     const visit = (id: string) => {
@@ -1103,7 +1163,8 @@ export function analyze(snapshot: AssetSnapshotV1): Analysis {
     return { issues, cases };
 }
 /**
- * 只需问题列表的调用方使用此入口，它直接返回完整分析中的问题；编译发射另取同次分析计划并拒绝任何非空问题。
+ * Callers that only need the issue list use this entry, which directly returns the issues from the full analysis;
+ * compilation emission separately takes the same analysis plan and rejects any non-empty issues.
  */
 export function validate(snapshot: AssetSnapshotV1): ValidationIssue[] {
     return analyze(snapshot).issues;

@@ -15,8 +15,9 @@ const validMetrics = (): Metric[] => [
 ];
 
 /**
- * 这里只提供官方接口的最小受控指标以验证角色拒绝契约，不读取或终止这些数字对应的宿主进程；实际驱动必须先通过同一函数的
- * 两次验证，之后才可启动固定 pidfd 辅助器。
+ * This provides only the minimal controlled metrics from official interfaces to verify the role rejection contract,
+ * and does not read or terminate the host processes behind these numbers; the actual driver must first pass the same
+ * function's two-step verification before the fixed pidfd helper may start.
  */
 function source(metrics: Metric[] = validMetrics(), windowId = 1, contentsId = 1): RendererRoleSource {
     return {
@@ -37,8 +38,9 @@ function source(metrics: Metric[] = validMetrics(), windowId = 1, contentsId = 1
 }
 
 /**
- * 官方 Browser/Tab 对应同一主窗 PID 且创建时间稳定时才返回完整目标，第二次验证必须接受完全相同的快照；这个纯角色检查没
- * 有信号能力，不能用通过结果代替实际 Electron 故障恢复。
+ * Full target returned only when the official Browser/Tab roles match the same main-window PID with stable creation
+ * times, and the second verification must accept an identical snapshot; this pure role check has no signaling
+ * capability, so a passing result cannot replace actual Electron fault recovery.
  */
 test("official Browser and Tab metrics bind a stable app renderer", () => {
     const initial = rendererTarget(source());
@@ -50,8 +52,9 @@ test("official Browser and Tab metrics bind a stable app renderer", () => {
 });
 
 /**
- * 缺少任一官方进程指标、同 PID 重复指标或 Browser/Tab 角色错误都必须拒绝，不能根据进程标题包含某个单词补全身份；拒绝发
- * 生在产生可供信号辅助器使用的目标快照之前。
+ * Missing any official process metric, duplicate metrics for the same PID, or a wrong Browser/Tab role must all be
+ * rejected, and identity cannot be completed just because a process title contains a word; rejection happens before
+ * any target snapshot usable by the signal helper is produced.
  */
 test("missing duplicate and wrong official roles are rejected", () => {
     const [main, renderer] = validMetrics();
@@ -69,8 +72,9 @@ test("missing duplicate and wrong official roles are rejected", () => {
 });
 
 /**
- * 创建时间必须为正且有限，零、负数与非数值不能被当作缺省身份；主进程和 renderer 分别验证，避免某一端时间无效时仍把另一
- * 端的正确 PID 当作足够的故障授权。
+ * Creation times must be positive and finite; zero, negative and non-numeric values cannot be treated as a default
+ * identity. The main process and renderer are validated separately, so an invalid time on one side cannot let the
+ * other side's correct PID stand in as sufficient fault authorization.
  */
 test("both official creation times must be positive and finite", () => {
     for (const index of [0, 1]) {
@@ -83,8 +87,9 @@ test("both official creation times must be positive and finite", () => {
 });
 
 /**
- * 监听安装后的第二次采样必须继续指向原窗口、内容和两个创建时间，任一漂移都不能继续发送故障信号；多个窗口或非应用 URL
- * 也拒绝，避免把 Trace 或其它页面误当目标。
+ * After the listener is installed, the second sample must still point to the original window, contents and both
+ * creation times, and any drift must stop further fault signals; multiple windows or non-app URLs are also rejected
+ * so that Trace or other pages are not mistaken for the target.
  */
 test("changed official identity or app window is rejected on revalidation", () => {
     const initial = rendererTarget(source());
@@ -116,7 +121,8 @@ test("changed official identity or app window is rejected on revalidation", () =
 });
 
 /**
- * 重附着端点只能来自有限的 Chromium 私有端口文件，固定回环主机与严格浏览器路径；拒绝超界或混入 URL 的内容而不回显能力。
+ * The reattach endpoint may come only from a bounded Chromium private port file, with a fixed loopback host and a
+ * strict browser path; out-of-range content or embedded URLs are rejected without echoing the capability.
  */
 test("recovered driver accepts only bounded loopback Chromium port records", () => {
     const path = "/devtools/browser/12345678-1234-4234-8234-123456789abc";
@@ -140,7 +146,8 @@ test("recovered driver accepts only bounded loopback Chromium port records", () 
 });
 
 /**
- * 重附着页面由官方 target 反查原窗口和新 renderer，并核对 webContents 与主进程，任一身份漂移都拒绝。
+ * The reattach page resolves the original window and new renderer through the official target and checks webContents
+ * against the main process, rejecting any identity drift.
  */
 test("recovered driver rejects cross-target or replaced native identities", () => {
     const proof = {
@@ -206,7 +213,8 @@ test("recovered driver rejects cross-target or replaced native identities", () =
 });
 
 /**
- * 新驱动身份验证不接受仍然指向旧 renderer 的伪恢复记录，非法 target 格式和非应用 URL 也不能经反查结果自证有效。
+ * New driver identity verification does not accept a fake recovery record that still points to the old renderer, and
+ * neither an invalid target format nor a non-app URL can prove itself valid through the reverse lookup.
  */
 test("driver recovery proof cannot retain the crashed renderer or change the app origin", () => {
     const proof = {

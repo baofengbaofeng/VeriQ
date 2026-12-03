@@ -23,7 +23,8 @@ type Entry = {
 const ttl = 30 * 60 * 1000;
 
 /**
- * 二进制工作副本在工作线程中解码，先限制传输字节再执行与数组输入相同的完整验证及原子替换规则。
+ * Binary working copies are decoded in the worker thread, limiting transfer bytes first before applying the same full
+ * validation and atomic replacement rules as array input.
  */
 function decodeRows(input: unknown): unknown {
     if (!(input instanceof Uint8Array)) return input;
@@ -36,7 +37,8 @@ function decodeRows(input: unknown): unknown {
 }
 
 /**
- * 按工作副本的业务类型选择可搜索的显示列，映射表中尚未识别的列优先，并保留原表内各组的相对顺序。
+ * Selects searchable display columns by the working copy's business type, preferring columns not yet recognized in the
+ * mapping table and retaining the relative order of each group in the original table.
  */
 function searchText(kind: string, value: unknown) {
     if (kind === "DATASET_FIELDS" && Array.isArray(value) && value.length === 2)
@@ -59,13 +61,15 @@ function strings(values: unknown[]) {
     return values.join("\n").toLowerCase();
 }
 /**
- * 受控工作副本完全驻留主进程内存，窗口与工作区之外无法复用标识。先完整验证替换内容再变更版本。
+ * Controlled working copies reside entirely in main-process memory, and identifiers cannot be reused outside the window
+ * and workspace. Replacement content is fully validated before the version changes.
  */
 export class LocalTables {
     private readonly entries = new Map<string, Entry>();
     constructor(private readonly now = Date.now) {}
     /**
-     * 所有调用共用有限动作、字段与修订校验，调用者的工作区授权由可信宿主在进入此函数前确定。
+     * All calls share limited action, field, and revision validation, and the caller's workspace authorization is
+     * determined by the trusted host before entering this function.
      */
     dispatch(owner: string, input: unknown) {
         const raw = object(input);
@@ -276,7 +280,8 @@ export class LocalTables {
         const filtered = Boolean(q) || rowType !== undefined;
         const items = filtered ? [] : entry.rows.slice(start, end);
         let total = filtered ? 0 : entry.rows.length;
-        // 搜索只保留请求页的匹配项并累计同一份结果总数，超出最后一页时仍返回已计算的真实总数。
+        // Search retains only matching items on the requested page and accumulates the total in the same result; when
+        // past the last page it still returns the real total already computed.
         if (filtered)
             for (const [index, row] of entry.rows.entries()) {
                 if (rowType !== undefined && object(row.value).type !== rowType) continue;
@@ -299,7 +304,8 @@ export class LocalTables {
     }
 }
 /**
- * 导入预检先核验候选文档和列映射，再通过共享契约返回行号与字段诊断，整次校验在主进程内存中完成。
+ * Import preflight first verifies the candidate document and column mapping, then returns row and field diagnostics
+ * through the shared contract; the entire validation completes in main-process memory.
  */
 export function localPreflight(input: unknown) {
     const { dataset, columns } = parseSchema("TableImportPreviewRequest", input);

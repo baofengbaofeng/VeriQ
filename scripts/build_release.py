@@ -1,9 +1,11 @@
-"""VeriQ 发行编排器按前端检查构建、完整暂存、服务检查测试、wheel、干净安装和原子输出顺序执行，所有阶段以同一源码及锁文件
-身份绑定；失败证据保留在 work，而成功指针最后才切换。
+"""Run release phases in order, binding every phase to the same source and lock-file identity.
 
-应急跳过只影响动态测试，不影响类型、格式、注释或包完整性门禁。构建独占锁覆盖所有共享暂存文件，取消也不会产生成功
-release.json。正常发布要求在 Ubuntu24.04 x64 与 Python3.12 上实际验证。
-容器镜像有独立流水线，不能把宿主验证写成镜像证明。
+The orchestrator executes frontend check build, full staging, server check tests, wheel, clean install, and atomic
+output in order; failure evidence stays in work, and the success pointer switches last. Emergency skipping affects only
+dynamic tests, not type, format, comment, or package-integrity gates. The exclusive build lock covers all shared staging
+files, and cancellation cannot produce a successful release.json. A normal release requires actual verification on
+Ubuntu24.04 x64 and Python3.12. Container images have a separate pipeline, and host verification cannot be written as
+image proof.
 """
 
 import argparse
@@ -27,7 +29,8 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-# 直接执行和从测试文件载入时，发行组件依赖固定源码目录，须在上面的搜索路径初始化后导入。
+# When executed directly or loaded from a test file, release components depend on fixed source directories and must be
+# imported after the search paths above are initialized.
 # pylint: disable=wrong-import-position
 from stage_web import stage_web
 from stage_examples import stage_examples
@@ -38,16 +41,19 @@ from release_admission import EMERGENCY_STATUS, NORMAL_STATUS, read_admitted_man
 from release_processes import RunProcess, process_scope
 from srv.release_support import safe_path
 
-# 恢复导入位置检查，临时的源码搜索路径仅服务于上面的发行组件，随后新增的导入仍遵循仓库正常规则。
+# Restore the import-position check; the temporary source search paths serve only the release components above, and
+# later imports still follow normal repository rules.
 # pylint: enable=wrong-import-position
 
 
 @dataclass(frozen=True)
 class BuildOptions:
-    """构建参数明确是否跳过动态测试、对应原因和新引擎版本，根目录来自入口而非任意清理目标；调用方不能通过选项关闭静态、
-    包完整性或目标平台验证。
+    """State whether dynamic tests are skipped, the reason, and the new engine version for one build.
 
-    默认值代表正常完整发行。引擎版本独立于产品版本，旧库存不在构建时自动晋升。
+    The root comes from the entry point, not an arbitrary cleanup target, and callers cannot disable static,
+    package-integrity, or target-platform validation through options. Defaults represent a normal complete release. The
+    engine version is independent of the product version, and old inventories are not automatically promoted during a
+    build.
     """
 
     root: Path
@@ -60,11 +66,12 @@ ReleaseManifest = dict[str, Any]
 
 
 def source_binding(root: Path, run_process: RunProcess = subprocess.run) -> dict[str, str]:
-    """记录全部受版本控制的源码与新增未忽略文件的精确散列，构建结束时重新读取并比较；生成物与私有证据不进入 Git
-    文件集合，锁文件仍明确参与相同身份检查。
+    """Record exact hashes of all version-controlled source and new non-ignored files for later comparison.
 
-    字节身份比单独的 commit 更严格，能够检测脏工作区或运行期间编辑。正常发行仍另外要求工作区干净，
-    候选验证可独立使用这份映射。
+    The map is reread and compared at build end; generated artifacts and private evidence do not enter the Git file set,
+    while lock files explicitly participate in the same identity check. Byte identity is stricter than a commit alone
+    and can detect a dirty working tree or edits during the run. A normal release still separately requires a clean
+    working tree; candidate verification can use this map independently.
     """
     names = run_process(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
@@ -81,11 +88,14 @@ def source_binding(root: Path, run_process: RunProcess = subprocess.run) -> dict
 
 
 def publish(candidate: Path, output: Path, *, emergency: bool = False) -> None:
-    """候选具备验证状态与摘要清单后才移动到不可变目录并原子替换 server 符号链接；任何前置校验失败都保留旧指针，
-    已有普通目录不会被递归清理或静默覆盖。
+    """Move a verified candidate to an immutable directory and atomically switch the server symlink.
 
-    版本目录与指针位于同一文件系统，os.replace 提供单次切换。旧版本保留供运维审查和回滚，构建器不自动删除历史发行。
-    发布前核对 sha256sums。应急版本进入独立子目录并保留不可变版本，不读取或替换正式指针。
+    The move happens only after verification status and digest manifest exist; any pre-check failure preserves the old
+    pointer, and an existing ordinary directory is not recursively cleaned or silently overwritten. The version
+    directory and pointer are on the same filesystem, and os.replace provides a single switch. Old versions remain for
+    operational review and rollback, and the builder does not delete historical releases automatically. Check
+    sha256sums before publishing. Emergency releases enter a separate subdirectory and keep an immutable version without
+    reading or replacing the normal pointer.
     """
     safe_path(candidate)
     manifest = read_admitted_manifest(candidate / "release.json", emergency=emergency)
@@ -137,9 +147,10 @@ def _phase_environment(
     root: Path, name: str, inherited: collections.abc.Mapping[str, str]
 ) -> dict[str, str]:
     """
-    Pylint 以模块方式启动时移除隐式工作目录，显式传入仓库根以解析跨目录命名空间，并保留调用者的非空搜索项。
+    Remove the implicit working directory for module-mode Pylint and pass the repository root explicitly.
 
-    其它阶段继续沿用继承的 Python 搜索路径，所有阶段的类型检查路径仍按原顺序覆盖。
+    This resolves cross-directory namespaces while preserving the caller's non-empty search entries. Other phases keep
+    the inherited Python search path, and all phases' type-checking paths retain their original order.
     """
     environment = {
         **inherited,
@@ -152,7 +163,7 @@ def _phase_environment(
 
 
 def _release_tool_versions(run_process: RunProcess) -> dict[str, str]:
-    """探测实际构建工具版本，接受稳定的 Node 24 补丁版本并继续核对固定的 pnpm 和 uv。"""
+    """Probe actual tool versions, accept stable Node 24 patches, and verify pinned pnpm and uv."""
     versions: dict[str, str] = {}
     for tool, expected in (("node", ""), ("pnpm", "11.25.0"), ("uv", "uv 0.13.5")):
         actual = run_process(
@@ -170,7 +181,10 @@ def _release_tool_versions(run_process: RunProcess) -> dict[str, str]:
 
 
 def _clean_commit(root: Path, run_process: RunProcess) -> str:
-    """读取本次发行绑定的 Git 提交，发现暂存、未暂存或未忽略的改动时在安装依赖前停止构建。"""
+    """Read the release's Git commit and stop before dependencies when the tree has changes.
+
+    Staged, unstaged, and non-ignored untracked changes all block the build.
+    """
     head = run_process(
         ["git", "rev-parse", "HEAD"],
         cwd=root,
@@ -192,7 +206,10 @@ def _clean_commit(root: Path, run_process: RunProcess) -> str:
 def _run_static_checks(
     command: collections.abc.Callable[[str, list[str]], None], run: Path
 ) -> None:
-    """按正常发行顺序执行语法、类型、风格和注释门禁，为当前候选的每个静态检查保留命令及结果，任一失败中止后续步骤。"""
+    """Run syntax, type, style, and comment gates in order and abort on the first failure.
+
+    Every static check for the current candidate preserves its command and result.
+    """
     command("types", ["pnpm", "check"])
     command("lint", ["pnpm", "lint"])
     command("format", ["pnpm", "format:check"])
@@ -293,7 +310,7 @@ def _run_static_checks(
 def _run_required_tests(
     command: collections.abc.Callable[[str, list[str]], None], run: Path
 ) -> None:
-    """通过同一数据库锁执行要求真实环境的套件，Python 验收必须完整且达到覆盖率门槛。"""
+    """Run real-environment suites under the same database lock with complete Python acceptance and coverage."""
     command(
         "test-conditions",
         [
@@ -366,12 +383,14 @@ def _run_required_tests(
 
 
 def build_release(options: BuildOptions) -> ReleaseManifest:
-    """在独占构建锁内运行真实工具与默认完整测试，逐阶段保存命令、开始结束时间和退出结果；只有完整包校验、离线启动、
-    源码复核与目标 ABI 验收全部成功后才发布。
+    """Run real tools and default complete tests under the exclusive build lock and publish only after all checks.
 
-    子进程继承显式测试配置但日志不打印环境变量。数据库相关测试统一由同一 flock 串行，避免夹具互相清空数据库。SDK
-    保持原始两个工作进程和超时，不配置重试到通过。缺测试配置或浏览器的默认构建直接失败。所有测试跳过状态写入
-    release，常规 CI 还会明确拒绝应急包。
+    Commands, start/end times, and exit results are saved per phase. Publishing requires complete package verification,
+    offline startup, source recheck, and target ABI acceptance to all succeed. Subprocesses inherit explicit test
+    configuration, but logs never print environment variables. Database-related tests are serialized by the same flock
+    to prevent fixtures from clearing each other's databases. SDK keeps its original two workers and timeout and is not
+    configured to retry until passing. Default builds fail when test configuration or a browser is missing. All
+    test-skip status is written to release, and regular CI still explicitly rejects emergency packages.
     """
     root = options.root.resolve()
     if options.skip_tests and not (options.reason and options.reason.strip()):
@@ -391,10 +410,11 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
             records = []
 
             def command(name: str, argv: list[str]) -> None:
-                """每个真实命令单独保存日志与时间，退出失败时立刻写入阶段记录并中止后续步骤；不捕获并忽略
-                CalledProcessError，也不把缺条件的测试改成成功状态。
+                """Save a separate log and timing per command and stop subsequent steps on failure.
 
-                argv 是数组，不经 shell 插值。记录仅包含公开命令参数，不读取机密环境值。
+                The handler does not catch and ignore CalledProcessError or turn an unmet test condition into success.
+                argv is an array and never goes through shell interpolation. Records contain only public command
+                arguments and never read secret environment values.
                 """
                 started = time.time()
                 result_code = None
@@ -563,10 +583,11 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
             )
 
             def checksums() -> str:
-                """递归散列候选内全部普通文件并以相对路径记录，先生成归档内清单再增加归档本身摘要；仅排除清单自身，
-                避免循环哈希，同时覆盖部署脚本、许可与 wheelhouse 的独立文件。
+                """Hash all candidate files and record relative paths, then add the archive's own digest outside it.
 
-                内层清单用于解压后的离线安装检查。外层清单额外绑定最终压缩包字节。
+                Only the manifest itself is excluded to avoid circular hashing, while deployment scripts, licenses, and
+                wheelhouse files are covered individually. The inner manifest serves post-extraction offline
+                installation checks. The outer manifest additionally binds the final compressed archive bytes.
                 """
                 return "".join(
                     f"{sha256(path.read_bytes()).hexdigest()}  {path.relative_to(candidate).as_posix()}\n"
@@ -587,10 +608,11 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
 
 
 def main() -> None:
-    """默认执行全部门禁，with-tests 是相同语义的显式别名，skip-tests 必须附带非空原因；命令行不会提供绕过静态验证或目标
-    平台验证的隐藏选项。
+    """Run all gates by default and require a non-empty reason for skip-tests without hidden bypasses.
 
-    错误结束保留 work 内日志，由操作员读取对应阶段。正常输出只有完整成功后返回的公开发行描述。
+    with-tests is an explicit alias of the same semantics. The command line offers no hidden option to bypass static or
+    target-platform validation. Errors retain logs in work for the operator to read per phase. Normal output is only the
+    public release description returned after complete success.
     """
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group()

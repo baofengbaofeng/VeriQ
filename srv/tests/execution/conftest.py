@@ -1,4 +1,5 @@
-# 执行测试复用认证站点夹具，任务领取和租约用例共享受表清理检查保护的专用 MySQL 库及 HTTP 初始化。
+# Execution tests reuse the authentication site fixture; claim and lease cases share the dedicated MySQL
+# database protected by table-cleanup checks, along with HTTP initialization.
 import sys
 import shutil
 import pytest
@@ -19,7 +20,10 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "resources"))
 
 @pytest.fixture
 async def migration_settings(site_environment):
-    """为每个物理结构用例准备已确认的专用空库，结束时仅清理与当前发行结构登记相符的表。"""
+    """Prepare a confirmed empty dedicated database for each physical-structure case.
+
+    At the end, clean only the tables matching the current release-structure registration.
+    """
     settings = Settings(
         database_url=site_environment["mysql_dsn"],
         public_url="http://127.0.0.1:18889",
@@ -38,7 +42,10 @@ async def migration_settings(site_environment):
 
 @pytest.fixture
 async def migrated_settings(migration_settings):
-    """使用与生产部署相同的 Django 迁移初始化测试库，将完整配置交给测试的独立数据库会话。"""
+    """Initialize the test database with the same Django migration used by production deployment.
+
+    Handing the complete configuration to the test's independent database session.
+    """
     await migrate(migration_settings)
     return migration_settings
 

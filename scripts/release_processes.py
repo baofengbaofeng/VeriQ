@@ -1,8 +1,9 @@
-"""发行过程的子进程统一在独立进程组内运行，取消信号在构建锁作用域中转为可清理异常；只有组内不再存在可继续写共享状态的进
-程后才返回，安装探测与 SBOM 调用也使用同一入口。
+"""Run release subprocesses in a dedicated process group and return only after no descendant can write shared state.
 
-本模块只面向 Linux 发行构建，不修改全局 subprocess 函数。阶段监督者使用内核 subreaper，实际回收包含独立 session
-的孤儿后代。
+Cancellation signals within the build-lock scope become cleanable exceptions. Installation probes and SBOM calls also
+use the same entry point. This module targets only Linux release builds and does not modify global subprocess
+functions. The stage supervisor uses a kernel subreaper and actually reaps orphaned descendants that have separate
+sessions.
 """
 
 from collections.abc import Callable, Iterator
@@ -16,22 +17,24 @@ import time
 import sys
 from typing import Any
 
-# 发行辅助函数只依赖这个显式运行入口来取得真实退出码与输出，正常独立调用仍可使用 subprocess.run，
-# 而持锁构建注入受控进程组实现以覆盖所有直接子进程路径。
+# Release helpers depend only on this explicit run entry point to obtain real exit codes and output; normal standalone
+# invocation may still use subprocess.run, while the locked build injects a controlled process-group implementation to
+# cover every direct child path.
 RunProcess = Callable[..., subprocess.CompletedProcess[Any]]
 
 
 class BuildCancelled(RuntimeError):
-    """取消是构建失败而非正常完成，携带原始 TERM 或 INT 信号供命令记录与入口诊断使用；它只能在进程清理和锁释放顺序得到保
-    证后向调用方传播，不能写出成功发行标志。
+    """Cancellation is a build failure that carries the original TERM or INT signal for command records and diagnostics.
 
-    第二次信号只更新取消状态，不能打断已经开始的后代清理。
+    It may propagate to the caller only after process cleanup and lock-release ordering are guaranteed, and it must not
+    write a successful release marker. A second signal only updates the cancellation state and cannot interrupt
+    descendant cleanup that has already started.
     """
 
 
 @dataclass
 class _ReleaseStage:
-    """绑定本阶段监督进程、对应的退出证明和实际命令状态，使清理与持久记录只读取同一次启动的证据。"""
+    """Bind the stage supervisor, exit proof, and command state so cleanup and records read evidence from one launch."""
 
     proof: Path
     supervisor: subprocess.Popen[Any]
@@ -41,7 +44,10 @@ class _ReleaseStage:
     def start(
         cls, proof: Path, lock_fd: int, argv: list[str], options: dict[str, Any]
     ) -> "_ReleaseStage":
-        """监督者继承构建锁并进入独立会话，实际阶段命令交由监督者启动，避免它的后代直接继承锁描述符。"""
+        """The supervisor inherits the build lock and enters a separate session before starting the stage command.
+
+        Starting the actual stage command in the supervisor keeps its descendants from inheriting the lock descriptor.
+        """
         return cls(
             proof,
             subprocess.Popen(
@@ -59,18 +65,20 @@ class _ReleaseStage:
 
 
 class ReleaseProcesses:
-    """记录构建创建的每个进程组并提供与当前发行辅助函数兼容的运行入口，避免只保护顶层命令而遗漏安装、库存导出或 SBOM
-    子进程；调用方必须在持有构建锁时进入信号作用域。
+    """Record every build process group and protect installation, inventory-export, and SBOM children too.
 
-    不采用全局 Popen 替换，因此其它调用方及测试进程不受影响。每个阶段的监督者只收养自己的后代，
-    不枚举或终止调用方的其它子进程。
+    The class provides a run entry point compatible with existing release helpers, so protecting only top-level commands
+    cannot miss installation, inventory-export, or SBOM subprocesses; callers must enter the signal scope while holding
+    the build lock. It does not replace global Popen, so other callers and test processes are unaffected. Each stage
+    supervisor adopts only its own descendants and does not enumerate or terminate the caller's other child processes.
     """
 
     def __init__(self, evidence: Path, lock_fd: int) -> None:
-        """每次构建只创建一个记录器，证据路径属于该构建的唯一运行目录；活动进程引用只在实际 Popen 成功后登记，
-        启动期间收到信号先记账，避免子进程创建与登记间出现逃逸窗口。
+        """Create one recorder per build, and register active process references only after Popen actually succeeds.
 
-        输出只包含 argv、cwd 和公开进程状态，不记录环境变量或标准输入。
+        The evidence path belongs to that build's unique run directory. A signal received during startup is recorded
+        first, which avoids an escape window between child creation and registration. Output contains only argv, cwd,
+        and public process state, never environment variables or standard input.
         """
         self.evidence = evidence
         self.lock_fd = lock_fd
@@ -81,10 +89,12 @@ class ReleaseProcesses:
         self.cleaning = False
 
     def cancel(self, number: int, _frame: Any) -> None:
-        """TERM 与 INT 在整个持锁区间使用同一个取消路径，启动或清理的不可分割窗口只记录信号；其它时候立即抛出取消异常，
-        使同步文件处理和正在等待的子进程都停止后续发行步骤。
+        """Use one cancellation path for TERM and INT across the entire lock period.
 
-        信号处理器不直接等待进程，具体回收由运行入口和外层作用域完成。
+        An indivisible startup or cleanup window only records the signal; otherwise cancellation is raised immediately,
+        stopping both synchronous file processing and waiting child processes before they take further release steps.
+        The signal handler does not wait for processes directly; reaping is performed by the run entry point and the
+        outer scope.
         """
         if self.cancel_signal is None:
             self.cancel_signal = number
@@ -92,11 +102,12 @@ class ReleaseProcesses:
             raise BuildCancelled(f"Build cancelled by signal {self.cancel_signal}")
 
     def stop(self) -> None:
-        """取消时只通知阶段监督者，等待它收养并回收独立 session 后代后检查完整退出证明；监督者继承同一构建锁描述符，
-        外层不会在十秒宽限届满时杀死监督者而遗失浏览器后代。
+        """Notify only the stage supervisor, then check the full exit proof after it reaps separate-session descendants.
 
-        监督者异常退出且缺少证明时写隔离标记，后续构建在任何工具启动前拒绝。正常退出码来自实际命令，
-        监督者本身的退出码另行保留。
+        The supervisor inherits the same build-lock descriptor, so the outer layer does not kill it when the ten-second
+        grace period expires and lose browser descendants. If the supervisor exits abnormally without a proof, write a
+        quarantine marker and make later builds refuse before starting any tool. The normal exit code comes from the
+        actual command, while the supervisor's own exit code is retained separately.
         """
         self.cleaning = True
         stage = self.active
@@ -129,10 +140,12 @@ class ReleaseProcesses:
             raise RuntimeError("Release supervisor failed; build state quarantined") from None
 
     def run(self, argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
-        """以参数数组启动真实命令并在独立组内等待结果，兼容现有辅助函数需要的捕获输出与检查选项；成功、
-        非零退出及取消均持久记录，任何异常都先终止整组后代再交回调用方。
+        """Launch the real command from an argument array and wait for its result in a separate group.
 
-        Popen 创建期间的信号延迟到活动引用登记后处理。即使直接子进程正常返回，监督者也回收它留下的独立 session 后代。
+        The entry point supports the captured-output and check options required by existing helpers. Success, non-zero
+        exit, and cancellation are all persisted, and any exception terminates the whole group of descendants before it
+        returns to the caller. A signal during Popen creation is deferred until the active reference is registered. Even
+        when the direct child returns normally, the supervisor reaps separate-session descendants it left behind.
         """
         self.cleaning = False
         check = kwargs.pop("check", False)
@@ -205,10 +218,11 @@ class ReleaseProcesses:
 
 @contextmanager
 def process_scope(evidence: Path, lock_fd: int) -> Iterator[ReleaseProcesses]:
-    """在调用方已经持有构建锁的范围内安装 TERM 与 INT 处理器，并在退出前停止所有自有活动进程后恢复原处理器；
-    辅助函数只接收显式 runner，不依赖全局替换或未受控的后台回收线程。
+    """Install TERM and INT handlers while the caller holds the build lock and restore them after cleanup.
 
-    锁由外层上下文持有，因此 finally 的实际退出检查发生在锁释放之前。
+    All owned active processes are stopped before the original handlers are restored. Helpers receive only an explicit
+    runner and do not depend on global replacement or uncontrolled background reaper threads. The outer context holds
+    the lock, so the actual exit check in finally runs before the lock is released.
     """
     managed = ReleaseProcesses(evidence, lock_fd)
     previous = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}

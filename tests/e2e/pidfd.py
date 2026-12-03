@@ -1,4 +1,7 @@
-"""端到端夹具通过 Linux 的进程描述符访问自有子进程，缺失内核调用时返回明确错误以供上层终止验收。"""
+"""End-to-end fixtures use Linux process descriptors to access owned subprocesses.
+
+When a kernel call is missing, a clear error is returned so upper layers can terminate acceptance.
+"""
 
 from collections.abc import Callable
 import errno
@@ -17,10 +20,16 @@ def _kernel_api(module: ModuleType, name: str) -> Callable[..., Any]:
 
 
 def open_pidfd(pid: int, flags: int = 0) -> int:
-    """取得绑定到指定进程的 Linux 内核描述符，调用方在发出停止信号之前继续复核创建身份、进程归属及活跃状态。"""
+    """Obtain the Linux kernel descriptor bound to the given process.
+
+    The caller keeps rechecking creation identity, process ownership, and liveness before sending a stop signal.
+    """
     return cast(int, _kernel_api(os, "pidfd_open")(pid, flags))
 
 
 def send_pidfd_signal(descriptor: int, signum: int) -> None:
-    """仅向调用方已验证的内核描述符投递指定信号，保留 Linux 的查找与权限错误，实际退出由调用方另行观察。"""
+    """Deliver the specified signal only to a kernel descriptor the caller has verified.
+
+    Linux lookup and permission errors are preserved; actual exit is observed separately by the caller.
+    """
     _kernel_api(signal, "pidfd_send_signal")(descriptor, signum, None, 0)

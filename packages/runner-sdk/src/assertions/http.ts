@@ -1,5 +1,6 @@
 /**
- * 本文件实现 HTTP/数据断言：按字段匹配期望值：并在交换对象上运行编译期展开后的断言列表，供调用方理解 http 路径。
+ * This file implements HTTP/data assertions: matches expected values by field: and runs the compile-time expanded
+ * assertion list on exchange objects, so callers can understand the http path.
  */
 
 import { addAbortListener } from "node:events";
@@ -34,7 +35,8 @@ import { apiRequest } from "../http.js";
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats.default(ajv);
 /**
- * 公开函数 fieldMatches 按断言操作符比较期望与实际字段：类型不接受时失败：供 runAssertion 复用。
+ * Public function fieldMatches compares expected and actual fields by assertion operator: fails when the type is not
+ * accepted: reused by runAssertion.
  */
 export function fieldMatches(actual: Presence, operator: string, expected: JsonValue): boolean {
     if (operator === "exists") return actual.present === expected;
@@ -58,13 +60,15 @@ export function fieldMatches(actual: Presence, operator: string, expected: JsonV
     }
 }
 /**
- * 受保护断言只发送固定标记，服务端根据实际冻结来源生成最终出处；普通断言保留作者说明。
+ * Protected assertions send only a fixed marker, and the server generates the final provenance from the actual
+ * frozen source; ordinary assertions retain the author's description.
  */
 export function assertionExpectedSource(item: CompiledAssertion, ctx: StepContext): string {
     return ctx.datasetProtected ? "PROTECTED_CASE" : item.assertion.expectedSource;
 }
 /**
- * 公开函数 runAssertion 在 Exchange/数据上下文上执行单条编译断言：返回 AssertionResult。不把原始密钥写入结果。
+ * Public function runAssertion executes a single compiled assertion on an Exchange/data context: returns
+ * AssertionResult. Does not write raw secrets into the result.
  */
 export async function runAssertion(
     item: CompiledAssertion,
@@ -98,7 +102,8 @@ export async function runAssertion(
             let acceptingSample = true;
             let receivedSample: HttpDatasetSample | undefined;
 
-            // 按当前挂钟安排一次等待，超过单次定时器上限时再核对原截止时间，避免提前触发业务超时。
+            // Schedule one wait against the current wall clock; when the single timer limit is exceeded, recheck the
+            // original deadline to avoid triggering business timeout early.
             const scheduleTimeout = () => {
                 const remaining = (deadline ?? Infinity) - Date.now();
                 if (remaining <= 0) {
@@ -123,7 +128,8 @@ export async function runAssertion(
                     (error: unknown) => ({ error }),
                 );
 
-                // 定时器回调可能晚于读取完成，交付值与样本出处前用实际挂钟和已经发生的取消再判定一次。
+                // The timer callback may arrive after the read completes; before delivering the value and sample
+                // provenance, decide again using the actual wall clock and any cancellation that has occurred.
                 if (userSignal?.aborted) throw new ExecutionCancelled();
                 if (sampling.signal.reason === timeout || (deadline !== undefined && Date.now() >= deadline)) {
                     sampling.abort(timeout);
@@ -133,7 +139,8 @@ export async function runAssertion(
                 if ("error" in result) throw result.error;
                 expected = result.value;
             } finally {
-                // 断言离开采样后停止接受元数据并解绑用户取消，忽略取消的读取也无法影响接下来的断言。
+                // After the assertion leaves sampling, stop accepting metadata and unbind user cancellation; an
+                // ignored cancelled read can no longer affect subsequent assertions.
                 acceptingSample = false;
                 clearTimeout(timer);
                 userAbort?.[Symbol.dispose]();
@@ -240,7 +247,8 @@ export async function runAssertion(
                 actual = await uiActual(a, ctx);
             } catch {
                 /*
-                 * 页面不可用而无法补取界面或地址证据时，继续保留原断言错误及已有值，缺失的数据维持缺失状态。
+                 * When the page is unavailable and UI or URL evidence cannot be re-acquired, keep the original
+                 * assertion error and existing value; missing data remains missing.
                  */
             }
         }

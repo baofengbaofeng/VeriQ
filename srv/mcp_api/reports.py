@@ -1,4 +1,7 @@
-"""提供 Run 列表、报告摘要和失败诊断，保留可回查的报告链接，尝试摘要仅展示最近三次记录。"""
+"""Provide Run lists, report summaries, and failure diagnostics.
+
+Reviewable report links are retained; attempt summaries show only the three most recent records.
+"""
 
 from __future__ import annotations
 
@@ -97,7 +100,11 @@ def _case_view(case: JsonObject) -> JsonObject:
 
 
 def report_operations(settings: Settings) -> list[OrmReadOperation]:
-    """登记运行和报告的安全查询投影，保留精确的工作区与运行引用，并将完整报告交给具备授权的网页入口查看。"""
+    """Register safe query projections for runs and reports.
+
+    Exact workspace and run references are retained, while full reports go to authorized Web entry
+    points.
+    """
 
     def report_url(workspace_id: str, run_id: str) -> str:
         query = urlencode({"workspaceId": workspace_id, "runId": run_id})

@@ -1,5 +1,6 @@
 /**
- * 本文件提供 Agent 本机控制通道，通过带 nonce 的 Unix 套接字查询状态或请求停止，完全不经过平台 HTTP。
+ * This file provides the Agent's local control channel, querying status or requesting a stop over a Unix socket with a
+ * nonce, entirely bypassing platform HTTP.
  */
 import { readFile, writeFile, unlink, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,7 +14,8 @@ interface AgentControlStatus extends ClaimLoopState {
 }
 
 /**
- * 只接受已知本机状态字段及其类型，保留旧进程信息并丢弃附加私有数据；无效填充值不能变成真实维护状态。
+ * Accepts only known local status fields and their types, keeps the legacy process information, and discards extra
+ * private data; an invalid filler value cannot become real maintenance state.
  */
 function agentStatus(value: unknown): AgentControlStatus {
     if (!value || typeof value !== "object") throw new Error("INVALID_AGENT_RESPONSE");
@@ -39,9 +41,9 @@ function agentStatus(value: unknown): AgentControlStatus {
 }
 
 /**
- * 公开函数 serveAgentControl 在配置根下打开带 nonce 的本机控制套接字，供同机 CLI 查询状态或请求停机。写入
- * agent-control.json 前先清除陈旧套接字；
- * 返回的关闭回调会拆除代理并删除控制描述文件。
+ * The public function serveAgentControl opens a local control socket with a nonce under the configuration root, so a
+ * same-machine CLI can query status or request a shutdown. It clears a stale socket before writing agent-control.json;
+ * the returned close callback tears down the broker and deletes the control descriptor file.
  */
 export async function serveAgentControl(
     root: string,
@@ -55,7 +57,8 @@ export async function serveAgentControl(
         const { pausedReason, scratchCleanupPending } = state();
         return { running: true, pid: process.pid, pausedReason, scratchCleanupPending };
     });
-    // 调用方先持有配置目录的运行实例锁，才清理遗留的控制套接字，避免移除另一正在运行的代理的控制入口。
+    // The caller holds the configuration directory's running-instance lock before cleaning up a leftover control
+    // socket, avoiding removal of another running broker's control entry.
     await unlink(broker.path).catch((e: NodeJS.ErrnoException) => {
         if (e.code !== "ENOENT") throw e;
     });
@@ -70,9 +73,9 @@ export async function serveAgentControl(
     };
 }
 /**
- * 公开函数 agentControl 连接本机 agent-control.json 描述的套接字，发送 stop/status 并校验 nonce 与超时。连接失败、
- * 超时或非 ok 应答一律映射为 AGENT_UNAVAILABLE，
- * 避免把内部错误细节泄漏给调用方。
+ * The public function agentControl connects to the socket described by the local agent-control.json, sends stop/status,
+ * and validates the nonce and the timeout. A connection failure, timeout, or non-ok reply is always mapped to
+ * AGENT_UNAVAILABLE, avoiding leakage of internal error details to the caller.
  */
 export async function agentControl(root: string, type: "stop" | "status") {
     const config = JSON.parse(await readFile(join(root, "agent-control.json"), "utf8")) as {

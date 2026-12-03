@@ -1,4 +1,5 @@
-// 默认单 worker 先在空库走真实安装，再运行会通过 API 准备测试账号的业务用例。
+// A default single worker first performs real installation on an empty database, then runs business cases
+// that prepare test accounts through the API.
 import { chooseListFilter, profileButton, signOut } from "./support/console-controls";
 import { test, expect, type APIResponse, type Page, type Route } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
@@ -8,15 +9,18 @@ import { holdAuthResponse } from "./support/hold-auth-response";
 import { withCleanup } from "./support/case-profile-cleanup";
 import { restoreTestAdmin, type TestAdminRecovery } from "./support/restore-test-admin";
 
-// 这条真实浏览器流程使用一次性重置链接，显式截图继续遮罩该字段，自动采集不会记录令牌或网络响应。
+// This real browser flow uses a one-time reset link; explicit screenshots continue to mask that field, so
+// automatic collection records neither the token nor network responses.
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
 const ownedCleanups = new Set<() => Promise<void>>();
 let pendingAdminRecovery: TestAdminRecovery | undefined;
 
 /**
- * 屏障清理注册为单一可等待的承诺，正常 finally 与超时后的钩子复用同一结算，不能重复转发同一个已处理请求。
- * 完成的任务立即退注册；失败仍原样抛出，不靠忽略路由错误或重试请求制造页面取消、退出或角色恢复的成功。
+ * Barrier cleanup is registered as a single awaitable promise; the normal finally and the post-timeout hook
+ * reuse the same settlement and must not forward the same already-handled request twice.
+ * Completed tasks unregister immediately; failures are still rethrown unchanged, never fabricating page
+ * cancellation, sign-out, or role-restoration success by ignoring route errors or retrying requests.
  */
 function ownCleanup(action: () => Promise<void>): () => Promise<void> {
     let completion: Promise<void> | undefined;
@@ -29,8 +33,10 @@ function ownCleanup(action: () => Promise<void>): () => Promise<void> {
 }
 
 /**
- * 每项清理都须得到自己的执行机会，先前失败经既有结算器与后续失败合并，保留原始对象、顺序与首因而不覆盖正文异常。
- * 这里仅串行释放测试自己的屏障和证据任务，不清空其它处理器，也不把任何真实后端失败降级为可忽略结果。
+ * Each cleanup must get its own chance to run; earlier failures are merged with later ones through the existing
+ * settler, preserving original objects, order, and primary cause without masking the body exception.
+ * Here only the test's own barriers and evidence tasks are released serially; other handlers are not cleared,
+ * and no real backend failure is downgraded to an ignorable result.
  */
 async function settleCleanups(...actions: (() => Promise<void>)[]): Promise<void> {
     const [next, ...remaining] = actions;
@@ -43,8 +49,11 @@ test.beforeEach(() => {
 });
 
 /**
- * 失败恢复使用原生测试结束钩子的独立结算阶段，正文超时也不能跳过；正常 GUI 路径成功时不通过 API 替代角色恢复。
- * 先释放并等待当前测试拥有的屏障，再用已经创建的备用管理员恢复已知目标；框架保留正文错误，辅助函数保留恢复与释放错误。
+ * Failure recovery uses a separate settlement phase of the native test-teardown hook, which body timeouts
+ * cannot skip; on success the normal GUI path does not restore roles through the API.
+ * First release and await the barriers owned by the current test, then restore the known target with the
+ * already-created backup administrator; the framework preserves body errors, and the helper preserves recovery
+ * and release errors.
  */
 test.afterEach(async ({ page: _page }, testInfo) => {
     const recovery = pendingAdminRecovery;
@@ -58,8 +67,9 @@ test.afterEach(async ({ page: _page }, testInfo) => {
 });
 
 /**
- * 屏障只延迟首个匹配路径及指定方法的真实本机响应，后续请求直接访问后端；持有的状态、头和正文原样交还浏览器，释放操作可
- * 重复调用以覆盖失败清理路径。
+ * The barrier delays only the first matching path and specified method's real local response; later requests
+ * reach the backend directly. Held status, headers, and body are returned to the browser unchanged, and
+ * release can be called repeatedly to cover failure cleanup paths.
  */
 async function holdBackendResponse(page: Page, pathname: string, method = "GET") {
     let resolveHeld!: (response: APIResponse) => void;
@@ -104,8 +114,9 @@ async function holdBackendResponse(page: Page, pathname: string, method = "GET")
 }
 
 /**
- * 请求屏障在真实后端处理之前暂停首个匹配路径及方法的本机请求，释放时继续发送原始内容而不构造响应；重复释放与 finally
- * 清理均等待请求确实离开处理器，避免悬挂路由。
+ * The request barrier pauses the first matching path and method's local request before the real backend handles
+ * it, and on release continues sending the original content without constructing a response; repeated release
+ * and finally cleanup both wait for the request to actually leave the handler, avoiding dangling routes.
  */
 async function holdOutgoingRequest(page: Page, pathname = "/api/v1/auth/logout", method = "POST") {
     let resolveHeld!: () => void;
@@ -151,7 +162,8 @@ async function holdOutgoingRequest(page: Page, pathname = "/api/v1/auth/logout",
 test("real setup, login, account, administration and one-time reset", async ({ page, browser, baseURL }, testInfo) => {
     test.setTimeout(360_000);
     /**
-     * 结果弹窗开启时业务控件不应接收操作，测试先核对本次提交的文案，再通过真实确认按钮关闭。
+     * While the result dialog is open business controls should not receive operations; the test first verifies
+     * this submission's text, then closes through the real confirm button.
      */
     const acknowledge = async (name: string, message: string) => {
         const result = page.getByRole("dialog", { name, exact: true });
@@ -271,7 +283,8 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         await page.screenshot({ path: testInfo.outputPath("admin-users.png"), fullPage: true, mask: [field] });
         await page.getByRole("button", { name: "Dismiss", exact: true }).click();
     } catch {
-        // 自动失败快照不应包含复制区，截图和关闭异常统一留在此步骤报告，避免暴露输入字段的值。
+        // The automatic failure snapshot should not contain the copy area; screenshots and close exceptions
+        // are uniformly reported in this step, avoiding exposing the input field's value.
         await page.close();
         throw new Error("Could not open, mask or dismiss the administrator reset link");
     }
@@ -334,8 +347,9 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(page.getByRole("alert")).toContainText("missing its token");
 
     /**
-     * 先保留原有安装、重置、改密和撤销闭环，再创建第二位真实管理员，使自降权不会绕过服务端最后管理员保护；随后延迟实际
-     * 账户响应验证退出意图优先。
+     * First preserve the existing installation, reset, password-change, and revocation loop, then create a
+     * second real administrator so self-demotion does not bypass the server's last-administrator protection;
+     * then delay the actual account response to verify exit intent takes priority.
      */
     await page.goto("/login");
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
@@ -356,7 +370,8 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     );
 
     /**
-     * 每页数量立即重读已提交条件；搜索和筛选草稿仍等提交。下一页沿用最后一次提交的条件与页大小。
+     * Page size immediately re-reads committed conditions; search and filter drafts still wait for submit.
+     * The next page uses the last committed conditions and page size.
      */
     const userQueries: URL[] = [];
     const recordUsers = (request: import("@playwright/test").Request) => {
@@ -409,8 +424,10 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(page.getByRole("button", { name: "Apply filters" })).toBeEnabled();
 
     /**
-     * 自降权的真实写入先成功但响应尚未到达界面时点击退出，旧操作随后不能抢走退出意图；以原表单恢复可用或真实权限面板出
-     * 现作为回调收敛信号，不等待修复后可以省去的账户请求。
+     * When a real self-demotion write succeeds first but its response has not reached the UI, click sign-out;
+     * the old operation must not steal the exit intent. Use the original form becoming usable or the real
+     * permission panel appearing as the convergence signal, without waiting for an account request that a fix
+     * could later remove.
      */
     const actorResponse = await page.request.get(`${origin}/api/v1/account`);
     expect(actorResponse.status()).toBe(200);
@@ -511,8 +528,9 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(page.getByRole("button", { name: "Create user" })).toBeEnabled();
 
     /**
-     * 旧账户回写可能短暂跳转账户页后又被真实会话 401 清除，因此记录释放响应到主动登录前的导航窗口，不能只检查最终登录
-     * 页而漏掉已经发生的身份复活。
+     * An old account write-back may briefly navigate to the account page before being cleared by the real
+     * session 401, so record the navigation window from release response to active login; do not check only the
+     * final sign-in page and miss an identity resurrection that already happened.
      */
     const staleAccountNavigations: string[] = [];
     const ownershipEvents: { event: string; path?: string; status?: number }[] = [];
@@ -581,7 +599,8 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     });
 
     /**
-     * 首屏会话请求只注入一次网络故障，验证重试访问真实后端；随后延迟旧账户的列表响应，确认切换身份会取消旧加载。
+     * The first-screen session request injects a network fault only once, verifying retry accesses the real
+     * backend; then delay the old account's list response, confirming that switching identity cancels the old load.
      */
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await page.route(
@@ -634,8 +653,9 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     });
 
     /**
-     * 输入普通密码字段不会重新探测安装、身份或会话；最后使用当前管理员真实写入恢复原管理员权限，既验证当前 CSRF 可用，
-     * 也恢复本测试拥有的账户状态。
+     * Typing in an ordinary password field does not re-probe installation, identity, or session; finally use
+     * the current administrator's real write to restore the original administrator permission, verifying current
+     * CSRF works and restoring the account state owned by this test.
      */
     const idleReads: string[] = [];
     const recordIdle = (request: import("@playwright/test").Request) => {
@@ -677,8 +697,10 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
 
     /**
-     * 旧退出已在真实后端成功但响应仍被持有时，让更早的会话读取得到真实401并打开登录页；随后另一账户必须在旧响应释放前
-     * 建立可见身份，不能把成功登录静默丢弃或推迟到退出完成。
+     * When an old sign-out has succeeded on the real backend but its response is still held, let an earlier
+     * session read get a real 401 and open the sign-in page; then another account must establish a visible
+     * identity before the old response is released, and a successful login must not be silently discarded or
+     * deferred until sign-out completes.
      */
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
     await page.getByLabel("Password").fill("Browser password 123!");
@@ -756,8 +778,9 @@ test("real setup, login, account, administration and one-time reset", async ({ p
             return (await accountApi.session()).user.email;
         });
         expect(currentSession).toBe("browser-user@example.com");
-        // 继续执行真实界面写入以同时验证新身份 Cookie、内存 CSRF 和 Origin，不能只点击密码输入框便宣称会话仍有效；写入
-        // 完成后再次使用当前传输读取会话确认身份。
+        // Continue real UI writes to verify the new identity's Cookie, in-memory CSRF, and Origin at the same
+        // time; do not claim the session is still valid after merely clicking the password input. After the
+        // write completes, read the session again through the current transport to confirm identity.
         await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
         await page.getByRole("button", { name: "Add workspace", exact: true }).click();
         await page.getByLabel("Key").fill(`session-owner-${randomUUID()}`);

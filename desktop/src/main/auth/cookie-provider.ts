@@ -1,40 +1,49 @@
 /**
- * Cookie 提供者契约只描述固定公开探针需要的有限异步能力，平台标签必须结合已锁 Electron 与 Chromium 策略解释；该模块不
- * 初始化 Electron、不检查签名或 fuse，也不表示目标系统已经完成安装验收。
+ * The Cookie provider contract describes only the limited asynchronous capability needed by the fixed public probe,
+ * and platform labels must be interpreted together with the locked Electron and Chromium policies; this module does
+ * not initialize Electron, does not check signatures or fuses, and does not mean the target system has completed
+ * installation acceptance.
  */
 export interface CookieSafeStorage {
     /**
-     * 异步可用性只表示当前 Electron encryptor 已经初始化，Linux 固定回退密钥也可能得到真值；调用方必须继续检查实际提供
-     * 者和完整往返，不能仅凭这项结果允许持久 Cookie 会话。
+     * Asynchronous availability only means the current Electron encryptor has initialized, and the Linux fixed
+     * fallback key may also yield true; callers must continue checking the actual provider and a full round trip, and
+     * cannot allow a persistent Cookie session based on this result alone.
      */
     isAsyncEncryptionAvailable(): Promise<boolean>;
     /**
-     * 后端名称只在 Linux 的 Electron 接口存在，其他平台对象可以完全省略此方法；提供者策略不得在 Mac 或 Windows 调用它
-     * ，也不得把 Linux 缺少方法解释成已获得系统保护。
+     * The backend name exists only in the Linux Electron interface, and other platform objects may omit this method
+     * entirely; provider policy must not call it on Mac or Windows, nor interpret a missing Linux method as obtained
+     * system protection.
      */
     getSelectedStorageBackend?(): string;
     /**
-     * 加密输入始终是此模块固定的公开非秘密探针而非用户 Cookie 或业务凭据，返回值只用于确认成熟 OS 提供者实际参与；调用
-     * 方不会把探针密文作为认证材料或通用加密接口返回页面。
+     * Encrypted input is always this module's fixed public non-secret probe, never a user Cookie or business
+     * credential, and the return value only confirms that the established OS provider actually participated; callers
+     * never return probe ciphertext to the page as authentication material or a general encryption interface.
      */
     encryptStringAsync(value: string): Promise<Buffer>;
     /**
-     * 解密只对同一次检查刚得到的探针执行完整往返，错误、内容不同或立即要求重新加密都阻止保护成立；原始平台异常不会被记
-     * 录或透传为用户诊断，以免夹带系统路径或提供者内部信息。
+     * Decryption performs a complete round trip only on the probe just obtained in the same check, and an error,
+     * different content, or an immediate re-encryption request prevents protection from being established; raw
+     * platform exceptions are neither logged nor passed through as user diagnostics, to avoid carrying system paths or
+     * provider internals.
      */
     decryptStringAsync(value: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }>;
 }
 
 /**
- * 提供者检查只验证已锁 Electron45 的非秘密异步探针策略，调用者仍须先检查正式平台入口、bundle 与 fuse；Mac 的合成单元契
- * 约不能替代签名身份、真实 Keychain 或 Cookie 重启读回验收。
+ * The provider check validates only the locked Electron45 non-secret asynchronous probe policy, and callers must still
+ * check the formal platform entry, bundle, and fuse first; Mac's synthetic-unit contract cannot replace signature
+ * identity, real Keychain, or Cookie restart read-back acceptance.
  */
 export async function probeCookieProvider(storage: CookieSafeStorage, platform: NodeJS.Platform) {
     if (platform !== "linux" && platform !== "win32" && platform !== "darwin")
         throw new Error("COOKIE_PLATFORM_UNSUPPORTED");
     /**
-     * 政策拒绝使用本次调用独有的错误对象识别，不能根据原生异常的文字决定错误类别；这样即使系统错误恰好含有同名代码，也
-     * 只会得到统一的不可用诊断，不会混入平台内部消息。
+     * Policy rejection is identified by an error object unique to this call, and the error category cannot be decided
+     * from native exception text; thus even if a system error happens to contain the same code, it only produces the
+     * uniform unavailable diagnostic without mixing in platform-internal messages.
      */
     const required = new Error("COOKIE_OS_PROTECTION_REQUIRED");
     let timer: NodeJS.Timeout | undefined;
@@ -56,9 +65,9 @@ export async function probeCookieProvider(storage: CookieSafeStorage, platform: 
                 const encoded = await storage.encryptStringAsync(probe);
                 if (!Buffer.isBuffer(encoded) || encoded.length < 16 || encoded.length > 1024) throw required;
                 /**
-                 * 相同 v10 字节在 Mac、Windows 与 Linux 的含义不同，必须按显式平台策略核验；使用 UTF8 解码避免 ASCII
-                 * 高位屏蔽把错误前缀折叠成合法标签，可用性本身不构成保护证据
-                 * 。
+                 * The same v10 bytes mean different things on Mac, Windows, and Linux and must be verified under the
+                 * explicit platform policy; UTF8 decoding avoids ASCII high-bit masking folding a wrong prefix into a
+                 * legal label, and availability itself is not protection evidence.
                  */
                 const provider = encoded.subarray(0, 3).toString("utf8");
                 if (!(platform === "linux" ? ["v11", "v12"] : ["v10"]).includes(provider)) throw required;
@@ -67,8 +76,10 @@ export async function probeCookieProvider(storage: CookieSafeStorage, platform: 
                 return { platform, backend, provider, encrypted: true as const };
             })(),
             /**
-             * 期限只结束调用者等待，不能取消已经进入系统的操作或权限对话框；超时后异步操作仍可能完成，锁定 Keychain 也
-             * 不保证立即撤销已缓存密钥，后续不得据此改用同步接口或宣称实时撤销。
+             * The deadline only ends the caller's wait and cannot cancel an operation or permission dialog already
+             * entered by the system; after a timeout the asynchronous operation may still complete, and locking the
+             * Keychain does not guarantee immediate revocation of cached keys, so later code must not switch to a
+             * synchronous interface or claim real-time revocation on that basis.
              */
             new Promise<never>((_resolve, reject) => {
                 timer = setTimeout(() => reject(new Error("COOKIE_OS_PROTECTION_UNAVAILABLE")), 5000);

@@ -1,4 +1,7 @@
-"""从配置文件、环境变量及命令参数分别提供设置，检查命令行初始化、重启及失败时的磁盘状态。"""
+"""Provide settings from configuration file, environment variables, and command arguments respectively.
+
+Checking CLI initialization, restart, and disk state on failure.
+"""
 
 import asyncio
 import json
@@ -19,7 +22,10 @@ from srv.config.settings import Settings, load_settings
 
 
 def test_mysql_url_preserves_encoded_credentials_and_tls_options():
-    """确认标准连接地址的转义密码、IPv6 和 TLS 参数被独立解码，审计诊断只保留数据库身份。"""
+    """Confirm that the standard connection URL's escaped password, IPv6, and TLS parameters are decoded independently.
+
+    Audit diagnostics retain only the database identity.
+    """
     from srv.persistence.mysql_url import parse_mysql_url
 
     raw = (
@@ -43,7 +49,10 @@ def test_mysql_url_preserves_encoded_credentials_and_tls_options():
     ],
 )
 def test_mysql_url_rejects_ambiguous_targets_without_credentials_in_errors(url):
-    """拒绝缺少库名、重复选项和歧义地址，确保驱动连接与独立库保护使用同一个解析结果。"""
+    """Reject missing database names, duplicate options, and ambiguous addresses, ensuring the driver connection.
+
+    Dedicated-database protection use the same parse result.
+    """
     from srv.persistence.mysql_url import parse_mysql_url
 
     with pytest.raises(ValueError) as error:
@@ -55,7 +64,10 @@ def test_mysql_url_rejects_ambiguous_targets_without_credentials_in_errors(url):
 def test_private_file_sync_failure_preserves_published_state(
     tmp_path, monkeypatch, replace
 ):
-    """模拟文件写完后同步失败，首次创建须可重试；更新已有配置时，读者仍可取得原来的完整字节。"""
+    """Simulate a sync failure after the file is written; first creation must be retryable.
+
+    When updating an existing configuration readers can still obtain the original complete bytes.
+    """
     path = tmp_path / "operator.json"
     if replace:
         path.write_bytes(b"original")
@@ -79,7 +91,10 @@ def test_private_file_sync_failure_preserves_published_state(
 
 
 def test_settings_precedence_and_secret_validation(tmp_path, monkeypatch):
-    """从文件、环境变量及调用参数指定不同端口，核对覆盖顺序、生产地址要求和设置对象隐藏凭据的行为。"""
+    """Specify different ports through the file, environment variables, and call arguments, verifying precedence.
+
+    The production-address requirement, and the settings object hiding credentials.
+    """
     path = tmp_path / "config.json"
     path.write_text(
         json.dumps(
@@ -107,8 +122,12 @@ def test_settings_precedence_and_secret_validation(tmp_path, monkeypatch):
 
 
 async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
-    """使用独立子进程从初始化走到启动服务，验证密钥文件权限、中断后的恢复以及真实健康检查响应。"""
-    # 命令行用例复用 HTTP 夹具负责清理的专用测试库，并用独立监听端口让两套服务在用例期间并存。
+    """Use an independent child process from initialization through service startup, verifying key-file permissions.
+
+    Recovery after interruption, and real health-check responses.
+    """
+    # The CLI case reuses the dedicated test database the HTTP fixture cleans up, and uses an independent
+    # listening port so both services coexist during the case.
     _, database = site
     env = os.environ.copy()
     env["VERIQ_DATABASE_URL"] = database.settings.database_url.get_secret_value()
@@ -144,7 +163,8 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
     secret_path = path.with_suffix(".installation-secret")
     assert secret_path.stat().st_mode & 0o777 == 0o600
     original = path.read_bytes()
-    secret_path.unlink()  # 删去安装密钥模拟配置先落盘后的中断，重跑 init 应补齐密钥并逐字节保留原来的配置文件。
+    secret_path.unlink()  # Delete the installation secret to simulate an interruption after the configuration is
+    # first written; rerunning init should restore the secret and preserve the original configuration bytes exactly.
     await command("init")
     assert path.read_bytes() == original
     await command("migrate")
@@ -176,8 +196,10 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        # 回环验收直接连接本次启动的进程，系统代理可能在监听就绪前返回 502，不能用该响应冒充服务已启动。
-        # 启动时的连接拒绝和 TCP 握手超时共用同一截止时间，收到响应后继续检查真实状态及版本。
+        # Loopback acceptance connects directly to the process started here; a system proxy may return 502 before
+        # the listener is ready, and that response cannot be passed off as service startup.
+        # Connection refusals during startup and TCP handshake timeouts share one deadline; after a response,
+        # continue checking the real state and version.
         async with httpx.AsyncClient(base_url=public_url, trust_env=False) as other:
             try:
                 async with asyncio.timeout(30):
@@ -218,8 +240,9 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
 
 
 def test_incomplete_or_plaintext_production_smtp_is_rejected():
-    """
-    直接校验生产邮件设置的发件地址与成套选项，保留固定错误，并确认合法地址在启用加密时能够通过。
+    """Directly validate the production mail settings' sender address and complete option set.
+
+    Retain fixed errors, and confirm a valid address passes with encryption enabled.
     """
     values = {
         "database_url": "mysql://u:p@localhost/veriq_test",
@@ -264,8 +287,9 @@ def test_incomplete_or_plaintext_production_smtp_is_rejected():
 
 
 def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monkeypatch):
-    """
-    以模型公开字段集合核对原始配置合并行为，覆盖结构化环境值、未知环境键和只读输入文件。
+    """Verify raw configuration merge behavior against the model's public field set.
+
+    Cover structured environment values, unknown environment keys, and a read-only input file.
     """
     path = tmp_path / "all-fields.json"
     original = json.dumps(
@@ -343,7 +367,10 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
     ["dataset_connections", "server_compiler_release_dirs", "employee_oauth", "mcp"],
 )
 def test_structured_environment_rejects_invalid_json(tmp_path, monkeypatch, field):
-    """环境变量携带结构化配置时必须给出完整的 JSON，语法错误应在合并阶段直接失败并保留原文件。"""
+    """Structured configuration in an environment variable must be complete JSON.
+
+    A syntax error should fail directly at merge time and preserve the original file.
+    """
     monkeypatch.setenv("VERIQ_" + field.upper(), "{")
     with pytest.raises(json.JSONDecodeError):
         srv.config.settings.resolve_settings_values(tmp_path / "missing.json")
@@ -351,10 +378,16 @@ def test_structured_environment_rejects_invalid_json(tmp_path, monkeypatch, fiel
 
 @pytest.mark.parametrize("resumed", [False, True])
 async def test_init_resolves_all_effective_settings(tmp_path, monkeypatch, resumed):
-    """分别执行全新和恢复初始化，在迁移入口捕获有效设置，核对显式参数、环境变量及磁盘密钥的优先级。"""
+    """Run fresh and resumed initialization respectively, capture effective settings at the migration entry point.
+
+    Verify the precedence of explicit arguments, environment variables, and disk keys.
+    """
 
     class Captured(Exception):
-        """迁移入口捕获到最终设置后用此异常中止命令，以便直接检查配置内容而无需更改数据库状态。"""
+        """After the migration entry point captures the final settings, this exception aborts the command.
+
+        Configuration content can be checked directly without changing database state.
+        """
 
     config = tmp_path / "init.json"
     stored = {
@@ -436,7 +469,10 @@ async def test_init_resolves_all_effective_settings(tmp_path, monkeypatch, resum
 async def test_init_validates_environment_before_writes(
     tmp_path, monkeypatch, bad_field, bad_value
 ):
-    """分别从环境变量提供格式错误的密钥和不完整的邮件配置，核对初始化失败时配置文件尚未写入。"""
+    """Provide a malformed key and an incomplete mail configuration through environment variables respectively.
+
+    Verifying the configuration file is not yet written when initialization fails.
+    """
     config = tmp_path / "invalid.json"
     monkeypatch.setenv("VERIQ_DATABASE_URL", "mysql://u:p@localhost/veriq_test")
     monkeypatch.setenv(bad_field, bad_value)
@@ -457,7 +493,10 @@ async def test_init_validates_environment_before_writes(
 def test_keyring_file_environment_and_explicit_override_precedence(
     tmp_path, monkeypatch
 ):
-    """依次由配置文件、环境变量与显式参数提供不同的历史密钥，核对每个来源生效时的标识和原始密钥值。"""
+    """Provide different historical keys through the configuration file, environment variables.
+
+    Explicit arguments in turn, verifying the identifier and raw key value when each source takes effect.
+    """
     path = tmp_path / "keyring.json"
     values = {
         "database_url": "mysql://u:p@localhost/veriq_test",
@@ -486,7 +525,10 @@ def test_keyring_file_environment_and_explicit_override_precedence(
 async def test_cli_keyring_roundtrip_and_resumed_init_preserves_key_id_pair(
     site, tmp_path
 ):
-    """通过真实命令行重复初始化密钥环，核对主密钥与标识成对保留且无效的历史密钥不会改写现有文件。"""
+    """Repeatedly initialize the keyring through the real CLI, verifying the master key.
+
+    Identifier are retained as a pair and invalid historical keys do not rewrite the existing file.
+    """
     _, db = site
     path = tmp_path / "ring.json"
     env = os.environ.copy()

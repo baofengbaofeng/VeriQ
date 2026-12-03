@@ -1,7 +1,8 @@
 /**
- * Windows Cookie 退役测试只访问本次临时根下合成的固定分区文件，并通过正式原生同句柄操作验证超一兆元数据删除和路径拒绝
- * ；它不读取用户浏览器数据、不放宽当前 SID 拥有者规则，也不代表 Electron 的 DPA
- * PI 或安装验收。
+ * The Windows Cookie retirement test accesses only synthetic fixed-partition files under this run's temporary root
+ * and verifies deletion of over one megabyte of metadata and path rejection through formal native same-handle
+ * operations; it does not read user browser data, does not relax the current SID owner rule, and does not represent
+ * Electron DPAPI or installation acceptance.
  */
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -16,9 +17,10 @@ import { prepareCookieStorage } from "../../../desktop/src/main/auth/cookie-migr
 assert.equal(process.platform, "win32");
 
 /**
- * 失败诊断仅查询本次合成根及固定 Cookie 成员的实际 owner 和 ACE，不改变账户、令牌、DACL 或夹具创建方式；输出使用有限
- * UTF8 只读命令，观察本身失败也不能覆盖原断言错误，更不能把未取得的 ACL 推测成
- * 管理员政策结论。
+ * Failure diagnostics query only the actual owner and ACE of this run's synthetic root and fixed Cookie members
+ * without changing accounts, tokens, DACLs, or fixture creation; output uses a bounded UTF-8 read-only command, and
+ * an observation failure must not overwrite the original assertion error or infer an administrator policy
+ * conclusion from an ACL that was never obtained.
  */
 async function observeAcl(context: TestContext, paths: string[]) {
     try {

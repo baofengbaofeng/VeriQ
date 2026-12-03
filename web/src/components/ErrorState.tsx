@@ -3,8 +3,9 @@ import { tx, useAppLocale } from "../i18n/locale";
 import { Button } from "./Button";
 
 /**
- * 查询失败时的告警与可选 retry 按钮，避免空白页吞掉 ApiError 信息。无 retry 时仅展示错误文本。
- * retry 由调用方绑定 refetch；本组件不直接触碰 adapter。
+ * An alert and an optional retry button when a query fails, preventing a blank page from swallowing ApiError
+ * information. Without retry, only the error text is shown.
+ * retry is bound to refetch by the caller; this component does not touch the adapter directly.
  */
 export function ErrorState({ error, retry }: { error: Error; retry?: () => void }) {
     useAppLocale();
@@ -21,7 +22,8 @@ export function ErrorState({ error, retry }: { error: Error; retry?: () => void 
 }
 
 /**
- * * 查询告警和操作结果共用同一安全错误摘要，让服务端错误代号与请求标识在弹窗迁移后仍可以核对。
+ * * An alert for queries and the operation result share the same safe error summary, so the server error code and
+ * request identifier can still be cross-checked after the dialog migration.
  */
 export function requestErrorMessage(error: unknown) {
     if (error instanceof ApiError)

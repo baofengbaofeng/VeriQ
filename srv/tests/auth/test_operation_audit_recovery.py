@@ -1,4 +1,4 @@
-"""从真实 HTTP 审计写入失败恢复，并处理 SQL 已提交但回执丢失。"""
+"""Recover from a real HTTP audit write failure and handle a committed SQL write whose receipt was lost."""
 
 from srv.operations.models import AuditRow
 from srv.persistence.django_orm import orm_alias

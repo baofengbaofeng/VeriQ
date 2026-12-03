@@ -1,4 +1,7 @@
-"""以 Django 连接预置已归档记录供历史查询和浏览器分页使用，线上历史读取模型继续只映射公开所需字段。"""
+"""Seed archived records through a Django connection for historical queries and browser pagination.
+
+The online historical read model continues to map only the publicly required fields.
+"""
 
 from uuid import uuid4
 
@@ -14,7 +17,10 @@ from srv.reports.models import OfflineImportRow
 def seed_bundle(
     alias: str, workspace: str, user: str, *, identifier: str | None = None
 ) -> BundleRow:
-    """写入具有真实外键和制品摘要的历史资源包，使用合成签名字节验证现行元数据入口。"""
+    """Write a historical bundle with real foreign keys and artifact digests.
+
+    Use synthetic signature bytes to verify the current metadata entry point.
+    """
     identifier = identifier or str(uuid4())
     actor = f"USER:{user}"
     manifest = store_native_artifact(
@@ -60,7 +66,10 @@ def seed_offline_import(
     local_run_id: str,
     request_hash: str,
 ) -> OfflineImportRow:
-    """建立指向已保存资源包和运行的离线导入，再由各报告用例填入自己的尝试及证据。"""
+    """Create an offline import pointing at a saved bundle and run.
+
+    Each report test then fills in its own attempt and evidence.
+    """
     identifier = str(uuid4())
     actor = f"USER:{user}"
     declared = canonical_bytes({"localRunId": local_run_id}).decode()

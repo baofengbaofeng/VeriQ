@@ -2,7 +2,8 @@ import { useSessionPages } from "./sessions/useSessionPages";
 import { AgentCombobox } from "./sessions/AgentCombobox";
 import { TemporaryTableScope } from "../temporary-tables/temporary-table";
 /**
- * * Web 和 Electron 都使用同一工作区会话视图，当前员工的会话列表和模型状态与独立运行报告共享已有服务端授权。
+ * * Web and Electron both use the same workspace conversation view; the current employee's session list and model
+ * status share existing server authorization with standalone run reports.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,12 +33,14 @@ import "./agent.css";
 import type { AgentNotificationTarget } from "../notifications/model";
 
 /**
- * * 私有会话列表沿用服务端返回的分页结构，活动与归档分别用独立缓存键保存当前搜索条件下的结果。
+ * * The private session list reuses the server's pagination structure; active and archived use separate cache keys for
+ * results under the current search conditions.
  */
 type SessionPage = AgentSchemas["AgentSessionDTOPageEnvelope"]["data"];
 
 /**
- * * 工作区视图边界属于当前员工、空间及服务端源。未完成严格模式重放设置之前不发起依赖工作区信号的查询。
+ * * The workspace view boundary belongs to the current employee, space, and server source. Queries depending on the
+ * workspace signal are not started before the strict-mode replay setup completes.
  */
 export function AgentWorkspaceView(props: WorkspaceProps) {
     useAppLocale();
@@ -59,7 +62,8 @@ function WorkspaceMount({ parentSignal, ...props }: WorkspaceProps) {
 }
 
 /**
- * * 对话入口必须提供当前真实工作区及现有在线传输。父级可额外提供工作区切换信号和仅用于草稿的计划定位。
+ * * The conversation entry must provide the current real workspace and existing online transport. The parent may
+ * additionally provide a workspace-switch signal and a plan locator used only for drafts.
  */
 interface WorkspaceProps {
     workspace: Workspace;
@@ -78,14 +82,16 @@ interface WorkspaceProps {
 }
 
 /**
- * * 已挂载的工作区收到有效信号，授权读取、显式恢复和离开工作区时的所有子请求都受该信号约束。
+ * * The mounted workspace receives a valid signal; authorized reads, explicit restores, and all child requests when
+ * leaving the workspace are bound by that signal.
  */
 interface WorkspaceScope extends Omit<WorkspaceProps, "parentSignal"> {
     signal: AbortSignal;
 }
 
 /**
- * * 选中代次保留标识和草稿，控制器主动结束本次选择，合成信号供线程与工作区共同取消在途请求。
+ * * The selected generation keeps its ID and draft; the controller actively ends this selection, and the combined
+ * signal lets the thread and workspace jointly cancel in-flight requests.
  */
 interface SelectedSession {
     id: string;
@@ -95,7 +101,8 @@ interface SelectedSession {
     signal: AbortSignal;
 }
 
-// 工作区级拒绝收拢当前对话视图及其全部子请求，除非显式重试取得新列表，否则不创建新的有效代次。
+// A workspace-level denial folds up the current conversation view and all its child requests; no new valid
+// generation is created unless an explicit retry obtains a new list.
 function WorkspaceReadBoundary({
     signal: parent,
     access,
@@ -160,13 +167,15 @@ function WorkspaceReadBoundary({
 }
 
 /**
- * * 子视图将读取拒绝交给管理缓存和生命周期的边界，在现有工作区授权内管理列表筛选和线程选择。
+ * * The child view hands read denials to the boundary that manages the cache and lifetime, and manages list filtering
+ * and thread selection within the existing workspace authorization.
  */
 interface WorkspaceConversationProps extends WorkspaceScope {
     onWorkspaceReadDenied: (error: unknown) => void;
 }
 
-// 私有会话拒绝只移除这一行，刷新和增量分页仍保留同一工作区内其他已经取得授权的会话。
+// A private-session denial removes only that row; refresh and incremental pagination still keep other authorized
+// sessions in the same workspace.
 function withoutDeniedSessions(page: SessionPage, denied: ReadonlySet<string>): SessionPage {
     if (denied.size === 0) {
         return page;
@@ -175,7 +184,8 @@ function withoutDeniedSessions(page: SessionPage, denied: ReadonlySet<string>): 
 }
 
 /**
- * 侧栏只在还有服务端分页或已加载多批时显示加载按钮，让会话列表可以追加和收起批次。
+ * The sidebar shows load buttons only when server pagination remains or multiple batches are already loaded,
+ * letting the session list append and collapse batches.
  */
 function SessionLoadControls({ directory, label }: { directory: ReturnType<typeof useSessionPages>; label: string }) {
     const less = directory.params.page > 1;
@@ -205,7 +215,8 @@ function SessionLoadControls({ directory, label }: { directory: ReturnType<typeo
     );
 }
 
-// 会话列表在一周内依次按分钟、小时和天数显示经过的时间，满一周后改用浏览器本地格式显示日期。
+// Within one week, the session list shows elapsed time in minutes, hours, and days; after a full week it switches to
+// the browser-local date format.
 function formatRelativeTime(iso: string): string {
     const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
     if (minutes < 1) return tx("Now");
@@ -217,7 +228,8 @@ function formatRelativeTime(iso: string): string {
     return new Date(iso).toLocaleDateString();
 }
 
-// 工作区列表、模型设置及当前会话共用这一代有效信号，选中会话变化仍由线程自己的挂载边界取消旧请求。
+// The workspace list, model settings, and current session share this valid generation's signal; a selected-session
+// change is still handled by the thread's own mount boundary to cancel old requests.
 function WorkspaceConversation({
     workspace,
     owner,
@@ -311,12 +323,14 @@ function WorkspaceConversation({
         [signal],
     );
 
-    // 通知携带的会话独立于侧栏分页，线程沿用本人的授权详情接口和选择代次，避免为定位而遍历无关会话。
+    // The session carried by a notification is independent of sidebar pagination; the thread uses the employee's
+    // authorized detail API and selection generation, avoiding traversal of unrelated sessions for location.
     useEffect(() => {
         if (target?.workspaceId === workspace.id) choose(target.sessionId, "", target.turnId);
     }, [choose, target, workspace.id]);
 
-    // 线程级拒绝立即停止该选中代次的读写和报告，留存其他会话的查询数据与仍获授权的共享报告。
+    // A thread-level denial immediately stops reads, writes, and reports for that selected generation while retaining
+    // other sessions' query data and still-authorized shared reports.
     function onConversationReadDenied(selection: SelectedSession, failure: unknown) {
         if (signal.aborted || selection.controller.signal.aborted) {
             return;
@@ -328,7 +342,8 @@ function WorkspaceConversation({
         choose();
         ignoredSessions.current.add(selection.id);
         cache.removeQueries({ queryKey: ["workspace", workspace.id, "agent", owner, "session", selection.id] });
-        // 先结束在途列表分页，再清理旧行，避免观察者离开时恢复查询开始前仍含私有标题的缓存快照。
+        // End in-flight list pagination before clearing old rows, preventing an observer leaving from restoring a
+        // cached snapshot that still contains private titles from before the query started.
         void cache.cancelQueries({ queryKey: key });
         cache.setQueriesData<SessionPage>(
             { queryKey: key },
@@ -339,7 +354,8 @@ function WorkspaceConversation({
         setSessionDenial(failure);
     }
 
-    // 恢复只读取点击时的两组条件；期间切换到新搜索或页码时，其独立读取不会被取消或覆盖。
+    // Restore reads only the two condition sets captured at click time; if the user switches to a new search or page
+    // meanwhile, those independent reads are not cancelled or overwritten.
     async function retrySessions() {
         if (retryingSessions.current || signal.aborted) {
             return;
@@ -377,7 +393,8 @@ function WorkspaceConversation({
                 ignoredSessions.current.delete(id);
             }
             for (const { queryKey, state, page } of reads) {
-                // TanStack 每次读取变更都会替换状态；已重取同一页或正在读取的新结果拥有写入权。
+                // TanStack replaces state on every read change; a refetched same page or a new result being read
+                // owns write access.
                 if (state?.fetchStatus === "idle" && cache.getQueryState(queryKey) === state) {
                     cache.setQueryData(queryKey, withoutDeniedSessions(page, ignoredSessions.current));
                 }
@@ -394,15 +411,17 @@ function WorkspaceConversation({
         }
     }
 
-    // 新会话不再要求用户填标题，由服务端生成默认名称；计划页传入的标识只用于本工作区第一个新会话的可编辑草稿。
+    // New sessions no longer require a user-entered title; the server generates a default name. The plan-page ID is
+    // used only for the first new session's editable draft in this workspace.
     async function createNew() {
         if (!configured || creation.current || workspace.archived || signal.aborted) return;
         creation.current = true;
         setCreating(true);
         try {
             const session = await adapter.createSession({}, signal);
-            // 首次查询尚未写入列表缓存时，失效操作会复用在途请求，因此先取消创建之前启动的活动会话查询。
-            // 重新读取提交后的目录时，侧栏可以显示刚打开的会话。
+            // While the first query has not yet written to the list cache, invalidation would reuse the in-flight
+            // request, so cancel the active-session query started before creation.
+            // When re-reading the post-submission directory, the sidebar can show the just-opened session.
             await cache.cancelQueries({ queryKey: [...key, false] });
             signal.throwIfAborted();
             const planId = remainingPlan.current;

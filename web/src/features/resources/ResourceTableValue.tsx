@@ -4,12 +4,14 @@ import { tx } from "../../i18n/locale";
 import { Button } from "../../components";
 
 /**
- * * 资源名称与标识在单行内截断，键盘可从文本按钮打开完整值；主要名称已有详情动作时仍直接进入编辑器。
+ * * Resource names and IDs truncate to a single line, and the keyboard can open the full value from a text button;
+ * when the primary name already has a detail action, it still goes directly to the editor.
  */
 export function ResourceTableValue({ value, label, open }: { value: string; label: string; open?: () => void }) {
     const [element, setElement] = useState<HTMLElement | null>(null);
     const [truncated, setTruncated] = useState(false);
-    // 只为确实截断的静态值添加打开全文的按钮，普通数据集名称仍是文本；改宽或切换字号时重新检查溢出。
+    // Add an open-full-text button only for static values that are actually truncated; ordinary dataset names
+    // remain text, and overflow is rechecked on width or font-size changes.
     useLayoutEffect(() => {
         if (open || !element || element.textContent !== value) return;
         const update = () => setTruncated(element.scrollWidth > element.clientWidth);

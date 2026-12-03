@@ -1,4 +1,7 @@
-"""不可变制品按当前工作区和内容摘要读写，旧外部实例保留删除记录。"""
+"""Immutable artifacts are read and written by current workspace and content digest.
+
+Old external instances keep deletion records.
+"""
 
 from hashlib import sha256
 from pathlib import Path
@@ -16,7 +19,11 @@ from srv.config.settings import Settings
 
 
 def bind_native_volume(alias: str, root: Path, actor: str, *, adopt: bool = False) -> str:
-    """调用方已持安装锁。绑定前核对现存活跃字节和退役屏障的实际存储实例。"""
+    """The caller already holds the installation lock.
+
+    Before binding, check the actual storage instance of existing live bytes and the retirement
+    barrier.
+    """
     installation = InstallationRow.objects.using(alias).get(singleton_key=1)
     if installation.has_file_volume_id:
         return installation.file_volume_id
@@ -76,7 +83,7 @@ def _verified(row: ArtifactRow | None, digest: str) -> ArtifactRow:
 
 
 def read_native_artifact(alias: str, workspace_id: str, digest: str) -> ArtifactRow:
-    """读取并核验未过期的内联制品。"""
+    """Read and verify unexpired inline artifacts."""
     row = (
         ArtifactRow.objects.using(alias)
         .filter(
@@ -93,7 +100,7 @@ def read_native_artifact(alias: str, workspace_id: str, digest: str) -> Artifact
 def queue_native_artifact_deletion(
     alias: str, workspace_id: str, digest: str, backend: str, incarnation: str | None, actor: str
 ) -> None:
-    """按工作区、摘要与存储实例登记外置删除，撤销对应发布围栏。"""
+    """Register an external deletion by workspace, digest, and storage instance, revoking its publish fence."""
     if incarnation is not None:
         ArtifactPublicationRow.objects.using(alias).filter(
             business_id=incarnation,
@@ -112,7 +119,7 @@ def queue_native_artifact_deletion(
 def store_native_artifact(
     alias: str, workspace_id: str, content: bytes, actor: str, media_type: str = "application/json"
 ) -> str:
-    """将固定字节内容和媒体类型写入当前工作区的内联制品。"""
+    """Write fixed byte content and media type into an inline artifact of the current workspace."""
     digest = sha256(content).hexdigest()
     rows = ArtifactRow.objects.using(alias)
     row = rows.select_for_update().filter(workspace_id=workspace_id, sha256=digest).first()
@@ -159,7 +166,10 @@ def store_native_artifact(
 def native_artifact_store(
     alias: str, settings: Settings, backend: str, *, bind_actor: str | None = None
 ) -> ArtifactStore | None:
-    """解析实际存储后端。初次写入空 FILE 卷时在安装事务中绑定卷。"""
+    """Resolve the actual storage backend for the current installation.
+
+    On the first write to an empty FILE volume, bind the volume in the installation transaction.
+    """
     if backend == "INLINE":
         return None
     if backend == "FILE":

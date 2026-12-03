@@ -1,5 +1,6 @@
 /**
- * 本文件提供业务认证夹具辅助：组装鉴权头并在页面或请求上完成已钉选身份的登录校验，专用于 auth 路径（CANCELLED）。
+ * This file provides business authentication fixture helpers: assembles authorization headers and completes login
+ * verification of a pinned identity on the page or request, dedicated to the auth path (CANCELLED).
  */
 
 import { request, type APIRequestContext, type BrowserContext, type Route } from "@playwright/test";
@@ -16,14 +17,16 @@ import { authorizedURL } from "../request-origin.js";
 import { authenticateBrowserSso } from "./browser-sso.js";
 const headers = new WeakMap<BrowserContext, { origin: string; token: string }>();
 /**
- * 公开函数 businessHeaders 根据认证材料组装业务请求头：不把密钥回写入普通日志字段（businessHeaders/CANCELLED）。
+ * Public function businessHeaders assembles business request headers from authentication material: does not write
+ * secrets back into ordinary log fields (businessHeaders/CANCELLED).
  */
 export function businessHeaders(context: BrowserContext, url: string): Record<string, string> {
     const value = headers.get(context);
     return value && new URL(url).origin === value.origin ? { authorization: `Bearer ${value.token}` } : {};
 }
 /**
- * 业务与夹具共用冻结身份检查；版本号和内容哈希均匹配后，才允许其执行分支接触所钉选的凭据。
+ * Business and fixtures share the frozen identity check; only after both the version and content hash match is its
+ * execution branch allowed to touch the pinned credential.
  */
 function pinnedAdapter(context: FixtureServiceContext, identity: FixtureIdentityV1) {
     const { execution, signal } = context;
@@ -41,8 +44,8 @@ function pinnedAdapter(context: FixtureServiceContext, identity: FixtureIdentity
     return adapter.configuration;
 }
 /**
- * 公开函数 authenticatedRequest 在已鉴权上下文中发起业务请求：失败时保留状态码而不泄露令牌（
- * authenticatedRequest/CANCELLED）。
+ * Public function authenticatedRequest issues a business request in an authenticated context: preserves the status
+ * code on failure without leaking the token (authenticatedRequest/CANCELLED).
  */
 export async function authenticatedRequest(
     context: FixtureServiceContext,
@@ -139,7 +142,8 @@ export async function authenticatedRequest(
     }
 }
 /**
- * 公开函数 authenticateBusiness 按生命周期提供者完成业务登录：校验返回的 identityId 非空且落在允许集合。
+ * Public function authenticateBusiness completes business login according to the lifecycle provider: verifies the
+ * returned identityId is non-empty and within the allowed set.
  */
 export async function authenticateBusiness(
     context: LifecycleContext,
@@ -170,7 +174,8 @@ export async function authenticateBusiness(
                         await r.continue();
                         return;
                     }
-                    // 认证请求逐跳获取并交付响应，关闭自动重定向。若用 route.continue 注入认证头，头部会随重定向。
+                    // Authentication requests fetch and deliver responses hop by hop, disabling automatic redirects.
+                    // If route.continue injects authentication headers, the headers travel with redirects.
                     const response = await r.fetch({
                         headers: { ...r.request().headers(), ...auth },
                         maxRedirects: 0,
@@ -182,8 +187,9 @@ export async function authenticateBusiness(
                         await response.dispose();
                     }
                 } catch {
-                    // Playwright 传输错误可能包含认证头，页面仍打开时将异常转换为请求失败，避免传播原有异常。
-                    // 页面仍打开且中止失败时，仅抛出固定错误码。
+                    // Playwright transport errors may contain authentication headers; when the page is still open,
+                    // convert the exception to a request failure to avoid propagating the original exception.
+                    // When the page is still open and the abort fails, throw only a fixed error code.
                     if (!context.page.isClosed()) {
                         try {
                             await r.abort("failed");

@@ -1,4 +1,7 @@
-"""用两个连续用例读取同一份合成上游配置，核对单个站点改写批准清单后不会污染原文件或下一个站点。"""
+"""Read the same synthetic upstream configuration with two consecutive cases.
+
+Verifying that one site rewriting the approval inventory does not pollute the original file or the next site.
+"""
 
 import json
 import os
@@ -12,7 +15,10 @@ _CHANGED = b'{"schemaVersion":"1.0","engines":[{"engineVersion":"synthetic-only"
 
 @pytest.fixture(scope="module")
 def shared_approval(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
-    """为同一模块的两个用例准备固定上游文件，故意跨用例保留以显现共享路径写入，期间不连接数据库。"""
+    """Prepare a fixed upstream file for two cases in the same module.
+
+    Intentionally retaining it across cases to expose shared-path writes, connecting to no database.
+    """
     root = tmp_path_factory.mktemp("approval-isolation")
     source = root / "inventory.json"
     source.write_bytes(_ORIGINAL)
@@ -35,7 +41,10 @@ def configured_site(
     monkeypatch: pytest.MonkeyPatch,
     shared_approval: tuple[Path, Path],
 ) -> dict[str, str]:
-    """先以合成配置定位上游批准文件，再请求真实站点依赖的环境夹具，使两个测试入口都看到该用例的配置。"""
+    """First locate the upstream approval file through synthetic configuration.
+
+    Then request the environment fixture the real site depends on so both test entries see this case's configuration.
+    """
     monkeypatch.setenv("VERIQ_TEST_ENV_PATH", str(shared_approval[0]))
     return request.getfixturevalue("site_environment")
 
@@ -44,7 +53,10 @@ def configured_site(
 def test_site_approval_is_private_per_case(
     configured_site: dict[str, str], shared_approval: tuple[Path, Path], overwrite: bool
 ) -> None:
-    """模拟站点和独立 Worker 从配置读取同一批准路径，覆盖写入发生后原库存和下一用例原始字节的隔离。"""
+    """Simulate the site and an independent Worker reading the same approval path from configuration.
+
+    Covering isolation of the original inventory and the next case's raw bytes after a write.
+    """
     path = Path(configured_site["approved_engine_inventory_path"])
     child_config = json.loads(Path(os.environ["VERIQ_TEST_ENV_PATH"]).read_bytes())
     assert child_config["approved_engine_inventory_path"] == str(path)
@@ -65,7 +77,10 @@ def test_site_approval_preserves_missing_and_malformed_inputs(
     tmp_path: Path,
     contents: bytes | None,
 ) -> None:
-    """缺失或无效库存交给正式批准服务判定，测试配置隔离只保留原有文件状态，不补造有效库存。"""
+    """Hand missing or invalid inventory to the formal approval service.
+
+    Test-configuration isolation preserves only the original file state and does not fabricate valid inventory.
+    """
     upstream = tmp_path / "source-inventory.json"
     if contents is not None:
         upstream.write_bytes(contents)

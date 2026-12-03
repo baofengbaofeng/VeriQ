@@ -1,5 +1,6 @@
 /**
- * 本文件定义 HTTP 夹具生命周期契约：prepare/cleanup 与清理回执：以及可注入的客户端工厂（client）。
+ * This file defines the HTTP fixture lifecycle contract: prepare/cleanup and cleanup receipts: and an injectable
+ * client factory (client).
  */
 
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -11,14 +12,16 @@ import { authenticatedRequest, authenticateBusiness } from "./auth.js";
 const schemas = new Ajv2020({ strict: false, allErrors: true });
 addFormats.default(schemas);
 /**
- * 公开接口 FixtureRequest 描述夹具准备请求：含夹具文档与执行上下文：供 prepareFixture 使用。
+ * Public interface FixtureRequest describes a fixture preparation request: includes the fixture document and execution
+ * context: used by prepareFixture.
  */
 export interface FixtureRequest {
     fixture: FixtureV1;
     context: FixtureServiceContext | LifecycleContext;
 }
 /**
- * 公开接口 FixtureContext 提供夹具准备/清理时的执行、信号与凭证解析能力（FixtureContext/FIXTURE_IDENTITY_REQUIRED）。
+ * Public interface FixtureContext provides execution, signal, and credential resolution capabilities during fixture
+ * prepare/cleanup (FixtureContext/FIXTURE_IDENTITY_REQUIRED).
  */
 export interface FixtureContext extends FixtureRequest {
     fixtureId: string;
@@ -27,7 +30,8 @@ export interface FixtureContext extends FixtureRequest {
     cleanupToken: JsonValue;
 }
 /**
- * 公开接口 CleanupReceipt 记录清理是否成功及可选诊断：供 CaseResult.cleanupStatus 汇总。
+ * Public interface CleanupReceipt records whether cleanup succeeded and optional diagnostics: for
+ * CaseResult.cleanupStatus aggregation.
  */
 export interface CleanupReceipt {
     status: "CLEANED" | "ALREADY_CLEANED";
@@ -77,14 +81,16 @@ async function call(request: FixtureRequest, operation: "prepare" | "cleanup", t
     } catch (error) {
         if (context.signal.aborted) throw new Error("CANCELLED");
         if (error instanceof Error && error.message === "FIXTURE_CONFLICT") throw error;
-        // Playwright 调用日志可能包含请求头，所以仅保留已知冲突与取消信号，其他错误统一转为夹具请求失败。
+        // Playwright call logs may contain request headers, so only known conflicts and the cancellation signal are
+        // retained; all other errors are uniformly converted to fixture request failure.
         throw new Error("FIXTURE_REQUEST_FAILED");
     } finally {
         await authenticated.dispose();
     }
 }
 /**
- * 公开函数 prepareFixture 调用夹具提供者准备环境：校验 outputSchema：并把 cleanupToken 登记进证据策略。
+ * Public function prepareFixture calls the fixture provider to prepare the environment: validates outputSchema: and
+ * registers cleanupToken with the evidence policy.
  */
 export async function prepareFixture(request: FixtureRequest): Promise<FixtureContext> {
     if (!schemas.compile(request.fixture.inputSchema)(request.context.fixtureInput ?? {}))
@@ -107,8 +113,8 @@ export async function prepareFixture(request: FixtureRequest): Promise<FixtureCo
     };
 }
 /**
- * 公开函数 cleanupFixture 在独立预算信号下执行幂等清理：即使业务失败或取消也必须尝试（cleanupFixture/CLEANUP_RESPONSE_
- * INVALID）。
+ * Public function cleanupFixture performs idempotent cleanup under an independent budget signal: must be attempted
+ * even if the business fails or is cancelled (cleanupFixture/CLEANUP_RESPONSE_INVALID).
  */
 export async function cleanupFixture(context: FixtureRequest & { cleanupToken?: JsonValue }): Promise<CleanupReceipt> {
     const result = await call(context, "cleanup", context.cleanupToken);
@@ -119,7 +125,8 @@ export async function cleanupFixture(context: FixtureRequest & { cleanupToken?: 
     };
 }
 /**
- * 公开函数 createHttpLifecycle 创建基于 HTTP 的夹具生命周期实现：供工作进程注入：真正 Provider 集成由 T07 负责。
+ * Public function createHttpLifecycle creates an HTTP-based fixture lifecycle implementation: for injection by the
+ * worker: real Provider integration is handled by T07.
  */
 export function createHttpLifecycle(): LifecycleProvider & {
     dispose(): Promise<void>;

@@ -1,9 +1,15 @@
-"""定义保留稳定错误码及状态的业务异常，供协议适配层映射。"""
+"""Define business exceptions with stable error codes and statuses for protocol adapters to map."""
 
 
 class Problem(Exception):
-    """控制面可映射的 HTTP 问题对象：携带 status、code、message，由处理器转为稳定错误响应体。"""
+    """HTTP problem object mappable by the control plane: carries status, code, and message.
+
+    Which handlers turn into a stable error response body.
+    """
 
     def __init__(self, status: int, code: str, message: str):
-        """保存 HTTP 状态、稳定错误码与面向客户端的说明消息，供处理器直接序列化输出。"""
+        """Store the HTTP status, stable error code.
+
+        Client-facing explanatory message for handlers to serialize directly.
+        """
         self.status, self.code, self.message = status, code, message

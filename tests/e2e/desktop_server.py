@@ -1,5 +1,8 @@
-"""桌面验收服务持有全仓专用测试库锁，使用隔离签发者显式晋升真实生产器候选，并允许测试停止控制平面后保持业务站点在线；
-不插入伪造回执、资源版本或离线报告来替代实际 Agent 执行。
+"""The desktop acceptance service holds the repo-wide dedicated test-database lock.
+
+It uses an isolated issuer to explicitly promote real producer candidates and lets tests stop the control
+plane while keeping the business site online; it inserts no forged receipts, resource versions, or offline
+reports to replace actual Agent execution.
 """
 
 import asyncio
@@ -26,8 +29,11 @@ from srv.tests.database_safety import assert_isolated_database, reset_isolated_t
 
 
 class BusinessFixture:
-    """业务夹具只提供真实浏览器可访问的本机页面和受固定合成凭证保护的身份端点，测试可显式暂停页面响应以观察活动
-    Run；该控制不改变平台状态，也不直接写入用例结果或停止回执。
+    """The business fixture provides local pages reachable by a real browser.
+
+    It also provides an identity endpoint protected by a fixed synthetic credential; tests may explicitly pause
+    page responses to observe an active Run. This control changes no platform state and writes no case results or
+    stop receipts directly.
     """
 
     def __init__(self):
@@ -36,7 +42,11 @@ class BusinessFixture:
         self.waiting = 0
 
     async def respond(self, request: Request) -> Response:
-        """暂停和释放只控制业务页面的等待事件，观察者仍可请求录制页面、身份端点和实际到达屏障的浏览器数量。"""
+        """Pause and release control only the business page's wait event.
+
+        Observers can still request the recording page, identity endpoint, and the number of browsers actually
+        reaching the barrier.
+        """
         if request.method == "POST":
             if request.path == "/__hold":
                 self.release.clear()
@@ -68,8 +78,11 @@ class BusinessFixture:
 
 
 async def main():
-    """建立专用测试平台及独立业务站点，初次运行仅重建允许清单中的 veriq_test 表；恢复模式保留原安装、签发者和回执，
-    由外层驱动持有全仓数据库锁，真实候选仍通过正式晋升函数检查。
+    """Set up the dedicated test platform and independent business site.
+
+    The first run rebuilds only the allowlisted veriq_test tables; resume mode keeps the original installation,
+    issuer, and receipts, the outer driver holds the repo-wide database lock, and real candidates are still
+    checked through the official promotion function.
     """
     env = json.loads(
         Path(
@@ -88,8 +101,10 @@ async def main():
     resume = "--resume" in sys.argv
     if not resume:
         inventory.write_text(json.dumps({"schemaVersion": "1.0", "engines": []}))
-    # 候选覆盖必须由测试启动器同时给出目录、版本和规范摘要，任何缺失都在建库前失败；正式晋升仍负责完整文件库存校验，
-    # 下面的摘要比较额外绑定本轮生产阶段，不能把新字节冒充旧候选身份。
+    # Candidate overrides must supply directory, version, and canonical digest together from the launcher; any omission
+    # fails before database creation. Official promotion still validates the full file inventory; the digest
+    # comparison below additionally binds this round's production stage, so new bytes cannot impersonate the old
+    # candidate identity.
     candidate = [
         os.environ.get(name)
         for name in (
@@ -200,15 +215,21 @@ async def main():
     loop = asyncio.get_running_loop()
 
     async def offline():
-        """断网阶段只停止控制平台监听并关闭它已建立的连接，独立业务站点继续保持可达；这样离线执行需要真实签名缓存和业务
-        访问，不能因所有网络都关闭而把环境错误当作业务结果。
+        """The offline stage stops only the control-platform listener and closes its established connections.
+
+        The independent business site stays reachable, so offline execution requires a real signed cache and
+        business access; an environment error must not become a business result just because all network access is
+        closed.
         """
         await stop_control()
         print("Control platform stopped", flush=True)
 
     async def online():
-        """恢复阶段重新监听相同控制 Origin 并复用原应用与数据库连接，保留设备身份、导入回执和安装加密材料；
-        这个操作不重新初始化数据库，因此回传幂等验证仍针对同一次原始执行。
+        """The recovery stage listens again on the same control Origin.
+
+        It reuses the original app and database connection, preserving device identity, import receipts, and
+        installation encryption material; it does not reinitialize the database, so echo idempotency verification
+        still targets the same original execution.
         """
         await start_control()
         print("Control platform restored", flush=True)

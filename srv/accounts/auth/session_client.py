@@ -1,9 +1,13 @@
-"""从员工会话请求提取有限设备类别及数字版本，统一公开标签与搜索所需的元数据并隔离原始头正文。"""
+"""Extract bounded device categories and numeric versions from employee session requests.
+
+Metadata for public labels and search is unified, while raw header content stays isolated.
+"""
 
 import re
 from collections.abc import Mapping
 
-# 兼容标记经常与真正浏览器名称同时出现，先匹配带 Chromium 或 Safari 标记的衍生客户端，避免把已知值误分类。
+# Compatibility tokens often appear alongside the real browser name; match derived clients with
+# Chromium or Safari tokens first to avoid misclassifying known values.
 _BROWSERS = (
     ("ELECTRON", ("electron/",)),
     ("EDGE", ("edg/", "edga/", "edgios/", "edge/")),
@@ -14,7 +18,8 @@ _BROWSERS = (
     ("SAFARI", ("safari/",)),
 )
 
-# 移动浏览器通常发送兼容桌面或 Linux 的标记，优先匹配 iOS、Android 和 ChromeOS 的专属系统标记。
+# Mobile browsers usually send desktop- or Linux-compatible tokens; match the dedicated iOS,
+# Android, and ChromeOS system tokens first.
 _SYSTEMS = (
     ("IOS", ("iphone", "ipad", "ipod")),
     ("WINDOWS", ("windows",)),
@@ -26,7 +31,10 @@ _SYSTEMS = (
 
 
 def _match_category(header: str, categories: tuple[tuple[str, tuple[str, ...]], ...]) -> str:
-    """按声明顺序把请求标记匹配到一个有限类别，未知输入统一归类，保存的标签仅由服务端预先定义。"""
+    """Match request tokens to one bounded category in declaration order.
+
+    Unknown input falls into a common bucket, and stored labels are only server-predefined.
+    """
     return next(
         (family for family, tokens in categories if any(token in header for token in tokens)),
         "OTHER",
@@ -34,7 +42,10 @@ def _match_category(header: str, categories: tuple[tuple[str, tuple[str, ...]], 
 
 
 def classify_session_client(user_agent: str) -> tuple[str | None, str | None]:
-    """缺失头部代表没有记录，非空头部只返回有限分类；截断用于匹配的字符范围，避免异常长头部增加处理成本。"""
+    """A missing header means nothing is recorded, and a non-empty header returns only bounded categories.
+
+    The range used for matching is truncated so abnormally long headers do not raise processing cost.
+    """
     header = user_agent[:1024].strip().lower()
     if not header:
         return None, None
@@ -77,7 +88,11 @@ def _extract(header: str, prefix: str) -> str | None:
 
 
 def session_client_metadata(headers: Mapping[str, str]) -> dict[str, str]:
-    """优先读取浏览器允许的 Client Hints；UA 兼容值只提供已知信息，冻结的系统版本不冒充实际版本。"""
+    """Prefer the Client Hints the browser allows.
+
+    UA compatibility values only provide known information, and frozen system versions do not
+    masquerade as the actual version.
+    """
     ua = headers.get("User-Agent", "")[:1024]
     browser, system = classify_session_client(ua)
     result = {

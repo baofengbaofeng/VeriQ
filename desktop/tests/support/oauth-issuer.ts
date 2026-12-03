@@ -4,7 +4,8 @@ import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { NativeOAuth, type OAuthStore } from "../../src/main/auth/oauth.ts";
 
 /**
- * 回环授权服务实际接收 PKCE 兑换、签发 RSA ID token 并轮换刷新令牌，测试只替换系统浏览器启动及保护库存储。
+ * The loopback authorization service actually receives PKCE exchange, issues RSA ID tokens and rotates refresh
+ * tokens, and the test replaces only the system browser launch and protection store.
  */
 export async function startOAuthIssuer(
     mode: "normal" | "state" | "nonce" = "normal",

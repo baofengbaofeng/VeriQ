@@ -78,7 +78,9 @@ jobs:
                   pnpm --filter @veriq/runner-sdk exec playwright install --with-deps chromium
                   sudo apt-get install --yes --no-install-recommends xvfb xauth x11-utils imagemagick libxtst6 dbus gnome-keyring libglib2.0-bin
                   pnpm --filter @veriq/desktop exec node <<'JS'
-                  // 首次解析成熟依赖可能向标准输出写下载诊断，因此只通过文件接口写入验证过的可执行路径；两项都校验成功后才追加环境记录，日志不能被当成 GitHub 环境文件语法解析。
+                  // First-time resolution of mature dependencies may write download diagnostics to standard output, so
+                  // the verified executable path is written only through the file interface; the environment record is
+                  // appended only after both items verify, so logs are never parsed as GitHub environment-file syntax.
                   const fs = require('node:fs');
                   const path = require('node:path');
                   const environmentFile = process.env.GITHUB_ENV;

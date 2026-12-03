@@ -1,4 +1,7 @@
-"""在已打开的 Django ORM 事务中复核任务领取、原授权和付费预留，再结算报告建议。"""
+"""Recheck task claims, original authorization, and paid reservations.
+
+This happens inside an open Django ORM transaction before settling the report advice.
+"""
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -44,7 +47,10 @@ _ADVICE = Draft202012Validator(ADVICE_SCHEMA)
 
 @dataclass(frozen=True)
 class Claim:
-    """以任务编号和数据库分配的截止时刻标记未付费领取，已经失效的实例不能覆盖新的任务领取。"""
+    """Mark an unpaid claim by task ID and database-assigned deadline.
+
+    A stale instance cannot overwrite a new task claim.
+    """
 
     task_id: str
     deadline: datetime
@@ -52,7 +58,10 @@ class Claim:
 
 @dataclass(frozen=True)
 class ReservedAnalysis:
-    """冻结用量标识、原始授权和供应商修订，跨模型网络阶段只携带必要的值，不保留 ORM 行或连接。"""
+    """Freeze the usage ID, original authorization, and provider revision.
+
+    Only necessary values cross model network stages; no ORM row or connection is retained.
+    """
 
     usage_id: str
     session_id: str
@@ -68,7 +77,10 @@ class ReservedAnalysis:
 
 
 def _advice(reply: ModelReply | None, key: str) -> dict[str, Any]:
-    """模型正文须先满足建议契约，脱敏后再次验证显示长度；只有明确依据和非空建议文字能进入任务私有记录。"""
+    """The model body must first satisfy the advice contract, then pass a redacted length check.
+
+    Only explicit basis and non-empty suggestion text can enter the task's private record.
+    """
     if reply is None or reply.error_code:
         raise Problem(
             502,
@@ -89,7 +101,10 @@ def _advice(reply: ModelReply | None, key: str) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class PreparedReport:
-    """把模型投影绑定到读取时获授权的员工、工作区、会话和运行，使预留能够复核所有业务归属。"""
+    """Bind the model projection to the employee, workspace, session, and run authorized at read time.
+
+    Reservations can then recheck every business affiliation.
+    """
 
     session_id: str
     run_id: str
@@ -99,7 +114,10 @@ class PreparedReport:
 
 
 def deadline(alias: str, task_id: str) -> datetime | None:
-    """从现行待分析任务读取已登记的截止时刻，无法恢复未登记期限或已经进入终态的过期领取。"""
+    """Read the registered deadline from a current pending-analysis task.
+
+    Unregistered deadlines or claims already in a terminal expired state cannot be recovered.
+    """
     return (
         AgentTaskRow.objects.using(alias)
         .filter(business_id=task_id, state="ANALYZING", has_next_check_at=True)
@@ -149,7 +167,10 @@ def _complete(alias: str, task: AgentTaskRow, error: str | None) -> None:
 def _authority(
     alias: str, settings: Settings, task: AgentTaskRow
 ) -> tuple[AgentSessionRow, WorkspaceRow, AiProviderRow, RunRow]:
-    """核对数据库截止时间、私有会话、员工有效权限和供应商选择，只接受同一工作区内已经结束的运行。"""
+    """Check the database deadline, private session, employee permissions, and provider selection.
+
+    Only finished runs in the same workspace are accepted.
+    """
     if not task.analysis_requested:
         raise Problem(409, "AGENT_TASK_UNAVAILABLE", "Analysis was not requested")
     if not task.has_next_check_at or task.next_check_at <= database_utc(alias):
@@ -187,7 +208,11 @@ def _authority(
 
 
 def prepare(alias: str, settings: Settings, claim: Claim) -> PreparedReport | None:
-    """不持安装锁读取经授权的完整报告，释放读取连接后再为同一任务领取争用当前供应商预算。"""
+    """Read the authorized full report without holding the installation lock.
+
+    After releasing the read connection, contend for the current provider budget for the same task
+    claim.
+    """
     task = AgentTaskRow.objects.using(alias).filter(business_id=claim.task_id).first()
     if not _pending(alias, claim, task):
         return None
@@ -200,7 +225,10 @@ def prepare(alias: str, settings: Settings, claim: Claim) -> PreparedReport | No
 
 
 def reject_claim(alias: str, claim: Claim, code: str) -> None:
-    """只结束仍持有原未付费围栏的失败报告投影，不覆盖已预留费用、重新领取或明确停止的任务。"""
+    """End only failed report projections that still hold the original unpaid fence.
+
+    Tasks with reserved cost, re-claims, or explicit stops are not overwritten.
+    """
     task = _locked_task(alias, claim.task_id)
     if _pending(alias, claim, task):
         _complete(alias, task, code)
@@ -214,7 +242,10 @@ def _require_retained(alias: str, workspace: WorkspaceRow, run: RunRow) -> None:
 def reserve(
     alias: str, settings: Settings, claim: Claim, prepared: PreparedReport
 ) -> ReservedAnalysis | None:
-    """在安装锁和任务锁下复验报告、冻结计费上限且只预留一次，任务代际与用量行同一事务提交。"""
+    """Revalidate the report and freeze the billing cap under the installation and task locks.
+
+    The reservation happens once, and the task generation and usage row commit in one transaction.
+    """
     task = _locked_task(alias, claim.task_id)
     if not _pending(alias, claim, task):
         return None
@@ -292,7 +323,11 @@ def _recheck(
     reserved: ReservedAnalysis,
     usage: AiGenerationRow | None,
 ) -> None:
-    """付费发包前及回写时复核原预留、私有任务代际、报告留存与供应商修订，任何变化均停止交付。"""
+    """Before and when writing back a paid request, recheck the original reservation.
+
+    Private task generation, report retention, and provider revision are rechecked; any change stops
+    delivery.
+    """
     if (
         task.state != "ANALYZING"
         or not task.has_analysis_attempt_id
@@ -333,7 +368,11 @@ def _usage(alias: str, reserved: ReservedAnalysis) -> AiGenerationRow | None:
 def recheck_dispatch(
     alias: str, settings: Settings, task_id: str, reserved: ReservedAnalysis
 ) -> None:
-    """发送网络请求之前，在安装写锁内确认原预留、供应商及私有任务仍获授权，随后才联络模型。"""
+    """Confirm the original reservation, provider, and private task are still authorized.
+
+    This happens under the installation write lock before the network request and only then is the
+    model contacted.
+    """
     task = _locked_task(alias, task_id)
     usage = _usage(alias, reserved)
     _recheck(alias, settings, task, reserved, usage)
@@ -346,7 +385,11 @@ def finish(
     reserved: ReservedAnalysis,
     reply: ModelReply | None,
 ) -> None:
-    """即使撤权、停止或到期仍记录已知费用；保留未知用量预算，只对当前原预留返回的建议完成交付。"""
+    """Record known cost even after deauthorization, stop, or expiry.
+
+    Unknown usage budget is retained, and delivery completes only for advice returned by the current
+    original reservation.
+    """
     task = _locked_task(alias, task_id)
     usage = _usage(alias, reserved)
     if usage is None:

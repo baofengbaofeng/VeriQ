@@ -3,7 +3,8 @@ import type { CloudOperation } from "../../shared/operations.generated";
 import { desktopErrorCode } from "../../shared/desktop-errors";
 
 /**
- * 将宿主报告句柄投影为按消费速度拉取的标准响应。取消只关闭当前句柄，报告运行本身仍由服务端管理。
+ * Projects the host report handle into a standard response pulled at the consumer's pace. Cancellation closes only the
+ * current handle, and the report run itself remains managed by the server.
  */
 export async function openDesktopStream(
     bridge: Pick<DesktopBridge, "streamOpen" | "streamClose" | "streamPull">,
@@ -22,7 +23,8 @@ export async function openDesktopStream(
         signal.removeEventListener("abort", close);
         void bridge.streamClose(id).catch(() => {});
     };
-    // 取消可能发生在 IPC 返回之前，此时不能依赖后续 abort 事件或消费者读取才能释放已经分配的宿主句柄。
+    // Cancellation may occur before the IPC returns, in which case the already allocated host handle cannot rely on a
+    // later abort event or consumer read to be released.
     if (signal.aborted) {
         close();
         signal.throwIfAborted();

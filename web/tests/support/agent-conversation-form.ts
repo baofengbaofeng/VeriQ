@@ -1,5 +1,6 @@
 /**
- * 在受控端口启动本地模型并准备真实员工工作区，供卡片从生成、重新授权到用户表单操作的跨层浏览器回归共享。
+ * Start a local model on a controlled port and prepare a real employee workspace, shared by cross-layer
+ * browser regressions for cards from generation through reauthorization to user form operations.
  */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -9,7 +10,8 @@ import { chooseWorkspace } from "./console-controls";
 import { installed } from "./install-console";
 
 /**
- * 每个真实会话单独运行本地模型端点；返回固定能力的工具回合，表单、访问检查及写操作均走生产实现。
+ * Each real session runs its own local model endpoint; it returns a fixed-capability tool turn, while forms,
+ * access checks, and write operations all use the production implementation.
  */
 export async function conversationForm(
     page: Page,

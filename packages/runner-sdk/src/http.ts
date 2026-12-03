@@ -1,5 +1,6 @@
 /**
- * 本文件提供业务 HTTP 辅助：规范化授权 URL：并在取消信号下发起不跟随重定向的 API 请求（http/INVALID_PATH）。
+ * This file provides business HTTP helpers: normalizes authorized URLs: and issues API requests that do not follow
+ * redirects under a cancellation signal (http/INVALID_PATH).
  */
 
 import { businessHeaders } from "./fixtures/auth.js";
@@ -10,7 +11,8 @@ import { responseData, queryData, queryParameters, type Exchange } from "./obser
 import { authorizedURL } from "./request-origin.js";
 
 /**
- * 公开函数 apiRequest 发起不跟随重定向、省略 Cookie 的业务请求：尊重 AbortSignal：超限响应体失败关闭。
+ * Public function apiRequest issues a business request that does not follow redirects and omits Cookies: respects
+ * AbortSignal: fails closed on an oversized response body.
  */
 export async function apiRequest(
     ctx: StepContext,
@@ -64,7 +66,8 @@ export async function apiRequest(
                         ctx.environment.apiBaseURL,
                         ctx.environment.allowedOrigins,
                     );
-                    // 重定向目标须满足路径格式、同源与 Origin 允许列表检查，只有 GET 和 HEAD 可以继续请求该目标。
+                    // A redirect target must satisfy path format, same-origin, and Origin allowlist checks, and only
+                    // GET and HEAD may continue to that target.
                     if (method !== "GET" && method !== "HEAD") throw new Error("WRITE_REDIRECT_FORBIDDEN");
                     continue;
                 }

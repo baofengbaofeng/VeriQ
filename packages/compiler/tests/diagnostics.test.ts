@@ -34,7 +34,8 @@ it("bounds diagnostic count and omits unsafe dynamic paths instead of inventing 
 });
 
 /**
- * 非指针前缀不能被路径分段白名单误当作根段，空根指针和合法源码指针仍须逐字保留，并且消息映射保持固定。
+ * Non-pointer prefixes must not be mistaken for root segments by the path segment whitelist; the empty root
+ * pointer and valid source pointers must still be retained verbatim, and the message mapping stays fixed.
  */
 it.each(["synthetic-private-prefix", "synthetic-private-prefix/assets"])(
     "redacts non-pointer diagnostic paths: %s",

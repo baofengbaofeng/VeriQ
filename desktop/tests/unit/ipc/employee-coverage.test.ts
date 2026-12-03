@@ -5,7 +5,8 @@ import catalog from "../../../src/shared/operations.generated.json" with { type:
 import { resolveOperation } from "../../../src/main/ipc/policy.ts";
 
 /**
- * 每个生产员工操作都必须有受限宿主实现；设备和内部维护操作不能因为自动生成而进入渲染进程的能力集合。
+ * Every production employee operation must have a restricted host implementation; device and internal maintenance
+ * operations must not enter the renderer process's capability set simply because they are auto-generated.
  */
 test("the native catalog covers every employee operation and excludes internal credentials", async () => {
     const api = JSON.parse(
@@ -32,7 +33,8 @@ test("the native catalog covers every employee operation and excludes internal c
 });
 
 /**
- * 独立员工操作不能额外依赖 Agent 表单来源，合法幂等键上限必须与服务端一致，不把通道限制变成另一套业务规则。
+ * A standalone employee operation must not additionally depend on an Agent form origin, and the valid idempotency
+ * key limit must match the server, so the channel limit does not become a separate set of business rules.
  */
 test("ordinary employee CI management and 160 character keys remain available", () => {
     const workspaceId = "11111111-1111-4111-8111-111111111111";

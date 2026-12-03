@@ -6,7 +6,8 @@ import { browserMode, requireBrowserExecutableMode, type BrowserMode } from "./p
 import { workerEnvironment } from "../execution/worker-environment.ts";
 
 /**
- * 自检按执行端所选模式启动沙箱浏览器，环境只含既有窄白名单，取消或沙箱不可用直接失败。
+ * The self-check launches a sandboxed browser in the mode selected by the execution side; the environment contains
+ * only the existing narrow allowlist, and cancellation or sandbox unavailability fails directly.
  */
 export async function browserReadiness(options: {
     executablePath: string;

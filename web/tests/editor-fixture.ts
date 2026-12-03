@@ -1,6 +1,7 @@
 import { resourcePageAt } from "../src/features/resources/resource-routes";
 /**
- * 这些测试辅助通过真实的编辑器界面和控制接口准备数据，并启动独立服务端编译进程生成可信回执。
+ * These test helpers prepare data through the real editor interface and control API, and start a separate
+ * server-side compilation process to generate trusted receipts.
  */
 import { chooseWorkspace } from "./support/console-controls";
 import { spawn } from "node:child_process";
@@ -12,7 +13,9 @@ import { installTemporaryQueryCleanup } from "./support/temporary-query-cleanup"
 import { withCleanup } from "./support/case-profile-cleanup";
 import type { PlatformComponents, ResourceDocumentV1, ResourceKind } from "@veriq/contracts";
 /**
- * 资源用例在浏览器关闭前显式释放自己通过真实接口取得的临时查询，避免页面销毁跳过组件卸载后挤占后续用例的员工配额。
+ * Resource cases explicitly release the temporary queries they obtained through real APIs before the browser
+ * closes, avoiding page destruction that skips component unmount and then crowds the employee quota of later
+ * cases.
  */
 export const test = baseTest.extend<{ temporaryQueries: void }>({
     temporaryQueries: [
@@ -68,7 +71,8 @@ export async function editorScope(
     return { workspaceId, key, headers };
 }
 /**
- * 资源选择器打开真实的可访问列表框后按展示名称点选，使用正则时可定位带版本编号或摘要的完整可见选项。
+ * The resource picker opens the real accessible listbox and selects by display name; a regex can locate the
+ * full visible option carrying a version number or digest.
  */
 export async function selectResourceOption(control: Locator, name: string | RegExp) {
     const selector = control.and(control.page().getByRole("combobox"));
@@ -81,7 +85,8 @@ export async function selectResourceOption(control: Locator, name: string | RegE
 }
 
 /**
- * 在对应资源目录进入创建表单，保持当前工作区，并确保资源种类由实际页面入口决定而无需在表单里再选择。
+ * Enter the create form from the corresponding resource directory, keep the current workspace, and ensure the
+ * resource kind is determined by the actual page entry without choosing again in the form.
  */
 export async function openResourceCreateForm(page: Page, kind: ResourceKind) {
     await closeResourceEditor(page);
@@ -107,13 +112,15 @@ export async function createResource(page: Page, kind: ResourceKind, key: string
     return (await created.json()).data;
 }
 /**
- * 创建表单通过自己的提交按钮确定范围，使目录中的元素名称和记录标识不会与后台创建字段发生严格匹配冲突。
+ * The create form determines its scope through its own submit button, so element names and record identifiers
+ * in the directory do not strictly-match-conflict with background creation fields.
  */
 export function resourceCreateForm(page: Page) {
     return page.locator("form").filter({ has: page.getByRole("button", { name: "Create resource", exact: true }) });
 }
 /**
- * 独立资源详情通过对应的目录面包屑返回，等新页面出现再点击，避免误将旧页面的首页链接当作返回入口。
+ * The standalone resource detail returns through the corresponding directory breadcrumb; click after the new
+ * page appears, avoiding mistaking the old page's home link for the return entry.
  */
 export async function closeResourceEditor(page: Page) {
     const detail = resourcePageAt(new URL(page.url()).pathname);
@@ -133,7 +140,8 @@ export async function closeResourceEditor(page: Page) {
     await expect(drawer).toBeHidden();
 }
 /**
- * 在继续操作前核对应用实际显示的结果，确认后等待结果弹窗离开焦点圈，避免后面的动作误作用于遮罩层。
+ * Before continuing, verify the result the application actually displays; after confirming, wait for the
+ * result dialog to leave the focus trap, avoiding later actions landing on the mask layer.
  */
 export async function acknowledgeOperation(page: Page, message: string | RegExp, outcome = "succeeded") {
     const result = page.getByRole("dialog", { name: `Operation ${outcome}`, exact: true });
@@ -159,8 +167,9 @@ export async function replaceEditorJson(page: Page, text: string) {
         });
     await editor.locator(".view-lines").click();
     await page.keyboard.press("ControlOrMeta+A");
-    // Monaco 0.57 在渲染时同步原生 EditContext 的选区，测试等选中范围覆盖完整文本后才继续输入。
-    // 随后通过浏览器剪贴板粘贴，测试不直接改写编辑器模型。
+    // Monaco 0.57 synchronizes the native EditContext selection when rendering; the test waits until the
+    // selection range covers the complete text before continuing input.
+    // It then pastes through the browser clipboard, and the test does not directly modify the editor model.
     await expect
         .poll(() =>
             editor.locator(".native-edit-context").evaluate((element) => {
@@ -223,7 +232,8 @@ export async function queueValidation(page: Page): Promise<S["JobDTO"]> {
     return (await queued.json()).data;
 }
 /**
- * 验证夹具使用同一受保护测试库和批准发行，独立进程完成编译，所有临时文件在夹具关闭时统一清理。
+ * The verification fixture uses the same protected test database and approved release, completes compilation
+ * in a separate process, and uniformly cleans all temporary files when the fixture closes.
  */
 export async function managedCompiler(page: Page, scope: Pick<EditorScope, "workspaceId">, evidenceTask = "t11") {
     const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -266,9 +276,11 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
     }
     const base = `/api/v1/workspaces/${scope.workspaceId}`;
     const compile = async (expectedCode = 0) => {
-        // 仅使用刚写入的私有配置连接测试库，避免外部 VERIQ 环境变量覆盖其数据库地址或编译发行身份。
+        // Connect to the test database using only the private configuration just written, preventing external
+        // VERIQ environment variables from overriding its database address or compiled release identity.
         const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("VERIQ_")));
-        // macOS 的软件包启动器可能清除 DYLD_LIBRARY_PATH，与浏览器服务入口使用同一个显式测试库路径。
+        // The macOS package launcher may clear DYLD_LIBRARY_PATH; use the same explicit test database path as
+        // the browser service entry.
         const libraryPath = process.env.VERIQ_TEST_DYLD_LIBRARY_PATH;
         if (libraryPath) env.DYLD_LIBRARY_PATH = libraryPath;
         const code = await new Promise<number | null>((resolve, reject) => {
@@ -294,7 +306,8 @@ export async function managedCompiler(page: Page, scope: Pick<EditorScope, "work
         expect(code, "Independent compiler worker exit status").toBe(expectedCode);
     };
     const publish = async (): Promise<S["ResourceVersionDTO"]> => {
-        // 独立详情的路由先于草稿加载和页签渲染完成，按路由确认回执位置，再等待真实页签判断当前编辑模式。
+        // The standalone detail's route completes before draft loading and tab rendering; confirm the receipt
+        // position by route, then wait for the real tab to determine the current edit mode.
         const onDetailPage = !!resourcePageAt(new URL(page.url()).pathname);
         const sourceTab = page.getByRole("tab", { name: /^(Data|Elements|Content) \(JSON\)$/, exact: true });
         if (onDetailPage) await expect(sourceTab).toBeVisible();

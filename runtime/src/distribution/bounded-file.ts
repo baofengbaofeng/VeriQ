@@ -3,12 +3,17 @@ import { lstat, open, realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 
 /**
- * 安装描述与签名材料只允许有限普通文件，长度预算在实际同一描述符读取时执行而不是仅相信先前 lstat；读取前后核对物理身份
- * 与时间，观察到并发变化时拒绝，不把路径存在当成静止字节快照。不创建、不修权限、不跟随最终符号链接，
- * 读取不会触发设备文件或管道等待。realpath 检查原始路径没有链接别名，同 FD 检查仍防止最终文件替换造成身份混淆。一次最
- * 多分配六十四 KiB，超预算文件在合并 Buffer 之前失败。
- * 硬链接拒绝避免与包缓存或另一可写位置共享安装政策文件。所有异常向调用方传播，只有外层稳定错误映射可以决定如何呈现诊断
- * 。这些观察不是完整目录原子快照，真正来源信任仍由外部签名和审核提供。
+ * The installation description and signature material may only be bounded regular files, and the length budget is
+ * enforced during the actual read on the same descriptor rather than trusting a prior lstat; physical identity and
+ * time are checked before and after the read, concurrent changes are rejected, and path existence is not treated as a
+ * static byte snapshot. It does not create, does not fix permissions, and does not follow the final symbolic link, and
+ * the read does not trigger device-file or pipe waits. The realpath check confirms the original path has no link alias,
+ * and the same-FD check still prevents final-file replacement from confusing identity. At most sixty-four KiB is
+ * allocated at once, and an over-budget file fails before buffers are merged.
+ * Hard-link rejection avoids sharing installation policy files with a package cache or another writable location. All
+ * exceptions propagate to the caller, and only the outer stable error mapping may decide how to present diagnostics.
+ * These observations are not a complete atomic directory snapshot, and real source trust still comes from external
+ * signatures and review.
  */
 export async function readBoundedRegularFile(path: string, limit: number): Promise<Buffer> {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 16 * 1024 * 1024)

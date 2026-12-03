@@ -9,12 +9,14 @@ import {
 } from "@veriq/contracts";
 
 /**
- * 上传、粘贴及候选草稿共用字节上限，分别检查输入及规范资源，避免可预检的行在保存时才因资源封装超出预算。
+ * Upload, paste, and candidate drafts share one byte limit; input and canonical resources are checked separately to
+ * prevent preflightable rows from exceeding the budget only at save time because of resource wrapping.
  */
 export const datasetImportLimit = 10 * 1024 * 1024;
 
 /**
- * 行号从一开始，CSV 使用记录起始物理行而 JSON 使用数组位置；字段使用原始业务名而非表单路径。
+ * Row numbers start at one; CSV uses the record's starting physical line while JSON uses the array position, and the
+ * field uses the original business name rather than a form path.
  */
 export interface DatasetImportIssue {
     row: number;
@@ -25,7 +27,8 @@ const issueLimit = 100;
 const rowMetadata = { TREE: ["key", "parentKey", "order"], TABLE: ["key"] };
 
 /**
- * 成功的表格预检同时返回字段定义、表头映射及行键来源，使应用操作能按预览结果一起替换行并更新字段。
+ * A successful tabular preflight returns field definitions, header mappings, and the row-key source together, letting
+ * the apply operation replace rows and update fields together according to the preview.
  */
 export type DatasetImportPlan = {
     fields: DatasetV2["fields"];
@@ -36,7 +39,8 @@ export type DatasetImportPlan = {
 };
 
 /**
- * 预检同时返回可应用的数据行与诊断，只有成功的表格才附导入计划，避免调用方应用部分成功的结果。
+ * Preflight returns both applicable data rows and diagnostics; only a successful table carries an import plan,
+ * preventing callers from applying a partially successful result.
  */
 export type DatasetImportResult = { rows: DataRowV2[]; issues: DatasetImportIssue[]; plan?: DatasetImportPlan };
 type ImportCandidate = { rows: unknown; plan?: DatasetImportPlan };
@@ -49,8 +53,10 @@ const decodeField = (token: string) => token.replaceAll("~1", "/").replaceAll("~
 const bytes = (value: string) => new TextEncoder().encode(value).length;
 
 /**
- * 字符扫描保留引号内的换行、逗号及成对双引号；闭引号后只接受分隔符或行末，以免吞掉格式错误。
- * 每个记录记住起始行号，文件末尾已有换行时不会额外产生一条空记录。
+ * Character scanning preserves newlines, commas, and doubled quotes inside quotes; after a closing quote, only a
+ * delimiter or end of line is accepted, so malformed input is not swallowed.
+ * Each record remembers its starting line number, and a trailing newline at end of file does not create an extra
+ * empty record.
  */
 function* csvRecords(text: string, issues: DatasetImportIssue[]): Generator<RecordLine<string>> {
     let headers: string[] | undefined;
@@ -67,7 +73,8 @@ function* csvRecords(text: string, issues: DatasetImportIssue[]): Generator<Reco
         line = 1,
         start = 1;
     const finish = () => {
-        // 只跳过未加引号的独立空白行，分隔符和引号都可以明确表示真实的空值，仍应参与字段推断。
+        // Skip only an unquoted, standalone blank line; delimiters and quotes can explicitly represent real empty
+        // values, which should still participate in field inference.
         let record: RecordLine<string> | undefined;
         if (cells.length || closed || cell.trim()) {
             cells.push(cell);
@@ -117,8 +124,9 @@ function* csvRecords(text: string, issues: DatasetImportIssue[]): Generator<Reco
 }
 
 /**
- * CSV 字符串保留原文，其余类型按照 JSON 字面量读取，错误和缺失由调用方定位到当前记录及列。
- * JSON 的 null 只在 JSON 导入中有明确语义，CSV 中的空白只允许省略可选非字符串字段。
+ * CSV strings keep their original text, while other types are read as JSON literals; errors and missing values are
+ * located by the caller to the current record and column.
+ * JSON null has explicit meaning only in JSON imports, and blank CSV cells may only omit optional non-string fields.
  */
 function convert(value: string, field: DataFieldV2, numeric: boolean) {
     if (field.type === "string") return value;
@@ -129,7 +137,8 @@ function convert(value: string, field: DataFieldV2, numeric: boolean) {
 }
 
 /**
- * 标识列按明确的名称惯例分级，避免把名称里偶然含有标识字母的业务列识别成实体的主键来源。
+ * Identifier columns are ranked by explicit naming conventions, avoiding treating a business column that merely
+ * happens to contain identifier letters as the entity's primary-key source.
  */
 function identifierRank(field: string) {
     if (/^id$/iu.test(field)) return 0;
@@ -139,7 +148,8 @@ function identifierRank(field: string) {
 }
 
 /**
- * 表头仍区分行元数据与业务列，保留合法字段键并公开其他映射，避免规范化后相同的列覆盖彼此。
+ * Headers still distinguish row metadata from business columns, keeping legal field keys and exposing other mappings,
+ * preventing columns that become identical after normalization from overwriting each other.
  */
 function mapColumns(names: readonly ExcelCell[], metadata: string[], issues: DatasetImportIssue[], row = 1) {
     const metaSeen = new Set<string>(),
@@ -167,7 +177,8 @@ function mapColumns(names: readonly ExcelCell[], metadata: string[], issues: Dat
 }
 
 /**
- * 同级列不能独立确定真实主键时不猜测，较低优先级的列也不能在更强的候选有歧义时悄然取代它。
+ * Do not guess when peer columns cannot independently determine the real primary key; a lower-priority column must
+ * not silently take over when a stronger candidate is ambiguous.
  */
 function keySource(columns: Column[]) {
     const explicit = columns.findIndex((column) => column.meta && column.field === "key");
@@ -183,7 +194,8 @@ function keySource(columns: Column[]) {
 }
 
 /**
- * 树形导入只识别约定的裸列名作为父引用，明确的父键元数据优先，其他相似名称继续作为业务字段使用。
+ * Tree import recognizes only the agreed bare column name as a parent reference; explicit parent-key metadata takes
+ * precedence, and other similar names continue to be used as business fields.
  */
 function parentSource(columns: Column[]) {
     const explicit = columns.findIndex((column) => column.meta && column.field === "parentKey");
@@ -191,7 +203,8 @@ function parentSource(columns: Column[]) {
 }
 
 /**
- * 工作簿显式文本保留字面内容，数字单元格也保留未经过浮点转换的原始拼写，日期按已有规则转换成标准文本。
+ * Explicit workbook text keeps its literal content, numeric cells keep their raw spelling without float conversion,
+ * and dates convert to standard text by the existing rules.
  */
 function cellText(cell: ExcelCell) {
     if (cell instanceof Date) return cell.toISOString();
@@ -203,7 +216,8 @@ function cellText(cell: ExcelCell) {
 }
 
 /**
- * 十进制拼写归一化只调整尾零和指数，不把系数转成浮点，因此能区分精度变化与无损的科学计数写法。
+ * Decimal spelling normalization adjusts only trailing zeros and the exponent, never converting the coefficient to a
+ * float, so precision changes can be distinguished from lossless scientific notation.
  */
 function decimalSpelling(text: string) {
     const parts = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/iu.exec(text);
@@ -218,7 +232,8 @@ function decimalSpelling(text: string) {
 }
 
 /**
- * 工作簿原生数值允许前置正号及小数点两侧的简写，规范化拼写只用于比对精度，分开保留原始文本和标识列。
+ * Native workbook numbers may carry a leading plus sign and shorthand around the decimal point; normalized spelling
+ * is used only for precision comparison, with the original text and identifier columns kept separately.
  */
 function excelDecimal(text: string) {
     return text
@@ -229,7 +244,8 @@ function excelDecimal(text: string) {
 }
 
 /**
- * 使用契约允许的安全数值范围和十进制回写核对是否保真，短小或长尾零的兼容拼写仍可表示相同业务值。
+ * Verify fidelity using the contract's safe numeric range and decimal round-trip; compatible spellings that are short
+ * or have trailing zeros can still represent the same business value.
  */
 function preservesNumber(text: string, value: number) {
     if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) return false;
@@ -239,7 +255,8 @@ function preservesNumber(text: string, value: number) {
 }
 
 /**
- * 已声明的数值和树顺序不能静默降级成文字，重导入遇到舍入、溢出或下溢时继续使用对应原始列的错误定位。
+ * Declared numeric values and tree order must not silently degrade to text; on re-import, rounding, overflow, or
+ * underflow still reports errors at the corresponding source column.
  */
 function parseTabularValue(text: string, numeric: boolean): unknown {
     const parsed: unknown = numeric ? Number(text) : JSON.parse(text);
@@ -251,7 +268,8 @@ function parseTabularValue(text: string, numeric: boolean): unknown {
 }
 
 /**
- * 数字推断检查可移植范围和可靠的十进制回写，保留前导零、超过安全范围的整数及不能保留原始精度的小数。
+ * Numeric inference checks the portable range and reliable decimal round-trip, preserving leading zeros, integers
+ * beyond the safe range, and decimals whose original precision cannot be retained.
  */
 function inferredNumber(text: string): DataFieldV2["type"] {
     if (text.length > 64) return "string";
@@ -261,7 +279,8 @@ function inferredNumber(text: string): DataFieldV2["type"] {
 }
 
 /**
- * 只有结构化文本能够无损回写且通过可移植 JSON 检查时才推断为容器，歧义值继续作为普通业务字符串。
+ * Infer a container only when structured text can round-trip losslessly and passes the portable JSON check; ambiguous
+ * values remain ordinary business strings.
  */
 function inferredType(cell: ExcelCell, format: Format, text: string): DataFieldV2["type"] {
     if (typeof cell === "boolean") return "boolean";
@@ -283,7 +302,8 @@ function inferredType(cell: ExcelCell, format: Format, text: string): DataFieldV
 }
 
 /**
- * 字段声明只向已有模型追加，只有一行空白且完全匹配编辑器初始化形状的占位字段允许由表头替换。
+ * Field declarations only append to the existing model; the placeholder field is replaceable by headers only when
+ * there is exactly one blank row and it fully matches the editor's initialization shape.
  */
 function isBlankStarter(dataset: DatasetV2) {
     if (!Object.hasOwn(dataset.fields, "name") || Object.keys(dataset.fields).length !== 1) return false;
@@ -297,7 +317,8 @@ function isBlankStarter(dataset: DatasetV2) {
 }
 
 /**
- * 数字始终兼容整数，其他不一致的类型统一退回字符串，同一规则也适用于源文件中具有原生类型的值。
+ * Number always accommodates integer, any other inconsistent types fall back to string, and the same rule applies to
+ * values with native types in the source file.
  */
 function mergeFieldType(previous: DataFieldV2["type"] | undefined, next: DataFieldV2["type"]): DataFieldV2["type"] {
     if (!previous || previous === next) return next;
@@ -306,7 +327,8 @@ function mergeFieldType(previous: DataFieldV2["type"] | undefined, next: DataFie
 }
 
 /**
- * 两阶段处理在读完所有非空单元格之后再转换值，同列混合类型会安全回退为字符串而不丢弃原字面值。
+ * Two-phase processing converts values only after reading all non-empty cells; mixed types in one column safely fall
+ * back to string without discarding the original literal.
  */
 function inferFields(
     records: Iterable<RecordLine>,
@@ -357,14 +379,16 @@ function inferFields(
 }
 
 /**
- * 推断的数字标识需要固定前缀以满足契约，父节点引用在同一导入中使用完全相同的映射规则。
+ * Inferred numeric identifiers need a fixed prefix to satisfy the contract, and parent references use exactly the
+ * same mapping rule within one import.
  */
 function aliasKey(text: string) {
     return /^-?(?:\d|\.\d)/u.test(text) ? `id_${text}` : text;
 }
 
 /**
- * 映射开始前每个业务列必须已有明确类型，拒绝意外漏建的字段，避免继承属性被当成当前导入的字段定义。
+ * Every business column must have an explicit type before mapping starts; reject accidentally missing fields so
+ * inherited properties are not taken as the current import's field definitions.
  */
 function fieldDefinition(fields: DatasetV2["fields"], key: string) {
     const field = fields[key];
@@ -373,7 +397,8 @@ function fieldDefinition(fields: DatasetV2["fields"], key: string) {
 }
 
 /**
- * 表格映射统一处理显式行元数据与推断行键，沿用行及候选文档字节限制，避免返回可应用的部分结果。
+ * Tabular mapping uniformly handles explicit row metadata and inferred row keys, honoring row and candidate-document
+ * byte limits to avoid returning a partially applicable result.
  */
 function mappedRows(
     read: () => IterableIterator<RecordLine>,
@@ -462,7 +487,8 @@ function mappedRows(
             }
         }
         if (tree) meta.set("parentKey", parent);
-        // 根节点独立成组，子节点用解析后的父键计数，相距多行甚至先于父节点出现时也保留输入顺序。
+        // Root nodes form their own group; child nodes are counted by the resolved parent key, preserving input order
+        // even when they are many lines apart or appear before their parent.
         if (siblingOrders) {
             const order = siblingOrders.get(parent) ?? 0;
             meta.set("order", order);
@@ -485,7 +511,8 @@ const ownValue = (record: Record<string, unknown>, column: Column | undefined) =
     column && Object.hasOwn(record, column.header) ? record[column.header] : undefined;
 
 /**
- * 扁平对象的标识列与文件表头遵循同样的优先级，行键与父引用共用转换，业务字段仍保留原生数值和空值。
+ * Flat-object identifier columns follow the same priority as file headers; row keys and parent references share the
+ * conversion, while business fields keep native numbers and nulls.
  */
 function jsonAlias(value: unknown) {
     if (typeof value === "string") return aliasKey(value);
@@ -499,7 +526,8 @@ function jsonAlias(value: unknown) {
 }
 
 /**
- * 扁平对象可包含稀疏字段，按各行实际属性映射已有字段名，同时从显式或推断的元数据生成契约要求的行结构。
+ * Flat objects may contain sparse fields; map existing field names from each row's actual properties while generating
+ * the contract-required row structure from explicit or inferred metadata.
  */
 function flatJsonRows(rows: unknown[], shape: DatasetV2["shape"], issues: DatasetImportIssue[]) {
     const headers = new Set<string>();
@@ -548,7 +576,8 @@ function flatJsonRows(rows: unknown[], shape: DatasetV2["shape"], issues: Datase
 type JsonFieldEvidence = { type?: DataFieldV2["type"]; present: number; nullable: boolean };
 
 /**
- * 只统计实际提供的属性来辨认必填及空值，类型冲突退回字符串，不覆盖用户声明或把不存在的属性补成空值。
+ * Count only actually provided properties to identify required and nullable fields; type conflicts fall back to
+ * string, and neither user declarations are overwritten nor absent properties filled in as null.
  */
 function jsonFieldEvidence(rows: unknown[]) {
     const observed = new Map<string, JsonFieldEvidence>();
@@ -567,7 +596,8 @@ function jsonFieldEvidence(rows: unknown[]) {
 }
 
 /**
- * 只对新推断为字符串且值不是文字的字段做保真序列化，先经过规范 JSON 检查以免无效数字或 Unicode 静默变成字符串。
+ * Perform fidelity serialization only for fields newly inferred as string whose value is not already text; run the
+ * canonical JSON check first so invalid numbers or Unicode do not silently become strings.
  */
 function portableFieldText(value: unknown) {
     try {
@@ -580,11 +610,13 @@ function portableFieldText(value: unknown) {
 }
 
 /**
- * 已有行包裹层继续由原有结构校验约束。只有确认是扁平对象数组时才映射外部属性，预检始终同时返回行和新增字段。
+ * Existing row wrappers remain constrained by the original structural validation. Map outer properties only when the
+ * input is confirmed to be an array of flat objects, and preflight always returns rows and newly added fields together.
  */
 function jsonRows(rows: unknown, dataset: DatasetV2, issues: DatasetImportIssue[]): ImportCandidate {
     if (!Array.isArray(rows) || !rows.some(isJsonRecord)) return { rows };
-    // 每条可保存行至少占用键与值对象的固定开销，跨越预算的输入不再分配完整的中间行数组与字段模型。
+    // Every savable row occupies at least the fixed overhead of a key and a values object; input over budget no
+    // longer allocates a complete intermediate row array and field model.
     if (rows.length * '{"key":"a","values":{}}'.length > datasetImportLimit) {
         issues.push({ row: 1, field: "JSON", code: "DATASET_SIZE_LIMIT" });
         return { rows: [] };
@@ -640,8 +672,10 @@ function jsonRows(rows: unknown, dataset: DatasetV2, issues: DatasetImportIssue[
 }
 
 /**
- * 文件与粘贴原文按相同的字节上限检查，随后用共享的字段类型和父链规则验证，任何诊断都会阻止应用整批行。
- * 表格和 JSON 候选同时校验新字段和行，导入不改变资源身份或草稿修订号。
+ * File and pasted text are checked against the same byte limit, then validated with the shared field-type and
+ * parent-chain rules; any diagnostic blocks applying the whole batch of rows.
+ * Tabular and JSON candidates validate new fields and rows together, and import changes neither resource identity nor
+ * the draft revision.
  */
 export function parseDatasetImport(format: "CSV" | "JSON", text: string, dataset: DatasetV2): DatasetImportResult {
     if (bytes(text) > datasetImportLimit) return failedImport(format, "DATASET_SIZE_LIMIT");
@@ -654,7 +688,8 @@ export function parseDatasetImport(format: "CSV" | "JSON", text: string, dataset
 }
 
 /**
- * 首行读取实际文本列名，跳过整行留空的记录，其余单元格按表格导入规则转换，诊断仍指向工作表行号。
+ * Read actual text column names from the first row, skip records whose entire row is empty, convert other cells by the
+ * tabular import rules, and keep diagnostics pointing at worksheet row numbers.
  */
 export function parseDatasetSpreadsheet(
     sheet: ReadonlyArray<readonly ExcelCell[]>,
@@ -697,7 +732,8 @@ function validatedImport(
         const allowed = new Set([...rowMetadata[dataset.shape], "values"]);
         for (const [i, row] of rows.entries()) {
             const line = lines[i] ?? i + 1;
-            // 单行若已含足够多的额外属性，只记录实际存在的未知键，避免全错误模式在校验器内先生成整份诊断。
+            // If a row already has enough extra properties, record only the unknown keys that actually exist,
+            // avoiding an all-errors mode that first generates a full diagnostic set inside the validator.
             if (row && typeof row === "object" && !Array.isArray(row)) {
                 const keys = Object.keys(row);
                 if (keys.length >= allowed.size + issueLimit - issues.length) {
@@ -742,12 +778,15 @@ function validatedImport(
 }
 
 /**
- * 表单库深拷贝会逐键赋值；仅在对象实际拥有原型访问器同名字段时去掉原型，让该键始终保持普通数据属性。
- * 递归处理通过 JSON 编辑器、文件以及服务器草稿进入表单的嵌套对象，不更改其可序列化表示。
+ * The form library's deep copy assigns key by key; drop the prototype only when the object actually has a field named
+ * like the prototype accessor, keeping that key as a plain data property.
+ * Recursively handle nested objects entering the form through the JSON editor, files, and server drafts without
+ * changing their serializable representation.
  */
 export function formJson<T>(value: T): T {
     const text = JSON.stringify(value);
-    // 普通 JSON 走原生复制；只有实际包含保留键时，才逐节点转换以保护表单库的属性赋值。
+    // Ordinary JSON uses the native copy; only when reserved keys are actually present does it convert node by node
+    // to protect the form library's property assignment.
     return JSON.parse(
         text,
         text?.includes('"__proto__":')

@@ -6,7 +6,8 @@ import { doctor } from "../src/diagnostics/doctor.ts";
 import { ExecutionSupervisor, type SupervisorOptions } from "../src/execution/supervisor.ts";
 
 /**
- * 用补丁升降、不同构建号和非正规版本号验证本机兼容范围，并确认随包浏览器仍要求精确版本。
+ * Verifies the local compatibility range using patch upgrades and downgrades, differing build numbers,
+ * and non-canonical version strings, and confirms the bundled browser still requires an exact version.
  */
 test("Chromium version policy accepts newer patches only in the pinned build", () => {
     const pinned = "158.0.8127.18";
@@ -28,7 +29,8 @@ test("Chromium version policy accepts newer patches only in the pinned build", (
 });
 
 /**
- * 在版本匹配、版本拒绝和页面交互失败的情况下检查实际启动回调，只有沙箱页面自检成功才报告就绪。
+ * Checks the actual launch callback under version match, version rejection, and page interaction failure;
+ * readiness is reported only when the sandboxed page self-check succeeds.
  */
 test("doctor applies its version policy to the sandboxed browser probe", async (t) => {
     let interactionWorks = true;
@@ -72,7 +74,8 @@ test("doctor applies its version policy to the sandboxed browser probe", async (
 });
 
 /**
- * Runtime 的可信宿主配置仍须严格拒绝非枚举模式，避免拼写错误或宽松布尔转换把原本预期的无头任务意外变成可见浏览器执行。
+ * Runtime's trusted host configuration must still strictly reject non-enumerated modes, so that a typo or loose
+ * boolean conversion cannot accidentally turn an intended headless task into visible browser execution.
  */
 test("supervisor rejects invalid private browser modes before accepting any Attempt", () => {
     for (const browserMode of [false, true, null, "", "HEADLESS", "headed\n", {}, 1]) {
@@ -91,8 +94,10 @@ test("supervisor rejects invalid private browser modes before accepting any Atte
 });
 
 /**
- * 已知无头专用分发不能成为有头候选，未知重命名也不获得完整浏览器资格；官方完整发行的名称只用于窄类型识别，授权仍由原有
- * 库存、版本与内容哈希校验承担，不能把名称识别结果当作安装发行的真实性证明。
+ * A known headless-only distribution cannot become a headed candidate, and an unknown rename does not gain
+ * full browser eligibility; official full-distribution names are used only for narrow type recognition, while
+ * authorization remains with the existing inventory, version, and content-hash checks, so a name match must not
+ * be treated as proof of the authenticity of an installed distribution.
  */
 test("browser distribution identifies known headless shells and official full Chromium names", async () => {
     assert.equal(typeof policy.browserDistribution, "function");

@@ -1,5 +1,6 @@
 /**
- * 短表单共用受控弹窗，业务写入仍由调用方管理；等待期间禁止关闭，失败后保留原输入与触发位置。
+ * Short forms share a controlled dialog, and business writes are still managed by the caller; closing is forbidden
+ * while waiting, and on failure the original input and trigger position are preserved.
  */
 import { useId, useRef, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -64,7 +65,8 @@ export function FormDialog({
                     onPointerDownOutside={(event) => event.preventDefault()}
                     onCloseAutoFocus={(event) => {
                         event.preventDefault();
-                        // 已关闭的结果框可能先聚焦主区。只有文档或临时回退位置仍持有焦点时，表单才将焦点归还入口。
+                        // A closed result dialog may focus the main area first. The form returns focus to the entry
+                        // only when the document or the temporary fallback position still holds focus.
                         const active = document.activeElement;
                         if (
                             trigger.current?.isConnected &&

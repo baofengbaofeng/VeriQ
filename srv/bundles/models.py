@@ -1,4 +1,4 @@
-"""映射现行资源包表及已保存的历史读取记录。"""
+"""Map the current bundle tables and saved historical read records."""
 
 from __future__ import annotations
 
@@ -10,7 +10,10 @@ from srv.core.models import WorkspaceMetricRow
 
 
 class BundleRow(WorkspaceMetricRow):
-    """读取历史资源包的工作区、草稿标记与校验状态，保留归档和清单摘要以及冻结快照来源。"""
+    """Read a historical bundle's workspace, draft flag, and validation status, preserving archive and manifest digests.
+
+    The frozen snapshot source.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     manifest_hash: models.CharField[str, str] = models.CharField(max_length=64)
@@ -21,13 +24,19 @@ class BundleRow(WorkspaceMetricRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
     class Meta(WorkspaceMetricRow.Meta):
-        """将历史资源包投影绑定到现行物理表，按工作区读取历史记录时沿用原业务编号和创建时刻。"""
+        """Bind the historical bundle projection to the current physical table.
+
+        Reading history by workspace reuses the original business ID and creation time.
+        """
 
         db_table = "veriq_bundles"
 
 
 class BundleExportRow(WorkspaceMetricRow):
-    """保留历史导出的操作状态以及保护归档与冻结摘要所需的引用。"""
+    """Preserve the operation state of historical exports and the references needed to protect archives.
+
+    Frozen digests.
+    """
 
     bundle_id: models.CharField[str, str] = models.CharField(max_length=36)
     has_bundle_id: models.BooleanField[bool, bool] = models.BooleanField()
@@ -35,6 +44,6 @@ class BundleExportRow(WorkspaceMetricRow):
     authority = models.JSONField()
 
     class Meta(WorkspaceMetricRow.Meta):
-        """按现行导出事实读取归档保留条件。"""
+        """Read archive retention conditions from current export facts."""
 
         db_table = "veriq_bundle_exports"

@@ -1,5 +1,6 @@
 /**
- * 桌面测试对话保留在同一挂载位置，已经过服务端复核的表单在旁边复用普通领域视图，关闭时刷新原轮次回执。
+ * Desktop test conversations stay at the same mount position, and the form already re-checked by the server reuses the
+ * ordinary domain view beside it, refreshing the original turn receipt on close.
  */
 import { useCallback, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import {

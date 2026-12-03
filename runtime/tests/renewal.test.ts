@@ -172,7 +172,9 @@ test(
             await writeFile(join(directory, "rotation.json"), JSON.stringify(pending), {
                 mode: 0o600,
             });
-            // 当本地令牌已完成替换而轮换日志尚未清除时，恢复操作应直接采用已提交令牌并清理日志，无需再次联系服务端。
+            // When the local token has already been replaced but the rotation journal has not yet been cleared,
+            // recovery should adopt the committed token directly and clear the journal without contacting the
+            // server again.
             assert.equal((await store.renew(new RuntimeClient(previous.server))).deviceToken, pending.replacementToken);
             assert.equal(await store.hasPendingRotation(), false);
             await store.remove();

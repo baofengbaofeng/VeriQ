@@ -1,4 +1,5 @@
-"""现有签名值与框架无关，SSE 写入端可统一识别连接断开。"""
+"""Existing signed values are framework-independent, and the SSE writer can uniformly recognize a disconnected client.
+"""
 
 import pytest
 
@@ -8,7 +9,10 @@ WHEN = 1_775_000_000.0
 
 @pytest.mark.parametrize("name", ["veriq_report_v1", "veriq_inbox_read_through_v1"])
 def test_signed_values_restore_current_payload(name):
-    """用两个现行流用途签发带中文的游标，并验证读回同一字节序列。"""
+    """Sign a cursor containing Chinese with both current stream purposes.
+
+    Verify that the same byte sequence is read back.
+    """
     from srv.core.signed_value import sign_value, verify_value
 
     def clock():
@@ -20,7 +24,7 @@ def test_signed_values_restore_current_payload(name):
 
 
 def test_signed_values_reject_changed_wrong_scope_expired_and_malformed_tokens():
-    """拒绝被改写、用途不符、过期及畸形的游标，验证一天期限边界。"""
+    """Reject modified, wrong-purpose, expired, and malformed cursors, verifying the one-day expiry boundary."""
     from srv.core.signed_value import sign_value, verify_value
 
     def clock():

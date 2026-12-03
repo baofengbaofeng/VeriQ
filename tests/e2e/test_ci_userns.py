@@ -1,5 +1,8 @@
-"""CI 策略辅助器的本机测试只覆盖上下文、精确路径和受控清理命令边界，不加载 AppArmor、不写内核配置；真实策略能力必须由
-GitHub-hosted job 留证，模拟命令只用于证明部分失败时不会扩大清理目标或吞错。
+"""Local tests for the CI policy helper cover only context, exact paths, and controlled cleanup-command boundaries.
+
+They load no AppArmor and write no kernel configuration; real policy capability must be evidenced by a
+GitHub-hosted job, and simulated commands only prove that partial failure neither widens cleanup targets nor
+swallows errors.
 """
 
 import hashlib
@@ -14,13 +17,17 @@ import ci_userns
 
 
 class CiUsernsBoundaryTests(unittest.TestCase):
-    """测试夹具使用自有临时文件保存意图与诊断，sudo 和内核观察在需要时有明确替身；普通本机入口必须在命令边界前被拒绝，
-    因此这些通过结果不表示宿主已启用 userns 或实际浏览器已成功启动。
+    """Fixtures use their own temporary files for intent and diagnostics.
+
+    Explicit doubles cover sudo and kernel observation; normal local entry must be rejected before the command
+    boundary, so these passes do not mean the host enabled userns or a real browser started successfully.
     """
 
     def test_local_entry_and_self_hosted_context_are_rejected(self):
-        """没有官方托管上下文的正常本机入口必须在任何 sudo 前失败，自托管值和错误发行版也不能借工作流名字通过检查；
-        唯一成功分支只计算本 job 名称，并不执行安装或能力探测。
+        """A normal local entry without the official hosted context must fail before any sudo.
+
+        Self-hosted values and a wrong distribution cannot pass by borrowing a workflow name; the sole success
+        branch only computes this job's name and does not install or probe capability.
         """
         environment = {
             "GITHUB_ACTIONS": "true",
@@ -52,8 +59,11 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             command.assert_not_called()
 
     def test_source_bound_evidence_is_accepted_before_policy_dispatch(self):
-        """当前源码 SHA 必须选择唯一 T20 证据目录，完整主入口通过路径边界后才分派策略准备；测试替换实际策略函数并断言没
-        有外部命令调用，因此这里只证明参数授权边界而不执行本机策略或 GUI。
+        """The current source SHA must select the sole T20 evidence directory.
+
+        The full entry dispatches policy preparation only after passing the path boundary; the test replaces the
+        real policy function and asserts no external command runs, proving only the parameter-authorization
+        boundary, not local policy or GUI.
         """
         with tempfile.TemporaryDirectory(prefix="veriq-ci-evidence-") as directory:
             root = Path(directory).resolve()
@@ -87,8 +97,11 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 invoke.assert_not_called()
 
     def test_evidence_rejects_wrong_sha_legacy_path_and_symlinks(self):
-        """证据边界拒绝不完整或错误源码 SHA、历史 T19 目录、父级跳转和任何层级的符号链接；临时目录中只创建本测试拥有的空
-        文件夹，所有失败断言都发生在纯路径函数内而不读取或修改系统策略。
+        """Evidence boundaries reject incomplete or wrong source SHAs and historical T19 directories.
+
+        Parent jumps and symlinks are also rejected; the temporary directory holds only empty folders owned by
+        this test, and all failure assertions occur in pure path functions without reading or modifying system
+        policy.
         """
         with tempfile.TemporaryDirectory(prefix="veriq-ci-boundary-") as directory:
             root = Path(directory).resolve()
@@ -124,8 +137,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 ci_userns.evidence_path(root, environment)
 
     def test_profile_paths_and_root_owned_file_identity_fail_closed(self):
-        """精确路径不能接受 AppArmor 通配、变量、引号、控制字符或父级跳转，当前普通用户创建的同名字节也不构成 root
-        策略所有权；测试只读取真实临时文件，不尝试改变本机文件属主来制造通过。
+        """Exact paths must reject AppArmor wildcards, variables, quotes, control characters, or parent jumps.
+
+        Same-named bytes created by the current ordinary user also do not constitute root policy ownership; the
+        test reads only real temporary files and does not change local file ownership to manufacture a pass.
         """
         name = "veriq-t19-99999999999999-1-electron"
         text = ci_userns.profile_text(name, "/job/node_modules/.pnpm/electron@45.3.1/dist/electron")
@@ -153,8 +168,11 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 ci_userns.owned_file(path, text)
 
     def test_cookie_copy_requires_exact_path_and_independent_bound_bytes(self):
-        """Cookie 策略只接收固定构建目录中经证据绑定的独立副本，并继续核对共享源字节未变；测试用自有小文件模拟身份而不执
-        行 Electron，篡改副本、硬链接和任意外部路径都必须在策略加载前拒绝。
+        """The Cookie policy accepts only the evidence-bound independent copy in the fixed build directory.
+
+        It keeps confirming the shared source bytes are unchanged; the test uses its own small files to simulate
+        identity without executing Electron, and a tampered copy, hard link, or arbitrary external path must be
+        rejected before load.
         """
 
         with tempfile.TemporaryDirectory(prefix="veriq-cookie-copy-") as directory:
@@ -194,8 +212,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 ci_userns.cookie_electron(root, evidence)
 
     def test_policy_bytes_reject_crlf_and_cr_even_with_trusted_metadata(self):
-        """策略字节核验不能通过文本换行归一化接受不同内容，本例只替换 root 元数据观察而读取临时文件；LF 字节可通过，
-        CRLF 与 CR 改写必须失败，不在本机执行 chown 或触碰真实策略文件。
+        """Policy byte verification must not accept different content through newline normalization.
+
+        This case only replaces root metadata observation while reading a temporary file; LF bytes pass, CRLF and
+        CR rewrites must fail, and no local chown or real policy file is touched.
         """
         text = ci_userns.profile_text("veriq-t20-server-12345-2-shell", "/job/shell", "server")
         with tempfile.TemporaryDirectory(prefix="veriq-policy-bytes-") as directory:
@@ -213,16 +233,21 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                             ci_userns.owned_file(path, text)
 
     def test_partial_install_drains_only_owned_entries_and_keeps_failure_visible(self):
-        """受控状态表示第一份策略已加载、第二份只有文件、第三份未安装，清理必须仅对实际加载者发卸载命令并收回两份自有文
-        件；卸载失败时继续其它条目但最终返回失败，不能强删仍加载的策略后假称已完成。
+        """The controlled state has the first policy loaded, the second file-only, and the third not installed.
+
+        Cleanup must send unload commands only for actually loaded ones and reclaim two owned files; on unload
+        failure it continues other entries but finally fails, never force-deleting a still-loaded policy and
+        claiming completion.
         """
         for fail in (False, True):
             with self.subTest(fail=fail):
                 self._check_partial_cleanup(fail)
 
     def test_server_context_rejects_mixed_jobs_root_and_self_hosted(self):
-        """服务端授权只能来自已知工作流与作业的完整组合，桌面名称混搭、自托管或管理员身份都必须在宿主命令之前拒绝；
-        本例只验证纯上下文及分派边界，绝不在本机执行任何特权策略操作。
+        """Server authorization may come only from the complete known workflow-and-job combination.
+
+        A desktop-name mix, self-hosting, or admin identity must be rejected before host commands; this case
+        verifies only pure context and dispatch boundaries and never runs privileged policy operations locally.
         """
         environment = {
             "GITHUB_ACTIONS": "true",
@@ -267,8 +292,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             invoke.assert_not_called()
 
     def test_server_evidence_and_profile_names_cannot_cross_purpose(self):
-        """服务端只接受源码身份下的独立证据目录和两个浏览器角色，不能借桌面目录、Electron 名称或目的切换扩大策略；
-        路径检查读取真实临时目录，符号链接和错误源码仍在进入宿主命令前失败。
+        """The server accepts only an independent evidence directory under the source identity and two browser roles.
+
+        A desktop directory, Electron name, or purpose switch must not widen policy; path checks read a real
+        temporary directory, and symlinks and wrong source still fail before host commands.
         """
         with tempfile.TemporaryDirectory(prefix="veriq-server-evidence-") as directory:
             root = Path(directory).resolve()
@@ -305,12 +332,17 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 ci_userns.evidence_path(root, environment, "server")
 
     def test_server_binaries_need_exact_locked_browser_roles_without_electron(self):
-        """服务端持续验证锁定浏览器的文件身份、版本与所有权拒绝路径，避免新增 Web 目的改变原有两角色授权边界。"""
+        """The server keeps verifying locked-browser file identity, version, and ownership rejection paths.
+
+        This prevents the added Web purpose from changing the original two-role authorization boundary.
+        """
         self._check_locked_browser_roles_without_electron("server")
 
     def _check_locked_browser_roles_without_electron(self, purpose, roles=("shell", "chrome")):
-        """浏览器目的只授权其固定 Playwright 分发角色，不读取未使用的 Electron；仍核对文件摘要、执行权限和
-        所有权继续核对，版本探测只在外部命令边界使用受控输出以避免本机启动浏览器。
+        """A browser purpose authorizes only its fixed Playwright distribution roles and never reads unused Electron.
+
+        It still checks file digests, execute permissions, and ownership; version probing uses controlled output
+        only at the external-command boundary, avoiding launching a local browser.
         """
         with tempfile.TemporaryDirectory(prefix="veriq-server-binaries-") as directory:
             root = Path(directory).resolve()
@@ -329,7 +361,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             reported = "Chromium 158.0.8127.18"
 
             def version(_evidence, arguments):
-                """版本替身只接受此次目的已知角色的临时浏览器路径，其余版本命令均直接使本测试失败。"""
+                """The version double accepts only temporary browser paths for roles known to this purpose.
+
+                Other version commands fail this test directly.
+                """
                 self.assertIn(
                     arguments,
                     [[str(browsers_by_role[role]), "--version"] for role in roles],
@@ -376,12 +411,18 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                     ci_userns.binaries(root, evidence, purpose)
 
     def test_server_browser_redirects_never_authorize_another_checkout_binary(self):
-        """服务端继续拒绝缓存目录、分发父级和叶文件的符号链接，真实路径必须逐字命中锁定的浏览器分发位置。"""
+        """The server keeps rejecting symlinks on the cache directory, distribution parent, and leaf file.
+
+        The real path must exactly match the locked browser distribution location.
+        """
         self._check_browser_redirects("server")
 
     def _check_browser_redirects(self, purpose):
-        """浏览器目的的缓存、发行父目录及叶节点都不能经符号链接改授 checkout 内其它同版本二进制；测试读取自有文件，
-        仅版本命令采用受控输出，避免路径重定向因仍在源码根下而获得策略授权。
+        """For browser purposes, cache, distribution parent, and leaf must not redirect to another binary.
+
+        A same-version symlink redirection is not allowed; the test reads its own files and uses controlled output
+        only for the version command, preventing path redirection from gaining policy authorization merely because
+        it is still under the source root.
         """
         for location, role in [
             ("cache", "shell"),
@@ -440,8 +481,11 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                                 ci_userns.binaries(root, evidence, purpose)
 
     def test_desktop_keeps_fuse_copy_and_rejects_browser_cache_or_shell_redirects(self):
-        """桌面正常三角色仍接受独立 fuse 副本而非原包 Electron，浏览器缓存或壳重定向则不能扩展精确路径授权；临时文件和
-        摘要走正式验证，只有浏览器版本命令使用替身，不在本机启动或加载策略。
+        """Normal desktop's three roles still accept the independent fuse copy.
+
+        They do not accept the original-package Electron; browser-cache or shell redirects must not widen exact-path
+        authorization. Temporary files and digests use official validation, only the browser version command uses
+        a double, and nothing starts or loads policy locally.
         """
         for redirect in ("none", "cache", "shell"):
             with self.subTest(redirect=redirect):
@@ -514,12 +558,18 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                                 ci_userns.binaries(root, evidence)
 
     def test_missing_state_cleanup_only_accepts_proven_absence_of_owned_residue(self):
-        """服务端缺少状态时仍须真实观察所有自有策略与文件都不存在，不能由一次缺失记录推定清理完成或删除未知成员。"""
+        """With server state missing, real observation must still show all owned policies and files absent.
+
+        A missing record alone must not imply completed cleanup or delete unknown members.
+        """
         self._check_missing_state_cleanup("server")
 
     def _check_missing_state_cleanup(self, purpose, role="shell"):
-        """缺少意图状态不能直接宣布尚未安装，必须先只读核对本目的精确内核名字与文件均不存在；已载成员或悬空链接残留均硬
-        失败且保留，不能凭缺失状态擅自卸载未知策略或删除文件。
+        """A missing intent state must not directly declare not-installed.
+
+        First read-only verify this purpose's exact kernel names and files are absent; loaded members or
+        dangling-link residue fail hard and remain, and a missing state must not unload unknown policies or
+        delete files.
         """
         stem = f"{ci_userns.purpose_spec(purpose)['stem']}-12345-2"
         for residue in ("none", "loaded", "file", "dangling"):
@@ -538,7 +588,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                         bound_residue=residue,
                         bound_exists=original,
                     ):
-                        """只模拟本目的精确文件或悬空链接的存在，其余路径沿用真实文件系统，不扩大清理可见范围。"""
+                        """Simulate existence only for this purpose's exact file or dangling link.
+
+                        Other paths use the real filesystem, not widening cleanup visibility.
+                        """
                         return (
                             True
                             if Path(path) == bound_target and bound_residue in ("file", "dangling")
@@ -567,8 +620,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                         invoke.assert_not_called()
 
     def test_prepare_rejects_dangling_state_and_owned_policy_links_before_install(self):
-        """准备过程须把悬空状态链接及自有策略链接都视作已有占位并拒绝，不能因 exists 跟随链接而覆盖或安装；所有宿主命令
-        在受控边界留在本机替身中，测试只创建自己的悬空状态路径。
+        """Preparation must treat dangling state links and owned policy links as existing placeholders and reject them.
+
+        It must not overwrite or install because exists follows the link; all host commands stay in local doubles at the
+        controlled boundary, and the test creates only its own dangling state paths.
         """
         stem = "veriq-t20-server-12345-2"
         baseline = {
@@ -601,7 +656,11 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                         bound_location=location,
                         bound_exists=original,
                     ):
-                        """只将本目的目标模拟为悬空链接，其它路径保持真实观察，防止替身把其它策略排除在拒绝范围外。"""
+                        """Simulate only this purpose's target as a dangling link.
+
+                        Other paths keep real observation, preventing the double from excluding other policies
+                        from the rejection scope.
+                        """
                         return (
                             True
                             if Path(path) == bound_target and bound_location == "policy"
@@ -630,12 +689,17 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                             ci_userns.prepare(evidence, evidence, stem, "server")
 
     def test_server_prepare_partial_failure_leaves_exact_intent_for_cleanup(self):
-        """服务端第二条安装失败后继续依照已保存的完整意图回收第一条策略，新增目的不得改变原有部分失败补偿语义。"""
+        """After the server's second install fails, cleanup reclaims the first policy from the saved intent.
+
+        The added purpose must not change the original partial-failure compensation semantics.
+        """
         self._check_prepare_partial_failure("server")
 
     def _check_prepare_partial_failure(self, purpose, kinds=("shell", "chrome")):
-        """服务端第二条安装失败和 Web 单角色加载回执失败都应保留真实准备意图，从而在清理时回收实际加载的成员。
-        受控命令只操作测试集合，不触及真实系统策略或其它验收目的。
+        """The server's second install and Web's single-role load-receipt failures both keep real intent.
+
+        Cleanup can therefore reclaim actually loaded members; controlled commands affect only the test set and
+        touch no real system policy or other acceptance purpose.
         """
         stem = f"{ci_userns.purpose_spec(purpose)['stem']}-12345-2"
         baseline = {
@@ -655,7 +719,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             evidence = Path(directory)
 
             def observe(_evidence):
-                """受控快照只合并本次模拟命令实际更新的成员，不把返回成功的命令自动视为已完成策略加载或卸载。"""
+                """The controlled snapshot merges only members actually updated by the simulated commands.
+
+                A command returning success is not automatically treated as completed policy load or unload.
+                """
                 return {
                     **baseline,
                     "profiles": sorted(
@@ -664,7 +731,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 }
 
             def command(_evidence, arguments):
-                """只接受当前目的固定名字的安装及清理，模拟服务端第二次安装失败或 Web 加载后返回失败的状态。"""
+                """Accept only install and cleanup for the current purpose's fixed names.
+
+                Simulate the server's second install failure or Web's post-load failure status.
+                """
                 if arguments == ["/usr/sbin/apparmor_parser", "--help"]:
                     return ci_userns.subprocess.CompletedProcess(arguments, 0, "--skip-cache", "")
                 name = Path(arguments[-1]).name
@@ -709,8 +779,11 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             )
 
     def test_server_cleanup_rejects_mixed_or_incomplete_policy_state(self):
-        """清理状态必须完整绑定当前目的及确切角色集合，缺失浏览器、额外 Electron 或桌面状态都不能作为服务端卸载授权；
-        失败发生在任何宿主快照或命令前，避免篡改意图造成角色缩水或触及其它目的的策略。
+        """Cleanup state must fully bind the current purpose and exact role set.
+
+        A missing browser, extra Electron, or desktop state cannot authorize server unload; the failure occurs
+        before any host snapshot or command, preventing tampered intent from shrinking roles or touching other
+        purposes' policies.
         """
         stem = "veriq-t20-server-12345-2"
         state = {
@@ -747,8 +820,11 @@ class CiUsernsBoundaryTests(unittest.TestCase):
     def test_server_partial_install_only_cleans_two_owned_roles_and_preserves_failure(
         self,
     ):
-        """服务端部分安装只回收本目的的两条策略，桌面同轮策略始终保留；卸载失败必须继续另一条并明确失败，不能把发送命
-        令或删除文件误当成内核已卸载成功，所有命令仍仅更新本测试拥有的集合。
+        """Server partial install reclaims only this purpose's two policies.
+
+        Same-round desktop policies are always preserved; unload failure must continue with the other one and fail
+        explicitly. Sending a command or deleting a file must not be mistaken for a confirmed kernel unload, and
+        all commands still update only sets owned by this test.
         """
         for fail in (False, True):
             with self.subTest(fail=fail):
@@ -757,19 +833,28 @@ class CiUsernsBoundaryTests(unittest.TestCase):
     def test_successful_unload_command_cannot_delete_a_still_loaded_server_profile(
         self,
     ):
-        """卸载命令即使返回成功也必须由实际策略集合证明目标消失，否则保留策略文件供后续补偿并明确失败；本机演练只更新
-        自有受控集合，不能把命令回执当作真实内核状态或扩大到其它目的策略。
+        """Even when the unload command returns success, the actual policy set must prove the target disappeared.
+
+        Otherwise keep the policy file for later compensation and fail explicitly; the local drill updates only
+        owned controlled sets and must not treat a command receipt as real kernel state or expand to other
+        purposes' policies.
         """
         self._check_partial_cleanup(False, "server", unconfirmed=True)
 
     def test_unrelated_profile_mode_change_cannot_be_reported_as_unchanged(self):
-        """其它策略即使名字不变而模式改变也不能记为未受影响，清理仍只移除本目的精确成员并明确失败；受控快照故意保留名字
-        但改变模式，用真实比较逻辑证明最终证据不能把外部策略的弱化隐去。
+        """An unrelated policy whose name is unchanged but mode changed must not be recorded as unaffected.
+
+        Cleanup still removes only this purpose's exact members and fails explicitly; the controlled snapshot
+        deliberately keeps the name but changes the mode, using real comparison logic to prove final evidence cannot
+        hide external-policy weakening.
         """
         self._check_partial_cleanup(False, "server", external_mode=True)
 
     def test_web_context_is_fixed_and_cannot_borrow_another_job_or_host(self):
-        """Web 例外只接受独立完整浏览器作业及官方托管 Ubuntu 上下文，组件和其它目的混用均须在宿主命令前失败。"""
+        """The Web exception accepts only the independent full browser job and official hosted Ubuntu context.
+
+        Component and other-purpose mixes must fail before host commands.
+        """
         environment = {
             "GITHUB_ACTIONS": "true",
             "VERIQ_CI_RUNNER_ENVIRONMENT": "github-hosted",
@@ -813,7 +898,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             invoke.assert_not_called()
 
     def test_web_source_evidence_and_dispatch_stay_separate_from_other_purposes(self):
-        """Web 准备与清理绑定当前源码的独有证据目录与 Chrome，错误源码、额外浏览器角色及路径链接不能取得授权。"""
+        """Web preparation and cleanup bind this source's unique evidence directory and Chrome.
+
+        Wrong source, extra browser roles, and path links cannot gain authorization.
+        """
         with tempfile.TemporaryDirectory(prefix="veriq-web-evidence-") as directory:
             root = Path(directory).resolve()
             source = "c" * 40
@@ -879,16 +967,25 @@ class CiUsernsBoundaryTests(unittest.TestCase):
     def test_web_exact_browser_roles_reject_electron_metadata_version_and_redirects(
         self,
     ):
-        """Web 使用与服务端一致的锁定浏览器校验且从不读取 Electron，文件身份、版本、权限及所有重定向拒绝仍逐项生效。"""
+        """Web uses the same locked-browser validation as the server and never reads Electron.
+
+        File identity, version, permissions, and every redirect rejection still apply item by item.
+        """
         self._check_locked_browser_roles_without_electron("web", ("chrome",))
         self._check_browser_redirects("web")
 
     def test_web_prepare_failure_retains_exact_chrome_cleanup_intent(self):
-        """Web 加载 Chrome 后命令返回失败仍保留清理意图，卸载根据实际策略状态回收本成员并核对内核限制未变。"""
+        """Web keeps cleanup intent when a command fails after loading Chrome.
+
+        Unload reclaims this member based on actual policy state and verifies kernel limits are unchanged.
+        """
         self._check_prepare_partial_failure("web", ("chrome",))
 
     def test_web_cleanup_keeps_partial_failure_and_unrelated_profiles_visible(self):
-        """Web 部分清理不得吞掉卸载失败或仅凭命令回执删除仍加载的策略，外部策略模式变化也必须保留失败审计结果。"""
+        """Web partial cleanup must not swallow unload failure or delete a still-loaded policy.
+
+        Command receipts alone are insufficient; external-policy mode changes must also keep the failure audit result.
+        """
         for fail in (False, True):
             with self.subTest(fail=fail):
                 self._check_partial_cleanup(fail, "web")
@@ -896,11 +993,17 @@ class CiUsernsBoundaryTests(unittest.TestCase):
         self._check_partial_cleanup(False, "web", external_mode=True)
 
     def test_web_missing_state_requires_proven_absence_and_never_deletes_residue(self):
-        """Web 缺少意图状态时仅接受自有成员完全不存在，已载策略、文件及悬空链接均必须拒绝且不执行任何补偿删除。"""
+        """With Web intent state missing, cleanup accepts only complete absence of owned members.
+
+        Loaded policies, files, and dangling links must all be rejected with no compensating deletion.
+        """
         self._check_missing_state_cleanup("web", "chrome")
 
     def test_web_cleanup_rejects_cross_purpose_extra_or_missing_roles(self):
-        """Web 清理只接受本目的单个 Chrome，桌面或服务端状态、额外角色及 Chrome 缺失均在读取宿主之前拒绝。"""
+        """Web cleanup accepts only this purpose's single Chrome.
+
+        Desktop or server state, extra roles, and a missing Chrome are rejected before reading the host.
+        """
         stem = "veriq-r02-web-12345-2"
         state = {
             "stem": stem,
@@ -942,7 +1045,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
     def _check_partial_cleanup(
         self, fail, purpose="desktop", unconfirmed=False, external_mode=False
     ):
-        """每次演练都创建独立的策略目录和已加载集合，记录该次命令实际选中的目标并核对卸载后的内核视图。"""
+        """Each drill creates an independent policy directory and loaded set.
+
+        It records the targets actually selected by that run's commands and verifies the post-unload kernel view.
+        """
         stem = f"{ci_userns.purpose_spec(purpose)['stem']}-99999999999999-1"
         kinds = {
             "desktop": ("electron", "shell", "chrome"),
@@ -975,8 +1081,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
             (evidence / "userns-state.json").write_text(json.dumps(state))
 
             def observe(_evidence):
-                """该替身只报告当前受控集合及不变的限制值，不伪造真正内核状态；实际卸载命令是否触及无关名字由下面的
-                命令记录和固定参数断言决定，最终失败仍由生产清理逻辑抛出。
+                """This double reports only the current controlled set and unchanged limits, not a faked kernel state.
+
+                Whether an unload command touches unrelated names is decided by the command record and
+                fixed-argument assertions below, and the final failure is still raised by production cleanup logic.
                 """
                 return {
                     **baseline,
@@ -992,8 +1100,10 @@ class CiUsernsBoundaryTests(unittest.TestCase):
                 }
 
             def command(_evidence, arguments):
-                """命令边界记录生产逻辑选择的精确目标，并只更新本测试拥有的集合以表示成功或受控卸载失败；
-                这里绝不执行 sudo，也不会向真实系统安装、卸载或删除任何 AppArmor 策略。
+                """The command boundary records the exact targets production logic selected.
+
+                It updates only test-owned sets to represent success or controlled unload failure. It never runs
+                sudo and never installs, unloads, or deletes any AppArmor policy on the real system.
                 """
                 commands.append(arguments)
                 name = Path(arguments[-1]).name

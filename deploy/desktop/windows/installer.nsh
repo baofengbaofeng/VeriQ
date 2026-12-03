@@ -1,5 +1,7 @@
-; 升级与卸载不能让安装框架默认强制关闭活动产品进程，当前账户或其它会话中仍有任何角色时明确中止；数据目录在程序外并默认保
-; 留，用户需要回到界面完成真实停止及未知隔离恢复再重试。
+; Upgrade and uninstall must not let the installer framework force-close active product processes by default; abort
+; explicitly when any role is still running in the current account or another session. The data directory lives outside
+; the program and is kept by default; the user must return to the UI to perform a real stop and recover unknown
+; quarantines before retrying.
 !macro veriqRequireStopped
     nsProcess::_FindProcess "veriq.exe"
     Pop $R0

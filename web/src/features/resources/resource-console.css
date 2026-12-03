@@ -1,5 +1,6 @@
 /*
- * * 资源列表的表格随内容区收窄，设定最小列宽后只在表格所在区域滚动；名称和标识过长时能打开全文查看。
+ * * The resource list table narrows with the content area; after a minimum column width is set it scrolls
+ * * only within its own region, and overly long names and identifiers can be opened to view in full.
  */
 .vq-resources[data-console] .vq-resource-table-scroll {
     min-inline-size: 0;
@@ -16,7 +17,8 @@
 }
 
 /*
- * * 独立详情使用真实链接保留浏览器的导航行为，行内仍沿用紧凑操作的命中高度、品牌色和悬停下划线。
+ * * Standalone detail uses real links to preserve browser navigation behavior; inline links keep the compact
+ * * action hit height, brand color, and hover underline.
  */
 .vq-dataset-details-link {
     display: inline-flex;
@@ -32,7 +34,8 @@
 }
 
 /*
- * * 待发布说明放在原状态的下方，独立阅读且保持表格字号；深浅主题继续使用同一套次要文案颜色。
+ * * The pending-publication note sits below the original status, reads independently, and keeps the table
+ * * font size; light and dark themes continue to use the same secondary text color.
  */
 .vq-dataset-pending {
     display: block;
@@ -62,7 +65,8 @@
 }
 
 /*
- * * 数据集弹窗的选项由 Radix 挂到页面根节点，显式沿用通用选择器层级，避免普通下拉样式覆盖该层级后被弹窗挡住。
+ * * Radix mounts the dataset dialog options at the page root, so the generic selector layer is reused
+ * * explicitly to keep ordinary dropdown styles from being hidden behind the dialog after overriding it.
  */
 .vq-select-content.vq-dataset-dialog-select {
     z-index: 3000;
@@ -94,7 +98,8 @@
 }
 
 /*
- * * 编辑区按容器宽度调整字段和标题，避免长文字撑开详情页面或抽屉，表格的横向滚动仍限制在自身区域内。
+ * * The editor area adjusts fields and headings to the container width so long text does not stretch the
+ * * detail page or drawer, and table horizontal scrolling stays within its own region.
  */
 .vq-resource-editor[data-console] {
     container-type: inline-size;
@@ -111,21 +116,24 @@
 }
 
 /*
- * 独立数据集详情为传统滚动条留出稳定宽度，避免长表单切换为整屏源码时整个页面横向移动。
- * 在正文上设置滚动方式，结果弹窗仍可使用共享的正文滚动锁。
+ * Standalone dataset detail reserves stable width for classic scrollbars, preventing the whole page from
+ * shifting horizontally when a long form switches to full-screen source.
+ * The scroll behavior is set on the body so result dialogs can still use the shared body scroll lock.
  */
 body:has(.vq-resource-editor[data-standalone]) {
     overflow-y: scroll;
 }
 /*
- * * 修订区与页签只使用页签自身的起始间距，表单的块布局与源码的弹性布局都会得到同样的垂直位置。
+ * * The revision area and tabs use only the tabs' own start spacing, so the form's block layout and the
+ * * source's flex layout both land at the same vertical position.
  */
 .vq-resource-editor[data-standalone] > .vq-resource-editor-heading {
     margin-block-end: 0;
 }
 
 /*
- * * 源码工具栏仅在独立详情的当前源码页签出现，沿可见内容层分配余下高度，面包屑和草稿提示仍随内容占用空间。
+ * * The source toolbar appears only on the current source tab of standalone detail and distributes the
+ * * remaining height along the visible content layer; breadcrumbs and the draft hint still take up space.
  */
 .vq-content:has(.vq-dataset-json-actions) {
     display: flex;
@@ -147,7 +155,8 @@ body:has(.vq-resource-editor[data-standalone]) {
     flex-direction: column;
 }
 /*
- * * 源码框共享一个边框，底部操作占用独立空间，滚动条和 Monaco 文本区都留在编辑器宿主内部。
+ * * The source frame shares a single border, the bottom actions occupy their own space, and both the
+ * * scrollbar and the Monaco text area stay inside the editor host.
  */
 .vq-resource-editor[data-standalone] .vq-monaco-frame {
     min-inline-size: 0;
@@ -183,7 +192,8 @@ body:has(.vq-resource-editor[data-standalone]) {
 }
 
 /*
- * * 独立详情的页签面板操作沿用添加行按钮的行高与纵向内边距，表单、导入和 Monaco 内部的控件保留各自尺寸。
+ * * Tab panel actions in standalone detail use the add-row button's line height and vertical padding;
+ * * controls inside forms, import, and Monaco keep their own sizes.
  */
 .vq-resource-editor[data-standalone] .vq-dataset-panels :is(.vq-btn, .vq-button):where(:not(.vq-editor-fields *)) {
     line-height: 1.5;
@@ -219,7 +229,8 @@ body:has(.vq-resource-editor[data-standalone]) {
 }
 
 /*
- * 操作列随按钮宽度收拢，表头和单元格按起始方向对齐并禁止换行，让标题左缘与按钮左缘对齐。
+ * The actions column shrinks to the button width; the header and cells align to the start direction and
+ * prevent wrapping, aligning the heading's left edge with the button's left edge.
  */
 .vq-resource-table-scroll :is(th, td).vq-resource-actions-column {
     width: 1%;
@@ -231,7 +242,8 @@ body:has(.vq-resource-editor[data-standalone]) {
 }
 
 /*
- * 元素目录沿用数据集表格的布局，较长定位内容可在单元格中换行，操作标题与首个图标的左缘对齐。
+ * The element catalog follows the dataset table layout; longer locator content may wrap within cells,
+ * and the actions heading aligns with the left edge of the first icon.
  */
 .vq-catalog-elements-heading {
     display: flex;
@@ -304,7 +316,8 @@ body:has(.vq-resource-editor[data-standalone]) {
 }
 
 /*
- * 版本比较使用等宽的两列布局，每列的标签与选择器并排，较长版本名在选项内截断以免撑开列。
+ * Version comparison uses an equal-width two-column layout with each column's label beside its selector;
+ * longer version names truncate inside their options so they do not stretch the columns.
  */
 .vq-version-comparison {
     display: grid;

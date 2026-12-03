@@ -1,7 +1,9 @@
 /**
- * 本文件按真实平台分派 Attempt 监督器：Linux 保持子收割守护与 ECHILD 证明，Windows 使用独立 Job 守护，Darwin
- * 只允许私有源码宿主能力启用受控对象所有权；各平台只在对应可信范围证明成立后确认停止。
- * 未知进程必须隔离容量。
+ * This file dispatches the Attempt supervisor by real platform: Linux keeps the child-reaping guardian and ECHILD
+ * proof,
+ * Windows uses an independent Job guardian, and Darwin allows controlled object ownership only through the private
+ * source-host capability; each platform confirms a stop only after its corresponding trusted-scope proof holds.
+ * An unknown process must be isolated from capacity.
  */
 
 import { readFileSync, statSync } from "node:fs";
@@ -20,8 +22,10 @@ import { WindowsProcesses } from "./windows-processes.ts";
 import type { DarwinControlledLaunch, DarwinSourceCapability } from "./darwin-source.ts";
 import { DarwinProcesses } from "./darwin-processes.ts";
 /**
- * 停止回执分别记录是否已确认与实际核验的进程范围，缺失范围保持未声明；新范围只能由本次平台证明或持久未派生状态产生，
- * 读取旧回执不会补写或升级其保证。
+ * The stop receipt records whether it is confirmed and the actually verified process scope separately, and a missing
+ * scope stays undeclared; a new scope can only come from this run's platform proof or a persistent non-derived state,
+ * and
+ * reading an old receipt does not backfill or upgrade its guarantee.
  */
 export interface StopReceipt {
     attemptId: string;
@@ -41,7 +45,8 @@ interface Journal {
     state: "SPAWNING" | "RUNNING" | "STOPPED";
 }
 /**
- * 公开接口 Command 描述业务工作进程启动命令：含可执行文件、参数、工作目录与环境变量：由监督器交给原生守护进程启动。
+ * The public interface Command describes the business worker launch command with executable, arguments, work directory,
+ * and environment variables, handed by the supervisor to the native guardian for launch.
  */
 export interface Command {
     executable: string;
@@ -50,12 +55,14 @@ export interface Command {
     env?: Record<string, string>;
 }
 /**
- * 公开接口 OwnedProcess 暴露业务 worker 的 pid 与 IPC 通道：exited 等待退出码：firstLine/send 用于协议握手。
+ * The public interface OwnedProcess exposes the business worker's pid and IPC channel; exited waits for the exit code,
+ * and firstLine/send are used for the protocol handshake.
  */
 export interface OwnedProcess {
     /**
-     * 这里公开业务工作进程的真实 PID，原生守护拥有另外的 PID 与进程组；停止证明会同时绑定两者，调用方不能把 IPC
-     * 子进程句柄中的守护身份误作业务工作进程身份。
+     * This exposes the real PID of the business worker, while the native guardian has a separate PID and process group;
+     * the stop proof binds both together, and the caller must not mistake the guardian identity in the IPC child handle
+     * for the business worker identity.
      */
     pid: number;
     exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
@@ -93,7 +100,9 @@ const launcher = fileURLToPath(
     ),
 );
 /**
- * 公开类 ProcessSupervisor 负责 Attempt 进程生命周期：启动原生守护并解读排空证明：terminateAttempt 在未排空时隔离容量。
+ * The public class ProcessSupervisor handles the Attempt process lifecycle: it starts the native guardian and
+ * interprets
+ * the drain proof, and terminateAttempt isolates capacity when not drained.
  */
 export class ProcessSupervisor {
     private live = new Map<string, OwnedProcess>();
@@ -101,8 +110,11 @@ export class ProcessSupervisor {
     private windows: WindowsProcesses | undefined;
     private darwin: DarwinProcesses | undefined;
     /**
-     * 安装宿主只能传入完整库存已核验的 guardian 路径，开发调用默认保持原目录；第四参只接受真实 Darwin
-     * 源码宿主签发的私有能力，缺少该能力仍拒绝启动，Linux 与 Windows 的持久身份及原强证明不变。
+     * The installation host can only pass the guardian path verified by the complete inventory, and a development call
+     * keeps the original directory by default; the fourth argument accepts only the private capability issued by a real
+     * Darwin source host, and a missing capability still refuses to start, while Linux and Windows keep their
+     * persistent
+     * identity and original strong proof unchanged.
      */
     constructor(
         private directory: string,
@@ -140,16 +152,21 @@ export class ProcessSupervisor {
         }
     }
     /**
-     * 公开方法 start 先选择平台实现并写入进程日志，再拉起受信任的原生守护等待 READY 与 worker 身份校验通过；
-     * 未支持的平台和重复 Attempt 都在业务执行前失败，不能绕过平台所有权协议。
+     * The public method start first selects the platform implementation and writes the process journal, then launches
+     * the
+     * trusted native guardian and waits for READY and worker identity validation; an unsupported platform and a
+     * duplicate
+     * Attempt both fail before business execution and cannot bypass the platform ownership protocol.
      */
     async start(id: string, command: Command, controlledLaunch?: DarwinControlledLaunch): Promise<OwnedProcess> {
         if (this.windows) return this.windows.start(id, command);
         if (this.darwin) return this.darwin.start(id, command, controlledLaunch);
         if (process.platform !== "linux") throw new Error("UNSUPPORTED_PROCESS_PLATFORM");
         if (this.live.has(id)) throw new Error("PROCESS_ALREADY_RUNNING");
-        // 启动前只检查安装宿主交入的固定守护路径是否可执行，业务 Job 无权选择该程序；缺少已构建组件时直接失败，
-        // 不能通过搜索全局工具或临时编译改变发行组件身份。
+        // Before startup, only check that the fixed guardian path handed in by the installation host is executable, and
+        // a
+        // business Job has no right to choose that program; when the built component is missing it fails directly, and
+        // the release component identity cannot be changed by searching global tools or temporarily compiling.
         try {
             await access(this.launcherPath, constants.X_OK);
         } catch {
@@ -313,8 +330,10 @@ export class ProcessSupervisor {
                 },
             };
             this.live.set(id, owned);
-            // 原生守护持有工作进程启动门，只有工作进程与守护的双身份都已持久化后才发送 START；即使待执行的是可信 Node
-            // 代码，也不能在恢复日志落盘之前开始运行。
+            // The native guardian holds the worker launch gate, and START is sent only after both the worker and
+            // guardian
+            // identities are persisted; even if the pending code is trusted Node, it must not start running before the
+            // recovery journal is on disk.
             control.write("START\n");
             return owned;
         } catch (error) {
@@ -325,8 +344,10 @@ export class ProcessSupervisor {
         }
     }
     /**
-     * 活性查询按真实平台执行，Linux 保持 proc 状态读取而 Darwin 只接受仍保留原始对象的身份；Darwin 缺少对象时明确未知，
-     * 不能把数字 PID 查询、进程消失或单对象退出作为集合停止证明。
+     * Liveness queries run by real platform: Linux keeps proc state reading, while Darwin accepts only the identity of
+     * a
+     * still-retained original object; when Darwin lacks the object it is explicitly unknown, and a numeric PID query, a
+     * vanished process, or a single-object exit cannot serve as collective stop proof.
      */
     async isRunning(pid: number) {
         if (this.windows) return this.windows.isRunning(pid);
@@ -335,15 +356,18 @@ export class ProcessSupervisor {
         return !!proc && !["Z", "X"].includes(proc.state);
     }
     /**
-     * 公开方法 active 返回当前仍登记为存活的 Attempt 标识列表：供恢复扫描与容量核算使用（active）（active）。
+     * The public method active returns the identifiers of Attempts currently still registered as alive, for recovery
+     * scanning and capacity accounting (active) (active).
      */
     active() {
         return this.windows ? this.windows.active() : this.darwin ? this.darwin.active() : [...this.live.keys()];
     }
     /**
-     * 公开方法 terminateAttempt 按实际平台停止拥有的对象并等待证明，Darwin 可接收当前 Node performance.now
-     * 毫秒绝对期限且首次调用粘滞；Linux/Windows 保留原排空行为并忽略该
-     * 可选参数，缺少实际证明时继续隔离容量。
+     * The public method terminateAttempt stops the owned object by real platform and waits for proof; Darwin may accept
+     * an absolute deadline in the current Node performance.now milliseconds and sticks the first call; Linux/Windows
+     * keep
+     * the original drain behavior and ignore this optional argument, and capacity stays isolated when actual proof is
+     * missing.
      */
     terminateAttempt(id: string, reason: string, deadlineMonotonicMs?: number): Promise<StopReceipt> {
         if (this.windows) return this.windows.terminateAttempt(id, reason);
@@ -355,8 +379,10 @@ export class ProcessSupervisor {
         return operation;
     }
     /**
-     * 迁移观察只接受已经持久化的停止状态、完整双进程身份和真实排空证明，并再次核验守护确已退出；该接口不发信号、
-     * 不保存状态、不释放执行容量，缺失或无法解析的私有记录只会返回未确认。
+     * Migration observation accepts only a persisted stop state, complete dual-process identity, and real drain proof,
+     * and re-verifies that the guardian has actually exited; this interface sends no signal, saves no state, and
+     * releases
+     * no execution capacity, and a missing or unparseable private record only returns unconfirmed.
      */
     async confirmStopped(id: string): Promise<boolean> {
         if (this.windows) return this.windows.confirmStopped(id);
@@ -428,8 +454,11 @@ export class ProcessSupervisor {
     }
     private async stop(id: string, reason: string): Promise<StopReceipt> {
         /**
-         * 范围仅随本次真实排空成功分支声明，所有身份、nonce 与原生证明核验仍在下方完成；失败回执不借根进程消失补成全后
-         * 代保证，旧证明本次重新核验后才生成新的明确范围。
+         * The scope is declared only along this run's real drain-success branch, and all identity, nonce, and native
+         * proof
+         * verification still completes below; a failure receipt does not backfill an all-descendant guarantee from the
+         * root process disappearing, and a new explicit scope is generated only after the old proof is re-verified this
+         * run.
          */
         const receipt = (processStopped: boolean, why = reason): StopReceipt => ({
             attemptId: id,
@@ -473,12 +502,19 @@ export class ProcessSupervisor {
             if (worker && (worker.uid !== journal.uid || worker.startTime !== journal.startTime))
                 return receipt(false, "PROCESS_IDENTITY_CHANGED");
             if (!guardian || ["Z", "X"].includes(guardian.state)) {
-                // 首次证明文件观察可能早于守护完成刷新和退出，这里再次观察原有交接窗口；仍必须匹配完整排空证明和守护身
-                // 份，不能因为工作进程或守护先消失就宣称整棵树已停止。
+                // The first proof-file observation may precede the guardian finishing its flush and exit, so the
+                // original
+                // handover window is observed again here; it must still match the complete drain proof and guardian
+                // identity, and the whole tree cannot be claimed stopped just because the worker or guardian
+                // disappeared
+                // first.
                 const drained = await confirmed();
                 if (drained) return drained;
-                // 对已知工作进程的尽力停止无法证明失去守护的后代树已经排空，因此即使该 PID 的退出已被观察也必须保留不确
-                // 定回执；后续恢复只能依赖原始守护生成的可信证明。
+                // A best-effort stop of a known worker cannot prove the descendant tree without a guardian has drained,
+                // so
+                // even if that PID's exit was observed an uncertain receipt must be kept; later recovery can rely only
+                // on
+                // the trusted proof produced by the original guardian.
                 if (worker && worker.group === journal.pid) process.kill(-worker.group, "SIGKILL");
                 this.releaseHandles(id);
                 return receipt(false, "CONTAINMENT_LOST");

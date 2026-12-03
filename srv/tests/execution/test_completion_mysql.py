@@ -153,7 +153,8 @@ async def test_managed_real_compilation_finishes_once_and_can_publish(site, tmp_
     Path(config["approved_engine_inventory_path"]).write_bytes(
         canonical_bytes(records["inventory"])
     )
-    # 更新获准库存后，两类设备领取都返回空；已有设备租约由旧部署留下，继续覆盖原有上传和终结协议。
+    # After updating the approved inventory, both device claim paths return empty; the existing device lease
+    # was left by the old deployment and continues to cover the original upload and termination protocol.
     assert (
         await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     ).status_code == 204
@@ -196,8 +197,10 @@ async def test_managed_real_compilation_finishes_once_and_can_publish(site, tmp_
         "engineInventorySha256": records["inventoryHash"],
     }
     if kind == "ELEMENT_CATALOG":
-        # 元素目录编译得到两份路径不同而内容哈希相同的元数据，按各自路径找到上传记录并分别提交证据事件。
-        # 重放事件时改路径应产生冲突，完结清单改证据路径也应被拒绝。
+        # Compiling the element catalog produces two metadata files with different paths but the same content
+        # hash; find the upload records by path and submit separate evidence events.
+        # Changing a path when replaying events must conflict, and changing an evidence path in the completion
+        # manifest must also be rejected.
 
         shared = [
             f
@@ -288,7 +291,8 @@ async def test_managed_real_compilation_finishes_once_and_can_publish(site, tmp_
         headers=auth(d),
     )
     assert stale.status_code == 409 and stale.json()["code"] == "STALE_FENCE"
-    # 由 MANAGED 设备提交指向无关源码快照的编译描述符，完结接口应返回 INVALID_COMPILED_SOURCE。
+    # A MANAGED device submits a compilation descriptor pointing at an unrelated source snapshot; the finish
+    # endpoint should return INVALID_COMPILED_SOURCE.
     wrong_source = canonical_bytes({"unrelated": True})
     wrong_source_hash = await upload(c, d, claim, wrong_source, "wrong-source.json")
     wrong_bundle = json.loads((output / "bundle.json").read_bytes())
@@ -428,7 +432,8 @@ async def exercise_test_protocol(
         )
         assert resolved.status_code == 200, resolved.text
         assert resolved.json()["data"]["value"] == {"token": "synthetic-business-secret"}
-        # 用固定字节作为 TRACE 协议夹具，从上传记录取标识构造证据事件，以检查省略该事件时的完结结果。
+        # Use fixed bytes as a TRACE protocol fixture, take the identifier from the upload record to build the
+        # evidence event, and check the completion result when that event is omitted.
         evidence = b"T09 opaque evidence protocol fixture"
         evidence_hash = await upload(c, d, claim, evidence, "trace.zip", "TRACE")
         alias = orm_alias(db.settings)
@@ -482,7 +487,8 @@ async def exercise_test_protocol(
             "kind": "TEST",
             "caseVersionId": case_version,
             "expectedPlansSha256": expected["sha256"],
-            # 协议夹具直接填入 READ_ONLY_OBSERVED，浏览器实际发出的业务请求由 test_agent_mysql 中的用例核对。
+            # The protocol fixture fills READ_ONLY_OBSERVED directly; actual browser business requests are
+            # verified by the case in test_agent_mysql.
             "retrySafety": "READ_ONLY_OBSERVED",
             "businessOutcome": status,
             "cleanupStatus": "NOT_REQUIRED",

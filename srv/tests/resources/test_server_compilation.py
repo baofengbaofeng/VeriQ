@@ -1,4 +1,7 @@
-"""服务端编译结果必须对应冻结快照、实际文件和批准库存，测试覆盖内容寻址校验的可观察拒绝结果。"""
+"""Server compilation results must correspond to the frozen snapshot, actual files, and approved inventory.
+
+Tests cover observable rejection results of content-addressed validation.
+"""
 
 import asyncio
 import json
@@ -50,7 +53,10 @@ from srv.execution.services.server_compilation import _claim, _finalize, verify_
 
 
 def _bundle(source, engine, files):
-    """按冻结源码和实际文件字节生成测试用描述符，使用正式输出校验器检查文件清单后再断言围栏和回执。"""
+    """Generate test descriptors from the frozen source and actual file bytes.
+
+    Check the file list with the formal output validator, and then assert the fence and receipt.
+    """
     return {
         **{key: value for key, value in engine.items() if key != "files"},
         "schemaVersion": "1.0",
@@ -66,7 +72,10 @@ def _bundle(source, engine, files):
 
 
 def test_compilation_output_binds_approved_files_and_frozen_source():
-    """相同输入生成的元数据、源码和批准发行字节应完整接纳，任何可见文件内容变化都使核验失败。"""
+    """Metadata, source, and approved release bytes generated from the same input must be accepted completely.
+
+    Any visible file content change makes verification fail.
+    """
     source = {"sourceHash": "a" * 64, "entryCaseVersionIds": [], "engineVersion": "0.1.0"}
     files = {
         "source/asset-snapshot.json": canonical_bytes(source),
@@ -93,7 +102,10 @@ def test_compilation_output_binds_approved_files_and_frozen_source():
 
 @pytest.fixture(name="queued_validation")
 async def _queued_validation(site, tmp_path):
-    """使用已初始化站点及原生领域命令登记真实工作区、草稿和首个校验作业以供 Worker 争用。"""
+    """Use the initialized site and native domain commands to register a real workspace, draft.
+
+    First validation job for Workers to contend over.
+    """
     _, db = site
     actor = await initialize(
         db.settings,
@@ -117,7 +129,10 @@ async def _queued_validation(site, tmp_path):
 
 
 def _workspace(alias, actor, key):
-    """为同一员工建立独立工作区和现行所有者关系，使测试领取经过真正的资源及成员授权。"""
+    """Create an independent workspace and current owner relationship for the same employee.
+
+    Test claims then pass through real resource and member authorization.
+    """
     workspace_id = str(uuid4())
     stamped = f"USER:{actor}"
     WorkspaceRow.objects.using(alias).create(
@@ -142,7 +157,10 @@ def _workspace(alias, actor, key):
 
 
 def _enqueue(alias, actor, settings, workspace_id, key):
-    """沿用原生草稿与校验职责创建冻结内容、制品和作业，在原安装锁事务提交前不允许 Worker 领取。"""
+    """Use native draft and validation responsibilities to create frozen content, artifacts, and a job.
+
+    Workers may not claim before the original installation-lock transaction commits.
+    """
     resource, draft = create_resource_draft(
         alias,
         actor,
@@ -156,7 +174,10 @@ def _enqueue(alias, actor, settings, workspace_id, key):
 
 
 def _validate(alias, actor, settings, resource_id, draft):
-    """通过生产冻结和队列命令绑定实际草稿修订、供应引擎与授权员工，并返回接口使用的业务编号。"""
+    """Bind the actual draft revision, supplied engine, and authorized employee through production freeze.
+
+    Queue commands, returning the business identifier used by the interface.
+    """
     target = SnapshotTarget(
         draft.workspace_id, resource_id, CATALOG["kind"], draft.revision, draft.document_json
     )
@@ -176,7 +197,10 @@ def _validate(alias, actor, settings, resource_id, draft):
 
 
 async def _expire_claim(alias, job_id):
-    """用当前数据库时钟模拟占用的编译围栏过期，保留原编译身份交由生产 Worker 判定是否接替。"""
+    """Use the current database clock to simulate expiry of an occupied compilation fence.
+
+    Keep the original compilation identity for the production Worker to decide takeover.
+    """
     assert (
         await JobRow.objects.using(alias)
         .filter(business_id=job_id)
@@ -190,7 +214,10 @@ async def _expire_claim(alias, job_id):
 async def test_live_node_gets_first_claim_and_old_reservations_recover(
     queued_validation, site, monkeypatch
 ):
-    """由真实校验 HTTP 提交设置本地优先和提交后唤醒，等待者过期后可由另一 Worker 接续。"""
+    """Setting local priority and post-commit wakeup through a real validation HTTP submission.
+
+    After the waiter expires, another Worker can continue.
+    """
     from srv.execution.services.local_compiler import LocalCompiler
     from srv.resources import resource_drf
 
@@ -237,7 +264,11 @@ async def test_live_node_gets_first_claim_and_old_reservations_recover(
 async def test_embedded_workers_use_multiple_slots_and_return_claims_on_shutdown(
     queued_validation, monkeypatch
 ):
-    """让两个本地槽同时领取不同空间的校验作业，关闭服务后检查两项在途任务回到队列并清除原有领取标识。"""
+    """Have two local slots claim validation jobs from different spaces simultaneously.
+
+    After shutting down the service, verify both in-flight jobs return to the queue and their original
+    claim identifiers are cleared.
+    """
     db, actor, settings, _, _, first = queued_validation
     settings.server_compiler_workers = 2
     alias = orm_alias(db.settings)
@@ -251,7 +282,10 @@ async def test_embedded_workers_use_multiple_slots_and_return_claims_on_shutdown
     started = 0
 
     async def running_compile(*_args, **_kwargs):
-        """等两个领取都进入替代编译函数后发出并发见证，再让真实生命周期取消它们，避免依赖固定休眠。"""
+        """Signal concurrent witnessing only after both claims enter the replacement compilation function.
+
+        Then let the real lifecycle cancel them, avoiding dependence on fixed sleeps.
+        """
         nonlocal started
         started += 1
         if started == 2:
@@ -268,7 +302,10 @@ async def test_embedded_workers_use_multiple_slots_and_return_claims_on_shutdown
 
 
 async def test_workers_bypass_saturated_workspace_and_share_global_quota(queued_validation):
-    """两个进程先领取两个不同空间的最早作业，第三空间等待全局容量；占满的设备池保持独立。"""
+    """Two processes first claim the earliest jobs from two different spaces, a third space waits for global capacity.
+
+    A saturated device pool remains independent.
+    """
     db, actor, settings, scope, _, first = queued_validation
     settings.database_url = db.settings.database_url
     alias = orm_alias(db.settings)
@@ -281,7 +318,8 @@ async def test_workers_bypass_saturated_workspace_and_share_global_quota(queued_
         return blocked, second, third
 
     blocked, second, third = await run_orm_transaction(alias, arrange, lock_installation=True)
-    # 新进程断开后仍要看到已提交的独立 Worker 占用，父进程安装锁保证两个领取同时竞争。
+    # A new process must still see the committed independent Worker occupancy after disconnecting; the
+    # parent's installation lock ensures both claims contend concurrently.
     context = multiprocessing.get_context("spawn")
     receive, send = context.Pipe(duplex=False)
     barrier_held = asyncio.Event()
@@ -320,7 +358,10 @@ async def test_workers_bypass_saturated_workspace_and_share_global_quota(queued_
 
 
 async def test_inflight_legacy_fences_each_consume_capacity_until_expiry(queued_validation):
-    """升级前同一空间可能已有两个有效围栏，必须逐项占用全局配额，并在首个过期后放行其他空间。"""
+    """Before upgrade, one space may already have two valid fences; each must occupy global quota item by item.
+
+    Other spaces are admitted after the first expires.
+    """
     db, actor, settings, scope, _, first = queued_validation
     alias = orm_alias(db.settings)
 
@@ -351,7 +392,11 @@ async def test_inflight_legacy_fences_each_consume_capacity_until_expiry(queued_
 
 
 async def test_one_slot_survives_return_expiry_and_late_replays(queued_validation):
-    """归还与过期接管换围栏；已归还或过期的进程不能再释放单槽，新作业只能在当前围栏完成后领取。"""
+    """Return and expired takeover change the fence.
+
+    A process that returned or expired cannot release the single slot again, and a new job can be claimed only after the
+    current fence completes.
+    """
     db, actor, settings, _, _, first = queued_validation
     settings.compile_slots = 1
     alias = orm_alias(db.settings)
@@ -385,7 +430,10 @@ async def test_one_slot_survives_return_expiry_and_late_replays(queued_validatio
 
 @pytest.mark.asyncio
 async def test_expired_server_compiler_cannot_finish_or_create_receipt(queued_validation):
-    """分两次领取同一作业以验证过期围栏不能提交结果，随后撤销请求者权限并检查当前围栏也不能签发回执。"""
+    """Claim the same job twice to verify an expired fence cannot submit results.
+
+    Then revoke the requester's permission and check the current fence also cannot issue a receipt.
+    """
     db, actor, settings, scope, _, job = queued_validation
     first = await _claim(db, settings)
     assert first is not None and first.job_id == job["id"]
@@ -401,7 +449,8 @@ async def test_expired_server_compiler_cannot_finish_or_create_receipt(queued_va
     await run_orm_connection(alias, assert_quiescent)
     await _finalize(db, settings, first, None, {"errorCode": "STALE_RESULT"})
 
-    # 过期的领取不能抢先写 ERROR，新领取必须获取新身份并拒绝旧进程携带的所谓成功产物。
+    # An expired claim cannot preemptively write ERROR; a new claim must obtain a new identity and reject
+    # the supposed successful artifact carried by the old process.
     second = await _claim(db, settings)
     assert second is not None and second.compilation_id != first.compilation_id
     await _finalize(db, settings, first, (b"stale bundle", {}), None)
@@ -425,9 +474,13 @@ async def test_expired_server_compiler_cannot_finish_or_create_receipt(queued_va
 async def test_disjoint_workers_issue_one_receipt_per_engine(
     queued_validation, tmp_path, monkeypatch, new_first
 ):
-    """两个节点各自只具备一份批准发行，交换领取顺序后核对目录失效和重复提交都不会破坏回执的唯一性。"""
+    """Each of the two nodes has only one approved release; after swapping claim order.
+
+    Verify that catalog invalidation and repeated submission do not break receipt uniqueness.
+    """
     db, actor, settings, scope, resource, job = queued_validation
-    # 另一节点只具备新发行，轮询时不能消耗旧作业的围栏，加入新作业后它应当能够跨过不兼容的队首。
+    # The other node has only the new release; polling must not consume the old job's fence, and after a new
+    # job is added it should be able to pass the incompatible queue head.
     next_version = "0.2.0"
     newer = tmp_path / "newer"
     newer.mkdir()
@@ -450,7 +503,8 @@ async def test_disjoint_workers_issue_one_receipt_per_engine(
         return _validate(alias, actor, newer_settings, resource["id"], draft)
 
     new_job = await run_orm_transaction(alias, queue_new_version, lock_installation=True)
-    # 保留登记的版本号与目录名并替换实际发行字节，恢复批准字节后同一任务应当重新具备领取条件。
+    # Keep the registered version number and directory name while replacing the actual release bytes; after
+    # restoring approved bytes, the same task should become claimable again.
     member = newer / "engine/compiler.tgz"
     approved_bytes = member.read_bytes()
     member.write_bytes(b"wrong release")
@@ -497,14 +551,21 @@ async def test_disjoint_workers_issue_one_receipt_per_engine(
 
 @pytest.mark.asyncio
 async def test_server_compile_loop_recovers_from_disconnected_database(tmp_path, monkeypatch):
-    """模拟单次 MySQL 连接中断，引导常驻进程等待后继续领取，并确认同样故障使单次执行直接报告失败。"""
+    """Simulate a single MySQL connection interruption, causing the long-running process to wait.
+
+    Then continue claiming, and confirm the same fault makes a single execution report failure directly.
+    """
     stop = asyncio.Event()
     settings = _settings(tmp_path)
     db = Database(settings)
     calls = 0
 
     async def interrupted_claim(*_args, **_kwargs):
-        """首次模拟数据库主动关闭连接，随后进入下一轮领取再发送停止信号，以确认是轮询恢复而不是退出。"""
+        """First simulate the database actively closing the connection.
+
+        Then enter the next claim round before sending the stop signal, confirming it is polling recovery rather than
+        exit.
+        """
         nonlocal calls
         calls += 1
         if calls == 1:
@@ -528,7 +589,10 @@ async def test_server_compile_loop_recovers_from_disconnected_database(tmp_path,
 async def test_compiler_observation_reports_queue_without_exposing_jobs_or_workspaces(
     queued_validation, site, caplog
 ):
-    """全局配额占满时，队列深度与最早等待仍可观测，公开 readiness 只携带本进程布尔能力。"""
+    """When global quota is full, queue depth and the oldest wait are still observable.
+
+    Public readiness carries only this process's boolean capabilities.
+    """
     db, actor, settings, scope, _, first = queued_validation
     settings.compile_slots = 1
     admitted = await _claim(db, settings)
@@ -566,7 +630,11 @@ async def test_compiler_observation_reports_queue_without_exposing_jobs_or_works
 async def test_idle_compiler_detects_broken_tool_and_recovers_without_new_validation(
     queued_validation, site, caplog, monkeypatch
 ):
-    """作业输入损坏后应由编译器正常结案，空队列期间仍能检测本机工具与发行的故障，并在修复后恢复就绪。"""
+    """After job input is damaged, the compiler should close the case normally.
+
+    During an empty queue it can still detect local tool and release faults and recover readiness after
+    repair.
+    """
     db, _, settings, _, _, job = queued_validation
     alias = orm_alias(db.settings)
     jobs = JobRow.objects.using(alias).filter(business_id=job["id"])
@@ -601,19 +669,28 @@ async def test_idle_compiler_detects_broken_tool_and_recovers_without_new_valida
 
 
 def _observations(caplog):
-    """从同一进程的所有业务日志中选出编译器公开的结构化观测字段，避免把启动通知误判成一次健康采样。"""
+    """Select the compiler's public structured observation fields from all business logs in the same process.
+
+    Avoiding mistaking a startup notice for a health sample.
+    """
     return [r.veriq_fields for r in caplog.records if r.msg == "compiler.health"]
 
 
 async def _await_observation(caplog, predicate):
-    """等待工作进程自行写出符合条件的观测事件，保留生产轮询生命周期以验证没有新任务时仍会刷新状态。"""
+    """Wait for the worker process to write qualifying observation events itself.
+
+    Retain the production polling lifecycle to verify state still refreshes without new jobs.
+    """
     async with asyncio.timeout(5):
         while not any(predicate(fields) for fields in _observations(caplog)):
             await asyncio.sleep(0.025)
 
 
 async def _await_compiler_check(client, ready):
-    """由真实 HTTP 响应判断编译能力何时转换，保留就绪缓存的正常行为以覆盖公开探针的实际读取路径。"""
+    """Determine when compilation capability changes from the real HTTP response.
+
+    Retain normal readiness-cache behavior to cover the public probe's actual read path.
+    """
     async with asyncio.timeout(5):
         while True:
             response = await client.get("/health/ready")
@@ -625,7 +702,10 @@ async def _await_compiler_check(client, ready):
 
 
 async def test_tool_probe_survives_broken_link_and_rejects_wrong_node_major(tmp_path):
-    """工具链接修复期间的环和不受支持的 Node 版本都应降级本次能力探测，后续修复可在同一进程检出。"""
+    """A loop during tool-link repair and an unsupported Node version must both degrade this capability probe.
+
+    A later repair can be detected in the same process.
+    """
     settings = _settings(tmp_path)
     node = Path(settings.server_compiler_node_path)
     node.unlink()
@@ -640,7 +720,10 @@ async def test_tool_probe_survives_broken_link_and_rejects_wrong_node_major(tmp_
 
 
 def test_rotating_release_link_does_not_terminate_idle_worker(tmp_path):
-    """运维切换批准发行的目录链接时若出现暂时的环，领取和观测都应报告本机缺发行并能在修复后重探。"""
+    """If a temporary loop appears while operations switches the approved-release directory link, claiming.
+
+    Observation must both report a missing local release and re-probe after repair.
+    """
     settings = _settings(tmp_path)
     link = tmp_path / "current"
     link.symlink_to(link)
@@ -652,7 +735,10 @@ def test_rotating_release_link_does_not_terminate_idle_worker(tmp_path):
 
 
 async def test_tool_permission_probe_leaves_service_event_loop_available(tmp_path, monkeypatch):
-    """工具盘检查权限期间由事件循环释放阻塞的文件访问，验证慢挂载不会阻塞同一进程中的 HTTP 响应。"""
+    """Release blocking file access to the event loop while checking tool permissions.
+
+    Verify a slow mount does not block HTTP responses in the same process.
+    """
     settings = _settings(tmp_path)
     npm = Path(settings.server_compiler_npm_cli_path)
     loop = asyncio.get_running_loop()
@@ -661,7 +747,10 @@ async def test_tool_permission_probe_leaves_service_event_loop_available(tmp_pat
     original = os.access
 
     def slow_access(path, mode, **kwargs):
-        """模拟指定 npm 文件的慢权限读取，只有服务事件循环能够推进时才交还真实权限检查的结果。"""
+        """Simulate a slow permission read for the specified npm file.
+
+        Return the real permission-check result only when the service event loop can progress.
+        """
         if path == npm and mode == os.R_OK:
             loop.call_soon_threadsafe(reading.set)
             if not release.wait(1):

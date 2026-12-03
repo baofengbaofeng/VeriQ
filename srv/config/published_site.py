@@ -1,4 +1,4 @@
-"""验证安装包静态库存并限制公开文件和 SPA 路由。"""
+"""Validate the installed package's static inventory and restrict public files and SPA routes."""
 
 from dataclasses import dataclass
 import hashlib
@@ -15,9 +15,11 @@ from srv import __version__
 from srv.config.settings import Settings
 from srv.core.validation import validate_api
 
-# 这些路径逐项对应 main.tsx 的实际页面，不把客户端的星号错误页解释为任意服务器深链接许可；新增前端路由时必须同步本表与真
-# 实 HTTP 刷新测试。查询字符串由 HTTP 层分离，因此报告筛选和邀请参数无需扩大路径匹配范围。
-# 目录后缀、任意扩展名及页面子路径不自动取得 SPA 入口资格。
+# These paths correspond one by one to actual pages in main.tsx; the client's asterisk error page is not interpreted as
+# permission for arbitrary server deep links. Adding a frontend route requires updating this table and the real HTTP
+# refresh test together. Query strings are split off by the HTTP layer, so report filters and invitation parameters do
+# not need to widen the path match. Directory suffixes, arbitrary extensions, and page subpaths do not automatically
+# gain SPA entry eligibility.
 SPA_PATHS = (
     "/",
     "/setup",
@@ -45,7 +47,8 @@ SPA_PATHS = (
     "/execution-plans",
     "/invitations/accept",
 )
-# 详情入口仅匹配单个标准 UUID 段，不让任意子路径继承列表页资格，也不把请求路径传给文件处理器。
+# Detail entries match only a single standard UUID segment, so arbitrary subpaths do not inherit list-page eligibility
+# and the request path is not passed to the file handler.
 SPA_RESOURCE_DETAIL_PATTERN = (
     r"/resources/(?:element-catalogs|datasets|fixtures|assertion|environments|flows|cases|suites)"
     r"/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
@@ -54,13 +57,19 @@ SPA_RESOURCE_DETAIL_PATTERN = (
 
 @dataclass(frozen=True)
 class PublishedSite:
-    """已验证的安装包描述将根目录、公开文件和构建身份传给静态处理器。
+    """A validated installation-package description that passes the root directory, public files.
 
-    root 始终来自 Python 安装包而非工作目录或制品目录。public_files 只含清单产物与固定入口，排除内部发布元数据。
-    build_info 已通过既有公开 DTO 校验，不包含运行时配置。描述在启动期间创建，
-    处理请求时不扩大文件集合。固定根目录使当前工作目录变化不会改变静态来源。public_files 使用相对路径，
-    不能携带制品存储的绝对地址。frozenset 阻止处理器意外追加临时生成文件。完整库存中的隐藏文件只参与校验，
-    不进入该集合。元数据保留清单精确字节身份，不在响应时重新生成。本对象不保存数据库、会话、凭证或可写存储句柄。
+    Build identity to the static handler.
+
+    root always comes from the Python package, not the working directory or artifact directory. public_files contains
+    only manifest outputs and fixed entries, excluding internal release metadata. build_info has passed the existing
+    public DTO validation and contains no runtime configuration. The description is created at startup and does not
+    widen the file set while handling requests. The fixed root means a change in the current working directory cannot
+    change the static source. public_files uses relative paths and cannot carry artifact storage's absolute addresses.
+    frozenset prevents the handler from accidentally appending temporary generated files. Hidden files in the full
+    inventory participate only in validation and do not enter this set. Metadata preserves the manifest's exact byte
+    identity and is not regenerated at response time. This object does not hold database, session, credential, or
+    writable storage handles.
     """
 
     root: Path
@@ -70,14 +79,20 @@ class PublishedSite:
 
 
 def _published_file(root: Path, relative: str) -> Path:
-    """检查发布路径的原始组成并拒绝任何符号链接组件，点段、反斜杠和剩余转义不得在下游变成另一条路径；
-    启动与每次文件请求复用此检查以封闭两阶段解释差异。
+    """Check the raw components of a publish path and reject any symlink component; dot segments, backslashes.
 
-    不调用 resolve 后再授权，因为那会丢失符号链接与原始点段信息。根目录父级也检查链接，防止整个安装包资源目录被重定向。
-    只接受普通文件，目录与设备不能成为清单可服务对象。相对路径按 POSIX 分隔符逐段检查，
-    拒绝首尾或重复斜杠。点段必须在 Path 归一化之前拒绝，否则会失去原始意图。百分号不能留给其它层继续解码。
-    冒号排除平台驱动器与替代数据流式路径表达。查询和片段应属于 URL 元数据，不能混进库存文件名。检查所有父路径，
-    不允许包资源根本身成为目录链接。普通文件存在性同时排除设备、套接字及目录入口。
+    Remaining escapes must not become a different path downstream; startup and every file request reuse this check to
+    close the two-stage interpretation gap.
+
+    Do not call resolve before authorization, because that would lose symlink and raw dot-segment information. Parent
+    directories of the root are also checked for links, preventing the whole package resource directory from being
+    redirected. Only regular files are accepted; directories and devices cannot become manifest-servable objects.
+    Relative paths are checked segment by segment on POSIX separators, rejecting leading, trailing, or repeated slashes.
+    Dot segments must be rejected before Path normalization, otherwise the original intent is lost. Percent signs cannot
+    be left for other layers to keep decoding. Colons are excluded to rule out platform drive and alternate data stream
+    path expressions. Query and fragment belong to URL metadata and must not mix into inventory filenames. Check all
+    parent paths so the package resource root itself cannot become a directory link. Regular-file existence also
+    excludes device, socket, and directory entries.
     """
     parts = relative.split("/")
     if not relative or any(part in {"", ".", ".."} for part in parts):
@@ -91,16 +106,22 @@ def _published_file(root: Path, relative: str) -> Path:
 
 
 def load_published_site(settings: Settings) -> PublishedSite | None:
-    """正式模式在应用装配前加载安装包静态清单并验证入口、依赖文件及构建身份，缺失或非法内容统一给出可操作的英文启动错误
-    ；开发模式完全不要求发行资源存在。
+    """In formal mode, load the package static manifest before application assembly and verify the entry.
 
-    完整库存哈希绑定原始字节，不重新序列化 JSON 改变发布身份。构建版本必须等于服务包版本，避免前后端混装仍报告成功。
-    库存逐项验证哈希和长度，Vite 模块图额外验证入口与导入引用。只对生产执行预检，editable
-    开发安装不依赖前端资源。库存 schemaVersion 精确固定为 1.0，未知版本不会被猜测兼容。每个库存项限定 path、sha256、
-    sizeBytes 三个字段。所有文件验证后才构造发布描述，失败不会留下部分白名单。
-    目录扫描用于核对闭包，不能代替发布输入授权。模块图输出与动态导入必须都能在完整库存中找到。构建信息中的额外字段由现有
-    DTO 拒绝。统一外层错误保留原始 cause，但不包含配置值。这些检查验证安装文件一致性，不替代发行签名或
-    CI commit 证明。
+    Dependency files, and build identity; missing or invalid content yields one actionable English startup error;
+    development mode does not require release resources at all.
+
+    The full inventory hash binds the raw bytes and does not re-serialize JSON to change release identity. The build
+    version must equal the service package version, preventing a mismatched frontend and backend from still reporting
+    success. The inventory verifies hash and length item by item, and the Vite module graph additionally verifies the
+    entry and import references. Preflight runs only for production; editable development installs do not depend on
+    frontend resources. The inventory schemaVersion is pinned exactly to 1.0, and unknown versions are not guessed as
+    compatible. Each inventory entry is limited to the three fields path, sha256, and sizeBytes. The published
+    description is constructed only after all files are verified, so failures leave no partial allowlist. Directory
+    scanning checks closure but cannot replace publish-input authorization. Both the module-graph output and dynamic
+    imports must be found in the full inventory. Extra fields in the build information are rejected by the existing DTO.
+    The unified outer error preserves the original cause but does not include configuration values. These checks verify
+    installed-file consistency and do not replace release signatures or CI commit proof.
     """
     if settings.environment == "development":
         return None
@@ -123,10 +144,11 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
         ):
             raise ValueError("Invalid static inventory")
         published: dict[str, str] = {}
-        # 完整库存覆盖 Vite 未引用的复制公开文件和 worker，逐项核对精确字节哈希及长度；禁止重复记录或附加字段，
-        # 避免不同发布工具对同一清单产生不同解释。两个身份元数据文件不列入自身库存，
-        # 从而消除清单哈希与构建信息之间的循环依赖。bool 不是合法长度，即使 Python 的整数子类关系会让普通 isinstance
-        # 判断接受它。
+        # The full inventory covers copied public files and workers not referenced by Vite, verifying exact byte hashes
+        # and lengths item by item; duplicate entries or extra fields are forbidden so different release tools interpret
+        # the same manifest identically. The two identity metadata files are not listed in their own inventory,
+        # eliminating the circular dependency between the manifest hash and the build information. bool is not a valid
+        # length, even though Python's integer subclass relationship would let a plain isinstance check accept it.
         for entry in inventory["files"]:
             if not isinstance(entry, dict) or set(entry) != {"path", "sha256", "sizeBytes"}:
                 raise ValueError("Invalid static inventory entry")
@@ -150,9 +172,11 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
             published[relative] = digest
         if not {"index.html", ".vite/manifest.json"} <= published.keys():
             raise ValueError("Required static inventory entry is missing")
-        # 扫描安装目录只能验证已发布文件集合，不能把扫描结果自动添加进公开白名单；旧 hash 资源和未列 worker
-        # 都说明发行目录不完整清理，应在启动前拒绝。每个组件的符号链接由同一文件路径检查拒绝，扫描时额外拒绝链接目录。
-        # 两个内部元数据文件是唯一允许不列在库存中的普通文件。
+        # Scanning the installation directory can only verify the published file set and cannot automatically add scan
+        # results to the public allowlist; stale hash resources and unlisted workers both indicate the release directory
+        # was not fully cleaned and should be rejected before startup. Symlinks of each component are rejected by the
+        # same file-path check, and linked directories are additionally rejected during the scan. The two internal
+        # metadata files are the only regular files allowed to be absent from the inventory.
         actual = set()
         for candidate in root.rglob("*"):
             if candidate.is_symlink():
@@ -168,9 +192,11 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
             or manifest["index.html"].get("isEntry") is not True
         ):
             raise ValueError("Vite index entry is missing or invalid")
-        # 模块图仍用于检查入口及导入闭包，但它不定义完整库存，避免遗漏复制公开文件；所有图中输出必须落在已经验证字节的文
-        # 件集合中，不能只验证图的语法。懒加载引用指向清单键，CSS 与 assets 引用则直接指向输出路径。空图、
-        # 缺少入口及悬空 chunk 都不能作为可启动的正式管理台。
+        # The module graph is still used to check the entry and import closure, but it does not define the full
+        # inventory, avoiding omission of copied public files; all graph outputs must fall within the file set whose
+        # bytes are already verified, not merely satisfy the graph syntax. Lazy-loaded references point to manifest
+        # keys, while CSS and assets references point directly to output paths. An empty graph, a missing entry, or a
+        # dangling chunk cannot be a startable formal console.
         for entry in manifest.values():
             if (
                 not isinstance(entry, dict)
@@ -187,19 +213,23 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
                 allowed = manifest if field in {"imports", "dynamicImports"} else published
                 if any(value not in allowed for value in values):
                     raise ValueError("Missing Vite reference")
-        # 库存包括供诊断验证的隐藏构建文件，但它们不是公共 URL；除入口外不发布 HTML，原始报告与导入证据保持在受鉴权制品
-        # API 的独立存储边界内。运行时白名单从完整库存过滤得出，不根据 MIME、请求 Accept
-        # 或磁盘新文件扩权。metadata 始终由专用端点投影，不能通过静态 URL 读取原文件。
+        # The inventory includes hidden build files for diagnostic verification, but they are not public URLs; apart
+        # from the entry, no HTML is published, and raw reports and import evidence stay within the separate storage
+        # boundary of the authenticated artifact API. The runtime allowlist is filtered from the full inventory and does
+        # not gain privileges based on MIME, request Accept, or new files on disk. metadata is always projected by a
+        # dedicated endpoint and cannot be read as a raw file through a static URL.
         public = {
             path
             for path in published
             if not any(part.startswith(".") for part in PurePosixPath(path).parts)
         }
-        # 精确根入口是唯一允许的 HTML 文档，后缀比较忽略大小写并覆盖 XHTML。额外 MIME 别名使用
-        # 标准库映射，不能让宿主机类型表把复制证据变成活动页面。压缩文件返回
-        # gzip 或 octet-stream 类型，不把底层推测的 HTML MIME 误当成实际响应类型。标准 HTML 后缀仍显式拒绝，
-        # 不依赖宿主机恰好登记了完整默认类型表。MIME
-        # 比较先取分号前的媒体类型本体并去掉外层空白；charset 等参数及大小写不能把活动 HTML 文档伪装成其它类型。
+        # The exact root entry is the only permitted HTML document; suffix comparison is case-insensitive and covers
+        # XHTML. Additional MIME aliases use the standard library mapping, so the host type table cannot turn copied
+        # evidence into an active page. Compressed files are served as gzip or octet-stream, not as the underlying
+        # inferred HTML MIME type. Standard HTML suffixes are still rejected explicitly rather than relying on the host
+        # registering a complete default type table. MIME comparison first takes the media type body before the
+        # semicolon and strips surrounding whitespace; parameters such as charset and case cannot disguise an active
+        # HTML document as another type.
         for path in public:
             if path == "index.html":
                 continue

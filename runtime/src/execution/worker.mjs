@@ -1,6 +1,8 @@
 /**
- * 本文件是 Attempt 业务工作进程入口，保持 START 闸门与既有 Linux、Windows 外部强监督；可选受信控制配置另外管理直接命令
- * 日志，但不开放 Darwin 入口或发布停止证明。
+ * This file is the Attempt business worker entry, keeping the START gate and the existing external strong supervision
+ * on
+ * Linux and Windows; the optional trusted control configuration additionally manages direct command logs but does not
+ * open the Darwin entry or issue stop proof.
  */
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -25,8 +27,11 @@ if (invocation.controlled !== undefined) {
 }
 
 /**
- * 断连或未捕获异常必须先置粘滞管理故障，不能在普通 finally 路径补封存；原始子对象仍由 active 保留，
- * 外层最终退出也必须由父 Agent 另外实际观察。
+ * A disconnect or uncaught exception must first set a sticky management fault and must not patch sealing on the
+ * ordinary
+ * finally path; the raw child object is still kept by active, and the final outer exit must also be actually observed
+ * by
+ * the parent Agent.
  */
 function failManagement() {
     managementFailed = true;
@@ -41,8 +46,10 @@ if (invocation.controlled !== undefined) {
 }
 
 /**
- * START 与取消监听同时安装，使取消先于业务开始仍能关闭准入；只有完整本代绑定被所有者接受后才 ACK，错误代际不授权、
- * 不发信号，也不能改变业务取消状态。
+ * START and cancellation listeners are installed together so cancellation still closes admission before business
+ * begins;
+ * an ACK is sent only after the owner accepts the complete generation binding, and a wrong generation authorizes
+ * nothing, sends no signal, and cannot change the business cancellation state.
  */
 await new Promise((resolve) => {
     process.on("message", (message) => {
@@ -59,8 +66,9 @@ await new Promise((resolve) => {
             }
         }
     });
-    // 父 Agent 必须实际观察已经安装 START 与取消监听的同一个 outer 对象，才能持久登记后交还启动能力；
-    // 此消息不表示任何命令已经退出，发送失败保持管理故障且不能由后续业务结果恢复。
+    // The parent Agent must actually observe the same outer object that has START and cancellation listeners installed
+    // before it can persistently register and return startup capability; this message does not mean any command has
+    // exited, and a send failure keeps the management fault and cannot be recovered by a later business result.
     if (owner && !managementFailed)
         process.send?.(
             {
@@ -75,8 +83,10 @@ await new Promise((resolve) => {
 });
 
 /**
- * 受控路径显式保留管理结果与实际退出两个等待器，超时或 error 只使管理失败而不能解除原对象等待；无实际 exit 的 spawn
- * error 保持挂起，交给后续 Agent 总期限隔离。
+ * The controlled path explicitly keeps two waiters, the management result and the actual exit; a timeout or error only
+ * fails management and cannot release the original object's wait; a spawn error without an actual exit stays pending
+ * for
+ * a later Agent total-deadline isolation.
  */
 async function command(role, args, timeout) {
     if (owner) {
@@ -143,8 +153,9 @@ try {
     );
     stage = "COMPILER_EXTRACTION_FAILED";
     await mkdir(join(invocation.work, "engine/compiler"), { recursive: true });
-    // 编译归档已经在激活前与运维固定库存逐项匹配，此处只解压该受信成员且继续沿用原有编译桥与结果路径，
-    // 不增加业务输入可选择的新加载器或执行文件入口。
+    // The compile archive has already been matched against the fixed operations inventory item by item before
+    // activation, so only that trusted member is extracted here and the existing compile bridge and result path are
+    // kept, without adding a new loader or executable entry selectable by business input.
     await extractCompiler(join(invocation.work, "engine/compiler.tgz"), join(invocation.work, "engine/compiler"));
     if (cancelled) throw new Error("WORKER_CANCELLED");
     stage = "COMPILER_PROCESS_FAILED";
@@ -208,8 +219,9 @@ try {
         await writeFile(join(invocation.work, "worker-failure.json"), JSON.stringify({ failureCode: stage }), {
             mode: 0o600,
         });
-        // 第三方调用可能把凭据写入异常或原始输出，跨越 Worker 边界只保存这里选定的稳定英文阶段码，
-        // 业务报告仍由原有结果文件承载，不复制异常消息或第三方日志。
+        // A third-party call may write credentials into an exception or raw output; across the Worker boundary only the
+        // stable English stage code selected here is saved, and the business report is still carried by the original
+        // result file without copying exception messages or third-party logs.
         if (invocation.kind === "CLEANUP")
             await writeFile(
                 join(invocation.work, "worker-result.json"),

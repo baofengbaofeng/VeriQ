@@ -1,8 +1,9 @@
 import { defineConfig } from "@playwright/test";
 
 /**
- * Electron 测试按单 worker 运行且不自动重试，数据库组成场景另持全仓共用 flock；失败保留真实截图与日志，输出进入私有任
- * 务证据目录而不是纳入产品源码或冒充目标 OS 安装验收。
+ * Electron tests run with a single worker and never retry automatically; database composition scenarios additionally
+ * hold the repository-wide shared flock. Failures keep screenshots and logs; output goes to a private task evidence
+ * directory rather than into product source or masquerading as target-OS installation acceptance.
  */
 export default defineConfig({
     globalSetup: "../tests/e2e/desktop-setup.ts",

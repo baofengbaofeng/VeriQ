@@ -1,7 +1,7 @@
 /**
- * Windows Credential Manager 测试仅操作随机测试档案的当前用户通用凭据，通过真实库存 helper 和公开生产消费者执行；不会
- * 枚举用户真实保险库、修改登录策略或令牌，也不把构建服务器结果称为 Windo
- * ws11 桌面安装验收。
+ * Windows Credential Manager tests operate only on the current user's generic credentials of a random test profile,
+ * through the real inventory helper and public production consumers; they do not enumerate a user's real vault, change
+ * login policy or tokens, and do not call a build-server result Windows 11 desktop installation acceptance.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -158,8 +158,9 @@ test("production profile migration and reopen use real Windows credentials witho
     }));
 
 /**
- * 默认关闭的等待目标只用于观察宿主期限和真实子进程退出，正式 helper 字节另行核验且不包含等待命令；已经发送的写入超时必
- * 须保持不确定，释放同一路径 fence 需要实际退出，测试不会暂停系统凭据服务。
+ * The wait target, disabled by default, is used only to observe the host deadline and real child exit, and the formal
+ * helper bytes are verified separately and contain no wait command; a write timeout already sent must remain uncertain,
+ * releasing the same-path fence requires an actual exit, and the test does not pause the system credential service.
  */
 test("Windows helper deadline observes real exit and retains mutation uncertainty", async () => {
     const { WindowsVaultBackend } = await import("../../src/credentials/windows.ts");
@@ -194,8 +195,9 @@ test("Windows helper deadline observes real exit and retains mutation uncertaint
 });
 
 /**
- * 正式 helper 的输入协议只接受单个有界版本帧，测试通过真实匿名管道保留输入直到程序自然退出；未知命令不能成为诊断后门，
- * 父端提前关闭时必须看到明确的控制关闭退出而非无限残留进程。
+ * The formal helper's input protocol accepts only a single bounded version frame, and the test keeps input through a
+ * real anonymous pipe until the program exits naturally; an unknown command must not become a diagnostic backdoor, and
+ * an early parent close must produce an explicit control-close exit rather than an indefinitely lingering process.
  */
 test("formal Windows helper refuses malformed frames and exits on owned control EOF", async () => {
     const { spawn } = await import("node:child_process");
@@ -250,8 +252,9 @@ test("formal Windows helper refuses malformed frames and exits on owned control 
 });
 
 /**
- * 父进程死亡测试让真实 Node 宿主持有等待 helper 的匿名输入，再仅终止本测试拥有的宿主；观察 helper 的当前 SID 与完整创
- * 建时间后确认原进程已退出，不用同名枚举或向一个重新查到的数字 PID 发送终止。
+ * The parent-death test has a real Node host hold the anonymous input of the waiting helper, then terminates only the
+ * host owned by this test; after observing the helper's current SID and full creation time, it confirms the original
+ * process has exited, without enumerating by name or sending a termination to a re-looked-up numeric PID.
  */
 test("Windows helper exits when its actual owning parent dies with control open", async () => {
     const { spawn } = await import("node:child_process");
@@ -355,9 +358,10 @@ test("Windows helper exits when its actual owning parent dies with control open"
 });
 
 /**
- * 当前用户真实 Credential Manager 中的随机旧版本必须确实缺失，才能通过显式空初始化恢复建立新版本并使用生产消费者；该测
- * 试只记录范围内的验证结果，清理精确旧新目标，严格 owner 与已有真实停止断言均保持不变
- * 。
+ * The random old version in the current user's real Credential Manager must actually be absent before an explicit
+ * empty-initialization recovery creates a new version and uses production consumers; the test records only in-scope
+ * verification results, cleans up the precise old and new targets, and the strict owner and existing real stop
+ * assertions remain unchanged.
  */
 test("real Windows vault recovers an explicitly abandoned empty initialization", async () =>
     fixture(async (root, _backend, distribution) => {
@@ -370,8 +374,10 @@ test("real Windows vault recovers an explicitly abandoned empty initialization",
     }));
 
 /**
- * 真实 Credential Manager 中的随机独立档案包含业务、设备和轮换三种用途，整体退役后必须实际查无精确密钥并拒绝重启自动初
- * 始化；测试保留公开标记与非秘密删除记录，不能把本机结果冒充控制平台撤销或磁盘物理擦除。
+ * The random standalone profile in the real Credential Manager contains business, device, and rotation purposes, and
+ * after whole retirement the exact keys must actually be absent and automatic re-initialization must be refused; the
+ * test retains public markers and non-secret deletion records, and a local result is not passed off as control-platform
+ * revocation or physical disk erasure.
  */
 test("real Windows vault retires every credential purpose and confirms the exact key missing", async () =>
     fixture(async (root, _backend, distribution) => {

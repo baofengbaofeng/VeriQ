@@ -1,4 +1,7 @@
-"""已发布数据集的跨工作区目录和复制共用授权检查，目标须可编辑且来源须允许下载对应版本。"""
+"""Published dataset cross-workspace catalog and copy share authorization checks.
+
+The target must be editable and the source must allow downloading the corresponding version.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -40,12 +43,19 @@ def _copy_access(request: Request, workspace_id: str, source_id: str) -> Workspa
 
 
 class DatasetCopyCatalog(NativeAPIView):
-    """数据集复制目录仅投影当前页的版本标识、资源名称和键，实际复制使用服务端存储的已发布版本。"""
+    """The dataset copy catalog projects only version IDs, resource names, and keys for the current page.
+
+    Actual copying uses the server-stored published version.
+    """
 
     config: Settings | None = None
 
     def get(self, request: Request, workspace_id: str) -> Response:
-        """确认目标编辑权与来源下载权，取得已发布版本的稳定顺序页，并返回相同授权范围内的命中总数。"""
+        """Confirm target edit permission and source download permission.
+
+        Obtain a stable ordered page of published versions and return the match total within the same
+        authorization scope.
+        """
         args = DjangoQueryArguments(request.query_params)
         source_id = identifier_filter(args, "sourceWorkspaceId")
         if source_id is None:
@@ -99,7 +109,10 @@ class DatasetCopyCatalog(NativeAPIView):
         )
 
     def post(self, request: Request, workspace_id: str) -> Response:
-        """按来源工作区和版本编号加载已授权数据集，经资源复制规则创建目标草稿并记录来源版本审计。"""
+        """Load the authorized dataset by source workspace and version ID.
+
+        Create the target draft through resource copy rules and record source-version audit.
+        """
         data = self.body(request, "DatasetCopyRequest", _CopyRequest)
         source_id = data["sourceWorkspaceId"]
         target = _copy_access(request, workspace_id, source_id)
@@ -139,6 +152,9 @@ class DatasetCopyCatalog(NativeAPIView):
 
 
 def dataset_copy_views(settings: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
-    """将数据集复制目录和写入操作装配到同一生产路径，分别由 GET 查询与 POST 创建目标资源草稿。"""
+    """Assemble the dataset copy catalog and write operation on the same production path.
+
+    GET queries and POST creates the target resource draft.
+    """
     view = DatasetCopyCatalog.as_view(config=settings)
     return {("dataset-copies", "GET"): view, ("dataset-copies", "POST"): view}

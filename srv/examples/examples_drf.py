@@ -1,4 +1,4 @@
-"""当前员工读取已安装包中的固定样例数据。"""
+"""The current employee reads fixed sample data from the installed package."""
 
 from collections.abc import Callable
 
@@ -11,11 +11,18 @@ from srv.core.problem import Problem
 
 
 class SampleWorkspaceExample(NativeAPIView):
-    """向完成员工认证的调用者提供随当前发行库存发布的工作区样例，样例保持在应用安装目录的固定范围。"""
+    """Provide callers with completed employee authentication the workspace sample published with the current release.
+
+    Inventory; the sample stays within a fixed range of the application install directory.
+    """
 
     def get(self, request: Request) -> Response:
-        """从当前安装库存约定的样例位置读取公开响应数据，遇到缺失、损坏或不可读的资源时返回固定错误。"""
-        # DRF 基类先执行员工认证，样例文件及响应内容来自同一已发布库存，调用方无法提供新的路径参数。
+        """Read public response data from the sample location agreed on by the current installation inventory.
+
+        Returning a fixed error when a resource is missing, corrupt, or unreadable.
+        """
+        # The DRF base class performs employee authentication first; the sample file and response content come from the
+        # same published inventory, and the caller cannot supply new path parameters.
         del request
         try:
             return Response(sample_package())

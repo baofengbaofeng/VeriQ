@@ -1,4 +1,7 @@
-"""重置入口在创建任务前执行有界准入，跨节点冷却读取数据库令牌；测试不连接外部邮件或使用生产账户。"""
+"""The reset endpoint performs bounded admission before creating a task, and cross-node cooldown reads a database token.
+
+Tests connect to no external mail or production account.
+"""
 
 import asyncio
 from datetime import timedelta
@@ -15,11 +18,18 @@ from test_auth import login, setup
 
 
 async def test_reset_admission_bounds_tasks_before_scheduling(monkeypatch):
-    """阻塞下游执行时仍限制实际任务数量，同一规范邮箱只允许一个在途任务；完成释放后可以再次进入队列。"""
+    """Even when downstream execution is blocked, the actual task count stays bounded.
+
+    Only one in-flight task is allowed per canonical email; after completion releases it, the email can enter the queue
+    again.
+    """
     gate = asyncio.Event()
 
     async def blocked(_email):
-        """只替换任务的下游等待，保留真实的准入及完成回调；释放信号确定任务结束顺序，不依赖邮件或数据库时延。"""
+        """Replace only the task's downstream wait, retaining real admission and completion callbacks.
+
+        The release signal determines task completion order without relying on mail or database latency.
+        """
         await gate.wait()
 
     dispatcher = ResetDispatcher(None, object())
@@ -43,13 +53,19 @@ async def test_reset_admission_bounds_tasks_before_scheduling(monkeypatch):
 
 
 async def test_reset_source_limit_recovers_after_window(monkeypatch):
-    """同一来源在固定窗口内达到上限后不再创建任务，其他来源仍能进入；过窗后再次准入而不依赖真实等待。"""
+    """After the same source reaches its limit in a fixed window, no more tasks are created.
+
+    Other sources can still enter; after the window, admission resumes without real waiting.
+    """
     clock = [10.0]
     monkeypatch.setattr(delivery, "monotonic", lambda: clock[0], raising=False)
     delivered = []
 
     async def complete(email):
-        """收集真正经过准入的合成邮箱执行结果，拒绝请求不会到达此执行体；只替换下游，不模拟限流判断本身。"""
+        """Collect execution results for synthetic emails that actually pass admission.
+
+        Rejected requests do not reach this body; replace only downstream, not the rate-limit decision itself.
+        """
         delivered.append(email)
 
     dispatcher = ResetDispatcher(None, object())
@@ -68,7 +84,10 @@ async def test_reset_source_limit_recovers_after_window(monkeypatch):
 
 
 async def test_reset_disabled_delivery_has_no_tasks_or_work():
-    """未配置邮件投递器时不为任何邮箱分配后台任务，保持原有无差别响应边界，也不建立邮箱或来源历史缓存。"""
+    """When no mail deliverer is configured, no background task is allocated for any email.
+
+    Preserving the original uniform-response boundary and establishing no email or source history cache.
+    """
     dispatcher = ResetDispatcher(None, None)
     for index in range(100):
         dispatcher.submit(f"user-{index}@example.invalid")
@@ -76,16 +95,25 @@ async def test_reset_disabled_delivery_has_no_tasks_or_work():
 
 
 async def test_reset_email_cooldown_is_shared_between_dispatchers(site):
-    """两个独立投递器共享真实数据库；未消费的新令牌抑制第二封邮件，过窗后新申请仍正常签发。"""
+    """Two independent deliverers share the real database; an unconsumed new token suppresses a second email.
+
+    A new request after the window is still issued normally.
+    """
     client, db = site
     await setup(client)
     messages = []
 
     class CapturedDelivery:
-        """只替换对外邮件投递接口，在内存保存合成邮件；账号查询、安装锁、签发、冷却及提交仍执行真实生产代码。"""
+        """Replace only the outbound mail delivery interface and store synthetic mail in memory.
+
+        Account lookup, installation lock, issuance, cooldown, and commit still run real production code.
+        """
 
         async def send(self, recipient, _subject, body):
-            """在内存收集专用账户生成的邮件并验证投递次数，不连接外部邮件服务，也不把一次性重置链接写入测试日志。"""
+            """Collect mail generated for the dedicated account in memory and verify delivery count.
+
+            Connect to no external mail service and write no one-time reset link to test logs.
+            """
             messages.append((recipient, body))
 
     settings = Settings(
@@ -116,7 +144,11 @@ async def test_reset_email_cooldown_is_shared_between_dispatchers(site):
 async def test_reset_expiry_uses_database_clock_not_api_clock(
     site, monkeypatch, expired
 ):
-    """签发与确认共用数据库 UTC；API 主机快慢一年均不改变令牌在数据库期限内外的实际接受结果。"""
+    """Issuance and confirmation share database UTC.
+
+    An API host clock one year fast or slow does not change whether the token is actually accepted inside or outside the
+    database validity period.
+    """
     from srv.accounts import auth_drf
 
     client, db = site

@@ -1,6 +1,9 @@
-"""共享源码库存验收通过真实微型 Git 索引验证两个消费者的路径边界，保留生成源码的列宽检查并明确不支持语言会阻断比例。
+"""Shared source-inventory acceptance uses real miniature Git indexes to verify path boundaries for two consumers.
 
-文件名含换行的反例直接写入文件系统与索引，不以模拟列表替代 Git 的零字节分隔契约。
+It keeps column-width checks for generated sources and confirms unsupported languages block the ratio.
+
+Counterexamples with newlines in filenames are written directly to the filesystem and index, without replacing Git's
+NUL-separated contract with a simulated list.
 """
 
 import importlib.util
@@ -16,7 +19,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _tool(name: str) -> Any:
-    """从实际生产路径导入库存消费者以保持既有发行调用方式，测试不重复扩展名集合也不模拟 Git 返回的路径清单。"""
+    """Import inventory consumers from actual production paths to keep the existing release invocation style.
+
+    Tests neither duplicate extension sets nor simulate the path list returned by Git.
+    """
     spec = importlib.util.spec_from_file_location(
         "veriq_" + name, ROOT / "scripts" / (name + ".py")
     )
@@ -28,7 +34,10 @@ def _tool(name: str) -> Any:
 
 @pytest.fixture(name="repository")
 def repository_fixture(tmp_path: Path) -> Path:
-    """每例创建独立索引并只在临时目录中写入源码及忽略规则，保证已跟踪和新增路径的选择行为来自真实 Git 枚举。"""
+    """Each case creates an independent index and writes source and ignore rules only in the temporary directory.
+
+    This ensures the selection of tracked and newly added paths comes from real Git enumeration.
+    """
     subprocess.run(["git", "init", "-q", "--template=", str(tmp_path)], check=True)
     (tmp_path / "scripts").mkdir()
     shutil.copyfile(ROOT / "scripts/comment_ranges.mjs", tmp_path / "scripts/comment_ranges.mjs")
@@ -45,7 +54,10 @@ def repository_fixture(tmp_path: Path) -> Path:
 
 
 def _write(root: Path, name: str, text: str = "int value;\n") -> None:
-    """精确创建受控文件与所需父目录，保留文件名中的空格换行和 Unicode 字符，使路径选择不能依赖逐行拆分结果。"""
+    """Create controlled files and required parent directories precisely.
+
+    Preserve spaces, newlines, and Unicode in names, so path selection cannot depend on line-by-line splitting.
+    """
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -54,7 +66,11 @@ def _write(root: Path, name: str, text: str = "int value;\n") -> None:
 def test_both_consumers_keep_git_nul_paths_and_tracked_ignored_sources(
     repository: Path,
 ) -> None:
-    """换行及中文路径必须完整进入两个消费者，已跟踪文件后来被忽略也继续受检查，而未跟踪的依赖和普通文档均不被纳入。"""
+    """Newline and Chinese paths must fully enter both consumers.
+
+    Tracked files that later match an ignore rule keep being checked, while untracked dependencies and ordinary
+    docs are excluded.
+    """
     names = ["tracked.cc", "空 格/换\n行.cc", "tests/new.cxx"]
     for name in names:
         _write(repository, name)
@@ -82,7 +98,11 @@ def test_both_consumers_keep_git_nul_paths_and_tracked_ignored_sources(
 def test_source_boundary_keeps_all_existing_suffixes_names_and_explicit_path(
     repository: Path,
 ) -> None:
-    """现有语言扩展与构建文件名都须保持列宽范围，暂不可信的语言仍完整出现在比例阻塞列表，不能因语法适配缺失隐藏路径。"""
+    """Existing language extensions and build filenames must stay in the column-width scope.
+
+    Currently untrusted languages still appear fully in the ratio-blocking list; missing syntax support must not
+    hide paths.
+    """
     names = [
         "native/a.c",
         "native/a.h",
@@ -149,9 +169,12 @@ def test_source_boundary_keeps_all_existing_suffixes_names_and_explicit_path(
 
 
 def test_mysql_real_comments_are_counted_without_hiding_code(repository: Path) -> None:
-    """通过正式审计证明实际行注释与同一行的查询分别入账，优化提示、减号和字符串不会增加说明数量。"""
+    """Use the official audit to prove actual line comments and same-line queries are accounted separately.
+
+    Optimizer hints, minus signs, and strings do not increase the explanation count.
+    """
     explanation = (
-        "这条说明记录冻结迁移前后需要核对的原始字段和执行顺序，并保留当前查询使用的数据库结构约束。"
+        "This note records the original fields and execution order checked before and after the frozen migration."
     )
     _write(
         repository,
@@ -169,7 +192,11 @@ def test_mysql_real_comments_are_counted_without_hiding_code(repository: Path) -
 def test_exact_generated_contracts_remain_width_inputs_but_not_ratio_inputs(
     repository: Path,
 ) -> None:
-    """三条现有生成合同仅获比例排除而仍受列宽硬限制，名称近似的其他生成文件继续参与比例，防止共享库存扩大豁免范围。"""
+    """The three existing generated contracts are excluded only from the ratio and still obey the hard width limit.
+
+    Other generated files with similar names keep participating in the ratio, preventing the shared inventory
+    from widening exemptions.
+    """
     generated = [
         "desktop/src/shared/operations.generated.ts",
         "packages/contracts/src/api.generated.ts",
@@ -194,7 +221,10 @@ def test_exact_generated_contracts_remain_width_inputs_but_not_ratio_inputs(
 def test_only_registered_shell_paths_and_exact_shebang_are_supported(
     repository: Path, shebang: str, name: str
 ) -> None:
-    """精确登记的脚本路径仅在首行解释器属于批准集合时接入，回车换行不改变识别而相同内容的其他后缀继续阻断比例。"""
+    """Precisely registered script paths are included only when the first-line interpreter is in the approved set.
+
+    CRLF does not change recognition, while other suffixes with identical content keep blocking the ratio.
+    """
     _write(repository, name, shebang + "\r\necho value\r\n")
     _write(repository, "other.bash", shebang + "\necho value\n")
     report = _tool("comment_audit").audit(repository)
@@ -218,7 +248,10 @@ def test_only_registered_shell_paths_and_exact_shebang_are_supported(
 def test_missing_and_unknown_interpreters_remain_named_unsupported(
     repository: Path, first: str
 ) -> None:
-    """缺失、未知及带未批准参数的解释器必须保留具名阻塞路径，不能凭扩展名将未知语法交给 Bash 或移出源码库存。"""
+    """Missing, unknown, and unapproved-argument interpreters must keep a named blocking path.
+
+    An unknown syntax must not be handed to Bash or removed from the source inventory based on extension alone.
+    """
     _write(repository, "unknown.sh", first + "\n")
     report = _tool("comment_audit").audit(repository)
     assert report["files"] == []
@@ -230,7 +263,10 @@ def test_missing_and_unknown_interpreters_remain_named_unsupported(
 def test_inventory_and_width_work_without_optional_parser_packages(
     repository: Path,
 ) -> None:
-    """禁用站点包的独立解释器仍须枚举样式和脚本并检查列宽，路径消费者不能为了支持标记而导入可选成熟解析器。"""
+    """An independent interpreter with site packages disabled must still enumerate styles and scripts and check width.
+
+    Path consumers must not import optional mature parsers just to support markers.
+    """
     _write(repository, "style.css", "/*" + "中" * 59 + "*/\n")
     _write(repository, "setup.sh", "#!/bin/sh\n")
     _write(repository, "sample.java", "class X {}\n")
@@ -258,7 +294,11 @@ def test_inventory_and_width_work_without_optional_parser_packages(
 def test_java_inventory_routes_without_excluding_guarded_files(
     repository: Path,
 ) -> None:
-    """所有 Java 后缀均保留在源码库存并路由成熟适配，原始转义限定只由消费者拒绝而不能静默从分母删去该路径。"""
+    """All Java suffixes stay in the source inventory and route to mature adaptation.
+
+    Raw-escape restrictions are rejected only by the consumer; the path must not be silently removed from the
+    denominator.
+    """
     _write(repository, "sample.java", "//" + chr(92) + "u000a class X {}")
     (entry,) = _tool("source_inventory").inventory(repository)
     assert entry["language"] == "java"
@@ -268,7 +308,10 @@ def test_java_inventory_routes_without_excluding_guarded_files(
 
 def test_html_inventory_routes_even_unqualified_documents(repository: Path) -> None:
     """
-    库存单独登记全部实际 HTML 路径，只有消费成熟树的入口才能拒绝内联脚本，不能在库存阶段静默删去分母。
+    The inventory registers all actual HTML paths.
+
+    Only entry points that consume the mature tree may reject inline scripts; a path must not be silently removed
+    from the denominator during inventory.
     """
     _write(repository, "page.html", "<script>hidden_secret</script>")
     (entry,) = _tool("source_inventory").inventory(repository)
@@ -285,7 +328,10 @@ def test_html_comment_width_keeps_delimiters_and_wide_characters(
     repository: Path,
 ) -> None:
     """
-    正文计数可以独立通过中文长度规则，列宽扫描仍必须计入全部实际分隔符、缩进与宽字符，确保两个口径均可验证。
+    Body counting can independently satisfy the Chinese-length rule.
+
+    Column-width scanning must still count all actual delimiters, indentation, and wide characters, ensuring
+    both measures are verifiable.
     """
     _write(repository, "width.html", "<!--" + "中" * 57 + "-->")
     assert _tool("line_width").check_sources(repository) == [("width.html", 1, 121)]

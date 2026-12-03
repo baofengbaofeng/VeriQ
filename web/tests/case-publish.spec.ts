@@ -50,7 +50,8 @@ test.beforeEach(async ({ page }) => {
 const rotationReferenceHint = "Choose the existing reference to update, for example employee_sso_login.";
 
 /**
- * 凭证操作使用实际菜单交互切换，检查弹层外观并从其可访问选项选择，避免原生选择接口掩盖组件替换问题。
+ * Credential operations switch through actual menu interaction, check the overlay's appearance and select
+ * from its accessible options, avoiding native select APIs masking component replacement issues.
  */
 async function chooseCredentialOperation(page: Page, choice: "Create reference" | "New version") {
     await page.getByRole("combobox", { name: "Operation", exact: true }).click();
@@ -60,7 +61,9 @@ async function chooseCredentialOperation(page: Page, choice: "Create reference" 
 }
 
 /**
- * 在桌面宽度按浏览器实际位置核对左右控件等宽、等高且同排，右侧控件类型切换不应改变首行布局。
+ * At desktop width, verify by the browser's actual positions that the left and right controls are equal
+ * width, equal height, and on the same row; switching the right control's type must not change the first-row
+ * layout.
  */
 async function expectCredentialTargetHalves(operation: Locator, reference: Locator) {
     const [left, right] = await Promise.all([operation.boundingBox(), reference.boundingBox()]);
@@ -501,7 +504,8 @@ test("environment manager creates immutable auth and credential versions without
 });
 
 /**
- * 用真实浏览器重放挂载与效果清理，后一次轮换读取必须使用新信号，旧控制器已取消不应阻断后续工作区请求。
+ * Replay mounting and effect cleanup in a real browser; the next rotation read must use the new signal, and a
+ * canceled old controller must not block subsequent workspace requests.
  */
 test("credential reference lookup survives React effect replay", async ({ page }) => {
     const { workspaceId, headers } = await editorScope(page, `rotation-replay-${randomUUID()}`);
@@ -521,7 +525,8 @@ test("credential reference lookup survives React effect replay", async ({ page }
 });
 
 /**
- * 两个真实工作区的凭证列表含不同行，首个列表跨页且含重复版本；轮换下拉只能读取当前工作区的唯一引用。
+ * The two real workspaces' credential lists contain different rows; the first list spans pages and contains
+ * duplicate versions, and the rotation dropdown can only read the current workspace's unique reference.
  */
 test("credential rotation lists distinct current Workspace references across all pages", async ({ page }) => {
     const { workspaceId, headers } = await editorScope(page, `rotation-list-${randomUUID()}`);
@@ -614,7 +619,8 @@ test("credential rotation lists distinct current Workspace references across all
 });
 
 /**
- * 使用真实管理接口保存浏览器认证适配器，核对填写的是公开表单标签与固定路径，切回 HTTP 模式会隐藏专用字段。
+ * Save the browser authentication adapter through the real admin API, verifying that public form labels and
+ * fixed paths are filled in, and switching back to HTTP mode hides dedicated fields.
  */
 test("authentication settings create a Browser SSO adapter version", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -681,7 +687,8 @@ test("authentication settings create a Browser SSO adapter version", async ({ pa
 });
 
 /**
- * 创建跨越默认服务端页上限的适配器，再搜索仅存在于后端后续页的版本，检查本地筛选覆盖真实游标读取的完整结果。
+ * Create an adapter that spans beyond the default server page limit, then search for a version that exists
+ * only on a later backend page, checking that local filtering covers the full result of real cursor reads.
  */
 test("authentication adapter table search includes every server page", async ({ page }) => {
     const { workspaceId, headers } = await editorScope(page, `adapter-table-${randomUUID()}`);
@@ -717,8 +724,10 @@ test("authentication adapter table search includes every server page", async ({ 
 });
 
 /**
- * 使用真实身份管理器和服务端凭证提交验证表单生命周期，认证类型的无关重渲染必须保留未提交输入；旧空间请求已提交但响应尚
- * 未交付时切换空间，随后仅允许原空间显示已保存摘要。
+ * Use the real identity manager and server credential submission to verify form lifecycle; unrelated
+ * re-renders of the authentication type must preserve unsubmitted input. When the old space request has
+ * committed but its response is not yet delivered, switch spaces; afterwards only the original space may
+ * display the saved summary.
  */
 test("identity manager retains scope across rerenders and late credential responses", async ({ page }) => {
     const alpha = await editorScope(page, `identity-lifetime-alpha-${randomUUID()}`);
@@ -783,8 +792,9 @@ test("identity manager retains scope across rerenders and late credential respon
     await expect(page.getByLabel("Allowed identities")).toHaveValue(identityDraft);
     await expect(page.getByLabel("Bearer token")).toHaveValue(secret);
 
-    // 仅拦截 Alpha 的同源凭证创建请求并等待真实提交完成，持有原响应直到浏览器确认旧请求被取消；释放时只销毁响应，绝不向
-    // 已中止的 Chromium 请求伪造或补发成功。
+    // Intercept only Alpha's same-origin credential creation request and wait for the real submission to
+    // finish, holding the original response until the browser confirms the old request was canceled; on
+    // release only dispose the response, never forging or resending success to an aborted Chromium request.
     const credentialUrl = new URL(`/api/v1/workspaces/${alpha.workspaceId}/credentials`, page.url()).href;
     const matches = (url: URL) => url.href === credentialUrl;
     let release!: () => void;
@@ -947,8 +957,9 @@ test("all eight kinds expose usable typed controls and preserve literal business
                 .getByLabel("JSON Pointer (RFC6901)")
                 .fill("/ok");
             await selectResourceOption(page.getByLabel("Observer kind"), "download");
-            // 事件观察器不能提供网络响应的正文或请求头，所以提取来源列表必须排除该类观察器；这里使用真实编辑控件核对来
-            // 源选项，防止不可执行的引用被保存进用例。
+            // Event observers cannot provide a network response's body or request headers, so the source list
+            // extraction must exclude such observers; here the real edit control verifies the source option,
+            // preventing a non-executable reference from being saved into the case.
             await page.getByRole("button", { name: "Add Extractions" }).click();
             const networkSource = page
                 .getByRole("heading", { name: "Extractions" })
@@ -1564,8 +1575,9 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
         await expect(callerPages).toBeFocused();
         expect((await saveDraft(page)).content).toEqual(callerSource);
         await compiler.publish();
-        // 导入文档里的未解析引用仍应以原始标识清晰显示在编辑器中，不能把它冒充为当前空间已有页面；断言保留引用值以便用
-        // 户后续通过支持的真实资产流程修复。
+        // Unresolved references in the imported document should still display clearly in the editor by original
+        // identifier and must not be passed off as an existing page in the current space; the assertion keeps
+        // the reference value so the user can later fix it through supported real asset flow.
         const invalid: ResourceDocumentV1 = {
             ...callerSource,
             document: {
@@ -1603,8 +1615,10 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
                 await page.request.get(`/api/v1/workspaces/${scope.workspaceId}/jobs/${failed.id}/validation-receipt`)
             ).status(),
         ).toBe(409);
-        // 编译失败仍显示真实结果弹窗；先核对未解析页面错误并确认关闭，再检查底层发布按钮继续被禁止，避免只匹配到被
-        // 模态焦点圈隐藏的编辑器，也不能把错误弹窗的出现误当作发布门禁已经生效。
+        // Compilation failure still shows the real result dialog; first verify the unresolved page error and
+        // confirm closing, then check the underlying publish button remains disabled, avoiding matching only
+        // the editor hidden by the modal focus trap, and not mistaking the error dialog's appearance for the
+        // publish gate already taking effect.
         await acknowledgeOperation(page, "UNKNOWN_PAGE_KEY", "failed");
         await expect(page.getByRole("button", { name: "Publish version" })).toBeDisabled();
     } finally {
@@ -1645,8 +1659,10 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
             expect(j2.id).not.toBe(j1.id);
             receipts.release();
             await receipts.delivered();
-            // 等待下一次真实 J2 状态轮询再核对界面，使旧回调获得浏览器和渲染调度机会，避免凭切换后立即出现的新内容
-            // 误判迟到响应已被隔离；屏障只持有一次 J1 回执，后续 J2 请求仍正常到达服务器。
+            // Wait for the next real J2 state poll before checking the UI, giving the old callback a chance at
+            // browser and render scheduling, avoiding mistaking new content appearing immediately after the
+            // switch for a late response having been isolated; the barrier holds only one J1 receipt, and later
+            // J2 requests still reach the server normally.
             await page.waitForResponse((response) => response.url().endsWith(`/jobs/${j2.id}`));
             await expect(
                 page.getByText(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} · /),
@@ -1686,8 +1702,9 @@ test("T11-R4 delayed real J1 receipt cannot validate a saved candidate or queued
 });
 
 /**
- * 通过真实资源创建、JSON Apply 和草稿保存观察字符串及混合 JSON 数组，重复值不能合并节点，输入不能重挂载，删除祖先行必
- * 须保留嵌套存活节点，最终正文只能含原始业务值而无私有行标记。
+ * Observe string and mixed JSON arrays through real resource creation, JSON Apply, and draft saving; duplicate
+ * values cannot merge nodes, input cannot remount, and deleting an ancestor row must preserve nested surviving
+ * nodes, with the final body containing only original business values and no private row markers.
  */
 test("primitive rows preserve focused survivors and persist only business values", async ({ page }) => {
     await editorScope(page, `primitive-rows-${randomUUID()}`);
@@ -1716,8 +1733,9 @@ test("primitive rows preserve focused survivors and persist only business values
     expect(await survivor.evaluate((node) => node === document.activeElement)).toBe(true);
     const root = page.getByRole("heading", { name: "payload (array)", exact: true }).locator("..");
     const addValue = root.getByRole("button", { name: "Add value", exact: true }).last();
-    // 原生 click 激活前面的删除按钮而不把键盘焦点移到该按钮，以便直接观察存活输入节点的焦点；不改写 DOM、值或产品事件处
-    // 理，增删仍完全经过真实 React 控件。
+    // A native click activates the preceding delete button without moving keyboard focus to it, so the
+    // surviving input node's focus can be observed directly; do not rewrite the DOM, value, or product event
+    // handling, and additions/removals still go entirely through real React controls.
     await root
         .getByRole("button", { name: "Remove 0", exact: true })
         .first()
@@ -1742,8 +1760,9 @@ test("primitive rows preserve focused survivors and persist only business values
         },
     };
     expect((await saveDraft(page)).content).toEqual(expected);
-    // 相同长度以及更短、更长的权威导入都开启新行生命周期，不能把旧重复值的标记猜测成新数组身份；每轮都经受支持的 JSON
-    // Apply 保存并读取服务端实际草稿。
+    // Authoritative imports of the same length and of shorter and longer lengths all start a new row lifecycle;
+    // old duplicate-value markers cannot be guessed as a new array identity. Each round is saved and the real
+    // server draft read through the supported JSON Apply.
     for (const payload of [["fresh", "", ["x", "y"], { flag: false }, ""], [], ["a", "b", "c", "d", "e", "f"]]) {
         const replacement: ResourceDocumentV1 = {
             ...dataset,
@@ -1793,8 +1812,9 @@ test("primitive rows preserve focused survivors and persist only business values
         },
     });
     await createResource(page, "CASE", `field-labels-${randomUUID()}`);
-    // 关联检查跨越文本、枚举、数字、复选框及版本下拉分支，并保留原有测试标识与 RHF 输入；只检查真实
-    // input.labels/htmlFor/id，不把可见文字或 aria-label 当作标签关联的替代品。
+    // Association checks span text, enum, number, checkbox, and version dropdown branches while retaining the
+    // original test identifiers and RHF inputs; check only real input.labels/htmlFor/id, not visible text or
+    // aria-label as a substitute for label association.
     for (const [role, name] of [
         ["textbox", "Title"],
         ["combobox", "Case kind"],
@@ -1814,7 +1834,8 @@ test("primitive rows preserve focused survivors and persist only business values
 });
 
 /**
- * 通过实际服务端编译与发布接口为编辑流程创建固定数据版本，调用者可以继续核对可见控件和保存的草稿。
+ * Create a fixed data version for the edit flow through the actual server compilation and publish API; callers
+ * can continue verifying visible controls and the saved draft.
  */
 async function publishWriterDataset(page: Page, scope: Awaited<ReturnType<typeof editorScope>>) {
     const source = await createResource(page, "DATASET", "source-data");
@@ -1837,7 +1858,8 @@ async function publishWriterDataset(page: Page, scope: Awaited<ReturnType<typeof
 }
 
 /**
- * 已上线的编译服务仍负责执行和签发回执；拦截一个真实回执的首次读取失败，用以验证对话框中重试原作业。
+ * The already-released compilation service still executes and issues receipts; intercept the first read
+ * failure of one real receipt to verify retrying the original job in the dialog.
  */
 test("dataset JSON actions report their results and keep compiler feedback in one dialog", async ({ page }) => {
     test.setTimeout(360_000);
@@ -1882,7 +1904,8 @@ test("dataset JSON actions report their results and keep compiler feedback in on
     await chooseLanguage(page, "zh");
     const compile = page.getByRole("button", { name: "编译校验", exact: true });
 
-    // 暂缓浏览器收到首个回执的时机，以便先观察已打开的进度弹窗，再通过当前作业回执的重试确认成功。
+    // Defer when the browser receives the first receipt, to observe the already-open progress dialog first,
+    // then confirm success by retrying the current job's receipt.
     const receipt = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     await page.route(
@@ -1961,7 +1984,8 @@ test("dataset JSON actions report their results and keep compiler feedback in on
     );
     await page.getByRole("tab", { name: "Data (JSON)", exact: true }).click();
 
-    // 重复行键可以编辑和保存，但必须被真实编译器拒绝；图形页签也只能在对话框中看到该作业诊断。
+    // Duplicate row keys can be edited and saved but must be rejected by the real compiler; the graphical tab
+    // can only see that job diagnostic in the dialog.
     content.document.source.rows.push({ key: "before", values: { label: "Duplicate row key" } });
     await replaceEditorJson(page, JSON.stringify(content));
     await apply.click();
@@ -1982,7 +2006,8 @@ test("dataset JSON actions report their results and keep compiler feedback in on
 });
 
 /**
- * 没有回执时，发布按钮必须通过真实编译作业获得当前回执，成功后继续发布，同一对话框也要报告编译失败。
+ * Without a receipt, the publish button must obtain the current receipt through a real compilation job, and
+ * continue publishing on success; the same dialog must also report compilation failure.
  */
 test("dataset JSON publishes after real compilation and stops on unsafe drafts", async ({ page }) => {
     test.setTimeout(300_000);
@@ -2010,7 +2035,8 @@ test("dataset JSON publishes after real compilation and stops on unsafe drafts",
     const succeeded = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     const compiler = await managedCompiler(page, scope, "dataset-json-autopublish");
     const queued = page.waitForResponse((response) => response.url().endsWith(`${source}/validate`));
-    // 点击前监听实际发布响应，确认验证排队时只写验证请求，编译完成后才收到唯一的 HTTP 发布响应。
+    // Listen for the actual publish response before clicking, confirming that verification queuing writes only
+    // the verification request and the single HTTP publish response arrives only after compilation completes.
     const publications: Response[] = [];
     const recordPublication = (response: Response) => {
         if (response.request().method() === "POST" && response.url().endsWith(`${source}/publish`)) {
@@ -2042,7 +2068,8 @@ test("dataset JSON publishes after real compilation and stops on unsafe drafts",
         await acknowledgeOperation(page, "Version published");
         expect(writes).toEqual([`${source}/validate`, `${source}/publish`]);
 
-        // 重复键通过结构校验但被编译器拒绝，确认一次失败的编译没有触发第二次发布或隐式保存。
+        // Duplicate keys pass structural validation but are rejected by the compiler; confirm a failed
+        // compilation does not trigger a second publish or an implicit save.
         const invalid = {
             kind: "DATASET",
             document: {
@@ -2080,7 +2107,8 @@ test("dataset JSON publishes after real compilation and stops on unsafe drafts",
 });
 
 /**
- * 暂缓已签发的有效回执并从另一请求更新草稿；回执送回时不得提交发布，请求必须提示用户处理新的修订。
+ * Defer an issued valid receipt and update the draft from another request; when the receipt returns it must
+ * not submit a publish, and the request must prompt the user to handle the new revision.
  */
 test("dataset JSON refuses an automatic publication after the saved revision moves", async ({ page }) => {
     test.setTimeout(90_000);
@@ -2127,7 +2155,8 @@ test("dataset JSON refuses an automatic publication after the saved revision mov
 });
 
 /**
- * 发布已收到实际编译回执时仍可关闭等待框；正在读取的发布前预览须取消，确认不会再向控制服务发送写入。
+ * When publishing has received the actual compilation receipt the waiting box can still be closed; the
+ * in-flight pre-publish preview must be canceled, confirming no further write is sent to the control service.
  */
 test("closing automatic dataset JSON publication stops before the write", async ({ page }) => {
     test.setTimeout(90_000);
@@ -2149,7 +2178,8 @@ test("closing automatic dataset JSON publication stops before the write", async 
             await publish.click();
             const job = await queued;
             expect(job.status(), await job.text()).toBe(202);
-            // 先等待编译任务入队，再暂缓下一次预览响应，使关闭等待框的断言只覆盖编译回执之后的最终检查。
+            // First wait for the compilation job to enqueue, then defer the next preview response, so the
+            // close-waiting-box assertion covers only the final check after the compilation receipt.
             preview = await holdValidationReceipt(page, (url) => url.pathname === `${source}/validation-preview`);
             await compiler.compile();
             await preview.holding();
@@ -2295,7 +2325,8 @@ test("copy dataset respects viewer and editor roles in the shared dialog", async
         await chooseWorkspace(view, target.workspaceId);
         const loaded = view.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/workspaces");
         await view.getByRole("button", { name: "Copy dataset" }).click();
-        // 首次打开会读取当前会话的成员关系。这里检查实际查询完成后的候选列表，防止空加载状态伪装成正确过滤。
+        // The first open reads the current session's membership. Here check the candidate list after the
+        // actual query completes, preventing an empty loading state from masquerading as correct filtering.
         const dialog = view.getByRole("dialog", { name: "Copy dataset" });
         await expect(dialog).toBeVisible();
         await loaded;
@@ -2312,7 +2343,8 @@ test("copy dataset respects viewer and editor roles in the shared dialog", async
 });
 
 /**
- * 使用真实创建表单与草稿接口检验表格和树的两阶段导入，失败或成功预检均不得提前覆盖服务端数据。
+ * Verify two-phase import of tables and trees using the real create form and draft API; neither failed nor
+ * successful preflight may overwrite server data early.
  */
 test("imports table and tree drafts with validation preview", async ({ page }) => {
     test.setTimeout(90_000);
@@ -2407,7 +2439,8 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
             throw new Error("Expected a static dataset revision");
         expect(editedContent.document.source.rows[0]!.values.name).toBe(name + " edited");
         if (tree) {
-            // 父键的重命名必须同步子行引用；随后编辑排序再保存，检查编辑器没有靠重排数组模拟同级顺序。
+            // Renaming a parent key must synchronize child-row references; then edit the order and save,
+            // checking the editor does not simulate sibling order by reordering arrays.
             const rootKey = page.getByRole("textbox", { name: "Row key", exact: true }).last();
             await rootKey.fill("renamed");
             await rootKey.press("Tab");
@@ -2420,7 +2453,8 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
                 source: { rows: [{ parentKey: "renamed", order: 7 }, { key: "renamed" }] },
             });
         } else {
-            // 真实表单库会深拷贝对象，必须经过文件预检、应用和再次保存检查原型同名字段及带点字段的值。
+            // The real form library deep-copies objects; go through file preflight, apply, and save again to
+            // check values of prototype-named and dot-containing fields.
             await page.getByRole("button", { name: "Edit field", exact: true }).click();
             const editingField = page.getByRole("dialog", { name: "Edit field", exact: true });
             const field = editingField.getByRole("textbox", { name: "Field name", exact: true });
@@ -2476,7 +2510,8 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
 });
 
 /**
- * 稀疏资源的声明数量与行数可独立增长，检查只渲染当前页并仍能定位到后续行及字段，真实保存保留未显示数据。
+ * Sparse resources' declared counts and row counts can grow independently; verify only the current page is
+ * rendered while later rows and fields can still be located, and real saving preserves undisplayed data.
  */
 test("pages sparse static dataset rows and fields", async ({ page }) => {
     test.setTimeout(90_000);
@@ -2523,7 +2558,8 @@ test("pages sparse static dataset rows and fields", async ({ page }) => {
 });
 
 /**
- * 通过实际键盘删除指定位置，区分两个看起来相同的换行符；另检查删除分隔字符后仍保留两个可见行界。
+ * Delete at a specified position through actual keyboard input, distinguishing two identical-looking line
+ * breaks; also check that deleting the separator character still preserves two visible line boundaries.
  */
 test("deletes the selected physical line break in a static dataset", async ({ page }) => {
     const scope = await editorScope(page, `line-edit-${randomUUID()}`);

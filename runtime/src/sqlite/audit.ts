@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 /**
- * SQLite 审计时间由数据库以 UTC 保存。原有系统在没有可信操作者时使用明确的历史标记。
+ * SQLite audit time is stored by the database in UTC. The original system uses an explicit historical marker when there
+ * is no trusted operator.
  */
 export const legacySqliteActor = "SYSTEM:UNKNOWN_LEGACY";
 const format = "%Y-%m-%dT%H:%M:%fZ";
@@ -10,7 +11,8 @@ export function sqliteAuditTimestamp(value: string): string {
     return `strftime('${format}',${value})`;
 }
 
-// CURRENT_TIMESTAMP 继续提供数据库时间，格式化为与旧 ISO 毫秒时间可直接排序的 UTC 文本。
+// CURRENT_TIMESTAMP continues to provide database time, formatted as UTC text directly sortable with the old ISO
+// millisecond time.
 export const sqliteAuditNow = sqliteAuditTimestamp("CURRENT_TIMESTAMP");
 export const sqliteAuditColumns = `
     created_at TEXT NOT NULL DEFAULT (${sqliteAuditNow}),
@@ -19,7 +21,8 @@ export const sqliteAuditColumns = `
     updated_by TEXT NOT NULL DEFAULT 'SYSTEM:UNATTRIBUTED'`;
 
 /**
- * 持久表和运行标记表使用相同的末尾审计列顺序，删除标记只允许零或一，创建与更新时间共用默认表达式。
+ * The persistent table and the run-marker table use the same trailing audit column order, the delete marker allows only
+ * zero or one, and creation and update times share the default expression.
  */
 export function sqliteAuditedColumns(now = `(${sqliteAuditNow})`): string {
     return `/* Whether the row is logically deleted. */
@@ -39,7 +42,8 @@ function sqliteIdentifier(name: string): string {
 }
 
 /**
- * 在调用方的迁移事务中按旧列名复制已校验表的行，保留原始行号与已有自增水位，再逆序删除旧表。
+ * Within the caller's migration transaction, copy the rows of the verified table by the old column names, preserve the
+ * original row numbers and existing autoincrement watermark, then drop the old table in reverse order.
  */
 export function rebuildAuditedSqliteTables(db: DatabaseSync, tables: readonly string[], ddl: string): void {
     const sequence = db.prepare("SELECT seq FROM sqlite_sequence WHERE name=?");
@@ -79,7 +83,8 @@ export function rebuildAuditedSqliteTables(db: DatabaseSync, tables: readonly st
 }
 
 /**
- * 将缺失或偏低的序列水位补到 9999，使新项目行号从 10000 开始，并保留更高的已有序列水位。
+ * Raise a missing or low sequence watermark to 9999 so new project row numbers start at 10000, while preserving a
+ * higher existing watermark.
  */
 export function ensureSqliteSequenceFloors(
     db: DatabaseSync,
@@ -97,7 +102,8 @@ export function ensureSqliteSequenceFloors(
 }
 
 /**
- * 调用方传入固定表名，审计时间未被显式修改且仍异于数据库当前时间时，触发器才按原行号补写。
+ * The caller supplies the fixed table name; the trigger backfills by the original row number only when the audit time
+ * was not explicitly modified and still differs from the database's current time.
  */
 export function sqliteAuditTrigger(table: string): string {
     return `CREATE TRIGGER trg_${table}_updated_at AFTER UPDATE ON ${table}

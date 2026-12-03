@@ -2,8 +2,9 @@ import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/w
 import { pageQueryString, type Page } from "../../lib/page-query";
 import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../components/collection-page";
 /**
- * 执行计划页面在当前员工和空间的生命周期内管理已发布资产选择及受限自动化身份，切换身份或空间时卸载全部表单和一次性令牌
- * ，查询缓存只保存无秘密的计划与令牌元数据。
+ * The execution plans page manages published asset selections and restricted automation identities for the lifetime
+ * of the current employee and space; switching identity or space unmounts every form and one-time token, and the
+ * query cache stores only secret-free plan and token metadata.
  */
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -29,7 +30,8 @@ type S = PlatformComponents["schemas"];
 type Plan = S["ExecutionPlanDTO"];
 type Write = S["ExecutionPlanWrite"];
 
-// 触发接口的回执表示本次提交如何处理，结果文案不把入队、复用或跳过误报为实际执行已完成。
+// The trigger API's receipt says how this submission was handled; the result wording does not misreport enqueue,
+// reuse, or skip as actual execution completion.
 const TRIGGER_MESSAGES = {
     ENQUEUED: "Run enqueued.",
     REUSED: "Existing run reused.",
@@ -40,7 +42,8 @@ const TOKEN_PURPOSES = ["EXECUTION", "MAINTENANCE", "RUNTIME_ENROLLMENT"] as con
 const UNSELECTED = "unselected";
 
 /**
- * 执行计划只接收当前目录已授权的工作区；页面以用户与空间为键，链接中的计划标识仅对该空间有效。
+ * Execution plans accept only workspaces already authorized in the current directory; the page is keyed by user
+ * and space, and a plan ID from the link is valid only for that space.
  */
 const planAgentHref = (workspaceId: string, planId: string) => `/agent?workspaceId=${workspaceId}&planId=${planId}`;
 
@@ -71,8 +74,9 @@ export function ExecutionPlansPage({ tokenForm = false }: { tokenForm?: boolean 
 }
 
 /**
- * 资源版本选择器分别分页读取资源和已发布版本，选中资源改变时立即清空版本，只有服务返回的不可变版本才能写入表单；编辑旧
- * 计划时保留明确版本标识而不自动替换为最新版本。
+ * The resource version selector pages resources and published versions separately; when the selected resource
+ * changes it clears the version immediately, and only immutable versions returned by the server can be written to
+ * the form. When editing an old plan, it keeps the explicit version ID instead of silently substituting the latest.
  */
 function VersionSelector({
     workspace,
@@ -205,15 +209,17 @@ function usePlanList(workspaceId: string, signal: AbortSignal, archived?: boolea
 }
 
 /**
- * 从计划令牌卡片只进入服务账号面板。签发时可选计划直接来自当前空间的计划列表，避免请求运行或资源编辑数据。
+ * The plan token card leads only to the service accounts panel. At issuance, selectable plans come directly from
+ * the current space's plan list, avoiding requests for run or resource-editing data.
  */
 function PlanTokenForm({ workspaceId, signal }: { workspaceId: string; signal: AbortSignal }) {
     return <ServiceAccounts workspace={workspaceId} signal={signal} executionOnly />;
 }
 
 /**
- * 计划管理表单只发送明确选择，运行触发保留一次操作的幂等键供网络重试；服务端冲突会原样显示并保留用户输入，查询和轮询在
- * 页面卸载时取消，旧空间结果不会更新新空间的状态。
+ * The plan management form sends only explicit selections, and run triggering keeps one operation's idempotency
+ * key for network retries; server conflicts are displayed verbatim with user input preserved, queries and polling
+ * are cancelled on page unmount, and old-space results never update the new space's state.
  */
 function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; requestedPlanId: string }) {
     useAppLocale();
@@ -306,7 +312,8 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
     const trigger = (plan: Plan, waitingFrom: HTMLElement) =>
         act(
             async (complete) => {
-                // 同一计划的请求在网络失败后继续使用原幂等键，只有控制服务返回有效回执才清除本次操作的键。
+                // Requests for the same plan keep using the original idempotency key after a network failure;
+                // the key for this operation is cleared only when the control service returns a valid receipt.
                 if (triggerKey.current?.plan !== plan.id)
                     triggerKey.current = { plan: plan.id, key: crypto.randomUUID() };
                 const result = await request<S["TriggerReceipt"]>(
@@ -397,7 +404,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                 },
                             ]}
                         >
-                            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 保留键盘横向滚动入口。 */}
+                            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scroll entry. */}
                             <section className="table-scroll" aria-label={tx("Plan list")} tabIndex={0}>
                                 <table className="vq-plan-table" aria-label={tx("Plan list")}>
                                     <colgroup>
@@ -791,8 +798,10 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
 }
 
 /**
- * 服务身份管理仅把一次性签发值留在本组件内存，关闭显示、切换账号或卸载即清除，分页缓存只保存账号和令牌元数据；签发用途
- * 分别限定维护操作、执行计划或短期设备登记，避免用途混用。
+ * Service identity management keeps one-time issued values only in this component's memory; dismissing the display,
+ * switching accounts, or unmounting clears them, and the pagination cache holds only account and token metadata.
+ * Issuance purposes separately limit maintenance operations, execution plans, or short-lived device enrollment,
+ * preventing mixed use of purposes.
  */
 function ServiceAccounts({
     workspace,
@@ -874,7 +883,8 @@ function ServiceAccounts({
         enabled: !!account,
     });
     const formatDate = (value: string) => new Date(value).toLocaleString(language, { timeZone: "Asia/Shanghai" });
-    // 搜索与下载共用界面已显示的令牌元数据投影；签发时一次性交付的秘密不会进入表格数据。
+    // Search and download share the token metadata projection already displayed by the UI; the secret delivered
+    // once at issuance never enters the table data.
     const tokenPurpose = ({ purpose }: S["ServiceTokenMetadata"]) => tx(`Token purpose: ${purpose}`);
     const tokenOperations = ({ purpose, operations }: S["ServiceTokenMetadata"]) =>
         operations
@@ -1128,8 +1138,9 @@ function ServiceAccounts({
                                                 signal,
                                             );
                                             if (signal.aborted) return;
-                                            // 共享回执仅关联令牌 ID，首次交付的 secret 暂存于本地 delivery 状态。
-                                            // 确认后再按当前令牌标识公开暂存的一次性值。
+                                            // The shared receipt is associated only with the token ID; the secret
+                                            // delivered for the first time is held in local delivery state. After
+                                            // confirmation, expose the stored one-time value by the current token ID.
                                             setDelivery({ id, secret: token, visible: false });
                                             complete("Service token issued.", () => {
                                                 if (signal.aborted) return;
@@ -1286,7 +1297,7 @@ function ServiceAccounts({
                                     { label: tx("Status"), value: tokenStatus },
                                 ]}
                             >
-                                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 保留键盘横向滚动入口。 */}
+                                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scroll entry. */}
                                 <section className="table-scroll" aria-label={tx("Service tokens")} tabIndex={0}>
                                     <table className="vq-plan-table vq-token-table" aria-label={tx("Service tokens")}>
                                         <thead>
@@ -1353,7 +1364,8 @@ function ServiceAccounts({
 }
 
 /**
- * Agent 执行能力入口直接渲染表单，控制台用受控弹窗包裹同一表单，并透传令牌交付所需的关闭回调。
+ * The Agent execution-capability entry renders the form directly, while the console wraps the same form in a
+ * controlled dialog and passes through the close callback needed for token delivery.
  */
 function ServiceFormContainer({
     title,

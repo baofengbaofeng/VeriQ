@@ -1,4 +1,7 @@
-"""通过真实工作区核对跨资源版本选择器和会话深链接，指定目标不需要在前端遍历此前列表页。"""
+"""Verify cross-resource version selectors and conversation deep links through real workspaces.
+
+The specified target does not require traversing earlier list pages in the frontend.
+"""
 
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -17,7 +20,10 @@ from test_auth import login, setup
 
 
 async def _workspace(client):
-    """只创建本测试使用的工作区，后续合成不可变版本和轮次均绑定到当前登录员工及同一工作区。"""
+    """Create only the workspace used by this test.
+
+    Later synthetic immutable versions and turns are bound to the current logged-in employee and the same workspace.
+    """
     await setup(client)
     await login(client)
     response = await client.post(
@@ -28,7 +34,10 @@ async def _workspace(client):
 
 
 async def test_version_options_direct_page_and_selected_content(site):
-    """选项页只返回版本摘要，第三页可直接读取，当前所选版本的正文通过精确标识单独获取。"""
+    """The options page returns only version summaries, the third page can be read directly.
+
+    The currently selected version's body is fetched separately by exact identifier.
+    """
     client, db = site
     workspace = await _workspace(client)
     foreign = await client.post(
@@ -88,7 +97,8 @@ async def test_version_options_direct_page_and_selected_content(site):
         )
 
     await run_orm_transaction(alias, seed_versions)
-    # 四份合法正文合计超过桌面 32 MiB 响应预算；一次只能请求一个明确选择的正文。
+    # Four valid bodies together exceed the desktop 32 MiB response budget; only one explicitly selected
+    # body may be requested at a time.
     large = {
         "kind": "DATASET",
         "document": {
@@ -163,7 +173,10 @@ async def test_version_options_direct_page_and_selected_content(site):
 
 
 async def test_exact_turn_lookup_does_not_require_loading_history_pages(site):
-    """通知中的目标轮次位于历史第二页时仍可精确读取，同时不能通过另一个会话标识读取该轮次。"""
+    """When the target turn in a notification is on the second history page, it can still be read exactly.
+
+    The turn cannot be read through another conversation identifier.
+    """
     client, db = site
     workspace = await _workspace(client)
     base = f"/api/v1/workspaces/{workspace}/agent/sessions"
@@ -209,7 +222,11 @@ async def test_exact_turn_lookup_does_not_require_loading_history_pages(site):
 
 
 async def test_exact_selector_filters_and_distinct_secret_references(site):
-    """精确选择不能退化为模糊搜索或只扫描第一页，凭据引用在当前授权及筛选范围内由数据库去重后计数和分页。"""
+    """Exact selection must not degrade into fuzzy search or scan only the first page.
+
+    Credential references are deduplicated, counted, and paginated by the database within the current authorization and
+    filter scope.
+    """
     client, _ = site
     workspace = await _workspace(client)
     await client.post(
@@ -293,7 +310,10 @@ async def test_exact_selector_filters_and_distinct_secret_references(site):
 
 
 async def test_report_cases_direct_page_and_search_preserve_expiry(site):
-    """报告用例从SQL直达第三页，搜索覆盖所有用例，其他页的元数据到期仍关闭整个报告。"""
+    """Report cases go directly to the third page from SQL, and search covers all cases.
+
+    Metadata expiry on another page still closes the entire report.
+    """
     from srv.tests.execution.test_lease_mysql import queued_browser_jobs
 
     client, db = site
@@ -320,7 +340,8 @@ async def test_report_cases_direct_page_and_search_preserve_expiry(site):
     assert [row["id"] for row in data["items"]] == ids[20:30]
     found = (await client.get(base, params={"q": ids[-1]})).json()["data"]
     assert found["total"] == 1 and found["items"][0]["id"] == ids[-1]
-    # 同样的既有用例组成历史离线运行，页码查询选出记录后，离线二次投影仍须保留相同的稳定顺序和完整搜索范围。
+    # The same existing cases form a historical offline run; after page queries select records, the offline
+    # second projection must still preserve the same stable order and complete search scope.
 
     def mark_historical():
         run = RunRow.objects.using(alias).get(business_id=run_id)
@@ -345,7 +366,10 @@ async def test_report_cases_direct_page_and_search_preserve_expiry(site):
 
 
 def _seed_runtime(alias, workspace, owner, identifier, name, trust, *, online=False):
-    """将测试设备绑定到当前工作区和已验证所有者，用真实物理存在标志控制在线状态。"""
+    """Bind the test device to the current workspace and verified owner.
+
+    Use the real physical presence flag to control online status.
+    """
     actor = f"USER:{owner}"
     RuntimeRow.objects.using(alias).create(
         business_id=identifier,
@@ -379,7 +403,10 @@ def _seed_runtime(alias, workspace, owner, identifier, name, trust, *, online=Fa
 
 
 async def test_runtime_status_filter_precedes_count_and_direct_page(site):
-    """录制设备选择器先由SQL排除已撤销设备再计数分页，不能只在当前页隐藏它们而漏掉后续可用设备。"""
+    """The recording device selector excludes revoked devices in SQL before counting and paginating.
+
+    It must not hide them only on the current page and miss later available devices.
+    """
 
     client, db = site
     workspace = await _workspace(client)
@@ -480,7 +507,10 @@ async def test_runtime_directory_mutations_preserve_owner_consent_and_revoke(sit
 
 
 async def test_native_bundle_metadata_preserves_retention_history(site):
-    """历史目录仍可查询已过期包，直接详情必须先验证归属再拒绝过期归档。"""
+    """The historical catalog can still query expired bundles.
+
+    Direct detail must verify ownership before rejecting an expired archive.
+    """
 
     client, db = site
     workspace = await _workspace(client)

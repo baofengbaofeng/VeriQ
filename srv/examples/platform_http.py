@@ -1,8 +1,11 @@
-"""示例导入器仅通过员工会话与真实控制服务交互，所有写操作携带同源和 CSRF，拒绝重定向以防止 Cookie、
-口令或凭据在意外目标上继续发送。
+"""The example importer interacts with the real control service only through an employee session.
 
-Cookie 只保存在当前进程内存，不落入导入进度文件。失败仅显示服务端稳定错误码，不输出正文、密码或认证头。
-此客户端不调用设备回执或数据库接口，也不会代替受信 Runtime 编译。
+All writes carry same-origin and CSRF protections and reject redirects to prevent Cookie, passwords, or credentials from
+continuing to be sent to an unintended target.
+
+Cookies are kept only in the current process memory and do not fall into the import progress file. Failures show only
+stable server-side error codes, not bodies, passwords, or authentication headers. This client does not call device
+receipts or database interfaces and does not compile on behalf of a trusted Runtime.
 """
 
 import http.cookiejar
@@ -15,32 +18,42 @@ from typing import Any, Iterator
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    """禁止员工认证及凭据创建请求被重定向到另一地址，即便代理或配置返回同源重定向也明确失败，要求操作者修正实际公开服务
-    地址后再重试导入。
+    """Forbid employee authentication and credential creation requests from being redirected to another address.
 
-    urllib 默认可能把原请求改为 GET，破坏写操作语义。返回 None 使调用路径转为受控 HTTP 错误而非追随跳转。
+    Even a same-origin redirect returned by a proxy or configuration fails explicitly, requiring the operator to fix the
+    actual public service address before retrying the import.
+
+    urllib may change the original request to GET by default, breaking write semantics. Returning None turns the call
+    path into a controlled HTTP error rather than following the redirect.
     """
 
     def redirect_request(
         self, req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any
     ) -> None:
-        """所有重定向都留在当前失败路径，不构造第二个携带员工上下文的网络请求，错误信息由统一入口转换为固定诊断而不显示
-        响应中的敏感正文。
+        """All redirects stay on the current failure path.
+
+        Do not construct a second network request carrying employee context. The unified entry converts the error into a
+        fixed diagnostic rather than showing sensitive response bodies.
         """
         return None
 
 
 class Platform:
-    """封装真实平台 JSON 信封与临时 Cookie 会话，调用者只能传入固定 API 前缀内的相对路径，避免把环境或示例资产中的任意地
-    址当成控制平台请求执行。
+    """Wrap the real platform JSON envelope and a temporary Cookie session.
 
-    生产地址必须 HTTPS，HTTP 仅允许显式 loopback 开发。每次响应有体积上限，单次连接有超时，无隐式写入重试。员工 Cookie
-    与业务 fixture token 不属于同一认证协议。
+    Callers can only pass relative paths within the fixed API prefix, preventing arbitrary addresses from the
+    environment or sample assets from being executed as control-platform requests.
+
+    The production address must be HTTPS; HTTP is allowed only for explicit loopback development. Each response has a
+    size limit, each connection has a timeout, and there is no implicit write retry. Employee Cookies and business
+    fixture tokens do not belong to the same authentication protocol.
     """
 
     def __init__(self, server: str) -> None:
-        """校验平台公开 origin 并建立仅驻留内存的 CookieJar，路径、用户名和查询参数一律拒绝，保证 Origin
-        与后续请求始终使用同一授权目标。
+        """Validate the platform public origin and create an in-memory-only CookieJar; paths, usernames.
+
+        Query parameters are all rejected, ensuring the Origin and subsequent requests always use the same authorization
+        target.
         """
         parts = urllib.parse.urlsplit(server)
         if (
@@ -61,11 +74,14 @@ class Platform:
         )
 
     def request(self, method: str, path: str, data: Any = None) -> Any:
-        """发送有界 JSON 请求并解开真实平台信封；服务端拒绝、响应过大或非 JSON 均直接中止，禁止把 HTTP
-        接受或未知响应转换成导入成功记录。
+        """Send a bounded JSON request and unwrap the real platform envelope; server rejection, oversized responses.
 
-        写请求携带当前 CSRF，登录后立即使用新返回值。网络异常不包含原始 URL、请求头或正文，便于安全共享诊断。
-        未知写入结果由重新读取资源和进度恢复处理，不能盲目重发。
+        Or non-JSON all abort directly, forbidding conversion of an HTTP success or unknown response into a successful
+        import record.
+
+        Write requests carry the current CSRF, using the new returned value immediately after login. Network exceptions
+        include no raw URL, headers, or body, making diagnostics safe to share. Unknown write results are handled by
+        re-reading resources and progress, not by blindly resending.
         """
         if not path.startswith("/api/v1/") or "#" in path:
             raise ValueError("Expected a platform API path")
@@ -106,8 +122,10 @@ class Platform:
         return result
 
     def login(self, email: str, password: str) -> Any:
-        """先读取安装态取得真实防伪 Cookie，再提交员工认证；本工具不自动初始化平台或提升用户权限，
-        管理员和环境管理权限仍由现有平台服务判断。
+        """First read the installation state to obtain a real anti-forgery Cookie, then submit employee authentication.
+
+        This tool does not automatically initialize the platform or elevate user permissions, and administrator and
+        environment management permissions are still determined by the existing platform service.
         """
         setup = self.request("GET", "/api/v1/setup")
         if not setup["initialized"]:
@@ -115,7 +133,11 @@ class Platform:
         return self.request("POST", "/api/v1/auth/login", {"email": email, "password": password})
 
     def items(self, path: str) -> Iterator[dict[str, Any]]:
-        """命令行示例按服务端返回的总页数逐页读取公开清单，保留原始查询条件，支持从指定页继续而不推算本地过滤结果。"""
+        """The command-line example reads the public inventory page by page according to the total pages returned by.
+
+        The server, preserving the original query conditions and supporting resuming from a specified page without
+        computing local filter results.
+        """
         parts = urllib.parse.urlsplit(path)
         query = dict(urllib.parse.parse_qsl(parts.query))
         number = int(query.get("page", "1"))

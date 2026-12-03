@@ -1,5 +1,6 @@
 /**
- * 认证页负责登录、首次安装和密码重置。确认页读取一次性令牌后清除地址栏片段，表单反馈使用共享结果弹窗。
+ * The authentication pages cover sign-in, first-time installation, and password reset. The confirmation page reads
+ * the one-time token and then clears the URL fragment; form feedback uses the shared result dialog.
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -11,7 +12,8 @@ import { Button } from "../../components";
 import { Field, useAction, values } from "../../components/ui";
 import { AuthCard } from "./AuthCard";
 /**
- * 先提交邮箱密码再刷新当前身份，失败由异步动作弹窗提示，已登录用户由路由层引导进入账户页面。
+ * Submits the email and password first, then refreshes the current identity; failures are reported through the
+ * async action dialog, and already signed-in users are routed to the account page by the routing layer.
  */
 export function SignIn() {
     useAppLocale();
@@ -44,8 +46,9 @@ export function SignIn() {
     );
 }
 /**
- * 首次安装：用 installationSecret 创建系统管理员，成功后 setupComplete 并跳转登录。重复初始化由服务端拒绝。仅在
- * setup.initialized=false 时由路由展示；密码最少 12 字符。
+ * First-time installation: creates the system administrator with installationSecret, then calls setupComplete and
+ * navigates to sign-in on success. The server rejects repeated initialization. The route shows this page only when
+ * setup.initialized=false; the password must be at least 12 characters.
  */
 export function Setup() {
     useAppLocale();
@@ -102,7 +105,9 @@ export function Setup() {
     );
 }
 /**
- * 密码重置申请通过相同的确认文案保护邮箱注册状态，实际重置链接由管理员签发或邮件投递，令牌留在独立确认页。
+ * The password reset request uses the same confirmation wording to protect email registration status; the actual
+ * reset link is issued by an administrator or delivered by email, and the token stays on the separate confirmation
+ * page.
  */
 export function ResetRequest() {
     useAppLocale();
@@ -138,7 +143,8 @@ export function ResetRequest() {
     );
 }
 /**
- * 读取一次性令牌后立即清除地址栏片段，提交成功时冻结已消费的表单并刷新会话，随后由用户返回登录。
+ * Clears the URL fragment immediately after reading the one-time token, freezes the consumed form on successful
+ * submission, and refreshes the session; the user then returns to sign-in.
  */
 export function ResetConfirm() {
     useAppLocale();

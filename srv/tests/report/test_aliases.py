@@ -45,7 +45,8 @@ async def test_live_alias_pins_bytes_and_old_delete_cannot_remove_rehydrated_upl
             ),
         )
         path = f"/api/v1/workspaces/{ws}/attempts/{claim['attemptId']}/artifacts/{row.business_id}"
-        # 外部存储已经收齐文件时按原偏移重放尾块，验证服务既能确认此前的成功上传，也会拒绝字节不同的尾块。
+        # When external storage has all files, replay the tail block at the original offset to verify that the
+        # service confirms the earlier successful upload and also rejects a tail block with different bytes.
         replay_headers = {
             **auth(credential),
             "Content-Type": "application/octet-stream",

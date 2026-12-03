@@ -1,6 +1,8 @@
 /**
- * 右推窗（Sheet）基于 Radix Dialog 实现从右侧滑出的抽屉面板，用于承载需要较大编辑空间的交互，避免窄弹窗挤压内容。标题与
- * 描述参与无障碍名称计算，关闭按钮与遮罩沿用 Radix 的焦点圈定和 Escape 语义。非全宽档位可通过左缘拖拽手柄调整宽度。
+ * The right-side Sheet is a drawer panel that slides in from the right, built on Radix Dialog, to carry interactions
+ * that need more editing space and avoid narrow dialogs squeezing content. The title and description participate in
+ * accessible name computation, and the close button and overlay follow Radix's focus trapping and Escape semantics.
+ * Non-full-width tiers can adjust width through a drag handle on the left edge.
  */
 
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -64,9 +66,12 @@ function SheetResizer({ content, onResize }: { content: HTMLDivElement; onResize
 }
 
 /**
- * 调用方提供初始宽度与无障碍标题，右侧抽屉负责切换全宽或三分之一宽度，并在关闭时清除本次的宽度调整。
- * 正文可用渲染函数读取全宽状态；启用 resizable 时，非全宽档位在左缘提供拖拽手柄。
- * 关闭后的回调用于在入口恢复焦点后打开后续结果框；已经卸载或重新打开的抽屉不转移焦点。
+ * The caller provides the initial width and accessible title; the right drawer switches between full width and
+ * one-third width and clears this session's width adjustment on close.
+ * The body can use a render function to read the full-width state; when resizable is enabled, non-full-width tiers
+ * provide a drag handle on the left edge.
+ * The after-close callback is used to open subsequent result dialogs after focus is restored to the entry; a drawer
+ * that has unmounted or reopened does not move focus.
  */
 export function Sheet({
     open,
@@ -103,11 +108,13 @@ export function Sheet({
     const canResize = resizable && !fullWidth;
     const sizeLabel = tx(fullWidth ? "One third width" : "Full width");
     useLayoutEffect(() => {
-        // 仅在受控状态真正打开时保存入口，早于 Portal 内的自动聚焦；严格模式重放不得用抽屉控件覆盖原节点。
+        // Save the entry only when the controlled state truly opens, earlier than the auto-focus inside the Portal; a
+        // StrictMode replay must not overwrite the original node with a drawer control.
         if (open && !wasOpen.current) {
             opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         }
-        // 关闭时仅清除本次宽度调整，调用方再次打开时仍按最适合该表单或编辑器的宽度显示，并归还原入口焦点。
+        // On close, clear only this session's width adjustment; when the caller reopens, show the width best suited to
+        // that form or editor and return focus to the original entry.
         if (!open && wasOpen.current) {
             setWidth(null);
             setSizeOverride(undefined);
@@ -115,7 +122,8 @@ export function Sheet({
         wasOpen.current = open;
     }, [open]);
 
-    // 宽度范围由样式结合当前视口计算，窗口缩小时已拖动的抽屉仍留在视口内，切换档位继续清除这次调整。
+    // The width range is computed from the styles together with the current viewport; when the window shrinks, an
+    // already dragged drawer stays within the viewport, and switching tiers continues to clear this adjustment.
     const draggedWidth =
         canResize && width !== null ? `clamp(var(--vq-sheet-min), ${width}px, var(--vq-sheet-max))` : undefined;
 
@@ -134,12 +142,14 @@ export function Sheet({
                     className={currentSize === "default" ? "vq-sheet" : `vq-sheet vq-sheet-${currentSize}`}
                     style={{ width: draggedWidth }}
                     onCloseAutoFocus={(event) => {
-                        // 焦点作用域在严格模式下也会模拟卸载；仍打开时不能抢焦点，跨空间卸载也不返回旧入口。
+                        // The focus scope also simulates unmount in StrictMode; while still open, focus must not be
+                        // stolen, and an unmount across workspaces does not return to the old entry.
                         event.preventDefault();
                         if (wasOpen.current) return;
                         const target = opener.current;
                         opener.current = null;
-                        // 新建表单在提交后离开主区，打开时浏览器可能已经把焦点还给文档，此时采用列表提供的入口。
+                        // A new form leaves the main area after submission, and the browser may have already returned
+                        // focus to the document when opening; in that case use the entry provided by the list.
                         const destination =
                             target?.isConnected && target !== document.body ? target : fallbackFocus?.current;
                         destination?.focus({ preventScroll: true });

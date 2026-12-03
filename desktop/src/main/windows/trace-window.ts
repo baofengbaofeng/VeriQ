@@ -6,8 +6,9 @@ import { object } from "../../shared/ipc-payload.js";
 import { ownedTraceOrigin, allowedTraceRequest } from "./viewer-policy";
 
 /**
- * 原生 Trace 使用与主 UI 和普通登录均隔离的临时 Session，窗口没有 preload 或 VeriQ bridge；固定后台监听来源之外的导航
- * 、弹窗、网络和权限请求全部拒绝，避免证据页面取得平台凭证。
+ * Native Trace uses a temporary Session isolated from both the main UI and ordinary login, and the window has no
+ * preload or VeriQ bridge; navigation outside the fixed Agent listener source, popups, network, and permission requests
+ * are all rejected, preventing the evidence page from obtaining platform credentials.
  */
 export async function openNativeTrace(client: DesktopAgentClient, input: unknown): Promise<void> {
     const value = object(input, ["viewerId", "url", "pid"]);

@@ -1,4 +1,7 @@
-"""服务令牌的执行准入逐项核对有效期、工作区、显式计划操作与当前冻结设备的所有权或共享范围。"""
+"""Service token execution admission checks validity, workspace, and explicit plan operation.
+
+It also checks ownership or sharing scope of the currently frozen devices, item by item.
+"""
 
 from dataclasses import dataclass
 
@@ -14,14 +17,20 @@ from srv.workspaces.models import ServiceAccountRow, ServiceTokenRow, WorkspaceR
 
 @dataclass(frozen=True)
 class ExecutionBearer:
-    """携带已验证的服务令牌与所属账号，后续按该机器主体的范围决定可执行的计划操作及设备资格。"""
+    """Carry the verified service token and its account.
+
+    Later plan operations and device eligibility are decided by that machine principal's scope.
+    """
 
     token: ServiceTokenRow
     account: ServiceAccountRow
 
 
 def execution_bearer(alias: str, tokens: QuerySet[ServiceTokenRow]) -> ExecutionBearer:
-    """从凭据范围定位未撤销且未过期的执行令牌并复查服务账号，返回当前机器主体用于后续授权。"""
+    """Locate an unrevoked, unexpired execution token in credential scope and recheck the service account.
+
+    Return the current machine principal for later authorization.
+    """
     token = tokens.filter(purpose="EXECUTION", has_revoked_at=False, expires_at__gt=now()).first()
     account = (
         ServiceAccountRow.objects.using(alias)
@@ -38,7 +47,10 @@ def execution_bearer(alias: str, tokens: QuerySet[ServiceTokenRow]) -> Execution
 def require_plan(
     alias: str, workspace: WorkspaceRow, bearer: ExecutionBearer, plan_id: str, operation: str
 ) -> ExecutionPlanRow:
-    """在活动工作区核对令牌已授权的计划与具体操作，从该工作区只读取尚未归档的精确计划。"""
+    """Check the token-authorized plan and concrete operation in the active workspace.
+
+    Read only the exact not-yet-archived plan from that workspace.
+    """
     if (
         workspace.archived
         or bearer.account.workspace_id != workspace.business_id
@@ -67,7 +79,11 @@ def require_plan_runtime(
     bearer: ExecutionBearer,
     binding: RuntimeBindingRow | None,
 ) -> None:
-    """复核计划所选设备及当前绑定，要求设备属于该服务账号或已向所在工作区共享后才授权。"""
+    """Recheck the plan's selected devices and current bindings.
+
+    Authorize only when the device belongs to the service account or is already shared with its
+    workspace.
+    """
     if binding is None:
         raise Problem(404, "RUNTIME_NOT_FOUND", "Runtime is not bound to this Workspace")
     require_current_runtime_owner(alias, workspace, binding)

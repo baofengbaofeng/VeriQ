@@ -1,4 +1,7 @@
-"""运行取消按当前员工或计划令牌权限及冻结设备资格限定范围，终态汇总和通知随作业变更提交。"""
+"""Run cancellation is scoped by current employee or plan token permission and frozen device eligibility.
+
+Terminal summary and notification commit with the job change.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -20,7 +23,11 @@ class _CancelRequest(RequestSerializer[dict[str, Any]]):
 
 class _RunCancel(ExecutionRunView):
     def post(self, request: Request, workspace_id: str, run_id: str) -> Response:
-        """核对运行与取消范围，终止尚未开始的作业或为活跃尝试登记取消请求，在同一事务更新运行状态。"""
+        """Check the run and cancellation scope before changing its state.
+
+        Terminate a not-yet-started job or register a cancellation request for an active attempt, and
+        update run state in the same transaction.
+        """
         self.body(request, "CancelRequest", _CancelRequest)
         workspace, run = authorized_run(request, workspace_id, run_id, operation="cancel")
         state = native_state(request)
@@ -29,5 +36,9 @@ class _RunCancel(ExecutionRunView):
 
 
 def run_cancel_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将工作区运行取消注册到当前原生路径，入口复用员工和受限计划令牌的授权及相关审计边界。"""
+    """Register workspace run cancellation on the current native path.
+
+    The entry reuses authorization and related audit boundaries for employees and restricted plan
+    tokens.
+    """
     return {("run-cancel", "POST"): _RunCancel.as_view()}

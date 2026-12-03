@@ -1,4 +1,7 @@
-"""每轮在同一个数据库快照中读取运行和证据的变更依据，下一轮重新核验权限并比较两轮的读取结果。"""
+"""Each round reads run and evidence change baselines from the same database snapshot.
+
+The next round revalidates permissions and compares both rounds' read results.
+"""
 
 import json
 from dataclasses import dataclass
@@ -12,7 +15,10 @@ from srv.execution.services.evidence_gate import ReportAuthorities
 
 @dataclass
 class ReportStreamState:
-    """记录当前数据库快照可见的报告输入、事件水位及门禁结果，供同一连接在下一次短事务中检测变化。"""
+    """Record report inputs, event watermarks, and gate results visible in the current snapshot.
+
+    The same connection detects changes in the next short transaction.
+    """
 
     inputs: tuple[object, ...]
     known: dict[str, int]
@@ -24,9 +30,12 @@ class ReportStreamState:
 
 
 def encode_cursor(secret: str, scope: dict[str, str], positions: dict[str, int]) -> str:
-    """签发绑定 Workspace/Run/用户的报告流游标；位置数超 2000 强制客户端重新同步；签名名 veriq_report_v1，版本 2，
-    绑定用户防止游标转借。
-    encode_cursor 处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载 Trace。
+    """Issue a report stream cursor bound to Workspace/Run/user.
+
+    More than 2000 positions forces the client to resync; the signature name is veriq_report_v1,
+    version 2, and binding the user prevents cursor lending. encode_cursor handles report or evidence
+    access: raw artifact and structured report permissions must be checked separately to prevent
+    unauthorized Trace downloads.
     """
     if len(positions) > 2000:
         raise Problem(400, "REPORT_RESYNC_REQUIRED", "Cursor exceeds admitted Run bound")
@@ -40,10 +49,12 @@ def encode_cursor(secret: str, scope: dict[str, str], positions: dict[str, int])
 def decode_cursor(
     secret: str, scope: dict[str, str], cursor: str, known: dict[str, int]
 ) -> dict[str, int]:
-    """校验签名游标作用域与单调位置；过期、越界或未知 Attempt 一律要求重新同步；位置不得超过 known 序列，
-    且一日后过期强制重同步。decode_cursor 处理报告或证据访问：原始制品与结构化报告权限需分开校验，
+    """Validate the signed cursor scope and monotonic positions.
 
-    避免越权下载 Trace。
+    Expiry, out-of-range, or unknown Attempts always require resync; positions must not exceed the
+    known sequence, and expiry after one day forces resync. decode_cursor handles report or evidence
+    access: raw artifact and structured report permissions must be checked separately to prevent
+    unauthorized Trace downloads.
     """
     try:
         if len(cursor) > 230000:
@@ -76,7 +87,10 @@ def decode_cursor(
 
 
 def report_frame(cursor: str, events: list[dict[str, Any]], report: dict[str, Any]) -> str:
-    """在快照事务结束后才序列化报告和本帧事件，使用与该帧内容一致的签名游标支持断开连接后的重放。"""
+    """Serialize the report and this frame's events only after the snapshot transaction ends.
+
+    A signed cursor consistent with this frame's content supports replay after disconnection.
+    """
     payload = json.dumps(
         {"events": events, "report": report}, separators=(",", ":"), ensure_ascii=False
     )

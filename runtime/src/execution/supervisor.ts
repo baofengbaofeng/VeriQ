@@ -1,5 +1,7 @@
 /**
- * 本文件编排 Claimed Attempt 的激活、编译、派生子进程与证据收集：崩溃恢复后对账停机：租约耗尽时必须排空进程树。
+ * This file orchestrates activation, compilation, child derivation, and evidence collection for a Claimed Attempt:
+ * after
+ * crash recovery it reconciles stops, and when the lease is exhausted it must drain the process tree.
  */
 
 import { diagnosticFetch } from "../diagnostics/log.ts";
@@ -60,7 +62,9 @@ import { browserMode, requireBrowserExecutableMode, type BrowserMode } from "../
 import { workerEnvironment } from "./worker-environment.ts";
 import { privateDirectory, readBoundedFile } from "../host/private-files.ts";
 /**
- * 公开接口 ClaimedAttempt 绑定一次认领结果与收发单调时刻：供 leaseDeadline 换算与 runAttempt 使用。
+ * The public interface ClaimedAttempt binds one claim result with the monotonic send and receive times for
+ * leaseDeadline
+ * conversion and runAttempt.
  */
 export interface ClaimedAttempt {
     runnerId?: string;
@@ -70,7 +74,8 @@ export interface ClaimedAttempt {
     responseReceived: number;
 }
 /**
- * 公开接口 LocalEvidence 描述本机证据文件条目：含契约 FileEntry、证据种类与本地路径：上传前不离开 Attempt 工作区。
+ * The public interface LocalEvidence describes a local evidence file entry with the contract FileEntry, evidence kind,
+ * and local path; it does not leave the Attempt work directory before upload.
  */
 export interface LocalEvidence {
     file: EvidenceFileEntryV1;
@@ -78,7 +83,8 @@ export interface LocalEvidence {
     localPath: string;
 }
 /**
- * 公开接口 AttemptResult 汇总一次 Attempt 的完成清单、停机回执以及本机证据文件列表（AttemptResult）。
+ * The public interface AttemptResult summarizes an Attempt's completion manifest, stop receipt, and local evidence file
+ * list (AttemptResult).
  */
 export interface AttemptResult {
     completion?: CompletionManifestV1;
@@ -87,7 +93,8 @@ export interface AttemptResult {
     dataCleanup?: DataCleanup;
 }
 /**
- * 公开接口 SupervisorOptions 配置监督器根目录、AgentClient、发行目录、浏览器可执行文件与存储上限。
+ * The public interface SupervisorOptions configures the supervisor root directory, AgentClient, release directory,
+ * browser executable, and storage limit.
  */
 export interface SupervisorOptions {
     root: string;
@@ -96,22 +103,30 @@ export interface SupervisorOptions {
     browserExecutable: string;
     browserMode?: BrowserMode;
     /**
-     * 在线 Runtime 读取已通过沙箱交互自检的实际浏览器版本，只在启动测试型作业时传给运行进程。
+     * Online Runtime reads the actual browser version that passed the sandbox interaction self-check and passes it to
+     * the
+     * running process only when starting test-type jobs.
      */
     browserVersion?: string;
     storageLimit?: number;
     /**
-     * 本机可信调用方可设定正安全整数下限，未设定时每卷保留五百一十二 MiB；任务内容无法更改这项准入。
+     * The local trusted caller may set a positive safe-integer lower bound; when unset, each volume keeps five hundred
+     * twelve MiB; task content cannot change this admission.
      */
     minimumFreeBytes?: number;
     /**
-     * 源码宿主能力只接收工厂签发的当前对象，构造器实际验证品牌与平台后才允许 Darwin 业务；任务、profile 和 renderer
-     * JSON 都没有构造这项非序列化能力的路径，安装就绪仍由独立发行入口负责。
+     * The source-host capability accepts only the current object issued by the factory, and the constructor actually
+     * verifies the brand and platform before allowing Darwin business; a task, profile, and renderer JSON have no path
+     * to
+     * construct this non-serializable capability, and installation readiness is still handled by the standalone release
+     * entry.
      */
     darwinSource?: DarwinSourceCapability;
     /**
-     * 独立安装入口提供已验证的角色与辅助模块物理路径，缺省只适用于现有源码开发调用；业务 Job 不可覆盖这个宿主设置，
-     * Runner 子进程继续继承自身固定 Node 的 execPath。
+     * The standalone installation entry provides the verified physical paths of the role and auxiliary modules, and the
+     * default applies only to existing source development calls; a business Job cannot override this host setting, and
+     * the
+     * Runner child process continues to inherit its own fixed Node execPath.
      */
     execution?: ExecutionPaths;
 }
@@ -119,7 +134,8 @@ type AttemptJournal = import("./windows-journal.ts").WindowsAttemptRecord;
 type RecoveredAttempt = StopReceipt & { claimRequestId?: string };
 const json = async <T>(path: string): Promise<T> => JSON.parse(await readFile(path, "utf8")) as T;
 /**
- * 公开类 ExecutionSupervisor 驱动单次 Attempt 全生命周期：含激活、编译装配、进程监护、事件上报与恢复对账。
+ * The public class ExecutionSupervisor drives the full lifecycle of a single Attempt, including activation, compilation
+ * assembly, process supervision, event reporting, and recovery reconciliation.
  */
 export class ExecutionSupervisor {
     readonly processes: ProcessSupervisor;
@@ -142,7 +158,8 @@ export class ExecutionSupervisor {
         );
     }
     /**
-     * 领取准入与正式分配共享同一工作父目录和暂存根，按实际选择的路径观测卷容量，避免宿主入口各自推导。
+     * Claim admission and formal allocation share the same work parent directory and staging root, observing volume
+     * capacity along the actually selected path, avoiding each host entry deriving it separately.
      */
     checkStorageAdmission() {
         return storagePauseReason(
@@ -160,9 +177,12 @@ export class ExecutionSupervisor {
     }
     private async journal(value: AttemptJournal) {
         /**
-         * 在线日志只接受可核文件和父目录提交的实现，Darwin 持有真实 B 目录完成发布，Linux 保留原 proc 描述符路径；
-         * Windows 原路径缺少父目录持久承诺仍拒绝，任何刷新或关闭不确定都阻止派生，不以
-         * 普通字符串写入回退。
+         * The online journal accepts only an implementation whose file and parent directory are verifiable for commit,
+         * and
+         * Darwin holds the real B directory to complete publication while Linux keeps the original proc descriptor
+         * path;
+         * the original Windows path still lacks a parent-directory durability promise and is rejected, and any flush or
+         * close uncertainty blocks derivation without falling back to ordinary string writes.
          */
         if (process.platform === "darwin" && this.source) {
             const parent = this.source.native.openPrivateDirectory(join(this.options.root, "attempts"), true);
@@ -170,9 +190,12 @@ export class ExecutionSupervisor {
                 const bytes = Buffer.from(JSON.stringify(value));
                 if (bytes.length > 65536) throw new Error("ATTEMPT_JOURNAL_LIMIT");
                 /**
-                 * B 内部临时名固定为 UUID，另以原 A2 名称先发布同 Attempt 的启动意图；最终日志与意图退休全部确认后才算
-                 * 提交，任何一步不确定都保留可识别 staging 或原生孤立项，不借错误回
-                 * 滚删除未知发布。
+                 * The B internal temporary name is fixed to a UUID, and the same Attempt's startup intent is first
+                 * published
+                 * under the original A2 name; commit counts only after the final journal and intent retirement are both
+                 * confirmed, any uncertain step keeps an identifiable staging or native orphan, and an unknown
+                 * publication
+                 * is not deleted by an erroneous rollback.
                  */
                 const staging = `${value.claim.attemptId}.json.${randomUUID()}`;
                 parent.createExclusive(staging).close();
@@ -185,9 +208,10 @@ export class ExecutionSupervisor {
             return;
         }
         /**
-         * Windows 用真实私有 SQLite 的 FULL/WAL 提交承载 Claim 与围栏，祖先链保持至数据库关闭；这项平台分支不调用目录
-         * fsync，也不更改原生 Job 的全后代排空要求，关闭或提交失败仍
-         * 直接阻止派生。
+         * Windows uses a real private SQLite FULL/WAL commit to carry the Claim and fencing, and the ancestor chain is
+         * kept
+         * until the database closes; this platform branch does not call directory fsync or change the native Job's
+         * all-descendant drain requirement, and a close or commit failure still directly blocks derivation.
          */
         if (process.platform === "win32") {
             const journal = await WindowsAttemptJournal.open(this.options.root);
@@ -217,15 +241,17 @@ export class ExecutionSupervisor {
             await rename(temporary, path);
             published = true;
             /**
-             * 文件刷新仅保证临时对象内容，目录刷新才确认原子发布的名称；任何一次失败都向上传播，派生门不会因为内存状态
-             * 已改写或磁盘上偶然可见新内容而提前打开。
+             * File flush guarantees only the temporary object's content, while directory flush confirms the atomically
+             * published name; any failure propagates upward, and the derivation gate does not open early because memory
+             * state has been rewritten or new content is incidentally visible on disk.
              */
             await parent.sync();
         } catch (error) {
             /**
-             * 只退休本次 wx 创建且尚未发布的原始临时 inode，旧 staging 和被替换的名称都保留以供显式恢复；写入、刷新或
-             * rename 失败不能留下自有可清理垃圾，也不能借清理掩盖未知提交或删除别人的
-             * 记录。
+             * It retires only the original temporary inode created this run with wx and not yet published, and old
+             * staging
+             * and replaced names are kept for explicit recovery; a write, flush, or rename failure cannot leave its own
+             * cleanable garbage, nor use cleanup to mask an unknown commit or delete another record.
              */
             if (staged && !published) {
                 const owned = await staged.stat();
@@ -247,8 +273,11 @@ export class ExecutionSupervisor {
         }
     }
     /**
-     * 未派生判定只接受当前明确提交完成的前置状态，既不依赖内存 child 句柄缺失也不解释错误 reason；
-     * 恢复还必须排除私有原生记录中的启动意图，以免旧发布窗口中的不一致被当成容量释放授权。
+     * The non-derived decision accepts only a preceding state explicitly committed as complete, and depends neither on
+     * a
+     * missing in-memory child handle nor on interpreting an error reason; recovery must also exclude startup intents in
+     * private native records, so an inconsistency in the old publication window is not treated as capacity-release
+     * authorization.
      */
     private async unspawned(record: AttemptJournal, committed: boolean): Promise<StopReceipt | undefined> {
         if (
@@ -258,8 +287,10 @@ export class ExecutionSupervisor {
         )
             return;
         /**
-         * 旧日志的发布曾缺父目录刷新，单看白名单还不足以排除残留原生启动意图；通过既有私有记录会话检查同一 Attempt
-         * 的进程与证明成员，任一存在或读取不确定都转交真实停止而非推断根进程消失。
+         * The old journal publication once lacked a parent-directory flush, so the allowlist alone is insufficient to
+         * exclude a residual native startup intent; the existing private record session checks the process and proof
+         * members of the same Attempt, and either presence or read uncertainty hands over to a real stop rather than
+         * inferring the root process vanished.
          */
         try {
             const records = await ProcessRecords.open(join(this.options.root, "processes"));
@@ -293,22 +324,31 @@ export class ExecutionSupervisor {
         };
     }
     /**
-     * 公开方法 terminateAttempt 委托实际平台拥有者完成停止，Darwin 调用链可传同一进程单调时钟的绝对期限；
-     * 在线执行在首停时夹紧剩余租约，恢复读取不续借新的业务授权，未知回执不能释放容量或被 ACK 替代。
+     * The public method terminateAttempt delegates the stop to the actual platform owner, and the Darwin call chain may
+     * pass
+     * the absolute deadline of the same process's monotonic clock; online execution clamps the remaining lease at first
+     * stop, recovery reading borrows no new business authorization, and an unknown receipt cannot release capacity or
+     * be
+     * replaced by an ACK.
      */
     terminateAttempt(id: string, reason: string, deadlineMonotonicMs?: number) {
         return this.processes.terminateAttempt(id, reason, deadlineMonotonicMs);
     }
     /**
-     * 恢复尝试终止日志记录的残留进程，并向控制面对账后返回原有停机回执；暂存处置通过独立通知交付本机状态。
+     * Recovery attempts to terminate the residual process recorded in the journal and returns the original stop receipt
+     * after reconciling with the control plane; staging disposition is delivered to local state through an independent
+     * notification.
      */
     async recover(onCleanup?: (value: DataCleanup) => void, runnerId?: string): Promise<RecoveredAttempt[]> {
         if (process.platform === "win32") return this.recoverWindows(onCleanup, runnerId);
         const directory = join(this.options.root, "attempts");
         const receipts: RecoveredAttempt[] = [];
         /**
-         * 恢复中的白名单是容量释放依据，必须复用实际私有记录能力读取，不能按路径跟随链接或接受宽权限文件；
-         * 同一只读会话保持目录身份，旧历史也不会在核验前被收紧权限或改写。
+         * The allowlist during recovery is the basis for capacity release and must be read using the actual private
+         * record
+         * capability, not by following a path link or accepting a wide-permission file; the same read-only session
+         * keeps
+         * the directory identity, and old history is not tightened or rewritten before verification.
          */
         const records = await ProcessRecords.open(directory);
         if (!records) return receipts;
@@ -320,8 +360,11 @@ export class ExecutionSupervisor {
                 const record = (await records.read(name, 65536)) as AttemptJournal;
                 if (name !== record.claim.attemptId + ".json") throw new Error("ATTEMPT_JOURNAL_ID_MISMATCH");
                 /**
-                 * 临时对象可能包含尚未结清的 SPAWNING，即便旧正式日志仍是前置状态也不能走未派生快捷路径；只隔离受影响
-                 * Attempt，其余正式日志继续执行原有内核停止核验和对账。
+                 * A temporary object may contain an unsettled SPAWNING, and even if the old formal journal is still in
+                 * a
+                 * preceding state it cannot take the non-derived fast path; only the affected Attempt is isolated, and
+                 * the
+                 * other formal journals continue the original kernel stop verification and reconciliation.
                  */
                 let stop =
                     (await this.unspawned(record, !interrupted.has(record.claim.attemptId))) ??
@@ -358,9 +401,13 @@ export class ExecutionSupervisor {
                 );
             }
             /**
-             * 仅有临时成员时没有已提交 Claim 或 fence 可用于网络对账，仍返回明确未知以阻止 claimLoop 再认领；
-             * 不删除旧文件，不凭临时 JSON 内容发信号或制造未派生成功，其他已提交 Atte
-             * mpt 的对账已经完成。
+             * When only a temporary member exists there is no committed Claim or fence usable for network
+             * reconciliation,
+             * so
+             * it still returns an explicit unknown to stop claimLoop from re-claiming; it does not delete the old file,
+             * signal from temporary JSON content, or fabricate non-derived success, and reconciliation of other
+             * committed
+             * Attempts is already complete.
              */
             for (const id of interrupted) {
                 if (!recovered.has(id))
@@ -377,9 +424,11 @@ export class ExecutionSupervisor {
         return receipts;
     }
     /**
-     * Windows 恢复只从已经完成 SQLite 提交的原始 Claim 取得 fence，旧 JSON 或 staging 一律要求显式人工恢复；
-     * 孤立进程成员不被忽略，持久前置状态仍必须没有任何原生启动意图，真正派生过
-     * 的 Attempt 始终使用 Job 排空证明。
+     * Windows recovery obtains fencing only from the original Claim already committed to SQLite, and an old JSON or
+     * staging always requires explicit manual recovery; an orphaned process member is not ignored, a persistent
+     * preceding
+     * state must still have no native startup intent, and an Attempt that truly derived always uses the Job drain
+     * proof.
      */
     private async recoverWindows(
         onCleanup?: (value: DataCleanup) => void,
@@ -436,7 +485,9 @@ export class ExecutionSupervisor {
         archive: () => Promise<void> | void,
         canArchive: boolean,
     ): Promise<RecoveredAttempt> {
-        // 换绑后仍须在本机核验原进程已经停止才能继续认领；服务端的原容量和归档须由获得授权的旧主体结算。
+        // After rebinding, the local side must still verify the original process has stopped before continuing to
+        // claim;
+        // the server's original capacity and archive must be settled by the authorized old subject.
         if (record.runnerId !== undefined && validateSchema("Id", record.runnerId).length)
             throw new Error("ATTEMPT_JOURNAL_PRINCIPAL_INVALID");
         if (record.runnerId && runnerId && record.runnerId !== runnerId) return stop;
@@ -461,7 +512,9 @@ export class ExecutionSupervisor {
         try {
             acknowledgement = await this.reconcile(record.claim, stop, "PENDING");
         } catch (error) {
-            // 旧日志缺少设备标识，只有服务端明确拒绝当前主体时才保留原件待原主体处理，其余错误继续等待重试。
+            // The old journal lacks a device identifier, so only when the server explicitly rejects the current subject
+            // is
+            // the original kept for the old subject, and other errors continue to wait for retry.
             if (
                 runnerId &&
                 !record.runnerId &&
@@ -482,7 +535,9 @@ export class ExecutionSupervisor {
                 record.runnerId = runnerId;
                 await save();
             }
-            // 待定文件清除前重启仍须匹配原请求，因此保留匹配或读取失败的活动日志，直到后续恢复确认可归档。
+            // Before the pending file is cleared, a restart must still match the original request, so the active
+            // journal
+            // that matches or failed to be read is kept until later recovery confirms it can be archived.
             if (!record.claimRequestId || !(await this.mayHavePending(record.claimRequestId))) await archive();
         }
         return { ...stop, ...(record.claimRequestId ? { claimRequestId: record.claimRequestId } : {}) };
@@ -519,9 +574,10 @@ export class ExecutionSupervisor {
     }
 
     /**
-     * 历史停止证明除了内部过程与 proof 配对，还必须匹配当前已提交 Claim 的原始 fence 和任务类型；恢复不能用同一
-     * Attempt 名称借取另一代或另一种浏览器计划，读取或关闭不确定都保留未知容量，不重建任
-     * 何活进程所有权。
+     * Historical stop proof must, besides the internal process and proof pairing, match the original fence and task
+     * kind of
+     * the currently committed Claim; recovery cannot borrow another generation or another browser plan under the same
+     * Attempt name, and read or close uncertainty keeps unknown capacity without rebuilding any live process ownership.
      */
     private async controlledClaim(claim: Claim): Promise<boolean> {
         let records: ProcessRecords | undefined;
@@ -558,8 +614,8 @@ export class ExecutionSupervisor {
         );
     }
     /**
-     * 公开方法 runAttempt 在租约预算内激活并执行一次 Claim：心跳、存储监控与 fencing 贯穿全程：完成后上传证据并提交
-     * CompletionManifest。
+     * The public method runAttempt activates and executes one Claim within the lease budget, with heartbeat, storage
+     * monitoring, and fencing throughout; after completion it uploads evidence and submits the CompletionManifest.
      */
     async runAttempt(assignment: ClaimedAttempt, signal: AbortSignal): Promise<AttemptResult> {
         this.completed = undefined;
@@ -584,15 +640,18 @@ export class ExecutionSupervisor {
         let journalCommitted = false;
         const commit = async () => {
             /**
-             * 每次提交开始先撤销内存中的持久判定，异常时不恢复旧白名单；尤其 ACTIVATING 或 ACTIVATED 写入出错不能被
-             * catch 当作已落盘的未派生证明，SPAWNING 提交成功才允许实际派生
-             * 。
+             * Each commit first revokes the in-memory persistent decision and does not restore the old allowlist on an
+             * exception; in particular, an ACTIVATING or ACTIVATED write error cannot be treated by catch as a
+             * persisted
+             * non-derived proof, and actual derivation is allowed only after the SPAWNING commit succeeds.
              */
             journalCommitted = false;
             await this.journal(record);
             journalCommitted = true;
         };
-        // 首次提交先保存用于恢复的原始领取与待定标识；提交成功后才允许创建工作目录和本次尝试的暂存。
+        // The first commit first saves the original claim and pending identifier used for recovery; work directory
+        // creation
+        // and this attempt's staging are allowed only after a successful commit.
         await commit();
         await privateDirectory(workParent);
         await mkdir(work, { mode: 0o700 });
@@ -610,7 +669,9 @@ export class ExecutionSupervisor {
         try {
             await commit();
         } catch (error) {
-            // 补写分配身份失败时保留已建的工作目录与暂存以供恢复核对，避免按可能已被替换的路径删除现场。
+            // When writing back the allocation identity fails, the created work directory and staging are kept for
+            // recovery
+            // reconciliation, avoiding deleting the scene by a path that may already have been replaced.
             await brokerDirectory?.close();
             throw error;
         }
@@ -636,9 +697,10 @@ export class ExecutionSupervisor {
         const privacyReporter = join(work, "node_modules/@veriq/runner-sdk/src/endpoint-json-reporter.js");
         let heartbeat!: Heartbeat;
         /**
-         * 第一次停止同步保存唯一操作，正在 await start 的调用也已经拥有后端登记而必须关闭准入；Darwin
-         * 预算在此夹紧租约剩余量减一秒，之后 catch 与正常收尾复用同一 promise，不先等待业务
-         * ACK 或退出再发送取消。
+         * The first stop synchronously saves the single operation, and a call already awaiting start also has a backend
+         * registration and must close admission; the Darwin budget here clamps to the remaining lease minus one second,
+         * after which catch and normal finish reuse the same promise and do not wait for a business ACK or exit before
+         * sending cancellation.
          */
         const stopOnce = (why: string) =>
             (stopOperation ??= this.terminateAttempt(
@@ -763,7 +825,9 @@ export class ExecutionSupervisor {
                 await write("execution.json", subject);
                 await write("bundle.json", descriptor);
             } else if (manifest.kind === "VALIDATE") await write("source/asset-snapshot.json", subject);
-            // 本地生成的用例文件只允许来自已批准发行的重新编译，远端旧包中的上下文与附加文件不会被直接写入任务目录。
+            // The locally generated case file may only come from recompilation of an approved release, and the context
+            // and
+            // extra files in a remote old bundle are not written directly into the task directory.
             for (const [path, bytes] of Object.entries(release.files)) await write(path, bytes);
             await write("subject.json", subject);
             const frozen = execution ?? JSON.parse(Buffer.from(subject).toString());
@@ -809,8 +873,12 @@ export class ExecutionSupervisor {
                     adapter.configuration.kind === "BROWSER_SSO",
             );
             if (browserSso && execution?.browser !== "chromium") throw new Error("SSO_SCOPE_UNAVAILABLE");
-            // 登录页和回跳地址可能在失败前进入浏览器证据，锁定角色采用浏览器认证时从进程启动起关闭原始制品。
-            // 仅有认证保护不得赋予读取数据集的权限，传输授权仍使用原来的冻结数据绑定判定。
+            // The login page and redirect address may enter browser evidence before a failure, and when the locked role
+            // uses
+            // browser authentication, raw artifacts are closed from process start.
+            // Only authentication protection must not grant permission to read datasets, and transport authorization
+            // still
+            // uses the original frozen data binding decision.
             const evidenceProtected = datasetProtected || browserSso === true;
             let loading = false,
                 compiled = false;
@@ -891,8 +959,10 @@ export class ExecutionSupervisor {
                         )
                     )
                         throw new Error("SECRET_NOT_FROZEN");
-                    // 只有引用与工作区及冻结凭据版本匹配时，才向控制面凭据接口发送设备授权和本次尝试的租约证明。
-                    // 该请求禁止重定向，设备授权头不会用于业务站点请求。
+                    // Only when the reference matches the workspace and the frozen credential version is the device
+                    // authorization and this attempt's lease proof sent to the control-plane credential interface.
+                    // That request forbids redirects, and the device authorization header is not used for business site
+                    // requests.
                     return this.resolveCredential(claim, reference, controller.signal);
                 }
                 if (message.type === "status")
@@ -1135,9 +1205,14 @@ export class ExecutionSupervisor {
             await commit();
             monitor.close();
             /**
-             * 源码浏览器端点只保留在本次宿主闭包；真实 CLI 与停止证明完成后，先从冻结 SDK 的纯标准库模块独立复核最终
-             * JSON，再允许下载证据读取、附件复制、哈希、元数据或完成提交，任何未知状态保留私有原始
-             * 报告而失败关闭。
+             * The source browser endpoint is kept only in this host closure; after the real CLI and stop proof
+             * complete,
+             * the
+             * final JSON is independently re-verified first from the frozen SDK's pure-standard-library module, and
+             * only
+             * then are evidence download reads, attachment copies, hashes, metadata, or completion submission allowed,
+             * with
+             * any unknown state keeping the private raw report and failing closed.
              */
             if (this.source && manifest.kind === "TEST" && !evidenceProtected) {
                 if (
@@ -1224,8 +1299,10 @@ export class ExecutionSupervisor {
                     try {
                         await copyFile(join(tmp, relative), join(work, name));
                     } catch (error) {
-                        // 取消可能在可选截图写出前关闭页面，因此仅忽略复制截图时找不到文件的错误，其他复制错误上报。
-                        // 必需的 Trace 由后续证据检查结算。
+                        // Cancellation may close the page before an optional screenshot is written, so only the
+                        // missing-file
+                        // error when copying a screenshot is ignored, and other copy errors are reported. The required
+                        // Trace is settled by the subsequent evidence check.
                         if (kind === "SCREENSHOT" && (error as NodeJS.ErrnoException).code === "ENOENT") continue;
                         throw error;
                     }
@@ -1369,8 +1446,12 @@ export class ExecutionSupervisor {
                 await commit();
             } catch {
                 /**
-                 * 正常进程停止仍由独立内核证明支持，但未派生结论不能跨越当前日志提交失败继续释放容量；
-                 * 保留失败返回值且不覆盖磁盘上可能仍是旧代际的内容，供下一次显式恢复重新核验。
+                 * Normal process stop is still supported by an independent kernel proof, but a non-derived conclusion
+                 * cannot
+                 * continue releasing capacity across a current journal commit failure; the failed return value is kept
+                 * and
+                 * the possibly old-generation content on disk is not overwritten, for the next explicit recovery to
+                 * re-verify.
                  */
                 if (stop.processStopScope === "NO_PROCESS_SPAWNED")
                     stop = {
@@ -1399,14 +1480,18 @@ export class ExecutionSupervisor {
                 dataCleanup ??= retainPrivateReports
                     ? "REPORT_RETAINED"
                     : await retireScratch(this.options.root, this.temporaryDirectory(), record, stop);
-                // 前次必要提交已经确认后才补记本机处置，避免收尾把未确认的停止状态随可选字段一起发布。
+                // Local disposition is recorded only after the previous necessary commit is confirmed, avoiding
+                // finishing
+                // that publishes an unconfirmed stop state together with optional fields.
                 if (journalCommitted) {
                     record.dataCleanup = dataCleanup;
                     try {
                         await this.journal(record);
                     } catch {
                         this.completed = undefined;
-                        // 可选补记失败时，本机提示仍使用已计算的保留状态，业务完成或失败结果已由各自路径结算。
+                        // When the optional backfill fails, the local prompt still uses the computed retention state,
+                        // and
+                        // the business completion or failure result has already been settled by its own path.
                     }
                 }
             }

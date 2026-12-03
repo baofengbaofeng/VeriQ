@@ -22,7 +22,8 @@ function id(bytes: number): string {
 }
 
 /**
- * 在命令、IPC 或后台作业的入口生成独立标识，在异步调用完成前保持同一个上下文。
+ * Generates an independent identifier at the entry of a command, IPC, or background job and keeps the same context
+ * until the asynchronous call completes.
  */
 export function withDiagnosticContext<T>(callback: (scope: DiagnosticContext) => T): T {
     const scope = { traceid: id(16), spanid: id(8) };
@@ -73,7 +74,8 @@ const logger = pino(
                 });
                 writeSync(2, `${line}\n`);
             } catch {
-                // 诊断目标在进程退出或重定向失败时可能不可写，此处吞掉输出错误以免打断正常业务和关闭流程。
+                // The diagnostic target may not be writable when the process exits or redirection fails; output errors
+                // are swallowed here so normal business and shutdown are not interrupted.
             }
         },
     },
@@ -116,14 +118,16 @@ const knownCodes = new Set([
 ]);
 
 /**
- * 仅保留明确已知的操作错误码，第三方异常不会因消息恰好是大写字符串而将原始内容混入诊断。
+ * Only explicitly known operation error codes are kept, and a third-party exception does not mix raw content into
+ * diagnostics just because its message happens to be an uppercase string.
  */
 export function diagnosticCode(error: unknown, fallback: string): string {
     return error instanceof Error && knownCodes.has(error.message) ? error.message : fallback;
 }
 
 /**
- * 业务日志把来源和事件合并到结构化字段，调用方必须预先筛选参数，排除请求正文、凭证及原始异常。
+ * Business logs merge the source and event into structured fields, and the caller must pre-filter parameters to exclude
+ * request bodies, credentials, and raw exceptions.
  */
 export function getLogger(source: string) {
     const log = (level: Level, event: string, fields: Fields = {}) =>
@@ -140,7 +144,8 @@ export function getLogger(source: string) {
 }
 
 /**
- * 仅在实际进程入口安装，吸收第三方 console 的普通消息，避免改变命令 stdout 和模块导入行为。
+ * Installs only at the actual process entry and absorbs ordinary messages from third-party console, avoiding changes to
+ * command stdout and module import behavior.
  */
 export function installDiagnosticConsole(source: string): void {
     const methods = {
@@ -176,7 +181,8 @@ export function installDiagnosticConsole(source: string): void {
 }
 
 /**
- * 只归一明确指定为第三方诊断的流，按完整行处理切分的 UTF-8，并限制无换行输入的占用。
+ * Normalizes only the streams explicitly designated as third-party diagnostics, processes split UTF-8 by complete
+ * lines, and bounds the space used by input without newlines.
  */
 export function captureDiagnostics(stream: Readable, source: string): void {
     const { location } = callerProvenance();
@@ -218,8 +224,11 @@ export function captureDiagnostics(stream: Readable, source: string): void {
 }
 
 /**
- * 仅供现有受信控制面使用。收到响应头即记录 HTTP 状态，实际正文和流的读取、校验及取消仍由调用者管理，避免额外消费响应。
- * 诊断只使用调用点提供的固定操作名和方法，不读取查询串、用户信息、请求正文或响应正文。
+ * For use only by the existing trusted control plane. It records the HTTP status as soon as response headers are
+ * received; reading, validating, and canceling the actual body and stream remain managed by the caller, avoiding extra
+ * consumption of the response.
+ * Diagnostics use only the fixed operation name and method provided at the call site and do not read the query string,
+ * user information, request body, or response body.
  */
 export async function diagnosticFetch(
     fetcher: (input: string, init?: RequestInit) => Promise<Response>,

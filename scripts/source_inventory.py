@@ -1,7 +1,9 @@
-"""共享源码库存只从 Git 的零字节分隔清单选择现有源码边界，保留已跟踪文件和未忽略新文件并记录可信注释适配状态。
+"""Select source boundaries from Git's zero-byte list and record tracked, non-ignored new files and adapter status.
 
-生成合同仍属于源码，仅由比例消费者按既有三条路径排除；列宽消费者不能继承该豁免。
-此处不猜测未知后缀或配置中的嵌入语言，相关混合边界须另行研究。
+The shared source inventory preserves tracked files and non-ignored new files and records trusted comment-adapter
+status. Generated contracts remain source and are excluded by the ratio consumer through the existing three paths only;
+the column-width consumer cannot inherit that exemption. This module does not guess unknown suffixes or embedded
+languages in configuration; related mixed boundaries require separate research.
 """
 
 from pathlib import Path
@@ -66,7 +68,11 @@ RANGED_FILE_LANGUAGES = {
 
 
 class SourceFile(TypedDict):
-    """每个已选文件保留原始路径与解析支持理由，生成身份只表达比例排除政策，不能让列宽检查丢弃实际源码。"""
+    """Keep each selected file's original path and parsing support reason for ratio and width consumers.
+
+    The generated identity expresses only the ratio exclusion policy; it must not cause width checks to discard real
+    source.
+    """
 
     path: Path
     language: str
@@ -75,7 +81,10 @@ class SourceFile(TypedDict):
 
 
 def inventory(root: Path) -> list[SourceFile]:
-    """从真实索引与未忽略文件枚举源码并标记可信语言适配，无法验证注释边界的输入保留路径和原因供比例消费者失败关闭。"""
+    """Enumerate source from the real index and non-ignored files, marking trusted language adapters.
+
+    Inputs whose comment boundaries cannot be verified retain their path and reason so the ratio consumer fails closed.
+    """
     output = subprocess.check_output(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=root,

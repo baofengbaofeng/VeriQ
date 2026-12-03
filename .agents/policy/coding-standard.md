@@ -1,722 +1,1029 @@
 # Coding Standard
 
-本文规定 VeriQ 的跨语言编码与工程要求，以及这些要求与产品约束冲突时的优先规则。语言细则以专项指南为准。
+This document defines VeriQ's cross-language coding and engineering requirements, and the precedence rules when these
+requirements conflict with product constraints. Language details follow the dedicated guides.
 
-## 目录
+## Contents
 
-- **编码** [1. 格式与工具](#1-格式与工具) · [2. 命名与标识](#2-命名与标识) · [3. 注释（中文）](#3-注释中文) · [4. 日志（英文）](#4-日志英文) · [5. 错误处理与失败关闭](#5-错误处理与失败关闭) · [6. 生成物与不可变产物](#6-生成物与不可变产物) · [7. 依赖与复用](#7-依赖与复用) · [8. 检查清单（提交前）](#8-检查清单提交前)
-- **工程** [9. 架构边界与扩展性](#9-架构边界与扩展性) · [10. 资产编译与不可变产物](#10-资产编译与不可变产物) · [11. 审计与执行事件](#11-审计与执行事件) · [12. 并发、幂等、状态与超时预算](#12-并发幂等状态与超时预算) · [13. 数据库与迁移](#13-数据库与迁移) · [14. 依赖与许可](#14-依赖与许可) · [15. 文档、契约与 API 兼容性](#15-文档契约与-api-兼容性) · [16. 错误处理与可观测性](#16-错误处理与可观测性) · [17. 出站网络与外部集成](#17-出站网络与外部集成)
+- **Coding** [1. Format and Tools](#1-format-and-tools) · [2. Naming and Identifiers](#2-naming-and-identifiers) ·
+  [3. Comments (English)](#3-comments-english) · [4. Logs (English)](#4-logs-english) ·
+  [5. Error Handling and Fail Closed](#5-error-handling-and-fail-closed) ·
+  [6. Generated Artifacts and Immutable Outputs](#6-generated-artifacts-and-immutable-outputs) ·
+  [7. Dependencies and Reuse](#7-dependencies-and-reuse) · [8. Checklist (Before Commit)](#8-checklist-before-commit)
+- **Engineering** [9. Architecture Boundaries and Extensibility](#9-architecture-boundaries-and-extensibility) ·
+  [10. Asset Compilation and Immutable Artifacts](#10-asset-compilation-and-immutable-artifacts) ·
+  [11. Audit and Execution Events](#11-audit-and-execution-events) ·
+  [12. Concurrency, Idempotency, State and Timeout Budgets](#12-concurrency-idempotency-state-and-timeout-budgets) ·
+  [13. Database and Migrations](#13-database-and-migrations) ·
+  [14. Dependencies and Licensing](#14-dependencies-and-licensing) ·
+  [15. Documentation, Contracts and API Compatibility](#15-documentation-contracts-and-api-compatibility) ·
+  [16. Error Handling and Observability](#16-error-handling-and-observability) ·
+  [17. Outbound Network and External Integrations](#17-outbound-network-and-external-integrations)
 
-## 1. 格式与工具
+## 1. Format and Tools
 
-- 缩进：可编程源码一律 **4 个空格**；禁止 Tab（`.editorconfig` 明确例外除外，如 `Makefile`）。
-- 源码须遵守[显示列宽硬上限](#11-显示列宽的统一计算)。Prettier 的 `printWidth: 120` 只是排版目标，硬上限由显示列宽检查器判定。
-- 字符集与换行：UTF-8、LF、文件末换行；遵守仓库根 `.editorconfig`。
-- Python：静态检查使用 pylint，并配合 pylintrc；格式化使用 Black 或 Pyink。风格细节遵循《Python 编码规范》。
-- TypeScript/JavaScript：以 Biome / Prettier / `tsc` 为准；风格细节遵循《TypeScript/JavaScript 编码规范》。
-- C/C++ 原生代码：4 空格；与所属平台 native 模块既有风格保持一致，新增文件不得引入 Tab。
-- 禁止为「临时」或「占位」代码另立宽松格式标准。
+- Indentation: programmatic source code always uses **4 spaces**; tabs are prohibited (except explicit exceptions in
+  `.editorconfig`, such as `Makefile`).
+- Source must obey the [display-column hard limit](#11-unified-display-column-width-calculation). Prettier's
+  `printWidth: 120` is only a layout target; the hard limit is determined by the display-column checker.
+- Character set and newlines: UTF-8, LF, newline at end of file; follow the repository root `.editorconfig`.
+- Python: static analysis uses pylint with pylintrc; formatting uses Black or Pyink. Style details follow the
+  "Python Coding Standard".
+- TypeScript/JavaScript: defer to Biome / Prettier / `tsc`; style details follow the
+  "TypeScript/JavaScript Coding Standard".
+- C/C++ native code: 4 spaces; keep consistent with the existing style of the platform's native module; new files must
+  not introduce tabs.
+- Do not establish a separate looser format standard for "temporary" or "placeholder" code.
 
-### 1.1 显示列宽的统一计算
+### 1.1 Unified Display-Column Width Calculation
 
-源码及注释每个物理行最多 **120 个显示列**，与 IDE 中等宽字体的 120 列标尺采用同一口径。
-显示列数与 Unicode 字符个数、UTF-8 字节数和 JavaScript UTF-16 长度分别计算。
+Each physical line of source and comments is at most **120 display columns**, using the same measure as an IDE's
+120-column ruler in a monospace font. Display columns are computed separately from Unicode character count, UTF-8 byte
+count, and JavaScript UTF-16 length.
 
-- ASCII 和普通窄字符占 1 列；中文及 Unicode East Asian Width 为 W/F 的字符占 2 列。
-- 组合附加符号（Mn/Me）与格式字符（Cf）不额外占列；模糊宽度 A 按 1 列。
-- 行首缩进、标点、引号、注释分隔符都计入；换行符不计入。
-- Tab 推进到下一个 4 列制表位，但不得用 Tab 绕过既有的空格缩进要求。
-- `// ` 加 59 个汉字是 121 列，必须换行；60 个汉字正文恰好是 120 列。
-- 代码、注释、docstring、导入语句和生成源码均适用，不能用禁用检查或转义中文来隐藏超限。
+- ASCII and ordinary narrow characters occupy 1 column; Chinese characters and characters whose Unicode East Asian Width
+  is W/F occupy 2 columns.
+- Combining marks (Mn/Me) and format characters (Cf) add no columns; Ambiguous width A counts as 1 column.
+- Leading indentation, punctuation, quotes and comment delimiters all count; newline characters do not.
+- A tab advances to the next 4-column tab stop, but tabs must not be used to bypass the existing space-indentation
+  requirement.
+- `// ` plus 59 Chinese characters is 121 columns and must wrap; a body of 60 Chinese characters is exactly
+  120 columns.
+- Applies to code, comments, docstrings, import statements and generated source; overruns cannot be hidden by disabling
+  checks or escaping wide characters.
 
-运行 `python3 scripts/line_width.py` 或 `pnpm lint:width` 检查全仓源码。
-检查范围包括测试、夹具、构建脚本、原生代码和安装脚本；生成源码须修正生成器并重新生成。
-Markdown 正文、数据 Schema、依赖锁文件和第三方依赖不属于此源码扫描范围。
-这些文件中的源码示例仍须在编写和审查时遵守同一列宽口径。
+Run `python3 scripts/line_width.py` or `pnpm lint:width` to check all repository source.
+The scope includes tests, fixtures, build scripts, native code and installation scripts; generated source must be fixed in
+the generator and regenerated. Markdown bodies, data schemas, dependency lockfiles and third-party dependencies are not
+part of this source scan. Source examples inside those files must still follow the same column measure when written and
+reviewed.
 
-Prettier、Black/Pyink、Ruff 的行宽参数只是排版目标，不能保证长注释和字符串符合显示列上限。
-不得通过 IDE 自动软换行冒充源码已换行；超限必须在源码中实际断行。
-注释行适用同一上限，超出部分须换行。代码应在合法语法边界断行。字符串须保持运行时内容，不能给 SQL、快照或模板引入换行。
+Line-width settings in Prettier, Black/Pyink and Ruff are only layout targets and cannot guarantee that long comments and
+strings meet the display-column limit. Do not pass off IDE automatic soft wrapping as wrapped source; overruns must be
+broken for real in the source. Comment lines use the same limit, and the overflow must be wrapped. Code should break at
+legal syntax boundaries. Strings must preserve runtime content and must not introduce newlines into SQL, snapshots or
+templates.
 
-### 1.2 注释正文长度
+### 1.2 Comment Body Length
 
-注释长度只统计去掉缩进、注释分隔符、行前缀和首尾空白后的有效正文，与显示列数分别计算。
-独立单行注释及每个注释块的首行有效正文为 **40～120 个 Unicode 字符**。块注释续行不设 40 字符下限。
-必须同时满足正文长度与[整行显示列宽](#11-显示列宽的统一计算)。不得凑字、填空白或删除关键说明来满足机械检查。
+Comment length counts only the effective body after removing indentation, comment delimiters, line prefixes and leading
+or trailing whitespace, and is computed separately from display columns. Standalone single-line comments and the first
+line's effective body of each comment block are **40–120 Unicode characters**. Continuation lines of block comments
+have no 40-character lower bound. Both body length and the
+[whole-line display-column width](#11-unified-display-column-width-calculation) must be satisfied. Do not pad words or
+whitespace, or delete key explanations, merely to satisfy mechanical checks.
 
-## 2. 命名与标识
+## 2. Naming and Identifiers
 
-- 产品名人类可读形式为 **VeriQ**；技术标识保持小写：`veriq`、`@veriq/*`、`veriq_server`。
-- Python：模块/包/函数用 `snake_case`；类用 `PascalCase`；常量用 `UPPER_SNAKE_CASE`（与 PY 指南一致）。
-- TypeScript：遵循 TS 指南的命名约定；导出符号须可被公开 API 注释与契约生成覆盖。
-- 项目数据库表使用 `veriq_` 前缀，项目版本表为 `veriq_schema_version`，Django 框架登记表为 `django_migrations`。
-- 进程名：`veriq` / `veriq_agent` / `veriq_runner`（CLI 可 `veriq_cli`）须对应真实 OS 进程名。
+- The human-readable product name is **VeriQ**; technical identifiers stay lowercase: `veriq`, `@veriq/*`, `veriq_server`.
+- Python: modules/packages/functions use `snake_case`; classes use `PascalCase`; constants use `UPPER_SNAKE_CASE`
+  (consistent with the PY guide).
+- TypeScript: follow the naming conventions in the TS guide; exported symbols must be coverable by public API comments and
+  contract generation.
+- Project database tables use the `veriq_` prefix; the project version table is `veriq_schema_version`; the Django
+  framework registry table is `django_migrations`.
+- Process names: `veriq` / `veriq_agent` / `veriq_runner` (the CLI may be `veriq_cli`) must correspond to the real OS
+  process names.
 
-## 3. 注释（中文）
+## 3. Comments (English)
 
-- 源码注释（模块说明、公开 API 文档串、关键路径旁注）一律**中文**；产品名与技术标识可保留原文。
-- 注释覆盖率必须 **> 40%**（注释行 / (注释行 + 非空代码行)）；仅排除生成物与 vendored 依赖。
-- 每条注释解释**此处**职责、不变量、失败关闭点或非显而易见取舍；禁止套话灌水。
-- 公开方法、公开类、公开接口/类型、导出函数必须有中文注释；核心分支与执行路径须覆盖。
-- 独立单行注释及块注释首行有效正文须含中文。注释须遵守[正文长度](#12-注释正文长度)与[显示列宽](#11-显示列宽的统一计算)要求，禁止空洞短标题与无信息填充。
-- 测试注释以行为说明为主，不要灌水。
-- 机械检查：`scripts/comment_audit.py`（正文/覆盖率）、`scripts/comment_blocks.py`（块排版）与 `scripts/line_width.py`（显示列宽）。自动通过不代替人工质量审查。
+- Source comments (module descriptions, public API docstrings, critical-path inline notes) are always **English**; product
+  names and technical identifiers may remain as-is.
+- Comment coverage must be **> 40%** (comment lines / (comment lines + non-blank code lines)); only generated artifacts and
+  vendored dependencies are excluded.
+- Every comment explains the responsibility **here**, an invariant, a fail-closed point, or a non-obvious tradeoff;
+  boilerplate padding is prohibited.
+- Public methods, public classes, public interfaces/types and exported functions must have English comments; core branches
+  and execution paths must be covered.
+- Standalone single-line comments and the first line's effective body in block comments must contain English. Comments
+  must meet the [body length](#12-comment-body-length) and
+  [display column width](#11-unified-display-column-width-calculation) requirements; empty short titles and
+  uninformative padding are prohibited.
+- Test comments focus on describing behavior; do not pad them.
+- Mechanical checks: `scripts/comment_audit.py` (body/coverage), `scripts/comment_blocks.py` (block layout) and
+  `scripts/line_width.py` (display columns). An automatic pass does not replace human quality review.
 
-在仓库根运行 `uv run --project srv --frozen --no-sync python scripts/comment_audit.py --output /tmp/veriq-comment-audit.json`。
-注释审计独立于 `pnpm lint`。报告须覆盖全部应计源码，注释覆盖率严格大于 40%，并通过正文检查。
+Run the following at the repository root:
+`uv run --project srv --frozen --no-sync python scripts/comment_audit.py --output /tmp/veriq-comment-audit.json`.
+The comment audit is independent of `pnpm lint`. The report must cover all countable source, comment coverage must be
+strictly greater than 40%, and the body checks must pass.
 
-经成熟解析器确认上下文且有实际工具行为证据的固定词元按功能代码计量，贡献 `C=0`，原文保留在非空物理代码行 `K`。
-词元和同行普通说明均须满足显示列宽，普通说明继续独立计量和检查正文。排版器保留的 pragma 前缀没有计量效力。
-已支持词元和资格条件见[工具语法计量 ADR](../../docs/decisions/0028-工具语法计量.md)、[行尾类型检查指令计量 ADR](../../docs/decisions/0030-行尾类型检查指令计量.md)和[可信注释解析器 ADR](../../docs/decisions/0026-可信注释解析器.md)。
+Fixed tokens whose context is confirmed by a mature parser and that have actual tool behavior evidence are counted as
+functional code, contributing `C=0`, with their original text retained on non-empty physical code lines `K`. Tokens and
+ordinary same-line explanations must both satisfy the display-column width; ordinary explanations continue to be counted
+and body-checked independently. Pragma prefixes preserved by formatters have no counting effect. For supported tokens
+and eligibility conditions see the [Tool Syntax Accounting ADR](../../docs/decisions/0028-工具语法计量.md), the
+[End-of-Line Type Checking Directive Accounting ADR](../../docs/decisions/0030-行尾类型检查指令计量.md) and the
+[Trusted Comment Parser ADR](../../docs/decisions/0026-可信注释解析器.md).
 
-### 3.1 独立块注释的固定形状
+### 3.1 Fixed Shape of Standalone Block Comments
 
-C 风格的独立文档块始终将开闭分隔符各自放在一行，即使原先能放进单行也须展开。
-正文从下一行的 ` * ` 开始；空正文段落使用 ` *`。分隔符与周围代码保持同级缩进。
-普通独立 `/*` 说明块及 `/*!` 许可块也遵守相同形状，并保留各自的开头标记。
+C-style standalone documentation blocks always place the opening and closing delimiters each on their own line, expanding
+them even when they could fit on a single line. The body starts with ` * ` on the next line; empty body paragraphs use
+` *`. Delimiters keep the same indentation as the surrounding code. Ordinary standalone `/*` explanation blocks and `/*!`
+license blocks follow the same shape and keep their respective opening marker.
 
 ```ts
 /**
- * 使用真实临时文件验证导出副本在成功、取消及查看器失败后均被回收，同时保证原始证据字节不受影响。
- * 续行可以更短，不能为凑够字符数而填充空话。
+ * Verify with real temporary files that exported copies are reclaimed after success, cancellation and viewer failure,
+ * while ensuring the original evidence bytes are unaffected.
+ * Continuation lines may be shorter; do not pad with empty words merely to reach the character count.
  */
 ```
 
-禁止让正文紧随 `/**`，或让 `*/` 与最后一句正文共用一行。
-“首行正文”是上例的第一条有效说明，不能把独占分隔符行当作长度不足的注释。
-Python 的 `#` 和三引号文档串保持本语言语法，不改成 C 风格块。
-行内类型注解、编译器/格式化指令等工具语法保持原位置，避免自动分号或指令语义变化。
-字符串、模板、正则及有意测试注释文本的夹具内容不属于源码真实注释，不能靠正则全文替换。
+Do not let the body immediately follow `/**`, or let `*/` share a line with the last body sentence. The "first-line body"
+is the first effective explanation in the example above; a delimiter-only line must not be treated as an under-length
+comment. Python `#` comments and triple-quoted docstrings keep this language's syntax and are not converted to C-style
+blocks. Inline type annotations, compiler/formatter directives and other tool syntax stay in place to avoid automatic
+semicolon or directive semantic changes. Strings, templates, regular expressions, and fixture content that intentionally
+tests comment text are not real source comments and must not be handled by whole-text regex replacement.
 
-在仓库根运行 `pnpm lint:comments`，通过锁定的 Python 环境调用 `scripts/comment_blocks.py` 检查所有源码中的此类块。
-生成源码也须检查；修复生成器并重新生成，禁止手改生成文件。
-块排版与正文长度、内容质量、注释覆盖率分别检查，不能用新增分隔符空行抬高覆盖率。
+Run `pnpm lint:comments` at the repository root, which invokes `scripts/comment_blocks.py` through the pinned Python
+environment to check such blocks in all source. Generated source must also be checked; fix the generator and regenerate;
+never edit generated files by hand. Block layout, body length, content quality and comment coverage are checked
+separately; do not inflate coverage with added delimiter blank lines.
 
-## 4. 日志（英文）
+## 4. Logs (English)
 
-- logger、诊断 print、结构化 log event 的 message 字段必须使用**英文**。
-- 请求体、领域数据、用户输入中的其它语言可以原样保留。
-- 禁止在日志中输出密钥、token、Cookie、密码、完整凭证或未脱敏的隐私字段。
+- The message field of loggers, diagnostic prints and structured log events must be **English**.
+- Other languages in request bodies, domain data and user input may be preserved as-is.
+- Never output secrets, tokens, Cookies, passwords, complete credentials or unredacted privacy fields in logs.
 
-## 5. 错误处理与失败关闭
+## 5. Error Handling and Fail Closed
 
-- 关键路径失败关闭（fail closed）：授权失败、租约/fencing 失效、停止证明不确定、签名校验失败等，不得「尽量继续」。
-- 禁止宽泛 `except Exception` / `catch (e)` 后静默吞掉；若必须捕获，须记录英文日志并明确降级或失败语义。
-- 不确定状态须进入隔离/人工恢复路径，不得伪造成功。
+- Critical paths fail closed: authorization failure, lease/fencing invalidation, uncertain stop proof, signature
+  verification failure and similar must not "try to continue as much as possible".
+- Do not silently swallow exceptions after a broad `except Exception` / `catch (e)`; if catching is necessary, log in
+  English and clearly define the degradation or failure semantics.
+- Uncertain states must enter an isolation/manual-recovery path; never fake success.
 
-## 6. 生成物与不可变产物
+## 6. Generated Artifacts and Immutable Outputs
 
-- DSL 可编辑；由编译器生成的 TypeScript 等产物视为**不可变**，禁止手改后当作源码提交（除非任务明确是调整生成器并重新生成）。
-- 契约生成文件（如 `*.generated.ts`）只能通过正式 generate 流程更新，并与 Schema/OpenAPI/样例一并提交。
-- 前端生产静态资源经 stage 进入 `srv/static/dist`；不得把密钥打进前端产物。
+- The DSL is editable; artifacts such as TypeScript generated by the compiler are treated as **immutable**, and must not
+  be manually edited and committed as source (unless the task is explicitly to adjust the generator and regenerate).
+- Contract-generated files (such as `*.generated.ts`) may be updated only through the formal generate flow and must be
+  committed together with the Schema/OpenAPI/samples.
+- Frontend production static resources are staged into `srv/static/dist`; never embed secrets in frontend artifacts.
 
-## 7. 依赖与复用
+## 7. Dependencies and Reuse
 
-- 优先成熟第三方库；禁止自研密码学、浏览器等待、Cron、schema/迁移框架、通用报告引擎。
-- 新增依赖须符合[依赖与许可](#14-依赖与许可)，并与锁定工程基线一致。
+- Prefer mature third-party libraries; do not build your own cryptography, browser waits, Cron, schema/migration framework
+  or generic report engine.
+- New dependencies must comply with [Dependencies and Licensing](#14-dependencies-and-licensing) and remain consistent with
+  the locked engineering baseline.
 
-## 8. 检查清单（提交前）
+## 8. Checklist (Before Commit)
 
-- [ ] 缩进与 `.editorconfig` 一致
-- [ ] 已运行显示列宽检查，代码、导入与注释的每个物理行均符合[显示列宽要求](#11-显示列宽的统一计算)
-- [ ] 触及语言的 lint/format/typecheck 已通过
-- [ ] 公开 API 与关键路径有合格中文注释，符合[正文长度](#12-注释正文长度)及[显示列宽](#11-显示列宽的统一计算)要求
-- [ ] 涉及源码或计量工具时，已独立运行注释审计，报告计量完整，注释覆盖率严格大于 40%，正文检查通过
-- [ ] 日志为英文且无敏感信息
-- [ ] 未手改不可变生成物；契约变更已重新生成
-- [ ] 未引入与 PY/TS 指南或本总则冲突的风格例外
+- [ ] Indentation is consistent with `.editorconfig`
+- [ ] The display-column-width check has been run, and every physical line of code, imports and comments meets the
+  [display-column requirement](#11-unified-display-column-width-calculation)
+- [ ] Lint/format/typecheck for the touched languages pass
+- [ ] Public APIs and critical paths have adequate English comments meeting the
+  [body length](#12-comment-body-length) and [display column width](#11-unified-display-column-width-calculation)
+  requirements
+- [ ] When source or accounting tools are involved, the comment audit has been run independently, the report
+  accounting is complete, comment coverage is strictly greater than 40%, and body checks pass
+- [ ] Logs are English and contain no sensitive information
+- [ ] No immutable generated artifact was edited by hand; contract changes have been regenerated
+- [ ] No style exceptions conflicting with the PY/TS guides or this general standard were introduced
 
-## 9. 架构边界与扩展性
+## 9. Architecture Boundaries and Extensibility
 
-固定模块职责与依赖方向，使新功能可扩展而不侵蚀控制面/执行面分离。
+Fix module responsibilities and dependency direction so that new features remain extensible without eroding the
+control-plane/execution-plane separation.
 
-### 9.1 分层与方向
+### 9.1 Layering and Direction
 
-主要源码依赖方向如下。
+The main source dependency direction is as follows.
 
 ```text
-web、desktop → packages/ui、packages/contracts
-desktop → web、runtime
-desktop → packages/compiler、packages/runner-sdk
-runtime → packages/compiler、packages/runner-sdk、packages/contracts
-packages/compiler、packages/runner-sdk → packages/contracts
+web, desktop → packages/ui, packages/contracts
+desktop → web, runtime
+desktop → packages/compiler, packages/runner-sdk
+runtime → packages/compiler, packages/runner-sdk, packages/contracts
+packages/compiler, packages/runner-sdk → packages/contracts
 ```
 
-HTTP 调用方向如下。
+The HTTP call direction is as follows.
 
 ```text
-Web、桌面宿主 → srv（平台 API）
-云端 Runtime、桌面 Agent → srv（领取、心跳、回报）
-srv → 获批 HTTP 数据源
-Runtime 执行引擎 → 被测系统及其 fixture 服务
+Web, desktop host → srv (platform API)
+Cloud Runtime, desktop Agent → srv (claim, heartbeat, report)
+srv → approved HTTP data sources
+Runtime execution engine → system under test and its fixture services
 ```
 
-- 控制面在 Python 中校验共享 Schema，不依赖前端或执行包运行。HTTP 调用方与服务端按契约交互。
-- 控制面 **不得** 依赖 Playwright、Chrome、Electron、桌面原生模块才能启动或完成核心 API。
-- Web/Desktop UI **不得** 直连数据库或读取服务端私有密钥存储。
-- `packages/contracts` 保持无业务副作用；生成类型可被各端依赖，但契约包不反向依赖 apps。
-- 禁止为图省事引入循环依赖（例如 runtime ↔ srv 共享可变单例）。
+- The control plane validates shared Schemas in Python and does not depend on the frontend or execution packages to run.
+  HTTP callers and the server interact according to the contract.
+- The control plane **must not** depend on Playwright, Chrome, Electron or desktop native modules to start or complete core
+  APIs.
+- Web/Desktop UI **must not** connect directly to the database or read server-side private key stores.
+- `packages/contracts` stays free of business side effects; generated types may be depended on by all ends, but the
+  contract package must not reverse-depend on apps.
+- Do not introduce circular dependencies for convenience (for example, a mutable singleton shared between runtime and
+  srv).
 
-### 9.2 职责边界
+### 9.2 Responsibility Boundaries
 
-| 模块 | 应做 | 不应做 |
+| Module | Should Do | Should Not Do |
 | --- | --- | --- |
-| `srv` | 认证、Workspace、队列、契约校验、静态托管、获批 HTTP 数据源读取 | 跑浏览器测试、内嵌 Node 执行引擎 |
-| `runtime` | 领取任务、编译执行、本地持久化、停止证明 | 实现第二套结果协议或绕过 fencing |
-| `desktop` | GUI、白名单 IPC、本地打包资源与历史报告读取 | 用远程网页代替本地 GUI，或把 Electron Node 当测试引擎 |
-| `packages/compiler` | DSL → 不可变 TS | 执行测试或访问用户密钥 |
-| `packages/runner-sdk` | 确定性执行与事件 | 产品级重试策略（重试归 VeriQ） |
+| `srv` | Authentication, Workspace, queues, contract validation, static hosting, approved HTTP data source reads | Run browser tests, embed a Node execution engine |
+| `runtime` | Claim tasks, compile and execute, local persistence, stop proof | Implement a second result protocol or bypass fencing |
+| `desktop` | GUI, allowlisted IPC, local packaged resources and historical report reads | Replace the local GUI with a remote web page, or use Electron's Node as the test engine |
+| `packages/compiler` | DSL → immutable TS | Execute tests or access user keys |
+| `packages/runner-sdk` | Deterministic execution and events | Product-level retry policy (retries belong to VeriQ) |
 
-### 9.3 扩展点偏好
+### 9.3 Extension Point Preferences
 
-- 新能力优先：契约字段扩展 → 服务适配 → Runtime 能力声明 → UI，而不是先做 UI 假页面。
-- 平台差异收敛到 native/adapter 层；共享业务代码不复制成多份「几乎一样」的实现。
-- 存储后端（本地文件 / S3 等）以适配器隔离；业务服务不散落 SDK 调用。
-- AI Provider 以适配器接入；确定性主路径在无 Provider 时完整可用。
+- For new capabilities, prefer: contract field extension → service adaptation → Runtime capability declaration → UI,
+  rather than building fake UI pages first.
+- Platform differences converge into the native/adapter layer; shared business code is not copied into multiple "almost
+  identical" implementations.
+- Storage backends (local files/S3 etc.) are isolated behind adapters; business services do not scatter SDK calls.
+- AI Providers are integrated through adapters; the deterministic main path is fully usable without a Provider.
 
-### 9.4 配置与特性开关
+### 9.4 Configuration and Feature Flags
 
-- 配置经统一设置加载与校验；禁止散落魔法常量且无文档。
-- 特性开关不得绕过授权或签名校验。
-- 环境相关 URL、域名约束等属于环境资产，不硬编码进执行快照逻辑之外的随意位置。
+- Configuration is loaded and validated through unified settings; do not scatter magic constants without documentation.
+- Feature flags must not bypass authorization or signature verification.
+- Environment-specific URLs, domain constraints and similar are environment assets and must not be hardcoded arbitrarily
+  outside execution-snapshot logic.
 
-### 9.5 代码质量与可扩展性
+### 9.5 Code Quality and Extensibility
 
-- 新模块保持小而可测；公共入口有中文注释说明不变量。
-- 避免「工具类万能桶」导致边界消失。
-- 复制粘贴第三次出现的逻辑应抽到正确层（contracts / domain service / adapter），而不是继续分叉。
+- New modules stay small and testable; public entry points have English comments describing invariants.
+- Avoid "utility god buckets" that erase boundaries.
+- Logic that appears for the third time should be extracted to the correct layer (contracts / domain service / adapter)
+  rather than forked further.
 
-### 9.6 检查清单
+### 9.6 Checklist
 
-- [ ] 未把执行引擎依赖引入控制面
-- [ ] 依赖方向符合分层；无新的循环依赖
-- [ ] 平台差异在适配层；契约先于 UI
-- [ ] 扩展未削弱授权/签名/停止等不变量
+- [ ] No execution-engine dependency was introduced into the control plane
+- [ ] Dependency direction follows the layering; no new circular dependencies
+- [ ] Platform differences are in the adapter layer; contracts precede UI
+- [ ] Extensions do not weaken invariants such as authorization/signing/stop proof
 
-## 10. 资产编译与不可变产物
+## 10. Asset Compilation and Immutable Artifacts
 
-约束 DSL、校验、编译、发布与执行快照，保证可复现执行并防止「改生成物」或「跑最新草稿」破坏确定性。
+Constrain the DSL, validation, compilation, publication and execution snapshot to guarantee reproducible execution and
+prevent "editing generated artifacts" or "running the latest draft" from breaking determinism.
 
-首版只交付联网执行。F12 离线任务、签名离线包的产品交付、离线结果导入及对应验收退出 MVP。生产入口仅提供联网执行、历史离线包元数据和历史报告读取，旧协议及持久数据保留用于兼容。数据集无离线导出例外或管理员开关。适用边界见[契约说明](../../docs/公共契约.md#联网静态数据传输)。
+The first release delivers online execution only. F12 offline tasks, product delivery of signed offline packages,
+offline result import and their acceptance leave the MVP. Production entry points provide only online execution,
+historical offline package metadata and historical report reads; old protocols and persisted data are retained for
+compatibility. Datasets have no offline export exception or administrator switch. For the applicable boundary see the
+[contract note](../../docs/公共契约.md#联网静态数据传输).
 
-### 10.1 源与产物
+### 10.1 Sources and Artifacts
 
-| 类型 | 可变性 | 规则 |
+| Type | Mutability | Rules |
 | --- | --- | --- |
-| DSL / 资源草稿 | 可编辑 | 经校验与权限控制；不直接当作生产执行真源 |
-| 已发布版本 | 不可变 | 禁止原地修改；变更走新版本 |
-| 编译生成的 TypeScript | 不可变产物 | 禁止手改后提交充源码；只通过编译器生成 |
-| 执行快照 | 冻结 | 冻结资产、引擎、环境、数据版本与行键、角色和浏览器等执行身份 |
+| DSL / resource draft | Editable | Through validation and permission control; not directly used as the production execution source of truth |
+| Published version | Immutable | No in-place modification; changes go through a new version |
+| Compiler-generated TypeScript | Immutable artifact | Do not manually edit and commit as source; generate only through the compiler |
+| Execution snapshot | Frozen | Freezes assets, engine, environment, data version and row keys, roles, browser and other execution identities |
 
-### 10.2 校验与发布
+### 10.2 Validation and Publication
 
-- 发布前须通过契约/业务校验；失败不得发布。
-- 受信编译完成回执须校验设备、租约/fencing、引擎清单与上传完整性（按规格）。
-- 禁止把「仅排队成功」当成「已验证发布」。
-- 版本内容 hash（如 sha256）必须可核验；篡改即失败关闭。
+- Publication must pass contract/business validation; failure must not publish.
+- A trusted compilation completion receipt must verify the device, lease/fencing, engine inventory and upload completeness
+  (per the specification).
+- Do not treat "queued successfully only" as "verified published".
+- The version content hash (such as sha256) must be verifiable; tampering fails closed.
 
-### 10.3 执行确定性
+### 10.3 Execution Determinism
 
-- Runner 执行已冻结的快照，使用锁定引擎。正式运行使用已发布资产。联网 DEBUG 可使用经可信 Runtime 验证的不可变草稿候选，验证成功后才生成可执行清单。验证失败按真实终态结束，禁止回退到可变草稿或工作区最新文件。详见[统一队列与验证边界](../../docs/decisions/0010-统一队列与围栏执行.md)。
-- Playwright 产品路径 `retries=0`。整用例重试及聚合结果按[重试规则](#126-重试)处理。
-- 断言真值来自版本化预期，禁止把当次实际值写回并冒充基线（除非明确的基线更新流程且经审核）。
+- The Runner executes the frozen snapshot with the locked engine. Formal runs use published assets. Online DEBUG may use
+  an immutable draft candidate verified by a trusted Runtime, and an executable manifest is generated only after
+  successful verification. A verification failure ends with the real final state; do not fall back to the mutable draft or
+  the workspace's latest files. For details see
+  [Unified Queue and Verification Boundary](../../docs/decisions/0010-统一队列与围栏执行.md).
+- Playwright product paths use `retries=0`. Whole-case retries and aggregated results follow
+  [retry rules](#126-retry).
+- Assertion truth comes from versioned expectations; never write the current actual value back and pass it off as the
+  baseline (unless there is an explicit baseline update process and it has been reviewed).
 
-### 10.4 引擎与依赖闭包
+### 10.4 Engine and Dependency Closure
 
-- 执行依赖版本化。历史签名离线包的兼容验证继续核对签名、清单、精确闭包与文件摘要，信任根须独立建立。历史验证不开放首版新签发、下载、导入或执行入口。详见[历史离线包的信任边界](../../docs/decisions/0016-离线资源包边界.md)。
-- 引擎候选与晋升身份不可覆盖；桌面升级不得静默替换测试引擎。
-- Node 24 执行引擎与 Electron 内嵌运行时分离。
+- Execution dependencies are versioned. Compatibility verification of historical signed offline packages continues to
+  check signatures, manifests, exact closures and file digests, and the trust root must be established independently.
+  Historical verification does not open new issuance, download, import or execution entry points for the first release.
+  For details see
+  [Trust Boundary of Historical Offline Packages](../../docs/decisions/0016-离线资源包边界.md).
+- Engine candidate and promotion identities must not be overwritten; desktop upgrades must not silently replace the test
+  engine.
+- The Node 24 execution engine is separate from the Electron embedded runtime.
 
-### 10.5 Fixture 与数据
+### 10.5 Fixture and Data
 
-- Fixture 准备/清理幂等；崩溃可补偿。
-- 业务身份与平台登录身份分离；清理失败影响 outcome（不得无声忽略）。
-- 联网执行时静态行正文及 HTTP 映射值经当前授权通道进入受控执行进程内存。生成源码、下载产物、验证与执行工作目录、IPC 持久缓存、SQLite、日志和本地报告均不得存入数据正文。可能回显无法可靠脱敏数据的截图、Trace 或其他证据按任务禁止采集。
-- 以冻结版本和摘要校验数据，受控临时内存超限须返回明确错误。正常结束、失败、取消、租约到期和崩溃恢复均须核验清理及进程状态。含正文的历史编译包必须从原冻结依赖重新验证为兼容的联网产物后才可执行。详见[联网静态数据传输契约](../../docs/公共契约.md#联网静态数据传输)。
+- Fixture preparation/cleanup is idempotent; crashes are compensable.
+- Business identity is separate from platform login identity; cleanup failures affect the outcome (must not be silently
+  ignored).
+- During online execution, static row bodies and HTTP mapping values enter controlled execution-process memory through
+  the current authorized channel. Generated source, downloaded artifacts, validation and execution working directories,
+  IPC persistent caches, SQLite, logs and local reports must not store data bodies. Screenshots, Traces or other evidence
+  that may echo data that cannot be reliably redacted are prohibited from collection per the task.
+- Validate data with the frozen version and digest; a controlled temporary-memory overrun must return an explicit error.
+  Normal completion, failure, cancellation, lease expiry and crash recovery must all verify cleanup and process state.
+  Historical compiled packages containing bodies must be re-verified from the original frozen dependencies as compatible
+  online artifacts before execution. For details see the
+  [Online Static Data Transfer Contract](../../docs/公共契约.md#联网静态数据传输).
 
-### 10.6 检查清单
+### 10.6 Checklist
 
-- [ ] 未手改生成 TS 或已发布版本内容
-- [ ] 执行路径绑定快照 hash/引擎身份
-- [ ] 校验失败与回执失败均失败关闭
-- [ ] 涉及历史离线包时已保留闭包与签名校验，未开放首版离线执行、签发、下载或导入路径
-- [ ] 联网数据集正文未进入本地持久产物，清理和证据策略符合规格
+- [ ] No generated TS or published version content was manually edited
+- [ ] Execution paths bind the snapshot hash/engine identity
+- [ ] Validation failures and receipt failures both fail closed
+- [ ] When historical offline packages are involved, closure and signature verification are preserved, and no first-release
+  offline execution, issuance, download or import path is opened
+- [ ] Online dataset bodies did not enter local persistent artifacts, and cleanup and evidence policies meet the
+  specification
 
-## 11. 审计与执行事件
+## 11. Audit and Execution Events
 
-约束审计日志、执行事件流与实时通知的完整性、授权与可靠性，支撑追责与可观测性。
+Constrain the integrity, authorization and reliability of audit logs, execution event streams and real-time notifications
+to support accountability and observability.
 
-### 11.1 审计日志（谁在何时对何物做了什么）
+### 11.1 Audit Log (Who Did What to Which Object and When)
 
-至少覆盖：
+At minimum cover:
 
-- 登录/登出、会话撤销、用户禁用
-- Workspace 成员与角色变更、邀请
-- 资产发布、归档、权限相关配置变更
-- Runtime 授权/撤销、服务令牌创建与作废
-- 维护任务触发、证据保留期变更
-- 敏感导出。历史离线包签发相关审计保留用于兼容核对，首版不得为补齐审计点恢复签发入口。
+- Login/logout, session revocation, user deactivation
+- Workspace member and role changes, invitations
+- Asset publication, archiving, permission-related configuration changes
+- Runtime authorization/revocation, service token creation and invalidation
+- Maintenance task triggers, evidence retention period changes
+- Sensitive exports. Audit related to historical offline package issuance is retained for compatibility checks, and the
+  first release must not restore issuance entry points in order to fill audit gaps.
 
-要求：
+Requirements:
 
-- 记录操作者身份类型、对象 ID、结果及 UTC 时间。Workspace 范围内记录真实 Workspace。登录、登出及安装级事件无 Workspace 时可缺省该字段，不得虚构所属空间或将全局事件写入任意租户。
-- 消息英文；不含秘密原文
-- 审计写入失败不得导致「操作成功但完全无痕」的默示成功——关键安全操作须失败关闭或同步告警策略（按规格）
+- Record the operator identity type, object ID, result and UTC time. Within a Workspace scope, record the real Workspace.
+  Login, logout and installation-level events may omit this field when no Workspace exists; do not fabricate an owning
+  space or write a global event into an arbitrary tenant.
+- Messages are English; no plaintext secrets
+- An audit write failure must not yield an implicit success where "the operation succeeded but left no trace"—critical
+  security operations must fail closed or use a synchronous alerting policy (per the specification)
 
-### 11.2 执行事件
+### 11.2 Execution Events
 
-- Attempt 进度、步骤、断言、取消、失联、停止证明等事件进入统一协议，供报告与 SSE/订阅使用。
-- 事件须带顺序/序号或等价单调语义，避免乱序展示为错误归约。
-- 订阅与 SSE 必须校验 Workspace 与成员资格；禁止跨空间搭线。
-- 客户端断线重连不得重复造成副作用；以服务端状态为准。
+- Events such as Attempt progress, steps, assertions, cancellation, loss of contact and stop proof enter a unified protocol
+  for reports and SSE/subscriptions.
+- Events must carry order/sequence numbers or equivalent monotonic semantics, avoiding out-of-order display as incorrect
+  reduction.
+- Subscriptions and SSE must verify Workspace and membership; cross-space wiring is prohibited.
+- Client reconnection must not duplicate side effects; server state is authoritative.
 
-### 11.3 可靠性
+### 11.3 Reliability
 
-- 关键终态（finish、取消完成及历史离线导入的保留结果）以持久化状态为权威，事件流为派生视图。
-- 允许「事件晚到」但必须与 fencing/幂等规则一致；晚到旧代事件不得覆盖新代。
-- 不得为了推送方便而绕过服务层直接改库。
+- Critical final states (finish, cancellation completion and retained results of historical offline imports) are
+  authoritative as persisted state; the event stream is a derived view.
+- "Late events" are allowed but must be consistent with fencing/idempotency rules; a late old-generation event must not
+  overwrite a new generation.
+- Do not bypass the service layer to modify the database directly for delivery convenience.
 
-### 11.4 保留与查询
+### 11.4 Retention and Queries
 
-- 审计与执行事件遵循留存策略；查询接口分页且授权。
-- 管理员跨空间审计能力若存在，须显式角色与审计自身可追溯。
+- Audit and execution events follow the retention policy; query interfaces are paginated and authorized.
+- If an administrator cross-space audit capability exists, it must have an explicit role and the audit itself must be
+  traceable.
 
-### 11.5 检查清单
+### 11.5 Checklist
 
-- [ ] 新安全敏感写操作有审计点
-- [ ] 事件订阅有 Workspace 校验
-- [ ] 乱序/迟到事件不破坏 fencing 与归约
-- [ ] 审计与事件无秘密泄漏
+- [ ] New security-sensitive write operations have audit points
+- [ ] Event subscriptions verify the Workspace
+- [ ] Out-of-order/late events do not break fencing and reduction
+- [ ] Audit and events leak no secrets
 
-## 12. 并发、幂等、状态与超时预算
+## 12. Concurrency, Idempotency, State and Timeout Budgets
 
-约束队列领取、租约、fencing、取消与结果写入，降低竞态、重复执行与错误释放容量的风险。
-用明确的并发上限、超时与批次预算约束实现，避免无界等待、资源耗尽与「靠睡一会儿」的假稳定。
+Constrain queue claims, leases, fencing, cancellation and result writes to reduce races, duplicate execution and incorrect
+capacity release. Implement with explicit concurrency caps, timeouts and batch budgets, avoiding unbounded waits, resource
+exhaustion and fake stability that "relies on sleeping for a while".
 
-### 12.1 产品默认预算（必须遵守）
+### 12.1 Product Default Budgets (Mandatory)
 
-| 预算项 | 默认值 | 说明 |
+| Budget Item | Default | Description |
 | --- | --- | --- |
-| 未结束 Run | 10 | 超出须拒绝或按重叠策略处理，不得静默无限排队膨胀 |
-| 在线全局浏览器上下文 | 4 | 控制面调度上限 |
-| 单 Workspace 浏览器上下文 | 2 | 空间隔离上限 |
-| 历史离线本机并发 | 1 | 兼容核对时沿用的旧边界，首版不开放离线执行 |
-| 心跳 | 10s | Agent → 控制面 |
-| 租约 | 60s | 执行权的有效期 |
-| Playwright `retries` | 0 | 产品路径 |
-| 整用例重试 | ≤1 | 由 VeriQ 编排，见「重试」 |
+| Unfinished Runs | 10 | Excess must be rejected or handled by an overlap policy; never silently let an unbounded queue grow |
+| Online global browser contexts | 4 | Control-plane scheduling cap |
+| Browser contexts per Workspace | 2 | Space isolation cap |
+| Historical offline local concurrency | 1 | Legacy boundary reused for compatibility checks; the first release does not open offline execution |
+| Heartbeat | 10s | Agent → control plane |
+| Lease | 60s | Validity period of execution rights |
+| Playwright `retries` | 0 | Product path |
+| Whole-case retries | ≤1 | Orchestrated by VeriQ; see "Retry" |
 
-变更上述默认值须规格/ADR 批准，并同步契约、配置校验与测试。
+Changing the above defaults requires specification/ADR approval, and synchronized contracts, configuration validation and
+tests.
 
-### 12.2 状态机纪律
+### 12.2 State Machine Discipline
 
-- Run / Job / Attempt / 停止证明等状态迁移必须遵循规格中的合法边；禁止跳跃或「顺手改库字段」绕过服务层。
-- 业务结果、清理结果、证据完整性、进程停止证明是不同事实，须分别持久化后再归约。
-- 结果归约顺序固定：`ERROR > INCOMPLETE > FAILED > CANCELLED > UNSTABLE > SKIPPED > PASSED`。禁止只存最高优先级字符串而丢弃原始事实。
+- State transitions such as Run / Job / Attempt / stop proof must follow the legal edges in the specification; jumping or
+  "casually editing DB fields" to bypass the service layer is prohibited.
+- Business results, cleanup results, evidence integrity and process stop proof are different facts and must be persisted
+  separately before reduction.
+- The result reduction order is fixed: `ERROR > INCOMPLETE > FAILED > CANCELLED > UNSTABLE > SKIPPED > PASSED`. Never store
+  only the highest-priority string and discard the original facts.
 
-### 12.3 租约与 fencing
+### 12.3 Leases and Fencing
 
-- 心跳与租约使用产品默认预算。租约过期即失效，不得复活执行权。
-- 领取只分配 `LEASED` Attempt。激活前可经授权下载分配到的制品，以验证不可变闭包。须确认显式激活后才可派生 Worker，或开始业务认证、fixture 和其他业务副作用。用同一 `clientRequestId` 恢复尚未激活的领取时，轮换令牌和 fencing，使旧证明立即失效，且保留原截止时间。已激活的领取返回冲突，不另授执行权。见[统一围栏执行决策](../../docs/decisions/0010-统一队列与围栏执行.md#adr-0010--unified-queue-and-verified-execution-boundaries)。
-- 设备身份与租约、fencing 证明有效，但请求者已失去授权时，心跳返回 `cancelRequested` 且不续租。设备身份或租约、fencing 证明无效时，心跳须失败关闭。
-- 所有变更执行中状态的写入须校验 lease / fencing；迟到或旧 fencing 的回报必须拒绝或隔离，不得覆盖新代结果。
+- Heartbeats and leases use the product default budgets. A lease becomes invalid on expiry; execution rights must not be
+  revived.
+- A claim allocates only `LEASED` Attempts. Before activation, the allocated artifacts may be downloaded with authorization
+  to verify the immutable closure. A Worker may be spawned, or business authentication, fixtures and other business side
+  effects may begin, only after explicit activation is confirmed. When recovering a not-yet-activated claim with the same
+  `clientRequestId`, rotate the token and fencing so the old proof is immediately invalid, while preserving the original
+  deadline. An already-activated claim returns a conflict and does not grant execution rights again. See
+  [Unified Fenced Execution Decision](../../docs/decisions/0010-统一队列与围栏执行.md#adr-0010--unified-queue-and-verified-execution-boundaries).
+- When device identity and the lease/fencing proof are valid but the requester has lost authorization, the heartbeat
+  returns `cancelRequested` and does not renew the lease. When the device identity or the lease/fencing proof is invalid,
+  the heartbeat must fail closed.
+- All writes that change in-execution state must verify the lease/fencing; reports with late or old fencing must be
+  rejected or isolated and must not overwrite new-generation results.
 
-### 12.4 幂等
+### 12.4 Idempotency
 
-- 外部触发、维护批次、制品上传完成回执等须支持幂等键或等价去重。将幂等键绑定已授权主体、作用域与请求内容，使用持久唯一约束和原子事务处理并发。
-- 副作用未知时先按业务键或幂等键核对已存状态，继续遵守[重试规则](#126-重试)。单独的先查后写不能充当去重保护。
-- 历史离线导入的幂等与来源语义须保留，历史记录不得覆盖在线 Attempt 权威记录。重复导入的安全性仅在历史协议兼容夹具中核对，首版不恢复生产写入路径。
+- External triggers, maintenance batches and artifact-upload completion receipts must support idempotency keys or
+  equivalent deduplication. Bind the idempotency key to the authorized principal, scope and request content, and handle
+  concurrency with persistent unique constraints and atomic transactions.
+- When side effects are unknown, first check the stored state by business key or idempotency key, then continue following
+  the [retry rules](#126-retry). A standalone check-then-write is not sufficient as deduplication protection.
+- The idempotency and source semantics of historical offline imports must be preserved, and historical records must not
+  overwrite authoritative online Attempt records. The safety of duplicate imports is checked only in historical-protocol
+  compatibility fixtures; the first release does not restore production write paths.
 
-### 12.5 容量、隔离与背压
+### 12.5 Capacity, Isolation and Backpressure
 
-- 按产品默认预算限制未结束 Run、全局与单 Workspace 浏览器并发。历史离线本机并发仅用于核对旧路径语义。
-- 逻辑取消、超时或 PID 不存在都不足以证明进程已停止。停止未确认、失联或进程状态未知时须占用隔离容量，禁止当作空闲释放。
-- 仅浏览器任务占用浏览器容量；编译/清理使用各自配额，不得混用导致误限流或误放行。
-- 队列与上传须有背压，可拒绝、延迟或返回 `hasMore`。禁止无限缓冲导致 OOM。
-- 制品与日志磁盘占用受保留期与容量配置约束。写满时须失败关闭并告警，禁止静默丢关键证据却报 `PASSED`。后续经授权过期的原始证据不改写历史结果或完整性。保留期维护须继续保护固定引用与安全围栏，见[报告证据保留决策](../../docs/decisions/0014-报告与证据存储.md)。
-- 达到上限导致浏览器上下文创建失败时须返回明确错误，禁止卡住 claim 循环。
+- Limit unfinished Runs and global and per-Workspace browser concurrency per the product default budgets. Historical
+  offline local concurrency is used only to check legacy path semantics.
+- Logical cancellation, timeout, or a missing PID is not enough to prove a process has stopped. When a stop is
+  unconfirmed, contact is lost, or process state is unknown, isolated capacity must be occupied; it must not be treated as
+  idle and released.
+- Only browser tasks occupy browser capacity; compilation/cleanup use their own quotas and must not be mixed, which would
+  cause false throttling or false admission.
+- Queues and uploads must have backpressure and may reject, delay, or return `hasMore`. Unbounded buffering that causes OOM
+  is prohibited.
+- Artifact and log disk usage is constrained by retention periods and capacity configuration. When full, fail closed and
+  alert; do not silently drop critical evidence while reporting `PASSED`. Raw evidence that expires later with
+  authorization does not rewrite historical results or integrity. Retention maintenance must continue to protect pinned
+  references and security fences; see
+  [Report Evidence Retention Decision](../../docs/decisions/0014-报告与证据存储.md).
+- When reaching the cap causes browser-context creation to fail, return an explicit error; do not stall the claim loop.
 
-### 12.6 重试
+### 12.6 Retry
 
-- Playwright 与整用例重试遵守产品默认预算。整用例重试使用新 Context、新 fixture 和新工作目录。
-- 首次失败后仅在重试通过时产生 `UNSTABLE` 重试结果。该结果由 Job、CaseExecution 和 Run 汇总，仍按既定优先级保留更严重的结果，默认门禁不通过。保留各次 Attempt 的真实结果，Attempt 不使用 `UNSTABLE`。
-- 不可重试错误（鉴权、契约、签名、明确业务断言失败等）不得自动整用例重试。
-- 即使是可重试的瞬时失败，自动整用例重试仍须有已声明 fixture 的可信清理成功证明（`cleanupSnapshotSha256`，清理状态 `SUCCEEDED`），或同时具备可信的 `hasPotentialWrites:false` 与 `READ_ONLY_OBSERVED`。证据不足时保留原终态并记录 `RETRY_SAFETY_UNCONFIRMED`。具体准入见[联网执行契约](../../docs/公共契约.md#t10--online-node-agent-and-physical-execution)。
-- 副作用未知，或超时后停止状态未知时，禁止盲目重试，以免重复外部写入。
-- 超时后须区分可重试的瞬时失败、不可重试失败与停止或副作用未知。超时后停止或副作用未知时须隔离。
+- Playwright and whole-case retries follow the product default budgets. Whole-case retries use a new Context, new fixtures
+  and a new working directory.
+- After the first failure, an `UNSTABLE` retry result is produced only when the retry passes. That result is aggregated by
+  Job, CaseExecution and Run, still retaining the more severe result per the established priority, and the default gate
+  does not pass. Preserve the true result of each Attempt; Attempts do not use `UNSTABLE`.
+- Non-retryable errors (authentication, contracts, signatures, explicit business assertion failures and similar) must not
+  be automatically retried as a whole case.
+- Even for a retryable transient failure, automatic whole-case retry still requires trusted successful cleanup proof for
+  the declared fixtures (`cleanupSnapshotSha256`, cleanup state `SUCCEEDED`), or both trusted
+  `hasPotentialWrites:false` and `READ_ONLY_OBSERVED`. When evidence is insufficient, keep the original final state and
+  record `RETRY_SAFETY_UNCONFIRMED`. For specific admission see the
+  [Online Execution Contract](../../docs/公共契约.md#t10--online-node-agent-and-physical-execution).
+- When side effects are unknown, or stop state after a timeout is unknown, blind retries are prohibited to avoid duplicate
+  external writes.
+- After a timeout, distinguish retryable transient failures, non-retryable failures, and unknown stop or side effects. When
+  stop or side effects are unknown after a timeout, isolate.
 
-### 12.7 超时设计原则
+### 12.7 Timeout Design Principles
 
-- 每个可能阻塞的 I/O、锁等待、子进程、浏览器操作、HTTP 出站调用都必须有**显式超时**和超时后的失败关闭路径。按「重试」判定是否可重试，按「容量、隔离与背压」处理停止未确认的容量。
-- 禁止用固定 `sleep` 充当同步或「等待系统稳定」。
-- Attempt 总预算与单步或单次 HTTP 超时应有包含关系，并为收尾保留有界时间。在线租约是由有效心跳续期的独立授权窗口，不是 Attempt 的总时限。Runtime 使用单调时钟看门狗，在租约到期或取消后停止并清理。内层操作须有自己的上限和清理路径，不能只靠租约中断。见[统一队列与验证边界](../../docs/decisions/0010-统一队列与围栏执行.md)和[Agent 监督](../../docs/decisions/0011-执行代理监督.md)。
+- Every potentially blocking I/O, lock wait, subprocess, browser operation and outbound HTTP call must have an **explicit
+  timeout** and a fail-closed path after the timeout. Use "Retry" to decide retryability and "Capacity, Isolation and
+  Backpressure" to handle capacity whose stop is unconfirmed.
+- Do not use a fixed `sleep` as synchronization or "waiting for the system to stabilize".
+- The Attempt total budget and the per-step or per-HTTP timeout should have a containment relationship, and bounded time
+  should be reserved for teardown. The online lease is a separate authorization window renewed by valid heartbeats, not
+  the Attempt's total time limit. The Runtime uses a monotonic-clock watchdog to stop and clean up after lease expiry or
+  cancellation. Inner operations must have their own limits and cleanup paths and must not rely solely on lease
+  interruption. See [Unified Queue and Verification Boundary](../../docs/decisions/0010-统一队列与围栏执行.md) and
+  [Agent Supervision](../../docs/decisions/0011-执行代理监督.md).
 
-### 12.8 超时预算类别
+### 12.8 Timeout Budget Categories
 
-实现时须落实到配置或常量并文档化。具体毫秒数可按环境配置，但**类别不可缺失**。新增调用须归入一类并写明默认值来源。
+Implementation must materialize these in configuration or constants and document them. The exact millisecond values may be
+environment-configured, but **categories must not be missing**. New calls must be assigned to a category with the default
+value source stated.
 
-| 类别 | 典型对象 | 要求 |
+| Category | Typical Objects | Requirements |
 | --- | --- | --- |
-| 控制面入站 | API 处理器、SSE 写 | 避免单请求占满事件循环，大响应流式或分页 |
-| 控制面出站 | AI Provider、S3、Webhook | 明确 connect/read 超时与最大重试次数 |
-| DB | 查询、事务、迁移锁 | 禁止长事务，维护用有界批次 |
-| 队列/维护 | lease reap、cleanup、expire | 批次大小有界，返回 `hasMore` |
-| Runtime 本机 | 编译、安装依赖、启动浏览器 | 超时后终止并进入停止/隔离状态机 |
-| 浏览器/用例 | 导航、断言、fixture | 使用 Playwright 条件等待，禁止无界 wait |
-| 桌面 IPC | preload 调用 | 渲染进程等待有超时，失败可展示且不卡死 UI |
-| 停止收尾 | Worker/Chrome 退出观察 | 有截止时间，观察超时按停止未确认处理 |
+| Control-plane inbound | API handlers, SSE writes | Avoid a single request saturating the event loop; stream or paginate large responses |
+| Control-plane outbound | AI Provider, S3, Webhook | Explicit connect/read timeouts and maximum retry counts |
+| DB | Queries, transactions, migration locks | No long transactions; bounded batches for maintenance |
+| Queue/maintenance | lease reap, cleanup, expire | Bounded batch size; return `hasMore` |
+| Runtime local | Compilation, dependency installation, browser launch | Terminate on timeout and enter the stop/isolation state machine |
+| Browser/case | Navigation, assertions, fixtures | Use Playwright conditional waits; no unbounded waits |
+| Desktop IPC | preload calls | Renderer waits have timeouts; failures are displayable and do not freeze the UI |
+| Stop teardown | Worker/Chrome exit observation | Has a deadline; observation timeout is treated as an unconfirmed stop |
 
-### 12.9 并发安全实现要求
+### 12.9 Concurrency-Safe Implementation Requirements
 
-- 领取与容量扣减须在数据库事务中原子完成；依赖 MySQL 能力（如 `SKIP LOCKED`）时，doctor/迁移入口须拒绝不支持环境。
-- 禁止用「先读后写无版本」更新共享计数或 Attempt 终态。
-- 本地 SQLite / 文件锁路径须处理崩溃恢复与代际 CAS，不得假设进程永不死亡。
+- Claims and capacity deductions must be completed atomically in a database transaction; when relying on MySQL
+  capabilities (such as `SKIP LOCKED`), the doctor/migration entry must reject unsupported environments.
+- Do not update shared counters or Attempt final states with "read then write without a version".
+- Local SQLite/file-lock paths must handle crash recovery and generational CAS; do not assume the process never dies.
 
-### 12.10 性能相关变更纪律
+### 12.10 Performance-Related Change Discipline
 
-- 以可测量数据为依据（耗时、队列深度、失败率），禁止无基准的「优化」大改。
-- 不得为吞吐牺牲鉴权、fencing、签名校验或停止证明。
-- 热点路径避免 N+1 查询与无索引过滤，必要索引随迁移落地。
+- Base changes on measurable data (latency, queue depth, failure rate); no benchmark-free "optimization" overhauls.
+- Do not sacrifice authentication, fencing, signature verification or stop proof for throughput.
+- Hot paths avoid N+1 queries and unindexed filters; required indexes ship with migrations.
 
-### 12.11 必测负例与性能测试
+### 12.11 Mandatory Negative and Performance Tests
 
-- 双 claimer 竞争同一 Job
-- 租约过期后的迟到 finish
-- fencing 旧值上报
-- 取消与完成乱序
-- 重复触发。历史离线导入的去重和在线记录保护在兼容夹具中核对。
-- 停止证明缺失时容量未释放
-- 容量上限与拒绝路径
-- 关键超时与边界路径，至少覆盖出站超时、停止观察超时和维护批次边界
+- Two claimers racing for the same Job
+- A late finish after lease expiry
+- Reporting an old fencing value
+- Out-of-order cancellation and completion
+- Duplicate triggers. Deduplication of historical offline imports and online-record protection are checked in compatibility
+  fixtures.
+- Capacity not released when stop proof is missing
+- Capacity caps and rejection paths
+- Critical timeout and boundary paths, covering at least outbound timeouts, stop-observation timeouts and maintenance
+  batch boundaries
 
-性能测试若作为门禁，须固定环境与版本，禁止靠重试到绿掩盖波动。
+If performance tests are used as a gate, fix the environment and version; never mask variance by retrying until green.
 
-### 12.12 检查清单
+### 12.12 Checklist
 
-- [ ] 状态迁移经服务层且合法
-- [ ] lease/fencing/幂等已覆盖写入路径
-- [ ] 不确定停止不释放容量
-- [ ] 竞态与乱序负例有测试
-- [ ] 新阻塞点有超时与失败关闭
-- [ ] 未引入 `sleep` 同步或无界缓冲
-- [ ] 容量、心跳、租约与重试默认值未被静默改动
-- [ ] 超时与背压有可观察日志/指标字段
+- [ ] State transitions go through the service layer and are legal
+- [ ] lease/fencing/idempotency cover write paths
+- [ ] Uncertain stops do not release capacity
+- [ ] Race and out-of-order negative cases have tests
+- [ ] New blocking points have timeouts and fail closed
+- [ ] No `sleep` synchronization or unbounded buffering was introduced
+- [ ] Capacity, heartbeat, lease and retry defaults were not silently changed
+- [ ] Timeouts and backpressure have observable log/metric fields
 
-## 13. 数据库与迁移
+## 13. Database and Migrations
 
-约束 MySQL 模式、Django 安装迁移与数据完整性，保持生产与测试使用同一份冻结结构。
+Constrain the MySQL schema, Django installation migrations and data integrity so that production and tests use the same
+frozen structure.
 
-### 13.1 命名与存储约定
+### 13.1 Naming and Storage Conventions
 
-- 项目表以 `veriq_` 开头，`veriq_schema_version` 与 Django 的迁移记录必须同时匹配发行迁移头。
-- 平台对外业务标识使用稳定 UUID。MySQL 项目表（含项目版本表）使用 `id BIGINT NOT NULL AUTO_INCREMENT` 主键。UUID、组合领域键、工作区与摘要、安装单例键使用 `unq_` 唯一索引。普通索引用 `idx_`，包括外键支持索引。
-- SQLite 的等价主键为 `id INTEGER PRIMARY KEY AUTOINCREMENT`，业务唯一键必须有显式 `unq_` 索引。内部行号不替换 HTTP、IPC 或资源引用中的业务标识。
-- 每张关系表包含非空的 `created_at`、`created_by`、`updated_at`、`updated_by`。MySQL 时间默认 `CURRENT_TIMESTAMP(6)`，更新列另有 `ON UPDATE CURRENT_TIMESTAMP(6)`；SQLite 使用数据库 CURRENT_TIMESTAMP 的 UTC 表达式和更新触发器。时间戳存 UTC，显示默认 Asia/Shanghai。
-- 审计主体从已认证员工、服务账户、Runtime 或明确后台操作取得，不接受请求字段指定；来源未知的历史值明确标记，不能用所有者或令牌创建者冒充操作人。已有权限和展示用用户外键另存为领域字段。创建审计不由后续业务更新覆盖。
-- 除 TEXT 家族和 JSON 外，普通字段均 `NOT NULL` 且有非 NULL 数据库默认值；自增列因 MySQL 语法限制不声明显式 DEFAULT。默认值必须失败关闭，不得隐式授权、产生有效租约或扩大容量。可选值用独立存在标记或受约束关系表达，区分缺失与合法零/空值，不能伪造父记录、移除外键/唯一约束或转为 TEXT/JSON 规避规范。
-- InnoDB + utf8mb4；连接 `time_zone='+00:00'`。
-- UUID 与机器 key 使用区分大小写的排序策略；普通文本使用已声明的 Unicode 排序。
-- 业务状态、租约等用独立列，DSL、快照和差异用 JSON。禁止把关键检索条件只塞进无法索引的大 JSON，规格另有明确规定时除外。联网执行的本机持久数据边界见[Fixture 与数据](#105-fixture-与数据)。
+- Project tables start with `veriq_`; `veriq_schema_version` and Django's migration records must both match the release
+  migration head.
+- Externally visible platform business identifiers use stable UUIDs. MySQL project tables (including the project version
+  table) use an `id BIGINT NOT NULL AUTO_INCREMENT` primary key. UUIDs, composite domain keys, workspace and digest, and
+  installation singleton keys use `unq_` unique indexes. Ordinary indexes use `idx_`, including foreign-key support
+  indexes.
+- SQLite's equivalent primary key is `id INTEGER PRIMARY KEY AUTOINCREMENT`; business unique keys must have an explicit
+  `unq_` index. Internal row numbers do not replace business identifiers in HTTP, IPC or resource references.
+- Every relational table contains non-null `created_at`, `created_by`, `updated_at`, `updated_by`. MySQL time defaults to
+  `CURRENT_TIMESTAMP(6)`, and update columns additionally have `ON UPDATE CURRENT_TIMESTAMP(6)`; SQLite uses database
+  `CURRENT_TIMESTAMP` UTC expressions and update triggers. Timestamps are stored in UTC; display defaults to
+  Asia/Shanghai.
+- The audit principal comes from an authenticated employee, service account, Runtime or explicit background operation, and
+  is not accepted from a request field; historical values with unknown origins are explicitly marked, and the owner or
+  token creator must not impersonate the operator. Existing user foreign keys for permissions and display are stored
+  separately as domain fields. Creation audit is not overwritten by later business updates.
+- Except for the TEXT family and JSON, ordinary fields are `NOT NULL` with a non-NULL database default; auto-increment
+  columns do not declare an explicit DEFAULT due to MySQL syntax limitations. Defaults must fail closed and must not
+  implicitly authorize, produce a valid lease or expand capacity. Optional values are expressed with a separate presence
+  marker or a constrained relationship, distinguishing absence from a legal zero/empty value; do not fabricate parent
+  records, remove foreign keys/unique constraints, or switch to TEXT/JSON to evade the standard.
+- InnoDB + utf8mb4; connection `time_zone='+00:00'`.
+- UUIDs and machine keys use a case-sensitive collation; ordinary text uses the declared Unicode collation.
+- Business state, leases and similar use separate columns; DSL, snapshots and diffs use JSON. Do not stuff critical query
+  conditions only into a large unindexable JSON, unless the specification explicitly provides otherwise. For the local
+  persistence boundary of online execution see [Fixture and Data](#105-fixture-and-data).
 
-### 13.2 完整性与约束
+### 13.2 Integrity and Constraints
 
-- 空间内唯一性、版本号、幂等键、Attempt 内步骤断言等唯一约束必须在库层落地，不能只靠应用「碰巧」。
-- 跨资源引用除 FK/组合约束外，须有服务层 Workspace 归属校验。
-- 普通资源归档不随意释放业务 key（遵循规格）。
-- 禁止无 Workspace 作用域的「全局可猜 ID 即读写」。
+- Uniqueness within a space, version numbers, idempotency keys, step assertions within an Attempt and similar unique
+  constraints must be enforced at the database layer, not left to the application "happening" to be correct.
+- Cross-resource references, in addition to FK/composite constraints, require service-layer Workspace ownership
+  validation.
+- Archiving ordinary resources does not arbitrarily release business keys (follow the specification).
+- "A globally guessable ID means read/write access" without Workspace scope is prohibited.
 
-### 13.3 迁移纪律
+### 13.3 Migration Discipline
 
-- 通过独立注册的 Django 迁移应用变更物理结构，由维护进程在当前库的命名锁下执行。
-- 验证空库安装、同版本重跑与中断续跑，遇到未知表或已存在定义偏离时停止。生产业务进程只映射已迁移的表。
-- 长锁、全表重写、大表无索引上线须在审查中显式标出风险。
-- doctor/迁移入口拒绝不支持 `SKIP LOCKED` 等队列前提的旧 MySQL。
-- 迁移与 ORM 模型、契约中的持久化字段描述保持一致。
+- Change physical structure through independently registered Django migrations, executed by the maintenance process under
+  the current database's named lock.
+- Verify empty-database installation, re-running the same version, and resuming after interruption; stop on unknown tables
+  or existing definitions that deviate. Production business processes map only migrated tables.
+- Long locks, full-table rewrites and online rollout of large tables without indexes must be explicitly flagged as risks in
+  review.
+- The doctor/migration entry rejects old MySQL versions that do not support queue prerequisites such as `SKIP LOCKED`.
+- Migrations stay consistent with ORM models and the persisted field descriptions in contracts.
 
-### 13.4 事务与并发
+### 13.4 Transactions and Concurrency
 
-- 队列相关事务使用规格要求的隔离级别（如 READ COMMITTED）并测试死锁重试。
-- 领取、容量、fencing 更新必须原子；禁止应用层先查后改无保护。
-- 大维护任务用有界批次 + `hasMore`，禁止一次事务扫全表无限运行。
+- Queue-related transactions use the isolation level required by the specification (such as READ COMMITTED) and test
+  deadlock retries.
+- Claim, capacity and fencing updates must be atomic; application-layer check-then-modify without protection is prohibited.
+- Large maintenance tasks use bounded batches + `hasMore`; never run an unbounded full-table scan in one transaction.
 
-### 13.5 数据安全
+### 13.5 Data Security
 
-- 密钥材料不进明文业务表；凭证用 secret 引用/版本模型。
-- 备份与导出须考虑敏感字段；日志与异常不得打印连接密码。
-- 测试库可重建；禁止把生产转储未脱敏直接提交或用于共享夹具。
+- Key material does not enter plaintext business tables; credentials use a secret reference/version model.
+- Backups and exports must consider sensitive fields; logs and exceptions must not print connection passwords.
+- Test databases may be rebuilt; never commit an unredacted production dump directly or use it for shared fixtures.
 
-### 13.6 本地与离线存储
+### 13.6 Local and Offline Storage
 
-- Runtime 本地 SQLite 表仍用 `veriq_` 前缀与受限文件权限。联网流程可以持久保存任务状态和授权报告，禁止持久化执行数据集正文。历史本地记录限兼容读取、核对及按规格清理。
-- 本地库崩溃恢复、WAL/同步模式与代际 CAS 按既有 ADR/实现约定，不得随意改成「关闭安全选项换速度」。
+- Runtime local SQLite tables still use the `veriq_` prefix and restricted file permissions. Online flows may persist task
+  state and authorized reports, but must not persist execution dataset bodies. Historical local records are limited to
+  compatible reads, checks and cleanup per the specification.
+- Local database crash recovery, WAL/sync modes and generational CAS follow the existing ADR/implementation conventions; do
+  not arbitrarily change them to "disable safety options for speed".
 
-### 13.7 检查清单
+### 13.7 Checklist
 
-- [ ] 新表/列命名、UTC、平台实体 UUID 与已批准物理主键约定正确
-- [ ] 唯一约束与归属校验到位
-- [ ] 迁移可审阅、可回滚或有显式风险说明
-- [ ] 队列/容量路径具备原子性
+- [ ] New table/column naming, UTC, platform entity UUIDs and approved physical primary key conventions are correct
+- [ ] Unique constraints and ownership validation are in place
+- [ ] Migrations are reviewable and rollback-capable, or have explicit risk notes
+- [ ] Queue/capacity paths are atomic
 
-## 14. 依赖与许可
+## 14. Dependencies and Licensing
 
-规定第三方依赖的选取、钉死、许可兼容与变更流程，降低供应链与合规风险。
+Define the selection, pinning, license compatibility and change process for third-party dependencies, reducing supply
+chain and compliance risk.
 
-### 14.1 总原则
+### 14.1 General Principles
 
-- 仓库许可证为 **AGPL-3.0**；不得擅自更换项目许可证。
-- 优先成熟、维护活跃、文档清晰的库；禁止重复造轮子实现密码学、浏览器等待、Cron、迁移框架、通用报告引擎。
-- 产品依赖禁止 `latest` 或无上界的浮动主版本；保持精确钉死。
-- JavaScript 使用 pnpm workspace。根 `package.json` 锁定 pnpm **11.25.0**，`pnpm-workspace.yaml` 保留 `saveExact`、严格 engine/peer 与获批的安装策略。CI 与发行使用冻结锁文件安装。
-- Python：只在 `srv/pyproject.toml` 声明控制面依赖，并以对应锁文件解析。
+- The repository license is **AGPL-3.0**; do not change the project license arbitrarily.
+- Prefer mature, actively maintained, well-documented libraries; do not reinvent cryptography, browser waits, Cron,
+  migration frameworks or generic report engines.
+- Product dependencies must not use `latest` or floating major versions without an upper bound; keep exact pins.
+- JavaScript uses a pnpm workspace. The root `package.json` pins pnpm **11.25.0**, and `pnpm-workspace.yaml` preserves
+  `saveExact`, strict engine/peer and the approved installation policy. CI and releases install from frozen lockfiles.
+- Python: declare control-plane dependencies only in `srv/pyproject.toml`, resolved through the corresponding lockfile.
 
-### 14.2 许可兼容
+### 14.2 License Compatibility
 
-| 倾向 | 说明 |
+| Preference | Description |
 | --- | --- |
-| 通常可接受 | MIT、Apache-2.0、BSD 等宽松许可（仍须记录） |
-| 需审慎评估 | GPL/LGPL 等 copyleft；确认分发与链接义务是否可接受 |
-| 网络 copyleft | AGPL 依赖引入须特别审查是否扩大传染面 |
-| 禁止默认合入 | 未知许可、专有不可分发、缺失许可证 |
+| Usually acceptable | Permissive licenses such as MIT, Apache-2.0, BSD (still must be recorded) |
+| Requires careful assessment | Copyleft such as GPL/LGPL; confirm whether distribution and linking obligations are acceptable |
+| Network copyleft | Introducing an AGPL dependency requires special review of whether it expands the contamination surface |
+| Prohibited by default | Unknown licenses, proprietary non-distributable, missing licenses |
 
-新增或升级前须在 ADR 中记录包名、精确版本、声明许可、用途边界及安全理由，包括已知高危漏洞的核查结果。未知或自定义许可必须事先获批。
+Before adding or upgrading, record in an ADR the package name, exact version, declared license, usage boundary and security
+rationale, including the check results for known high-severity vulnerabilities. Unknown or custom licenses must be approved
+in advance.
 
-### 14.3 安全与维护信号
+### 14.3 Security and Maintenance Signals
 
-- 不得引入受尚未修复的高危或严重 CVE 影响的依赖。记录公告适用性和缓解情况，缓解措施不构成放行适用且未修复漏洞的例外。详见[安全规范](./security-standard.md)。
-- 偏好近期有维护、issue 有响应的包；对长期停滞项目需书面理由。
-- 注意传递依赖风险；锁文件变更须审阅传递树中的异常新增。
-- 放宽最小发布年龄、停用完整性校验或 engine/peer 严格模式，均须书面批准和 ADR。生命周期脚本仅按已批准的允许列表开放。
+- Do not introduce dependencies affected by unpatched high or critical CVEs. Record advisory applicability and mitigation;
+  mitigation does not constitute an exception that permits shipping an applicable unpatched vulnerability. See the
+  [Security Standard](./security-standard.md).
+- Prefer packages with recent maintenance and responsive issues; long-stalled projects require a written rationale.
+- Watch transitive dependency risk; review unusual additions in the transitive tree when the lockfile changes.
+- Relaxing the minimum release age, disabling integrity checks, or turning off engine/peer strict mode requires written
+  approval and an ADR. Lifecycle scripts are enabled only per the approved allowlist.
 
-### 14.4 与锁定基线的关系
+### 14.4 Relationship with the Locked Baseline
 
-下列族的移动须用户/协调者批准并更新 ADR：
+Moving the following families requires user/coordinator approval and an ADR update:
 
-- Python 3.12、Django 5.2、DRF、mysqlclient、Uvicorn、MySQL 8.4
-- React 18、Vite 6、Tailwind 3、react-router-dom 7.18.5
-- Node 24、精确 pnpm 11.25.0、Playwright 引擎身份
-- Electron 与桌面打包工具链
+- Python 3.12, Django 5.2, DRF, mysqlclient, Uvicorn, MySQL 8.4
+- React 18, Vite 6, Tailwind 3, react-router-dom 7.18.5
+- Node 24, exact pnpm 11.25.0, Playwright engine identity
+- Electron and the desktop packaging toolchain
 
-补丁级更新同样须事先记录 ADR、运行相关测试，并在提交说明中写清动机（安全修复或缺陷修正）。触及锁定基线的更新一并取得显式批准。
+Patch-level updates also require an ADR recorded in advance, running the relevant tests, and stating the motivation
+(security fix or defect correction) in the commit description. Updates touching the locked baseline additionally require
+explicit approval.
 
-### 14.5 变更流程
+### 14.5 Change Process
 
-1. 明确需求与是否已有仓库内可复用依赖。
-2. 评估许可、漏洞、维护、传递依赖体积与平台支持。在变更前记录 ADR，锁定基线或需特批的许可按上文取得批准。
-3. 写入精确版本；更新锁文件。
-4. 同步锁定基线记录及受影响的 `THIRD_PARTY_NOTICES` / SBOM 流程输入。
-5. 跑相关 `check`/`test`；说明是否影响 Runtime 闭包或 wheelhouse。
+1. Clarify the need and whether a reusable dependency already exists in the repository.
+2. Assess license, vulnerabilities, maintenance, transitive dependency size and platform support. Record an ADR before the
+   change; obtain approval per the above for locked baselines or licenses requiring special approval.
+3. Write the exact version; update the lockfile.
+4. Synchronize the locked-baseline record and affected `THIRD_PARTY_NOTICES` / SBOM process inputs.
+5. Run the relevant `check`/`test`; state whether the Runtime closure or wheelhouse is affected.
 
-### 14.6 禁止事项
+### 14.6 Prohibited Practices
 
-- 整站 fork 第三方应用代码充数
-- 把未锁定的系统全局包当作产品依赖
-- 用 Electron 内嵌 Node 冒充独立 Node 24 执行引擎身份
-- 在前端产物或离线包中夹带未声明的第三方二进制
+- Forking an entire third-party application's code to pad the repository
+- Treating unlocked system-global packages as product dependencies
+- Passing off Electron's embedded Node as the independent Node 24 execution engine identity
+- Bundling undeclared third-party binaries in frontend artifacts or offline packages
 
-### 14.7 检查清单
+### 14.7 Checklist
 
-- [ ] 精确版本已钉死；锁文件已更新
-- [ ] 新增或升级前的 ADR 已记录许可、版本及安全理由
-- [ ] 无适用且尚未修复的高危或严重漏洞
-- [ ] 基线族变更已获批准并有 ADR
-- [ ] 相关测试与 SBOM/NOTICE 义务已考虑
+- [ ] Exact versions are pinned; the lockfile is updated
+- [ ] An ADR recorded the license, version and security rationale before adding or upgrading
+- [ ] No applicable unpatched high or critical vulnerabilities
+- [ ] Baseline family changes are approved and have an ADR
+- [ ] Relevant tests and SBOM/NOTICE obligations are considered
 
-## 15. 文档、契约与 API 兼容性
+## 15. Documentation, Contracts and API Compatibility
 
-规定规格、ADR、用户文档与跨语言契约的维护方式，保证「实现 / 类型 / 样例 / 文档」一致。
-约束公共 HTTP、IPC 与结果协议的变更方式，保证客户端、Runtime 与外部调度可安全演进。
+Define how specifications, ADRs, user documentation and cross-language contracts are maintained, ensuring
+"implementation / types / samples / documentation" stay consistent. Constrain how public HTTP, IPC and result protocols
+change, ensuring clients, Runtime and external schedulers can evolve safely.
 
-### 15.1 文档分层
+### 15.1 Documentation Layers
 
-| 层级 | 用途 | 变更规则 |
+| Layer | Purpose | Change Rules |
 | --- | --- | --- |
-| `AGENTS` / 本规则集 | 长期约束与协作 | 谨慎变更；需协调者/用户确认 |
-| `docs/公共契约.md` | 对外契约和产品行为 | 行为变更先更新对应契约或 ADR 再实现 |
-| `docs/decisions/*` | ADR：选型与基线 | 依赖/架构锁定变更必须有 ADR |
-| `docs/validation/*` | 验收与交接 | 不替代契约或 ADR；不写入 AGENTS |
-| `docs/*.md` 操作说明 | 开发、发行、离线、AI 等 | 与代码同步；禁止写过期命令充数 |
-| `packages/contracts` | Schema / OpenAPI / 生成类型 / 样例 | 单一事实来源；禁止手改生成物充数 |
+| `AGENTS` / this rule set | Long-term constraints and collaboration | Change carefully; requires coordinator/user confirmation |
+| `docs/公共契约.md` | External contracts and product behavior | Update the corresponding contract or ADR before implementing behavior changes |
+| `docs/decisions/*` | ADRs: technology selection and baseline | Dependency/architecture lock changes must have an ADR |
+| `docs/validation/*` | Acceptance and handoff | Does not replace contracts or ADRs; not written into AGENTS |
+| `docs/*.md` operational docs | Development, release, offline, AI and similar | Synchronized with code; stale commands must not be passed off as current |
+| `packages/contracts` | Schema / OpenAPI / generated types / samples | Single source of truth; manually edited generated artifacts are prohibited |
 
-### 15.2 命名与文档诚实性
+### 15.2 Naming and Documentation Honesty
 
-- 人类可读产品名统一为 **VeriQ**；技术标识小写。
-- 规格、计划、API/GUI 标题、生成文档中的产品名大小写不得写成 `veriq` 充作品牌名。
-- 日志消息须使用英文，机器可读错误码使用稳定标识。中文用户文档保持术语表一致（Workspace、Run、Attempt、Runtime 等保留约定译法或原文）。
-- 计划中的命令须实际跑通后才可标为「已验证可用」。
-- 不得删除已知限制来制造「文档上已完成」。
-- 进度与里程碑不写入 AGENTS 类长期契约。
-- 示例配置不得包含真实密钥，须使用明显的假数据。
+- The human-readable product name is uniformly **VeriQ**; technical identifiers are lowercase.
+- In specifications, plans, API/GUI titles and generated documentation, do not write the product name as `veriq` to pad a
+  brand name.
+- Log messages must be English, and machine-readable error codes use stable identifiers. Chinese user documentation keeps
+  the glossary consistent (Workspace, Run, Attempt, Runtime and similar keep the agreed translation or original).
+- Commands in plans may be marked "verified usable" only after they have actually run successfully.
+- Do not delete known limitations to manufacture "done on paper".
+- Do not write progress and milestones into long-term AGENTS-type contracts.
+- Sample configuration must not contain real secrets; use obviously fake data.
 
-### 15.3 源契约与生成流程
+### 15.3 Source Contracts and Generation Flow
 
-- 对外契约以 `packages/contracts` 的规范 JSON Schema 与 OpenAPI 为准。共享传输定义以规范 Schema 为源，HTTP 路由、鉴权和 API 传输约定以 OpenAPI 为源。设备内部协议（claim / heartbeat / events / artifact-upload / finish）及历史结果导入兼容协议同属受控契约面。后者不代表首版提供导入入口。
-- 禁止在 handlers 或客户端手写与契约漂移的「临时字段」，也禁止只改一侧手写类型或只改实现而不更新契约。
-- API 按业务资源和操作定义。同一业务语义优先复用现有操作、请求与响应契约及服务端用例，覆盖各端获授权的调用。
-- 多端的认证、传输或参数差异优先由协议适配层处理。适配层从已验证的身份、会话和资源绑定补齐可信上下文，
-  与调用方显式提供的范围核对一致，再进入统一的业务授权和校验。
-- 操作有独立的业务语义、授权边界或执行生命周期时，定义独立契约，并说明调用主体、所需证明及与现有操作的关系。
+- External contracts are governed by the canonical JSON Schema and OpenAPI in `packages/contracts`. Shared transport
+  definitions use the canonical Schema as the source; HTTP routing, authentication and API transport conventions use
+  OpenAPI as the source. Device-internal protocols (claim / heartbeat / events / artifact-upload / finish) and the
+  historical result import compatibility protocol are also part of the controlled contract surface. The latter does not
+  mean the first release provides an import entry point.
+- Do not hand-write "temporary fields" in handlers or clients that drift from the contract, and do not change only one
+  side's hand-written types or only the implementation without updating the contract.
+- APIs are defined by business resource and operation. For the same business semantics, prefer reusing existing
+  operations, request/response contracts and server-side use cases, covering authorized calls from each end.
+- Differences in authentication, transport or parameters across ends are preferably handled by a protocol adaptation layer.
+  The adapter completes trusted context from verified identity, session and resource bindings, checks it against the scope
+  explicitly provided by the caller, and then enters unified business authorization and validation.
+- When an operation has independent business semantics, authorization boundaries or an execution lifecycle, define an
+  independent contract and explain the calling principal, required proof and relationship to existing operations.
 
-1. 先改 Schema / OpenAPI 源（及必要的规范叙述）。
-2. 运行 `pnpm contracts:generate`，更新 `packages/contracts/src/types.generated.ts` 与 `packages/contracts/src/api.generated.ts`。涉及桌面允许的操作或其校验引用时，另用 `node desktop/scripts/generate-operations.mjs` 同步 `operations.generated.json`、`operations.generated.ts` 和 `validation.generated.json`。保持显式允许列表，新增服务端端点不自动开放给桌面。
-3. 同步共享正反样例以及 Python / TS 校验和兼容测试。Python wheel 打包并加载共享 Schema，用于运行时校验。现有生成命令只生成上述产物，样例和 Python 类型或校验代码按变更同步维护。
-4. 更新 `docs/公共契约.md` 或引用该契约的规格段落。
+1. First change the Schema / OpenAPI source (and necessary normative prose).
+2. Run `pnpm contracts:generate` to update `packages/contracts/src/types.generated.ts` and
+   `packages/contracts/src/api.generated.ts`. When desktop-allowed operations or their validation references are involved,
+   also use `node desktop/scripts/generate-operations.mjs` to synchronize `operations.generated.json`,
+   `operations.generated.ts` and `validation.generated.json`. Keep the explicit allowlist; new server endpoints are not
+   automatically opened to the desktop.
+3. Synchronize shared positive and negative samples plus Python/TS validation and compatibility tests. The Python wheel
+   packages and loads the shared Schema for runtime validation. The existing generation commands generate only the above
+   artifacts; samples and Python types or validation code are maintained in sync with the change.
+4. Update `docs/公共契约.md` or the specification section that references the contract.
 
-### 15.4 版本与兼容性等级
+### 15.4 Versions and Compatibility Levels
 
-- 资产、引擎、协议、`schema_version` 等身份字段变更须可审计，不得静默复用旧版本号。
-- 破坏性 API 变更优先通过新路径或显式版本协商，禁止静默修改旧路径语义。
+- Changes to identity fields such as assets, engines, protocols and `schema_version` must be auditable; do not silently
+  reuse an old version number.
+- Breaking API changes preferably go through a new path or explicit version negotiation; silently changing the semantics of
+  an old path is prohibited.
 
-| 变更类型 | 示例 | 要求 |
+| Change Type | Example | Requirements |
 | --- | --- | --- |
-| 可加性 | 新增旧消费者已允许的可选内容，或只向明确支持该扩展的消费者发送新值 | 须更新契约与样例，注明兼容策略并验证新旧生产者和消费者组合 |
-| 行为收紧 | 更严格校验、失败关闭更严 | 须在规格中说明，并评估旧客户端及旧 Runtime |
-| 破坏性 | 删字段、改类型、改鉴权、改幂等语义 | 须单独批准，采用版本策略或并行窗口，说明迁移策略，并在审查中显式标出 |
+| Additive | Adding optional content that old consumers already allow, or sending new values only to consumers that explicitly support the extension | Update contracts and samples, state the compatibility strategy, and verify old/new producer and consumer combinations |
+| Behavior tightening | Stricter validation, stricter fail-closed behavior | Explain in the specification and assess old clients and old Runtimes |
+| Breaking | Removing fields, changing types, changing authentication, changing idempotency semantics | Requires separate approval, uses a versioning strategy or parallel window, explains the migration strategy, and is explicitly flagged in review |
 
-- 固定结构的请求、响应、IPC 及结果文档按声明的契约拒绝未知字段。已命名的开放映射和业务 JSON 按其 Schema 接受开放字段。处理校验失败时须返回可诊断错误，客户端不得崩溃或冒充成功。
-- 新增可选字段、枚举值或联合分支前，须验证已部署的严格消费者能否接受。旧消费者会拒绝时，须通过明确版本或能力协商保持旧传输兼容，或按破坏性变更处理。删除枚举值或改变其含义视为破坏性变更。
-- 样例与兼容测试须覆盖未知字段、未知枚举值、联合判别及跨语言校验的一致性。详见[契约与生成决定](../../docs/decisions/0003-工程基线.md#contractsource-and-packaging-decision)。
+- Requests, responses, IPC and result documents with fixed structures reject unknown fields per the declared contract.
+  Named open mappings and business JSON accept open fields per their Schema. When handling validation failures, return
+  diagnosable errors; clients must not crash or pretend success.
+- Before adding a new optional field, enum value or union branch, verify that deployed strict consumers can accept it. When
+  old consumers would reject it, keep the old transport compatible through explicit version or capability negotiation, or
+  treat it as a breaking change. Removing an enum value or changing its meaning is a breaking change.
+- Samples and compatibility tests must cover unknown fields, unknown enum values, union discriminants and cross-language
+  validation consistency. See [Contract and Generation Decision](../../docs/decisions/0003-工程基线.md#contractsource-and-packaging-decision).
 
-### 15.5 鉴权与作用域
+### 15.5 Authentication and Scope
 
-- 每个新端点须显式声明认证方式与作用域。Workspace 范围端点须验证身份及当前空间授权。安装级或明确批准的公开端点须写明其范围、访问条件及可暴露信息，例如经批准的健康探针。禁止为安装级操作虚构 Workspace。
-- 维护与触发接口保持幂等、有界，响应包含处理计数与 `hasMore`（若适用）。
-- 禁止新增无认证「调试后门」。临时探针不得进入发行分支。
+- Every new endpoint must explicitly declare its authentication method and scope. Workspace-scoped endpoints must verify
+  identity and current space authorization. Installation-level or explicitly approved public endpoints must state their
+  scope, access conditions and exposable information, such as an approved health probe. Do not fabricate a Workspace for
+  installation-level operations.
+- Maintenance and trigger interfaces stay idempotent and bounded, and responses include a processing count and `hasMore`
+  (if applicable).
+- Do not add unauthenticated "debug back doors". Temporary probes must not enter release branches.
 
-### 15.6 错误与分页
+### 15.6 Errors and Pagination
 
-- 错误码须稳定且可文档化。错误码集合变更按兼容性等级处理。
-- 所有列表及表格的分页、搜索、筛选和决定分页结果的排序必须由后端完成。适用于业务列表、草稿字段与数据行、导入映射、消息表格、录制采集预览、录制草稿目录与动态选择器及桌面本地历史；临时数据和小数据量不构成前端处理例外。
-- 云端数据和 Web 临时查询由服务端处理；桌面本地数据由 Electron 主进程或受控本地服务处理。前端和 renderer 只维护输入、查询状态和当前页展示，禁止全量拉取后使用本地筛选、切片或表格库的客户端行模型替代后端查询。
-- 列表分页请求统一使用 `page`、`size`，分别表示从 1 开始的当前页码和每页数量；默认 `page=1`、`size=25`，`size` 上限为 `100`。HTTP、IPC 和临时查询上下文使用相同语义，必须声明默认值、整数范围、每页上限、非法参数和超出末页的行为，并支持直接请求指定页。
-- 查询必须先限定当前主体、Workspace 或本地数据归属，再执行搜索、筛选、稳定排序和分页。排序包含唯一记录标识作为并列项的判定条件；禁止先取一页再筛选。返回的总数与当前授权和过滤条件一致，同次计数与取页须具有一致的读取视图；跨请求的数据变动及快照语义须明示。
-- 搜索字段、空白、大小写、特殊字符及枚举文字匹配规则必须落入契约和测试。搜索和筛选是受限业务参数，禁止接受任意 SQL、列名或表达式。
-- 前端切换搜索、筛选或每页数量时回到第一页，并取消或隔离旧查询。缓存键必须包含身份、数据范围、查询条件、`page` 与 `size`；迟到响应不得覆盖当前查询或恢复已撤销的数据权限。
-- 临时数据须由后端维护查询上下文、稳定记录标识、版本、失效和清理规则。翻页和查询不得隐式保存或发布草稿；编辑冲突须显式处理。遵守既有数据正文存储边界，不得为查询而将桌面本地数据上传云端或违规持久化。
-- 慢传输下连续编辑须合并待发工作副本并限制保留数量，禁止逐次闭包排队持有完整旧正文。取消后已创建的上下文须补偿关闭；身份、数据源或工作区切换须使旧上下文失效，切回原范围也不能恢复旧标识。
-- 当前页 CSV 可基于后端已返回的授权记录生成；导出全部匹配结果须走明确的后端导出流程，不得以导出为由恢复前端全量遍历。
-- 本节是已确定的目标规范，现有实现的迁移状态必须如实登记。`cursor`、`limit` 列表迁移按兼容性策略处理；新列表和完成改造的列表统一使用 `page`、`size`，禁止前端逐页追游标模拟指定页。事件流续传位置、执行事件序号和维护批次不属于列表页码参数，继续按各自契约处理。
+- Error codes must be stable and documentable. Changes to the error-code set follow the compatibility levels.
+- Pagination, search, filtering and the sorting that determines pagination results for all lists and tables must be done by
+  the backend. This applies to business lists, draft fields and data rows, import mappings, message tables, recording
+  capture previews, recording draft directories and dynamic selectors, and desktop local history; temporary data and small
+  data volumes do not constitute an exception for frontend processing.
+- Cloud data and Web temporary queries are handled by the server; desktop local data is handled by the Electron main
+  process or a controlled local service. The frontend and renderer only maintain input, query state and the current page
+  display; fetching everything and then using local filtering, slicing or a table library's client-side row model instead
+  of backend queries is prohibited.
+- List pagination requests uniformly use `page` and `size`, meaning the 1-based current page number and the number per
+  page, respectively; defaults are `page=1`, `size=25`, with a maximum `size` of `100`. HTTP, IPC and temporary query
+  contexts use the same semantics and must declare default values, integer ranges, per-page caps, invalid-parameter and
+  beyond-last-page behavior, and must support requesting a specific page directly.
+- Queries must first limit the current principal, Workspace or local data ownership, then perform search, filtering, stable
+  sorting and pagination. Sorting includes a unique record identifier as the tie-breaker; fetching a page and then
+  filtering is prohibited. The returned total matches the current authorization and filter conditions, and counting and
+  page fetching in the same call must have a consistent read view; data changes across requests and snapshot semantics must
+  be explicit.
+- Search-field, whitespace, case, special-character and enum text matching rules must land in contracts and tests. Search
+  and filtering are constrained business parameters; accepting arbitrary SQL, column names or expressions is prohibited.
+- When the frontend changes search, filtering or page size, it returns to the first page and cancels or isolates the old
+  query. Cache keys must include identity, data scope, query conditions, `page` and `size`; late responses must not
+  overwrite the current query or restore revoked data permissions.
+- Temporary data must have backend-maintained query context, stable record identifiers, versions, invalidation and cleanup
+  rules. Paging and querying must not implicitly save or publish drafts; edit conflicts must be handled explicitly. Respect
+  the existing data-body storage boundaries and do not upload desktop local data to the cloud or persist it improperly for
+  querying.
+- Under slow transport, consecutive edits must merge the pending working copy and limit the number retained; do not queue
+  closures one by one while holding complete old bodies. Contexts already created before cancellation must be compensated
+  and closed; switching identity, data source or workspace must invalidate old contexts, and switching back to the original
+  scope must not restore the old identifier.
+- The current-page CSV may be generated from authorized records already returned by the backend; exporting all matching
+  results must go through an explicit backend export flow and must not use export as an excuse to restore full frontend
+  traversal.
+- This section is the established target specification, and the migration status of existing implementations must be
+  recorded truthfully. `cursor`/`limit` list migration follows the compatibility strategy; new lists and migrated lists
+  uniformly use `page`/`size`, and the frontend must not chase cursors page by page to simulate a specific page. Event-stream
+  resume positions, execution event sequence numbers and maintenance batches are not list page parameters and continue to
+  follow their own contracts.
 
-### 15.7 IPC 与本地协议
+### 15.7 IPC and Local Protocols
 
-- Electron preload API 视为公共契约。新增通道须类型化、校验参数与 sender，并有负例测试。
-- 本地协议变更不得要求无文档的双端同时热改，应可检测版本不匹配并失败关闭。
+- The Electron preload API is treated as a public contract. New channels must be typed, validate parameters and sender, and
+  have negative tests.
+- Local protocol changes must not require undocumented simultaneous hot changes on both ends; they should detect version
+  mismatches and fail closed.
 
-### 15.8 ADR 要求
+### 15.8 ADR Requirements
 
-以下变更必须新增或更新 ADR：
+The following changes must add or update an ADR:
 
-- 锁定依赖族或关键固定版本（Django、Router、Playwright、Electron、Node 等）
-- 安全机制（签名、凭证存储、IPC 模型）
-- 平台停止语义或进程模型
-- 发行管道与静态资源入库方式
+- Locked dependency families or critical pinned versions (Django, Router, Playwright, Electron, Node, etc.)
+- Security mechanisms (signing, credential storage, IPC model)
+- Platform stop semantics or process model
+- Release pipeline and static resource ingestion method
 
-ADR 应写清背景、决策、后果与替代方案，状态（selected / superseded 等）须真实。
+An ADR should state the context, decision, consequences and alternatives, and its status (selected / superseded etc.) must
+be truthful.
 
-### 15.9 检查清单
+### 15.9 Checklist
 
-- [ ] 行为变更已落到规格或 ADR（如需要）
-- [ ] Schema / OpenAPI 源、生成物（含生成类型和桌面派生 Schema）、实现与样例一致
-- [ ] 已核对现有业务操作的复用机会，记录协议适配及新增独立操作的依据
-- [ ] 已判定兼容性等级并说明旧客户端和旧 Runtime 的影响。破坏性变更已单独批准，且有迁移策略
-- [ ] 已明确认证或公开条件与作用域，Workspace 路径执行当前空间授权
-- [ ] 产品名与术语符合约定
-- [ ] 无密钥、无把进度写入长期契约文档
+- [ ] Behavior changes have landed in the specification or an ADR (if needed)
+- [ ] Schema / OpenAPI source, generated artifacts (including generated types and desktop-derived Schemas), implementation
+  and samples are consistent
+- [ ] Reuse opportunities for existing business operations were checked, and protocol adaptation or the basis for a new
+  independent operation is recorded
+- [ ] The compatibility level was determined and the impact on old clients and old Runtimes explained. Breaking changes were
+  separately approved and have a migration strategy
+- [ ] Authentication or public conditions and scope are explicit, and Workspace paths enforce current space authorization
+- [ ] Product names and terminology follow the conventions
+- [ ] No secrets and no progress written into long-term contract documents
 
-## 16. 错误处理与可观测性
+## 16. Error Handling and Observability
 
-提升故障可诊断性与失败关闭一致性，避免静默失败和敏感信息泄漏。
+Improve fault diagnosability and fail-closed consistency, avoiding silent failures and sensitive information leakage.
 
-### 16.1 失败关闭优先
+### 16.1 Fail Closed First
 
-- 授权失败、契约校验失败、租约/fencing 失效、停止证明不确定、签名/信任根失败：必须失败关闭，禁止「尽量继续」。
-- 部分成功须显式建模（保留业务结果、清理结果、证据完整性等独立事实），不得只留一个含糊的成功布尔值。
-- 捕获异常后若无法安全恢复，应向上返回可分类错误，而不是吞掉后返回空成功。
+- Authorization failure, contract validation failure, lease/fencing invalidation, uncertain stop proof, signature/trust-root
+  failure: must fail closed; "try to continue as much as possible" is prohibited.
+- Partial success must be explicitly modeled (retaining independent facts such as business result, cleanup result and
+  evidence integrity) and must not leave only a vague success boolean.
+- If an exception cannot be safely recovered after being caught, return a classifiable error upward instead of swallowing it
+  and returning empty success.
 
-### 16.2 错误模型
+### 16.2 Error Model
 
-- 对外 API：稳定的错误码 / 机器可读 `code` + 安全的人类可读说明；不暴露栈、SQL、本地路径、密钥。
-- 对内领域：区分可重试瞬时错误与不可重试逻辑错误；未知业务副作用禁止盲目重放。
-- 跨语言（Python ↔ TS ↔ 契约）错误码与结果枚举保持同一事实来源，禁止各端私自发明同义不同码。
-- HTTP：未知 API 返回真实 404；认证失败与权限不足语义分离；维护接口对无权限调用不得冒充「无工作可做」。
+- External APIs: stable error codes / machine-readable `code` + safe human-readable description; do not expose stacks, SQL,
+  local paths or secrets.
+- Internal domains: distinguish retryable transient errors from non-retryable logic errors; blind replay is prohibited when
+  business side effects are unknown.
+- Cross-language (Python ↔ TS ↔ contracts) error codes and result enums keep the same source of truth; do not invent
+  synonymous but differently coded values on each end.
+- HTTP: unknown APIs return a real 404; authentication failure and insufficient permission semantics are separated;
+  maintenance interfaces must not pretend "no work to do" for unauthorized calls.
 
-### 16.3 日志
+### 16.3 Logging
 
-- 日志 message 使用英文；结构化字段承载 ID、阶段、outcome、scope 等。
-- 必带关联字段（按场景）：`workspace_id`、`run_id` / `job_id` / `attempt_id`、`runtime_id`、请求幂等键等——在已具备上下文时不得省略。
-- 禁止记录：密码、token、Cookie、Authorization、连接串密钥、未脱敏隐私、离线包私钥材料。
-- 同一失败路径须有且仅有清晰的主日志点，避免刷屏重复与完全无日志两种极端。
-- 级别：`error` 表示需关注的失败；预期内负例（如权限拒绝）可用 `warning`/`info`，但须可检索。
+- Log messages use English; structured fields carry IDs, phases, outcomes, scopes and similar.
+- Mandatory correlation fields (as applicable): `workspace_id`, `run_id` / `job_id` / `attempt_id`, `runtime_id`, request
+  idempotency keys and similar—do not omit them when the context is already available.
+- Never log: passwords, tokens, Cookies, Authorization, connection-string secrets, unredacted privacy data, offline package
+  private key material.
+- The same failure path must have exactly one clear primary log point, avoiding both duplicate log spam and the opposite
+  extreme of no logging at all.
+- Levels: `error` means a failure requiring attention; expected negative cases (such as permission denial) may use
+  `warning`/`info` but must be searchable.
 
-### 16.4 指标与健康
+### 16.4 Metrics and Health
 
-- 控制面提供独立的 liveness 和 readiness。`/health/live` 只报告进程存活，不依赖数据库。`/health/ready` 检查已纳入就绪条件的关键依赖，数据库故障时返回 `503` / `degraded`，不暴露异常或连接串。见[生产静态托管与健康检查决策](../../docs/decisions/0019-生产静态资源清单.md)。
-- 队列、租约回收、维护任务应能观测处理量、`hasMore`、失败计数；禁止只靠人工翻日志判断积压。
-- 桌面/Agent 诊断信息可导出，但须脱敏且不自动上传密钥。
+- The control plane provides separate liveness and readiness. `/health/live` reports only that the process is alive and does
+  not depend on the database. `/health/ready` checks key dependencies included in readiness conditions and returns `503` /
+  `degraded` on database failure without exposing exceptions or connection strings. See
+  [Production Static Hosting and Health Check Decision](../../docs/decisions/0019-生产静态资源清单.md).
+- Queues, lease reaping and maintenance tasks should expose processing volume, `hasMore` and failure counts; do not rely
+  solely on manually reading logs to detect a backlog.
+- Desktop/Agent diagnostic information may be exported, but must be redacted and must not automatically upload secrets.
 
-### 16.5 用户与运维可见性
+### 16.5 User and Operations Visibility
 
-- UI/报告须区分：业务失败、清理失败、失联、取消、证据不全、停止未确认等，不得全部显示为「失败」。
-- `UNSTABLE`、`INCOMPLETE` 和 `ERROR` 保持契约定义的 outcome。失联为 `ERROR`，并保留 `WORKER_LOST` 原因码。展示须保留结果、原因及停止事实，不得将其合并为普通 `FAILED` 或把原因码当成 outcome。
+- The UI/report must distinguish: business failure, cleanup failure, loss of contact, cancellation, incomplete evidence,
+  unconfirmed stop and similar; they must not all be displayed as "failed".
+- `UNSTABLE`, `INCOMPLETE` and `ERROR` keep the contract-defined outcomes. Loss of contact is `ERROR` and retains the
+  `WORKER_LOST` reason code. Display must preserve the result, reason and stop facts, and must not merge them into an
+  ordinary `FAILED` or treat a reason code as the outcome.
 
-### 16.6 检查清单
+### 16.6 Checklist
 
-- [ ] 新失败路径有明确码与英文日志，且脱敏
-- [ ] 不确定状态进入隔离/失败关闭，而非假成功
-- [ ] 跨语言错误/结果枚举已同步契约
-- [ ] 关键运维路径可观测（计数或健康信号）
+- [ ] New failure paths have explicit codes and English logs, and are redacted
+- [ ] Uncertain states enter isolation/fail closed rather than fake success
+- [ ] Cross-language error/result enums are synchronized with contracts
+- [ ] Critical operations paths are observable (counters or health signals)
 
-## 17. 出站网络与外部集成
+## 17. Outbound Network and External Integrations
 
-约束控制面/Runtime/桌面发起的外部调用与集成点，防止 SSRF、凭证泄漏与不可控重试风暴。
+Constrain external calls and integration points initiated by the control plane/Runtime/desktop, preventing SSRF, credential
+leakage and uncontrolled retry storms.
 
-### 17.1 出站调用清单思维
+### 17.1 Think in Terms of an Outbound Call Inventory
 
-凡新增强依赖外部系统的能力，须写明：
+For any new capability that strongly depends on an external system, state:
 
-- 调用方（srv / runtime / desktop）
-- 目标类型（AI Provider、对象存储、被测系统、更新源、邮件等）
-- 鉴权材料存放位置
-- 超时、重试、幂等与失败关闭行为
-- 是否可能触及用户内网（SSRF 风险）
+- Caller (srv / runtime / desktop)
+- Target type (AI Provider, object storage, system under test, update source, email, etc.)
+- Where authentication material is stored
+- Timeout, retry, idempotency and fail-closed behavior
+- Whether it may reach the user's internal network (SSRF risk)
 
-### 17.2 SSRF 与 URL 安全
+### 17.2 SSRF and URL Safety
 
-- 由用户或 Workspace 配置的 URL（环境地址、Webhook、Provider Endpoint、制品 URL 等）须按该调用的已批准策略验证协议、来源、连接目标和重定向。链路本地与云元数据目标禁止通过部署配置放开。企业私网仅在具体规范允许的范围内，经显式批准后按目标放行。
-- 禁止把未校验的用户 URL 直接交给服务端请求库「代抓」。
-- 重定向跟随策略须受限；不得通过跳转绕过允许列表。
-- 文件/制品下载路径由服务端生成与鉴权，不接受任意本地路径或未签名外链充作内部制品。
-- 联网数据集由控制面通过获批 HTTPS 连接读数据，按配置的数值地址连接，并使用批准域名进行 TLS 校验及设置 Host。企业私网例外仅涵盖明确批准的 RFC1918 或 ULA 目标。禁用重定向和环境代理，只有显式 `retry_reads` 允许 GET 连接失败后重试一次。连接范围、凭据和读取预算见[HTTP 数据源契约](../../docs/公共契约.md#http-数据集定义与预览)。
+- URLs configured by users or Workspaces (environment addresses, Webhooks, Provider Endpoints, artifact URLs, etc.) must be
+  validated for scheme, origin, connection target and redirects according to the approved policy for that call. Link-local
+  and cloud metadata targets must not be opened through deployment configuration. Enterprise private networks are allowed
+  only within the scope permitted by the specific specification and after explicit approval per target.
+- Do not hand an unvalidated user URL directly to a server-side request library to "fetch on their behalf".
+- Redirect-following policies must be restricted; redirects must not be used to bypass the allowlist.
+- File/artifact download paths are generated and authenticated by the server; arbitrary local paths or unsigned external
+  links must not be accepted as internal artifacts.
+- Online datasets are read by the control plane through approved HTTPS connections, connecting to the configured numeric
+  address, using the approved domain for TLS verification and setting the Host. Enterprise private-network exceptions cover
+  only explicitly approved RFC1918 or ULA targets. Redirects and environment proxies are disabled; only an explicit
+  `retry_reads` allows one retry after a GET connection failure. For connection scope, credentials and read budget see the
+  [HTTP Data Source Contract](../../docs/公共契约.md#http-数据集定义与预览).
 
-### 17.3 AI 与第三方 Provider
+### 17.3 AI and Third-Party Providers
 
-- 未配置 Provider 时主路径仍可用；测试默认无真实密钥。
-- 出站调用受预算、超时与审计记录约束；失败不得拖垮队列。
-- 只发送获授权且有界的任务相关脱敏内容。设备 token、数据库密码、业务凭据及其引用、Provider 密钥和原始证据禁止进入模型上下文。Provider 密钥只在批准的传输鉴权边界使用。
-- `/ai` 审核与生成流程在发送前预览脱敏上下文，并由用户审核自由输入材料。对话 Agent 的普通轮次按当前成员身份、会话归属和预算发送获准的会话内容与脱敏投影。保存计划或触发运行前须展示结构化提议，由用户明确确认当前已审阅的提议，再复核会话归属、动作权限与提议新鲜度。详见[Workspace 授权](./security-standard.md#3-workspace-授权)。
-- 模型输出须通过规范 Schema 和引用校验。边界建议与失败分析仅供人工判断。显式人工接受才可通过资源服务创建或更新 CASE 草稿，并重查权限、修订和引用。资产发布仍由人按既有授权、Runtime 验证及回执流程执行，禁止自动应用、自动发布或在执行时改写断言真值。见[AI Provider 边界](../../docs/decisions/0015-模型服务接入边界.md)和[AI 使用说明](../../docs/模型辅助使用指南.md)。
-- Provider SDK 经适配器接入；禁止在业务层散落裸 SDK 调用与硬编码密钥。
+- The main path remains usable when no Provider is configured; tests use no real keys by default.
+- Outbound calls are constrained by budgets, timeouts and audit records; failures must not bring down the queue.
+- Send only authorized, bounded, task-relevant and redacted content. Device tokens, database passwords, business
+  credentials and their references, Provider keys and raw evidence must not enter the model context. Provider keys are used
+  only at the approved transport authentication boundary.
+- The `/ai` review and generation flow previews the redacted context before sending, and the user reviews any freely
+  entered material. Conversational Agent ordinary turns send approved session content and redacted projections under the
+  current member identity, session ownership and budget. Before saving a plan or triggering a run, the structured proposal
+  must be shown, the user must explicitly confirm the currently reviewed proposal, and session ownership, action permission
+  and proposal freshness are re-checked. For details see
+  [Workspace Authorization](./security-standard.md#3-workspace-authorization).
+- Model output must pass canonical Schema and reference validation. Boundary suggestions and failure analysis are for human
+  judgment only. Only explicit human acceptance may create or update a CASE draft through the resource service, with
+  permissions, revision and references re-checked. Asset publication still follows the existing authorization, Runtime
+  verification and receipt flow; automatic application, automatic publication or rewriting assertion truth at execution
+  time is prohibited. See [AI Provider Boundary](../../docs/decisions/0015-模型服务接入边界.md) and the
+  [AI Usage Guide](../../docs/模型辅助使用指南.md).
+- Provider SDKs are integrated through adapters; do not scatter bare SDK calls and hardcoded keys in the business layer.
 
-### 17.4 对象存储与制品
+### 17.4 Object Storage and Artifacts
 
-- S3/兼容存储凭据仅存服务端安全配置；最小权限桶策略。
-- 上传完成以服务端校验与清单为准；客户端不得宣称「已上传成功」绕过校验。
-- 公共读桶不是默认。下载须检查当前授权与对象归属，设备拉取冻结执行制品还须验证有效的 Attempt 租约、fencing 及闭包成员。按契约使用相应授权机制和适用的短时许可，禁止暴露原始存储键或绕过授权的传输路径。见[制品传输与授权](../../docs/公共契约.md)。
+- S3/compatible storage credentials are stored only in server-side secure configuration; use least-privilege bucket
+  policies.
+- Upload completion is governed by server-side validation and manifests; clients must not claim "upload succeeded" to bypass
+  validation.
+- A public-read bucket is not the default. Downloads must check current authorization and object ownership; a device
+  pulling frozen execution artifacts must also verify a valid Attempt lease, fencing and closure membership. Use the
+  corresponding authorization mechanism and applicable short-lived grants per the contract, and do not expose raw storage
+  keys or bypass authorized transfer paths. See
+  [Artifact Transfer and Authorization](../../docs/公共契约.md).
 
-### 17.5 外部调度与 Webhook
+### 17.5 External Scheduling and Webhooks
 
-- 平台不设内部 Cron；外部调度调用认证 HTTP 接口。
-- 入站触发已在 API 规范约束；若做出站 Webhook，须签名/密钥、超时、有限重试与重放防护。
-- 重试须幂等；副作用未知时停止重试并告警。
+- The platform has no internal Cron; external scheduling calls authenticated HTTP interfaces.
+- Inbound triggers are constrained by the API specification; if an outbound Webhook is implemented, it must have
+  signing/keys, timeouts, limited retries and replay protection.
+- Retries must be idempotent; stop retrying and alert when side effects are unknown.
 
-### 17.6 Runtime 访问被测系统
+### 17.6 Runtime Access to the System Under Test
 
-- 被测前后端地址来自环境快照与域名约束；执行不得随意扩权访问未声明主机。
-- 首版的本机 Runtime 同时需要连接平台和被测系统，平台失联后停止领取并按租约取消、清理。禁止为方便执行关闭域名约束。旧离线路径的被测系统可达条件仅用于历史兼容。
-- 代理/证书配置须显式、可诊断，且不得削弱 TLS 校验作为默认。
+- The address of the system under test's frontend/backend comes from the environment snapshot and domain constraints;
+  execution must not arbitrarily escalate access to undeclared hosts.
+- The first-release local Runtime must connect to both the platform and the system under test; after losing contact with the
+  platform, it stops claiming and cancels and cleans up according to the lease. Do not disable domain constraints for
+  execution convenience. The system-under-test reachability conditions of the old offline path are for historical
+  compatibility only.
+- Proxy/certificate configuration must be explicit and diagnosable, and must not weaken TLS verification as a default.
 
-### 17.7 检查清单
+### 17.7 Checklist
 
-- [ ] 新出站有超时/重试/幂等说明
-- [ ] 用户可控 URL 经 SSRF 防护
-- [ ] 密钥不在仓与前端；适配器边界清晰
-- [ ] 失败不放大为重试风暴
+- [ ] New outbound calls document timeout/retry/idempotency
+- [ ] User-controllable URLs are protected against SSRF
+- [ ] Keys are not in the repository or frontend; adapter boundaries are clear
+- [ ] Failures do not amplify into retry storms

@@ -1,10 +1,16 @@
 /**
- * 独立 Agent 只继承当前桌面会话所需的有限系统环境，Node 加载注入、动态库覆盖与其它 VERIQ 开发路径均不透传；固定 Node
- * 版本探针和正式拉起使用同一份环境，避免探针可信而实际后台执行了不同预加载代码。
- * 显示、会话总线与用户目录是宿主 GUI/系统凭据服务所需事实，不来自 renderer 业务参数。
- * PATH 固定为系统目录，独立引擎和浏览器始终使用已经核验的绝对物理路径。
- * 代理仅来自既有宿主配置校验结果，URL 不包含凭据，未配置则不偷偷继承另一个代理源。
- * 返回新对象而不改写主进程环境，退出窗口不会影响其它应用或系统登录设置。
+ * The standalone Agent inherits only the limited system environment needed by the current desktop session; Node load
+ * injection, dynamic library overrides, and other VERIQ development paths are not passed through. The pinned Node
+ * version probe and the actual launch use the same environment, so the probe cannot be trusted while the real
+ * background executes different preload code.
+ * The display, session bus, and user directory are facts needed by the host GUI/system credential service and do not
+ * come from renderer business parameters.
+ * PATH is fixed to system directories, and the standalone engine and browser always use verified absolute physical
+ * paths.
+ * The proxy comes only from existing host configuration validation results, its URL contains no credentials, and when
+ * unconfigured it does not secretly inherit another proxy source.
+ * A new object is returned without rewriting the main-process environment, so quitting the window does not affect
+ * other applications or system login settings.
  */
 export function agentEnvironment(proxy: string): NodeJS.ProcessEnv {
     const allowed = [

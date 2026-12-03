@@ -1,6 +1,7 @@
 /**
- * 环境 DSL 表单字段：业务角色身份引用只存固定版本 UUID，从不内嵌密码或会话。allowedIdentityIds 为字符串列表。
- * 与 IdentityManager 配合；secretRef 仅引用凭证元数据。
+ * Environment DSL form fields: business-role identity references store only fixed version UUIDs and never embed a
+ * password or session. allowedIdentityIds is a string list.
+ * Works with IdentityManager; secretRef references credential metadata only.
  */
 
 import { tx, useAppLocale } from "../../../i18n/locale";
@@ -8,8 +9,8 @@ import type { ReactNode } from "react";
 import { Field, List, StringList, useValue, useSet } from "../fields";
 import { Button } from "@veriq/ui";
 /**
- * 在给定 RHF path 下编辑 authAdapter/secret 版本引用与 allowedIdentityIds。role=true 时额外要求 roleKey；注释提示禁止
- * 保存明文。
+ * Edits authAdapter/secret version references and allowedIdentityIds under the given RHF path. When role=true, a
+ * roleKey is additionally required; the comment warns against saving plaintext.
  */
 export function IdentityFields({ path, role = false }: { path: string; role?: boolean }) {
     useAppLocale();
@@ -27,9 +28,10 @@ export function IdentityFields({ path, role = false }: { path: string; role?: bo
     );
 }
 /**
- * 环境文档根字段：夹具身份、角色映射与浏览器相关配置入口。fixtureIdentity 可为空对象；fixtureIdentity 允许先用空对象占
- * 位再补全。
- * 读写仅经 useValue/useSet；保存由资源编辑器工具栏触发。
+ * Environment document root fields: fixture identity, role mappings, and browser-related configuration entries.
+ * fixtureIdentity may be an empty object and is allowed to start as an empty-object placeholder before being
+ * filled in.
+ * Reads and writes go only through useValue/useSet; saving is triggered by the resource editor toolbar.
  */
 export function EnvironmentFields({ authenticationSettings }: { authenticationSettings?: ReactNode }) {
     useAppLocale();

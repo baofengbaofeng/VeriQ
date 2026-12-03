@@ -1,6 +1,7 @@
 /**
- * VeriQ 的 Workspace 作用域把选中标识与取消控制器作为同一份快照发布，切换时关闭旧订阅并清除空间查询；认证用户仍通过
- * Provider 的键隔离全部会话资源。
+ * VeriQ's Workspace scope publishes the selected ID and cancellation controller as a single snapshot, closing old
+ * subscriptions and clearing space queries on switch; authenticated users still isolate all session resources via
+ * the Provider's key.
  */
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
@@ -18,14 +19,16 @@ const WorkspaceContext = createContext<ScopeState>({
     subscribe: () => () => {},
 });
 /**
- * 功能页通过此入口读取选中空间、取消信号和订阅所有权；选择回调始终读取调用时的当前空间，同空间重复选择不会关闭订阅、取
- * 消请求或清除查询缓存。
+ * Feature pages read the selected space, cancellation signal, and subscription ownership through this entry; the
+ * selection callback always reads the space current at call time, and re-selecting the same space does not close
+ * subscriptions, cancel requests, or clear the query cache.
  */
 export const useWorkspace = () => useContext(WorkspaceContext);
 
 /**
- * 每个认证用户的 Provider 独立拥有查询客户端、订阅集合和当前控制器，普通重渲染保持这些资源存活，最终卸载读取最新控制器
- * 并清理全部查询和订阅。
+ * Each authenticated user's Provider independently owns the query client, subscription set, and current controller;
+ * ordinary re-renders keep these resources alive, and final unmount reads the latest controller and cleans up all
+ * queries and subscriptions.
  */
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const [client] = useState(
@@ -56,8 +59,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         [client, dispose, lifetime],
     );
     /**
-     * 切换事件沿用先关闭订阅再终止旧请求的顺序，当前快照在事件内更新以支持保留的回调；React 提交随后同时发布空间与信号
-     * ，状态更新器中不执行清理副作用。
+     * The switch event follows the order of closing subscriptions first, then aborting old requests; the current
+     * snapshot is updated inside the event to support retained callbacks, and the React commit then publishes the
+     * space and signal together without running cleanup side effects in the state updater.
      */
     const select = useCallback(
         (workspaceId: string) => {
@@ -73,8 +77,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         [client, dispose, lifetime],
     );
     /**
-     * 订阅关闭函数的身份由单次注册持有，主动取消、空间切换及最终卸载可以重复调用同一关闭函数；首次关闭立即移出集合，避
-     * 免后续清理重复释放订阅资源。
+     * The identity of each subscription's close function is held by its single registration; active cancellation,
+     * space switching, and final unmount can call the same close function repeatedly. The first close removes it from
+     * the set immediately, preventing later cleanup from releasing subscription resources twice.
      */
     const subscribe = useCallback(
         (unsubscribe: () => void) => {
@@ -107,7 +112,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * 内嵌领域页仅持有已核验工作区的取消信号。独立查询缓存与受此信号约束的订阅随表单销毁，保留外层会话的数据和选择。
+ * An embedded domain page holds only the cancellation signal of an already-verified workspace. Its separate query
+ * cache and this-signal-bound subscriptions are destroyed with the form, preserving the outer session's data and
+ * selection.
  */
 export function PinnedFormWorkspace({
     selected,

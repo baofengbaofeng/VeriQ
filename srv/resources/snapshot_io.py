@@ -1,5 +1,7 @@
-"""VeriQ 备份目录以私有普通文件保存数据库逻辑快照及制品字节，所有路径从固定快照根解析并拒绝链接，
-清单摘要绑定每个载荷以便恢复前完成全量完整性核验。
+"""The VeriQ backup directory stores database logical snapshots and artifact bytes as private regular files.
+
+All paths resolve from a fixed snapshot root and reject links; manifest digests bind each payload so
+full integrity verification completes before restore.
 """
 
 import base64
@@ -13,8 +15,11 @@ from typing import Any
 
 
 def encode_value(value: Any) -> dict[str, Any]:
-    """为数据库列值增加独立类型标签，避免二进制和时间戳在 JSON 中丢失精度，也避免业务 JSON 恰好使用相同键名时被恢复器误
-    识别为特殊类型或执行任何对象反序列化。
+    """Add an independent type tag to database column values.
+
+    This prevents binary and timestamp values from losing precision in JSON and prevents the restorer
+    from mistaking business JSON that happens to use the same key names for a special type or from
+    performing any object deserialization.
     """
     if isinstance(value, bytes):
         return {"kind": "bytes", "value": base64.b64encode(value).decode("ascii")}
@@ -26,8 +31,10 @@ def encode_value(value: Any) -> dict[str, Any]:
 
 
 def decode_value(value: dict[str, Any]) -> Any:
-    """仅解码备份格式显式支持的列类型并拒绝未知标签，不使用 pickle 或可执行 SQL，从而让恢复载荷只能通过已安装的
-    验证过的物理列定义、参数绑定和数据库约束写入目标。
+    """Decode only column types explicitly supported by the backup format and reject unknown tags.
+
+    No pickle or executable SQL is used, so restore payloads can reach the target only through
+    installed, verified physical column definitions, parameter binding, and database constraints.
     """
     if not isinstance(value, dict) or set(value) != {"kind", "value"}:
         raise ValueError("SNAPSHOT_VALUE_INVALID")
@@ -44,8 +51,10 @@ def decode_value(value: dict[str, Any]) -> Any:
 
 
 def private_file(path: Path, payload: bytes) -> None:
-    """在已经受控的私有目录内独占创建文件并同步字节，已有文件直接失败而不是截断；备份包含解密所需密钥和口令哈希，
-    因此每份载荷都固定采用操作员独占读写权限。
+    """Exclusively create a file in an already controlled private directory and sync its bytes.
+
+    An existing file fails outright rather than being truncated. Because backups contain decryption
+    keys and password hashes, every payload always uses operator-exclusive read/write permissions.
     """
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with os.fdopen(
@@ -62,8 +71,11 @@ def private_file(path: Path, payload: bytes) -> None:
 
 
 def safe_snapshot_file(root: Path, name: str) -> Path:
-    """只接受清单中规范的相对 POSIX 文件路径并逐级拒绝符号链接，快照根也必须是私有真实目录；恢复前的摘要核验和随后读取共
-    享这一入口，不允许越界载荷替换操作员配置。
+    """Accept only canonical relative POSIX file paths from the manifest, rejecting symlinks at every level.
+
+    The snapshot root must also be a private real directory. Pre-restore digest verification and
+    subsequent reads share this entry point; out-of-bounds payloads must not replace operator
+    configuration.
     """
     relative = PurePosixPath(name)
     if (
@@ -87,8 +99,10 @@ def safe_snapshot_file(root: Path, name: str) -> Path:
 
 
 def file_digest(path: Path) -> str:
-    """以固定大小块计算整个文件的摘要而不把数据库快照或大制品一次性读入内存，文件打开时再次拒绝最终链接，
-    读取错误会使备份或恢复整体失败而不产生成功回执。
+    """Compute the whole-file digest in fixed-size chunks without reading a snapshot or large artifact into memory.
+
+    The final file is rejected again when opened, and a read error fails the whole backup or restore
+    without producing a success receipt.
     """
     digest = sha256()
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
@@ -98,8 +112,11 @@ def file_digest(path: Path) -> str:
 
 
 def inventory(root: Path) -> dict[str, dict[str, Any]]:
-    """在备份写完之后登记所有普通载荷的精确大小与摘要，目录树中的链接或特殊设备一律拒绝；完成清单自身稍后单独写入，
-    其摘要由 CLI 返回给操作员作为独立恢复确认材料。
+    """Register exact sizes and digests of all regular payloads after the backup write finishes.
+
+    Links or special devices in the directory tree are rejected; the completion manifest itself is
+    written separately later, and the CLI returns its digest to the operator as independent restore
+    confirmation material.
     """
     result = {}
     for directory, directories, files in os.walk(root, followlinks=False):
@@ -115,8 +132,10 @@ def inventory(root: Path) -> dict[str, dict[str, Any]]:
 
 
 def copy_tree(source: Path, target: Path, *, existing_target: bool = False) -> None:
-    """通过目录描述符递归复制外置制品并保留零字节退役对象，任何祖先链接、设备文件或源文件变化都会拒绝；
-    复制使用私有目标权限，不从备份继承可执行位或宽松访问控制。
+    """Recursively copy external artifacts through directory descriptors, preserving zero-byte retired objects.
+
+    Any ancestor link, device file, or source file change is rejected. Copies use private target
+    permissions and do not inherit executable bits or permissive access control from the backup.
     """
     source = source.absolute()
     descriptor = os.open("/", os.O_RDONLY | os.O_DIRECTORY)

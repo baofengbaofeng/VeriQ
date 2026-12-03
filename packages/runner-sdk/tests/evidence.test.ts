@@ -34,7 +34,8 @@ test(
                 trace.path,
                 secret,
             ]);
-            // 先检查真实 Trace 归档确实包含测试用的合成凭据，再验证原件访问授权与普通报告中的脱敏结果。
+            // First check that the real Trace archive actually contains the synthetic test credential, then verify
+            // original access authorization and redaction in ordinary reports.
             expect(archive.stdout.trim()).toBe("True");
             expect(() => policy.access(trace, { credentialEvidence: false })).toThrow("CREDENTIAL_EVIDENCE_FORBIDDEN");
             expect(policy.access(trace, { credentialEvidence: true }).path).toBe(trace.path);

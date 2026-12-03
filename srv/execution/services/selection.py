@@ -1,4 +1,7 @@
-"""校验执行选择的公开类型、角色与设备能力，工具和对话只使用调用方已经授权的数据。"""
+"""Validate the public kinds, roles, and device capabilities of an execution selection.
+
+Tools and conversations use only data the caller already authorized.
+"""
 
 from typing import Any
 
@@ -6,7 +9,11 @@ from srv.core.problem import Problem
 
 
 def invalid_selection() -> Problem:
-    """向调用方返回统一的选择校验错误，复核授权候选时避免向模型暴露员工当前无权访问的资源版本或执行设备是否存在。"""
+    """Return a uniform selection validation error to the caller.
+
+    Candidate rechecks avoid exposing to the model whether resource versions or execution devices the
+    employee currently cannot access exist.
+    """
     return Problem(
         422,
         "AGENT_SELECTION_INVALID",
@@ -19,7 +26,10 @@ def check_selection(
     assets: dict[str, dict[str, Any]],
     runtimes: dict[str, dict[str, Any]],
 ) -> None:
-    """逐项匹配环境角色、发布类型、设备位置和浏览器能力，标识合法但未在本次授权候选中出现时同样拒绝。"""
+    """Match environment roles, publish kinds, device locations, and browser capabilities item by item.
+
+    A valid ID that does not appear among this authorization's candidates is rejected too.
+    """
     if not isinstance(selection, dict):
         raise invalid_selection()
     env = assets.get(selection["environmentVersionId"], {})

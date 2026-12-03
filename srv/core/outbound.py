@@ -1,4 +1,7 @@
-"""在服务端下游传输边界共享结果日志和父子跨度关联，统一处理成功、异常及取消，并隔离诊断输出失败。"""
+"""Share result logging and parent-child span correlation at the server downstream transport boundary.
+
+Uniformly handle success, exceptions, and cancellation, and isolate diagnostic output failures.
+"""
 
 import asyncio
 from collections.abc import Iterator
@@ -33,7 +36,11 @@ class OutboundCall:
             self.span = child_span()
 
     def finish(self, error: BaseException | None = None) -> None:
-        """以幂等方式记录下游调用的最终结果和耗时，使用父跨度关联子调用标识，重复结束或流关闭不会重复记录。"""
+        """Idempotently record the final result and duration of a downstream call.
+
+        Correlate the child call identifier via the parent span, and avoid duplicate records on repeated completion or
+        stream close.
+        """
         if self.finished:
             return
         self.finished = True
@@ -42,7 +49,8 @@ class OutboundCall:
             "cspanid": self.span.span_id,
             "proc_time": monotonic() - self.started,
         }
-        # 日志输出不可用时必须保留传输调用原有的结果或异常，因此在父跨度作用域内忽略诊断输出自身的错误。
+        # When log output is unavailable, the transport call's original result or exception must be preserved, so
+        # suppress errors from the diagnostic output itself within the parent span scope.
         with suppress(Exception), use_trace(self.parent):
             if error is not None or (self.status is not None and self.status >= 300):
                 error_type = type(error).__name__ if error is not None else "HTTPStatusError"
@@ -74,7 +82,11 @@ def outbound(
     failure_event: str | None = None,
     **fields: str,
 ) -> Iterator[OutboundCall]:
-    """下游操作期间绑定独立子跨度，退出时在父跨度上记录一次结果；异常和异步取消记录后仍向调用方传播。"""
+    """Bind an independent child span during a downstream operation.
+
+    Record a single result on the parent span on exit; exceptions and async cancellation are recorded and still
+    propagated to the caller.
+    """
     call = OutboundCall(transport, event, fields, failure_event)
     try:
         with use_trace(call.span):
@@ -88,7 +100,10 @@ def outbound(
 
 @contextmanager
 def s3_operation(event: str) -> Iterator[None]:
-    """围住对象存储调用及调用方在作用域内读取响应流的过程，将服务错误中的状态码交给统一下游结果日志。"""
+    """Wrap the object-store call and the caller's reading of the response stream within the scope.
+
+    Pass status codes from service errors to the unified downstream result log.
+    """
     from botocore.exceptions import ClientError
 
     with outbound("http", event, uri=event) as call:

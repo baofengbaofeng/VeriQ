@@ -1,4 +1,7 @@
-"""共享桌面回环夹具的请求缓冲及监听生命周期，保留测试进程对在线、离线和退出信号的控制。"""
+"""Request buffering and listener lifecycle for the shared desktop loopback fixture.
+
+The test process keeps control over online, offline, and exit signals.
+"""
 
 import asyncio
 import json
@@ -13,7 +16,10 @@ from uvicorn import Config, Server
 
 @dataclass(frozen=True)
 class Request:
-    """将回环客户端提交的方法、路径、查询和完整请求体传给夹具，按 HTTP 的大小写规则查找请求头。"""
+    """Pass the loopback client's method, path, query, and full body to the fixture.
+
+    Request headers are looked up per HTTP's case rules.
+    """
 
     method: str
     path: str
@@ -22,13 +28,19 @@ class Request:
     body: bytes
 
     def header(self, name: str) -> str:
-        """请求头保留原始字节，夹具按不区分大小写的名称读取，并在缺失时得到空值供身份判断使用。"""
+        """Headers keep their original bytes and the fixture reads them by case-insensitive name.
+
+        A missing header yields an empty value for identity checks.
+        """
         return self.headers.get(name.lower().encode("ascii"), b"").decode("latin-1")
 
 
 @dataclass(frozen=True)
 class Response:
-    """夹具通过结构化数据返回 JSON，通过文本返回业务页面，并能附带授权回调地址与指定状态码。"""
+    """The fixture returns JSON from structured data and business pages from text.
+
+    It can also attach an authorization callback address and a specified status code.
+    """
 
     body: dict[str, Any] | str = ""
     status: int = 200
@@ -36,7 +48,10 @@ class Response:
 
 
 class LoopbackServer(Server):
-    """在创建时分配本地端口，在协程中启动并确认监听，退出时回收本实例持有的任务与套接字。"""
+    """Allocate a local port at creation, then start and confirm listening in a coroutine.
+
+    On exit, reclaim the task and socket owned by this instance.
+    """
 
     def __init__(self, respond: Callable[[Request], Awaitable[Response]], port: int):
         self.listener = create_server(("127.0.0.1", port))
@@ -91,11 +106,17 @@ class LoopbackServer(Server):
         )
 
     def capture_signals(self):
-        """保留桌面验收进程注册的系统信号处理器，使控制平台切换及整个夹具退出沿原有入口执行。"""
+        """Preserve the system signal handlers registered by the desktop acceptance process.
+
+        Control-platform switching and whole-fixture exit follow the original entry points.
+        """
         return nullcontext()
 
     async def start(self) -> None:
-        """在监听就绪后才交还控制权，启动异常时停止同一监听任务并关闭已经分配的回环套接字。"""
+        """Return control only after listening is ready.
+
+        On startup failure, stop the same listen task and close the already-allocated loopback socket.
+        """
         self.task = asyncio.create_task(self.serve(sockets=[self.listener]))
         try:
             async with asyncio.timeout(10):
@@ -109,7 +130,10 @@ class LoopbackServer(Server):
             raise
 
     async def close(self) -> None:
-        """先通知监听任务停止接收连接，再等待请求和传输回收，即使停止失败也关闭本实例分配的套接字。"""
+        """First tell the listen task to stop accepting connections, then wait for request and transport reclamation.
+
+        Even if stopping fails, close the socket allocated by this instance.
+        """
         self.should_exit = True
         try:
             if self.task is not None:

@@ -8,7 +8,8 @@ type Entry = PlatformComponents["schemas"]["DesktopAuditEvent"] & { delivery: "p
 const labels = { success: "Succeeded", failure: "Failed", denied: "Denied", aborted: "Aborted" } as const;
 
 /**
- * 按当前平台和登录账号隔离本机审计列表，只有展开后才挂载查询并向主进程请求当前分页。
+ * The local audit list is isolated by the current platform and signed-in account, and the query is mounted only after
+ * expansion, requesting the current page from the main process.
  */
 export function LocalOperationAudit({ identity, signal }: { identity: string; signal: AbortSignal }) {
     useAppLocale();

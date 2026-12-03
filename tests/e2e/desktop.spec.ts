@@ -82,21 +82,27 @@ async function requireWorkflow(): Promise<WorkflowFixture> {
     return recorded.workflow as WorkflowFixture;
 }
 
-// pw:browser 诊断只属于测试驱动，实际 Electron、控制夹具及组件浏览器使用移除 DEBUG 后的宿主环境；独立 Agent
-// 随后继承的是 Electron 的干净环境，不能把驱动日志选项传进业务 SDK。
+// pw:browser diagnostics belong only to the test driver; the real Electron, control fixtures, and component browser use
+// the host environment with DEBUG removed. The independent Agent then inherits Electron's clean environment, so driver
+// logging options must not be passed into the business SDK.
 const applicationEnvironment = Object.fromEntries(
     Object.entries(process.env).filter(
         (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== "DEBUG",
     ),
 );
-// 从桌面进程通用环境移除 OAuth 探针密钥，只为共享编辑器用例的专属回环签发夹具注入本轮密钥。
+// Remove the OAuth probe key from the shared desktop-process environment; inject this round's key only for the shared
+// editor case's dedicated loopback issuer fixture.
 delete applicationEnvironment.VERIQ_TEST_OAUTH_PROBE_KEY;
-// 运行模式只由本套件的专属有头档案显式选择，宿主环境残留的模式不能把其它新建档案暗中改成有头。
+// The run mode is selected explicitly only by this suite's dedicated headed profile; a mode left in the host
+// environment must not silently turn other new profiles headed.
 delete applicationEnvironment.VERIQ_DESKTOP_BROWSER_MODE;
 
 /**
- * 测试清理按后台、窗口、数据库夹具顺序收敛，并在任一步失败后仍尝试关闭其余自有资源；收集到的失败最终统一抛出，
- * 不让一个清理异常跳过释放数据库锁，也不把发送信号或框架返回当作真实进程停止。
+ * Test cleanup converges in background, window, database-fixture order, still trying to close other owned
+ * resources after any step fails.
+ *
+ * Collected failures are finally thrown together, so one cleanup exception cannot skip releasing the database
+ * lock, and a sent signal or framework return is not treated as a real process stop.
  */
 async function teardownDesktop(
     electron: Awaited<ReturnType<typeof _electron.launch>> | undefined,
@@ -127,8 +133,11 @@ async function teardownDesktop(
 }
 
 /**
- * 最小窗口检查必须启动真实已打包 Electron，并从实际 preload 与独立后台读取状态；浏览器模拟页面、缺失二进制或缺少
- * DISPLAY 都不能代替这个产品行为测试的结果。
+ * The minimal window check must launch the real packaged Electron and read state from the actual preload and
+ * background.
+ *
+ * A browser-simulated page, a missing binary, or an absent DISPLAY cannot substitute for this product-behavior
+ * test result.
  */
 test("bundled desktop opens offline with strict renderer and independent Node24", async () => {
     const root = resolve(".."),
@@ -252,8 +261,9 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
     } finally {
         console.log("Closing UI test process");
         await teardownDesktop(electron, profile, agentPid);
-        // 失败时保留完整私有 profile 供诊断；正常退出须等后台描述文件消失后再清理，避免把存活后台的锁和数据库误删，
-        // 这个早期空闲冒烟清理不用于证明活动 Run 的生命周期。
+        // On failure, keep the full private profile for diagnostics; on normal exit, wait for the background
+        // descriptor to disappear before cleanup, avoiding deleting a live background's lock and database. This
+        // early idle smoke cleanup does not prove the lifecycle of an active Run.
         if (agentPid) {
             await expect
                 .poll(async () =>
@@ -269,8 +279,11 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
 });
 
 /**
- * 完整链路只通过真实平台 API 准备业务输入，随后由桌面绑定的独立 Agent 消费生产器候选生成回执；控制平面停止后继续访问业
- * 务站点，报告与回传必须来自实际签名包执行而非注入结果。
+ * The full chain prepares business inputs only through the real platform API.
+ *
+ * The desktop-bound independent Agent then consumes the producer candidate to generate receipts; after the
+ * control plane stops, business access continues, and reports and echo must come from actual signed-package
+ * execution, not injected results.
  */
 test("production candidate completes the real connected desktop workflow", async ({ request }) => {
     test.setTimeout(420000);
@@ -667,7 +680,8 @@ test("production candidate completes the real connected desktop workflow", async
                     id: "open",
                     action: "goto",
                     path: "/",
-                    // 平台取消经下一次心跳送达，测试夹具挂起的导航至少覆盖一个间隔，让执行保持可被真实取消。
+                    // Platform cancellation arrives with the next heartbeat; the fixture's held navigation covers at
+                    // least one interval so execution stays truly cancellable.
                     timeoutMs: 30_000,
                     afterAssertions: [
                         {
@@ -745,8 +759,11 @@ test("production candidate completes the real connected desktop workflow", async
 });
 
 /**
- * 恢复场景只复用真实联网 Run 的平台记录，原生报告、界面故障、退出重开和平台取消均观察实际 Agent 与浏览器生命周期。
- * 同 Attempt 的可见窗口和浏览器沙箱仍是硬门禁，当前能力不足必须留下失败证据，不能改用独立浏览器示例代替。
+ * The recovery scenario reuses only the platform records of a real connected Run.
+ *
+ * Native reports, UI faults, quit-and-reopen, and platform cancellation all observe actual Agent and browser
+ * lifecycles; the same Attempt's visible window and browser sandbox remain hard gates, and insufficient capability
+ * must leave failure evidence rather than substituting an independent browser sample.
  */
 const recoveryTitle = "connected reports and runs survive UI recovery and preserve stop evidence";
 recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
@@ -1002,7 +1019,8 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
                 saved,
             ) as Promise<{ id: string }>;
         };
-        // 冷准备沿用桌面启动预算。确认同一 Attempt 已编译且受监管进程存活后，才开始原五秒业务请求观察。
+        // Cold preparation uses the desktop startup budget. Start the original five-second business-request
+        // observation only after confirming the same Attempt compiled and supervised processes are alive.
         const waitForAttemptReady = async (runId: string, runtimeId: string, profile: string, stage: string) => {
             preparation = { state: "PENDING" };
             await expect
@@ -1058,7 +1076,8 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
             await signInDesktop(electron!, page);
             await selectDesktopWorkspace(page, workspaceId);
         };
-        // 故障恢复、退出、取消和有头取证各用独立 Run，释放业务响应后才做后续登录，避免耗尽本次动作的预算。
+        // Fault recovery, quit, cancellation, and headed evidence each use a separate Run; subsequent login
+        // happens only after releasing business responses, avoiding exhausting this action's budget.
         const crashed = await queuedRun("renderer-crash");
         expect((await report(crashed.id)).run.state).toBe("RUNNING");
         const recovered = await terminateRenderer(electron, root, evidence);
@@ -1286,8 +1305,12 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
 });
 
 /**
- * 断网只读取明确标识的历史兼容记录，旧通过结果仍显示阻断门禁；跨空间历史、退役写操作、远程页面和重复后台均继续拒绝。
- * 这里的合成旧格式记录只验证授权读取兼容，实际新 Run 证据来自前例真实联网执行，不将夹具数据当作执行或发布回执。
+ * While disconnected, only clearly marked historical-compatibility records are read.
+ *
+ * Old pass results still show the blocking gate; cross-workspace history, retired write operations, remote pages, and
+ * duplicate backgrounds stay rejected. The synthetic old-format records here only verify authorized read compatibility;
+ * actual new Run evidence comes from the preceding real connected execution, and fixture data is not treated as
+ * a receipt.
  */
 test("retained historical compatibility reports remain read-only while disconnected", async ({ request }) => {
     const root = resolve(".."),
@@ -1425,8 +1448,11 @@ test("retained historical compatibility reports remain read-only while disconnec
 });
 
 /**
- * 联网共享编辑器的创建、JSON 保存、编译与发布均由实际窗口触发，后台继续消费相同生产候选；AI 页面只读取配置和禁用状态，
- * 不配置模型密钥、不调用外部供应商，也不替换实际校验回执。
+ * Creating, JSON-saving, compiling, and publishing in the online shared editor are triggered by real windows, while the
+ * background keeps consuming the same production candidate.
+ *
+ * The AI page only reads configuration and disabled state; it configures no model key, calls no external
+ * provider, and does not replace actual validation receipts.
  */
 test("shared cloud editor publishes through the desktop host transport", async ({ request }) => {
     test.setTimeout(120000);
@@ -1501,7 +1527,8 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await expect.poll(async () => (await page.evaluate(() => window.veriq.state())).agent?.pid).toBeTruthy();
         agentPid = (await page.evaluate(() => window.veriq.state())).agent!.pid;
         await signInDesktop(electron!, page);
-        // 主进程只记下真实员工请求所用 Bearer 的摘要，请求头原样放行，签发夹具保管令牌原值。
+        // The main process records only a digest of the Bearer used by the real employee request, passes headers
+        // through unchanged, and the issuer fixture holds the token's original value.
         const sentEmployee = await electron.evaluateHandle(({ session }, origin) => {
             const network = session.fromPartition("persist:veriq-host");
             const { createHash } = process.getBuiltinModule("node:crypto");
@@ -1639,7 +1666,8 @@ test("shared cloud editor publishes through the desktop host transport", async (
             expect(await electron.evaluate(({ clipboard }) => clipboard.readText())).toBe(text);
             await page.keyboard.press("ControlOrMeta+V");
             console.log("Native editor after paste:", JSON.stringify(await contextState()));
-            // EditContext 只保留主选区覆盖的行，粘贴后光标收拢不能证明全文；真实重选全部后再核对完整内容及选区。
+            // EditContext retains only lines covered by the main selection, and a collapsed cursor after paste
+            // cannot prove the full text; truly reselect everything, then verify the complete content and selection.
             await page.keyboard.press("ControlOrMeta+A");
             await expect.poll(contextState).toEqual({
                 text,
@@ -1665,7 +1693,8 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await acknowledge("Compilation validated");
         await article.getByRole("button", { name: "Publish version", exact: true }).click();
         await acknowledge("Version published");
-        // 页面展示已发布的版本标识，当前员工再通过桌面宿主查到对应资源，以核对同一个不可变版本的摘要。
+        // The page shows the published version identity; the current employee then looks up the corresponding resource
+        // through the desktop host to verify the same immutable version's digest.
         const publishedResources = (await page.evaluate(
             ({ workspaceId, key }) =>
                 window.veriq.cloud({ operation: "listResources", params: { workspaceId }, query: { key } }),
@@ -1755,7 +1784,8 @@ test("shared cloud editor publishes through the desktop host transport", async (
             desktopApiOrigin,
         );
         expect(retainedCookies.some((cookie) => cookie.name === "veriq_session")).toBe(false);
-        // 同一真实请求的凭据摘要锁定签发夹具的探测对象，退出前后都由夹具拿原令牌请求平台。
+        // The credential digest from the same real request pins the issuer fixture's probe target; before and
+        // after logout, the fixture requests the platform with the original token.
         const accessDigest = await sentEmployee.evaluate((observer) => observer.digest());
         await sentEmployee.evaluate((observer) => observer.close());
         await sentEmployee.dispose();
@@ -1791,7 +1821,10 @@ test("shared cloud editor publishes through the desktop host transport", async (
 });
 
 /**
- * 用延迟的组件级 bridge 回执验证双语取消按钮、发起启动期间的并行取消及精确预留标识，真实后台门闩由独立用例覆盖。
+ * A delayed component-level bridge receipt verifies the bilingual cancel button, concurrent cancellation during
+ * startup, and the exact reservation identity.
+ *
+ * The real background latch is covered by a separate case.
  */
 test("component-only startup projection cancels its exact reservation", async () => {
     const assets = resolve("out/renderer");
@@ -1920,9 +1953,11 @@ test("component-only startup projection cancels its exact reservation", async ()
 });
 
 /**
- * 真实 Cookie 验收通过生产 main 的保护门闩建立持久 Session，写入公开合成值后关闭所有自有进程再独立读取 SQLite；
- * 重启同一档案必须恢复同一 Cookie，数据库空明文列和实际提供者密文均需成立，不能以
- * safeStorage 可用替代磁盘证据。
+ * Real Cookie acceptance establishes a persistent Session through the production main's protection latch.
+ *
+ * After writing a public synthetic value, it closes all owned processes and independently reads SQLite;
+ * reopening the same profile must restore the same Cookie. Both an empty plaintext column and provider ciphertext
+ * in the database must hold, and safeStorage availability cannot substitute for disk evidence.
  */
 test("production Cookie session persists protected rows and restores after restart", async () => {
     const { DatabaseSync } = await import("node:sqlite");

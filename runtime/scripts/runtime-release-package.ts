@@ -11,9 +11,12 @@ import {
 import { admitReleaseRoot, copyReleaseFile, inventoryReleaseTree, writeReleaseJson } from "./runtime-release-files.ts";
 
 /**
- * 归档描述保留本次实际 tar.gz 的大小与摘要及完整 Runtime manifest 身份，签名和独立批准仍由后续发行者完成；调用者不能把
- * 候选 archive 的校验和文件当作可信 Expected 或正式发布签名。
- * receipt 原字节作为独立 sidecar 一起交付，压缩归档只包含安装 Runtime 根，不将源码、构建工具或私有缓存带进安装包。
+ * The archive description preserves the size and digest of the actual tar.gz from this run and the
+ * full Runtime manifest identity; signing and independent approval still belong to the subsequent
+ * releaser. Callers cannot treat a candidate archive's checksum file as a trusted Expected or an
+ * official release signature.
+ * The original receipt bytes ship alongside as an independent sidecar, and the compressed archive
+ * contains only the installed Runtime root, never source code, build tools, or private caches.
  */
 export type RuntimeArchiveResult = Readonly<{
     kind: "RUNTIME_CANDIDATE_ARCHIVE";
@@ -24,10 +27,15 @@ export type RuntimeArchiveResult = Readonly<{
 }>;
 
 /**
- * 完整发行归档只消费静态库存允许的成员，Mac 使用独立链接布局先后两次真实复验，其他平台则复用无链接完整普通树枚举；tar
- * 不追随链接且不递归已列目录，避免 Framework 别名重复展开或打包额外文件。压缩时间和属主元数据固定，
- * 结束后再核原树库存与 manifest 原始摘要，观察到任何变化都保留失败输出而不交付成功描述。新输出目录由本轮独占创建，已有
- * 候选和历史归档永不覆盖，任何异常都保留供独立验证任务诊断。
+ * The complete release archive consumes only members allowed by the static inventory. Mac uses the
+ * independent link layout and real-verifies twice in succession, while other platforms reuse the
+ * link-free enumeration of the complete regular tree. tar follows no links and does not recurse
+ * into already-listed directories, avoiding duplicate expansion of Framework aliases or packaging
+ * of extra files. Compression time and owner metadata are fixed. Afterward the original tree
+ * inventory and the manifest raw digest are checked again, and any observed change retains the
+ * failure output instead of delivering a success description. The new output directory is created
+ * exclusively by this run, existing candidates and historical archives are never overwritten, and
+ * every exception is retained for diagnosis by an independent verification task.
  */
 export async function packageRuntimeCandidate(
     options: Readonly<{

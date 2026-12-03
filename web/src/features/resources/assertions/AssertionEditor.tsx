@@ -1,8 +1,8 @@
 import { useNetworkDefault } from "../editor-choices";
 /**
- * 断言列表编辑器：按类型切换算子/期望值，并支持模板版本引用与网络观察源。模板类型只保存 versionId；模板类型断言只持久
- * 化 versionId 引用。
- * 写入资源草稿 RHF 路径；不直接调用校验 API。
+ * Assertion list editor: switches operator/expected value by type and supports template version references and
+ * network observation sources. Template-type assertions persist only the versionId reference.
+ * Writes to resource draft RHF paths; the validation API is not called directly.
  */
 
 import { ResourceSelectField, ResourceSelectItem } from "../ResourceSelect";
@@ -65,8 +65,8 @@ const operators: Record<string, string[]> = {
     requestCount: ["equals"],
 };
 /**
- * 工厂：生成带短 UUID 的默认 ui/visible/BLOCK 断言，expectedSource 标明人工审核。severity 默认 BLOCK。供 List 的 add
- * 回调使用，避免空对象未通过契约。
+ * Factory: creates a default ui/visible/BLOCK assertion with a short UUID, with expectedSource marking manual review.
+ * severity defaults to BLOCK. Used by List's add callback to avoid an empty object failing contract validation.
  */
 export const newAssertion = (): AssertionV1 => ({
     id: "assertion_" + crypto.randomUUID().slice(0, 8),
@@ -118,9 +118,9 @@ function defaults(type: string, first?: string) {
     };
 }
 /**
- * 拥有断言数组 UI：类型切换重置 defaults，网络类断言绑定 observer 名列表。pageKeys 限制 UI 目标候选。phase 区分
- * BEFORE/AFTER/TEMPLATE；scope
- * 限制可引用的页面/模板版本。
+ * Owns the assertion array UI: switching type resets defaults, and network-type assertions bind the observer name
+ * list. pageKeys constrains UI target candidates. phase distinguishes BEFORE/AFTER/TEMPLATE; scope constrains which
+ * page/template versions can be referenced.
  */
 export function AssertionEditor({
     name,
@@ -173,7 +173,8 @@ export function AssertionEditor({
     );
 }
 /**
- * 五种受限查询使用独立字段和类型化 JSON 参数控件，切换操作时重建节点，防止遗留参数混入另一个分支。
+ * The five restricted queries use separate fields and typed JSON parameter controls; switching operation rebuilds
+ * nodes, preventing leftover parameters from leaking into another branch.
  */
 function DatasetQueryEditor({
     path,

@@ -3,8 +3,9 @@ import test from "node:test";
 import { ownedTraceOrigin, allowedTraceRequest } from "../src/main/windows/viewer-policy.ts";
 
 /**
- * 原生 Trace 页面是后台私有查看器的单一回环来源，不能复用平台会话或把监听日志中任意 URL 当成可导航能力；这些正反例覆盖
- * 主机、协议、凭证、默认端口和路径混淆。
+ * Native Trace pages are the single loopback source of the background private viewer; platform sessions cannot be
+ * reused and an arbitrary URL from a listener log cannot be treated as a navigable capability; these positive and
+ * negative cases cover host, protocol, credentials, default port and path confusion.
  */
 test("native trace accepts only the owned loopback viewer endpoint", () => {
     assert.equal(
@@ -24,8 +25,9 @@ test("native trace accepts only the owned loopback viewer endpoint", () => {
 });
 
 /**
- * 子框架的官方空白快照例外不能变成主页面或任意外部网络通道，精确 origin 比较也排除相同主机的其它端口；这些断言直接覆盖
- * Trace Session 的实际请求判定函数。
+ * The official blank-snapshot exception for subframes must not become a main frame or an arbitrary external network
+ * channel, and exact origin comparison also excludes other ports on the same host; these assertions directly cover
+ * the actual request decision function of Trace Session.
  */
 test("trace snapshot exception does not permit main frames or external traffic", () => {
     const origin = "http://127.0.0.1:43127";

@@ -1,6 +1,6 @@
 /**
- * 本文件装载页面/业务事件观察器：在步骤窗口内捕获事件证据：超时或取消时释放监听器，供调用方理解 events
- * 路径上的输入与失败语义。
+ * This file arms page/business event observers: captures event evidence within the step window: releases listeners
+ * on timeout or cancellation, so callers can understand the inputs and failure semantics of the events path.
  */
 
 import { randomUUID } from "node:crypto";
@@ -13,8 +13,8 @@ import type { Dialog, Download, Page } from "@playwright/test";
 import type { DialogObserverV1, NewPageObserverV1, DownloadObserverV1 } from "@veriq/contracts";
 import { budget, stringBinding, type StepContext } from "../context.js";
 /**
- * 公开类型 EventEvidence 表示捕获到的业务/页面事件载荷摘要：供断言与报告使用（EventEvidence/DOWNLOAD_PROVIDER_REQUIRED
- * ）。
+ * Public type EventEvidence represents a captured business/page event payload digest: for assertions and reports
+ * (EventEvidence/DOWNLOAD_PROVIDER_REQUIRED).
  */
 export type EventEvidence =
     | {
@@ -30,14 +30,16 @@ export type EventEvidence =
           kind: "download";
           sensitivity: "CREDENTIAL_RESTRICTED";
           /**
-           * 下载的本地路径只在可信原始捕获中提供，供受限制品接收器使用，普通报告投影会删去这个字段。
+           * The downloaded local path is provided only in the trusted original capture for restricted artifact
+           * receivers; ordinary report projection removes this field.
            */
           path?: string;
           sizeBytes?: number;
           suggestedFilename?: string;
       };
 /**
- * 公开接口 EventHandle 暴露等待事件与 dispose：步骤结束必须卸除监听（EventHandle/DOWNLOAD_PROVIDER_REQUIRED）。
+ * Public interface EventHandle exposes waiting for events and dispose: listeners must be removed when the step ends
+ * (EventHandle/DOWNLOAD_PROVIDER_REQUIRED).
  */
 export interface EventHandle {
     waitFirst(): Promise<EventEvidence>;
@@ -45,8 +47,8 @@ export interface EventHandle {
     dispose(): Promise<void>;
 }
 /**
- * 公开函数 armEvent 按编译观察器描述武装事件监听：返回 EventHandle：超出步骤预算则失败（armEvent/DOWNLOAD_PROVIDER_REQ
- * UIRED）。
+ * Public function armEvent arms event listeners according to the compiled observer description: returns EventHandle:
+ * fails if the step budget is exceeded (armEvent/DOWNLOAD_PROVIDER_REQUIRED).
  */
 export function armEvent(
     spec: DialogObserverV1 | NewPageObserverV1 | DownloadObserverV1,
@@ -133,7 +135,8 @@ export function armEvent(
         activeDownloads.add(d);
         const task = receive(async () => {
             if (ctx.datasetProtected) {
-                // 受保护上下文拒绝浏览器保存下载，只确认真实事件；不请求数据流、文件名或磁盘副本。
+                // The protected context rejects browser-saved downloads and only confirms the real event; it does
+                // not request the data stream, filename, or disk copy.
                 return { kind: "download", observerId: spec.id, sensitivity: "CREDENTIAL_RESTRICTED" };
             }
             const directory = ctx.downloads!.directory,

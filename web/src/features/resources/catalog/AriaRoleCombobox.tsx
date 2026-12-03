@@ -1,5 +1,6 @@
 /**
- * ARIA 角色按固定契约投影到临时查询，Web 服务端或桌面主进程执行中英文搜索；选择只回传原始 role 值。
+ * ARIA roles are projected from the fixed contract into a temporary query, with Chinese/English search executed by
+ * the Web server or the desktop main process; selection returns only the raw role value.
  */
 import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
@@ -41,7 +42,8 @@ function RolePickerInput({
     const input = useRef<HTMLInputElement>(null);
     useEffect(() => {
         if (!state?.isOpen) return;
-        // 抽屉在 document 捕获 Escape。组合框先关闭自己的选项，并保持原有焦点。
+        // The drawer captures Escape at the document level. The combobox closes its own options first and preserves
+        // the existing focus.
         function closeOptions(event: KeyboardEvent) {
             if (
                 event.key !== "Escape" ||
@@ -115,7 +117,8 @@ export function AriaRoleCombobox({
         ],
         [supported, value, selected, language, table.view.rows, table.view.search],
     );
-    // 选中选项后以对应角色替换输入框显示值，菜单只响应用户输入和显式打开，避免选定后再次展开。
+    // After selecting an option, replace the input's display value with the corresponding role; the menu responds
+    // only to user input and explicit opening, avoiding reopening right after a selection.
     return (
         <Field label={label} htmlFor={id} required hint={supported ? undefined : tx("Unsupported ARIA role")}>
             <ComboBox

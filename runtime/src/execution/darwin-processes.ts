@@ -1,7 +1,8 @@
 /**
- * Darwin 后端只拥有本次真实创建的 BrowserServer 与 outer 原始 ChildProcess，所有停止结论都来自同对象 exit
- * 和完整私有封存日志；持久意图先于任何派生，错误粘滞保留隔离，恢复读取不重建
- * 活句柄、不扫描 PID，也不发布任意后代排空保证。
+ * The Darwin backend owns only this run's actually created BrowserServer and the outer original ChildProcess, and all
+ * stop conclusions come from the same object's exit and the complete private sealed journal; the persistent intent
+ * precedes any derivation, errors stickily preserve isolation, and recovery reading does not rebuild live handles, scan
+ * PIDs, or publish an arbitrary-descendant drain guarantee.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -54,8 +55,10 @@ interface Attempt {
 }
 
 /**
- * 固定身份、有限输出和当前 IPC 对象共同限定 READY 与取消 ACK，错误只写入内存故障位而不复制不受信内容到日志；
- * 即使之后实际退出，已经发生的观察错误仍不会被业务成功或重试停止覆盖。
+ * The fixed identity, bounded output, and current IPC object jointly bound READY and the cancellation ACK, and errors
+ * are
+ * written only to the in-memory fault bit without copying untrusted content into journals; even if a real exit follows,
+ * an observation error that has occurred is not overwritten by business success or a retry stop.
  */
 function sameBinding(value: unknown, expected: DarwinProcessRecord["commandBinding"]): boolean {
     try {
@@ -66,8 +69,11 @@ function sameBinding(value: unknown, expected: DarwinProcessRecord["commandBindi
 }
 
 /**
- * 每次实际对象返回后立即同步登记 exit 与 error，已有退出字段表示错过观察而不是允许补登记；exited 永远只由这个对象的
- * exit 事件完成，error 和 deadline 都不能使它伪装成已经结束。
+ * After each actual object is returned, exit and error are registered synchronously, and an existing exit field means
+ * the
+ * observation was missed rather than allowing re-registration; exited is completed only by this object's exit event,
+ * and
+ * neither error nor deadline can make it pretend to have ended.
  */
 function observe(entry: Attempt, child: ChildProcess, browser: boolean): Observation {
     let finish!: (value: { code: number | null; signal: NodeJS.Signals | null }) => void;
@@ -91,8 +97,10 @@ function observe(entry: Attempt, child: ChildProcess, browser: boolean): Observa
 }
 
 /**
- * 所有异步等待共享调用方给定的绝对期限，不能把多个相对超时串联成更长的停止预算；超时只拒绝等待且不改变真实对象退出事
- * 实，调用方继续持有对象并在同一停止路径执行保守终止和隔离。
+ * All asynchronous waits share the absolute deadline given by the caller, and multiple relative timeouts cannot be
+ * chained
+ * into a longer stop budget; a timeout only refuses the wait without changing the real exit fact, and the caller keeps
+ * holding the object and performs conservative termination and isolation on the same stop path.
  */
 async function before<T>(promise: Promise<T>, deadline: number): Promise<T> {
     const remaining = deadline - performance.now();
@@ -111,16 +119,21 @@ async function before<T>(promise: Promise<T>, deadline: number): Promise<T> {
 }
 
 /**
- * 实际后端可以没有源码启动能力而只承担已提交历史的读取，带能力时必须消费私有品牌原对象；同一实例保留失败和成功
- * Attempt 的终态，禁止重新使用旧意图或把未知容量随对象暂时消失而释放。
+ * The actual backend may have no source startup capability and only read committed history, while with capability it
+ * must
+ * consume the private-brand original object; the same instance keeps the terminal states of failed and successful
+ * Attempts, forbidding reuse of an old intent or releasing unknown capacity as an object temporarily disappears.
  */
 export class DarwinProcesses {
     private source?: DarwinSourceState;
     private attempts = new Map<string, Attempt>();
     private stopping = new Map<string, Promise<StopReceipt>>();
     /**
-     * 构造只登记可选私有品牌而不创建文件或查询进程，没有源码能力的实例保持纯历史观察用途；安装角色仍会由原有 B loader
-     * 拒绝，调用者不能通过恢复持久 PID 或伪造配置重新获得启动与信号发送权限。
+     * Construction only registers the optional private brand without creating files or querying processes, and an
+     * instance
+     * without source capability stays purely for historical observation; the installation role is still rejected by the
+     * original B loader, and the caller cannot regain startup and signaling permission by restoring a persistent PID or
+     * forging configuration.
      */
     constructor(
         private directory: string,
@@ -130,8 +143,10 @@ export class DarwinProcesses {
     }
 
     /**
-     * 启动在第一次 await 之前同步占用 Attempt 身份并关闭重复准入，generation 来自可信宿主既有 fence；
-     * 随后的任何持久化、浏览器或准备失败都保留同一个未知条目，不会借异常名称返回没有派生。
+     * Startup synchronously occupies the Attempt identity before the first await and closes duplicate admission, and
+     * generation comes from the trusted host's existing fence; any subsequent persistence, browser, or preparation
+     * failure
+     * keeps the same unknown entry and does not return non-derivation under an exception name.
      */
     start(id: string, command: Command, launch?: DarwinControlledLaunch): Promise<OwnedProcess> {
         if (!this.source) throw new Error("UNSUPPORTED_PROCESS_PLATFORM");
@@ -230,8 +245,12 @@ export class DarwinProcesses {
     }
 
     /**
-     * 原子私有发布使用父层已经持有的 B 目录，不先验证字符串路径再重新打开；正式过程和证明都受六万五千字节限制，
-     * 发布或父目录刷新不确定性直接传给终结路径，调用者不能自动重试覆盖未知结果。
+     * Atomic private publication uses the B directory already held by the parent and does not verify a string path and
+     * then
+     * reopen; both the formal process and proof are bounded to sixty-five thousand bytes, and publication or
+     * parent-directory flush uncertainty is passed directly to the termination path, and the caller cannot
+     * automatically
+     * retry over an unknown result.
      */
     private save(entry: Attempt): void {
         entry.records!.replace(
@@ -246,9 +265,13 @@ export class DarwinProcesses {
     }
 
     /**
-     * 启动意图的独占空成员先保留名称，完整 SPAWNING 原子落盘后才允许 Chrome 或 outer 派生；空保留、
-     * 中途日志目录和已存在成员都保持可见未知，绝不删除或覆盖以前的 Attempt 来取得一次新的执行机会
-     * 。
+     * The exclusive empty member of the startup intent first reserves the name, and Chrome or outer derivation is
+     * allowed
+     * only after the complete SPAWNING is atomically written; an empty reservation, an intermediate journal directory,
+     * and
+     * an existing member all stay visibly unknown, and a previous Attempt is never deleted or overwritten to obtain a
+     * new
+     * execution opportunity.
      */
     private async launch(entry: Attempt, command: Command, launch: DarwinControlledLaunch): Promise<OwnedProcess> {
         const source = this.source!,
@@ -409,9 +432,10 @@ export class DarwinProcesses {
     }
 
     /**
-     * IPC 只送往自己保留的 outer 原对象，发送错误会粘滞破坏本次观察而不会回退裸 PID；START 与 CANCEL
-     * 的身份都由父层固定添加，外部调用者不能通过 OwnedProcess.send 开放停止期间已
-     * 经关闭的业务准入。
+     * IPC is sent only to the outer original object it keeps, and a send error stickily breaks this observation rather
+     * than falling back to a bare PID; the START and CANCEL identities are both added fixed by the parent, and an
+     * external
+     * caller cannot open business admission already closed during stop through OwnedProcess.send.
      */
     private send(entry: Attempt, message: object): void {
         const child = entry.outer?.child;
@@ -425,8 +449,11 @@ export class DarwinProcesses {
     }
 
     /**
-     * 活性查询只匹配本次确实保留的原对象，没有对象时明确拒绝而不查询 proc 或对 PID 发送零信号；单对象已经 exit
-     * 只回答它的状态，不替代下方整套受控集合停止证明或容量释放。
+     * The liveness query matches only the original object actually kept this run, and with no object it explicitly
+     * rejects
+     * rather than querying proc or sending zero to a PID; a single object that has exited only answers its own state
+     * and
+     * does not replace the whole controlled-set stop proof or capacity release below.
      */
     async isRunning(pid: number): Promise<boolean> {
         for (const entry of this.attempts.values())
@@ -440,16 +467,20 @@ export class DarwinProcesses {
     }
 
     /**
-     * 未知 Attempt 即使其原对象已经退出也继续出现在活动隔离集合，只有本实例完成持久正证明才从容量观察中移除；
-     * 终态条目仍保留以拒绝旧 Attempt 重启，并且不从历史状态恢复可发信号的对象。
+     * An unknown Attempt remains in the active isolation set even if its original object has exited, and is removed
+     * from
+     * capacity observation only after this instance completes a persistent positive proof; terminal entries are kept to
+     * reject a restart of an old Attempt and do not restore a signalable object from historical state.
      */
     active(): string[] {
         return [...this.attempts].filter(([, entry]) => !entry.proved).map(([id]) => id);
     }
 
     /**
-     * 停止去重与关闭准入都发生在返回 promise 以前，正在准备或等待 launchServer 的启动随后必须重新检查关闭位；
-     * 所有等待共用同一绝对期限，重复原因不能重新授予授权、延长期限或覆盖先前观察故障。
+     * Stop deduplication and admission closure both happen before the promise is returned, and a startup still
+     * preparing
+     * or waiting for launchServer must then re-check the closed bit; all waits share the same absolute deadline, and a
+     * repeated reason cannot re-grant authorization, extend the deadline, or overwrite an earlier observation fault.
      */
     terminateAttempt(id: string, reason: string, deadlineMonotonicMs?: number): Promise<StopReceipt> {
         const existing = this.stopping.get(id);
@@ -457,9 +488,12 @@ export class DarwinProcesses {
         const entry = this.attempts.get(id);
         if (entry) entry.closed = true;
         /**
-         * 调用者期限来自同一 Node 进程的单调时钟，坏参数和已耗尽预算都会立即关闭准入并保守终止；首次 promise
-         * 与期限永久绑定本次 Attempt，重复停止不能刷新三十秒预算或把已经观察到的未知状态变成正常成
-         * 功。
+         * The caller deadline comes from the monotonic clock of the same Node process, and bad arguments and an
+         * exhausted
+         * budget both immediately close admission and conservatively terminate; the first promise is permanently bound
+         * to
+         * this Attempt and deadline, and a repeated stop cannot refresh the thirty-second budget or turn an already
+         * observed unknown state into normal success.
          */
         const now = performance.now();
         const supplied =
@@ -479,8 +513,10 @@ export class DarwinProcesses {
     }
 
     /**
-     * 历史确认只读取有限正式私有成员并检查平台专用配对，任何混入 drained、缺失、staging、超额或损坏都返回 false；
-     * 读取不创建目录、不修权限、不删除残留，也不会从曾经记录的 PID 重新获得实际进程所有权。
+     * Historical confirmation reads only bounded formal private members and checks platform-specific pairing, and any
+     * mixture of drained, missing, staging, over-limit, or corruption returns false; reading does not create
+     * directories,
+     * fix permissions, delete residue, or regain actual process ownership from a previously recorded PID.
      */
     async confirmStopped(id: string): Promise<boolean> {
         let records: ProcessRecords | undefined;
@@ -528,8 +564,9 @@ export class DarwinProcesses {
     }
 
     /**
-     * 截止时间或管理错误后的尽力终止只使用仍保留的原对象与公共 BrowserServer.kill，不会恢复进程树或扫描任意后代；
-     * 调用不代表实际 exit，所有观察器和文件拥有者仍留在 Attempt 中直到事实能够结清。
+     * After a deadline or management error, a best-effort termination uses only the still-kept original object and the
+     * public BrowserServer.kill and does not restore the process tree or scan arbitrary descendants; the call does not
+     * represent an actual exit, and all observers and file owners stay in the Attempt until the facts can be settled.
      */
     private forceHeld(entry: Attempt): void {
         if (entry.outer && !entry.outer.fact) entry.outer.child.kill("SIGKILL");
@@ -540,8 +577,13 @@ export class DarwinProcesses {
     }
 
     /**
-     * 关闭 File 仅发生于原始写者退出以后且最终快照已经读取，目录清理也只关闭本次拥有者而不删除证据；
-     * 错误路径若仍可能有迟到启动或写者就继续持有这些对象，不能提前关闭借出的数字描述符冒充容量释放。
+     * Closing a File happens only after the original writer has exited and the final snapshot has been read, and
+     * directory
+     * cleanup also closes only this run's owner without deleting evidence; if a late startup or writer is still
+     * possible
+     * on
+     * the error path, these objects continue to be held, and the borrowed numeric descriptors cannot be closed early to
+     * pass off capacity release.
      */
     private closeFiles(entry: Attempt): void {
         if (entry.outer && !entry.journalsVerified) throw new Error("DARWIN_JOURNAL_WRITER_UNKNOWN");
@@ -553,9 +595,12 @@ export class DarwinProcesses {
     }
 
     /**
-     * outer 和 Chrome 退出不能单独证明借出 CLI 日志的写者已经退出，故原 outer 存在但 C1 最终闭合尚未核验时保留全部
-     * File 与目录锚点；当前源码切片没有猜测孤儿生命周期的恢复能力，后续真实退出
-     * 也不能自动绕过这道保留条件。
+     * The exit of outer and Chrome cannot alone prove the writer of the borrowed CLI journal has exited, so when the
+     * original outer exists but the C1 final closure has not been verified, all Files and directory anchors are kept;
+     * the
+     * current source slice has no ability to guess an orphan lifecycle, and a later real exit cannot automatically
+     * bypass
+     * this retention condition.
      */
     private deferCleanup(entry: Attempt): void {
         if (!entry.settled || (entry.outer && !entry.journalsVerified)) return;
@@ -571,9 +616,13 @@ export class DarwinProcesses {
     }
 
     /**
-     * 停止先持久取消再等待真实 outer 及两份封存，Chrome 的主动关闭同样先保存授权并等原对象 exit；proof 先于 STOPPED
-     * 发布，中断留下的任意半配对仍然不能在重启中恢复正结论，ACK 从来不作为退
-     * 出或封存证据。
+     * Stop first persistently cancels and then waits for the real outer and both seals, and an active Chrome close
+     * likewise
+     * saves authorization first and waits for the original object's exit; the proof is published before STOPPED, any
+     * half
+     * pairing left by an interruption still cannot recover a positive conclusion on restart, and the ACK is never
+     * evidence
+     * of exit or sealing.
      */
     private async stop(id: string, entry: Attempt | undefined, reason: string, deadline: number): Promise<StopReceipt> {
         const receipt = (stopped: boolean): StopReceipt => ({

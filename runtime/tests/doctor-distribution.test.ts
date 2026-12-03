@@ -12,8 +12,10 @@ import { diagnoseRelease } from "../src/diagnostics/release.ts";
 const executablePath = chromium.executablePath();
 
 /**
- * 已经核验的发行上下文用于独立打包后台的版本定位，不能绕过版本兼容条件或把控制平台离线说成可达；本例仍启动真实匹配浏览
- * 器，三种调用方式分别检查原包探测、有效发行及不支持发行。
+ * The already verified distribution context is used for version location in independent packaging backgrounds and
+ * must not bypass version compatibility conditions or claim reachability while the control platform is offline;
+ * this case still launches a real matching browser, and the three invocation forms respectively check original
+ * package probing, a valid distribution, and an unsupported distribution.
  */
 test("doctor keeps package probing and validates explicit distribution versions", async () => {
     const baseline = await doctor({ executablePath });
@@ -39,7 +41,9 @@ test("doctor keeps package probing and validates explicit distribution versions"
 });
 
 /**
- * 用正式构建器从工作区已安装的依赖生成临时引擎。发行版本与组件包号不同，只有核验库存与匹配浏览器后才能申报该版本。
+ * Uses the formal builder to generate a temporary engine from dependencies already installed in the workspace.
+ * The distribution version differs from the component package number, and that version may be reported only after
+ * verifying the inventory and matching browser.
  */
 test("shared release doctor advertises the verified engine identity", async (t) => {
     const work = fileURLToPath(new URL("../../work/", import.meta.url));

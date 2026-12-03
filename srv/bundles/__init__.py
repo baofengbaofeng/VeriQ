@@ -1,3 +1,5 @@
-"""VeriQ 离线包签发与权威配置包：提供 Issuer 密钥轮换以及跨进程 authority_guard；该包注释描述模块职责边界，
-不含可执行逻辑。
+"""VeriQ offline bundle issuance and authoritative configuration package.
+
+It provides Issuer key rotation and the cross-process authority_guard; the package comment describes module
+responsibility boundaries and contains no executable logic.
 """

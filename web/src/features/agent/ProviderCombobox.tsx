@@ -1,5 +1,6 @@
 /**
- * 模型供应商按服务端搜索条件逐批读取，当前批次未包含所选编号时，再通过详情接口补齐名称和模型。
+ * Model providers are read in batches by server search conditions; when the current batch does not contain the
+ * selected ID, the detail API fills in the name and model.
  */
 import { useEffect, useState } from "react";
 import { useQueries } from "@tanstack/react-query";

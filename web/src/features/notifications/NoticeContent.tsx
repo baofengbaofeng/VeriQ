@@ -1,5 +1,6 @@
 /**
- * 顶栏和列表复用同一组通知摘要与操作，文案由受限事件类型产生，用户和模型文本只以普通节点显示。
+ * The top bar and list reuse the same notification summaries and actions; wording comes from the constrained
+ * event kinds, and user and model text is rendered only as plain nodes.
  */
 import { Button } from "../../components";
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -14,14 +15,16 @@ const titles = {
 } as const;
 
 /**
- * 表格类型列和任意语言的消息详情以同一标题为准，动态业务名称保留用户创建时的原始文字。
+ * The table's type column and message details in any language use the same title; dynamic business names keep the
+ * original text from when the user created them.
  */
 export function noticeTitle(row: InboxNotification) {
     return tx(titles[row.kind]);
 }
 
 /**
- * 通知时间按控制台时区显示，机器可读的 datetime 属性保留服务端事件的原始时间，避免浏览器时区改变结果。
+ * Notification times display in the console time zone; the machine-readable datetime attribute keeps the server's
+ * original event time so the browser time zone cannot change the result.
  */
 export function NoticeTime({ stamp }: { stamp: string }) {
     const { language } = useAppLocale();
@@ -38,7 +41,8 @@ export function NoticeTime({ stamp }: { stamp: string }) {
 }
 
 /**
- * 当前授权对象的名称和摘要按消息种类展示，邀请详情为独立的状态文字，Agent 摘要不会作为 HTML 解释。
+ * The current authorized target's name and summary are shown by message kind; invitation details use separate
+ * status text, and Agent summaries are never interpreted as HTML.
  */
 export function NoticeSummary({ row }: { row: InboxNotification }) {
     const { kind } = row;
@@ -70,7 +74,8 @@ export function NoticeSummary({ row }: { row: InboxNotification }) {
 }
 
 /**
- * 构建各业务的独立操作区域，查看不会隐式接受邀请，已经过期或被吊销的邀请保持可读且没有接受入口。
+ * Builds a separate action area per business kind; viewing never implicitly accepts an invitation, and expired or
+ * revoked invitations remain readable without an accept entry.
  */
 export function NoticeActions({
     row,
@@ -106,7 +111,8 @@ export function NoticeActions({
 }
 
 /**
- * 全部已读按钮读取两处共享的快照，有活动写入或未获得未读水位时保持禁用，避免跨页修改未经加载的数据。
+ * The mark-all-read button reads both shared snapshots and stays disabled during an active write or without an
+ * unread watermark, avoiding cross-page modification of data that was not loaded.
  */
 export function MarkInboxRead({ list, receivedAt = 0 }: { list?: InboxPage; receivedAt?: number }) {
     const { snapshot, snapshotTime, busy, markAll } = useInbox();

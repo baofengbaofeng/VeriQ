@@ -1,4 +1,4 @@
-"""客户端版本只保存受约束的数字摘要，分类兼容旧数据，测试不连接数据库。"""
+"""Client versions store only bounded numeric summaries and stay compatible with old data; tests use no database."""
 
 import pytest
 

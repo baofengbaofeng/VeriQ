@@ -1,4 +1,7 @@
-"""执行计划的精确读取和目录按工作区约束，供员工 REST 与 MCP 以不同字段范围呈现同一数据。"""
+"""Exact execution plan reads and the catalog are scoped by workspace.
+
+Employee REST and MCP present the same data with different field scopes.
+"""
 
 from __future__ import annotations
 
@@ -16,7 +19,10 @@ if TYPE_CHECKING:
 
 
 def plan_representation(plan: ExecutionPlanRow) -> dict[str, Any]:
-    """保留 REST 执行计划的公开标识、修订和归档状态，执行选择与写入时使用相同的冻结字段。"""
+    """Keep the REST execution plan's public ID, revision, and archive state.
+
+    Execution selection and writes use the same frozen fields.
+    """
     return {
         "id": plan.business_id,
         "workspaceId": plan.workspace_id,
@@ -28,14 +34,20 @@ def plan_representation(plan: ExecutionPlanRow) -> dict[str, Any]:
 
 
 def workspace_plans(alias: str, workspace_id: str) -> QuerySet[ExecutionPlanRow]:
-    """以已授权的工作区限定计划目录与精确编号查询，避免业务编号越过当前租户数据范围。"""
+    """Limit the plan catalog and exact-ID queries to the authorized workspace.
+
+    A business ID must not cross the current tenant's data scope.
+    """
     from srv.execution.models import ExecutionPlanRow
 
     return ExecutionPlanRow.objects.using(alias).filter(workspace_id=workspace_id)
 
 
 def get_workspace_plan(alias: str, workspace_id: str, plan_id: str) -> ExecutionPlanRow:
-    """在已获授权工作区中加载一个执行计划，拒绝不存在的标识以及其他成员工作区的计划标识。"""
+    """Load one execution plan in the authorized workspace.
+
+    Non-existent IDs and plan IDs from other members' workspaces are rejected.
+    """
     plan = workspace_plans(alias, workspace_id).filter(business_id=plan_id).first()
     if plan is None:
         raise Problem(404, "PLAN_NOT_FOUND", "Execution plan not found")
@@ -50,7 +62,10 @@ def plan_page(
     archived: bool | None = None,
     name: str | None = None,
 ) -> tuple[list[ExecutionPlanRow], int]:
-    """按一致的名称、归档与多字段字面搜索条件计算匹配数，再按计划业务编号一次读取请求页。"""
+    """Count matches using consistent name, archive, and multi-field literal search conditions.
+
+    Read the requested page once, ordered by plan business ID.
+    """
     plans = workspace_plans(alias, workspace_id)
     if archived is not None:
         plans = plans.filter(archived=archived)

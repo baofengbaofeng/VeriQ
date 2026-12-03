@@ -1,8 +1,8 @@
-"""
-结果归约按固定优先级合并多个 Attempt 的结果，并依据计划和事件时序校验单次测试的执行证据。
+"""Result reduction merges multiple Attempt results by fixed priority.
 
-aggregate 合并结果。reduce_test 返回业务、清理和证据事实，并保留阻塞观察器信息，
-供在线完成和离线导入复用，无需访问数据库。
+It validates a single test's execution evidence from plan and event timing. aggregate merges
+results. reduce_test returns business, cleanup, and evidence facts while retaining blocking observer
+information, reused by online completion and offline import without database access.
 """
 
 from typing import Any
@@ -21,7 +21,7 @@ def _cleanup_phase(outcome: str) -> str:
 
 
 def aggregate(outcomes: list[str]) -> str:
-    """按业务优先级归并执行结果，失败优先于不稳定和通过。"""
+    """Merge execution outcomes by business priority; failure outranks unstable and pass."""
     return next((o for o in PRIORITY if o in outcomes), "INCOMPLETE")
 
 
@@ -33,7 +33,10 @@ def reduce_test(
     evidence_complete: bool,
     cancel_requested: bool = False,
 ) -> dict[str, Any]:
-    """按步骤和断言发生顺序归并执行事实，保留阻塞点并省略冗余通过记录。"""
+    """Merge execution facts in step and assertion occurrence order.
+
+    Blocking points are preserved and redundant pass records omitted.
+    """
     business = manifest["businessOutcome"]
     selected_cleanup = _cleanup_phase(business)
     planned_steps = plan["steps"]
@@ -67,8 +70,11 @@ def reduce_test(
         reason = events[clean]["payload"].get("errorCode")
         if lifecycle and reason in _PAGE_CLEANUP_ERRORS:
             cleanup_error = reason
-        # Attempt 起止之外只允许 ARTIFACT_CREATED 和 LOG，步骤、断言、观察器及变量提取须在区间内且先于清理。
-        # 起止和清理记录各须唯一，清理须位于起止之间且与清单状态一致。时序无效会使证据不完整。
+        # Outside Attempt start and finish, only ARTIFACT_CREATED and LOG are allowed; steps,
+        # assertions, observers, and variable extraction must be within the interval and before
+        # cleanup. Start, finish, and cleanup records must each be unique, and cleanup must lie
+        # between start and finish and agree with the manifest state. Invalid timing makes evidence
+        # incomplete.
         lifecycle &= all(
             begin < i < end
             or e["type"] in {"ATTEMPT_STARTED", "ATTEMPT_FINISHED", "ARTIFACT_CREATED", "LOG"}
@@ -158,7 +164,8 @@ def reduce_test(
                 return assertion is not None and rank(blocker, expected) < rank(step, assertion)
             if ancestor(blocker["id"], step["id"]):
                 return bool(expected["stage"] == "BEFORE")
-        # 跨步骤的阻塞必须来自已经结束且要求停止的同级步骤；其退出只影响当前调用中的后继步骤及这些步骤的后代。
+        # A cross-step blocker must come from a finished sibling step that required stopping; its
+        # exit affects only subsequent steps in the current invocation and their descendants.
         scope = blocker.get("parentId")
         actual = finished.get(blocker["id"])
         return bool(
@@ -221,8 +228,9 @@ def reduce_test(
                 valid &= assertion.get("datasetExpected") is True and status == "ERROR"
             elif actual["payload"]["status"] == "FAILED" and assertion["severity"] != "WARN":
                 observe("FAILED", step)
-            # 对实际执行的父断言，BEFORE 必须早于已开始的直接子步骤，AFTER 等其它阶段须等子步骤结束。
-            # 需要子步骤结束事件时若缺失，时序即无效。
+            # For an actually executed parent assertion, BEFORE must precede the started direct
+            # child steps, while AFTER and other phases must wait for child completion. When a
+            # child-completion event is required but missing, the timing is invalid.
             if actual["payload"]["status"] != "SKIPPED":
                 for child in steps.values():
                     if child.get("parentId") != sid or child["id"] not in starts:
@@ -270,8 +278,9 @@ def reduce_test(
             else:
                 complete &= not required
 
-    # 同一父步骤下的相邻步骤按计划顺序比较，顶层也适用。实际执行的子步骤首尾须严格落在父步骤内。
-    # 比较相邻步骤时，以右侧开始为界，缺少开始事件时以其结束为界。
+    # Adjacent steps under the same parent compare in plan order, including at the top level.
+    # Actually executed child steps must fall strictly within the parent. When comparing adjacent
+    # steps, use the right side's start as the bound, or its finish when the start event is missing.
     for parent_id in {s.get("parentId") for s in steps.values()}:
         siblings = sorted(
             (s for s in steps.values() if s.get("parentId") == parent_id), key=lambda s: s["order"]
@@ -331,8 +340,10 @@ def retry_is_safe(
     fixture_declared: bool,
     cleanup_status: str,
 ) -> bool:
-    """判断失败是否允许整案重试；不安全副作用场景返回 False 禁止重放，retry_is_safe 遵守本文件边界，失败返回稳定
-    Problem。
+    """Decide whether a failure allows whole-case retry.
+
+    Unsafe side-effect scenarios return False to forbid replay. retry_is_safe follows this file's
+    boundary and returns a stable Problem on failure.
     """
     return (fixture_declared and cleanup_status == "SUCCEEDED") or (
         has_potential_writes is False and observed == "READ_ONLY_OBSERVED"

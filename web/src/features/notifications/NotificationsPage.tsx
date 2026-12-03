@@ -1,5 +1,6 @@
 /**
- * 个人收件箱列表保持服务端分页，详情与列表分别核验当前授权；筛选切换不影响顶栏的统一未读数与读取水位。
+ * The personal inbox list keeps server-side pagination, and details and the list each verify current authorization;
+ * switching filters does not affect the top bar's unified unread count and read watermark.
  */
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -18,7 +19,8 @@ import { notificationApi } from "./transport";
 const identifier = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * 独立详情通过通知 ID 向服务端确认访问，只有取得最新快照时才展示正文；链接未包含接受邀请所需的私有材料。
+ * The standalone detail confirms access with the server through the notification ID and shows the body only once a
+ * fresh snapshot is obtained; the link contains no private material needed to accept an invitation.
  */
 function NotificationDetail({ id }: { id: string }) {
     const { owner, signal, opensDetail, liveUpdates, error, accessGeneration } = useInbox();
@@ -62,7 +64,8 @@ function NotificationDetail({ id }: { id: string }) {
 }
 
 /**
- * 列表页在原应用壳下显示，根据当前账户与筛选参数独立缓存指定页，未读集合更新时仍只显示服务端当前页。
+ * The list page renders inside the original app shell, caches the requested page separately per current account
+ * and filter parameters, and still shows only the server's current page when the unread set updates.
  */
 export function NotificationsPage() {
     useAppLocale();

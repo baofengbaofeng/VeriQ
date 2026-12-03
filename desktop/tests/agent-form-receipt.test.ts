@@ -1,5 +1,6 @@
 /**
- * 使用真实宿主请求解析与会话发送验证资源草稿更新的表单来源标记，普通读取和未关联的请求不会携带轮次标识。
+ * Use real host request parsing and session sending to verify the form-origin marker for resource draft updates,
+ * and ordinary reads and unrelated requests do not carry the turn identifier.
  */
 import { employeeAuthorization } from "./support/employee-authorization";
 import assert from "node:assert/strict";

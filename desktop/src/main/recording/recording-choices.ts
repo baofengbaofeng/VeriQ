@@ -31,7 +31,8 @@ function locators(items: RecordingCandidate[]) {
     }));
 }
 /**
- * 宿主根据当前步骤的稳定标识和原始编辑顺序决定页面作用域，禁用步骤及插入点以后的监听器不会成为候选。
+ * The host decides the page scope from the current step's stable identifier and original editing order, and disabled
+ * steps and listeners after the insertion point do not become candidates.
  */
 export function stepChoices(steps: DraftStep[], currentId: string, field: ChoiceSelector["field"]) {
     const index = steps.findIndex((entry) => entry.step.id === currentId);
@@ -62,7 +63,8 @@ export function stepChoices(steps: DraftStep[], currentId: string, field: Choice
     );
 }
 /**
- * 录制候选输入为不可变源文档而非前端已筛选的数组，列资格、页面优先级和搜索命中均在同一宿主修订上计算。
+ * Recording candidate input is the immutable source document rather than a front-end-filtered array, and column
+ * eligibility, page priority, and search hits are all computed on the same host revision.
  */
 export function sourceChoices(source: RecordingChoiceSource, selector?: ChoiceSelector) {
     if (source.type === "columns") return choices(selectableColumns(source.document));

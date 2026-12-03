@@ -1,6 +1,8 @@
 /**
- * 帧边界测试使用真实本机传输和测试自有临时端点，Windows 直接运行命名管道而 Linux 运行 Unix 套接字；故障服务只发送无凭
- * 证的固定测试字节，验证客户端不能把截断、非法编码或无换行内容当作成功响应。
+ * Frame boundary tests use real local transport and temporary endpoints owned by the test; Windows runs a named
+ * pipe directly while Linux runs a Unix socket. The faulty service sends only credential-free fixed test bytes,
+ * verifying that the client cannot treat truncation, invalid encoding, or newline-free content as a successful
+ * response.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -36,8 +38,10 @@ async function withServer(write: (socket: Socket) => void, run: (path: string) =
 }
 
 /**
- * 完整正确响应到达时服务端不主动结束连接，客户端必须先完成严格结构断言再自行关闭；此用例使依赖 EOF 的旧实现无法通过，
- * 同时保证 Unicode 字节与一次性帧边界都由真实流事件触发。
+ * When a complete correct response arrives, the server does not end the connection on its own, and the client
+ * must finish strict structural assertions before closing itself; this case makes an old implementation that
+ * relies on EOF fail, while ensuring Unicode bytes and the one-shot frame boundary are triggered by real stream
+ * events.
  */
 test("pipe client validates its expected frame without waiting for server EOF", async () => {
     const events: string[] = [];

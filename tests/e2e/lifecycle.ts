@@ -3,8 +3,11 @@ import type { ChildProcess } from "node:child_process";
 const exits = new WeakMap<ChildProcess, Promise<{ code: number | null; signal: NodeJS.Signals | null }>>();
 
 /**
- * 在创建测试子进程的同一同步阶段登记 close 事件，保存真实退出及标准流关闭的共同边界；后续失败清理即使发生在进程已经退
- * 出之后也能等待同一事实，不以一次 SIGTERM 返回值推断数据库锁已经释放。
+ * Register the close event in the same synchronous stage that creates the test subprocess, saving the common
+ * boundary of real exit and standard-stream closure.
+ *
+ * Later failure cleanup can await the same fact even after the process already exited, without inferring from a single
+ * SIGTERM return that a database lock was released.
  */
 export function trackFixture<T extends ChildProcess>(child: T): T {
     let spawnError: Error | undefined;
@@ -20,8 +23,11 @@ export function trackFixture<T extends ChildProcess>(child: T): T {
 }
 
 /**
- * 停止操作只针对测试直接创建并登记的子进程，SIGTERM 请求与真实 close 是两个不同阶段；等待失败必须给出诊断且保留所属进
- * 程，不强制解锁、不重启数据库夹具，也不扩大到无关系统进程。
+ * The stop operation targets only subprocesses the test created and registered directly; a SIGTERM request
+ * and a real close are two distinct stages.
+ *
+ * A wait failure must diagnose and preserve the owning process, neither forcing unlock, restarting database
+ * fixtures, nor expanding to unrelated system processes.
  */
 export async function stopFixture(child: ChildProcess): Promise<void> {
     const closed = exits.get(child);

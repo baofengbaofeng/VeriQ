@@ -101,7 +101,8 @@ interface Props {
 }
 
 export function RecordingWorkspace(props: Props) {
-    // 身份与工作区共同界定本机临时表的生命周期，员工切换时必须新建传输对象并关闭旧作用域中的上下文。
+    // Identity and workspace together define the lifetime of this local temporary table, and an employee switch must
+    // create a new transport object and close contexts in the old scope.
     const scope = useMemo(
         () => ({ owner: props.owner, tables: localTables(props.workspaceId) }),
         [props.workspaceId, props.owner],
@@ -373,7 +374,8 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         };
         const observer = new ResizeObserver(sync);
         observer.observe(element);
-        // 原生浏览视图位于渲染层和弹窗传送节点之上，因此监听弹窗节点增删并重新核对可显示区域，避免遮挡操作。
+        // Native browser views sit above the rendering layer and portal nodes, so monitor portal node additions and
+        // removals and re-check the displayable region to avoid occluding operations.
         const portals = new MutationObserver(sync);
         portals.observe(document.body, { childList: true });
         const workspace = element.closest(".recording-workspace");
@@ -438,7 +440,9 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
     }, [services, validationJobId]);
 
     /**
-     * 显式保存与发布的进度归当前结果弹窗所有，录制浏览器的即时操作仍使用原状态区，后台布局不随编译过程改变。
+     * Explicit save and publish progress belongs to the current result dialog, while immediate operations of the
+     * recording browser still use the original status area, and the background layout does not change with the
+     * compilation process.
      */
     function publishStatus(message: string) {
         if (pendingWrite.current) pendingWrite.current.update(message);
@@ -556,7 +560,8 @@ function RecordingEditor({ workspaceId, owner, language, openReport, resourceToo
         if (!first) return;
         const previous = current.catalogDraft;
         const baseVersionId = current.catalogVersionId;
-        // 元素目录的冻结基准版本变化后必须新建草稿，只有同一基准版本才能复用保存回执，避免覆盖另一版本的恢复点。
+        // A changed frozen base version of the element catalog requires a new draft; only the same base version may
+        // reuse a save receipt, avoiding overwriting another version's recovery point.
         const recover = previous?.baseVersionId === baseVersionId ? previous : undefined;
         const clientDraftId = recover?.clientDraftId ?? current.catalogClientId ?? crypto.randomUUID();
         change((item) => ({ ...item, catalogClientId: clientDraftId }));

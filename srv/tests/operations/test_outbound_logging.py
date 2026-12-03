@@ -1,4 +1,7 @@
-"""验证邮件与数据库传输边界的成功和失败均只记录一次结果，不暴露消息或语句正文，且日志故障不影响调用结果。"""
+"""Verify that successes and failures at the mail and database transport boundaries each log exactly one result.
+
+Expose no message or statement body, and that logging faults do not affect call results.
+"""
 
 import smtplib
 
@@ -54,7 +57,10 @@ async def test_smtp_emits_one_result_without_message_content(monkeypatch, caplog
 
 @pytest.fixture
 def database_alias(site_environment):
-    """使用受保护的测试连接验证实际 MySQL 传输日志，测试只执行只读探针。"""
+    """Use the protected test connection to verify actual MySQL transport logs.
+
+    Tests execute only read-only probes.
+    """
     return orm_alias(
         Settings(
             database_url=site_environment["mysql_dsn"],
@@ -67,7 +73,10 @@ def database_alias(site_environment):
 
 
 async def test_database_emits_one_result_per_cursor_operation_without_sql(database_alias, caplog):
-    """实际数据库只记录固定动词和结果，查询参数、列名及返回值不进入诊断。"""
+    """The actual database logs only fixed verbs and results.
+
+    Query parameters, column names, and return values do not enter diagnostics.
+    """
     caplog.set_level(20)
 
     def read():
@@ -90,7 +99,7 @@ async def test_database_emits_one_result_per_cursor_operation_without_sql(databa
 
 
 async def test_database_operation_is_independent_of_log_sink_failure(database_alias, monkeypatch):
-    """日志输出故障时真实 SQL 结果与数据库抛出的异常都传回调用方。"""
+    """When log output fails, both real SQL results and exceptions raised by the database are returned to the caller."""
 
     def broken_sink(*args, **kwargs):
         raise OSError("log sink unavailable")
@@ -110,7 +119,10 @@ async def test_database_operation_is_independent_of_log_sink_failure(database_al
 async def test_database_connect_failure_is_recorded_before_cursor_execution(
     caplog, django_db_blocker
 ):
-    """连接失败只登记连接动作和错误类型或编号，诊断无需访问数据库或密码原值。"""
+    """A connection failure registers only the connection action and error type or number.
+
+    Diagnostics need no access to the database or raw password.
+    """
     alias = orm_alias(
         Settings(
             database_url="mysql://hidden-user:sensitive-password@127.0.0.1:1/veriq_test",

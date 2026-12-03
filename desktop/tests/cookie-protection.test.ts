@@ -1,7 +1,8 @@
 /**
- * Cookie 保护门闩测试使用有限的合成平台观察来检验持久 Session 创建前的拒绝行为，固定探针不携带用户凭据；真实 fuse、OS
- * 密钥与 Cookie 数据库证据另由目标 Electron 验证，不能把这里的替身结果
- * 当作系统加密验收。
+ * Cookie protection latch tests use bounded synthetic platform observations to verify rejection before persistent
+ * Session creation, and the fixed probes carry no user credentials; real fuse, OS key and Cookie database evidence
+ * are validated separately by the target Electron, so stand-in results here cannot be treated as system encryption
+ * acceptance.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";

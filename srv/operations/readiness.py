@@ -1,6 +1,6 @@
-"""就绪检查按请求探测数据库、静态库存和存储，并复用短期结果。
+"""Readiness checks probe the database, static inventory, and storage per request, reusing short-lived results.
 
-各依赖有独立探测时限，进程存活入口仍可独立响应。
+Each dependency has an independent probe deadline, and the process liveness entry can still respond independently.
 """
 
 import asyncio
@@ -31,15 +31,20 @@ _RESPONSE_SECONDS = 3
 
 
 def packaged_heads() -> tuple[str, ...]:
-    """从服务自身的 Django 迁移库存核对实际版本，使就绪、备份和恢复使用同一个安装终态。"""
+    """Check the actual version against the service's own Django migration inventory, so readiness, backup.
+
+    Restore use the same installation end state.
+    """
     from srv.persistence.schema_integrity import packaged_heads as installed_release_heads
 
     return installed_release_heads()
 
 
 def file_probe(root: str) -> bool:
-    """通过逐级不跟随链接的目录描述符访问已有存储根，只写入独占随机探针并完整清除，既不自动创建根目录也不读取客户证据，
-    从而检查真实读写及同步能力。
+    """Access the existing storage root through directory descriptors that never follow links level by level.
+
+    Write only an exclusive random probe and remove it completely; it neither creates the root automatically nor reads
+    customer evidence, thereby checking real read/write and sync capability.
     """
     directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     name = ".veriq-readiness-" + secrets.token_hex(16)
@@ -85,13 +90,17 @@ def file_probe(root: str) -> bool:
 
 
 class ReadinessMonitor:
-    """每个应用独占一个按需监视器，合并同时到达的就绪请求并保留一秒结果；阻塞工作超时后不再排队相同探针，
-    防止故障依赖造成无限线程积累或过期成功复活。
+    """Each application owns an on-demand monitor that coalesces simultaneous readiness requests.
+
+    Keeps results for one second; after blocking work times out, the same probe is not queued again, preventing a failed
+    dependency from causing unbounded thread accumulation or stale success resurrection.
     """
 
     def __init__(self, settings: Settings, db: Database, site: PublishedSite | None) -> None:
-        """保存启动时已经校验的前端身份以及数据库句柄，后续磁盘检查必须匹配这个基线，不能把运行中的新库存自动当作同一已
-        发布安装而静默接受。
+        """Save the frontend identity and database handle already validated at startup.
+
+        Later disk checks must match this baseline and cannot silently accept a new inventory created at runtime as the
+        same published installation.
         """
         self.settings, self.db, self.site = settings, db, site
         self._flight: asyncio.Task[dict[str, bool]] | None = None
@@ -106,8 +115,10 @@ class ReadinessMonitor:
         self._file_volume_id: str | None = None
 
     async def check(self) -> dict[str, bool]:
-        """请求共享屏蔽取消的单次检查，只有完成时间一秒以内的结果可回用；单个客户端断开不会取消其他客户端使用的检查，
-        关闭后的调用始终返回全部依赖不可用。
+        """Request a shared single check that shields cancellation.
+
+        Only results completed within one second may be reused; one client disconnect does not cancel the check used by
+        other clients, and calls after close always return all dependencies unavailable.
         """
         if self._closed:
             return dict.fromkeys(("database", "mysqlVersion", "schema", "static", "storage"), False)
@@ -127,13 +138,19 @@ class ReadinessMonitor:
             alias = orm_alias(self.settings, probe_timeout=_DATABASE_SECONDS)
 
             def version_query() -> str:
-                """只读取服务端实际版本来证明连接成功，迁移或结构故障随后在独立阶段报告。"""
+                """Read only the actual server version to prove the connection works.
+
+                Migration or structure failures are reported later in an independent phase.
+                """
                 with connections[alias].cursor() as cursor:
                     cursor.execute("SELECT VERSION()")
                     return str(cursor.fetchone()[0])
 
             async def read_version() -> str | None:
-                """保留本次连接结果供当前探针读取，并结算已超过 HTTP 期限的驱动失败。"""
+                """Keep this connection result for the current probe to read.
+
+                Settle driver failures that exceeded the HTTP deadline.
+                """
                 try:
                     return await run_orm_connection(alias, version_query)
                 except (DatabaseError, OSError):
@@ -153,7 +170,10 @@ class ReadinessMonitor:
         return result
 
     async def _structure(self) -> bool:
-        """复用刚完成的核验或同一在途任务，当前 HTTP 的期限不取消完整结构扫描。"""
+        """Reuse the just-completed verification or the same in-flight task.
+
+        The current HTTP deadline does not cancel the full structure scan.
+        """
         if self._schema_result is not None:
             completed, verified = self._schema_result
             if monotonic() - completed < 1:
@@ -170,7 +190,10 @@ class ReadinessMonitor:
             alias = orm_alias(self.settings, probe_timeout=_STRUCTURE_SCAN_SECONDS)
 
             def scan() -> tuple[bool, str | None]:
-                """在一个物理连接内核对迁移头、安装单例和实际结构，并返回该次核验观察的文件卷身份。"""
+                """Within one physical connection, check the migration heads, installation singleton.
+
+                Actual structure, and return the file volume identity observed by this verification.
+                """
                 connection = connections[alias]
                 if installed_heads(connection) != packaged_heads():
                     return False, None
@@ -230,7 +253,8 @@ class ReadinessMonitor:
                 with s3_operation("storage.head_bucket"):
                     client.head_bucket(Bucket=config.artifact_s3_bucket)
                 return True
-            # 读对象策略校验要求对象键；若绕过校验且键为 None，跳过对象请求并通过下方清理关闭客户端。
+            # The read-object strategy validation requires an object key; if validation is bypassed and the key is None,
+            # skip the object request and close the client via the cleanup below.
             object_key = config.readiness_s3_object_key
             if object_key is None:
                 return False
@@ -313,7 +337,7 @@ class ReadinessMonitor:
             if task is not database_task:
                 task.cancel()
         self._result = {**database, "static": static, "storage": storage}
-        # 重用结构结果时，外层缓存不得续延该证据的有效期。
+        # When the structure result is reused, the outer cache must not extend the validity of that evidence.
         self._completed = (
             self._schema_result[0]
             if database["schema"] and self._schema_result is not None
@@ -322,8 +346,10 @@ class ReadinessMonitor:
         return self._result
 
     async def close(self) -> None:
-        """停止接收新就绪检查并等待本应用已经拥有的检查和阻塞工作释放描述符，线程中的文件系统或凭据发现无法被强行终止，
-        因此关闭过程不承诺硬终止内核调用。
+        """Stop accepting new readiness checks and wait for checks.
+
+        Blocking work already owned by this application to release descriptors; filesystem or credential discovery in
+        threads cannot be forcibly terminated, so shutdown does not promise hard termination of kernel calls.
         """
         self._closed = True
         if self._flight:

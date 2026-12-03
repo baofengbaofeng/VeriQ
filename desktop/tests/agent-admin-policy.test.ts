@@ -9,7 +9,8 @@ const targetId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const turnId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 /**
- * 原生表单只使用已挂载页面实际调用的管理接口，校验相关命名操作与附近的非表单操作以防白名单被意外扩大。
+ * Native forms use only the admin interfaces actually invoked by the mounted page; related named operations and
+ * nearby non-form operations are checked so the allowlist is not accidentally widened.
  */
 test("native forms expose their named member, invitation, plan and CI operations", () => {
     for (const name of [
@@ -62,7 +63,8 @@ test("native forms expose their named member, invitation, plan and CI operations
 });
 
 /**
- * 逐个检查桌面已有操作与共享契约的回执参数，避免新加业务写入误携带回执或漏掉本应支持的回执入口。
+ * Check every existing desktop operation against the receipt parameters of the shared contract, so new business writes
+ * do not accidentally carry a receipt or miss a receipt entry point that should be supported.
  */
 test("every Desktop receipt flag matches the canonical AgentFormOrigin operation parameter", () => {
     const spec = JSON.parse(
@@ -103,7 +105,8 @@ test("Desktop token writes share the employee contract with optional form attrib
 });
 
 /**
- * 设备授权除了路径以外还会在正文选择目标空间，两种入口都必须在网络请求之前与窗口当前工作区进行核对。
+ * Besides the path, device authorization also selects the target space in the body; both entry points must be
+ * checked against the window's current workspace before any network request.
  */
 test("enrollment approval and runtime grants bind the validated request body to the active workspace", () => {
     const commands = [
@@ -129,7 +132,8 @@ test("enrollment approval and runtime grants bind the validated request body to 
 });
 
 /**
- * 收件箱以当前登录用户读取通知，只有针对具体通知的操作可以关联表单，批量标记及查询不应接受回执引用。
+ * The inbox reads notifications as the currently signed-in user, and only operations on a specific notification may
+ * be associated with a form; bulk marking and queries must not accept a receipt reference.
  */
 test("personal inbox uses fixed actor-scoped operations and only single-item receipt writes", () => {
     const params = { notificationId: targetId };

@@ -2,7 +2,8 @@ import { constants, closeSync, fchmodSync, fstatSync, lstatSync, openSync } from
 import { DatabaseSync } from "node:sqlite";
 
 /**
- * 持久本地数据库和 SQLite 辅助文件必须属于独占档案，拒绝链接和其他类型的文件。
+ * Persistent local databases and SQLite auxiliary files must belong to the exclusive profile, and links and other file
+ * types are rejected.
  */
 export function openPrivateSqlite(file: string): DatabaseSync {
     if (file !== ":memory:") {

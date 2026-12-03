@@ -19,8 +19,10 @@ import {
 } from "../src/distribution/manifest-v2.ts";
 
 /**
- * 测试使用明显标记的合成字节构造普通文件树，只验证跨宿主静态库存合同而不声称它们是 Mac 可执行程序；布局框架名称同样是
- * 虚构输入，不能作为正式 Chrome 归档的来源证据。
+ * The test builds ordinary file trees from clearly marked synthetic bytes, verifying only the
+ * cross-host static inventory contract without claiming they are Mac executables; the layout
+ * framework names are likewise fictional inputs and cannot serve as source evidence for a formal
+ * Chrome archive.
  */
 function model(arch: MacRuntimeArch = "x64", frameworkCount = 0) {
     const bundlePath = `browser/chrome-mac-${arch}/Google Chrome for Testing.app`;
@@ -83,8 +85,10 @@ function model(arch: MacRuntimeArch = "x64", frameworkCount = 0) {
 }
 
 /**
- * 父目录必须显式进入清单，测试辅助函数与产品解析器独立维护真实目录闭包；增加空目录也会保留记录，用来捕获忽略物理空目录
- * 或把链接别名当成真实父目录的实现错误。
+ * Parent directories must explicitly enter the manifest, and the test helper and product parser
+ * independently maintain the real directory closure; adding an empty directory also retains a record,
+ * catching implementations that ignore physical empty directories or treat a link alias as a real
+ * parent directory.
  */
 function addDirectory(manifest: MacRuntimeManifestV2, path: string) {
     if (path === "." || manifest.directories.includes(path)) return;
@@ -93,8 +97,10 @@ function addDirectory(manifest: MacRuntimeManifestV2, path: string) {
 }
 
 /**
- * 合成文件摘要由测试准备阶段独立计算，后续真实树核验必须重新读取相同字节而不能信任测试传入的元数据；权限使用明确的十进
- * 制值，避免宿主默认权限掩盖执行成员的约束。
+ * Synthetic file digests are computed independently in the test preparation phase, and subsequent
+ * real-tree verification must re-read the same bytes rather than trusting metadata passed by the
+ * test; permissions use explicit decimal values so host default permissions cannot mask constraints
+ * on executable members.
  */
 function addFile(
     manifest: MacRuntimeManifestV2,
@@ -114,8 +120,10 @@ function addFile(
 }
 
 /**
- * 每个物理场景独占一个含中文和空格的真实临时根，并在 finally 中清理全部自有成员；几兆字节流测试也复用该生命周期，不安
- * 装依赖、不运行浏览器、不留下大量持久缓存。
+ * Each physical scenario owns a real temporary root containing Chinese characters and spaces and
+ * cleans up all of its own members in finally; the multi-megabyte stream test also reuses this
+ * lifecycle, installing no dependencies, running no browser, and leaving behind no large persistent
+ * cache.
  */
 async function tree(
     run: (value: ReturnType<typeof model> & { root: string; save: () => Promise<void> }) => Promise<unknown>,
@@ -147,8 +155,10 @@ async function tree(
 }
 
 /**
- * 错误断言检查正式异常类型和稳定分类，避免仅匹配随意字符串让错误实现偶然通过；测试既不依赖源码文本也不注入文件系统回调
- * ，真实 I/O 拒绝必须由公开入口产生。
+ * Error assertions check the formal exception type and stable classification, so matching
+ * arbitrary strings does not let a wrong implementation pass by chance; the test depends neither on
+ * source text nor on injected file system callbacks, and real I/O rejection must come from the
+ * public entry.
  */
 function code(expected: string) {
     return (error: unknown) => error instanceof MacRuntimeManifestError && error.code === expected;
@@ -157,8 +167,10 @@ const bytes = (value: unknown) => Buffer.from(JSON.stringify(value));
 const parsed = (value: ReturnType<typeof model>) => parse(bytes(value.manifest), value.expected);
 
 /**
- * 两个架构必须由明确目标驱动而不能读取 Linux 宿主架构代替，公开结果只保留不可调用的静态事实；原始清单字节摘要由测试再
- * 次独立计算，避免实现对序列化对象计算错误摘要。
+ * Both architectures must be driven by an explicit target rather than reading the Linux host
+ * architecture as a substitute, and public results retain only non-callable static facts; the test
+ * independently recomputes the raw manifest byte digest, preventing the implementation from
+ * computing a wrong digest over a serialized object.
  */
 for (const arch of ["x64", "arm64"] as const) {
     test(`parser accepts explicit darwin ${arch} synthetic inventory`, () =>
@@ -206,8 +218,10 @@ for (const arch of ["x64", "arm64"] as const) {
 }
 
 /**
- * 输入变异逐项保持其它合同合法，只破坏命名行为对应的不变量；这些用例防止解析器容忍旧版本、未知字段、数组伪对象或依赖
- * JavaScript 隐式转换接受错误类型与非规范版本。
+ * Input mutations keep the rest of the contract valid item by item and break only the invariant
+ * corresponding to the named behavior; these cases prevent the parser from tolerating old versions,
+ * unknown fields, array pseudo-objects, or accepting wrong types and non-canonical versions through
+ * JavaScript implicit conversion.
  */
 const invalid: [string, (m: any) => void, string?][] = [
     ["schema1", (m) => (m.schemaVersion = 1)],
@@ -249,8 +263,9 @@ for (const [name, mutate, error = "MAC_MANIFEST_INVALID"] of invalid)
     });
 
 /**
- * 路径策略刻意只接受保守 ASCII 子集，中文仅属于宿主根路径；即便 Unicode 已经规范化也拒绝，避免用 JavaScript 小写规则假
- * 装实现 APFS 全 Unicode 碰撞判断或静默改变原始证据。
+ * The path policy deliberately accepts only a conservative ASCII subset, and Chinese belongs only
+ * to the host root path; even normalized Unicode is rejected, avoiding the use of JavaScript
+ * lowercase rules to fake full-Unicode APFS collision detection or silently alter original evidence.
  */
 for (const path of [
     "",
@@ -285,8 +300,10 @@ for (const path of [
     });
 
 /**
- * 预算测试以小声明触发文件及总量限制，不创建巨大真实文件；条目、路径、层级与清单字节各自覆盖上限和下一值，保证实现不能
- * 等到深递归、大分配或正文读取后才执行拒绝。
+ * Budget tests trigger file and total limits with small declarations and do not create huge real
+ * files; entries, paths, depth, and manifest bytes each cover the limit and the next value,
+ * ensuring the implementation cannot defer rejection until deep recursion, large allocation, or body
+ * reading.
  */
 test("fixed limits are immutable and exact", () => {
     assert.ok(Object.isFrozen(limits));
@@ -358,8 +375,10 @@ test("component, full path and depth limits", () => {
 });
 
 /**
- * 描述器不能从清单字段获得授权，所有框架根必须显式位于固定 Chrome bundle 下且互不重叠；立即修改原始输入的测试在没有
- * sleep 的情况下检验首次异步边界前完成的政策快照。
+ * A descriptor cannot obtain authorization from manifest fields, and every framework root must
+ * explicitly reside under the fixed Chrome bundle without overlapping; the test that immediately
+ * mutates the original input checks the policy snapshot taken before the first asynchronous
+ * boundary, without sleeping.
  */
 test("descriptor validation rejects missing, wrong architecture paths and roots", () => {
     const m = model();
@@ -408,8 +427,10 @@ test("raw whitespace changes manifest digest without changing semantic inventory
     }));
 
 /**
- * 物理变异发生在清单写出后且不更改期望策略，验证器必须实际读取文件系统而不能仅校验 JSON；额外空目录、签名资源和嵌套同
- * 名清单都属于完整库存，不存在 basename 级别的宽泛豁免。
+ * Physical mutations occur after the manifest is written and do not change the expected policy, so
+ * the verifier must actually read the file system rather than validate JSON alone; extra empty
+ * directories, signature resources, and nested manifests with the same name all belong to the
+ * complete inventory, with no broad basename-level exemption.
  */
 const physical: [string, (root: string) => Promise<unknown>, string][] = [
     [
@@ -515,8 +536,10 @@ test("listed nested manifest and signature resources are hashed with multiMB fil
 });
 
 /**
- * 合成 framework 保留版本目录与目录别名的真实关系，允许链接最终到普通目录或文件但不允许别名产生虚构库存；所有 raw
- * target 都单独记录，用来识别先 normalize 后比较造成的授权扩大。
+ * The synthetic framework preserves the real relationship between version directories and directory
+ * aliases; links may ultimately target an ordinary directory or file, but aliases must not create
+ * fictional inventory. Every raw target is recorded separately to detect authorization expansion
+ * caused by comparing after normalization.
  */
 function framework() {
     const m = model("x64", 1);
@@ -530,8 +553,10 @@ function framework() {
     return { ...m, f };
 }
 /**
- * 链接变异保持真实文件系统与清单的描述一致，仅有意破坏待检验的解析边界；这使跨根、越界后返回和目录图循环必须靠有限组件
- * 解析拒绝，不能碰巧被摘要或缺失文件错误遮蔽。
+ * Link mutations keep the real file system consistent with the manifest description and deliberately
+ * break only the parsing boundary under test; this forces cross-root, escape-then-return, and
+ * directory-graph cycles to be rejected through bounded component resolution rather than being
+ * accidentally masked by digest or missing-file errors.
  */
 function withLinks(m: ReturnType<typeof model>, links: RuntimeLinkV2[]) {
     m.manifest.links = links;
@@ -643,8 +668,10 @@ test("manifest cannot invent physical files beneath directory aliases", () => {
 });
 
 /**
- * 最小库存逐一移除每个必需普通成员，防止检查只覆盖角色入口却遗漏执行闭包、原生插件或独立保险库辅助程序；这些名字仍只是
- * 静态合同，不通过文件名推断源码测试二进制是否属于正式发行。
+ * The minimal inventory removes each required ordinary member one by one, preventing checks from
+ * covering only role entries while missing execution closures, native plugins, or standalone vault
+ * helpers; these names still remain only a static contract, and file names are not used to infer
+ * whether a source test binary belongs to a formal release.
  */
 for (const file of model().manifest.files)
     test(`required direct member ${file.path}`, () => {
@@ -733,8 +760,10 @@ test("portable subset rejects device basenames with spaces before extension", ()
 });
 
 /**
- * 错误分类是公开稳定合同的一部分，运行时也不能让调用者意外覆写后误判失败原因；公开诊断只保存受控 errno，而不是把系统路
- * 径、JSON 原文或任意输入内容塞进消息与 cause。
+ * Error classification is part of the public stable contract, and at runtime callers must not be
+ * able to overwrite it accidentally and then misjudge the failure cause; public diagnostics store
+ * only a controlled errno rather than stuffing system paths, raw JSON, or arbitrary input into the
+ * message and cause.
  */
 test("error code is read-only at runtime", () => {
     const error = new MacRuntimeManifestError("MAC_MANIFEST_INVALID");
@@ -761,8 +790,10 @@ test("expected missing I/O has only sanitized errno cause", async () =>
     }));
 
 /**
- * 竞争检查使用真实句柄和真实元数据，只在已完成的第二次 fstat 后安排实际 chmod 来形成确定性变化；测试不伪造 stat 或字节
- * ，也不给产品入口增加回调，因而无需 sleep 或不稳定的大文件写入竞速。
+ * Race checks use real handles and real metadata and schedule an actual chmod only after the
+ * completed second fstat to create a deterministic change; the test does not fabricate stat or bytes,
+ * and adds no callback to the product entry, so no sleeps or unstable large-file write races are
+ * needed.
  */
 test("observed file change between final fstat and path lstat has dedicated code", async (t) =>
     tree(async ({ root, expected }) => {
@@ -791,8 +822,10 @@ test("observed file change between final fstat and path lstat has dedicated code
     }));
 
 /**
- * 环检测必须识别每次增加未消费后缀的递归链接，而不能只等完全相同的展开状态重复；合法路径仍可在一次展开结束后再次使用同
- * 一个目录别名，因此不能粗暴地把所有重复路径都当作环。
+ * Cycle detection must recognize recursive links that append an unconsumed suffix each time rather
+ * than waiting only for an identical expansion state to repeat; a valid path may still reuse the
+ * same directory alias after one expansion ends, so all repeated paths cannot simply be treated as
+ * cycles.
  */
 for (const targets of [["a/child"], ["b/child", "a/child"]])
     test(`recursive symlink suffix growth is a cycle with ${targets.length} links`, async () => {
@@ -818,8 +851,10 @@ test("explicit framework count accepts 32 and refuses 33", () => {
 });
 
 /**
- * 读取链接前已经观察到真实 symlink，若它在 lstat 与 readlink 之间消失就属于变化而不是初始缺失；受控交错仍调用真实
- * readlink 并产生真实 ENOENT，不伪造返回值，也不使用计时器碰运气。
+ * A real symlink has already been observed before reading the link; if it disappears between
+ * lstat and readlink that is a change rather than an initial absence. The controlled interleaving still
+ * calls the real readlink and produces a real ENOENT, neither fabricating a return value nor relying
+ * on timers to get lucky.
  */
 test("link removed after observed lstat reports changed", async (t) => {
     const m = framework();
@@ -841,8 +876,10 @@ test("link removed after observed lstat reports changed", async (t) => {
 });
 
 /**
- * 清单本身的精确字节上限也用真实文件读取验收，额外空白仍属于摘要输入且只读权限必须允许；合成空目录明确列入 directories
- * 后可通过，避免把拒绝未知目录误实现为拒绝所有空目录。
+ * The exact byte limit of the manifest itself is also accepted through a real file read, extra
+ * whitespace still counts as digest input, and read-only permissions must be accepted; a synthetic
+ * empty directory listed explicitly in directories then passes, avoiding an implementation that
+ * rejects unknown directories by rejecting all empty directories.
  */
 test("physical exact 4MiB readonly manifest and listed empty directory succeed", async () => {
     const m = model();

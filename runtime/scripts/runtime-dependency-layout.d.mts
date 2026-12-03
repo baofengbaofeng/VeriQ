@@ -1,8 +1,10 @@
 import type { HostBuildObservation } from "./runtime-payload-entries.ts";
 
 /**
- * 观察器声明只描述既有 JavaScript 模块返回的原始制品身份与累计数量，不改变扫描实现或扩大任何预算；片段仍须由消费者从刚
- * 写出的真实位置读取并逐项核长度和摘要，声明本身不提供可信扫描结果。
+ * The observer declaration only describes the raw artifact identities and cumulative counts
+ * returned by the existing JavaScript module; it neither changes the scan implementation nor
+ * expands any budget. Consumers must still read fragments from the real location just written
+ * and verify each length and digest; the declaration itself does not provide trusted scan results.
  */
 export function collectLayoutMetadata(options: {
     root: string;
@@ -17,7 +19,9 @@ export function collectLayoutMetadata(options: {
 }>;
 
 /**
- * 命令分类沿用既有有界 CLI 的全部正交成功条件，关闭未知、截断、超时、信号或非零退出均不能成为 PASS；此函数声明不启动进
- * 程、不修改观测结果，也不代表任意子孙进程已被操作系统清理。
+ * Command classification follows every orthogonal success condition of the existing bounded CLI:
+ * unknown close, truncation, timeout, signal, or nonzero exit can never become PASS. This function
+ * declaration starts no process, modifies no observation result, and does not imply that the
+ * operating system has cleaned up arbitrary descendant processes.
  */
 export function classifyCommandResult(result: HostBuildObservation): "PASS" | "FAIL";

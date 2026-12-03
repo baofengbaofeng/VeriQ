@@ -1,4 +1,4 @@
-"""映射由 Django 安装迁移建立的现行物理表。"""
+"""Map the current physical tables created by the Django installation migration."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ from srv.core.models import AttributedRow, PublishedRow
 
 
 class InstallationRow(PublishedRow):
-    """安装单例记录初始化状态、一次性安装密钥摘要与文件卷身份，为安装级事务提供固定锁定行。"""
+    """The installation singleton records initialization state, the one-time setup secret digest.
+
+    File volume identity, providing a fixed lock row for installation-level transactions.
+    """
 
     singleton_key: models.IntegerField[int, int] = models.IntegerField()
     initialized: models.BooleanField[bool, bool] = models.BooleanField()
@@ -19,13 +22,19 @@ class InstallationRow(PublishedRow):
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
     class Meta(PublishedRow.Meta):
-        """按现行单例键映射安装状态，账号、凭据与工作区等跨节点写入均可通过同一物理行协调。"""
+        """Map installation state by the current singleton key, so cross-node writes such as accounts, credentials.
+
+        Workspaces can coordinate through the same physical row.
+        """
 
         db_table = "veriq_installation"
 
 
 class AuditRow(AttributedRow):
-    """持久化操作名、已核验主体与可选目标和工作区，存在标志区分缺值与有效的来源版本编号。"""
+    """Persist the operation name, verified subject, and optional target and workspace.
+
+    Presence flags distinguish missing values from valid source version identifiers.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     actor_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -40,6 +49,9 @@ class AuditRow(AttributedRow):
     has_source_version_id: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
     class Meta(AttributedRow.Meta):
-        """操作审计映射当前事实表，工作区可见性按业务范围过滤，安装级审计可保留无工作区标记。"""
+        """The operation audit maps the current fact table; workspace visibility filters by business scope.
+
+        Installation-level audits may keep a no-workspace marker.
+        """
 
         db_table = "veriq_audit_logs"

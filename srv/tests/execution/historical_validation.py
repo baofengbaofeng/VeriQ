@@ -1,4 +1,7 @@
-"""构造持有真实设备租约和容量账本的校验尝试，用于验证现行激活、上传、完成与错误回收接口。"""
+"""Construct a validation attempt holding a real device lease and capacity ledger, for verifying the current activation.
+
+Upload, completion, and error-recovery endpoints.
+"""
 
 from datetime import timedelta
 from secrets import token_urlsafe
@@ -13,7 +16,10 @@ from srv.persistence.optional_values import ABSENT_TIME
 
 
 async def seed_historical_validation_attempt(db, job_id, runtime_id, public_url):
-    """在当前安装锁内登记测试设备对校验作业的租约和围栏，后续状态通过真实报告入口推进。"""
+    """Register the test device's lease and fence for the validation job within the current installation lock.
+
+    Later state advances through real report endpoints.
+    """
     alias = orm_alias(db.settings)
     secret = token_urlsafe(32)
 

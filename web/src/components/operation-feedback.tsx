@@ -1,5 +1,6 @@
 /**
- * 操作结果由 Web、桌面与独立挂载入口共用，触发组件卸载时仍可显示已经确认的结果，多次完成按到达顺序逐个确认。
+ * Operation results are shared by Web, desktop, and standalone mount entries; confirmed results can still be shown
+ * when the triggering component unmounts, and multiple completions are confirmed one by one in arrival order.
  */
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -8,7 +9,8 @@ import { modalPageFocusFallback, useModalEscape } from "./modal-escape";
 import "./operation-feedback.css";
 
 /**
- * 调用者在当前操作完成后发布安全摘要，弹窗不读取请求正文、凭证值或运行时秘密，也不推断未完成的操作是否成功。
+ * The caller publishes a safe summary after the current operation completes; the dialog does not read request bodies,
+ * credential values, or runtime secrets, nor does it infer whether an unfinished operation succeeded.
  */
 type OperationFeedback = {
     showSuccess: (message: ReactNode, onDismiss?: () => void) => void;
@@ -19,7 +21,8 @@ type TerminalVariant = "success" | "failure";
 type PendingOptions = { trigger: HTMLElement; onClose: () => void; dismissible?: boolean };
 type OperationRetry = { message: ReactNode; onRetry: () => void };
 /**
- * 句柄只更新仍在队列里的操作；重试读取复用该条目，保留原来触发按钮的焦点和同一个模态窗口。
+ * The handle updates only operations still in the queue; a retry read reuses that entry, preserving the original
+ * trigger button's focus and the same modal window.
  */
 export type PendingOperation = {
     update: (message: ReactNode) => void;
@@ -38,7 +41,8 @@ type OperationResult = {
 const OperationFeedbackContext = createContext<OperationFeedback | null>(null);
 
 /**
- * 返回引用稳定的结果发布入口，未接入共享弹窗时立即暴露挂载错误，避免表单在没有用户反馈的情况下完成写入。
+ * Return a reference-stable result publication entry; when the shared dialog is not mounted, expose the mount error
+ * immediately, avoiding a form completing a write without user feedback.
  */
 export function useOperationFeedback() {
     const feedback = useContext(OperationFeedbackContext);
@@ -47,7 +51,8 @@ export function useOperationFeedback() {
 }
 
 /**
- * 同一个焦点圈定按顺序呈现已提交的结果。最后一个结果关闭后，将焦点还给仍可操作的原控件或新页面主区。
+ * The same focus trap presents submitted results in order. After the last result closes, return focus to the original
+ * control that is still operable, or to the new page's main area.
  */
 export function OperationFeedbackProvider({ children }: { children: ReactNode }) {
     useAppLocale();
@@ -71,7 +76,8 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
             },
             showPending: (message, options) => {
                 const id = append({ variant: "pending", message, pending: options });
-                // 同一等待条目原地转为结果，关闭后到达的响应不能重新开窗或改写同队列里的其他操作反馈。
+                // The same waiting entry turns into a result in place; a response arriving after closing cannot reopen
+                // the dialog or rewrite other operation feedback in the same queue.
                 const ownsPending = (entry: OperationResult) => entry.id === id && entry.variant === "pending";
                 return {
                     update: (message) =>
@@ -109,7 +115,8 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
         const previous = previousResult.current;
         previousResult.current = current;
         if (!previous || !current || (previous.id === current.id && previous.variant === current.variant)) return;
-        // 等待条目转成结果时保留原弹窗节点，将焦点从不可关闭的进度区移到刚启用的确认按钮。
+        // When the waiting entry turns into a result, keep the original dialog node and move focus from the
+        // non-dismissible progress area to the newly enabled confirmation button.
         if (waiting && current.pending?.dismissible === false) dialogContent.current?.focus();
         else acknowledge.current?.focus();
     }, [current, waiting]);
@@ -144,7 +151,9 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                             }}
                             onCloseAutoFocus={(event) => {
                                 event.preventDefault();
-                                // Radix 延迟归还焦点，若员工此时已操作其他控件，就保留当前位置以免打断后续键盘交互。
+                                // Radix returns focus with a delay; if the employee has already operated other
+                                // controls by then, keep the current position to avoid interrupting subsequent
+                                // keyboard interaction.
                                 const active = document.activeElement;
                                 const fallback = modalPageFocusFallback();
                                 const previous = returnFocus.current;
@@ -160,7 +169,9 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                                     fallback?.focus({ preventScroll: true });
                                 }
                                 returnFocus.current = null;
-                                // 结果队列清空且 Radix 归还焦点后，再启动后续抽屉，避免两个模态同时争用焦点与访问范围。
+                                // Start subsequent drawers only after the result queue is empty and Radix has
+                                // returned focus, avoiding two modals competing for focus and accessibility scope at
+                                // once.
                                 const continuations = afterDismiss.current.splice(0);
                                 for (const continuation of continuations) continuation();
                             }}

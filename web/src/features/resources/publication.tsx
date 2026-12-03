@@ -10,7 +10,8 @@ export type ValidationCandidate = Pick<
 > & { documentHash: string; generation: number };
 
 /**
- * * 自动发布只接收本次编译代次的回执，等待期间一旦草稿快照或权限发生变化，拒绝当前请求并停止发布。
+ * * Auto-publish accepts only receipts from the current compilation generation; if the draft snapshot or
+ * permissions change while waiting, reject the current request and stop publishing.
  */
 export type PublicationWaiter = {
     generation: number;
@@ -41,7 +42,8 @@ export function ValidationState({
 }) {
     useAppLocale();
     const { t } = useTranslation(undefined, useEditorTranslationOptions);
-    // 等待原因仅在接口实际给出时显示，服务端编译排队时不把 Runtime 在线状态当成校验成功或失败的依据。
+    // Show the waiting reason only when the API actually provides one; while server compilation is queued, do not
+    // treat Runtime online status as evidence of validation success or failure.
     const state = [
         t(`validationStates.${job.state}`),
         job.outcome && t(`validationOutcomes.${job.outcome}`),

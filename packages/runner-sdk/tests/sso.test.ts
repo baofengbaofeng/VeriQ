@@ -1,6 +1,8 @@
 /**
- * 在真实 Chromium 中运行两个隔离站点和一个出站探针，逐次记录服务器收到的请求而非仅检查最终页面地址。
- * 测试证书只在独立浏览器进程按临时公钥指纹绑定，生产配置及系统信任库均不参与。
+ * Runs two isolated sites and an outbound probe in real Chromium, recording the requests the server receives each time
+ * rather than only checking the final page address.
+ * The test certificate is bound in a separate browser process by a temporary public-key fingerprint; neither
+ * production configuration nor the system trust store participates.
  */
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID, X509Certificate } from "node:crypto";
@@ -48,7 +50,8 @@ const password = randomUUID();
 const received: Array<{ station: string; method: string; path: string }> = [];
 
 /**
- * 监听真实本地端口并保留关闭责任，避免拿服务端空日志证明拦截时其实从未注册过目标服务器。
+ * Listens on a real local port and retains close responsibility, avoiding proving interception with empty server logs
+ * when the target server was never registered.
  */
 async function listen(server: Server): Promise<number> {
     servers.push(server);
@@ -239,7 +242,8 @@ afterAll(async () => {
 });
 
 /**
- * 每个辅助调用重新创建浏览器 Context，允许用例观察认证阶段并通过同一 Context 验证后续请求，确保报告与网络一致。
+ * Each helper call recreates the browser Context, letting the case observe the authentication stage and verify
+ * subsequent requests through the same Context, ensuring reports match the network.
  */
 async function attempt({
     identities = ["tester"],
@@ -516,7 +520,8 @@ test.each(["stun", "quic"] as const)("keeps native %s packets off the network af
         });
         await attempt({
             async afterLogin(page) {
-                // 夹具只监听本机端口；等待首个 UDP 包、浏览器拒绝 WebTransport 或预先限制的静默窗口。
+                // The fixture only listens on the local port; wait for the first UDP packet, the browser rejecting
+                // WebTransport, or a pre-limited quiet window.
                 const observation = page.evaluate(
                     async ({ kind, port }) => {
                         if (kind === "quic") {
@@ -643,8 +648,10 @@ test("completes authentication after 55 sequential same-origin login stylesheets
 });
 
 /**
- * 回调刷新正例应先让真实 APP 目标完成导航，再开始固定身份请求。仅收窄测试里的落地等待条件，
- * 保留 CDP 对原回调及后续文档的观察与判定，也保留 SDK 原等待预算。
+ * A positive callback-refresh case should first let the real APP target finish navigation, then start the fixed
+ * identity request. Only the landing wait condition in the test is narrowed,
+ * while CDP's observation and judgment of the original callback and subsequent documents are retained, as is the
+ * SDK's original wait budget.
  */
 function waitForCallbackRefresh(context: BrowserContext) {
     context.once("page", (page) => {

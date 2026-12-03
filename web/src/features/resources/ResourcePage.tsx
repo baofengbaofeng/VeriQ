@@ -16,7 +16,8 @@ import { ResourceWorkspaceView } from "./ResourceWorkspaceView";
 import { resourceTitle } from "./editor-support";
 
 /**
- * * 资源入口由路由固定类型或提供聚合筛选，切换菜单及工作区时重新建立视图，旧表单和在途操作随原视图退出。
+ * * The resource entry is either typed by the route or offers an aggregate filter; switching menus or workspaces
+ * rebuilds the view, and old forms and in-flight operations exit with the previous view.
  */
 export function ResourcePage({ fixedKind }: { fixedKind?: ResourceKind }) {
     useAppLocale();

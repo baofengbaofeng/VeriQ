@@ -1,5 +1,6 @@
 /**
- * 执行计划和设备页使用真实路由、生产组件及完全拦截的 HTTP 边界；任何未声明写入均失败，避免接触人工验收数据。
+ * The execution plan and device pages use real routes, production components, and a fully intercepted HTTP
+ * boundary; any undeclared write fails, avoiding contact with manual acceptance data.
  */
 import { expect, test, type Page } from "@playwright/test";
 

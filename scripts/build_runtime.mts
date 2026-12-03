@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
- * Runtime 构建命令把真实材料生产与独立 Expected 核验分成明确动作，所有子进程由现有有界管理器执行；命令不生成信任期望、
- * 不运行候选角色、不授予来源批准、签名安装或产品 ready。
- * mac-inputs 生产五树与原配方，mac-stage 只消费外部独立 Expected 后委托原 stage，v1-inputs 使用现有 Linux/Windows 发行
- * 合同。
- * package 消费已经完成的静态候选并输出归档和校验和，失败现场保留，所有标准日志采用英文稳定分类。
+ * The Runtime build command separates real material production from independent Expected verification into explicit
+ * actions, and every child process runs under the existing bounded manager; the command does not generate trust
+ * expectations, run candidate roles, grant source approval, sign installations, or mark products ready.
+ * mac-inputs produces the five trees and original recipe, mac-stage consumes only external independent Expected input
+ * and then delegates to the original stage, and v1-inputs uses the existing Linux/Windows release contract.
+ * package consumes a completed static candidate and outputs an archive and checksums, preserves the failure scene, and
+ * uses stable English categories for all standard logs.
  */
 import { open, lstat } from "node:fs/promises";
 import { constants } from "node:fs";
@@ -21,9 +23,10 @@ import type { ExpectedPayloadInputs } from "../runtime/scripts/runtime-payload-i
 import type { MacChromeLayout, MacRuntimeArch } from "../runtime/src/distribution/manifest-v2.ts";
 
 /**
- * 命令行只接受固定动作的精确参数集合和绝对宿主路径，每个参数仅能出现一次；没有环境变量后备、隐式下载、默认发行版本或从
- * 候选清单推导出的可信期望值。单独 package 需要独立 Mac policy 文档才能允许 Framework
- * 链接，非 Mac 不提供此文档并坚持原有无链接合同。
+ * The command line accepts only the exact argument set for a fixed action and absolute host paths, and each argument
+ * may appear only once; there is no environment-variable fallback, implicit download, default release version, or
+ * trusted expectation derived from a candidate manifest. Standalone package requires a separate Mac policy document
+ * to allow Framework linking; non-Mac platforms do not provide this document and keep the original no-link contract.
  */
 function argumentsFor(command: string | undefined, args: string[]): Map<string, string> {
     const definitions: Record<string, { required: string[]; optional?: string[] }> = {
@@ -57,9 +60,11 @@ function argumentsFor(command: string | undefined, args: string[]): Map<string, 
 }
 
 /**
- * 外层 JSON 在描述符上有限读取并比较开始结束身份，禁止链接、hardlink 和超过四 MiB 的输入；解析成功仅表示数据可读，生产
- * 器和 stage 仍执行自己的精确合同及来源核验。
- * 不回显原始解析异常、文件内容或任意路径，以免将用户配置材料带入构建日志。
+ * The outer JSON is read with a bounded read on the descriptor and compared for start/end identity, rejecting links,
+ * hardlinks, and inputs over four MiB; successful parsing only means the data is readable, while producers and stages
+ * still enforce their own exact contracts and source verification.
+ * Raw parse exceptions, file contents, or arbitrary paths are never echoed, keeping user configuration material out of
+ * build logs.
  */
 async function inputBytes(path: string): Promise<Buffer> {
     const before = await lstat(path, { bigint: true });
@@ -85,9 +90,12 @@ async function inputBytes(path: string): Promise<Buffer> {
 }
 
 /**
- * 顶层只调度已经明确授权的源码动作，异常不伪造 cleanup 或 committed 状态，保留底层首错的稳定英文分类；中断不递归删除未
- * 知构建现场，实际后代结算边界仍由各 producer 和后续验证任务确认。
- * 此脚本本身不调用 CI、测试、代码审查或安装器，真实构建仅在操作者后续显式执行相应动作时发生。
+ * The top level dispatches only explicitly authorized source actions, does not fabricate cleanup or committed state on
+ * error, and preserves the stable English category of the first underlying error; interruptions do not recursively
+ * delete unknown build scenes, and actual descendant settlement boundaries remain confirmed by each producer and later
+ * verification task.
+ * This script itself does not call CI, tests, code review, or installers; a real build happens only when the operator
+ * later explicitly runs the corresponding action.
  */
 try {
     const command = process.argv[2];

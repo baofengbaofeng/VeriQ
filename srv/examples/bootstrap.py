@@ -1,8 +1,11 @@
-"""示例 Workspace 导入只消费公开平台 API 返回的真实版本、作业与回执，按依赖顺序创建和发布资产，
-进度中不保存密码或业务令牌，也不伪造编译结果。
+"""The example workspace import consumes only real versions, jobs, and receipts returned by the public platform API.
 
-先用 workspace-only 创建空间，再由操作者登记或授权 Runtime。恢复时复核已发布内容，冲突停止，绝不覆盖其它人的编辑。
-验证等待有总时限，超时保留已完成对象供相同参数重新进入。
+Creating and publishing assets in dependency order; progress stores no passwords or business tokens and does not fake
+compilation results.
+
+First create the space workspace-only, then have the operator register or authorize a Runtime. Restore re-checks
+published content and stops on conflict, never overwriting others' edits. Validation waiting has an overall time limit;
+on timeout, completed objects are kept so the same parameters can re-enter.
 """
 
 import argparse
@@ -20,11 +23,14 @@ from srv.examples.resources import sample_package
 
 
 def save_state(path: Path, state: dict[str, Any]) -> None:
-    """通过同目录私有临时文件和原子替换保存已完成的真实 API 标识，写入前拒绝符号链接及非私有旧文件，避免断电产生半截
-    JSON 或把会话材料写进共享路径。
+    """Save the completed real API identifiers through a private temporary file in the same directory.
 
-    进度仅含平台 origin、Workspace、凭据版本和资产标识。不保存 token、密码、Cookie、cleanupToken 或整个 API 响应。
-    父目录由使用者创建并控制，不尝试自动修复不可信目录权限。
+    Atomic replacement; before writing, reject symlinks and non-private old files to avoid a half-written JSON after
+    power loss or writing session material to a shared path.
+
+    Progress contains only the platform origin, workspace, credential versions, and asset identifiers. It stores no
+    token, password, Cookie, cleanupToken, or full API response. The parent directory is created and controlled by the
+    user; untrusted directory permissions are not auto-repaired.
     """
     if path.exists() or path.is_symlink():
         info = path.lstat()
@@ -49,8 +55,10 @@ def save_state(path: Path, state: dict[str, Any]) -> None:
 
 
 def replace_ids(value: Any, aliases: dict[str, str]) -> Any:
-    """仅替换示例模板中完整匹配的 UUID 字符串，不解释 DSL 占位符、不执行任意表达式，保证变量绑定仍由真正的编译器和执行
-    SDK 按固定契约处理。
+    """Replace only fully matching UUID strings in the example templates.
+
+    Do not interpret DSL placeholders or execute arbitrary expressions, ensuring variable binding is still handled by
+    the real compiler and execution SDK under the fixed contract.
     """
     if isinstance(value, dict):
         return {key: replace_ids(item, aliases) for key, item in value.items()}
@@ -62,11 +70,14 @@ def replace_ids(value: Any, aliases: dict[str, str]) -> Any:
 def publish(
     api: Platform, base: str, resource: dict[str, Any], content: dict[str, Any], timeout: int
 ) -> str:
-    """复用真实草稿修订、服务端 sourceHash 预览和异步验证作业，仅在匹配回执可读取后调用发布端点；任何失败均保留草稿，
-    不把排队状态写成已发布版本。
+    """Reuse real draft revisions, server-side sourceHash preview, and asynchronous validation jobs.
 
-    已有发布版本必须与当前示例文档一致，否则明确停止。草稿被并发修改时使用平台原有 revision 冲突阻止覆盖。
-    等待只用于读取真实编译结果，不调用内部完成或回执入口。
+    Call the publish endpoint only after a matching receipt can be read; any failure preserves the draft and never
+    writes a queued state as a published version.
+
+    An existing published version must match the current example document, otherwise stop explicitly. When the draft is
+    concurrently modified, the platform's original revision conflict prevents overwriting. Waiting is only for reading
+    real compilation results and does not call internal completion or receipt entries.
     """
     route = base + "/resources/" + resource["id"]
     if resource.get("latestVersionId"):
@@ -112,11 +123,14 @@ def publish(
 
 
 def import_workspace(api: Platform, args: argparse.Namespace, state: dict[str, Any]) -> None:
-    """按真实依赖图导入七类资产及 HTTP 执行计划，认证适配器和密钥仅通过环境管理 API 创建，所有外部 UUID
-    都来自当前空间的服务端响应并在恢复时继续绑定原目标。
+    """Import the seven asset kinds and the HTTP execution plan according to the real dependency graph; auth adapters.
 
-    第一阶段允许只创建 Workspace，便于操作者显式授权设备。正式导入需要员工环境管理权限、受信编译器及有效执行设备。
-    业务地址来自 Runtime 可达的配置，绝不假定 localhost 指向控制服务。
+    Secrets are created only through the environment management API, and all external UUIDs come from the current
+    space's server responses and stay bound to the original targets on restore.
+
+    The first phase allows creating only the Workspace for the operator to explicitly authorize devices. A formal import
+    requires employee environment management permission, a trusted compiler, and a valid execution device. Business
+    addresses come from Runtime-reachable configuration; never assume localhost points to the control service.
     """
     package = sample_package()
     if (
@@ -263,11 +277,14 @@ def import_workspace(api: Platform, args: argparse.Namespace, state: dict[str, A
 
 
 def main() -> None:
-    """读取非秘密命令参数和秘密环境，要求状态文件绑定相同平台及空间键，退出时尽力注销当前临时员工会话，
-    错误输出只包含已受控的固定诊断信息。
+    """Read non-secret command arguments and secret environment variables.
 
-    参数不接受密码或业务令牌，防止操作系统进程列表泄漏。build SHA 来自目标应用，不能用 VeriQ 本身提交替代。
-    示例导入不调用模型、不触发 Run、不自动授予 Runtime 信任。
+    Require the state file to be bound to the same platform and space key, and best-effort log out the current temporary
+    employee session on exit; error output contains only controlled fixed diagnostics.
+
+    Arguments do not accept passwords or business tokens, preventing leakage via OS process lists. The build SHA comes
+    from the target application and cannot be replaced by a VeriQ commit. The example import does not call models,
+    trigger Runs, or auto-grant Runtime trust.
     """
     parser = argparse.ArgumentParser(
         description="Import real VeriQ sample assets through public APIs"
@@ -310,8 +327,10 @@ def main() -> None:
 
 
 def entrypoint() -> None:
-    """安装后的模块和仓库薄入口共享同一失败映射，输出只使用受控错误描述而不包含命令环境或凭据正文，确保源码运行与 wheel
-    安装运行不会形成两套导入行为。
+    """The installed module and the repository thin entry share the same failure mapping.
+
+    Output uses only controlled error descriptions and contains no command environment or credential body, ensuring
+    source runs and wheel install runs do not form two import behaviors.
     """
     try:
         main()

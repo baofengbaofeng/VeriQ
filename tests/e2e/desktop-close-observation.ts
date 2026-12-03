@@ -39,8 +39,11 @@ type Observation = {
 type Native = Pick<typeof Electron, "app" | "dialog">;
 
 /**
- * 退出诊断只保留固定阶段和整数身份，每个独占主进程或测试 worker 分别写入有限文件，写入失败绝不改变真实退出行为。
- * 此函数独立序列化到 Electron 主进程，不能捕获测试闭包；原生确认仅旁观原 Promise，既不处理按键也不替换响应。
+ * Exit diagnostics keep only fixed phases and integer identities; each dedicated main process or test worker
+ * writes bounded files separately, and write failure never changes real exit behavior.
+ *
+ * This function is serialized independently into the Electron main process and cannot capture test closures; native
+ * confirmation only observes the original Promise, neither handling keys nor replacing responses.
  */
 export function desktopCloseObservation(source: Native | undefined, request: Observation): void {
     const write = (phase: Phase, detail: Record<string, number | boolean | string | null> = {}) => {
@@ -72,13 +75,16 @@ export function desktopCloseObservation(source: Native | undefined, request: Obs
                 return;
             fs.writeSync(fd, line);
         } catch {
-            // 诊断文件不可写、身份不符或观测额度耗尽时只丢弃本条记录，原生对话框和进程退出仍按原有控制流执行。
+            // When the diagnostics file is unwritable, identity mismatches, or the observation budget is
+            // exhausted, only this record is dropped; the native dialog and process exit still follow the
+            // original control flow.
         } finally {
             if (fd !== undefined) {
                 try {
                     process.getBuiltinModule("fs").closeSync(fd);
                 } catch {
-                    // 文件描述符清理异常同样不得成为业务异常，也不将宿主路径或系统错误正文加入有限的退出诊断产物。
+                    // Descriptor-cleanup exceptions also must not become business exceptions, nor add host paths
+                    // or system error text into the bounded exit diagnostics.
                 }
             }
         }
@@ -149,14 +155,16 @@ export function desktopCloseObservation(source: Native | undefined, request: Obs
                                     checkboxChecked: answer.checkboxChecked,
                                 });
                         } catch {
-                            // 原生响应只记固定标量，旁路异常不改变原 Promise 状态或调用方收到的结果。
+                            // The native response records only fixed scalars; side-path exceptions do not change the
+                            // original Promise state or the result the caller receives.
                         }
                     },
                     () => write("dialog-rejected", { kind: "QUIT" }),
                 );
             }
         } catch {
-            // 仅识别当前产品既有 QUIT 对话框，其他调用和不支持的形状原样返回，不保存选项或输出错误正文及界面消息。
+            // Recognize only the product's existing QUIT dialog; return other calls and unsupported shapes unchanged,
+            // without saving options or outputting error text or UI messages.
         }
         return pending;
     };

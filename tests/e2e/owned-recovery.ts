@@ -8,7 +8,11 @@ import { startTestDesktopClose, trackDesktop } from "./desktop-close";
 type Desktop = Awaited<ReturnType<typeof _electron.launch>>;
 
 /**
- * 仅恢复用例跨越窗口退出与后继启动，所有权放在同一个测试级夹具中，正文超时后撤销后继启动并独立等待各自的释放回执。
+ * Recovery-only cases span window exit and subsequent launch.
+ *
+ * Ownership lives in one test-level fixture.
+ *
+ * After body timeout, subsequent launches are revoked and each release receipt is awaited independently.
  */
 export class OwnedRecovery {
     private revoked = false;
@@ -66,7 +70,8 @@ export class OwnedRecovery {
             if (existing) throw new Error("RECOVERY_PROFILE_ALREADY_OWNED");
         }
         this.check();
-        // 此处同步登记两个独立的回收动作，启动一旦返回，关闭界面和捕获后台都无需等待旧正文继续执行。
+        // Register two independent reclaim actions synchronously here; once launch returns, closing the UI and
+        // capturing the background need not wait for the old body to continue.
         const launched = this.startOwned(
             async () => {
                 const app = await start();

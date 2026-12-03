@@ -1,8 +1,10 @@
 import { fstatSync } from "node:fs";
 
 /**
- * VeriQ 的 CLI 日志只存储受控对象的结构事实，本模块同时约束激活身份、私有普通描述符和最终封存状态，
- * 避免父子两侧对同一字节流采用不同的成功判据。
+ * VeriQ's CLI journal stores only the structural facts of controlled objects, and this module constrains activation
+ * identity, private regular descriptors, and the final sealed state together, preventing the parent and child from
+ * using
+ * different success criteria for the same byte stream.
  */
 export const LIMITS = Object.freeze({
     frameBytes: 4096,
@@ -16,16 +18,18 @@ const identityKeys = ["version", "attemptId", "ownerGeneration", "commandSlot", 
 const positive = (value) => Number.isSafeInteger(value) && value > 0;
 
 /**
- * 所有拒绝只暴露固定英文错误码而不包含原始行、路径或环境值，调用层可据此保守处理失败且不会把身份之外的秘密从恶意输入复
- * 制到日志或报告中。
+ * All rejections expose only a fixed English error code without raw lines, paths, or environment values, so the calling
+ * layer can conservatively handle failures and will not copy secrets other than identity from malicious input into
+ * journals or reports.
  */
 function reject() {
     throw new Error("CONTROLLED_CHILD_PROTOCOL_INVALID");
 }
 
 /**
- * 精确字段集合既拒绝未知字段也拒绝数组与空值，键顺序仍允许由生产者选择；重复字段的字节歧义由后续 stringify
- * 往返检查独立拒绝而非依赖 JSON.parse。
+ * The exact field set rejects unknown fields as well as arrays and null values, while key order is still chosen by the
+ * producer; byte ambiguity from duplicate fields is independently rejected by the subsequent stringify round-trip check
+ * rather than relying on JSON.parse.
  */
 function exact(value, keys) {
     if (!value || Array.isArray(value) || typeof value !== "object") reject();
@@ -34,8 +38,11 @@ function exact(value, keys) {
 }
 
 /**
- * 身份只接受明确的小写 UUID、正安全代际和三十二字节随机量的十六进制表示；这个验证不声称 nonce 的来源可信，
- * 随机生成与可信调用路径由未来父层负责。
+ * Identity accepts only an explicit lowercase UUID, a positive security generation, and the hexadecimal representation
+ * of
+ * thirty-two bytes of randomness; this validation does not claim the nonce's source is trusted, and random generation
+ * and
+ * the trusted call path are the future parent layer's responsibility.
  */
 function identity(value) {
     if (
@@ -52,8 +59,10 @@ function identity(value) {
 }
 
 /**
- * 父侧期望绑定不携带任何可复用的 PID 或描述符编号，验证时复制有限字段形成独立快照，因此调用者随后修改输入对象不会改变
- * 已注册观察所绑定的 Attempt。
+ * The parent-side expected binding carries no reusable PID or descriptor number, and validation copies bounded fields
+ * into
+ * an independent snapshot, so the caller later modifying the input object does not change the Attempt bound by the
+ * registered observation.
  */
 export function validateBinding(value) {
     exact(value, identityKeys);
@@ -62,8 +71,10 @@ export function validateBinding(value) {
 }
 
 /**
- * 激活标记中的 fd 是子 CLI 的显式 stdio 槽位而非父进程原编号，严格往返要求消除重复键与数字歧义，
- * 使错误激活只能进入专用失败退出而不能悄悄退化为无观察执行。
+ * The fd in the activation marker is the child CLI's explicit stdio slot rather than the parent process's original
+ * number,
+ * and the strict round-trip requirement eliminates duplicate keys and numeric ambiguity, so an invalid activation can
+ * only enter a dedicated failure exit and cannot quietly degrade to unobserved execution.
  */
 export function parseActivation(raw) {
     if (typeof raw !== "string" || Buffer.byteLength(raw) > LIMITS.frameBytes) reject();
@@ -76,8 +87,10 @@ export function parseActivation(raw) {
 }
 
 /**
- * 描述符校验只针对已经打开的同一文件对象，不按字符串重新打开也不假造 Windows ACL；普通文件的所有者和精确权限可核实后才
- * 允许写入或读取，目录持久条件留给 B。
+ * Descriptor validation targets only the same already-open file object, does not reopen by string or fabricate a
+ * Windows
+ * ACL; writing or reading is allowed only after the regular file's owner and exact permissions are verifiable, and
+ * directory persistence conditions are left to B.
  */
 export function inspectJournalFd(fd, requireEmpty = false) {
     if (!Number.isSafeInteger(fd) || fd < 0 || typeof process.getuid !== "function" || process.platform === "win32") {
@@ -96,8 +109,11 @@ export function inspectJournalFd(fd, requireEmpty = false) {
 }
 
 /**
- * 最终字节流只能采用严格 UTF8 与单 LF 分帧，首条 READY 后连续序号并以唯一 SEAL 收尾；普通文件暂时 EOF 不是结束事实，
- * 这个纯验证器本身不对外授予生命周期成功。
+ * The final byte stream can only use strict UTF8 and single-LF framing, with consecutive sequence numbers after the
+ * first
+ * READY and a unique SEAL at the end; a temporary EOF on a regular file is not an end fact, and this pure validator
+ * itself
+ * grants no lifecycle success externally.
  */
 export function validateJournal(bytes, expectedBinding) {
     const binding = validateBinding(expectedBinding);

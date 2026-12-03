@@ -1,4 +1,4 @@
-"""以共享契约和固定语言规则约束模型最终输出。"""
+"""Constrain final model output with shared contracts and fixed language rules."""
 
 import re
 from functools import cache
@@ -44,7 +44,11 @@ RUN_REQUEST = re.compile(
 
 
 def asks_for_report(text: str) -> bool:
-    """预期结果属于测试设计；明确的规划词不因报告主题而改变意图，但点名或明确读取运行报告仍走授权事实路径。"""
+    """Expected results belong to test design and must not trigger reports.
+
+    Explicit planning words do not change intent due to a report topic, but naming or explicitly
+    reading a run report still takes the authorized-facts path.
+    """
     prompt = EXPECTED_RESULTS.sub("", text.casefold()).strip()
     if not any(word in prompt for word in REPORT_TERMS):
         return False
@@ -57,7 +61,10 @@ def asks_for_report(text: str) -> bool:
 
 @cache
 def agent_response_schema() -> dict[str, Any]:
-    """模型看到的增量与最终公开预览共享字段约束，已有基准允许少填未变选项，服务器持有的旧值永不接收。"""
+    """Model deltas and the final public preview share field constraints.
+
+    An existing baseline may omit unchanged options; server-held old values are never accepted.
+    """
     defs = _schema()["$defs"]
     plan = defs["AgentPlanPreview"]
     by_case, by_suite = defs["AgentRunSelection"]["oneOf"]
@@ -69,7 +76,8 @@ def agent_response_schema() -> dict[str, Any]:
         "additionalProperties": False,
         "not": {"required": ["caseVersionIds", "suiteVersionId"]},
     }
-    # 新建与更新的字段集合由同一个版本化契约派生；新计划没有服务端基准，故仍要求完整配置且不可附带修订。
+    # New-create and update field sets derive from the same versioned contract; a new plan has no
+    # server baseline, so it still requires full configuration and cannot carry a revision.
     create = {
         "type": "object",
         "additionalProperties": False,

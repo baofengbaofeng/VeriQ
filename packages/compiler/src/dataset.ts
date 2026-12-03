@@ -1,4 +1,5 @@
 /**
- * 数据集编译与导入预检使用相同的字段和父节点诊断，保留现有编译器入口以兼容依赖闭包的调用方式。
+ * Dataset compilation and import pre-check use the same field and parent-node diagnostics, retaining the
+ * existing compiler entry to remain compatible with how the dependency closure is invoked.
  */
 export { validateDataset } from "@veriq/contracts";

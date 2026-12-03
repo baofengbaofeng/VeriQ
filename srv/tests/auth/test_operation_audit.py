@@ -1,4 +1,7 @@
-"""HTTP 审计以已核验身份记录结果，证据不含原始请求且不会泄入其他工作区。"""
+"""HTTP audit records results with a verified identity; evidence contains no raw request.
+
+Does not leak into other workspaces.
+"""
 
 from srv.operations.models import AuditRow
 from srv.persistence.django_orm import orm_alias
@@ -17,7 +20,7 @@ oauth_fixture = test_employee_oauth_http.oauth_fixture
 async def test_native_audit_operations_share_scope_and_rollback_batch(
     oauth_deployment, site
 ):
-    """核对两种审计来源、跨工作区范围和整批冲突回滚。"""
+    """Verify the two audit sources, cross-workspace scope, and whole-batch conflict rollback."""
     pytest.importorskip("MySQLdb")
 
     browser, _ = site
@@ -104,7 +107,7 @@ async def test_native_audit_operations_share_scope_and_rollback_batch(
 
 
 async def recorded(db, response):
-    """HTTP 完成后的独立落账必须能按服务端生成的请求编号查到。"""
+    """Independent settlement after HTTP completion must be findable by the server-generated request identifier."""
     events = AuditRow.objects.using(orm_alias(db.settings)).filter(
         business_id=response.headers["X-Request-Id"]
     )
@@ -117,7 +120,7 @@ async def recorded(db, response):
 
 
 async def test_authenticated_read_and_denial_are_audited_in_separate_scopes(site):
-    """并发请求只记录各自验证的身份，工作区拒绝需安全审计权。"""
+    """Concurrent requests record only their own verified identities; security-audit permission gates denial."""
     owner, db = site
     await setup(owner)
     await login(owner)
@@ -223,7 +226,7 @@ async def test_authenticated_read_and_denial_are_audited_in_separate_scopes(site
 
 
 async def test_failed_login_keeps_status_and_correlation_without_credentials(site):
-    """失败登录保留结果，不把未经认证的邮箱、密码或自报主体写入审计。"""
+    """A failed login keeps its result without writing the unauthenticated email, password, or actor into the audit."""
     browser, db = site
     await setup(browser)
     failed = await login(browser, "unverified@example.com", "must-not-be-recorded")
@@ -305,7 +308,7 @@ async def test_desktop_event_replay_is_idempotent_and_identity_comes_from_oauth(
 
 
 async def test_ui_activity_replay_keeps_identity_and_only_authorized_workspace(site):
-    """页面观察不会冒充服务端执行；篡改主体或重放内容时保持原审计事件。"""
+    """Page observation never impersonates server execution; tampering or replay preserves the original audit event."""
     browser, _ = site
     await setup(browser)
     await login(browser)

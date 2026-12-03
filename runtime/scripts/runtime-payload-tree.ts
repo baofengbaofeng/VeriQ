@@ -13,16 +13,20 @@ import type {
 } from "./runtime-payload-inputs.ts";
 
 /**
- * 核验异常只携带固定英文分类与受控系统错误码，不保留可能包含输入正文的原始异常；所有输入阶段都不创建候选目录，取消超时
- * 只允许显式报告句柄关闭尚未确认。
+ * Verification exceptions carry only a fixed English classification and controlled system error code
+ * and do not retain an original exception that might contain input bodies. No input stage creates a
+ * candidate directory, and cancellation timeout may only explicitly report that handle closure is
+ * not yet confirmed.
  */
 export class RuntimePayloadError extends Error {
     readonly phase: Phase;
     readonly candidateDirectory: string | null;
     /**
-     * 错误构造只保留固定分类、阶段与受控 causeCode，实例随后冻结防止调用方改写诊断分支；没有原始 cause 或任意 message，
-     * 末尾上下文复制阶段与候选目录标量，旧调用仍维持输入阶段与空目录，不混淆真实事务的
-     * 清理事实。
+     * Error construction keeps only the fixed classification, phase, and controlled causeCode, and the
+     * instance is then frozen to prevent a caller from rewriting diagnostic branches. There is no raw
+     * cause or arbitrary message; trailing context copies the phase and candidate-directory scalar,
+     * and legacy calls keep the input phase and empty directory without confusing the real
+     * transaction's cleanup facts.
      */
     constructor(
         public readonly code: PayloadErrorCode,
@@ -38,8 +42,10 @@ export class RuntimePayloadError extends Error {
     }
 }
 /**
- * 固定输入预算在声明解析和真实读取时分别执行，不能由调用方通过 options 放宽；五棵树共享成员及内容累计计数，单个 JSON 与
- * 单个 package 正文另受较小上限保护。
+ * Fixed input budgets are enforced separately during declaration parsing and real reading and cannot
+ * be relaxed by the caller through options. The five trees share cumulative member and content
+ * counts, while a single JSON and a single package body are additionally protected by smaller
+ * caps.
  */
 export const limits = Object.freeze({
     json: 4 * 1024 ** 2,
@@ -56,9 +62,12 @@ export const limits = Object.freeze({
     bins: 2000,
 });
 /**
- * 已知源码和树成员按语义文件名选择较小内容类别，package.json 优先于普通 JSON，普通二进制仍保留两 GiB；归档引用不经此分
- * 类，以免任意归档文件名被误当作 JSON 文档限制。
- * 同一个分类函数同时用于声明预检与首次实际流读，不能只在后续 package 或 engine 解码时才补限额。
+ * Known source and tree members select the smaller content category by semantic filename, with
+ * package.json taking precedence over ordinary JSON, while a regular binary keeps two GiB. Archive
+ * references do not go through this classification, preventing an arbitrary archive filename from
+ * being mistaken for a JSON document limit.
+ * The same classification function serves both declaration precheck and the first actual stream
+ * read; the limit cannot be added only later during package or engine decoding.
  */
 export function contentLimit(path: string): number {
     return path.split("/").at(-1) === "package.json"
@@ -68,22 +77,26 @@ export function contentLimit(path: string): number {
           : limits.file;
 }
 /**
- * 一组已知源码或完整树库存先统一核类别声明，再开始其中任何成员正文读取，防止后排超限成员被早期文件尺寸错误掩盖；实际读
- * 流仍使用同一类别上限并单独累计真实字节，声明检查不替代内容核验。
+ * A set of known source or complete tree inventory first checks category declarations uniformly,
+ * then starts reading any member body, preventing a later over-limit member from being masked by an
+ * earlier file-size error. The actual stream still uses the same category cap and accumulates real
+ * bytes separately; declaration checking does not replace content verification.
  */
 export function admitContent(files: readonly Ref[]) {
     for (const file of files) if (file.sizeBytes > contentLimit(file.path)) fail("PAYLOAD_LIMIT");
 }
 /**
- * 内部失败入口只构造正式固定分类，不拼接输入路径、正文或底层异常消息；所有模块共享这一入口，避免某一图核验分支意外泄露
- * 不受信任的 JSON 或系统错误字符串。
+ * The internal failure entry constructs only the official fixed classification and concatenates no
+ * input path, body, or underlying exception message. All modules share this entry, preventing a
+ * graph-verification branch from accidentally leaking untrusted JSON or system error strings.
  */
 export function fail(code: PayloadErrorCode): never {
     throw new RuntimePayloadError(code);
 }
 /**
- * 系统错误映射只允许明确枚举的 errno 分类，未知异常也转为固定 IO 拒绝；取消和正式合同错误原样传递，但绝不将任意对象的
- * message 或 stack 挂载到公开错误。
+ * System-error mapping allows only explicitly enumerated errno classifications, and an unknown
+ * exception also becomes a fixed IO rejection. Cancellation and official contract errors pass
+ * through as-is, but an arbitrary object's message or stack is never attached to the public error.
  */
 export function io(error: unknown): never {
     if (error instanceof RuntimePayloadError) throw error;
@@ -104,13 +117,16 @@ export function io(error: unknown): never {
     throw new RuntimePayloadError("PAYLOAD_IO", typeof code === "string" && allowed.has(code) ? code : null);
 }
 /**
- * 原始字节摘要统一交给 Node crypto，避免私造密码学实现或因 JSON 重编码改变证据身份；规范化条目需要由调用方明确先使用现
- * 有 canonicalBytes，不能在这里隐式转换。
+ * Raw-byte digests are uniformly delegated to Node crypto, avoiding a homemade cryptographic
+ * implementation or evidence identity changing through JSON re-encoding. Canonical entries require
+ * the caller to explicitly apply the existing canonicalBytes first; implicit conversion must not
+ * happen here.
  */
 export const sha = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
 /**
- * 深冻结仅遍历已经完成结构校验的数据，所有子数组和对象都会冻结以阻止异步期间的策略修改；函数不接受循环宿主对象，
- * AbortSignal 始终作为固定引用单独快照。
+ * Deep freezing traverses only data that has completed structural validation, freezing all subarrays
+ * and objects to prevent policy modification during async work. The function accepts no cyclic host
+ * object, and AbortSignal is always snapshotted separately as a fixed reference.
  */
 export function freeze<T>(value: T): T {
     if (value && typeof value === "object" && !Object.isFrozen(value)) {
@@ -120,8 +136,9 @@ export function freeze<T>(value: T): T {
     return value;
 }
 /**
- * JSON 解码先检查固定字节上限再使用严格 UTF8，不接受替换字符修补或 BOM 隐式宽容；解析异常只返回固定输入错误，避免引擎诊
- * 断把不受信任正文片段回显给用户。
+ * JSON decoding checks the fixed byte cap first, then uses strict UTF8, accepting neither
+ * replacement-character repair nor implicit BOM leniency. A parse exception returns only a fixed
+ * input error, preventing engine diagnostics from echoing untrusted body fragments to the user.
  */
 export function decode(value: Uint8Array): unknown {
     if (value.byteLength > limits.json) fail("PAYLOAD_LIMIT");
@@ -132,8 +149,9 @@ export function decode(value: Uint8Array): unknown {
     }
 }
 /**
- * 路径必须保留原始可移植 ASCII 拼写，拒绝点组件、设备名、ASAR 和平台危险符号；链接目标仅在单独语境允许点组件，绝不先
- * normalize 再把越界路径解释为安全成员。
+ * Paths must keep the raw portable ASCII spelling and reject dot components, device names, ASAR, and
+ * platform-dangerous symbols. A link target permits dot components only in its separate context; a
+ * path is never normalized first and then treated as a safe member despite being out of bounds.
  */
 export function relative(value: unknown, link = false): string {
     if (typeof value !== "string") fail("PAYLOAD_INPUT_INVALID");
@@ -159,8 +177,9 @@ export function relative(value: unknown, link = false): string {
     return value;
 }
 /**
- * 路径集合同时注册累计父组件的大小写身份，能够捕获 A/x 与 a/y 的隐蔽冲突；完整成员不得重复，物理父目录可以被多个孩子共
- * 享但必须在库存目录集合中显式出现。
+ * The path set also registers cumulative parent-component case identity, catching the hidden conflict
+ * between A/x and a/y. Complete members may not repeat; a physical parent directory may be shared by
+ * several children but must appear explicitly in the inventory directory set.
  */
 export function paths(values: readonly string[], directories?: readonly string[]) {
     const seen = new Set<string>(),
@@ -187,8 +206,10 @@ export function paths(values: readonly string[], directories?: readonly string[]
     }
 }
 /**
- * 身份比较包含 inode、设备、权限、链接数、精确长度和纳秒修改时间，不以路径存在代替同一来源；这里检测观察到的替换与变化
- * ，纯 JavaScript 不承诺抵抗恶意同 UID 父路径并发替换。
+ * Identity comparison includes inode, device, permissions, link count, exact length, and nanosecond
+ * modification time, and path existence does not substitute for the same source. This detects
+ * observed replacement and change; pure JavaScript makes no promise against malicious same-UID
+ * concurrent replacement of a parent path.
  */
 function same(a: BigIntStats, b: BigIntStats) {
     return (
@@ -203,15 +224,19 @@ function same(a: BigIntStats, b: BigIntStats) {
 }
 
 /**
- * 证据角色准入与成功读回报告分别维护，固定六十四 MiB 累计预算不接受调用方覆写；此内部组件由真实 Ref reader 消费，声明级
- * 测试可以直接核大长度关系而不创建同等体积的磁盘文件。
+ * Evidence-role admission and successful read-back reporting are maintained separately, and the
+ * fixed sixty-four MiB cumulative budget cannot be overwritten by the caller. This internal component
+ * is consumed by the real Ref reader; declaration-level tests can directly check large-length
+ * relations without creating equally sized disk files.
  */
 export class EvidenceBudget {
     private readonly admitted = new Map<string, Ref>();
     private bytes = 0;
     /**
-     * 同一路径的证据声明必须保持相同长度和摘要，重复引用不得重复收费或借替换摘要重新获得预算；该准入只记录声明，真正读
-     * 过的事实仍由 reader.checked 在成功读取之后单独登记。
+     * Evidence declarations for the same path must keep the same length and digest, and a repeated
+     * reference must not be charged twice or regain budget by substituting a digest. This admission
+     * records declarations only; facts actually read are still registered separately by reader.checked
+     * after a successful read.
      */
     admit(ref: Ref, budgeted: boolean) {
         if (!budgeted) return;
@@ -226,8 +251,10 @@ export class EvidenceBudget {
     }
 }
 /**
- * 每次核验独占只读上下文并持有自己的身份快照及流句柄，不注册进程级监听、不创建暂存目录；外部引用与树成员分别准入，避免
- * receipt 自哈希循环或通过链接解引用扩大读取范围。
+ * Each verification owns an exclusive read-only context with its own identity snapshot and stream
+ * handles, registers no process-level listener, and creates no scratch directory. External
+ * references and tree members are admitted separately, avoiding a receipt self-hash cycle or read
+ * scope expansion through link dereference.
  */
 export class InputReader {
     readonly checked = new Map<string, Ref>();
@@ -240,8 +267,10 @@ export class InputReader {
     private fileBytes = 0;
     private readonly evidenceBudget = new EvidenceBudget();
     /**
-     * 上下文固定唯一绝对输入根和同一取消信号，树根列表只用于阻断证据进入库存内部；所有可变计数和身份快照由本次核验独占
-     * ，不能通过外部 options 放宽固定预算或继承上一份报告。
+     * The context fixes a single absolute input root and the same cancellation signal, and the tree
+     * root list only blocks evidence from entering the inventory interior. All mutable counters and
+     * identity snapshots are exclusive to this verification; fixed budgets cannot be relaxed through
+     * external options or inherited from a previous report.
      */
     constructor(
         readonly root: string,
@@ -249,15 +278,18 @@ export class InputReader {
         private readonly trees: readonly string[],
     ) {}
     /**
-     * 取消检查围绕每个 await 和每个读取块执行，首个中止后停止新的文件准入；库不控制进程退出，CLI 使用同一信号与独立期限
-     * 来报告尚未确认的关闭状态。
+     * Cancellation checks run around every await and every read chunk, and new file admission stops
+     * after the first abort. The library does not control process exit; the CLI uses the same signal
+     * and an independent deadline to report a not-yet-confirmed close state.
      */
     abort() {
         if (this.signal?.aborted) fail("PAYLOAD_CANCELLED");
     }
     /**
-     * 输入根允许中文和空格，但每一级祖先必须是实际目录且不能经过 symlink 或 ASAR；成员根的安全权限另行检查，宿主系统根
-     * 权限不套用库存子目录的权限规则。
+     * The input root permits Chinese characters and spaces, but every ancestor level must be an
+     * actual directory and must not pass through a symlink or ASAR. Member-root safe permissions are
+     * checked separately; host system-root permissions do not follow inventory subdirectory
+     * permission rules.
      */
     async initialize() {
         this.abort();
@@ -282,8 +314,9 @@ export class InputReader {
         this.observe(this.root, rootInfo);
     }
     /**
-     * 路径观察只能保持同一身份；重复读取不是重试修复机制，任何一次看到前后不一致都会拒绝；这样多条 Ref 共享父目录时，也
-     * 不能用后读快照覆盖较早的变化证据。
+     * Path observation may only keep the same identity; repeated reading is not a retry-repair
+     * mechanism, and any before/after inconsistency is rejected. Thus when several Refs share a
+     * parent directory, a later snapshot cannot overwrite the earlier change evidence either.
      */
     private observe(path: string, info: BigIntStats) {
         const prior = this.observations.get(path);
@@ -291,8 +324,9 @@ export class InputReader {
         this.observations.set(path, info);
     }
     /**
-     * lstat 包装在 await 返回后立即检查取消，再将未知系统异常映射为受控错误；它从不追随最终符号链接，也不把缺失文件自动
-     * 当作可接受的 optional 内容。
+     * The lstat wrapper checks cancellation immediately after await returns, then maps unknown system
+     * exceptions to controlled errors. It never follows a final symbolic link and never treats a
+     * missing file as acceptable optional content automatically.
      */
     private async stat(path: string) {
         this.abort();
@@ -305,8 +339,10 @@ export class InputReader {
         }
     }
     /**
-     * 每次文件准入都重新确认输入根以下的所有父目录，拒绝经过链接的证据或源码路径；父目录快照会在收尾再次比较，不能只检
-     * 查最后一个文件描述符而忽略观察到的父路径变化。
+     * Every file admission re-confirms all parent directories below the input root, rejecting evidence
+     * or source paths that pass through a link. Parent snapshots are compared again at finalization;
+     * checking only the last file descriptor while ignoring observed parent-path changes is not
+     * allowed.
      */
     private async parents(path: string) {
         let current = this.root;
@@ -321,8 +357,9 @@ export class InputReader {
         }
     }
     /**
-     * Ref 只能位于五棵输入树之外并绑定单链接普通文件，重复路径必须保持相同摘要和长度；所有真正读过的去重 Ref 才进入
-     * checkedEvidence，声明存在但未读取的 blob 不会被记录。
+     * A Ref may lie only outside the five input trees and bind a single-link regular file, and a
+     * repeated path must keep the same digest and length. Only deduplicated Refs actually read enter
+     * checkedEvidence; a declared but unread blob is never recorded.
      */
     async ref(
         ref: Ref,
@@ -345,8 +382,9 @@ export class InputReader {
         return content;
     }
     /**
-     * 成员读取采用固定六十四 KiB 块，并在打开前拒绝超声明或类别预算，实际计数仍单独限制；前后 held FD fstat 与路径
-     * lstat 都匹配才接受摘要，finally 负责关闭本次句柄。
+     * Member reading uses fixed sixty-four KiB chunks and rejects an over-declaration or category
+     * budget before opening, while actual counting is still separately bounded. A digest is accepted
+     * only when before/after held-FD fstat and path lstat all match; finally closes this handle.
      */
     private async read(
         path: string,
@@ -416,8 +454,10 @@ export class InputReader {
         }
     }
     /**
-     * CLI 外层 JSON 尚无摘要声明，只能先按真实大小有界读取并核前后身份，随后核心入口再匹配独立 recipe hash；此内部方法
-     * 不产生 checkedEvidence，不允许调用者把未绑定文件伪装成已核 Ref。
+     * The CLI outer JSON has no digest declaration yet, so it can only be read in a real-size-bounded
+     * way with before/after identity checked, and the core entry then matches the independent recipe
+     * hash. This internal method produces no checkedEvidence and does not let a caller disguise an
+     * unbound file as a verified Ref.
      */
     async input(path: string) {
         relative(path);
@@ -427,8 +467,10 @@ export class InputReader {
         return this.read(path, { path, sizeBytes: Number(info.size), sha256: "" }, limits.json, true, undefined, true);
     }
     /**
-     * 已核树成员需要 JSON 或 JavaScript 正文时按较小上限重读同一身份，不能从无界缓存中隐式取得内容；重复读取不会重复累
-     * 计树大小，初次完整枚举已独立核过全部文件。
+     * When a verified tree member needs a JSON or JavaScript body, the same identity is reread under
+     * the smaller cap; content is never obtained implicitly from an unbounded cache. Repeated reading
+     * does not re-accumulate tree size, since the initial complete enumeration already verified every
+     * file independently.
      */
     member(tree: BoundTree, ref: Ref, limit = limits.json) {
         return this.read(
@@ -440,9 +482,11 @@ export class InputReader {
         );
     }
     /**
-     * 所需 AST 文件先集中按声明核单文件十六 MiB 与合计六十四 MiB 预算，再进行任何树正文读取；计划只保存路径和长度，不保
-     * 留 AST，重复读取同一来源也不能扩大已冻结的声明长度。
-     * 此处在全部库存读取后调用，使后面的某棵树超总额时仍能在读取前拒绝。
+     * Required AST files first have their declarations checked centrally under a sixteen MiB per-file
+     * and sixty-four MiB total budget before any tree body read. The plan stores only path and length,
+     * keeps no AST, and rereading the same source cannot expand the frozen declaration length.
+     * This is called after all inventory reads, so a later tree exceeding the total can still be
+     * rejected before reading.
      */
     planScripts(tree: BoundTree, files: readonly Ref[]) {
         for (const file of files) {
@@ -458,8 +502,10 @@ export class InputReader {
         }
     }
     /**
-     * 需要 AST 的正文只能按已核声明顺序读取，单文件上限独立于 JSON 的四 MiB 预算；上层每次解析结束即释放前一棵语法树，
-     * 不并发积累整个入口和执行代码集合。
+     * An AST-requiring body may be read only in verified declaration order, and the per-file cap is
+     * independent of the four MiB JSON budget. The upper layer releases the previous syntax tree as
+     * soon as each parse ends, never accumulating the entire entry and execution code set
+     * concurrently.
      */
     script(tree: BoundTree, ref: Ref) {
         this.planScripts(tree, [ref]);
@@ -472,8 +518,10 @@ export class InputReader {
         );
     }
     /**
-     * bin shebang 只需要有限首行信息，不应把整个大型 JS 正文收集进内存或误用 AST 限额；仍逐字节重核全文件摘要与身份，只
-     * 保留最前面二百五十六字节供固定解释器检查。
+     * A bin shebang needs only bounded first-line information and must not collect the whole large JS
+     * body into memory or misuse the AST cap. The full-file digest and identity are still rechecked
+     * byte by byte, keeping only the first two hundred fifty-six bytes for the fixed interpreter
+     * check.
      */
     header(tree: BoundTree, ref: Ref) {
         return this.read(
@@ -487,8 +535,10 @@ export class InputReader {
         );
     }
     /**
-     * 完整树枚举逐项比较显式库存，目录、文件和有限逻辑链接三集合互斥；五棵树共享预算和 inode 集合，遗漏、额外空目录、
-     * hardlink、special 与不安全权限均立即阻断。
+     * Complete tree enumeration compares explicit inventory item by item, with directory, file, and
+     * bounded logical-link sets mutually exclusive. The five trees share budgets and the inode set; a
+     * missing member, extra empty directory, hardlink, special file, or unsafe permission blocks
+     * immediately.
      */
     async tree(tree: BoundTree, inventory: TreeInventory, kind: TreeKind) {
         admitContent(inventory.files);
@@ -558,8 +608,10 @@ export class InputReader {
         };
     }
     /**
-     * 返回报告前重新观察所有来源与目录身份，目录 mtime 和 ctime 变化可捕获收尾期间的新增遗漏；核验遇到变化不重试到成功
-     * ，也不把这次静态观察包装成长期可执行能力。
+     * Before returning the report, all source and directory identities are re-observed, and directory
+     * mtime and ctime changes can catch additions missed during finalization. Verification does not
+     * retry until success on a change, nor package this static observation as long-term executable
+     * capability.
      */
     async finish() {
         for (const [path, before] of this.observations) {

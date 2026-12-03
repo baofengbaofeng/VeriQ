@@ -1,4 +1,7 @@
-"""通过 Django 后端边界关联连接及游标跨度，诊断只记录类别、耗时和下游返回状态。"""
+"""Correlate connection and cursor spans at the Django backend boundary; diagnostics record only the category, duration.
+
+Downstream return status.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -32,7 +35,10 @@ def _observe_cursor(
     many: bool,
     context: dict[str, Any],
 ) -> Any:
-    """游标传输原样交给 Django，只从固定集合选择可公开的 SQL 动词，不记录语句、值或结果。"""
+    """Pass the cursor transport to Django unchanged, selecting only publicly safe SQL verbs from a fixed set.
+
+    Not recording statements, values, or results.
+    """
     words = statement.lstrip()[:16].upper().split(maxsplit=1)
     method = words[0] if words and words[0] in _METHODS else "OTHER"
     with outbound("mysql", "database.execute", method_name=method):
@@ -40,7 +46,10 @@ def _observe_cursor(
 
 
 class DatabaseWrapper(DjangoMySQL):
-    """保留 Django 原有连接初始化、约束、事务及异常映射，在游标与驱动边界加入脱敏结果日志。"""
+    """Preserve Django's original connection initialization, constraints, transactions, and exception mapping.
+
+    Adding redacted result logs at the cursor and driver boundary.
+    """
 
     def __init__(
         self, settings_dict: dict[str, Any], alias: str = DEFAULT_DB_ALIAS
@@ -49,6 +58,9 @@ class DatabaseWrapper(DjangoMySQL):
         self.execute_wrappers.append(_observe_cursor)
 
     def get_new_connection(self, conn_params: Any) -> Any:
-        """在 MySQL 驱动首次连接与重建连接时记录结果，保留 Django 当前配置提供的驱动参数。"""
+        """Record results on the MySQL driver's first connection and reconnection.
+
+        Preserving the driver parameters supplied by Django's current configuration.
+        """
         with outbound("mysql", "database.connect", method_name="CONNECT"):
             return super().get_new_connection(conn_params)

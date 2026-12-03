@@ -1,6 +1,7 @@
 /**
- * 真实钥匙串行为仅允许明确声明为可丢弃且已配置的独立登录会话执行，未提供操作者声明或实际会话身份不符时直接失败，不通过
- * 跳过用例把缺少系统验收包装为成功结果。
+ * Real keychain behavior is allowed only in an independent login session explicitly declared disposable and
+ * configured; a missing operator declaration or a mismatched actual session identity fails directly, and a skipped
+ * case must not wrap missing system acceptance as a successful result.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -57,8 +58,10 @@ test("dedicated session proves persistent exact-scope storage and refusal behavi
 });
 
 /**
- * 此独立负例保留前面的生产策略拒绝测试，并额外让同一 helper 在禁止交互状态下真正请求被 ACL 拒绝的数据；成功必须包含两
- * 个主体观察的真实解锁状态和授权主体读回的未变化证明，缺少会话时仍硬失败而非跳过。
+ * This independent negative case retains the earlier production policy rejection test and additionally makes the same
+ * helper really request data denied by the ACL while interaction is forbidden; success must include the real unlock
+ * state observed by both principals and unchanged proof read back by the authorized principal, and a missing session
+ * still fails hard rather than skipping.
  */
 test("dedicated session observes real unlocked OS secret-read denial", async () => {
     const fixture = await dedicatedFixture();

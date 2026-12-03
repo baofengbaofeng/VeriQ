@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { VersionSelectionScope, type ResourceAdapter } from "@veriq/web/desktop";
 
 /**
- * 每次真实挂载或开发模式重放时重新创建版本查询的取消信号，控制器结束后禁止子选择器继续使用旧授权范围。
+ * Each real mount or development-mode replay recreates the version query's cancellation signal, and after the
+ * controller ends child selectors may not continue using the old authorization scope.
  */
 export function RecordingVersionScope({
     workspaceId,

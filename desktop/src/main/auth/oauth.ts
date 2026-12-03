@@ -5,7 +5,8 @@ import { diagnosticFetch } from "@veriq/runtime/diagnostics";
 import { isTransientGateway, isTransientNetworkError } from "../transport";
 
 /**
- * 员工访问凭据只在可信宿主持有，业务传输只能取得访问令牌；取消和退出不改变独立后台的设备注册身份。
+ * Employee access credentials are held only by the trusted host, and business transport can obtain only the access
+ * token; cancel and logout do not change the standalone Agent's device registration identity.
  */
 export interface NativeAuthorization {
     login(): Promise<void>;
@@ -15,7 +16,8 @@ export interface NativeAuthorization {
 }
 
 /**
- * 保护库只持久化加密的刷新凭据和配置绑定，访问令牌仅在内存；测试可替换存储而不能替换实际 OAuth 校验流程。
+ * The protection store persists only the encrypted refresh credential and configuration binding, with the access token
+ * kept in memory; tests may replace storage but cannot replace the actual OAuth validation flow.
  */
 export interface OAuthStore {
     ensure?(): Promise<void>;
@@ -26,7 +28,8 @@ export interface OAuthStore {
 
 type PublicConfig = { issuer: string; clientId: string; audience: string; scope: string };
 
-// openid-client 将自定义 fetch 的 TypeError 原样传回，保留传输故障与授权拒绝的区分。
+// openid-client passes the TypeError of a custom fetch back as-is, preserving the distinction between transport
+// failure and authorization rejection.
 export class OAuthTransportUnavailable extends TypeError {
     constructor() {
         super("OAUTH_TRANSPORT_UNAVAILABLE");
@@ -34,7 +37,8 @@ export class OAuthTransportUnavailable extends TypeError {
 }
 
 /**
- * 原生授权使用系统浏览器和一次性 loopback 回调，PKCE、state、nonce、令牌兑换与签名检查均交给标准客户端库。
+ * Native authorization uses the system browser and a one-time loopback callback, delegating PKCE, state, nonce, token
+ * exchange, and signature checks to the standard client library.
  */
 export class NativeOAuth implements NativeAuthorization {
     private pending: AbortController | undefined;

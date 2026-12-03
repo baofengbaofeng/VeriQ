@@ -1,5 +1,6 @@
 /**
- * 本地存储和桌面 IPC 共用严格页码边界，查询参数不得透传 SQL 字段名或任意排序表达式。
+ * Local storage and desktop IPC share strict page boundaries, and query parameters must not pass through SQL field
+ * names or arbitrary sort expressions.
  */
 export type LocalPageQuery = { page?: number; size?: number; q?: string };
 export function localPageQuery(input: LocalPageQuery = {}, extra: readonly string[] = []) {
@@ -25,7 +26,8 @@ export function localPageQuery(input: LocalPageQuery = {}, extra: readonly strin
 }
 
 /**
- * 单次查询只使用同一个已授权版本的行数组，稳定排序后同时产生总数、当前页和越界信息。
+ * A single query uses only the row array of one authorized version, and after stable sorting produces the total count,
+ * current page, and out-of-range information at the same time.
  */
 export function projectPage<T>(
     rows: T[],

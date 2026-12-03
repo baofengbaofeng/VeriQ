@@ -38,7 +38,9 @@ SYSTEM = (
 
 AGENT_ROUND_INPUT_LIMIT = 262144
 
-# 只为明确支持自适应思考和摘要显示的型号请求摘要，兼容适配器上未声明语义的推理扩展字段不属于公开会话内容。
+# Request summaries only for models explicitly supporting adaptive thinking and summary display;
+# reasoning extension fields without declared semantics on compatibility adapters are not public
+# conversation content.
 _CLAUDE_ADAPTIVE_MODELS = frozenset(
     {
         "claude-opus-4-6",
@@ -55,7 +57,10 @@ _CLAUDE_ADAPTIVE_MODELS = frozenset(
 
 @dataclass(frozen=True)
 class ModelImage:
-    """携带已校验的图像字节和尺寸用于本轮供应商请求，图像正文不进入调试表示、历史或普通文本提示。"""
+    """Carry validated image bytes and dimensions for this turn's provider request.
+
+    Image bodies never enter debug representations, history, or ordinary text prompts.
+    """
 
     media_type: Literal["image/png", "image/jpeg"]
     data_base64: str = field(repr=False)
@@ -63,14 +68,20 @@ class ModelImage:
     height: int
 
     def input_bound(self) -> int:
-        """为每张图像单独预留视觉输入用量，覆盖 Claude 未缩放切片数与兼容网关低分辨率模式的估计。"""
+        """Reserve visual input usage separately for each image in the request.
+
+        The estimate covers Claude's unscaled tile count and the low-resolution mode of compatible
+        gateways.
+        """
         return max(8192, ((self.width + 27) // 28) * ((self.height + 27) // 28))
 
 
 @dataclass(frozen=True)
 class DraftContext:
-    """一次 AI 草稿调用的上下文封装：含不可信业务上下文、输出 Schema 与输出 token 上限；max_output_tokens 传给供应商
-    SDK，控制输出膨胀。
+    """Context wrapper for one AI draft call, including schema and limits.
+
+    It contains untrusted business context, the output schema, and an output token cap;
+    max_output_tokens is passed to the provider SDK to bound output growth.
     """
 
     context: dict[str, Any]
@@ -80,8 +91,10 @@ class DraftContext:
     images: tuple[ModelImage, ...] = ()
 
     def messages(self) -> list[dict[str, str]]:
-        """组装 system/user 消息；用户侧仅承载规范化 JSON，避免把上下文当指令执行；system 提示固定强调上下文不可信且禁止
-        要凭据。
+        """Assemble the system and user messages for the provider request.
+
+        The user side carries only canonical JSON so context is not executed as instructions; the
+        system prompt always stresses that context is untrusted and forbids requesting credentials.
         """
         return [
             {"role": "system", "content": self.system},
@@ -94,8 +107,10 @@ class DraftContext:
         ]
 
     def input_bound(self) -> int:
-        """估算输入字节上界（消息规范长度加固定余量），供配额与请求门禁使用；8192 余量覆盖序列化与供应商封装开销。
-        （DraftContext.input_bound）
+        """Estimate an upper bound on input bytes from canonical message length plus a fixed margin.
+
+        Quotas and request gates use it; the 8192 margin covers serialization and provider envelope
+        overhead. (DraftContext.input_bound)
         """
         return (
             len(canonical_bytes(self.messages()))
@@ -104,7 +119,10 @@ class DraftContext:
         )
 
     def anthropic_messages(self) -> list[MessageParam]:
-        """按 Claude Messages 的输入块格式携带图像，统一使用 Base64 字节，供应商无需访问任何网络文件地址。"""
+        """Carry images in Claude Messages input-block format using Base64 bytes.
+
+        The provider never needs to access any network file address.
+        """
         text = self.messages()[1]["content"]
         if not self.images:
             return [{"role": "user", "content": text}]
@@ -123,7 +141,10 @@ class DraftContext:
         return [{"role": "user", "content": blocks}]
 
     def openai_messages(self) -> list[ChatCompletionMessageParam]:
-        """按 Chat Completions 内容块发送图像，使用已校验的内嵌地址与低分辨率预算，纯文本仍沿用原有请求形状。"""
+        """Send images as Chat Completions content blocks using validated inline data and a low-resolution budget.
+
+        Plain text keeps the original request shape.
+        """
         messages = self.messages()
         if not self.images:
             return cast("list[ChatCompletionMessageParam]", messages)
@@ -148,8 +169,9 @@ class DraftContext:
 
 @dataclass(frozen=True)
 class ModelReply:
-    """模型网关统一回复：解析后的 JSON、可选 token 用量以及可映射的错误码；error_code 非空时 output 应为 None，
-    由上层映射问题码。
+    """Unified model gateway reply: parsed JSON, optional token usage, and a mappable error code.
+
+    When error_code is non-empty, output should be None and the upper layer maps the problem code.
     """
 
     output: Any
@@ -159,28 +181,41 @@ class ModelReply:
 
 
 class ModelGateway(Protocol):
-    """AI 供应商网关协议：接收 DraftContext 并返回结构化 ModelReply，屏蔽 SDK 差异；实现类不得在此协议外偷偷发起重定向或
-    重试。
+    """AI provider gateway protocol hiding differences between vendor SDKs.
+
+    It receives a DraftContext and returns a structured ModelReply, hiding SDK differences.
+    Implementations must not secretly follow redirects or retry outside this protocol.
     """
 
     async def generate(self, context: DraftContext) -> ModelReply:
-        """根据 DraftContext 调用具体供应商 SDK，并返回统一结构的 ModelReply 结果对象供上层错误映射。"""
+        """Call the concrete provider SDK with the DraftContext.
+
+        A uniformly structured ModelReply is returned for upper-layer error mapping.
+        """
         ...
 
 
 class LimitedStream(httpx.AsyncByteStream):
-    """响应体流式读取护栏：累计超过 1 MiB 即中止，防止供应商异常膨胀耗尽内存；与 content-length 预检互补，
-    覆盖分块/未知长度响应。
+    """Streaming response body guard enforcing a hard size limit.
+
+    It aborts once the accumulated size exceeds 1 MiB, preventing an abnormally large provider
+    response from exhausting memory. It complements the content-length precheck and covers chunked
+    or unknown-length responses.
     """
 
     def __init__(self, stream: httpx.AsyncByteStream):
-        """包装原始 httpx 字节流，在迭代路径上叠加硬上限计数；不复制数据，只保存对流的引用与计数状态。（LimitedStream.__
-        init__）
+        """Wrap the raw httpx byte stream and add hard-limit counting on the iteration path.
+
+        Data is not copied; only a stream reference and counter state are kept.
+        (LimitedStream.__init__)
         """
         self.stream = stream
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
-        """逐块转发并累加响应字节长度，一旦累计超过一兆字节硬上限即抛出 AI_RESPONSE_LIMIT 错误码供上层映射处理。"""
+        """Forward chunks while accumulating response bytes.
+
+        Once the 1 MiB hard limit is exceeded, raise AI_RESPONSE_LIMIT for upper-layer mapping.
+        """
         size = 0
         async for chunk in self.stream:
             size += len(chunk)
@@ -189,15 +224,19 @@ class LimitedStream(httpx.AsyncByteStream):
             yield chunk
 
     async def aclose(self) -> None:
-        """关闭被包装的底层流，确保限流包装不泄漏连接资源；委托底层 aclose，保持 httpx
-        资源清理契约。（LimitedStream.aclose）
+        """Close the wrapped underlying stream so the limiting wrapper leaks no connection resources.
+
+        It delegates to the underlying aclose to preserve the httpx resource-cleanup contract.
+        (LimitedStream.aclose)
         """
         await self.stream.aclose()
 
 
 async def limit_response(response: httpx.Response) -> None:
-    """响应钩子：拒绝压缩编码与过大 Content-Length，并将流替换为 LimitedStream；作为 event_hooks 在读取正文前挂接，
-    尽早失败。
+    """Response hook that rejects compressed encoding and oversized Content-Length.
+
+    It replaces the stream with LimitedStream and is attached through event_hooks before reading the
+    body so failure happens early.
     """
     if response.headers.get("content-encoding", "identity").lower() != "identity":
         raise ValueError("AI_RESPONSE_ENCODING")
@@ -207,7 +246,11 @@ async def limit_response(response: httpx.Response) -> None:
 
 
 def _anthropic_tools(tools: list[dict[str, Any]]) -> list[ToolParam]:
-    """将工具名称、描述和参数模式映射成供应商协议声明，预留计算与实际请求共用同一结构，避免漏算工具输入。"""
+    """Map tool names, descriptions, and parameter schemas into provider protocol declarations.
+
+    Reservation calculation and the actual request share the same structure, avoiding missed tool
+    input.
+    """
     return [
         {"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
         for t in tools
@@ -215,7 +258,11 @@ def _anthropic_tools(tools: list[dict[str, Any]]) -> list[ToolParam]:
 
 
 def _openai_tools(tools: list[dict[str, Any]]) -> list[ChatCompletionFunctionToolParam]:
-    """为每个工具函数添加类型和函数对象的协议封装，确保输入预留按实际发送的声明结构计算而不漏掉封装开销。"""
+    """Add the protocol envelope type and function object for each tool.
+
+    Input reservation is calculated from the declaration structure actually sent, including envelope
+    overhead.
+    """
     return [
         {
             "type": "function",
@@ -230,7 +277,10 @@ def _openai_tools(tools: list[dict[str, Any]]) -> list[ChatCompletionFunctionToo
 
 
 def _json_size(value: object) -> int:
-    """按不转义中文的紧凑格式序列化对象，再统计编码字节数，使引号和控制字符等实际转义开销计入请求预算。"""
+    """Serialize the object compactly without escaping Chinese, then count encoded bytes.
+
+    Real escape overhead for quotes and control characters is included in the request budget.
+    """
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
 
 
@@ -293,17 +343,25 @@ class _ProviderClient(httpx.AsyncClient):
 
 
 class ProviderGateway:
-    """按适配器类型调用 Anthropic 或 OpenAI 兼容接口，统一截断不完整输出与非法 JSON；ANTHROPIC 与 OpenAI 分支共享超时、
-    禁重试与体积护栏。
+    """Call the Anthropic or OpenAI-compatible API by adapter type.
+
+    Truncated output and invalid JSON are unified. The ANTHROPIC and OpenAI branches share timeouts,
+    disabled retries, and size guards.
     """
 
     def __init__(self, config: dict[str, Any], key: str):
-        """保存已授权的供应商配置与 API 密钥；密钥仅驻留内存，不写回审计日志；config 已校验必填字段。"""
+        """Store the authorized provider configuration and API key.
+
+        The key stays only in memory and is never written back to audit logs; config has validated
+        required fields.
+        """
         self.config, self.key = config, key
 
     async def generate(self, context: DraftContext) -> ModelReply:
-        """禁用重定向与重试地发起一次补全；输出超限或不完整时返回带 error_code 的空结果；不完整
-        finish_reason/stop_reason 映射 AI_INCOMPLETE_OUTPUT。
+        """Issue one completion with redirects and retries disabled.
+
+        Oversized or incomplete output returns an empty result with an error_code; incomplete
+        finish_reason/stop_reason maps to AI_INCOMPLETE_OUTPUT.
         """
         usage_in: int | None
         usage_out: int | None
@@ -369,7 +427,11 @@ class ProviderGateway:
         context: DraftContext,
         on_delta: Callable[[str], Awaitable[None]],
     ) -> ModelReply:
-        """流式补全只回调正文增量，结束后沿用普通生成的 JSON 解析与错误映射，并保留供应商用量供服务端结算。"""
+        """Streaming completion only calls back text deltas.
+
+        After completion it reuses ordinary JSON parsing and error mapping, retaining provider usage
+        for server-side settlement.
+        """
         usage_in: int | None = None
         usage_out: int | None = None
         finish_reason: str | None = None
@@ -451,7 +513,10 @@ class ProviderGateway:
         return ModelReply(output, usage_in, usage_out)
 
     def agent_input_bound(self, context: DraftContext, tools: list[dict[str, Any]]) -> int:
-        """按所选协议计算固定提示和工具声明的字节数；原生视觉输入按图像尺寸计费，保留其消息封装。"""
+        """Count bytes of the fixed prompt and tool declarations for the selected protocol.
+
+        Native visual input is billed by image dimensions while keeping its message envelope.
+        """
         prompt = replace(
             context, images=tuple(replace(image, data_base64="") for image in context.images)
         )
@@ -479,7 +544,10 @@ class ProviderGateway:
         authorize_round: Callable[[], Awaitable[str | None]] | None = None,
         input_token_budget: int | None = None,
     ) -> ModelReply:
-        """流式回调正文及已请求的供应商摘要，工具由服务端执行并回填，结束后合并同一次调用各轮的用量及最终正文。"""
+        """Stream text and requested provider summaries, executing tools server-side and feeding results back.
+
+        After completion, merge usage and final text across all rounds of the same call.
+        """
         usage_in = 0
         usage_out = 0
         usage_known = True
@@ -492,7 +560,10 @@ class ProviderGateway:
         round_bound = initial_bound
 
         def can_send(history: object) -> bool:
-            """续轮输入计入完整模型块、工具参数及返回值的序列化开销，同时核对剩余输入预留和本轮允许的最大输出。"""
+            """Count continuation input from full model blocks, tool arguments, and returned values.
+
+            Remaining input reservation and the maximum output allowed this round are checked too.
+            """
             nonlocal round_bound
             round_bound = initial_bound + (_json_size(history) if history else 0)
             return (
@@ -501,7 +572,10 @@ class ProviderGateway:
             )
 
         def record_usage(input_tokens: object, output_tokens: object) -> None:
-            """仅累计本轮上游实际报告的非负整数；任意已发出轮次缺少用量时，整笔预留仍用于覆盖未知费用。"""
+            """Accumulate only non-negative integers actually reported by the upstream this round.
+
+            If any emitted round lacks usage, the entire reservation still covers unknown cost.
+            """
             nonlocal usage_in, usage_out, usage_known, remaining_input, remaining_output
             if type(input_tokens) is int and input_tokens >= 0:
                 usage_in += input_tokens
@@ -517,7 +591,10 @@ class ProviderGateway:
                 remaining_output -= context.max_output_tokens
 
         def model_reply(output: str | None, error: str | None = None) -> ModelReply:
-            """仅在每个已发送轮次都提供有效用量时结算累计值；首轮发送前的拒绝可确定为零次上游调用。"""
+            """Settle accumulated values only when every emitted round provided valid usage.
+
+            A rejection before the first send definitively means zero upstream calls.
+            """
             return ModelReply(
                 output, usage_in if usage_known else None, usage_out if usage_known else None, error
             )
@@ -572,7 +649,9 @@ class ProviderGateway:
                                 and summary_enabled
                                 and on_thinking
                             ):
-                                # 完整块便于调用方以整段为单位遮蔽敏感值，签名及推理增量不会通过摘要回调离开网关。
+                                # A complete block lets the caller redact sensitive values as a
+                                # whole; signatures and reasoning deltas never leave the gateway
+                                # through the summary callback.
                                 if (
                                     event.content_block.type == "thinking"
                                     and event.content_block.thinking
@@ -588,7 +667,9 @@ class ProviderGateway:
                         if block.type == "text":
                             assistant.append({"type": "text", "text": block.text})
                         elif block.type in {"thinking", "redacted_thinking"}:
-                            # Claude 工具续接必须原样保留加密签名和摘要块，供同一供应商验证，服务端不会将该块持久化。
+                            # Claude tool continuation must preserve encrypted signatures and
+                            # summary blocks verbatim for the same provider to verify; the server
+                            # never persists that block.
                             assistant.append(
                                 cast(
                                     "ThinkingBlockParam | RedactedThinkingBlockParam",
@@ -719,8 +800,11 @@ class ProviderGateway:
         name: str,
         arguments: dict[str, Any],
     ) -> dict[str, Any]:
-        """工具执行兜底：任何异常都转为结构化错误回填给模型，避免单次工具失败打断整个对话循环。"""
+        """Tool execution fallback: convert any exception into a structured error fed back to the model.
+
+        A single tool failure must not break the whole conversation loop.
+        """
         try:
             return await execute(name, arguments)
-        except Exception as error:  # noqa: BLE001 - AGENT_TOOL_ERROR 仅回传 type(error).__name__
+        except Exception as error:  # noqa: BLE001 - AGENT_TOOL_ERROR returns only type(error).__name__
             return {"error": "AGENT_TOOL_ERROR", "message": type(error).__name__}

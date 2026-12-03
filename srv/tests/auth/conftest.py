@@ -1,4 +1,7 @@
-"""为真实接口测试提供独占的回环服务、已迁移的专用数据库及响应契约校验，并在用例结束后释放连接。"""
+"""Provide an exclusive loopback service, migrated dedicated database.
+
+Response-contract validation for real interface tests, releasing connections after each case.
+"""
 
 import os
 import re
@@ -22,7 +25,10 @@ from srv.core.validation import api_document, validate_api
 
 
 async def _validate_response(response: httpx.Response) -> None:
-    """读取完整响应并查找匹配的路径、方法和状态码，对声明了公开结构的响应校验其实际返回内容。"""
+    """Read the complete response and find the matching path, method, and status code.
+
+    Validate the actual returned content for responses declaring a public structure.
+    """
     await response.aread()
     document = api_document()
     for path, operations in document["paths"].items():
@@ -41,20 +47,29 @@ async def _validate_response(response: httpx.Response) -> None:
 def _response_hooks(
     request: pytest.FixtureRequest, validate: Callable[[httpx.Response], Awaitable[None]]
 ) -> list[Callable[[httpx.Response], Awaitable[None]]]:
-    """在站点启动时接纳用例提供的可选守卫，并将同一契约校验器交给守卫以处理包含实例的失败诊断。"""
+    """Accept the optional guard provided by the case at site startup.
+
+    Hand the same contract validator to the guard to handle failure diagnostics containing instances.
+    """
     if "veriq_response_guard" not in request.fixturenames:
         return [validate]
     guard = request.getfixturevalue("veriq_response_guard")
 
     async def guarded_response(response: httpx.Response) -> None:
-        """在首次匿名安装请求及之后的响应中沿用同一个守卫，依次扫描响应并调用原有公开契约检查。"""
+        """Use the same guard for the first anonymous setup request and later responses.
+
+        Scan each response and then call the original public-contract check.
+        """
         await guard(response, validate)
 
     return [guarded_response]
 
 
 def _start_storage(request, monkeypatch):
-    """只对指定对象存储的用例启动回环模拟服务并创建存储桶，将连接配置和服务实例交给站点夹具。"""
+    """Start the loopback mock service and create a bucket only for cases using the specified object storage.
+
+    Hand connection configuration and the service instance to the site fixture.
+    """
     if getattr(request, "param", "FILE") != "S3":
         return None, {}
     for key, value in {
@@ -79,7 +94,10 @@ def _start_storage(request, monkeypatch):
 
 @asynccontextmanager
 async def _site(request, monkeypatch, site_environment):
-    """重建表前核对测试数据库名称及现有表名单，再运行真实迁移并启动带契约校验的回环站点供当前用例独占。"""
+    """Before rebuilding tables, verify the test database name and existing table list, then run real migrations.
+
+    Start a loopback site with contract validation exclusive to the current case.
+    """
     env = site_environment
     model_port = int(os.environ.get("VERIQ_TEST_MODEL_PORT", "18890"))
     private_path = request.getfixturevalue("tmp_path")
@@ -134,6 +152,6 @@ async def _site(request, monkeypatch, site_environment):
 
 @pytest.fixture
 async def site(request, monkeypatch, site_environment):
-    """清库、迁到当前版本并启动标准测试站点。"""
+    """Clear the database, migrate to the current version, and start the standard test site."""
     async with _site(request, monkeypatch, site_environment) as running:
         yield running

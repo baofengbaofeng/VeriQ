@@ -1,4 +1,4 @@
-"""验证生产 Django 启动时模型归属和已发布物理表映射。"""
+"""Verify model ownership and published physical-table mappings when production Django starts."""
 
 import re
 
@@ -38,7 +38,7 @@ def test_production_django_registers_domain_models():
 
 
 def test_django_retention_maps_the_registered_artifact_reference_columns():
-    """生命周期回收不得因领域 ORM 仅映射部分列而遗漏引用或 JSON 根。"""
+    """Lifecycle reclamation must not miss references or JSON roots because a domain ORM maps only some columns."""
     setup_django()
     from srv.reports.services.cache_retention_orm import (
         REFERENCE_COLUMNS,

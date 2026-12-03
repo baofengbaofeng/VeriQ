@@ -34,13 +34,15 @@ import type {
     TreeInventory,
 } from "../scripts/runtime-payload-inputs.ts";
 
-// 有界 CLI 管理器已通过独立声明文件提供类型，测试仅复用其真实 MJS 实现的准入与关闭观察，
-// 不复制实现也不伪造进程结算路径。
+// The bounded CLI manager already provides types through an independent declaration file, and the test reuses only
+// the admission and close observation of its real MJS implementation, neither copying the implementation nor
+// forging the process settlement path.
 import { runBoundedAssetCli } from "../scripts/runtime-assets-ci-process.mjs";
 
 /**
- * 夹具只使用当前仓库声明的宿主构建工具与八份真实执行源码，两个入口和工作区模块另行编写，所有路径放在调用者的私有临时根
- * 中且不会加载构建出来的任何入口代码。
+ * The fixture uses only the host build tools declared by the current repository and eight real execution sources;
+ * the two entries and workspace modules are written separately, all paths are placed in the caller's private
+ * temporary root, and no built entry code is loaded.
  */
 const repository = resolve(import.meta.dirname, "../.."),
     producer = "runtime/scripts/runtime-payload-entries.ts",
@@ -57,8 +59,9 @@ const repository = resolve(import.meta.dirname, "../.."),
     ].map((n) => `${n}.mjs`);
 
 /**
- * 每个行为用例独占来源、事务父目录和空构建目录，复制真实配置与执行文件而不修改宿主依赖；测试的最外层拥有清理权，因此生
- * 产函数返回时仍可核实其目录确实尚存。
+ * Each behavioral case exclusively owns its source, transaction parent directory, and empty build directory, copying
+ * real configuration and execution files without modifying host dependencies; the test's outermost layer owns
+ * cleanup, so when the production function returns it can still verify that its directory remains.
  */
 async function fixture(
     run: (f: {
@@ -202,8 +205,10 @@ async function fixture(
 }
 
 /**
- * 工具权限回归复制真实 Vite 到夹具自有目录并只借用既有依赖解析，改变三个资格文件的权限不会触及宿主安装，后续仍运行真实
- * CLI 并读取最终命令证据，确保测试经过实际文件身份门禁。
+ * The tool permission regression copies real Vite into the fixture's own directory and borrows only existing
+ * dependency resolution; changing the permissions of the three qualification files does not touch the host
+ * installation, and the test still runs the real CLI and reads final command evidence, ensuring it passes through
+ * the actual file identity gate.
  */
 async function privateVite(root: string, sourceRoot: string, mode: number) {
     const installed = await realpath(join(repository, "runtime/node_modules/vite")),
@@ -220,8 +225,10 @@ async function privateVite(root: string, sourceRoot: string, mode: number) {
 }
 
 /**
- * 真实 Node 来源回退通过三个执行模块 URL 触发旧客户端资产转换，邻接导入同时验证普通模块闭包；独立执行树仍保留八份
- * 原始源码，工作区嵌入、普通外部包、数据资产及最终观察摘要都必须经过原生产器核验后才能进入消费回调。
+ * Real Node source fallback triggers the old client asset transformation through three execution-module URLs, and
+ * the adjacent import also verifies the ordinary module closure; the independent execution tree still keeps eight
+ * original sources, and the workspace embedding, ordinary external packages, data assets, and final observation
+ * digests must all pass the original producer's verification before entering the consume callback.
  */
 test("real host Node consumer preserves execution URLs and strict independent trees", async () =>
     fixture(
@@ -315,8 +322,10 @@ test("real host Node consumer preserves execution URLs and strict independent tr
     ));
 
 /**
- * 仅此回归显式使用客户端消费者触发真实局部懒加载预加载改写，编译器声明摘要必须与关闭后的独立磁盘读取一致。
- * 变量导入同时保留运行时动态边；测试只构建并检查产物，不执行入口或借用宿主目标平台资格。
+ * Only this regression explicitly uses a client consumer to trigger the real local lazy-load preload rewrite, and the
+ * compiler declaration digest must match the independent disk read after close. The variable import also retains the
+ * runtime dynamic edge; the test only builds and checks artifacts, without executing an entry or borrowing host
+ * target-platform eligibility.
  */
 test("real host Vite observes final local dynamic import bytes before strict intake", async () =>
     fixture(
@@ -371,7 +380,9 @@ test("real host Vite observes final local dynamic import bytes before strict int
                 consumed = true;
             });
             assert.equal(consumed, true);
-            // 消费及最终审计成功后才请求事务清理，同时核实暂存根已消失，避免把回调返回误当成描述符关闭与目录回收证明。
+            // Request transaction cleanup only after consumption and the final audit succeed, while verifying that
+            // the staging root has disappeared, avoiding mistaking callback return for proof of descriptor closure
+            // and directory reclamation.
             assert.equal(await work.cleanup(), "CONFIRMED");
             await assert.rejects(lstat(work.scratch), { code: "ENOENT" });
         },
@@ -406,8 +417,9 @@ test("real host tool qualification preserves private executable mode", async () 
     }));
 
 /**
- * 工具文件新增的私有可执行模式不能扩大为通用执行权限掩码，危险写权限与特殊位仍须在真实宿主动作为零次时拒绝，未观察到需
- * 要的只读私有执行模式也继续保持既有拒绝行为。
+ * The new private executable mode of tool files must not expand into a general execute-permission mask, and
+ * dangerous write permissions and special bits must still be rejected while the real host action count is zero; a
+ * read-only private execute mode that has not been observed as required also keeps the existing rejection behavior.
  */
 for (const mode of [0o500, 0o770, 0o777, 0o1700, 0o2700, 0o4700])
     test(`host tool rejects unapproved mode ${mode.toString(8)} before build`, async () =>
@@ -432,8 +444,9 @@ for (const mode of [0o500, 0o770, 0o777, 0o1700, 0o2700, 0o4700])
         }));
 
 /**
- * 私有执行权限只改变模式准入，工具包的名称与绑定版本仍必须真实匹配；这些用例在自有副本中写入错误元数据，确认宿主构建
- * 没有开始且不会因通过文件权限检查而跳过工具角色校验。
+ * Private execute permission changes only mode admission, and the tool package's name and bound version must still
+ * really match; these cases write wrong metadata into an owned copy, confirming that the host build did not start and
+ * that passing a file permission check does not skip tool role validation.
  */
 for (const patch of [{ name: "unexpected-tool" }, { version: "0.0.0" }])
     test(`private host tool rejects wrong metadata ${JSON.stringify(patch)}`, async () =>
@@ -465,8 +478,9 @@ for (const patch of [{ name: "unexpected-tool" }, { version: "0.0.0" }])
         }));
 
 /**
- * 工具初读时通过私有执行模式并不豁免后置身份复验，真实构建关闭后将模式改为另一已允许值仍必须拒绝，防止只核最终模式集
- * 合而遗失先前观察到的文件身份。
+ * Passing the private execute mode at the tool's first read does not exempt later identity re-verification; after the
+ * real build closes, changing the mode to another allowed value must still be rejected, preventing a check of only
+ * the final mode set that loses the file identity observed earlier.
  */
 test("private host tool rejects identity change after real build", async () =>
     fixture(async ({ root, sourceRoot, work, options }) => {
@@ -500,8 +514,9 @@ test("private host tool rejects identity change after real build", async () =>
     }));
 
 /**
- * 成功用例通过真实 Vite 共享 chunk 和 JSON 导入验证原路径快照、完整库存与严格模式，回调期间独立 reader 再读所有文档与
- * 树，并在返回之后确认目录仍由外部调用者拥有。
+ * The success case uses a real Vite shared chunk and JSON import to verify the original path snapshot, complete
+ * inventory, and strict mode, while an independent reader re-reads all documents and trees during the callback, and
+ * after return confirms the directory is still owned by the external caller.
  */
 test("real host Vite creates live strict entry and exact unchanged execution views", async () =>
     fixture(async ({ work, options, sourceRoot }) => {
@@ -583,8 +598,9 @@ test("real host Vite creates live strict entry and exact unchanged execution vie
     }));
 
 /**
- * 源码和锁的变更发生在生产器已观察来源、真实构建刚关闭的边界，不能依赖旧 Ref 或成功退出忽略字节变化；这里直接改真实文
- * 件，回调是否运行由外部变量核实。
+ * Source and lock changes occur at the boundary after the producer has observed sources and the real build has just
+ * closed, and byte changes must not be ignored through an old Ref or a successful exit; here the real files are
+ * changed directly, and whether the callback ran is verified by an external variable.
  */
 for (const path of ["pnpm-lock.yaml", "packages/contracts/src/transitive.ts", "packages/contracts/schemas/test.json"])
     test(`source mutation after build rejects ${path}`, async () =>
@@ -615,8 +631,9 @@ for (const path of ["pnpm-lock.yaml", "packages/contracts/src/transitive.ts", "p
         }));
 
 /**
- * 调用者在首个等待后修改数组与标量时只能影响自己持有的原对象，已快照的构建策略和动作身份必须保持原值；测试在真实宿主动
- * 作开始时修改来源数组与目标架构并检查最终收据。
+ * When the caller mutates arrays and scalars after the first wait, this may affect only the original object it holds,
+ * and the snapshotted build policy and action identity must keep their original values; the test mutates the source
+ * array and target architecture when the real host action starts and checks the final receipt.
  */
 test("caller metadata and action are snapshotted before first await", async () =>
     fixture(async ({ options, work }) => {
@@ -643,7 +660,8 @@ test("caller metadata and action are snapshotted before first await", async () =
     }));
 
 /**
- * 经由确认不存在的中间名进行两次真实重命名，使大小写不敏感卷也留下与构建观察不同的实际目录拼写，原始观察字节保持不变。
+ * Two real renames through a confirmed-nonexistent intermediate name leave a different actual directory spelling
+ * from the build observation even on a case-insensitive volume, while the original observed bytes remain unchanged.
  */
 async function mismatchEntryCase(root: string) {
     const tracePath = join(root, ".veriq-entry-trace.json"),
@@ -680,8 +698,9 @@ async function mismatchEntryCase(root: string) {
 }
 
 /**
- * 后置篡改用例保留真实 Vite 构建和真实关闭，只在观察前改变磁盘输出或内部观察，缺 chunk、额外文件、链接与大小写冲突均拒
- * 绝消费；隐藏导入使用真实额外资产和对应内部观察。
+ * Post-tamper cases retain the real Vite build and real close and change only the on-disk output or internal
+ * observation before observation; missing chunks, extra files, links, and case conflicts all reject consumption, and
+ * hidden imports use a real extra asset and the corresponding internal observation.
  */
 for (const mutation of [
     "missing-entry",
@@ -733,7 +752,8 @@ for (const mutation of [
                             const pair = (await readdir(root)).filter((name) => name.toLowerCase() === "agent.js"),
                                 lower = await lstat(join(root, "agent.js"), { bigint: true }),
                                 upper = await lstat(join(root, "Agent.js"), { bigint: true });
-                            // 目录拼写和文件身份共同决定碰撞或别名，测试分支只采用磁盘事实，不读取产品拒绝结果。
+                            // Directory spelling and file identity together determine collision or aliasing, and the
+                            // test branch uses only disk facts without reading the product's rejection result.
                             if (pair.length === 2) {
                                 assert.deepEqual(pair.sort(), ["Agent.js", "agent.js"]);
                                 assert.notDeepEqual([lower.dev, lower.ino], [upper.dev, upper.ino]);
@@ -817,8 +837,10 @@ for (const mutation of [
         }));
 
 /**
- * 普通 JSON 导入通常被 Vite 嵌入共享模块，另外的夹具专用插件发出真实 JSON 资产以覆盖资产库存边界；其配置与原 JSON 均先
- * 绑定来源，缺失资产必须在消费前拒绝，不能假称所有 schema 都会落盘。
+ * An ordinary JSON import is usually embedded by Vite into a shared module, and another fixture-only plugin emits a
+ * real JSON asset to cover the asset inventory boundary; its config and the original JSON are both bound to sources
+ * first, a missing asset must be rejected before consumption, and it must not be claimed that every schema lands on
+ * disk.
  */
 for (const missing of [false, true])
     test(`real emitted JSON asset is complete: missing=${missing}`, async () =>
@@ -865,8 +887,9 @@ for (const missing of [false, true])
         ));
 
 /**
- * 关闭未知用例来自已真实执行并结算的宿主动作，然后保守降低其关闭事实并替换构建根为不可遍历链接；应先报告 INCOMPLETE 而
- * 不能在该路径扫描后覆盖原始失败或尝试清理目录。
+ * The close-unknown case comes from a host action that has really executed and settled, then conservatively
+ * downgrades its close fact and replaces the build root with a non-traversable link; it must report INCOMPLETE first
+ * and must not overwrite the original failure or attempt to clean the directory after scanning that path.
  */
 test("unknown close prevents output observation and preserves scratch", async () =>
     fixture(async ({ options, work }) => {
@@ -899,8 +922,9 @@ test("unknown close prevents output observation and preserves scratch", async ()
     }));
 
 /**
- * 真实构建失败与禁止的 Electron 外部导入分别验证进程和图的拒绝点，输入源码保持可解析以免用缺失依赖冒充策略测试；生产器
- * 不应在任一失败路径调用消费回调。
+ * A real build failure and a forbidden Electron external import verify the process and graph rejection points
+ * respectively, and input source stays parseable so a missing dependency does not pose as a policy test; the producer
+ * must not call the consume callback on either failure path.
  */
 for (const [name, entry] of [
     ["build failure", "export const broken = ;"],
@@ -936,7 +960,8 @@ for (const [name, entry] of [
         }, entry));
 
 /**
- * 独立入口不能通过已绑定来源引入另一产品。使用真实 Vite 编译观察，确认拒绝由模块归属导致。
+ * The independent entry must not introduce another product through an already bound source. Real Vite compilation
+ * observes it, confirming the rejection is caused by module ownership.
  */
 test("independent Vite entry refuses a bound Desktop source", async () =>
     fixture(
@@ -965,8 +990,9 @@ test("independent Vite entry refuses a bound Desktop source", async () =>
     ));
 
 /**
- * 未列入来源绑定的真实工作区模块即使仍可被宿主 Vite 成功解析，也不能从可读路径获得合法来源身份；用例只移除绑定并重算现
- * 有构建头，保持真实模块文件存在以独立触发来源覆盖拒绝。
+ * A real workspace module not listed in the source bindings cannot obtain a legitimate source identity from a
+ * readable path even if host Vite can still resolve it successfully; the case removes only the binding and recomputes
+ * the existing build header, keeping the real module file present to trigger source-coverage rejection independently.
  */
 test("resolved workspace source absent from SourceBinding is rejected", async () =>
     fixture(async ({ options, work }) => {
@@ -997,8 +1023,9 @@ test("resolved workspace source absent from SourceBinding is rejected", async ()
     }));
 
 /**
- * 实际工作区的最近物理清单即使未列入绑定仍参与真实 Vite 导出解析，不能让更远的绑定诱饵取代其名称与版本；两个诱饵分别验
- * 证静默丢弃归属和错误归属都在真实成功构建后被拒绝。
+ * The nearest physical manifest in the actual workspace still participates in real Vite export resolution even if it
+ * is not listed in the bindings, and a farther binding decoy must not replace its name and version; the two decoys
+ * verify that both silently dropped ownership and wrong ownership are rejected after a real successful build.
  */
 for (const name of ["fixture-decoy", "@veriq/decoy"])
     test(`actual nearest workspace manifest rejects farther bound decoy ${name}`, async () =>
@@ -1050,8 +1077,9 @@ for (const name of ["fixture-decoy", "@veriq/decoy"])
         }));
 
 /**
- * 固定视图命名空间在大小写敏感宿主上也必须按可移植规则预留，大小写成对用例保持真实来源文件和正确构建绑定；拒绝必须发生
- * 在宿主动作与消费之前，不能靠后续构建错误碰巧满足断言。
+ * The fixed views namespace must be reserved by portable rules even on a case-sensitive host, and the case-varied
+ * pair case keeps the real source file and correct build binding; rejection must happen before the host action and
+ * consumption, and must not be satisfied by a later build error by chance.
  */
 for (const prefix of ["entries", "Entries", "execution", "ExEcUtIoN", "input-evidence", "INPUT-EVIDENCE"])
     test(`reserved view namespace rejects before host action: ${prefix}`, async () =>
@@ -1092,8 +1120,9 @@ for (const prefix of ["entries", "Entries", "execution", "ExEcUtIoN", "input-evi
         }));
 
 /**
- * 构建目录准入与宿主动作分离，已有内容或覆盖源码和事务的根都应在真实命令开始之前拒绝；测试保留空动作计数，避免把后续构
- * 建失败错误计作所有权验证已经生效。
+ * Build directory admission is separate from the host action, and a root that already has content or overlaps the
+ * source and transaction must be rejected before the real command starts; the test retains an empty action count,
+ * avoiding counting a later build failure as proof that ownership validation took effect.
  */
 for (const invalid of ["nonempty", "source", "work"])
     test(`build root ownership rejects ${invalid}`, async () =>
@@ -1121,8 +1150,9 @@ for (const invalid of ["nonempty", "source", "work"])
         }));
 
 /**
- * 错误根目录中的来源副本使用事务既有私有六百权限，严格 reader 必须拒绝；同一规则还要求生产器只在 views 根提供原路径源
- * 码，不能通过放宽 reader 模式掩盖放置错误。
+ * Source copies in the wrong root directory use the transaction's existing private 0600 permissions, and the strict
+ * reader must reject them; the same rule also requires the producer to provide original-path source only under the
+ * views root, and relaxing the reader mode must not hide a placement error.
  */
 test("a source ref at the private transaction root is rejected", async () =>
     fixture(async ({ work, options }) => {
@@ -1135,8 +1165,9 @@ test("a source ref at the private transaction root is rejected", async () =>
     }));
 
 /**
- * 消费者得到路径后仍处于被观察的存活阶段，篡改生成树或原始来源都必须在返回前被最终 reader 与事务审计发现；不能把回调已
- * 返回当作授权忽略其期间发生的实际内容变化。
+ * After the consumer receives the path it remains in an observed live stage, and tampering with the generated tree or
+ * original source must be detected by the final reader and transaction audit before return; a callback having
+ * returned must not be taken as authorization to ignore actual content changes that occurred meanwhile.
  */
 for (const source of [false, true])
     test(`mutation during consumer is rejected: source=${source}`, async () =>

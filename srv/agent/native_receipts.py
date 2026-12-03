@@ -1,4 +1,7 @@
-"""把通过员工认证的原生表单请求和事务内业务结果关联到 Agent 私有轮次，由领域层校验归属。"""
+"""Link authenticated native form requests and in-transaction business results to Agent private turns.
+
+The domain layer verifies ownership.
+"""
 
 from rest_framework.request import Request
 
@@ -16,7 +19,11 @@ def record_workspace_form_receipt(
     capability: str,
     revision: int | None = None,
 ) -> None:
-    """从当前请求提取表单来源，在业务事务内传递已验证员工、工作区、能力和实际操作结果。"""
+    """Extract the form origin from the current request.
+
+    The verified employee, workspace, capability, and actual operation result are passed within the
+    business transaction.
+    """
     origin = request.headers.get(FORM_ORIGIN_HEADER)
     if origin is not None:
         state = native_state(request)

@@ -1,4 +1,4 @@
-"""服务账户原生治理保留服务令牌的范围、存储和审计契约。"""
+"""Native service-account governance preserves the service token's scope, storage, and audit contract."""
 
 from uuid import uuid4
 

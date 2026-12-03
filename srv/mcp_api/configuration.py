@@ -1,4 +1,7 @@
-"""Web 审阅与 MCP 服务在启动时使用同一套目录校验逻辑，使审批侧能按当前发布配置复核冻结请求。"""
+"""Web review and the MCP service use the same catalog validation logic at startup.
+
+The approval side can then recheck frozen requests against the current published configuration.
+"""
 
 from pathlib import Path
 
@@ -16,7 +19,11 @@ from srv.mcp_api.workspaces import workspace_operation
 
 
 def configured_tools(settings: Settings) -> dict[str, Tool]:
-    """按进程启动配置加载发布清单，并与当前版本登记的业务操作逐一校验，以确定本实例实际提供的工具契约。"""
+    """Load the published manifest from process startup configuration.
+
+    It is validated item by item against business operations registered by the current version to
+    determine the tool contracts this instance actually provides.
+    """
     if settings.mcp is None:
         return {}
     custom_directory = settings.mcp.tool_manifest_dir
@@ -35,7 +42,11 @@ def configured_tools(settings: Settings) -> dict[str, Tool]:
 
 
 def approval_bindings(tools: dict[str, Tool]) -> dict[str, ApprovalBinding]:
-    """只绑定当前发布目录中具备审批策略的工具，移除传输层的请求标识约束，以复核已冻结的业务参数。"""
+    """Bind only tools with approval policies in the current published catalog.
+
+    Transport-layer request-ID constraints are removed so frozen business parameters can be
+    rechecked.
+    """
     return {
         name: ApprovalBinding(
             name=name,
@@ -58,5 +69,8 @@ def approval_bindings(tools: dict[str, Tool]) -> dict[str, ApprovalBinding]:
 
 
 def configured_approval_bindings(settings: Settings) -> dict[str, ApprovalBinding]:
-    """为可信网页审阅加载与模型服务相同的清单快照，仅保留能够按已发布输入契约完成预览和提交的业务绑定。"""
+    """Load the same manifest snapshot as the model service for trusted Web review.
+
+    Only business bindings able to preview and submit under the published input contract are kept.
+    """
     return approval_bindings(configured_tools(settings))

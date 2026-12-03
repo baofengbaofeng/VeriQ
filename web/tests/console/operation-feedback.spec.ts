@@ -1,5 +1,6 @@
 /**
- * 使用真实管理员会话与返回的版本标识验证操作结果弹窗，检查操作反馈、键盘关闭和列表呈现各自拥有正确的语义。
+ * Use a real administrator session and returned version identifiers to verify the operation result dialog,
+ * checking that operation feedback, keyboard dismissal, and list presentation each carry correct semantics.
  */
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";

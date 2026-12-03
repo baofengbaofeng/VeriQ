@@ -1,4 +1,7 @@
-"""通过回环业务站点、模型模拟器和真正的浏览器运行验证模型费用隔离及后台跟踪期间的对话可用性。"""
+"""Verify model cost isolation and conversation availability during background tracking.
+
+Use the loopback business site, model emulator, and a real browser run.
+"""
 
 import asyncio
 import json
@@ -27,7 +30,11 @@ async def test_disabled_and_exhausted_provider_do_not_affect_actual_run(site, tm
     release_page.set()
 
     async def target(request):
-        """身份读取与浏览器页面使用同一回环监听，只有真实浏览器导航等待测试放行，身份检查必须能独立完成。"""
+        """Identity reads and the browser page share the same loopback listener.
+
+        Only real browser navigation waits for test release, while the identity check must complete
+        independently.
+        """
         if request.method != "GET":
             return httpx.Response(405)
         if request.url.path == "/me":
@@ -218,7 +225,9 @@ async def test_disabled_and_exhausted_provider_do_not_affect_actual_run(site, tm
             evidence_path.write_text(
                 json.dumps({"runs": evidence, "stops": stops}, indent=2), encoding="utf-8"
             )
-            # 用已通过运行的脱敏报告发起失败分析，检查出站模型请求没有业务密钥、密钥版本标识或追踪附件名。
+            # Start failure analysis from the redacted report of a passing run.
+            # Check the outbound model request carries no business secret, secret version identifier,
+            # or trace attachment name.
             model.output = {
                 "suggestions": ["Inspect supplied assertion basis"],
                 "basis": "REQ-ready",
@@ -257,7 +266,8 @@ async def test_disabled_and_exhausted_provider_do_not_affect_actual_run(site, tm
             (queued,) = (await c.get(tasks)).json()["data"]["items"]
             assert queued["runId"] == run_id and queued["state"] == "QUEUED"
 
-            # 只在真实 Chromium 抵达业务页面后继续，让运行停在真实断言之前；并发前台轮次不得依赖该页面完成。
+            # Continue only after real Chromium reaches the business page, leaving the run before real
+            # assertions; concurrent foreground turns must not depend on that page completing.
             browser_at_page.clear()
             release_page.clear()
             executing = asyncio.create_task(agent_once(profile, release))
@@ -291,7 +301,8 @@ async def test_disabled_and_exhausted_provider_do_not_affect_actual_run(site, tm
                 "suggestions": ["Keep the reader case."],
             }
             calls_before_analysis = len(model.calls)
-            # 沿用工作器正常的再次检查间隔，直接运行一轮生产调度逻辑，不修改数据库的到期时间或运行结果。
+            # Reuse the worker's normal recheck interval and run one round of production scheduling.
+            # Do not change the database due time or the run outcome.
             async with asyncio.timeout(15):
                 while not await advance_tasks(db, settings):
                     await asyncio.sleep(0.25)

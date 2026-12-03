@@ -1,7 +1,10 @@
-"""Settings 校验控制面运行配置，包括 MySQL 数据库、生产 HTTPS、主密钥轮换环及 SMTP 的凭据和 TLS 约束。
+"""Validate control-plane runtime configuration, including the MySQL database, production HTTPS.
 
-配置来源优先级为 JSON 文件、VERIQ_* 环境变量、CLI 覆盖；SecretStr 字段在 operator_config_values 展开前保持遮蔽。
-artifact/AI/容量槽位等运行参数也在此集中声明，供服务层读取而不另设隐式默认值散落。
+Master-key rotation ring, and SMTP credential and TLS constraints.
+
+Configuration source precedence is JSON file, VERIQ_* environment variables, and CLI overrides; SecretStr fields stay
+masked until operator_config_values expands them. Runtime parameters such as artifact/AI/capacity slots are also
+declared centrally here so service layers read them without implicit defaults scattered elsewhere.
 """
 
 import json
@@ -18,7 +21,10 @@ from srv.persistence.mysql_url import parse_mysql_url
 
 
 class Settings(BaseModel):
-    """控制面强类型配置模型；extra=forbid，生产环境额外强制 HTTPS 公网源以及 SMTP TLS。"""
+    """Strongly typed control-plane configuration model; extra=forbid.
+
+    Production additionally enforces an HTTPS public origin and SMTP TLS.
+    """
 
     model_config = ConfigDict(extra="forbid")
     database_url: SecretStr
@@ -38,15 +44,17 @@ class Settings(BaseModel):
     bundle_issuer_path: str | None = None
     bundle_lifetime_days: int = Field(default=30, ge=1, le=365)
     approved_engine_inventory_path: str | None = None
-    # 本机发行目录和程序路径启用服务内编译，启动时核查配置并按独立 Worker 数量限制进程内并发。
+    # Local release directories and program paths enable in-service compilation; startup verifies the configuration and
+    # limits in-process concurrency by the independent worker count.
     server_compiler_release_dir: str | None = None
     server_compiler_release_dirs: dict[str, str] = Field(default_factory=dict)
     server_compiler_node_path: str | None = None
     server_compiler_npm_cli_path: str | None = None
     server_compiler_tsx_path: str | None = None
     server_compiler_workers: int = Field(default=1, ge=1, le=100)
-    # 验证引擎选择只影响此后创建的快照，默认保留既有开发版本；生产运维必须先晋升完整新发行再切换配置，旧 Job、
-    # 签名包与发布回执继续携带冻结时的版本身份。
+    # The validation engine selection affects only snapshots created afterward, and the existing development version is
+    # kept by default; production operations must first promote a complete new release before switching the
+    # configuration, while old jobs, signed bundles, and publish receipts keep the version identity frozen at creation.
     validation_engine_version: str = Field(
         default="0.1.0", pattern=r"^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$"
     )
@@ -65,8 +73,10 @@ class Settings(BaseModel):
     metadata_retention_days: int = Field(default=90, ge=1, le=3650)
     export_retention_days: int = Field(default=14, ge=1, le=3650)
     upload_retention_days: int = Field(default=1, ge=1, le=3650)
-    # 引用图必须整体完成才可判断缓存不可达，因此显式限制根行、节点与总字节而非在超限时使用部分图；
-    # 较大工作区只能由操作员按可用内存提高这些预算，任何超限仍保留所有候选并留下审计原因。
+    # The reference graph must complete as a whole before cache unreachability can be decided, so explicitly cap root
+    # rows, nodes, and total bytes instead of using a partial graph when over limit; larger workspaces can only have
+    # these budgets raised by an operator based on available memory, and any overflow keeps all candidates and records
+    # the audit reason.
     lifecycle_graph_max_rows: int = Field(default=2048, ge=1, le=100000)
     lifecycle_graph_max_nodes: int = Field(default=2048, ge=1, le=100000)
     lifecycle_graph_max_bytes: int = Field(default=8388608, ge=1024, le=268435456)
@@ -91,7 +101,10 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def production_origin(self) -> "Settings":
-        """交叉校验主密钥环、生产公网源与 SMTP 成套配置，拒绝任何不安全或不完整的组合。"""
+        """Cross-validate the master-key ring, the production public origin, and the complete SMTP configuration.
+
+        Rejecting any insecure or incomplete combination.
+        """
         if self.readiness_s3_strategy == "read-object" and (
             not self.readiness_s3_object_key or not self.readiness_s3_object_sha256
         ):
@@ -143,14 +156,20 @@ class Settings(BaseModel):
     @field_validator("database_url")
     @classmethod
     def database(cls, v: SecretStr) -> SecretStr:
-        """验证标准 MySQL 连接地址，实际连接参数由统一解析器传递给现行 Django MySQL 后端。"""
+        """Validate the standard MySQL connection URL.
+
+        Actual connection parameters are passed by the unified parser to the current Django MySQL backend.
+        """
         parse_mysql_url(v.get_secret_value())
         return v
 
     @field_validator("master_key", "signing_key")
     @classmethod
     def key(cls, v: SecretStr) -> SecretStr:
-        """密钥必须为精确 32 字节的十六进制编码字符串，校验错误只描述输入格式并避免回显密钥。"""
+        """The key must be an exactly 32-byte hex-encoded string; validation errors describe only the input format.
+
+        Never echo the key.
+        """
         if len(v.get_secret_value()) != 64:
             raise ValueError("Key must contain 32 bytes encoded as hex")
         if len(bytes.fromhex(v.get_secret_value())) != 32:
@@ -160,7 +179,10 @@ class Settings(BaseModel):
     @field_validator("public_url")
     @classmethod
     def url(cls, v: str) -> str:
-        """公网 URL 必须是无用户信息、无查询与片段的 HTTP(S) origin，末尾斜杠会被剥离。"""
+        """The public URL must be an HTTP(S) origin with no user info, query, or fragment.
+
+        Trailing slashes are stripped.
+        """
         u = urlsplit(v)
         if (
             u.scheme not in {"http", "https"}
@@ -176,7 +198,10 @@ class Settings(BaseModel):
 
 
 def resolve_settings_values(path: Path, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
-    """合并配置文件、VERIQ_* 环境变量与 CLI 覆盖为原始字典，供 Settings 校验。"""
+    """Merge the configuration file, VERIQ_* environment variables.
+
+    CLI overrides into a raw dictionary for Settings validation.
+    """
     values = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if not isinstance(values, dict):
         raise ValueError("Configuration must be a JSON object")
@@ -200,12 +225,18 @@ def resolve_settings_values(path: Path, overrides: dict[str, Any] | None = None)
 
 
 def load_settings(path: Path, overrides: dict[str, Any] | None = None) -> Settings:
-    """读取并校验配置文件，返回不可变语义的 Settings 实例供应用与 CLI 共享使用。"""
+    """Read and validate the configuration file.
+
+    Returning a Settings instance with immutable semantics shared by the application and CLI.
+    """
     return Settings.model_validate(resolve_settings_values(path, overrides))
 
 
 def operator_config_values(value: Any) -> Any:
-    """递归展开 SecretStr，生成可写回操作员配置文件的明文 JSON 可序列化结构。"""
+    """Recursively expand SecretStr values into a plaintext.
+
+    JSON-serializable structure that can be written back to the operator configuration file.
+    """
     if isinstance(value, SecretStr):
         return value.get_secret_value()
     if isinstance(value, dict):

@@ -65,7 +65,8 @@ it.each([false, true])(
             release = resolve;
         });
         let assertionStarted = false;
-        // 请求已到达而响应尚未完成时取消，确保覆盖断言进行中，而不是动作启动前的时间竞争。
+        // Cancel while the request has arrived but the response is not yet complete, ensuring the
+        // assertion-in-progress path is covered rather than a race before the action starts.
         f.hooks.set("/cancellation-query", async () => {
             assertionStarted = true;
             controller.abort();

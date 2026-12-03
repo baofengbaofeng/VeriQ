@@ -1,12 +1,15 @@
-"""将安全的运行报告事实转换为供 CI 下载的 JUnit。"""
+"""Convert safe run report facts into JUnit for CI download."""
 
 from typing import Any
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 
 def sanitized_junit(report: dict[str, Any]) -> bytes:
-    """使用标准 XML 库转义安全标识并把每个真实用例输出为一个测试，跳过和缺失结果不视为成功；额外门禁测试只在运行整体未满
-    足通过条件时出现，确保主流 CI 不会因为零失败而误判成功。
+    """Use the standard XML library to escape safe IDs and emit each real case as a test.
+
+    Skipped and missing outcomes are not treated as success; an extra gate test appears only when the
+    run as a whole does not meet pass conditions, so mainstream CI does not misjudge success merely
+    because there are zero failures.
     """
     suite = Element("testsuite", name="VeriQ", id=report["run"]["id"])
     failures = 0

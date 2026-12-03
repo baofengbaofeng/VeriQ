@@ -1,5 +1,7 @@
 /**
- * 使用真实浏览器已观测的两种事件顺序与跨跳标识关系，验证发出继续命令之前具备文档归属、响应履约和当前认证窗口的证据。
+ * Uses the two event orders and cross-hop identifier relationships already observed by a real browser to verify
+ * document ownership, response fulfillment, and current authentication-window evidence before the continue command
+ * is sent.
  */
 import { EventEmitter } from "node:events";
 import type { Page } from "@playwright/test";
@@ -138,7 +140,8 @@ test("bounds retained protocol identifiers and fails closed for absent or oversi
 });
 
 /**
- * 在同一守卫会话上控制文档履约的确认时刻，分别核对原始浏览器命令的继续与拒绝次数，取消不能把同一请求结算两次。
+ * Controls the confirmation timing of document fulfillment on the same guard session, separately verifying the
+ * continue and reject counts of original browser commands; cancellation must not settle the same request twice.
  */
 async function initialBoundaryFixture(holdScript = false, holdHandoff?: "open" | "fulfill") {
     const session = new EventEmitter();
@@ -925,7 +928,8 @@ test.each(["network-first", "pause-first"])(
 );
 
 /**
- * 以浏览器已经观测到的两种到达次序重放初始样式的请求摘要，分别核实第一个继续命令的时刻以及填写开始后的拒绝结果。
+ * Replays initial stylesheet request digests in the two arrival orders already observed by the browser, separately
+ * verifying the timing of the first continue command and the rejection result after filling begins.
  */
 function initialTraffic(
     session: EventEmitter,
@@ -1221,7 +1225,8 @@ test.each([
             }
             await verifyIdentity();
             expect(() => guard.authorizeBusiness()).not.toThrow();
-            // 已取消的跳不得因业务阶段放行 APP 来源而复活；迟到 Fetch 仍必须逐项拒绝。
+            // A canceled hop must not revive because the business phase releases the APP origin; a late Fetch must
+            // still be rejected item by item.
             session.emit("Fetch.requestPaused", {
                 requestId: "late-cancelled",
                 networkId: "cancelled-handoff",
@@ -1463,7 +1468,8 @@ test("bounds canceled network identifiers within the shared authentication budge
         lineage.network("cancelled-" + i, { ...hop, loader: "loader-" + i, tag: "f".repeat(64) });
     lineage.prepareIdentityHandoffs();
     for (let i = 0; i < 20; i++) expect(lineage.canceledHandoff("cancelled-" + i, 21)?.kind).toBe("pending");
-    // 保留20个取消标识后，49个新文档必须触发原128额度；若漏计取消记录，这些请求会全部留在内存中。
+    // After retaining 20 cancellation identifiers, 49 new documents must trigger the original 128 budget; if
+    // cancellation records are undercounted, all these requests stay in memory.
     for (let i = 0; i < 49; i++) lineage.network("new-" + i, { ...hop, loader: "new-loader-" + i });
     expect(violation).toHaveBeenCalledOnce();
     expect(decide.mock.calls.map(([id, allowed]) => [id, allowed])).toEqual([["landing", true]]);
@@ -1499,7 +1505,8 @@ test.each(["APP", "IDP"] as const)("never revives a frozen handoff after a %s fr
 });
 
 /**
- * 将两个独立协议事件留给用例排序。网络先到必须能找到当时已履约的来源，暂停后到仍需通过原匹配校验。
+ * Leaves the two independent protocol events for the case to order. A network-first arrival must find the source
+ * that was already fulfilled at the time, and a pause arriving later must still pass the original match check.
  */
 async function identityResourceFixture(holdAcknowledgement = false) {
     const f = await boundaryFixture(holdAcknowledgement);
@@ -1588,7 +1595,8 @@ test.each(["mismatched-fetch", "new-proven-resource", "new-document", "stop", "d
         try {
             await completeLanding(f);
             await f.verifyIdentity();
-            // 在身份阶段已开始后推进假时钟 9900 毫秒，资源配对只剩原绝对截止时间前的最后一百毫秒。
+            // After the identity phase has started, advance the fake clock by 9900 milliseconds, leaving only the
+            // last one hundred milliseconds before the original absolute deadline for resource pairing.
             await vi.advanceTimersByTimeAsync(9900);
             f.network();
             const authorization = Promise.resolve().then(() => f.guard.authorizeBusiness());

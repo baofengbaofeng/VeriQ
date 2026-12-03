@@ -119,7 +119,8 @@ function CloudReceipt({ close }: { close: () => void }) {
 }
 
 /**
- * 在真实窗口安装云端适配器后卸载共享表格，主进程延迟返回已提交标识以验证原组件能补偿关闭。
+ * After installing the cloud adapter in a real window, unload the shared table and have the main process delay
+ * returning the committed identifier to verify that the original component can compensate by closing.
  */
 export function openCloudReceipt(workspaceId: string) {
     installDesktopTransport();

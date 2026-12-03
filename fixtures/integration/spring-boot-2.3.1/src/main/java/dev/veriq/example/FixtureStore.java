@@ -24,11 +24,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * 此受控 Java 示例用单进程锁与私有原子 JSON 快照保存夹具所有权和关闭墓碑，所有业务写入和清理在同一个同步临界区检查状态
- * ，避免清理后的晚到提交复活记录。
- * 数据集很小，整文件快照用于展示协议，不作为高并发生产数据库。
- * 文件锁拒绝第二个进程打开同一存储，避免多进程各自写出旧快照。
- * 生产接入应以数据库事务和行锁实现相同边界，不复制这个存储适配器。
+ * This controlled Java example uses a single-process lock and private atomic JSON snapshot to store fixture ownership
+ * and closed tombstones; all business writes and cleanup check state within the same synchronized critical section, so
+ * a late commit after cleanup cannot resurrect a record.
+ * The data set is very small; the whole-file snapshot demonstrates the protocol and is not a high-concurrency
+ * production database.
+ * The file lock refuses a second process opening the same store, preventing multiple processes from each writing an old
+ * snapshot.
+ * Production integration should implement the same boundary with database transactions and row locks, not by copying
+ * this storage adapter.
  */
 @Component
 public class FixtureStore {
@@ -39,8 +43,9 @@ public class FixtureStore {
     private ObjectNode state;
 
     /**
-     * 只接受预先配置的私有 POSIX 目录和普通存储文件，拒绝符号链接与组或其它用户权限；初始化不触碰任何默认主目录文件，
-     * 路径必须由操作者明确注入。
+     * Accepts only a preconfigured private POSIX directory and an ordinary storage file, rejecting symbolic links and
+     * group or other-user permissions; initialization touches no default home-directory file, and the path must be
+     * explicitly injected by the operator.
      */
     public FixtureStore(ObjectMapper mapper) throws IOException {
         this.mapper = mapper;
@@ -85,9 +90,11 @@ public class FixtureStore {
     }
 
     private synchronized ObjectNode mutate(Function<ObjectNode, ObjectNode> operation) {
-        // 在副本上先完成业务校验并写出原子快照，只有成功替换后才更新内存事实；失败保留旧状态，避免响应失败却让后续查询
-        // 读到尚未持久化的数据或关闭状态。
-        // 整个临界区同时覆盖 namespace 检查和员工插入，清理与写入不会在不同事务窗口穿插。
+        // Complete the business validation on a copy and write the atomic snapshot first; update the in-memory facts
+        // only after the replacement succeeds. A failure keeps the old state, so a failed response never lets later
+        // queries read data that has not been persisted or see a closed state. The entire critical section covers both
+        // the namespace check and the employee insertion, so cleanup and writes cannot interleave across different
+        // transaction windows.
         ObjectNode next = state.deepCopy();
         ObjectNode result = operation.apply(next);
         Path temporary = null;
@@ -121,8 +128,9 @@ public class FixtureStore {
     }
 
     /**
-     * 相同幂等键必须与完整 JSON 参数绑定，相同参数只重放原准备结果，不延长 TTL；已关闭、已到期或被其他键占用的命名空间
-     * 都拒绝重新准备，避免旧请求复活测试数据。
+     * The same idempotency key must be bound to the full JSON parameters; identical parameters only replay the original
+     * preparation result and do not extend the TTL. A namespace that is closed, expired, or occupied by another key
+     * refuses re-preparation, preventing an old request from resurrecting test data.
      */
     public ObjectNode prepare(ObjectNode input) {
         return mutate(next -> {
@@ -153,8 +161,9 @@ public class FixtureStore {
         "NAMESPACE_CLOSED_OR_CONFLICT"); }
 
     /**
-     * 查询仅返回夹具标识、命名空间和状态，丢失准备响应时也能确认是否创建；不通过普通查询返回清理令牌或业务认证材料，
-     * 真实恢复可使用同参数准备重放获取完整结果。
+     * The query returns only the fixture identifier, namespace, and state, so whether creation happened can be
+     * confirmed even when the prepare response was lost; ordinary queries never return the cleanup token or business
+     * authentication material, and real recovery can replay prepare with the same parameters to obtain the full result.
      */
     public synchronized ObjectNode query(String key) {
         JsonNode row = state.path("fixtures").get(key);
@@ -192,8 +201,9 @@ public class FixtureStore {
     }
 
     /**
-     * 清理必须绑定原幂等键和精确 namespace，允许服务身份在未收到准备响应时不带 token 补偿；墓碑阻止晚到 prepare，
-     * 同步写入检查阻止晚到业务提交，重复清理保持安全。
+     * Cleanup must be bound to the original idempotency key and exact namespace, allowing a service identity to
+     * compensate without a token when the prepare response was not received; the tombstone blocks late prepare, the
+     * synchronized write checks block late business commits, and repeated cleanup remains safe.
      */
     public ObjectNode cleanup(ObjectNode input) {
         return mutate(next -> close(next, input.path("idempotencyKey").asText(), input.path("namespace").asText(),
@@ -210,8 +220,9 @@ public class FixtureStore {
     }
 
     /**
-     * 普通 editor 业务写入只在当前夹具仍开放且未过期时提交，状态检查和真实员工插入共享持久化锁；fixture-service
-     * 无权通过本方法代替普通业务角色执行写入。
+     * An ordinary editor business write is committed only while the current fixture is still open and unexpired, and
+     * the state check and real employee insertion share the persistence lock; fixture-service has no right to perform
+     * writes through this method in place of the ordinary business role.
      */
     public ObjectNode create(ObjectNode input) {
         return mutate(next -> {
@@ -233,8 +244,9 @@ public class FixtureStore {
     }
 
     /**
-     * 持久化查询只读取当前归属员工并返回稳定 id 和名称，不创建或修复业务对象；客户端应在写入结果未知时优先调用此接口，
-     * 而不是盲目重新提交同一个业务写操作。
+     * The persisted query reads only employees currently owned and returns stable id and name, without creating or
+     * repairing business objects; when a write result is unknown, clients should call this interface first instead of
+     * blindly resubmitting the same business write.
      */
     public synchronized ObjectNode employees(String namespace, String code) {
         String selected = namespace != null ? namespace : namespace(state, code);
@@ -251,8 +263,9 @@ public class FixtureStore {
     }
 
     /**
-     * 外部维护只扫描有界数量的已到期开放夹具，并复用同一清理临界区；没有内部 Cron，响应 hasMore 供外部调度继续调用，
-     * 未到期或其他归属数据不会被批量删除。
+     * External maintenance scans only a bounded number of expired open fixtures and reuses the same cleanup critical
+     * section; there is no internal Cron, the hasMore response tells external scheduling to keep calling, and
+     * unexpired or other-owned data is never bulk-deleted.
      */
     public ObjectNode maintenance(int limit) {
         return mutate(next -> {
@@ -270,8 +283,9 @@ public class FixtureStore {
     }
 
     /**
-     * 容器停止时仅释放本示例持有的存储文件锁及通道，不删除存储或关闭墓碑；重启后仍能拒绝旧幂等键重放，外部 TTL
-     * 维护继续处理此前开放的命名空间。
+     * When the container stops, it releases only the storage file lock and channel held by this example and does not
+     * delete the store or close tombstones; after restart it can still refuse replay of old idempotency keys, and
+     * external TTL maintenance continues to process previously opened namespaces.
      */
     @PreDestroy
     public void close() throws IOException {

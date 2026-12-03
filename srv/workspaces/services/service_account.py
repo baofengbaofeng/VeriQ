@@ -1,7 +1,9 @@
-"""服务账号与令牌在 Workspace 管理权限下创建、签发与吊销，并供维护端点与 service enroll 消费 Bearer。consume
-只接受未吊销哈希匹配令牌；require_maintenance
+"""Service accounts and tokens are created, issued, and revoked under Workspace management permission.
 
-额外校验账号未禁用与维护资格。DTO 与列表响应不返回令牌明文，签发接口仅当时回显一次。
+Maintenance endpoints and service enroll consume Bearer tokens. consume accepts only an unrevoked
+hash-matching token; require_maintenance additionally checks that the account is not disabled and
+has maintenance eligibility. DTO and list responses never return token plaintext; the issue endpoint
+echoes it only once at that time.
 """
 
 from srv.core.problem import Problem
@@ -10,7 +12,11 @@ SERVICE_TOKEN_PURPOSES = frozenset({"RUNTIME_ENROLLMENT", "MAINTENANCE", "EXECUT
 
 
 def require_form_token_purpose(origin: str | None, purpose: str) -> None:
-    """计划表单的签发和撤销只管理执行令牌，独立服务账号操作可针对各自的登记、维护或执行用途。"""
+    """Plan form issue and revoke manage only execution tokens.
+
+    Independent service account operations may target their own enrollment, maintenance, or
+    execution purposes.
+    """
     if origin is not None and purpose != "EXECUTION":
         raise Problem(
             422, "PLAN_TOKEN_PURPOSE_REQUIRED", "The plan token form only manages execution tokens"
@@ -20,7 +26,10 @@ def require_form_token_purpose(origin: str | None, purpose: str) -> None:
 def validate_service_token_scope(
     purpose: str, operations: list[str] | None, plan_ids: list[str] | None
 ) -> None:
-    """校验用途对应的操作与计划范围及重复项，已声明计划由调用方在当前写事务内核对工作区归属。"""
+    """Validate operations and plan scopes for the purpose, including duplicates.
+
+    For declared plans, the caller checks workspace ownership in the current write transaction.
+    """
     maintenance = {
         "expired-leases/reap",
         "fixture-cleanups/reconcile",

@@ -1,4 +1,7 @@
-"""使用真实编译发行、浏览器与 Runtime 进程核对尝试清理、崩溃补偿、取消和重试安全。"""
+"""Use a real compiled release, browser, and Runtime process to verify attempt cleanup, crash compensation.
+
+Cancellation, and retry safety.
+"""
 
 import asyncio
 import json
@@ -43,7 +46,10 @@ async def business_service():
     release_status = asyncio.Event()
 
     async def read(request, path):
-        """合成业务读取记录当前身份、Cookie 和回环网络请求，用独立事件控制浏览器准备与取消的阻塞窗口。"""
+        """Synthetic business reads record the current identity, Cookies, and loopback network requests.
+
+        Independent events control the blocking window for browser preparation and cancellation.
+        """
         if path == "identity":
             authorization = request.headers.get("Authorization")
             return json_response(
@@ -89,7 +95,11 @@ async def business_service():
         )
 
     async def business(request):
-        """记录每次夹具准备与回收请求，并在合成业务已经写入后以空响应模拟服务连接在发送回执前关闭。"""
+        """Record each fixture prepare and cleanup request.
+
+        After synthetic business has been written, use an empty response to simulate the service
+        connection closing before sending a receipt.
+        """
         path = request.url.path.removeprefix("/")
         if request.method == "GET":
             return await read(request, path)
@@ -129,7 +139,10 @@ async def business_service():
 async def test_server_compiler_completion_and_sanitized_failure_then_agent_execution(
     site, tmp_path, failure, business
 ):
-    """服务端编译的成功与失败均应直接结算发布任务，真实代理只为后续成功发布的用例产生执行和恢复证据。"""
+    """Both successful and failed server compilation should settle the publish job directly.
+
+    The real agent produces execution and recovery evidence only for cases with a later successful publication.
+    """
     from srv.execution.models import AttemptRow, JobRow, RunRow
     from srv.reports.artifact_orm import read_native_artifact
     from srv.resources.models import ValidationReceiptRow
@@ -414,7 +427,8 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
         assert facts["cleanup"] == facts["prepare"]
         assert facts["cookies"] == ["", ""]
 
-        # 用同一发布版本再提交一次 Run，等待夹具准备事件并确认进入第二次 Attempt 后，终止 Worker 进程组。
+        # Submit another Run with the same published version, wait for the fixture-preparation event, confirm
+        # it entered the second Attempt, then terminate the Worker process group.
         admitted = await c.post(
             f"/api/v1/workspaces/{ws}/runs",
             headers={"Idempotency-Key": str(uuid4())},
@@ -509,7 +523,8 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
         )
         assert unclaimed.state == "QUEUED" and unclaimed.active_attempt_id is None
         assert not claimed
-        # 先用锁定浏览器完成能力检查，随后只向实际执行监督器提供不存在的路径，验证清理作业不会启动浏览器。
+        # First complete the capability check with the locked browser, then provide the nonexistent path only to
+        # the actual execution supervisor, verifying the cleanup job does not launch a browser.
         await asyncio.to_thread(
             subprocess.run,
             [
@@ -534,7 +549,8 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
         assert cleanup_attempt.runtime_id == d["runnerId"] and cleanup_attempt.outcome == "PASSED"
         assert facts["cleanup"][-1] == facts["prepare"][-1]
         assert facts["prepare"][-1].endswith(":2")
-        # 让夹具延迟状态响应，等准备事件后从控制面取消 Run，再核对终局为 CANCELLED 且清理键匹配准备请求。
+        # Delay the fixture status response, cancel the Run from the control plane after the preparation event,
+        # then verify the final state is CANCELLED and the cleanup key matches the prepare request.
         facts["hold_status"] = True
         facts["prepared"].clear()
         cancelled = await c.post(
@@ -564,9 +580,11 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
         assert run.state == "FINISHED" and run.outcome == "CANCELLED"
         assert facts["cleanup"][-1] == facts["prepare"][-1]
 
-        # 分别编译并发布无数据夹具的 POST 与 GET 用例，再用同一引擎发布目录运行，比较业务观察与重试结果。
-        # 写入后断连的请求记为 WRITE_POSSIBLE，只读分支记为 READ_ONLY_OBSERVED。
-        # 只读重试使用不同快照，两次请求页面时均未携带 Cookie。
+        # Compile and publish POST and GET cases without a data fixture, then run them with the same engine
+        # release directory, comparing business observation and retry results.
+        # A request that disconnects after writing is recorded as WRITE_POSSIBLE; a read-only branch is
+        # recorded as READ_ONLY_OBSERVED.
+        # Read-only retry uses a different snapshot, and neither page request carries a Cookie.
         for method in ["POST", "GET"]:
             retry_doc = {k: v for k, v in doc.items() if k != "fixtureVersionId"}
             retry_doc["caseKey"] = "no-fixture-" + method.lower()
@@ -632,7 +650,8 @@ async def test_server_compiler_completion_and_sanitized_failure_then_agent_execu
             )
             assert admitted.status_code == 202, admitted.text
             await agent_once(profile, release)
-            # 再次轮询后检查 Attempt 数量，GET 用例应有两次尝试，POST 用例应只有一次尝试且只记录一次业务写入。
+            # Poll again and check Attempt counts; the GET case should have two attempts, while the POST case should
+            # have one attempt and record only one business write.
             await agent_once(profile, release)
             run, attempts = await run_orm_transaction(
                 alias, lambda: execution_state(admitted.json()["data"]["id"])

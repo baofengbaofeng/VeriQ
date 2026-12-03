@@ -1,5 +1,6 @@
 /**
- * 独立窗口的账号配额和同一窗口的慢读取通过可观察的宿主登记测试，四个慢读取保持未完成直到所有取消断言结束。
+ * Account quotas of independent windows and slow reads within the same window are tested through observable
+ * host registrations; four slow reads remain incomplete until all cancellation assertions finish.
  */
 import assert from "node:assert/strict";
 import { setImmediate as tick } from "node:timers/promises";

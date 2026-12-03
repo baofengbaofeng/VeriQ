@@ -1,4 +1,7 @@
-"""员工公共投影、密码和会话写入共用现行 MySQL 表，在调用方认证事务中记录身份及领域审计。"""
+"""Shared employee projection, password, and session writes use the current MySQL tables.
+
+Identity and domain audits are recorded in the caller's authentication transaction.
+"""
 
 from collections.abc import Mapping
 from datetime import datetime, timedelta
@@ -24,7 +27,10 @@ from srv.core.token_digest import digest
 
 
 def employee_payload(employee: EmployeeRow | EmployeePasswordRow) -> dict[str, str | bool]:
-    """返回公共账号资料中的员工编号、邮箱、显示名、停用状态和创建时间，供认证与员工目录复用。"""
+    """Return the employee ID, email, display name, disabled state, and creation time.
+
+    These public account profile fields are reused by authentication and the employee directory.
+    """
     return {
         "id": employee.business_id,
         "email": employee.email,
@@ -37,7 +43,11 @@ def employee_payload(employee: EmployeeRow | EmployeePasswordRow) -> dict[str, s
 def create_employee(
     alias: str, *, email: str, name: str, password: str, editor: str, system_admin: bool = False
 ) -> EmployeePasswordRow:
-    """为新员工生成公开业务编号和 Argon2 散列，保存小写邮箱及审计主体，可用于首次管理员登记。"""
+    """Generate a public business ID and Argon2 hash for a new employee.
+
+    The lowercase email and audit subject are stored; this is usable for first administrator
+    registration.
+    """
     return EmployeePasswordRow.objects.using(alias).create(
         business_id=str(uuid4()),
         email=email.lower(),
@@ -61,7 +71,10 @@ def create_employee_session(
     editor: str,
     metadata: Mapping[str, str],
 ) -> SessionRow:
-    """为已验证员工保存会话摘要和有效期，依设备元数据记录有限浏览器及系统类别和对应存在标志。"""
+    """Save the session digest and expiry for a verified employee.
+
+    Bounded browser and system categories and their presence flags are recorded from device metadata.
+    """
     columns: dict[str, object] = {}
     for key in ("browser", "browser_version", "operating_system", "operating_system_version"):
         columns[key] = metadata.get(key, "")
@@ -83,12 +96,15 @@ def create_employee_session(
 def record_employee_audit(
     alias: str, action: str, *, editor: str, employee_id: str | None, target_id: str
 ) -> None:
-    """用调用方当前事务登记账号操作、已验证主体与明确目标，允许尚无员工主体的已验证流程记录事实。"""
+    """Record the account operation, verified subject, and explicit target in the caller's transaction.
+
+    This allows verified flows without an employee subject to record facts.
+    """
     record_domain_audit(alias, editor, action, target_id, actor_id=employee_id)
 
 
 def invalidate_employee_sessions(alias: str, employee_id: str, editor: str) -> None:
-    """单安装锁下同时失效旧 Cookie、已见 OAuth 授权和晚到的历史 OAuth 授权。"""
+    """Invalidate old cookies, seen OAuth grants, and late historical OAuth grants under one lock."""
     EmployeeRow.objects.using(alias).filter(business_id=employee_id).update(
         oauth_revoked_before=Now(), has_oauth_revoked_before=True, updated_by=editor
     )
@@ -99,7 +115,10 @@ def invalidate_employee_sessions(alias: str, employee_id: str, editor: str) -> N
 
 
 def revoke_employee_session(alias: str, session_id: str, editor: str) -> None:
-    """撤销与指定会话绑定的 OAuth 授权并移除现行会话行，两项写入共用调用方的数据库事务。"""
+    """Revoke OAuth grants bound to the given session and remove the current session row.
+
+    Both writes share the caller's database transaction.
+    """
     GrantRow.objects.using(alias).filter(session_id=session_id).update(
         revoked=True, updated_by=editor
     )
@@ -109,7 +128,10 @@ def revoke_employee_session(alias: str, session_id: str, editor: str) -> None:
 def write_employee_session_activity(
     alias: str, session_id: str, observed: datetime, interval: timedelta, editor: str
 ) -> None:
-    """只更新仍有效且需要刷新统计的原会话，整条更新在数据库内比较观察值。"""
+    """Update only the original session that is still valid and needs activity refresh.
+
+    The update compares the observed value inside the database.
+    """
     SessionRow.objects.using(alias).filter(
         business_id=session_id,
         expires_at__gt=Now(),
@@ -121,7 +143,10 @@ def write_employee_session_activity(
 def issue_employee_reset(
     alias: str, user_id: str, editor: str, minutes: int
 ) -> tuple[str, datetime]:
-    """在安装锁内使用 MySQL 当前时间签发一份新的重置令牌，保存摘要并撤销同一员工的旧链接。"""
+    """Inside the installation lock, issue a new reset token using MySQL's current time.
+
+    The digest is stored and the same employee's old links are revoked.
+    """
     tokens = ResetTokenRow.objects.using(alias)
     tokens.filter(user_id=user_id).delete()
     token = token_urlsafe(32)

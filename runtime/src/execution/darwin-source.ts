@@ -1,6 +1,8 @@
 /**
- * Darwin 的受控宿主能力只在原生文件入口、固定独立 Node24 和具体观察器自检全部通过后签发，私有 WeakMap
- * 保存实际能力而不是可复制的配置声明；源码与安装两种工厂分别保持自身的库存、角色和宿主准入条件。
+ * Darwin's controlled host capability is issued only after the native file entry, the fixed standalone Node24, and the
+ * specific observer self-check all pass, and the private WeakMap stores the actual capability rather than a copyable
+ * configuration declaration; the source and installed factories each keep their own inventory, role, and host admission
+ * conditions.
  */
 import { access } from "node:fs/promises";
 import { constants } from "node:fs";
@@ -17,17 +19,20 @@ import { bindDarwinDistribution } from "../native/darwin.ts";
 declare const brand: unique symbol;
 
 /**
- * 这个类型只能表达由本模块私有品牌登记过的当前宿主对象，外部断言、结构克隆或 JSON 反序列化都不会建立 WeakMap 所有权；
- * 执行监督器仍须每次通过真实能力查验，不能只依赖编译期不可见字段判断可信来源。
+ * This type can express only the current host object registered with this module's private brand, and an external
+ * assertion, structural clone, or JSON deserialization will not establish WeakMap ownership; the execution supervisor
+ * must still check through the real capability each time and cannot judge trust from a compile-invisible field alone.
  */
 export interface DarwinSourceCapability {
     readonly [brand]: true;
 }
 
 /**
- * 受信源码宿主只提供已经 B 核验的临时根，浏览器固定取当前锁定 Playwright 的公共 executablePath；
- * 测试可以缩短单次停止期限但不能超过正式三十秒，业务 Job、DSL 和 renderer 不参与构造这
- * 个非序列化能力。
+ * The trusted source host provides only the temporary root already B-verified, and the browser is fixed to the public
+ * executablePath of the currently pinned Playwright; a test may shorten a single stop deadline but not exceed the
+ * formal
+ * thirty seconds, and a business Job, DSL, and renderer do not participate in constructing this non-serializable
+ * capability.
  */
 export interface DarwinSourceOptions {
     temporaryDirectory: string;
@@ -35,8 +40,10 @@ export interface DarwinSourceOptions {
 }
 
 /**
- * 准备回调只获得双绑定、固定目标描述符和内存端点，publish 由父层持有的 B 工作目录执行有限发布；接口没有文件或目录
- * close 能力，因此回调不能通过取得整数或关闭宿主对象移走实际日志所有权。
+ * The prepare callback receives only the dual binding, fixed target descriptor, and in-memory endpoint, and publish
+ * runs
+ * a bounded publication in the B work directory held by the parent; the interface has no file or directory close
+ * capability, so the callback cannot move actual journal ownership by obtaining an integer or closing a host object.
  */
 export interface DarwinLaunchContext {
     readonly commandBinding: Readonly<ObserverBinding>;
@@ -52,15 +59,18 @@ export interface DarwinLaunchContext {
 }
 
 /**
- * 启动参数来自源码宿主可信调用链，正安全代际复用既有 fence 而不创建本地计数器；prepare 是配置写入的内存函数缝，
- * 不能从可序列化的任务字段恢复，也不能由业务输入选择可执行插件或日志路径。
+ * The launch arguments come from the trusted call chain of the source host, and a positive security generation reuses
+ * the existing fence without creating a local counter; prepare is an in-memory function seam for configuration writes
+ * and cannot be restored from serializable task fields or let business input choose an executable plugin or journal
+ * path.
  */
 export interface DarwinControlledLaunch {
     kind: "TEST" | "VALIDATE" | "CLEANUP";
     ownerGeneration: number;
     /**
-     * 可见模式仅接受宿主传入的实际布尔值，下载目录只能指向本次私有工作目录内的固定 downloads 子目录；
-     * 这两个有限字段不开放任意浏览器参数、可执行路径或来自 Job 的 LaunchOptions。
+     * Visible mode accepts only the actual boolean passed by the host, and the download directory can only point to the
+     * fixed downloads subdirectory inside this run's private work directory; these two bounded fields do not open
+     * arbitrary browser arguments, executable paths, or LaunchOptions from the Job.
      */
     headless?: boolean;
     downloadsPath?: string;
@@ -69,8 +79,9 @@ export interface DarwinControlledLaunch {
 }
 
 /**
- * 实际能力状态与空的公开 token 分开存放，原生入口、固定 Chrome 和期限只有品牌验证后才向实际所有者借用；
- * 普通源码宿主以外的安装身份不会因为存在这份类型定义而获得任何启动或生产就绪声明。
+ * The actual capability state and the empty public token are stored separately, and the native entry, fixed Chrome, and
+ * deadline are lent to the actual owner only after brand verification; an installation identity other than an ordinary
+ * source host gains no startup or production-ready claim from the existence of this type definition.
  */
 export interface DarwinSourceState {
     readonly native: DarwinNative;
@@ -78,8 +89,9 @@ export interface DarwinSourceState {
     readonly temporaryDirectory: string;
     readonly stopTimeoutMs: number;
     /**
-     * 执行 Node 固定于能力签发时真实探针所用的发行角色，Electron 主进程不能用自己的内嵌 Node 替代；
-     * 源码能力仍固定当前独立 Node 路径，不允许业务命令修改此身份。
+     * The execution Node is fixed to the release role used by the real probe when the capability was issued, and the
+     * Electron main process cannot substitute its own embedded Node; the source capability still fixes the current
+     * standalone Node path and does not allow a business command to change this identity.
      */
     readonly nodeExecutable: string;
 }
@@ -87,9 +99,10 @@ const capabilities = new WeakMap<object, DarwinSourceState>();
 const installedCapabilities = new WeakSet<object>();
 
 /**
- * 工厂在真实 Darwin 当前进程上先核独立稳定 Node24，再通过原 B loader 与私有临时目录完成实际子对象探针；
- * 浏览器仅检查固定公共库存路径可执行，不在能力签发期间提前派生 Chrome 或把探针结果提升成完整产
- * 品 ready。
+ * The factory first checks the standalone stable Node24 on the real Darwin current process, then completes the actual
+ * child-object probe through the original B loader and a private temporary directory; the browser only checks that the
+ * fixed public inventory path is executable and does not derive Chrome early during capability issuance or promote the
+ * probe result to full product ready.
  */
 export async function createDarwinSource(options: DarwinSourceOptions): Promise<DarwinSourceCapability> {
     if (process.platform !== "darwin" || !isIndependentNode24(process.versions))
@@ -123,10 +136,14 @@ export async function createDarwinSource(options: DarwinSourceOptions): Promise<
 }
 
 /**
- * 安装宿主只能从完整 Mac 库存解析器的原对象取得原生能力，实际探针使用同一库存中的独立 Runner Node 与固定观察器；
- * Electron 主进程因此仍不被当成 Node24，执行路径、浏览器和版本均来自不可变的已核发行。
- * 本函数会在真实运行阶段执行有限观察器探针，源码交付阶段不调用，不通过任何探针结果授予任意后代清理或产品 ready。
- * 私有临时目录先交原生同句柄策略检查，失败不回退到普通路径创建或已开发模块。
+ * The installation host can obtain native capability only from the original object of the complete Mac inventory
+ * resolver, and the actual probe uses the independent Runner Node and fixed observer from the same inventory; the
+ * Electron main process is therefore still not treated as Node24, and the execution path, browser, and version all come
+ * from the immutable verified release.
+ * This function runs a bounded observer probe at the real runtime stage and is not called at the source delivery stage,
+ * and no probe result grants arbitrary descendant cleanup or product ready.
+ * The private temporary directory is first checked by the native same-handle policy, and failure does not fall back to
+ * ordinary path creation or an already developed module.
  */
 export async function createDarwinDistribution(
     distribution: RuntimeDistribution,
@@ -167,8 +184,11 @@ export async function createDarwinDistribution(
 }
 
 /**
- * 能力消费只接受同一模块实例签发并仍由私有 WeakMap 识别的原对象，不能信任外形、符号字段、冻结状态或支持布尔值；
- * 返回的借用状态用于实际所有者构造，业务配置与恢复历史都不得通过该接口补造能力。
+ * Capability consumption accepts only an original object issued by the same module instance and still recognized by the
+ * private WeakMap, and cannot trust shape, symbol fields, frozen state, or a support boolean; the returned borrowed
+ * state
+ * is for the actual owner to construct, and business configuration and recovery history must not fabricate capability
+ * through this interface.
  */
 export function requireDarwinSource(value: unknown): DarwinSourceState {
     const state = value && typeof value === "object" ? capabilities.get(value) : undefined;

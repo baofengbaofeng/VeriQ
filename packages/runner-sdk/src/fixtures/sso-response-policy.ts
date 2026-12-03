@@ -1,6 +1,8 @@
 /**
- * 在已知 Chromium 上把原生出站策略绑定到实际收到的顶层文档，填补请求阶段拦截不覆盖的连接通道。
- * 限量读取浏览器已解码的内容，保留上游状态、Cookie 和独立 CSP 响应头。
+ * Binds the native outbound policy to the actually received top-level document on known Chromium, filling the
+ * connection channels not covered by request-phase interception.
+ * Reads a bounded amount of browser-decoded content, preserving upstream status, Cookies, and independent CSP response
+ * headers.
  */
 import type { CDPSession } from "@playwright/test";
 
@@ -10,7 +12,8 @@ interface ResponseHeader {
 }
 
 /**
- * 响应阶段的事件仅用于重建同一个已通过 TLS 的主文档，重定向继续交给现有逐跳请求阶段检查。
+ * Response-phase events are used only to rebuild the same TLS-passed main document; redirects continue to be handled
+ * by the existing hop-by-hop request-phase check.
  */
 export interface SsoDocumentResponse {
     requestId: string;
@@ -26,14 +29,16 @@ const staleBodyHeaders = new Set(["content-length", "transfer-encoding"]);
 const nativeHeader = "connection-allowlist";
 
 /**
- * 只保留与冻结业务来源完全一致的 URLPattern，不允许来源值构造通配模式或报头结构。
+ * Retains only URLPatterns exactly matching frozen business origins; origin values are not allowed to construct
+ * wildcard patterns or header structures.
  */
 export function hasExactPolicyOrigin(origin: string): boolean {
     return /^https?:\/\/(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::[0-9]+)?$/u.test(origin);
 }
 
 /**
- * 顺序消费受约束的 CDP 流，先判定容量再累积解码内容。流打开后由调用方继续履约或取消原请求。
+ * Sequentially consumes the constrained CDP stream, checking capacity before accumulating decoded content. Once the
+ * stream is open, the caller continues fulfillment or cancels the original request.
  */
 async function readDocument(session: CDPSession, requestId: string, stopped: () => boolean): Promise<Buffer> {
     const { stream } = (await session.send("Fetch.takeResponseBodyAsStream", { requestId })) as { stream: string };
@@ -59,7 +64,8 @@ async function readDocument(session: CDPSession, requestId: string, stopped: () 
 }
 
 /**
- * 合成的文档响应显式携带原始正文；仅改头或省略正文不能可靠触发该浏览器版本的原生连接限制。
+ * The synthesized document response explicitly carries the original body; changing only headers or omitting the body
+ * cannot reliably trigger the native connection restriction of this browser version.
  */
 export async function applySsoDocumentPolicy(
     session: CDPSession,
@@ -83,7 +89,8 @@ export async function applySsoDocumentPolicy(
         throw new Error("SSO_ORIGIN_NOT_ALLOWED");
     const encoding = originalHeaders.filter(({ name }) => name.toLowerCase() === "content-encoding");
     const coding = encoding[0]?.value.trim().toLowerCase();
-    // 锁定版实测仅对 gzip 与 Brotli 返回解压内容，不能把未核验的编码假定为已解码。
+    // On the locked version, only gzip and Brotli actually return decompressed content; unverified encodings must not
+    // be assumed decoded.
     if (encoding.length > 1 || (coding !== undefined && !["identity", "gzip", "br"].includes(coding)))
         throw new Error("SSO_ORIGIN_NOT_ALLOWED");
 

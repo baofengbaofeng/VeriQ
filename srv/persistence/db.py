@@ -1,4 +1,7 @@
-"""持有已启动的 Django 控制服务和后台工作的安装配置，每次数据库使用在对应请求或维护阶段取得连接。"""
+"""Hold the installation configuration of the started Django control service and background work.
+
+Each database use obtains a connection at the corresponding request or maintenance phase.
+"""
 
 import asyncio
 from datetime import datetime, timedelta
@@ -22,10 +25,16 @@ _SESSION_ACTIVITY_LIMIT = 64
 
 
 class Database:
-    """持有当前安装的配置、编译器与后台工作，数据库访问由本轮操作使用的 Django 安装别名负责。"""
+    """Hold the configuration, compiler, and background work of the current installation.
+
+    Database access is handled by the Django installation alias used in this operation round.
+    """
 
     def __init__(self, settings: Settings):
-        """登记编译和审计工作所需的配置及本机队列，创建服务上下文时保持离线并推迟打开数据库连接。"""
+        """Register the configuration and local queue needed by compilation and audit work.
+
+        Stay offline when creating the service context and defer opening database connections.
+        """
         self.settings = settings
         self.local_compiler: LocalCompiler | None = None
         self.operation_audit_spool = OperationAuditSpool(settings)
@@ -35,9 +44,12 @@ class Database:
         self._closing = False
 
     def record_session_activity(self, session_id: str, observed_at: datetime) -> None:
-        """成功请求只将观察值加入有限队列，按会话合并重复记录，避免活动统计争占多个请求的数据库连接。
+        """A successful request only adds the observation to a bounded queue and merges duplicate records per session.
 
-        身份认证和业务请求不等待写入；队列达到上限时暂缓登记新项，后续已认证请求仍会补充过期的活动记录。
+        Preventing activity statistics from competing for multiple requests' database connections.
+
+        Authentication and business requests do not wait for the write; when the queue reaches its limit, new items are
+        deferred, and later authenticated requests still supplement expired activity records.
         """
         if self._closing:
             return
@@ -53,9 +65,12 @@ class Database:
                 )
 
     async def _write_session_activity(self) -> None:
-        """写入量限制为每个会话每分钟一次，由数据库判断时间门槛，跨进程乱序观察不会倒退或延长会话。
+        """The write volume is limited to once per session per minute, with the database judging the time threshold.
 
-        独立事务只更新仍在有效期内的既有行，不创建记录；单个写入故障只丢弃该观察值，其他业务请求正常完成。
+        Out-of-order observations across processes do not move sessions backward or extend them.
+
+        An independent transaction only updates existing rows still within their validity period and does not create
+        records; a single write failure discards only that observation, and other business requests complete normally.
         """
         from srv.accounts.employee_orm import write_employee_session_activity
 
@@ -82,7 +97,10 @@ class Database:
             self._activity_writer = None
 
     async def close(self) -> None:
-        """停止会话活动更新并等待已接收的审计结算，每项数据库工作在自己的线程内归还所持连接。"""
+        """Stop session activity updates and wait for already-received audit settlement.
+
+        Each database task returns its held connection in its own thread.
+        """
         self._closing = True
         self._pending_activity.clear()
         if writer := self._activity_writer:

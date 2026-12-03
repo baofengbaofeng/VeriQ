@@ -1,5 +1,6 @@
 /**
- * 顶栏和列表共享个人收件箱的连接与写入状态，账户切换时由外层工作区容器卸载，普通工作区切换保留站内消息。
+ * The top bar and list share the personal inbox connection and write state; switching accounts unmounts it via
+ * the outer workspace container, while ordinary workspace switching keeps in-app messages.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -17,7 +18,8 @@ import type { AgentNotificationTarget, InboxNotification, InboxPage, InvitationN
 import { notificationApi, observeInbox } from "./transport";
 
 /**
- * 操作状态按登录账户共享，避免同时从通知列表和顶栏重复发起写入；路由和抽屉统一由活动所有者选择。
+ * Operation state is shared per signed-in account, preventing duplicate writes from the notification list and
+ * top bar at the same time; routes and drawers are uniformly chosen by the active owner.
  */
 type InboxContext = {
     owner?: string;
@@ -43,7 +45,8 @@ const inactive = AbortSignal.abort();
 const Inbox = createContext<InboxContext | null>(null);
 
 /**
- * 订阅与操作必须位于会话外壳内，缺少容器时立即提示接线问题，避免匿名页面误用站内信入口。
+ * Subscriptions and operations must live inside the session shell; when the container is missing, report the
+ * wiring problem immediately so anonymous pages cannot misuse the in-app inbox entry.
  */
 export function useInbox() {
     const value = useContext(Inbox);
@@ -52,14 +55,16 @@ export function useInbox() {
 }
 
 /**
- * 缓存键只属于当前用户，脱离工作区选择。状态通知使所有页、顶栏计数与详情同时重新验证读取权限。
+ * The cache key belongs only to the current user and is independent of workspace selection. State notifications
+ * make all pages, the top-bar count, and details re-verify read permission at once.
  */
 export function inboxKey(owner?: string) {
     return ["notifications", owner] as const;
 }
 
 /**
- * 短文案区分业务目标已失效与网络请求失败，避免将服务端内部错误、后端原始对象或目标正文显示给用户。
+ * Short wording distinguishes an expired business target from a failed network request, avoiding exposure of
+ * server-internal errors, raw backend objects, or target bodies to the user.
  */
 function operationError(error: unknown) {
     return tx(
@@ -70,7 +75,8 @@ function operationError(error: unknown) {
 }
 
 /**
- * 每次请求都使用已提交的会话有效期，迟到响应不得继续跳转、推送结果或重建旧账户下的通知查询。
+ * Every request uses the committed session lifetime; late responses must not keep navigating, push results, or
+ * rebuild notification queries under an old account.
  */
 export function InboxProvider({
     children,
@@ -111,7 +117,8 @@ export function InboxProvider({
             ),
     });
     const denied = overview.error instanceof ApiError && [401, 403, 404, 410].includes(overview.error.status);
-    // 概览查明权限已失效时终止已发起的读取和写入；重试成功后使用新的请求所有权，旧回执不能恢复已离开的详情。
+    // When the overview establishes that permission has expired, end the reads and writes already started; after a
+    // successful retry, use fresh request ownership so old receipts cannot restore details that were left behind.
     const access = useRequestLifetime(denied || !lifetime ? inactive : lifetime);
     const signal = access?.signal;
     const busy = !!signal && busySignal === signal;
@@ -127,7 +134,8 @@ export function InboxProvider({
         return () => controller.abort();
     }, [owner, signal, ready, invalidate, liveUpdates]);
 
-    // 操作完成以后重新读取真实状态；等待弹窗提前关闭仅隐藏观察结果，服务端最终是否写入仍由已完成的请求决定。
+    // Re-read the real state after an operation completes; closing the waiting dialog early only hides the observed
+    // result, while whether the server ultimately wrote it is still decided by the completed request.
     async function mutate(
         trigger: HTMLElement,
         waiting: string,
@@ -154,12 +162,14 @@ export function InboxProvider({
         }
     }
 
-    // 个人收件箱可同时显示多个工作区的通知，只有表单所属空间的单条操作才能继承会话轮次作为回执来源。
+    // The personal inbox can show notifications from several workspaces at once; only a single-item operation in
+    // the form's own space may inherit the session round as its receipt source.
     function itemSignal(row: InboxNotification, active: AbortSignal) {
         return parentSignal && row.workspaceId !== selected ? AbortSignal.any([active]) : active;
     }
 
-    // 当前快照水位在点击时捕获，标记请求完成前到达的通知由下次快照加入，不会被这次写入意外覆盖。
+    // The current snapshot watermark is captured at click time; notifications arriving before the mark request
+    // completes join on the next snapshot and are not accidentally overwritten by this write.
     async function markAll(trigger: HTMLElement, current: InboxPage) {
         const through = current.readThrough;
         if (!through || !current.unreadCount) return;
@@ -168,7 +178,8 @@ export function InboxProvider({
         });
     }
 
-    // 接受后重新读取成员目录和收件箱，未获授权时工作区的既有已选状态和邀请原始通知保持不变。
+    // After accepting, re-read the member directory and inbox; without authorization, the workspace's existing
+    // selected state and the original invitation notification remain unchanged.
     async function accept(row: InvitationNotification, trigger: HTMLElement) {
         if (row.invitationStatus !== "PENDING") return;
         await mutate(trigger, "Accepting invitation…", "Invitation accepted.", async (active) => {
@@ -185,7 +196,8 @@ export function InboxProvider({
         );
     }
 
-    // 视图只根据读回执选择内部目标，Agent 先复核工作区成员目录，再切换选择并让抽屉读取精确轮次。
+    // The view chooses the internal target solely from the read receipt; for Agent notifications it first
+    // re-verifies the workspace member directory, then switches selection and lets the drawer read the exact round.
     async function openItem(row: InboxNotification, beforeOpen?: (movesFocus: boolean) => void) {
         if (!owner || !signal || signal.aborted || mutation.current === signal) return;
         mutation.current = signal;
@@ -211,7 +223,8 @@ export function InboxProvider({
                 }
                 case "RUN_STARTED":
                 case "RUN_FINISHED":
-                    // 报告页内只改变查询参数时没有路由标题聚焦，关闭后保留铃铛作为下一次键盘操作入口，并继续展示报告。
+                    // Changing only query parameters within the reports page involves no route-title focus; after
+                    // closing, keep the bell as the entry for the next keyboard action and keep showing the report.
                     beforeOpen?.(!onReportsPage);
                     void navigate(
                         `/reports?${new URLSearchParams({ workspaceId: current.workspaceId, runId: current.runId })}`,

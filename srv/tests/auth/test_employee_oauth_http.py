@@ -1,4 +1,7 @@
-"""专用 MySQL 与真实回环授权服务验证 Cookie/OAuth 同路由行为，测试实例和端口均与其他开发任务隔离。"""
+"""A dedicated MySQL and real loopback authorization service verify Cookie/OAuth behavior on the same routes.
+
+Test instances and ports are isolated from other development tasks.
+"""
 
 import base64
 import asyncio
@@ -28,7 +31,10 @@ from test_workspace import client, new_member, workspace
 
 @pytest.fixture(name="oauth_deployment")
 async def oauth_fixture():
-    """授权服务使用独立随机监听与真实 RSA 签名，资源服务器必须实际发起 introspection 才能取得当前授权状态。"""
+    """The authorization service uses an independent random listener and real RSA signatures.
+
+    The resource server must actually perform introspection to obtain the current authorization state.
+    """
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
     public.update(kid="fixture-one", alg="RS256", use="sig")
@@ -37,7 +43,10 @@ async def oauth_fixture():
     )
 
     async def oauth(request):
-        """按方法交付真实 JWKS 或核对 introspection 身份，并返回当前令牌是否仍然有效。"""
+        """Deliver the real JWKS or verify the introspection identity according to the method.
+
+        Return whether the current token is still valid.
+        """
         if (request.method, request.url.path) == ("GET", "/keys"):
             return json_response({"keys": [public]})
         if (request.method, request.url.path) != ("POST", "/introspect"):
@@ -92,7 +101,10 @@ async def oauth_fixture():
 
 
 async def authorize(c, deployment):
-    """通过真实 Cookie 引导现有员工，再把固定上游 subject 映射到已存在 UUID，不创建第二份账号或密码资料。"""
+    """Bootstrap an existing employee through a real Cookie.
+
+    Then map the fixed upstream subject to an existing UUID without creating a second account or password record.
+    """
     assert (await setup(c)).status_code == 201
     assert (await login(c)).status_code == 200
     user = (await c.get("/api/v1/account")).json()["data"]
@@ -101,7 +113,10 @@ async def authorize(c, deployment):
 
 
 async def test_native_oauth_grant_uses_published_django_rows(oauth_deployment, site):
-    """复核首次复用的授权与会话拥有同一实际员工，且撤销后无法继续使用。"""
+    """Verify that the first reused grant and session belong to the same actual employee.
+
+    They cannot continue to be used after revocation.
+    """
     from srv.accounts.models import GrantRow, SessionRow
     from srv.persistence.django_orm import orm_alias
 
@@ -128,7 +143,10 @@ async def test_native_oauth_grant_uses_published_django_rows(oauth_deployment, s
 async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(
     oauth_deployment, site
 ):
-    """核对 OAuth 和 Cookie 读取同一账号及业务资源，并验证员工凭据与设备接口之间的访问边界。"""
+    """Verify that OAuth and Cookie read the same account and business resources.
+
+    Check the access boundary between employee credentials and device interfaces.
+    """
     c, _ = site
     token, expected = await authorize(c, oauth_deployment)
     async with httpx.AsyncClient(
@@ -147,7 +165,8 @@ async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(
         assert (await native.get(path)).json()["data"] == (await c.get(path)).json()[
             "data"
         ]
-        # 原生员工使用同一受权工作区和私有临时表，读、写与回收均由 Bearer 身份完成。
+        # The native employee uses the same authorized workspace and private temporary table; reads, writes, and
+        # cleanup are all performed by the Bearer identity.
         collection = path + "/table-queries"
         created_table = await native.post(
             collection, json={"kind": "MESSAGE_TABLE", "rows": []}
@@ -200,7 +219,10 @@ async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(
 async def test_local_revoke_preserves_grant_tombstone_and_rejects_refresh(
     oauth_deployment, site
 ):
-    """撤销本地会话后检查数据库仍记录撤销标记，并验证重新签发的同一上游授权令牌无法恢复访问。"""
+    """After revoking the local session, check that the database still records the revocation marker.
+
+    Verify that a reissued upstream grant token cannot restore access.
+    """
     c, db = site
     token, _ = await authorize(c, oauth_deployment)
     headers = {"Authorization": "Bearer " + token}
@@ -228,7 +250,11 @@ async def test_local_revoke_preserves_grant_tombstone_and_rejects_refresh(
 async def test_account_revoke_also_blocks_previously_unseen_grants(
     oauth_deployment, site
 ):
-    """从账号层撤销员工授权，再用已使用和此前未见过的两份原始令牌分别请求同一受保护账号接口。"""
+    """Revoke employee authorization at the account level.
+
+    Then request the same protected account endpoint with both an already-used and a previously unseen
+    raw token.
+    """
     c, _ = site
     token, _ = await authorize(c, oauth_deployment)
     unseen = oauth_deployment.issue()
@@ -246,7 +272,10 @@ async def test_account_revoke_also_blocks_previously_unseen_grants(
 async def test_upstream_revoke_and_account_disable_do_not_fall_back_to_cookie(
     oauth_deployment, site
 ):
-    """先撤销上游令牌，再禁用本地账号，两步分别验证显式员工凭据和已有浏览器会话收到预期拒绝。"""
+    """First revoke the upstream token, then disable the local account.
+
+    Each step verifies the expected rejection for explicit employee credentials and existing browser sessions.
+    """
     c, db = site
     token, user = await authorize(c, oauth_deployment)
     assert (
@@ -270,7 +299,10 @@ async def test_upstream_revoke_and_account_disable_do_not_fall_back_to_cookie(
 async def test_oauth_obeys_current_membership_and_cross_workspace_denial(
     oauth_deployment, site
 ):
-    """同一普通员工分别经 Cookie 和 OAuth 读取授权空间并拒绝跨空间与越权写入，角色变更立即作用于原令牌。"""
+    """The same ordinary employee reads an authorized space through Cookie and OAuth respectively, denies cross-space.
+
+    Over-privileged writes, and a role change takes effect on the original token immediately.
+    """
     c, _ = site
     await authorize(c, oauth_deployment)
     allowed = await workspace(c, "allowed")
@@ -311,7 +343,11 @@ async def test_oauth_obeys_current_membership_and_cross_workspace_denial(
 async def test_revocation_reaches_independent_application_and_database_pool(
     oauth_deployment, site, monkeypatch
 ):
-    """第二应用从实际测试连接派生独立数据库池，不依赖显式环境路径；先接纳再跨应用撤销，旧授权不能由本地缓存恢复。"""
+    """The second application derives an independent database pool from the actual test connection without relying on.
+
+    An explicit environment path; accept first, then revoke across applications, and the old grant cannot be restored
+    from local cache.
+    """
     c, db = site
     token, _ = await authorize(c, oauth_deployment)
     with monkeypatch.context() as patch:
@@ -358,7 +394,11 @@ async def test_revocation_reaches_independent_application_and_database_pool(
 async def test_idle_notification_stream_closes_after_upstream_revoke(
     oauth_deployment, site
 ):
-    """真实通知流在首次投递后撤销上游授权，即使没有新消息也必须关闭连接，结束后的监控不再继续访问授权服务。"""
+    """After the first delivery, revoke upstream authorization on a real notification stream.
+
+    The connection must close even without new messages, and post-close monitoring must not keep accessing the
+    authorization service.
+    """
     c, _ = site
     token, _ = await authorize(c, oauth_deployment)
     async with httpx.AsyncClient(base_url=str(c.base_url), timeout=12) as native:
@@ -400,7 +440,11 @@ async def test_idle_notification_stream_closes_after_upstream_revoke(
 async def test_native_host_and_installation_fixture_reach_real_resource_server(
     oauth_deployment, site, tmp_path, monkeypatch
 ):
-    """Node 宿主与安装验收授权夹具互通，实际签名令牌必须经过真实资源服务鉴权，退出后原令牌不可继续读取账号。"""
+    """The Node host interoperates with the installation-acceptance authorization fixture.
+
+    An actual signed token must pass real resource-service authentication, and after logout the original token cannot
+    keep reading the account.
+    """
     c, db = site
     _, user = await authorize(c, oauth_deployment)
     await EmployeeRow.objects.using(orm_alias(db.settings)).filter(

@@ -1,5 +1,6 @@
 /**
- * 临时表格先同步用户工作副本，再由可信后端查询当前页；前端只保留输入状态和后端选中的记录。
+ * The temporary table first syncs the user's working copy, then a trusted backend queries the current page; the
+ * frontend keeps only input state and the records selected by the backend.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { request, requestSerialized } from "../../transport/api";
@@ -25,7 +26,8 @@ export type EditorChoiceField = NonNullable<
 export type EditorChoiceFilter = { choiceField: EditorChoiceField; stepIndex?: number; exactChoice?: string };
 export type TemporaryRow<Row> = { id: string; value: Row };
 /**
- * 传输可以使用已持有的完整 JSON 行快照，宿主在应用替换前仍需校验实际内容、范围、修订和容量预算。
+ * The transport may use a complete JSON row snapshot it already holds; before applying a replacement, the host
+ * still validates the actual content, scope, revision, and capacity budget.
  */
 export type TemporaryTableRows = TemporaryRow<unknown>[] | string;
 export type DatasetDraftSource = { resourceId: string; revision: number };
@@ -40,7 +42,8 @@ export type TemporaryPage<Row> = {
 };
 
 /**
- * Web 默认通过服务端查询；桌面本地视图注入主进程适配器，同一界面不会以 renderer 本地筛选作为后备。
+ * Web queries through the server by default; the desktop local view injects the main-process adapter, and the
+ * same UI never falls back to renderer-local filtering.
  */
 export interface TemporaryTableTransport {
     readonly acceptsRowSnapshot?: true;
@@ -79,7 +82,8 @@ const TemporaryScope = createContext<
 >(undefined);
 
 /**
- * 共享业务视图显式传递已授权的工作区或本地查询适配器，独立编辑抽屉与桌面入口也能保持相同查询边界。
+ * The shared business view explicitly passes the authorized workspace or local query adapter, so standalone edit
+ * drawers and desktop entry points keep the same query boundary.
  */
 export function TemporaryTableScope({
     workspaceId,
@@ -154,7 +158,8 @@ function cloudTransport(workspaceId: string): TemporaryTableTransport {
 }
 
 /**
- * 导入预检和表格查询共用同一可信数据源，未选中工作区时保持不可调用，不退回浏览器执行业务预检。
+ * Import preflight and table queries share the same trusted data source; with no workspace selected they remain
+ * unavailable and never fall back to running business preflight in the browser.
  */
 export function useTemporaryTableTransport() {
     const inherited = useContext(TemporaryScope);
@@ -188,7 +193,8 @@ type TableSource<Row> = {
 };
 
 /**
- * 上传按修订串行处理；条件变化只查询后端当前页，工作副本变化不会通过浏览器筛选或切片决定可见记录。
+ * Uploads are processed serially by revision; condition changes query only the backend's current page, and working
+ * copy changes never determine visible records through browser filtering or slicing.
  */
 export function useTemporaryTable<Row>(
     rows: readonly Row[],
@@ -220,7 +226,8 @@ export function useTemporaryTable<Row>(
         [transport, options.kind, options.enabled, owned],
     );
     const lifetime = options.enabled === false ? undefined : (options.shared?.lifetime ?? ownedLifetime);
-    // 前端序列化只用于同步当前输入工作副本，搜索字段、记录匹配和页码成员均由后端决定，输入缓存不能作为本地查询后备。
+    // Frontend serialization serves only to sync the current input working copy; search fields, record matching,
+    // and page membership are all decided by the backend, and the input cache must not back local queries.
     const { source, pendingValues } = useMemo(() => {
         if (options.shared) return options.shared;
         const snapshots = rows.map((value, index) => ({ id: options.rowId?.(value, index) ?? String(index), value }));
@@ -364,15 +371,17 @@ export function useTemporaryTable<Row>(
         return () => controller.abort();
     }, [lifetime, ready, source, key, page, size, term, rowType, revealLast]);
     const current = !error && result && result.lifetime === lifetime && result.key === key ? result.data : undefined;
-    // 输入值可立即覆盖同一稳定记录的待提交编辑态，但哪些行属于当前页始终由后端返回的标识决定。
+    // Input values may immediately override the pending-edit state of the same stable record, but which rows belong
+    // to the current page is always decided by identifiers returned by the backend.
     const visible: Row[] = [];
     for (const row of current?.items ?? []) {
         if (pendingValues.has(row.id)) visible.push(pendingValues.get(row.id) as Row);
-        // 同步期间已删除的稳定标识不能回退到旧正文或数组索引，只有源身份未变化时才接纳完整的后端记录，
-        // 避免误改移位后的行。
+        // A stable ID deleted during sync must not fall back to the old body or array index; accept a complete
+        // backend record only when the source identity is unchanged, avoiding accidental edits to shifted rows.
         else if (result?.source === source) visible.push(row.value);
     }
-    // 临时上下文同步和分页读取分别完成。在当前页与工作副本匹配的结果到达前，仍显示正在读取并保持编辑入口禁用。
+    // Temporary context sync and paged reads complete separately. Until the result matching the current page and
+    // working copy arrives, keep showing loading and keep the edit entry disabled.
     const busy =
         options.enabled !== false &&
         !error &&
@@ -431,7 +440,8 @@ export function useTemporaryTable<Row>(
 }
 
 /**
- * 临时工作副本的失败直接呈现在所属表格内，重试只重建查询会话，不保存草稿或改变其它业务表的条件。
+ * Failures of the temporary working copy appear directly inside their owning table; a retry only rebuilds the query
+ * session, without saving drafts or changing other business tables' conditions.
  */
 export function TemporaryTableStatus({ state }: { state: { error?: Error; busy: boolean; retry(): void } }) {
     return state.error ? (

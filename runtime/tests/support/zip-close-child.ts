@@ -2,8 +2,10 @@ import { execFile, type ExecFileException } from "node:child_process";
 import { promisify } from "node:util";
 
 /**
- * 三种 ZIP 关闭夹具使用同一进程界限。源码和文件准备最多等待三十秒，真实就绪后的关闭观察仍限十秒。
- * 成功组装夹具还可从真实关闭起单独观察库存复核、发布和自然退出。看门狗只判定测试超时。
+ * The three ZIP close fixtures share the same process boundary. Source and file preparation wait at most thirty
+ * seconds, and close observation after real readiness is still limited to ten seconds. The successful assembly
+ * fixture can also observe inventory review, publication, and natural exit separately from the real close. The
+ * watchdog only determines test timeout.
  */
 export async function runZipCloseChild(
     root: string,

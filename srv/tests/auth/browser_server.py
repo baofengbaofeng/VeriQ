@@ -1,4 +1,7 @@
-"""为浏览器验收启动独立回环服务，在专用库中完成迁移并装载生成的签发密钥及数据连接夹具。"""
+"""Start an independent loopback service for browser acceptance, complete migrations in the dedicated database.
+
+Load generated signing keys and data-connection fixtures.
+"""
 
 import asyncio
 import json
@@ -27,7 +30,10 @@ async def main():
 
 
 async def serve(directory: Path):
-    """在清理前校验专用数据库名称和表名单，安装浏览器所需的配置，最后关闭服务连接及后台任务。"""
+    """Before cleanup, verify the dedicated database name and table list, install the configuration the browser needs.
+
+    Finally close service connections and background tasks.
+    """
     env = json.loads(
         Path(
             os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")

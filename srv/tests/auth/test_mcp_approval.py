@@ -1,4 +1,7 @@
-"""使用真实 MySQL 会话检查审批记录、员工授权、跨实例操作回执及失败时的业务事务回滚。"""
+"""Use real MySQL sessions to check approval records, employee authorization, cross-instance operation receipts.
+
+Business transaction rollback on failure.
+"""
 
 from srv.mcp_api.models import McpReviewRow
 from srv.operations.models import AuditRow
@@ -127,7 +130,10 @@ def _binding():
 
 @pytest.fixture(name="approval_setup")
 async def _approval_setup(site):
-    """创建专用工作区并查询实际所有者，返回同一数据库、员工调用上下文及审批测试使用的工作区标识。"""
+    """Create a dedicated workspace and query the actual owner.
+
+    Return the same database, employee call context, and workspace identifier used by approval tests.
+    """
     web, db = site
     await setup(web)
     await login(web)
@@ -181,7 +187,10 @@ async def _prepare(approval_setup, binding, request_id, *, name="Updated"):
 
 
 async def _approve(call, ws, operation_id):
-    """为直接事务用例设置已完成的网页决定，真实决定的权限、摘要和失败回滚由 HTTP 用例验证。"""
+    """Set a completed web decision for direct-transaction cases.
+
+    Real decision permissions, digests, and failure rollback are verified by HTTP cases.
+    """
     from srv.mcp_api.models import McpReviewRow
 
     def approve():
@@ -198,7 +207,10 @@ async def _approve(call, ws, operation_id):
 
 
 async def test_prepare_replay_requires_same_authorized_input(approval_setup):
-    """以大小写不同的同一请求标识重放准备操作，再验证输入改变或换用其他授权都无法取得原操作。"""
+    """Replay the prepare operation with the same request identifier in different case.
+
+    Then verify that changed input or a different grant cannot obtain the original operation.
+    """
     db, call, ws = approval_setup
     binding = _binding()
     request_id = str(uuid4())
@@ -221,7 +233,10 @@ async def test_prepare_replay_requires_same_authorized_input(approval_setup):
 
 
 async def test_concurrent_commits_and_applied_replay(approval_setup, monkeypatch):
-    """并发提交同一审批并核对业务仅执行一次，再检查旧回执受当前工作区权限和保留期限约束。"""
+    """Submit the same approval concurrently and verify the business effect executes only once.
+
+    Then check that the old receipt is constrained by current workspace permission and retention period.
+    """
     db, call, ws = approval_setup
     apply_count = 0
 
@@ -287,7 +302,10 @@ async def test_concurrent_commits_and_applied_replay(approval_setup, monkeypatch
 async def test_incompatible_mcp_binding_preserves_approved_operation(
     approval_setup, method
 ):
-    """通过不同契约版本的节点读取或提交已批准操作时，返回可重试错误，原发布版本仍能应用同一冻结请求。"""
+    """When a node with a different contract version reads or commits an approved operation, return a retryable error.
+
+    The original published version can still apply the same frozen request.
+    """
     db, call, ws = approval_setup
     binding = _binding()
     state = await _prepare(approval_setup, binding, str(uuid4()))
@@ -321,7 +339,10 @@ async def test_incompatible_mcp_binding_preserves_approved_operation(
 async def test_web_node_without_binding_preserves_pending_operation(
     approval_setup, site, method
 ):
-    """通过缺少扩展别名的网页节点读取或决定待审操作时，两个入口都应保留共享记录供正确节点继续办理。"""
+    """When a web node missing the extension alias reads or decides a pending operation.
+
+    Both entry points must retain the shared record for the correct node to continue.
+    """
     db, call, ws = approval_setup
     web, _ = site
     binding = _binding()
@@ -357,7 +378,10 @@ async def test_web_node_without_binding_preserves_pending_operation(
 async def test_retired_binding_preserves_expiry_and_terminal_history(
     approval_setup, original, expected
 ):
-    """移除清单绑定后待审记录仍按数据库时钟正常到期，历史失效记录也应保持原有终态与可读取性。"""
+    """After removing the manifest binding, pending records still expire normally by the database clock.
+
+    Historical invalid records keep their original terminal state and readability.
+    """
     db, call, ws = approval_setup
     preview = await _prepare(approval_setup, _binding(), str(uuid4()))
     operation_id = preview["operationId"]
@@ -370,7 +394,10 @@ async def test_retired_binding_preserves_expiry_and_terminal_history(
 
 @pytest.fixture(name="review_binding")
 def _review_binding(monkeypatch):
-    """仅在本用例启动的网页服务中装载可控审批操作，使默认工具目录继续由生产契约独立验证。"""
+    """Load controllable approval operations only in the web service started by this case.
+
+    Leaving the default tool catalog to be verified independently by the production contract.
+    """
     binding = _binding()
     monkeypatch.setattr(
         app,
@@ -385,7 +412,10 @@ def _review_binding(monkeypatch):
 async def test_web_review_uses_cookie_csrf_and_preserves_business_state(
     approval_setup, site, monkeypatch
 ):
-    """从浏览器核对审阅摘要、工作区权限和 CSRF 检查，并验证批准及过期均不会直接写入业务状态。"""
+    """Verify the review summary, workspace permission, and CSRF checks from the browser, and confirm approval.
+
+    Expiry do not directly write business state.
+    """
     db, _, ws = approval_setup
     web, _ = site
     binding = _binding()
@@ -517,7 +547,10 @@ async def test_mcp_approval_roundtrip_rechecks_local_grant_at_commit(
     monkeypatch,
     review_binding,
 ):
-    """对照网页审批和工具提交的状态，核对员工本地授权在操作提交这一边界再次检查并约束最终结果。"""
+    """Compare web approval and tool-commit states.
+
+    Verifying that the employee's local grant is checked again at the commit boundary and constrains the final result.
+    """
     web, db = site
     _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     ws = await workspace(web, "client-approval")
@@ -609,7 +642,10 @@ async def test_mcp_approval_roundtrip_rechecks_local_grant_at_commit(
 
 
 async def test_failed_business_effect_rolls_back_and_can_retry(approval_setup):
-    """使审批执行在写入后报错，核对原业务值由事务恢复，并验证后续仍可按同一批准记录成功提交。"""
+    """Make approval execution fail after writing, verify the original business value is restored by the transaction.
+
+    Confirm a later commit with the same approval record can still succeed.
+    """
     db, call, ws = approval_setup
     binding = _binding()
     preview = await _prepare(approval_setup, binding, str(uuid4()))

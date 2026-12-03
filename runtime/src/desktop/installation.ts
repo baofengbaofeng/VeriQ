@@ -12,7 +12,8 @@ export { verifyMacRuntimeManifestV2 } from "../distribution/manifest-v2.ts";
 export { isNode24Version } from "../distribution/node-version.ts";
 
 /**
- * Electron 在完成宿主身份校验后才能绑定已验证 Runtime 库存的原生能力。
+ * Electron may bind the native capability of the verified Runtime inventory only after completing host identity
+ * validation.
  */
 export async function bindDesktopNativeDistribution(distribution: RuntimeDistribution): Promise<void> {
     if (process.platform === "darwin") {

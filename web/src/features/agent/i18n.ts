@@ -1,5 +1,6 @@
 /**
- * 对话控件复用全局语言偏好，资源名称、消息正文、UUID 与结构化操作值始终按服务器原值作为纯文本展示。
+ * Conversation controls reuse the global language preference; resource names, message bodies, UUIDs, and structured
+ * operation values always display as plain text using the server's original values.
  */
 export const agentMessages: Record<string, readonly [string, string]> = {
     "Message table {{number}}": ["消息表格 {{number}}", "Message table {{number}}"],

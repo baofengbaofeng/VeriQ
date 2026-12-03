@@ -1,4 +1,7 @@
-"""原生验收夹具的恢复判断必须保留所有访问项与保护标志，仅接受系统实际添加的自动继承回执而拒绝权限变化。"""
+"""Native acceptance fixture recovery checks must preserve all access entries and protection flags.
+
+Only auto-inheritance receipts actually added by the system are accepted, while permission changes are rejected.
+"""
 
 import importlib
 import json
@@ -11,7 +14,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-# 两份独立字串来自真实运行的原始证据，保留有效与继承访问项顺序，不能通过测试中的归一化推导预期结果。
+# The two independent strings come from raw evidence of real runs, preserving effective and inherited
+# access-entry order; expected results must not be derived through normalization in the test.
 D1_EXPECTED = (
     "D:(A;;FA;;;BA)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;SY)(A;OICIIOID;GA;;;CO)"
     "(A;OICIID;0x1200a9;;;BU)(A;CIID;LC;;;BU)(A;CIID;DC;;;BU)"
@@ -175,7 +179,10 @@ $results = @(foreach ($example in $examples) {
 
 @pytest.fixture(scope="module", name="comparisons")
 def _comparisons(tmp_path_factory: pytest.TempPathFactory) -> list[dict[str, Any]]:
-    """官方语法树只提取无系统调用的受信比较函数，以真实进程执行固定输入，不加载主脚本的账户与权限流程。"""
+    """The official syntax tree extracts only the trusted comparison function with no system calls.
+
+    Fixed inputs run in a real process without loading the main script's account and permission flows.
+    """
     runtime = importlib.import_module("comment_powershell").runtime_path()
     process = importlib.import_module("comment_powershell_process")
     directory = tmp_path_factory.mktemp("windows-harness-comparison")
@@ -211,7 +218,10 @@ def _comparisons(tmp_path_factory: pytest.TempPathFactory) -> list[dict[str, Any
 def test_source_dacl_comparison_preserves_exact_permissions(
     index: int, comparisons: list[dict[str, Any]]
 ) -> None:
-    """真实系统转换只能添加自动继承标志，访问项的主体、权限、顺序及保护或请求位发生任何变化都必须明确拒绝。"""
+    """A real system transformation may only add the auto-inheritance flag.
+
+    Any change to access-entry principal, rights, order, or protection/request bits must be explicitly rejected.
+    """
     _, _, _, accepted, exact, applied = CASES[index]
     result = comparisons[index]
     assert result["accepted"] is accepted

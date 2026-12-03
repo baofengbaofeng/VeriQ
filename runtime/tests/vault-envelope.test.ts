@@ -1,6 +1,7 @@
 /**
- * 凭据封装测试只使用内存中的合成密钥与载荷，通过真实标准加密核验认证绑定、大小边界及失败信息；不把独立算法测试描述为系
- * 统保险库或安装环境的持久化验收。
+ * Credential envelope tests use only synthetic in-memory keys and payloads, exercising real standard
+ * cryptography to verify authentication binding, size limits, and failure messages; they do not describe
+ * standalone algorithm tests as persistence acceptance of the system vault or an installation environment.
  */
 import assert from "node:assert/strict";
 import { createCipheriv, randomBytes } from "node:crypto";

@@ -1,4 +1,8 @@
-"""核验归档的当前发行头，在单一恢复事务内保留 VeriQ 物理版本行的内部编号及原始审计字段。"""
+"""Verify the archive's current release header.
+
+A single restore transaction preserves internal IDs and original audit fields of VeriQ physical
+version rows.
+"""
 
 import json
 from collections.abc import Mapping, Sequence
@@ -58,7 +62,10 @@ def _decode_row(line: str) -> dict[str, Any]:
 def decode_version_rows(
     source: Path, entry: Mapping[str, Any], expected_heads: Sequence[str]
 ) -> list[dict[str, Any]]:
-    """在连接数据库前验证版本快照形状、行数、主键和当前发行的全部迁移头，隔离破损或未经核对的归档载荷。"""
+    """Before connecting to the database, verify snapshot shape, row count, primary keys, and all migration heads.
+
+    Broken or unverified archive payloads are isolated.
+    """
     columns = entry.get("columns")
     if (
         not isinstance(columns, list)
@@ -99,7 +106,11 @@ def decode_version_rows(
 def restore_version_rows(
     connection: BaseDatabaseWrapper, columns: tuple[str, ...], rows: list[dict[str, Any]]
 ) -> None:
-    """用归档的真实版本行替换目标占位记录，保留源自增编号、操作者及微秒审计时间并与恢复事务一并提交。"""
+    """Replace target placeholder records with the archive's real version rows.
+
+    Source auto-increment IDs, operators, and microsecond audit times are preserved and committed
+    with the restore transaction.
+    """
     if len(columns) != len(_VERSION_COLUMNS) or set(columns) != _VERSION_COLUMNS:
         raise ValueError("BACKUP_COLUMNS_INCOMPATIBLE")
     if not rows or any(row.keys() != _VERSION_COLUMNS for row in rows):

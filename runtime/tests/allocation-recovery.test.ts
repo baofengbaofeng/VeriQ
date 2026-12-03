@@ -84,7 +84,8 @@ function originalJournal(f: Fixture): Journal {
 }
 
 /**
- * 子进程从真实领取入口开始，只在可观察的文件系统或传输边界中断；重启前由父进程直接检查已经写下的文件。
+ * The child process starts from the real claim entry point and is interrupted only at an observable filesystem or
+ * transport boundary; before restart, the parent process directly checks the files already written.
  */
 function runChild(f: Fixture, phase: "work" | "second-staging" | "journal-error" | "download") {
     const script = `
@@ -162,7 +163,8 @@ function runChild(f: Fixture, phase: "work" | "second-staging" | "journal-error"
 }
 
 /**
- * 重启仍使用真实监管器，传输只提供类型化的远端响应并记录请求；监管器的启动调用由观察器核对。
+ * Restart still uses the real supervisor, while transport only provides typed remote responses and records
+ * requests; the observer checks the supervisor's startup invocation.
  */
 function restart(
     t: TestContext,

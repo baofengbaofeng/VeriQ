@@ -1,6 +1,8 @@
 /**
- * 显式线程构造故障分别检查实际首实例管道释放和 TSFN 对事件循环的引用释放，避免一个失败掩盖另一个资源事实；测试只启动独
- * 立自有 Agent 角色进程，故障注入不是自然 Windows 资源耗尽或正式构建行为。
+ * The explicit thread-construction faults respectively check release of the actual first-instance pipe and of the TSFN
+ * reference to the event loop, so one failure does not hide the other resource fact; the test launches only an
+ * independent owned Agent role process, and fault injection is not natural Windows resource exhaustion or production
+ * build behavior.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -17,8 +19,10 @@ const fault = fileURLToPath(new URL("../../build/native-tests/veriq_constructor_
 const product = fileURLToPath(new URL("../../build/Release/veriq_native.node", import.meta.url));
 
 /**
- * 两个独立场景都要求捕获精确注入标记并自然退出，首实例场景还必须在没有强制 GC 的情况下立即重新绑定同一端点；execFile
- * 的既有五秒保护只清理该自有子进程，发生超时或强制结束仍是测试失败。
+ * Both independent scenarios require capturing the exact injection marker and exiting naturally, and the
+ * first-instance scenario must also immediately rebind the same endpoint without a forced GC; execFile's existing
+ * five-second protection only cleans up that owned child process, and a timeout or forced termination still fails the
+ * test.
  */
 for (const scenario of [
     { name: "Windows failed pipe constructor releases its first instance before GC", rebind: true },
@@ -97,9 +101,10 @@ for (const scenario of [
             else {
                 try {
                     /**
-                     * 已独立证明自有宿主自然退出并通过全部资源断言后，文件系统仍可能短暂拒绝删除角色映像；仅用 Node 文
-                     * 档化的有限清理重试处理 EBUSY 等删除状态，不延长产品关闭预算或把重试当作进程退
-                     * 出证据。
+                     * After the owned host has independently been shown to exit naturally and pass all resource
+                     * assertions, the filesystem may still briefly refuse to delete the role image; only the bounded
+                     * cleanup retry documented by Node handles deletion states such as EBUSY, without extending the
+                     * product close budget or treating the retry as process-exit evidence.
                      */
                     await rm(root, {
                         recursive: true,

@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { AttemptBroker } from "../src/execution/broker.ts";
 
 /**
- * 使用真正的私有 Unix socket 观察后台控制命令回执，测试只缩短可配置的连接预算而不调整业务执行时限；服务器故意等待可控
- * 闸门，以区分已断开的客户端和仍在执行的命令。
+ * A real private Unix socket observes background control-command receipts; the test shortens only the
+ * configurable connection budget without adjusting the business execution deadline. The server deliberately waits
+ * on a controllable gate to distinguish a disconnected client from a command still executing.
  */
 async function observe(timeout: number | undefined, delayed: boolean) {
     const root = await mkdtemp("/tmp/veriq-broker-budget-");
@@ -56,8 +57,10 @@ async function observe(timeout: number | undefined, delayed: boolean) {
 }
 
 /**
- * 旧调用方不传第三参数时仍能收到原有封套，显式较长预算同样不会改变命令的认证或响应结构；只有短预算连接在命令闸门释放前
- * 关闭，连接关闭本身不表示命令被取消。
+ * An old caller that omits the third argument still receives the original envelope, and an explicitly longer
+ * budget likewise does not change command authentication or response structure; only a short-budget connection
+ * closes before the command gate is released, and connection closure itself does not mean the command was
+ * cancelled.
  */
 test("broker budget preserves existing calls and distinguishes timeout from cancellation", async () => {
     assert.equal(JSON.parse((await observe(undefined, false)).received).value.executed, true);

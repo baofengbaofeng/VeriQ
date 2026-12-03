@@ -1,6 +1,8 @@
 /**
- * 桌面迁移测试通过实际有限派发器和真实私有文件验证用户入口，内存后端只替代宿主缺失的系统服务；结果仅包含完成与模式摘要
- * ，秘密必须继续由生产密文消费者读取，不能回传给渲染界面。
+ * Desktop migration tests verify the user entry through the actual bounded dispatcher and real private files, and
+ * the in-memory backend only replaces the system service missing from the host; results contain only completion and
+ * mode summaries, and secrets must continue to be read by the production ciphertext consumer and cannot be sent
+ * back to the rendering UI.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,8 +17,10 @@ import type { VaultKeyBackend } from "../../runtime/src/credentials/backend.ts";
 import { assertAgentReconfigurationAllowed } from "../src/shared/credential-status.ts";
 
 /**
- * 控制源切换保护从主进程提取后仍须保留原有三个拒绝条件及固定错误，空后台才允许后续设置操作；测试直接调用被主进程消费的
- * 同一策略，不导入带窗口和进程启动副作用的 Electron 入口。
+ * After the control-source switch protection is extracted from the main process it must keep the original three
+ * rejection conditions and the fixed error, and only an empty background allows subsequent settings operations; the
+ * test calls the same policy consumed by the main process directly without importing the Electron entry that has
+ * window and process-startup side effects.
  */
 test("Agent reconfiguration preserves existing active online and enrolled guards", () => {
     assert.doesNotThrow(() => assertAgentReconfigurationAllowed({ active: null, online: false }));
@@ -27,8 +31,10 @@ test("Agent reconfiguration preserves existing active online and enrolled guards
 });
 
 /**
- * 未传入保险库上下文的源码档案仍使用 device.json 的真实缺文件结果表示尚未绑定，收紧系统异常分类不能阻止首次登记；后续
- * 缺失引擎库存的明确路径证明请求已越过凭据前检，而不是把设备缺席异常直接抛回。
+ * A source profile without a passed vault context still uses the real missing-file result of device.json to
+ * indicate that enrollment has not happened, and tightening the system exception classification cannot block first
+ * enrollment; the subsequent explicit path with missing engine inventory proves the request has passed the
+ * credential precheck rather than the device-absence exception being thrown straight back.
  */
 test("DesktopAgent preserves a genuinely unenrolled source profile", async () => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), "veriq-desktop-unenrolled-")));
@@ -120,8 +126,10 @@ test("DesktopAgent exposes explicit migration through its guarded finite dispatc
 });
 
 /**
- * GUI 的初始化恢复必须经过同一个有限命令门闩，测试后端首写确实丢失且未产生业务密文；派发完成仅返回非秘密模式摘要，再用
- * 真实消费者验证新版本可用，不能靠按钮回显声称缺失主密钥已恢复。
+ * GUI initialization recovery must pass the same bounded command latch, and the test backend first write genuinely
+ * gets lost and produces no business ciphertext; dispatch returns only a non-secret mode summary on completion, and a
+ * real consumer then verifies the new version is usable, so a button echo alone cannot claim a missing master key
+ * has been recovered.
  */
 test("DesktopAgent exposes explicit empty key initialization recovery", async () => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), "veriq-desktop-initialization-")));
@@ -199,8 +207,10 @@ test("DesktopAgent exposes explicit empty key initialization recovery", async ()
 });
 
 /**
- * 状态可达不意味着凭据可消费，真实密文档案在后端锁定、不可用或未知异常时必须保持原密钥与文件；测试逐次轮询验证有限错误
- * 投影及秘密不外泄，再恢复同一后端读取原设备，不能用新建空档案把失败伪装为未绑定。
+ * Status being reachable does not mean credentials are consumable; with a real ciphertext profile where the backend
+ * is locked, unavailable or throws an unknown exception, the original key and files must be preserved; the test
+ * polls repeatedly to verify the bounded error projection and that secrets do not leak, then restores the same
+ * backend to read the original device, and a newly created empty profile cannot disguise the failure as unenrolled.
  */
 test("DesktopAgent keeps credential failures visible without exposing secrets or replacing keys", async () => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), "veriq-desktop-locked-")));
@@ -267,8 +277,10 @@ test("DesktopAgent keeps credential failures visible without exposing secrets or
                 device?: unknown;
             };
             /**
-             * 后端服务自身的条目缺失不能证明设备登记不存在，必须同时核对公开状态、控制源保护和登记前检的真实结果；引擎
-             * 故意缺失以识别越过凭据前检的路径，不能把后续诊断失败当作安全拒绝。
+             * A missing entry in the backend service itself cannot prove device enrollment does not exist, and the
+             * public status, control-source protection and the real precheck result must be checked together; the
+             * engine is deliberately missing to identify a path that passes the credential precheck, and a later
+             * diagnosis failure cannot be taken as a security rejection.
              */
             if (mode === "enoent") {
                 let reconfigurationAllowed = true;
@@ -324,8 +336,10 @@ test("DesktopAgent keeps credential failures visible without exposing secrets or
             message: "ALREADY_ENROLLED",
         });
         /**
-         * 活跃档案丢失外部密钥之后仍保留登记密文和原代际，显式空初始化恢复必须拒绝并保持零次新写钥；重新提供原密钥才可
-         * 读回同一身份，不能把恢复按钮作为业务凭据重建入口。
+         * After an active profile loses the external key it still keeps the enrollment ciphertext and original
+         * generation, and explicit empty-initialization recovery must reject while keeping zero new key writes; only
+         * re-providing the original key can read back the same identity, and the recovery button cannot become a
+         * business credential rebuild entry point.
          */
         const originalKeys = new Map(keys);
         keys.clear();
@@ -346,8 +360,10 @@ test("DesktopAgent keeps credential failures visible without exposing secrets or
         assert.deepEqual(await store.load(), config);
 
         /**
-         * 凭据故障投影的捕获范围不得扩展到资源目录或执行数据库，真实损坏必须继续拒绝整个状态读取；这些场景只改当前测试
-         * 的私有临时档案，验证完成由外层清理而不触碰任何宿主证据。
+         * The capture scope of the credential failure projection must not extend to resource directories or execution
+         * databases, and genuine corruption must still reject the whole status read; these scenarios change only the
+         * current test's private temporary profile, and verification cleanup is done by the outer layer without
+         * touching any host evidence.
          */
         await writeFile(join(directory, "desktop-bundles.json"), "{", { mode: 0o600 });
         await assert.rejects(agent.dispatch({ operation: "status" }), SyntaxError);

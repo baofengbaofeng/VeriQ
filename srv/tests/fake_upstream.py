@@ -1,4 +1,7 @@
-"""为回环上游替身提供真实 HTTP 请求及响应，并复用 Uvicorn 的监听和关闭流程。"""
+"""Provide real HTTP requests and responses for the loopback upstream stand-in.
+
+Reuse Uvicorn's listen and shutdown flow.
+"""
 
 import asyncio
 import json
@@ -14,7 +17,10 @@ from srv.config.asgi import ControlServer
 
 
 class _UpstreamProtocol(H11Protocol):
-    """模拟响应前断开，测试执行器无法把只有业务写入计数的请求当成已收到响应。"""
+    """Simulate disconnecting before responding.
+
+    The test executor cannot mistake a request that only counted a business write for a received response.
+    """
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -27,7 +33,10 @@ class _UpstreamProtocol(H11Protocol):
 
 
 def json_response(data, status=200):
-    """使用标准 JSON 转义保留原始供应商输出，包括供客户端拒绝的独立代理码点。"""
+    """Preserve the raw provider output with standard JSON escaping.
+
+    This includes lone surrogate code points that clients reject.
+    """
     return httpx.Response(
         status, content=json.dumps(data), headers={"content-type": "application/json"}
     )
@@ -37,7 +46,10 @@ def json_response(data, status=200):
 async def listen_upstream(
     handler: Callable[[httpx.Request], Awaitable[httpx.Response | None]], *, port: int = 0
 ) -> AsyncIterator[str]:
-    """等待回环服务就绪后提供其地址，处理器返回空值时在发出响应头之前断开连接。"""
+    """Wait for the loopback service to become ready, then provide its address.
+
+    When the handler returns empty, disconnect before sending response headers.
+    """
 
     async def app(scope, receive, send):
         body = bytearray()
@@ -60,7 +72,8 @@ async def listen_upstream(
         response = await handler(request)
         if response is None:
             scope["close_connection"]()
-            # 连接关闭会使 Uvicorn 唤醒下一次接收，待服务确认断开后再结束应用调用。
+            # Closing the connection makes Uvicorn wake the next receive; end the application call
+            # only after the service confirms the disconnect.
             await receive()
             return
         await send(

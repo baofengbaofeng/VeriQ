@@ -36,7 +36,8 @@ function controlledFixture() {
 }
 
 /**
- * 构建被撤销后仍可能迟到写出真实文件，删除必须等编译结束，测试后续流程则须在真正启动应用之前停止。
+ * The build may still write real files late after cancellation, so deletion must wait for compilation to finish,
+ * and the test's subsequent flow must stop before actually starting the app.
  */
 test("fixture cancellation drains a late build without starting Electron", async (t) => {
     const { fixture, abort, cleanup } = controlledFixture();
@@ -68,7 +69,8 @@ test("fixture cancellation drains a late build without starting Electron", async
 });
 
 /**
- * 以实际子进程代替迟到回执中的 Electron，并在关闭时确认夹具目录仍存在，避免删除已经启动的进程所需文件。
+ * A real child process stands in for the Electron in a late receipt, and close confirms the fixture directory
+ * still exists, so files needed by an already launched process are not deleted.
  */
 test("fixture cancellation closes an in-flight launch before removing its directory", async (t) => {
     const { fixture, abort, cleanup } = controlledFixture();

@@ -9,8 +9,9 @@ import { runBoundedAssetCli } from "../scripts/runtime-assets-ci-process.mjs";
 import { bindPinnedPnpm, classifyCommandResult, collectLayoutMetadata } from "../scripts/runtime-dependency-layout.mjs";
 import { runStages } from "../../.github/scripts/production-layout.mjs";
 
-// 这些测试只使用测试自己创建的小文件与真实宿主子进程，验证生产布局调用方的失败关闭和物理事实，不把微型夹具当作真实 pnpm
-// 、原生 SDK 或目标 Runtime 验收结果。
+// These tests use only small files created by the test and real host subprocesses, verifying
+// fail-closed behavior and physical facts of the production layout caller, and do not treat miniature
+// fixtures as acceptance results for real pnpm, the native SDK, or the target Runtime.
 const fixture = async (body) => {
     const base = await mkdtemp(join(tmpdir(), "veriq-layout-test-"));
     try {
@@ -29,8 +30,9 @@ const nodeStage = (name, script, timeoutMs = 2000) => ({
     run: (command) => command(process.execPath, ["-e", script], process.cwd()),
 });
 
-// 真实退出零仍可能带有截断或关闭未知，调用方必须把这些正交事实逐一检查；手工翻转真实结果的单个字段只验证分类谓词，不替
-// 代已有进程管理器的行为测试。
+// A real exit zero may still carry truncation or unknown closure, and the caller must check these
+// orthogonal facts one by one; manually flipping a single field of a real result verifies only the
+// classification predicate and does not replace behavior tests of the existing process manager.
 test("classifies actual children and every success predicate", async () => {
     const result = await runBoundedAssetCli({
         executable: process.execPath,
@@ -59,8 +61,9 @@ test("classifies actual children and every success predicate", async () => {
     assert.equal(classifyCommandResult(absent), "FAIL");
 });
 
-// 每个失败阶段之后必须保留尚未执行状态，且捕获真实退出、管道溢出和期限事实；第二个阶段若被错误执行会产生清晰断言失败，
-// 不能通过伪造业务响应蒙混过关。
+// After each failure stage the not-yet-run status must be retained, and real exit, pipe overflow,
+// and deadline facts must be captured; if the second stage is wrongly executed it produces a clear
+// assertion failure and cannot sneak through with a fabricated business response.
 for (const [label, script, timeoutMs] of [
     ["exit", "process.exit(7)", 2000],
     ["stdout overflow", "process.stdout.write(Buffer.alloc(70000));", 2000],
@@ -80,8 +83,10 @@ for (const [label, script, timeoutMs] of [
     });
 }
 
-// 完整原始清单必须逐字节保留，同名同版本的嵌套包具有不同根与文件归属；每个输出引用都核对实际长度和摘要，防止成功结果仅
-// 留下不可复核的内存汇总或省略的清单。
+// The complete original manifest must be preserved byte for byte, and nested packages with the
+// same name and version have different roots and file ownership; every output reference is checked for
+// actual length and digest, preventing a successful result from leaving only an unreviewable
+// in-memory summary or an omitted manifest.
 test("keeps nested duplicate instances, original manifests, ownership and complete references", () =>
     fixture(async ({ root, evidenceDir }) => {
         const outer = join(root, "node_modules/pkg"),
@@ -115,8 +120,10 @@ test("keeps nested duplicate instances, original manifests, ownership and comple
         assert.equal(records.filter((entry) => entry.kind === "bin").length, 2);
     }));
 
-// 外部目标刻意放置无效清单，若观察器解引用目录或文件链接就会读到毒化字节并错误失败；合格结果仅保留链接原文和词法端点，
-// 不宣称目标内容或生产依赖边已经闭合。
+// An invalid manifest is deliberately placed at the external target, so if the observer
+// dereferences a directory or file link it reads poisoned bytes and fails incorrectly; a qualified
+// result retains only the raw link and lexical endpoint and does not claim the target content or that
+// production dependency edges are closed.
 test("does not follow poisoned links and maps workspace endpoints lexically", () =>
     fixture(async ({ base, root, evidenceDir }) => {
         const outside = join(base, "outside"),
@@ -146,8 +153,9 @@ test("does not follow poisoned links and maps workspace endpoints lexically", ()
         assert.equal(records.find((entry) => entry.path === "node_modules/poison").workspaceSource, null);
     }));
 
-// 生产上限只允许在测试中缩小，任何非法清单、计数、路径或正文超限都必须抛出而不能截断成成功；同时核验未知选项和超大限额
-// 不会偷偷关闭默认保护。
+// Production limits may only be reduced in tests, and any illegal manifest, count, path, or content
+// overflow must throw rather than truncate into success; the test also verifies that unknown options
+// and oversized limits do not quietly disable default protections.
 for (const [label, setup, limits] of [
     ["malformed manifest", async (root) => writeFile(join(root, "package.json"), "{"), {}],
     [
@@ -171,8 +179,10 @@ for (const [label, setup, limits] of [
         }));
 }
 
-// 模块导入必须没有命令、目录或日志副作用，子进程在空白目录中导入真实模块后只输出目录项；这能捕获意外顶层生产入口而不执
-// 行网络获取、pnpm 安装或真实工作流。
+// Module import must have no command, directory, or journal side effects, and the subprocess
+// imports the real module in an empty directory and outputs only directory entries; this catches
+// accidental top-level production entries without performing network fetches, pnpm installs, or a
+// real workflow.
 test("import is inert in an empty working directory", () =>
     fixture(async ({ root }) => {
         const target = pathToFileURL(join(import.meta.dirname, "../scripts/runtime-dependency-layout.mjs")).href;
@@ -193,8 +203,9 @@ test("import is inert in an empty working directory", () =>
         assert.deepEqual(await readdir(root), []);
     }));
 
-// stderr 超限不会主动杀死子进程，因此真实零退出仍然能携带截断事实；此用例直接覆盖调用方曾容易遗漏的组合，并确认阶段不能
-// 因为退出零而准许后续观察执行。
+// Stderr overflow does not actively kill the subprocess, so a real zero exit can still carry
+// truncation facts; this case directly covers a combination the caller once easily missed and
+// confirms that a stage cannot admit subsequent observation execution merely because of exit zero.
 test("actual exit zero with truncated stderr still blocks later stages", async () => {
     const journal = await runStages({
         stages: [
@@ -211,8 +222,10 @@ test("actual exit zero with truncated stderr still blocks later stages", async (
     );
 });
 
-// 成功流水线的开始和结束事件均应可持久化，期限已过时不接纳任何新命令；两种真实调用共同验证 journal 不是事后猜测，且整体
-// 期限不能被每个阶段重新计时而延长。
+// Both the start and end events of a successful pipeline should be persistable, and no new
+// command is admitted after the deadline; two real calls together verify that the journal is not
+// after-the-fact guessing and that the overall deadline cannot be extended by restarting the timer at
+// each stage.
 test("journals actual transitions and refuses expired overall admission", async () => {
     const events = [];
     const success = await runStages({
@@ -237,8 +250,10 @@ test("journals actual transitions and refuses expired overall admission", async 
     );
 });
 
-// 缩小单块 JSON 预算迫使普通文件事实分成多块，完整文件路径集合仍必须全部存在；每块独立可解析并核验摘要，证明分块不是静
-// 默丢弃尾部成员的另一种截断方式。
+// Reducing the single-chunk JSON budget forces regular-file facts to split into multiple chunks,
+// and the complete file path set must still all be present; each chunk parses independently and its
+// digest is verified, proving chunking is not another form of truncation that silently drops tail
+// members.
 test("chunks inventories without omissions under a reduced JSON budget", () =>
     fixture(async ({ root, evidenceDir }) => {
         for (let index = 0; index < 16; index++) await writeFile(join(root, `file-${index}`), "body");
@@ -260,8 +275,10 @@ test("chunks inventories without omissions under a reduced JSON budget", () =>
         assert.equal(new Set(records.filter((entry) => entry.kind === "file").map((entry) => entry.path)).size, 16);
     }));
 
-// 工作区端点不接受根外或非规范路径，包入口清单也不能借链接从外部读入；失败发生在内容解引用之前，输入根与证据根重叠时同
-// 样拒绝，避免将新输出再次当作被观察的源成员。
+// Workspace endpoints do not accept out-of-root or non-canonical paths, and a package entry
+// manifest cannot be read from outside through a link; failure occurs before content dereference,
+// and overlapping input and evidence roots are likewise rejected, preventing new output from being
+// treated again as an observed source member.
 test("rejects linked package manifests and invalid workspace boundaries", () =>
     fixture(async ({ base, root, evidenceDir }) => {
         await assert.rejects(
@@ -284,8 +301,11 @@ test("rejects linked package manifests and invalid workspace boundaries", () =>
         await assert.rejects(collectLayoutMetadata({ root, evidenceDir, workspaceRoots: [] }));
     }));
 
-// 关闭未知夹具先由实际持有管道的进程发送 nonce 与身份确认，再让直接子进程退出零；控制器只能在捕获同一 READY 后判断关闭
-// 事实，启动未达条件会明确失败，不能把任意短期限当作继承管道已经建立的证明。
+// The unknown-close fixture first has the process actually holding the pipes send a nonce and
+// identity confirmation, then lets the direct child exit zero; the controller may judge the closure
+// fact only after capturing the same READY, and startup that does not meet the condition fails
+// explicitly, so an arbitrarily short deadline cannot be treated as proof that inherited pipes were
+// established.
 const inheritedPipeFixture = async (delayMs) => {
     const root = await mkdtemp(join(tmpdir(), "veriq-layout-pipe-")),
         nonce = randomUUID();
@@ -293,8 +313,10 @@ const inheritedPipeFixture = async (delayMs) => {
         releasePath = join(root, "release.json"),
         donePath = join(root, "done.json"),
         errorPath = join(root, "error.json");
-    // 三个握手标记都先完整写入同目录临时文件再 rename 发布，读取者只能见到缺失或完整 JSON；这防止 release 的创建与写入
-    // 窗口被继承者误判成解析失败，同时保留真实异常文件而不把清理错误吞掉。
+    // All three handshake markers are first fully written to a same-directory temporary file and then
+    // renamed for publication, so a reader sees either a missing file or complete JSON; this prevents
+    // the release creation and write window from being misjudged as a parse failure by the inheritor,
+    // while retaining a real exception file without swallowing cleanup errors.
     const inheritor =
         `
         const fs = require("node:fs");
@@ -387,8 +409,10 @@ const inheritedPipeFixture = async (delayMs) => {
     } catch (error) {
         primaryError = error;
     } finally {
-        // release 文件只对本次 nonce 生效，DONE 在继承的两个描述符真实关闭之后写入；条件轮询有独立短期限，失败时保留夹
-        // 具并报告未知，不能在仍可能存在 writer 时递归删除以制造清理成功表象。
+        // The release file is effective only for the current nonce, and DONE is written only after the two
+        // inherited descriptors are actually closed; conditional polling has an independent short deadline,
+        // and on failure the fixture is retained and reported as unknown rather than recursively deleting
+        // while a writer may still exist to manufacture a cleanup-success appearance.
         const end = Date.now() + 2000;
         try {
             await writeFile(releasePath + ".tmp", JSON.stringify({ nonce }));
@@ -445,12 +469,16 @@ const inheritedPipeFixture = async (delayMs) => {
 
 test("actual unknown close follows actual inheritor READY", () => inheritedPipeFixture(0));
 
-// 额外的真实启动延迟超过旧夹具的一百二十毫秒，但不会改变生产期限或进程关闭谓词；该场景只运行一次，必须先收到实际继承者
-// READY 再观察未知关闭，不依赖重复执行或操作系统专用跳过来取得绿色结果。
+// An extra real startup delay exceeds the old fixture's one hundred twenty milliseconds but does not
+// change the production deadline or process-close predicates; this scenario runs only once and must
+// receive READY from the actual inheritor before observing an unknown close, not relying on repeated
+// execution or OS-specific skips to obtain a green result.
 test("delayed startup establishes READY before unchanged unknown-close predicates", () => inheritedPipeFixture(250));
 
-// 真实固定版本的工具入口是 ESM loader 加 ESM bundle，兼容 CJS shim 不能推导出同名 dist 文件；微型夹具保留原始清单与实际
-// 文件摘要，但任何夹具包体都不执行，错误扩展名必须在真实文件读取时暴露。
+// The real pinned tool entry is an ESM loader plus an ESM bundle, and a compatible CJS shim
+// cannot derive a same-named dist file; the miniature fixture preserves the original manifest and
+// actual file digests, but no fixture package body is executed, and a wrong extension must surface
+// during real file reading.
 const pnpmFixture = (body) =>
     fixture(async ({ root, base }) => {
         const packageRoot = join(root, "pnpm");
@@ -481,8 +509,10 @@ test("binds pinned pnpm ESM files and complete original package identity", () =>
         }
     }));
 
-// 固定版本与入口声明的拒绝必须先于任何错误路径回退，所有负例在真实自有目录中改变一项事实；链接祖先、根外路径及不能读取
-// 为普通实现正文的对象均失败，而不是靠兼容 shim 或另一个 bundle 猜测成功。
+// Rejection of the pinned version and entry declarations must precede any error-path fallback, and
+// every negative case changes one fact in a real owned directory; linked ancestors, out-of-root
+// paths, and objects that cannot be read as a regular implementation body all fail, rather than
+// guessing success through a compatibility shim or another bundle.
 for (const [label, change, pattern] of [
     [
         "version",
@@ -568,8 +598,10 @@ for (const [label, change, pattern] of [
         }));
 }
 
-// 工具根必须位于调用者已经持有的前缀内，验证入口前后还受原阶段截止时间约束；这些边界只作用于工具绑定，不延长生产阶段预
-// 算，也不把绝对路径正常化当作对外部来源的访问许可。
+// The tool root must reside within a prefix the caller already owns, and verification before and
+// after the entry is still bounded by the original stage deadline; these boundaries apply only to
+// tool binding, do not extend the production stage budget, and do not treat absolute-path
+// normalization as permission to access an external source.
 test("rejects pinned pnpm root escape and expired binding deadline", () =>
     pnpmFixture(async ({ packageRoot, ownedRoot, base }) => {
         await assert.rejects(bindPinnedPnpm({ packageRoot, ownedRoot: join(base, "other") }), /PNPM_PACKAGE_BOUNDARY/);

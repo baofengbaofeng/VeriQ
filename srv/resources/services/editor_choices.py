@@ -1,4 +1,7 @@
-"""将编辑器工作副本转成带步骤范围的不可变选项，读取时数据库据此筛选并计算匹配总数。"""
+"""Convert the editor working copy into immutable options with step scopes.
+
+Database reads filter and compute the match total from them.
+"""
 
 from hashlib import sha256
 from typing import Any
@@ -22,7 +25,11 @@ FIELDS = {
 def project(
     rows: list[dict[str, Any]], raw_size: int, capacity: int
 ) -> tuple[list[dict[str, Any]], int]:
-    """从原始声明和步骤按编辑顺序登记候选；重复页面仅存首次声明位置，步骤内的网络来源独立去重。"""
+    """Register candidates from original declarations and steps in edit order.
+
+    A repeated page stores only its first declaration position, and network sources inside a step
+    deduplicate independently.
+    """
     invalid = Problem(400, "INVALID_REQUEST", "Invalid editor choice source")
     if len(rows) != 1 or not isinstance(rows[0], dict) or rows[0].get("id") != "editor":
         raise invalid
@@ -86,7 +93,8 @@ def project(
                 add("network", index, observer["id"])
                 add("requests", index, "request:" + observer["id"])
                 add("responses", index, "response:" + observer["id"])
-    # 步骤可以暂时没有标识或重复命名，修订的边界必须来自原始数组长度，不能根据候选名称推算。
+    # A step may temporarily lack an ID or repeat a name; revision bounds must come from the
+    # original array length, never inferred from candidate names.
     prepared.append(
         {
             "row_id": "editor",
@@ -99,7 +107,7 @@ def project(
 
 
 def scope_filters(field: str | None, index: int | None) -> tuple[tuple[str, ...], str]:
-    """共享编辑器的来源分类和步骤范围，查询后端各自将其映射到固定存储列。"""
+    """Share editor source classification and step scopes; query backends map them to fixed storage columns."""
     if (
         field is None
         or field not in FIELDS

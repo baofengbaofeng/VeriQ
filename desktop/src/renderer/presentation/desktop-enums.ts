@@ -1,5 +1,6 @@
 /**
- * 桌面控件只将有限产品枚举映射为当前语言，提交值仍保持原契约；未知值原样保留，避免猜测设备已在线或获信任。
+ * Desktop controls map only the limited product enums into the current language, and submitted values still follow the
+ * original contract; unknown values are kept as-is, avoiding guessing that a device is online or trusted.
  */
 export function desktopEnumLabel(value: string, language: "zh" | "en"): string {
     const labels: Record<string, readonly [string, string]> = {

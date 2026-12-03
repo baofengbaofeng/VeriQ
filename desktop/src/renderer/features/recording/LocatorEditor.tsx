@@ -22,7 +22,8 @@ const labels: Record<LocatorV1["by"], readonly [string, string]> = {
 };
 
 /**
- * 按显式类型创建独立定位配置，新增文本方式默认精确匹配；未知类型必须报错，不能回退成其它引擎。
+ * Creates an independent locator configuration by explicit type, with new text types defaulting to exact matching; an
+ * unknown type must error and cannot fall back to another engine.
  */
 export function newLocator(by: string): LocatorV1 {
     if (by === "role") return { by, role: "button", exact: true };
@@ -32,7 +33,8 @@ export function newLocator(by: string): LocatorV1 {
 }
 
 /**
- * 复用桌面共享构建的静态契约校验函数，避免 renderer 动态编译 Ajv，并补查固定选择器的引擎边界。
+ * Reuses the static contract validation function built by the desktop sharing to avoid dynamic Ajv compilation in the
+ * renderer, and additionally checks the engine boundary of the fixed selector.
  */
 export function validLocator(locator: LocatorV1): boolean {
     return (
@@ -42,7 +44,8 @@ export function validLocator(locator: LocatorV1): boolean {
 }
 
 /**
- * 桌面手工定位复用共享字段和下拉组件，保留非法输入与旧角色选值，以可见校验阻止无效配置加入草稿。
+ * Desktop manual locators reuse shared fields and dropdown components, retaining invalid input and old role selections,
+ * and use visible validation to prevent an invalid configuration from entering the draft.
  */
 export function LocatorEditor({ locator, change }: { locator: LocatorV1; change(locator: LocatorV1): void }) {
     const id = useId();

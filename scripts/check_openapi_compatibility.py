@@ -10,7 +10,10 @@ from urllib.parse import unquote, urlsplit
 
 
 def verify_references(document: Path, root: Path, visited: set[Path]) -> None:
-    """沿契约目录中的相对引用验证完整 schema 图，拒绝网络和越界路径，用已访问集合结束相同文档的循环引用。"""
+    """Verify the schema graph through relative references, rejecting network and out-of-scope paths.
+
+    The visited set ends cycles that reference the same document.
+    """
     document = document.resolve()
     if not document.is_relative_to(root):
         raise ValueError(f"Schema document escapes the contract directory: {document.name}")
@@ -44,7 +47,7 @@ def verify_references(document: Path, root: Path, visited: set[Path]) -> None:
 
 
 def main() -> int:
-    """将指定 Git 基线和当前检出的契约分别隔离校验并打包，再返回 oasdiff 对公开操作兼容性检查的实际退出状态。"""
+    """Bundle the Git baseline and current contracts separately, then return oasdiff's compatibility exit status."""
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("base", nargs="?", default="HEAD", help="baseline Git revision")
     args = parser.parse_args()

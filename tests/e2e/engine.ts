@@ -2,8 +2,12 @@ import { isAbsolute, resolve } from "node:path";
 import { loadRelease } from "../../runtime/src/execution/release.ts";
 
 /**
- * 测试启动器只能成组选择独立候选目录、版本与预期规范摘要，三个值全部来自运维测试环境；默认保留已记录的旧候选身份，
- * 覆盖时仍逐字节验证完整库存，不能让 renderer 或业务请求决定发行信任。
+ * The test launcher may select an independent candidate directory, version, and expected canonical digest only
+ * as a group.
+ *
+ * All three values come from the operations test environment; by default the recorded old candidate identity is
+ * kept, and overrides still verify the complete inventory byte by byte. The renderer or business requests must
+ * not decide release trust.
  */
 export async function testEngine(root: string, environment: NodeJS.ProcessEnv = process.env) {
     const supplied = [

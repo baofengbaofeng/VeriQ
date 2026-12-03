@@ -5,7 +5,8 @@ import { NativeOAuth } from "../src/main/auth/oauth.ts";
 import { transientOAuthStore } from "../src/main/auth/oauth-store.ts";
 
 /**
- * 桌面员工请求必须只使用宿主持有的访问令牌，登录流程不能把密码、Cookie 或 CSRF 当作原生授权的替代路径。
+ * Desktop employee requests must use only the access token held by the host, and the login flow cannot treat a
+ * password, Cookie or CSRF as a substitute for native authorization.
  */
 test("employee requests use OAuth and never browser credentials", async () => {
     let authorized = false;
@@ -56,7 +57,8 @@ test("employee requests use OAuth and never browser credentials", async () => {
 });
 
 /**
- * OAuth 未配置必须在启动系统浏览器前失败，旧平台的 Cookie 或任意匿名配置都不能使桌面隐式回退密码授权。
+ * An unconfigured OAuth must fail before the system browser is started, and an old platform Cookie or arbitrary
+ * anonymous configuration cannot make the desktop implicitly fall back to password authorization.
  */
 test("missing provider is an explicit failure without opening a browser", async () => {
     let opened = false;
@@ -85,7 +87,9 @@ test("sign-in keeps its existing guidance when OAuth discovery cannot connect", 
 });
 
 /**
- * 刷新授权终结时必须撤销当前窗口的用户、工作区和流，不能把保护库已清理而界面仍保留授权摘要当成正常在线。
+ * When refresh authorization terminates it must revoke the current window's user, workspace and streams, and a
+ * cleared protection store while the UI still retains an authorization summary cannot be treated as normally
+ * online.
  */
 test("refresh failure invalidates current host state", async () => {
     let invalidations = 0;
@@ -120,7 +124,8 @@ test("refresh failure invalidates current host state", async () => {
 });
 
 /**
- * 旧代次中迟到的刷新失败不得清理后来员工的新摘要，凭据失败的界面副作用必须与发起请求的代次绑定。
+ * A late refresh failure from an old generation must not clear a later employee's new summary, and UI side effects
+ * of a credential failure must be bound to the generation that started the request.
  */
 test("late refresh failure cannot invalidate a replacement identity", async () => {
     let reject!: (error: Error) => void;
@@ -156,7 +161,8 @@ test("late refresh failure cannot invalidate a replacement identity", async () =
 });
 
 /**
- * 缺少真实系统加密能力时开发内存记录和正式持久记录都必须失败，不能以数据未落盘为理由保留明文后备。
+ * When real system encryption capability is missing, both development in-memory records and production durable
+ * records must fail, and a plaintext fallback cannot be kept on the grounds that data has not been written to disk.
  */
 test("refresh credential storage rejects unavailable OS protection", async () => {
     const store = transientOAuthStore("https://platform.example", {

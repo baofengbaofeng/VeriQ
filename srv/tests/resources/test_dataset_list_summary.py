@@ -1,4 +1,7 @@
-"""资源列表摘要读取已保存草稿并与最新发布修订比较，测试经真实工作区、资源和发布接口验证可见结果。"""
+"""Resource-list summaries read the saved draft and compare it with the latest published revision.
+
+Tests verify visible results through real workspace, resource, and publish endpoints.
+"""
 
 from test_auth import login, setup
 from test_http_datasets import config
@@ -7,7 +10,10 @@ from test_workspace import client, new_member, workspace
 
 
 async def test_dataset_list_projects_current_saved_draft_and_publication_state(site):
-    """保存产生待发布提示，发布当前修订清除提示，再保存时列表显示新规模和草稿的实际保存时间。"""
+    """Saving produces an unpublished-changes hint, publishing the current revision clears it.
+
+    Saving again makes the list show the new scale and the draft's actual save time.
+    """
     owner, db = site
     await setup(owner)
     await login(owner)
@@ -23,7 +29,10 @@ async def test_dataset_list_projects_current_saved_draft_and_publication_state(s
     path = await create(owner, ws, "dataset", content)
 
     async def current():
-        """每个写入或发布步骤结束后再请求数据集列表，以列表返回的草稿规模和发布状态核对该步骤的结果。"""
+        """After each write or publish step, request the dataset list again.
+
+        Check the step's result using the draft scale and publication state returned by the list.
+        """
         response = await owner.get(url, params={"kind": "DATASET"})
         assert response.status_code == 200, response.text
         return response.json()["data"]["items"][0]
@@ -38,7 +47,8 @@ async def test_dataset_list_projects_current_saved_draft_and_publication_state(s
     }
     assert (await current())["datasetSummary"] == expected
 
-    # 草稿保存后尚无发布指针，提示也要出现。发布同一修订时应只清除提示，不改变该草稿的保存时间。
+    # After the draft is saved there is still no publish pointer, but the hint must appear. Publishing the
+    # same revision should clear only the hint without changing the draft's save time.
     doc["source"]["rows"].append({"key": "record", "values": {"label": "Hidden row value"}})
     saved = await owner.put(path + "/draft", json={"revision": 1, "content": content})
     assert saved.status_code == 200, saved.text
@@ -52,7 +62,8 @@ async def test_dataset_list_projects_current_saved_draft_and_publication_state(s
     assert item["status"] == "PUBLISHED" and item["latestVersionId"] == version["id"]
     assert item["datasetSummary"] == {**expected, "hasUnpublishedChanges": False}
 
-    # 已发布资源继续保持已发布状态，列表改为展示更新后的草稿规模，发布指针仍定位旧发布版本。
+    # The published resource stays published; the list switches to the updated draft scale, while the
+    # publish pointer still targets the old published version.
     doc["source"]["rows"].append({"key": "second", "values": {"label": "Another hidden row"}})
     saved = await owner.put(path + "/draft", json={"revision": 2, "content": content})
     assert saved.status_code == 200, saved.text
@@ -65,7 +76,10 @@ async def test_dataset_list_projects_current_saved_draft_and_publication_state(s
 
 
 async def test_dataset_summary_preserves_pages_legacy_shape_and_workspace_access(site):
-    """游标仅返回本工作区命中的数据集，V1 按静态表计算，树和远程数据集保留各自的计数语义。"""
+    """The cursor returns only datasets matched in this workspace.
+
+    V1 is computed as a static table, while tree and remote datasets keep their own counting semantics.
+    """
     owner, _ = site
     await setup(owner)
     await login(owner)
@@ -98,7 +112,8 @@ async def test_dataset_summary_preserves_pages_legacy_shape_and_workspace_access
 
     url = f"/api/v1/workspaces/{ws}/resources"
     async with client(owner, "@".join(("member", "example.com"))) as viewer:
-        # 查看者继承同一工作区草稿读取权限。跨工作区访问前置失败，不能从统计数据侧面获得资源信息。
+        # The viewer inherits the same workspace's draft-read permission. Cross-workspace access fails at the
+        # precondition and cannot obtain resource information indirectly from statistics.
         assert (
             await viewer.get(url.replace(ws, foreign), params={"kind": "DATASET"})
         ).status_code == 403

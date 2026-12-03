@@ -1,4 +1,7 @@
-"""登记执行计划及 Runtime 的员工只读工具，供操作者选择目标版本和设备时获取有权查看的摘要字段。"""
+"""Register employee read-only tools for execution plans and Runtime.
+
+Operators can obtain authorized summary fields when choosing target versions and devices.
+"""
 
 from __future__ import annotations
 
@@ -57,7 +60,10 @@ _RUNTIME = {
 def _runtimes(
     alias: str, employee_id: str, workspace: WorkspaceRow, args: JsonObject
 ) -> JsonObject:
-    """在已核验员工的当前设备范围内筛选和取页，仅公开工具需要的能力与可用的投递状态。"""
+    """Filter and page within the verified employee's current device scope.
+
+    Only capabilities the tool needs and available delivery states are exposed.
+    """
     page = page_args(args)
     excluded = [args["excludeStatus"]] if "excludeStatus" in args else []
     rows, _, visibility = workspace_runtime_rows(alias, employee_id, workspace)
@@ -84,7 +90,10 @@ def _runtimes(
 
 
 def _summary(plan: ExecutionPlanRow) -> JsonObject:
-    """列出执行选择的固定字段并关联计划编号与修订，省略环境变量和未纳入工具契约的数据。"""
+    """List fixed execution-selection fields and link the plan ID and revision.
+
+    Environment variables and data outside the tool contract are omitted.
+    """
     return {
         "planId": plan.business_id,
         "name": plan.name,
@@ -98,7 +107,10 @@ def _summary(plan: ExecutionPlanRow) -> JsonObject:
 
 
 def _plans(alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject) -> JsonObject:
-    """复用工作区执行计划目录的稳定分页，在固定工具投影中呈现名称、版本选择与调度策略。"""
+    """Reuse stable paging from the workspace execution plan catalog.
+
+    Names, version selections, and scheduling policy are presented in a fixed tool projection.
+    """
     page = page_args(args)
     rows, total = plan_page(
         alias, workspace.business_id, page, archived=args.get("archived"), name=args.get("name")
@@ -107,12 +119,19 @@ def _plans(alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObj
 
 
 def _plan(alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject) -> JsonObject:
-    """在当前授权空间内按编号读取一个计划，和列表使用同一白名单排除计划变量。"""
+    """Read one plan by ID within the currently authorized space.
+
+    The same allowlist as the list excludes plan variables.
+    """
     return _summary(get_workspace_plan(alias, workspace.business_id, args["planId"]))
 
 
 def execution_operations() -> list[OrmReadOperation]:
-    """登记设备与执行计划的空间内查询，将设备派发摘要和不含变量值的计划字段提供给工具清单按需选择。"""
+    """Register in-workspace queries for devices and execution plans.
+
+    Device dispatch summaries and plan fields without variable values are offered to the tool
+    manifest for on-demand selection.
+    """
     return [
         orm_query_operation(
             "listRuntimes",

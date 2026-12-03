@@ -1,7 +1,8 @@
 /**
- * 线上真实业务夹具与 Mac source suite 共用同一冻结引擎、HTTP 控制夹具及上传摘要核验，Linux 仍验证内核全部后代范围；本
- * 入口保留原有失败、重试成功、丢失激活与受限 Trace 回归，不依赖任何付费模型或
- * 外部平台。
+ * The real online business fixture shares the same frozen engine, HTTP control fixture, and upload digest
+ * verification with the Mac source suite, while Linux still verifies the kernel's full descendant scope; this
+ * entry preserves the existing failure, retry-success, lost-activation, and restricted Trace regressions, without
+ * depending on any paid model or external platform.
  */
 import { test } from "node:test";
 import { mkdtemp, writeFile, rm, realpath, symlink } from "node:fs/promises";
@@ -17,8 +18,10 @@ test(
 );
 
 /**
- * 实际在线 Attempt 移除浏览器先决条件后仍走真实清单、租约与受控执行器，必须在激活、业务凭据解析、身份查询及夹具调用之前
- * 失败关闭，不能让缺失浏览器的错误延迟到已经产生业务副作用之后。
+ * A real online Attempt, with the browser prerequisite removed, still goes through the real manifest, lease, and
+ * controlled executor, and must fail closed before activation, business credential resolution, identity lookup,
+ * and fixture invocation; the missing-browser error must not be delayed until business side effects have already
+ * occurred.
  */
 test(
     "missing sandboxed browser fails an online Attempt before credentials or fixtures",
@@ -29,8 +32,9 @@ test(
 );
 
 /**
- * 可执行文件存在却无法启动 Chromium 时，真实 Playwright worker 必须在 SDK 请求业务凭据或夹具之前失败；实际 guardian
- * 已经派生，停止证明必须保留全部后代范围而不能回写为未启动进程。
+ * When the executable exists but Chromium cannot start, the real Playwright worker must fail before the SDK
+ * requests business credentials or fixtures; the actual guardian has already been derived, so the stop proof must
+ * preserve the full descendant scope and must not be rewritten as a process that never started.
  */
 test(
     "real browser launch rejection closes the owned Attempt before credentials or fixtures",
@@ -41,8 +45,10 @@ test(
 );
 
 /**
- * 有头 Linux 任务缺少本机会话显示连接时必须在启动前拒绝，测试只移除当前用例的显示变量并恢复原值，不能把有头选择静默
- * 降级成无头，也不能先向平台请求业务凭据再发现无法打开窗口。
+ * A headed Linux task lacking a local session display connection must be rejected before startup; the test
+ * removes only the current case's display variables and restores the original values. It must not silently
+ * downgrade the headed choice to headless, nor request business credentials from the platform before discovering
+ * that no window can be opened.
  */
 test("headed Attempt without a display fails before credentials or fixtures", { timeout: 180000 }, async () => {
     const previous = process.env.DISPLAY;
@@ -60,8 +66,10 @@ test("headed Attempt without a display fails before credentials or fixtures", { 
 });
 
 /**
- * Linux 受控 TEST 不能把现存无头专用可执行文件解释成有头浏览器，真实控制面与业务夹具仍须零认证和零副作用；候选只用于
- * 测试拒绝顺序，不能因为测试文件可执行就授予运行时发行或来源信任。
+ * A Linux controlled TEST must not interpret an existing headless-only executable as a headed browser; the real
+ * control plane and business fixture must still see zero authentication and zero side effects. The candidate is
+ * used only to test rejection ordering and must not grant runtime release or source trust just because the test
+ * file is executable.
  */
 test("headed shell alias fails before credentials or fixtures", { timeout: 180000 }, async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), "veriq-headed-shell-"));

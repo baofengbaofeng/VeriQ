@@ -13,8 +13,9 @@ addFormats.default(validator);
 validator.addSchema(desktopSchema);
 
 /**
- * 正常登录与资源查询必须映射到宿主拥有的固定路径，本组断言同时证明白名单提供实际业务能力，避免全部拒绝的空实现被当成通
- * 过安全验收的实现。
+ * Normal login and resource queries must map to fixed paths owned by the host, and this set of assertions also
+ * proves that the allowlist provides actual business capability, so an empty implementation that rejects everything
+ * is not mistaken for a security-accepted one.
  */
 test("password login is excluded from the employee OAuth operation catalog", () => {
     assert.throws(
@@ -41,8 +42,9 @@ test("resource reads bind the selected workspace", () => {
 });
 
 /**
- * 来自渲染进程的同形恶意输入不得突破固定业务操作集合，未知字段和跨工作区请求均必须在网络发送前失败，而不是交给远端错误
- * 偶然阻止越权。
+ * Identically shaped malicious input from the renderer process must not break through the fixed business operation
+ * set, and unknown fields and cross-workspace requests must both fail before the network send instead of being
+ * accidentally blocked by a remote error.
  */
 test("arbitrary transport fields and device-token operations are rejected", () => {
     for (const value of [
@@ -73,7 +75,8 @@ test("foreign workspace is rejected before a resource request", () => {
 });
 
 /**
- * 桌面派生 DSL 校验应接受被测系统的 veriqId 定位器，并拒绝旧的 testId 拼写，确保定位语义来自当前权威定义。
+ * Desktop-derived DSL validation should accept the system under test's veriqId locator and reject the old testId
+ * spelling, ensuring the locator semantics come from the current authoritative definition.
  */
 test("generated locator accepts veriqId and rejects the retired testId spelling", () => {
     const validate = validator.getSchema(`${desktopSchema.$id}#/$defs/LocatorV1`);
@@ -83,7 +86,8 @@ test("generated locator accepts veriqId and rejects the retired testId spelling"
 });
 
 /**
- * 通过桌面白名单里的真实草稿操作验证数据集信封，合法表格通过，树形元数据不全的正文在发送网络请求之前被拒绝。
+ * Verify the dataset envelope through a real draft operation in the desktop allowlist: a valid table passes, and a
+ * body with incomplete tree metadata is rejected before any network request is sent.
  */
 test("desktop draft writes apply the V2 dataset schema", () => {
     const workspaceId = "00000000-0000-4000-8000-000000000001";
@@ -98,7 +102,8 @@ test("desktop draft writes apply the V2 dataset schema", () => {
 });
 
 /**
- * 维护令牌元数据应保留五项合法操作组成的当前清单，同时继续拒绝重复项和超出已批准容量的列表。
+ * Maintenance token metadata should keep the current list of five valid operations while continuing to reject
+ * duplicates and lists beyond the approved capacity.
  */
 test("generated maintenance token metadata admits the five allowed scopes", () => {
     const validate = validator.getSchema(`${desktopSchema.$id}#/$defs/api_ServiceTokenMetadata`);
@@ -203,7 +208,8 @@ test("updateDraft accepts CASE HTTP source arguments with a bound value", () => 
 });
 
 /**
- * 用真实创建及草稿保存路由验证内容恰好达到字节上限时可通过，超出一个多字节字符的文档不能借用信封余量。
+ * Use the real create and draft-save routes to verify that content exactly at the byte limit passes, and a document
+ * one multibyte character over cannot borrow envelope headroom.
  */
 test("desktop dataset creates and updates admit 10 MiB of content and reject excess UTF-8 bytes", () => {
     const workspaceId = "00000000-0000-4000-8000-000000000001";
@@ -269,7 +275,8 @@ test("desktop dataset creates and updates admit 10 MiB of content and reject exc
 });
 
 /**
- * 对话查询和提交跨过实际主进程策略解析；未知正文、假工作区和擅自附加确认正文都必须在构造任何网络请求前被拒绝。
+ * Conversation queries and submissions pass through actual main-process policy resolution; unknown bodies, fake
+ * workspaces and an unauthorized confirmation body must all be rejected before any network request is constructed.
  */
 test("conversation history and confirmation follow the typed Workspace policy", () => {
     const workspaceId = "00000000-0000-4000-8000-000000000001";
@@ -294,7 +301,8 @@ test("conversation history and confirmation follow the typed Workspace policy", 
 });
 
 /**
- * 对话流和手动命名使用实际宿主策略，流请求保留经过契约检查的正文，跨空间或超限正文在发出网络请求前拒绝。
+ * Conversation streaming and manual titling use actual host policy; a stream request keeps the body that passed
+ * the contract check, and cross-space or over-limit bodies are rejected before the network request is sent.
  */
 test("conversation streaming and manual titles follow the typed Workspace policy", () => {
     const workspaceId = "00000000-0000-4000-8000-000000000001";

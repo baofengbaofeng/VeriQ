@@ -1,8 +1,9 @@
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../components/collection-page";
 /**
- * 离线包页：按 Workspace 选择资源版本导出 Bundle，并下载已签发包（大小上限校验在适配器）。导出选择不可跨空间混合版本。
- * 使用 CloudBundleAdapter(selected)；未登录 Navigate 到 /login。
+ * Offline bundle page: selects resource versions per Workspace to export a Bundle and downloads signed bundles
+ * (size-limit checks live in the adapter). Export selections cannot mix versions across spaces.
+ * Uses CloudBundleAdapter(selected); unauthenticated users are Navigate'd to /login.
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -17,7 +18,8 @@ import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { CloudResourceAdapter, type Resource, type Version } from "../resources/adapters";
 import { CloudBundleAdapter, type BundleAdapter } from "./adapters";
 /**
- * 为当前授权空间绑定导出适配器与取消信号；空间切换后重新挂载表单，避免旧导出结果覆盖新空间。
+ * Binds the export adapter and cancellation signal to the currently authorized space; switching spaces remounts
+ * the form so stale export results cannot overwrite the new space.
  */
 export function BundlePage() {
     useAppLocale();
@@ -43,9 +45,9 @@ export function BundlePage() {
     );
 }
 /**
- * 拥有资源/版本多选与导出进度 UI；export 带 Idempotency-Key，download 触发浏览器保存。只读依赖 CloudResourceAdapter 列
- * 出版本；写路径仅
- * BundleAdapter.export/download。
+ * Owns the resource/version multi-select and export-progress UI; export carries an Idempotency-Key and download
+ * triggers the browser save. Read paths rely on CloudResourceAdapter to list versions; write paths go only through
+ * BundleAdapter.export/download.
  */
 export function BundleWorkspaceView({
     workspaceId,

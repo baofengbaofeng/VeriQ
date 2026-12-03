@@ -1,5 +1,6 @@
 /**
- * 同一缓存和工作区代次中的对话正文与顶栏共享读取许可。明确撤权时同步结束所有持有该许可的在途操作。
+ * Conversation bodies and the top bar in the same cache and workspace generation share a read permit; on explicit
+ * revocation, all in-flight operations holding that permit are ended synchronously.
  */
 import { useSyncExternalStore } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -14,7 +15,8 @@ function grant(): AgentWorkspaceRead {
 }
 
 /**
- * 持有一代工作区对话读取许可。正文和模型栏共用该控制器，但仍各自管理挂载寿命，局部卸载不撤销另一观察者。
+ * Holds one workspace generation's conversation read permit. The body and model bar share this controller but still
+ * manage their own mount lifetimes; a local unmount does not revoke another observer.
  */
 export class AgentWorkspaceReadAccess {
     private state = grant();
@@ -35,7 +37,9 @@ export class AgentWorkspaceReadAccess {
     };
 
     /**
-     * 只接受当前许可上的明确读取拒绝。先记录拒绝，再同步取消旧请求并移除该员工的对话缓存，确保通知时已无私有旧状态。
+     * Accept only an explicit read denial on the current permit. Record the denial first, then synchronously cancel
+     * old requests and remove this employee's conversation cache, ensuring no private stale state remains when
+     * notifying.
      */
     deny(expected: AgentWorkspaceRead, error: unknown) {
         if (expected !== this.state || expected.status !== "allowed" || !agentWorkspaceReadDenied(error)) return;
@@ -46,7 +50,8 @@ export class AgentWorkspaceReadAccess {
     }
 
     /**
-     * 调用方须先通过实际的会话目录读取核验授权。恢复只替换该次重试观察到的拒绝快照，晚回执不能恢复更新的拒绝。
+     * The caller must first verify authorization through an actual session directory read. Restore replaces only the
+     * denial snapshot observed by that retry; a late receipt cannot restore a newer denial.
      */
     restore(expected: AgentWorkspaceRead) {
         if (expected !== this.state || expected.status !== "denied") return;
@@ -62,7 +67,8 @@ const cacheReads = new WeakMap<
 >();
 
 /**
- * 外部空间信号标识当前空间代次；未提供信号的独立挂载仍由所有者、工作区和查询客户端隔离。
+ * The outer space signal identifies the current space generation; a standalone mount without a signal is still
+ * isolated by owner, workspace, and query client.
  */
 export function agentWorkspaceReadAccess(cache: QueryClient, workspaceId: string, owner: string, parent?: AbortSignal) {
     let scopes = cacheReads.get(cache);
@@ -85,7 +91,8 @@ export function agentWorkspaceReadAccess(cache: QueryClient, workspaceId: string
 }
 
 /**
- * 当前挂载订阅同一组所有者与工作区的许可快照。React 严格模式重放只重建订阅，已确认的读取拒绝仍由原作用域持有。
+ * The current mount subscribes to the permit snapshot for the same owner and workspace. A React strict-mode replay
+ * only rebuilds the subscription, while the confirmed read denial is still held by the original scope.
  */
 export function useAgentWorkspaceReadAccess(workspaceId: string, owner: string, parent?: AbortSignal) {
     const access = agentWorkspaceReadAccess(useQueryClient(), workspaceId, owner, parent);

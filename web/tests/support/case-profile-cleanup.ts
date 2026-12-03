@@ -1,13 +1,15 @@
 /**
- * 用例发布浏览器测试的正文和清理必须分别结算，避免清理异常覆盖原始业务错误；本模块仅处理测试恢复目录及有限停止摘要，不
- * 启动、终止或模拟任何 Runtime 进程。
+ * The body and cleanup of the case-publish browser test must settle separately, so a cleanup error never
+ * masks the original business error. This module handles only the test recovery directory and bounded stop
+ * summaries; it does not start, terminate, or simulate any Runtime process.
  */
 import { readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 /**
- * JavaScript 允许直接抛出 undefined，因此错误存在性由独立布尔字段表达；正文和清理都失败时保留两项原始对象及主因，单项
- * 失败则原样抛出，绝不在 finally 中改变控制流。
+ * JavaScript allows throwing undefined directly, so error presence is expressed by separate boolean fields.
+ * When both body and cleanup fail, keep both original objects and the primary cause; when only one fails,
+ * rethrow it unchanged, and never alter control flow in finally.
  */
 export async function withCleanup(body: () => Promise<void>, cleanup: () => Promise<void>): Promise<void> {
     let bodyFailed = false;
@@ -20,8 +22,9 @@ export async function withCleanup(body: () => Promise<void>, cleanup: () => Prom
         bodyFailed = true;
         bodyError = error;
     }
-    // 清理必须执行一次，即使正文抛出了非 Error 值；不通过 truthy 判断或重新构造 Error 对象判断主因，这样调用方仍能区分
-    // 原始断言失败与停止结算失败。
+    // Cleanup must run exactly once, even if the body throws a non-Error value; do not decide the primary
+    // cause with a truthy check or a reconstructed Error object, so callers can still distinguish an
+    // original assertion failure from a stop-settlement failure.
     try {
         await cleanup();
     } catch (error) {
@@ -37,8 +40,10 @@ export async function withCleanup(body: () => Promise<void>, cleanup: () => Prom
 }
 
 /**
- * 私有恢复目录只能在每份已有进程日志均明确 STOPPED、有限摘要成功写入之后删除；目录确实不存在可视为没有日志，读取失败、
- * 格式异常、写入失败及未知停止状态都保留现场并失败关闭。
+ * The private recovery directory may be removed only after every existing process journal explicitly says
+ * STOPPED and the bounded summary has been written successfully. A genuinely missing directory counts as no
+ * journals; read failures, malformed content, write failures, and unknown stop states all preserve the
+ * scene and fail closed.
  */
 export async function cleanupCaseProfile(profile: string, evidencePath: string): Promise<void> {
     let entries: string[];
@@ -55,8 +60,9 @@ export async function cleanupCaseProfile(profile: string, evidencePath: string):
         try {
             journal = JSON.parse(source);
         } catch {
-            // JSON.parse 的默认错误可能引用原文，不能把恢复文件中的敏感字段写入测试日志；这里仅给出私有目录位置，原始文
-            // 件留在该目录供获授权的操作者核对。
+            // JSON.parse's default error may quote the source, so never write sensitive fields from the recovery
+            // files into test logs; report only the private directory location and leave the original files
+            // there for an authorized operator to inspect.
             throw new Error("Invalid Agent process journal; private profile retained at " + profile);
         }
         if (
@@ -70,8 +76,9 @@ export async function cleanupCaseProfile(profile: string, evidencePath: string):
             !["SPAWNING", "RUNNING", "STOPPED"].includes(journal.state)
         )
             throw new Error("Invalid Agent stop metadata; private profile retained at " + profile);
-        // 白名单摘要只保留标识、有限状态和整数 PID，不复制 nonce、凭证、租约或业务日志；未知状态不能被解释为 STOPPED，
-        // PID 缺失也不能被伪造为真实进程事实。
+        // The allowlisted summary keeps only identifiers, bounded states, and integer PIDs; it copies no nonce,
+        // credential, lease, or business log. An unknown state must not be interpreted as STOPPED, and a
+        // missing PID must not be fabricated into a real process fact.
         stops.push({
             attemptId: journal.attemptId,
             state: journal.state,

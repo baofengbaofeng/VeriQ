@@ -1,4 +1,8 @@
-"""在原调用的结算事务内，根据当前授权及公开契约验证模型回复，确认整个结果可存储后再赋值。"""
+"""In the original call's settlement transaction, validate the model reply.
+
+The reply is validated against current authorization and the public contract, and assigned only
+after confirming the whole result is storable.
+"""
 
 from typing import Any
 
@@ -37,7 +41,10 @@ from srv.workspaces.services.access_orm import workspace_actor
 
 
 def turn_data(row: AgentHistoryTurnRow) -> dict[str, Any]:
-    """公开已持久化的回复、工具步骤和脱敏思考摘要，并按存在标志省略并未实际记录的可选字段。"""
+    """Expose the persisted reply, tool steps, and redacted thinking summary.
+
+    Optional fields that were not actually recorded are omitted according to presence flags.
+    """
     return turn_payload(
         row.business_id,
         row.text,
@@ -60,7 +67,10 @@ def turn_data(row: AgentHistoryTurnRow) -> dict[str, Any]:
 def native_workspace_form(
     workspace: WorkspaceRow, employee: EmployeeRow, capability: str
 ) -> dict[str, str]:
-    """按当前工作区角色与归档状态核对表单入口，员工只有保有该领域的操作能力时才能收到入口。"""
+    """Check the form entry point against the current workspace role and archive state.
+
+    Employees receive an entry point only when they still hold the domain capability.
+    """
     permission, write = workspace_form_rule(capability, opening=True)
     scope = WorkspaceScope(workspace.business_id)
     Authorization.require(workspace_actor(employee.business_id, workspace), scope, permission)
@@ -82,7 +92,10 @@ def accept_stream(
     thinking: str | None,
     capability: str | None = None,
 ) -> None:
-    """在整个流式回复校验成功后一次赋值，契约拒绝时不留下部分回复、提议、报告编号或工具步骤。"""
+    """Assign once after the entire streaming reply validates.
+
+    A contract rejection leaves no partial reply, proposal, report ID, or tool step.
+    """
     if not isinstance(reply_text, str) or not reply_text.strip():
         raise Problem(422, "AGENT_OUTPUT_INVALID", "Conversation reply is empty")
     form = native_workspace_form(workspace, employee, capability) if capability else None
@@ -114,7 +127,10 @@ def accept_stream(
 def _run_reply(
     alias: str, workspace: WorkspaceRow, employee: EmployeeRow, identifiers: list[str]
 ) -> str:
-    """报告简述仅采用同一事务下当前授权的真实运行状态，避免模型提供替代编号或虚构执行结论。"""
+    """The report summary uses only real run states authorized in the same transaction.
+
+    The model cannot supply substitute IDs or fabricate execution conclusions.
+    """
     require_permission(workspace, employee, Permission.VIEW)
     lines = []
     for identifier in identifiers:
@@ -130,7 +146,10 @@ def _requested_report(
     prompt: str,
     available: set[str],
 ) -> tuple[str, str | None]:
-    """员工点名的运行必须在本轮可见报告范围，历史只有一个可见目标时才允许用它补全未明确的标识。"""
+    """A run named by the employee must be within this turn's visible report scope.
+
+    Only when history has exactly one visible target may it fill in an unspecified ID.
+    """
     chinese = any("\u4e00" <= character <= "\u9fff" for character in prompt)
     unavailable = (
         "无法核实指定运行。请核对运行 ID 和工作区访问权限。"
@@ -168,7 +187,10 @@ def accept_reply(
     context: dict[str, Any],
     thinking: str | None,
 ) -> None:
-    """根据原模型上下文、当前授权和持久业务事实准备完整答复，全部字段通过契约前不改写现有轮次。"""
+    """Prepare the complete reply from the original model context and persisted facts.
+
+    The existing turn is not modified until all fields pass the contract under current authorization.
+    """
     canonical_bytes(output)
     Draft202012Validator(agent_response_schema(), format_checker=FormatChecker()).validate(output)
     if not output["reply"].strip():

@@ -20,7 +20,8 @@ function deferred() {
 
 type Desktop = Parameters<typeof startTestDesktopClose>[0];
 /**
- * 测试直接创建的子进程在收到退出命令后正常结束，其后继进程继续持有所继承的标准流，文件标记只用来控制这个已知持有者。
+ * A child process created directly by the test exits normally after receiving a quit command, and its successor
+ * continues to hold the inherited standard streams; the file marker only controls this known holder.
  */
 test("a normal UI exit admits the next window while final recovery still requires both original drains", async () => {
     const directory = await mkdtemp(join(tmpdir(), "veriq-close-child-"));
@@ -103,7 +104,9 @@ test("a normal UI exit admits the next window while final recovery still require
 });
 
 /**
- * 回执的任一阶段失败都应保留原异常，已经成功的正常退出不能替换迟到的框架拒绝，异常退出也不能因标准流随后关闭而通过。
+ * Failure at any stage of the receipt should preserve the original exception; a successful normal exit cannot
+ * replace a late framework rejection, and an abnormal exit cannot pass just because the standard streams close
+ * afterwards.
  */
 for (const failure of ["confirmation", "early-framework", "late-framework", "abnormal-exit"] as const)
     test(`final teardown preserves ${failure}`, async () => {

@@ -1,4 +1,7 @@
-"""工作区设备目录先限定成员、所有权和共享范围，再执行状态、搜索及分页，写入复用安装锁和审计事务。"""
+"""The workspace device directory first limits members, ownership, and sharing scope, then applies status, search.
+
+Pagination; writes reuse the installation lock and audit transaction.
+"""
 
 from collections.abc import Callable
 from datetime import datetime
@@ -41,7 +44,10 @@ from srv.workspaces.native_access import authorize_workspace, record_workspace_a
 def runtime_directory_payload(
     binding: RuntimeBindingRow, grants: list[str], observed: datetime
 ) -> dict[str, Any]:
-    """为登记、设备自身和工作区目录构造统一投影，使用同一观测时间决定在线状态并附带已核验共享信息。"""
+    """Build a unified projection for enrollment, the device itself, and the workspace directory.
+
+    Using the same observation time to decide online status and attaching verified sharing information.
+    """
     runtime = binding.runtime
     return {
         "id": runtime.business_id,
@@ -80,10 +86,16 @@ def _users(grants: QuerySet[RuntimeGrantRow]) -> list[str]:
 
 
 class RuntimeDirectory(NativeAPIView):
-    """在同一数据库快照读取设备可见范围、授权名单与投递配置，返回可管理标记等公开目录字段。"""
+    """Read the device visible scope, grant list, and delivery configuration from the same database snapshot.
+
+    Returning public directory fields such as the manageable flag.
+    """
 
     def get(self, request: Request, workspace_id: str, runtime_id: str | None = None) -> Response:
-        """验证工作区查看权限后按所有权和共享范围读取一个设备，或在授权结果上筛选、计数和分页。"""
+        """After verifying workspace view permission, read one device by ownership and sharing scope, or filter, count.
+
+        Paginate over the authorization result.
+        """
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
         observed = now()
         rows, grants, visibility = workspace_runtime_rows(
@@ -123,7 +135,10 @@ class RuntimeDirectory(NativeAPIView):
 
 
 def runtime_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将工作区设备目录、共享、信任、凭据投递和撤销注册为生产 Django 方法回调，沿用员工鉴权。"""
+    """Register the workspace device directory, sharing, trust, credential delivery.
+
+    Revocation as production Django method callbacks, reusing employee authentication.
+    """
     view = RuntimeDirectory.as_view()
     return {
         ("runtimes", "GET"): view,
@@ -214,10 +229,16 @@ class _Empty(RequestSerializer[dict[str, Any]]):
 
 
 class RuntimeGrants(NativeAPIView):
-    """设备管理者可更新工作区共享和明确受众，改写共享范围的事务同时复位托管批准及凭据投递。"""
+    """A device manager can update workspace sharing and explicit audiences.
+
+    The transaction that rewrites the sharing scope also resets managed approval and credential delivery.
+    """
 
     def put(self, request: Request, workspace_id: str, runtime_id: str) -> Response:
-        """验证设备管理权和执行权限，解析工作区内有效受众，并在安装事务内保存授权及审计结果。"""
+        """Verify device management and execution permission, resolve valid workspace audiences, and save grants.
+
+        Audit results within the installation transaction.
+        """
         data = self.body(request, "RuntimeGrantWrite", _Grants)
         workspace, binding, grants = _mutation_target(
             request, workspace_id, runtime_id, manager=True
@@ -264,10 +285,16 @@ class RuntimeGrants(NativeAPIView):
 
 
 class RuntimeTrust(NativeAPIView):
-    """系统管理员更新设备信任前复核所有者，托管批准要求已开启工作区共享或已登记共享受众。"""
+    """A system administrator re-checks the owner before updating device trust.
+
+    Managed approval requires workspace sharing enabled or a registered sharing audience.
+    """
 
     def put(self, request: Request, workspace_id: str, runtime_id: str) -> Response:
-        """校验设备绑定与管理员角色，设置托管信任需所有者同意，同时开启凭据投递还须具有环境管理权。"""
+        """Validate the device binding and administrator role; setting managed trust requires owner consent.
+
+        Enabling credential delivery also requires environment management permission.
+        """
         data = self.body(request, "RuntimeTrustWrite", _Trust)
         workspace, binding, grants = _mutation_target(request, workspace_id, runtime_id)
         if not native_employee(request).system_admin:
@@ -293,10 +320,16 @@ class RuntimeTrust(NativeAPIView):
 
 
 class RuntimeDelivery(NativeAPIView):
-    """更新设备的显式凭据投递许可，开启时要求当前所有者仍有效且共享设备维持已批准的托管信任。"""
+    """Update the device's explicit credential delivery permission.
+
+    Enabling it requires the current owner to remain valid and the shared device to keep approved managed trust.
+    """
 
     def put(self, request: Request, workspace_id: str, runtime_id: str) -> Response:
-        """在当前工作区核对环境管理权，按新的投递设置复核共享与信任条件，并返回更新后的设备信息。"""
+        """Check environment management permission in the current workspace, re-check sharing.
+
+        Trust conditions under the new delivery setting, and return the updated device information.
+        """
         data = self.body(request, "RuntimeCredentialDeliveryWrite", _Delivery)
         workspace, binding, grants = _mutation_target(request, workspace_id, runtime_id)
         authorize_workspace(request, workspace_id, Permission.MANAGE_ENVIRONMENT, write=True)
@@ -325,10 +358,16 @@ class RuntimeDelivery(NativeAPIView):
 
 
 class RuntimeRevoke(NativeAPIView):
-    """设备管理者可重复提交撤销，在安装事务内让当前绑定和设备凭据授权失效，并关闭设备凭据投递。"""
+    """A device manager can revoke repeatedly, invalidating the current binding.
+
+    Device credential authorization within the installation transaction and disabling device credential delivery.
+    """
 
     def post(self, request: Request, workspace_id: str, runtime_id: str) -> Response:
-        """接受空请求对象并确认当前设备管理权，在安装事务写入撤销及首次审计，再返回设备目录表示。"""
+        """Accept an empty request object and confirm current device management permission, write the revocation.
+
+        First audit within the installation transaction, and return the device directory representation.
+        """
         self.body(request, "EmptyObject", _Empty)
         workspace, binding, grants = _mutation_target(
             request, workspace_id, runtime_id, manager=True

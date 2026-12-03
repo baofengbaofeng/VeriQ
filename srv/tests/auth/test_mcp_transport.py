@@ -1,4 +1,7 @@
-"""让真实授权服务和测试数据库共同验证 MCP 工作区发现、令牌生命周期及 HTTP 错误语义。"""
+"""Have a real authorization service and test database jointly verify MCP workspace discovery, token lifecycle.
+
+HTTP error semantics.
+"""
 
 from srv.operations.models import AuditRow
 from srv.persistence.django_orm import orm_alias
@@ -21,7 +24,7 @@ oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 @asynccontextmanager
 async def _serve_mcp(application, sockets):
-    """使用生产 ASGI 生命周期从真实回环地址提供同一 MCP SDK。"""
+    """Serve the same MCP SDK from a real loopback address using the production ASGI lifecycle."""
     server = Server(Config(application, access_log=False, log_config=None))
     task = asyncio.create_task(server.serve(sockets=sockets))
     try:
@@ -40,7 +43,10 @@ async def _serve_mcp(application, sockets):
 async def test_workspace_discovery_uses_rest_memberships(
     oauth_deployment, site, tmp_path
 ):
-    """从同一测试账号分别调用 REST 和 MCP，核对活动成员、归档和分页语义，并覆盖令牌拒绝。"""
+    """Call REST and MCP separately with the same test account, verifying active membership, archived.
+
+    Pagination semantics, and covering token rejection.
+    """
     c, db = site
     desktop_token, desktop_owner = await test_employee_oauth_http.authorize(
         c, oauth_deployment

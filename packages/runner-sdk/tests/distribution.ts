@@ -6,7 +6,8 @@ import { execFileSync } from "node:child_process";
 import ts from "typescript";
 import type { EngineDistribution } from "../../compiler/src/index.js";
 /**
- * 测试发行从真实 SDK 与契约源码编译出 JavaScript 和声明，再按实际本机解析结果封装依赖归档。
+ * The test distribution compiles JavaScript and declarations from the real SDK and contracts sources, then packages
+ * dependency archives according to actual local resolution results.
  */
 export function actualDistribution(root: string): EngineDistribution {
     const packages = resolve("../"),
@@ -84,7 +85,8 @@ export function actualDistribution(root: string): EngineDistribution {
         for (const dep of Object.keys(pkg.dependencies ?? {})) collect(dep, local ? join(packages, local) : dir);
     }
     collect("@veriq/runner-sdk", process.cwd());
-    // 从编译器包的位置解析 TypeScript 并加入离线依赖库存，供 T10 执行归档内的编译器时使用。
+    // Resolve TypeScript from the compiler package's location and add it to the offline dependency inventory, for T10
+    // to use when executing the compiler inside an archive.
     collect("typescript", join(packages, "compiler"));
     const files: Record<string, Uint8Array> = {},
         inventory: EngineDistribution["dependencies"] = [],

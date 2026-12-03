@@ -15,8 +15,9 @@ import { syncBuiltinESMExports } from "node:module";
 import { spawnSync } from "node:child_process";
 
 /**
- * 恢复夹具把正式日志和未发布临时对象真实写入同一私有目录，transport只记录对账声明；进程存在时仍由真实原生守护排空，任
- * 何临时成员都不能自行提供停止成功或未派生证明。
+ * The recovery fixture really writes the formal journal and unpublished temporary objects into the same private
+ * directory, and transport only records reconciliation declarations; when a process exists it is still drained by
+ * the real native guardian, and no temporary member can supply a stop-success or underived proof on its own.
  */
 async function fixture(root: string) {
     const directory = join(root, "attempts"),
@@ -242,7 +243,8 @@ for (const failure of ["write", "rename"]) {
 }
 
 /**
- * 夹具使用新分配的真实目录和所有者标记，以便恢复入口从持久日志判断停止状态，并直接检查两棵树里的文件字节。
+ * The fixture uses a newly allocated real directory and owner marker so the recovery entry can determine stop
+ * state from the persisted journal and directly check file bytes in both trees.
  */
 async function scratchFixture(root: string, tmp: string) {
     const f = await fixture(root);
@@ -430,7 +432,8 @@ for (const formerState of ["ready", "missing", "replaced", "interrupted", "recei
 }
 
 /**
- * 直接验证暂存处置时使用对应真实分配的已有未派生回执形状，另外的恢复测试覆盖从日志与进程记录推导停止证明。
+ * Direct verification of staging disposal uses the existing underived receipt shape for the corresponding real
+ * allocation, while other recovery tests cover deriving a stop proof from the journal and process records.
  */
 function unspawnedReceipt(attemptId: string) {
     return {

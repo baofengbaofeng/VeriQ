@@ -1,4 +1,8 @@
-"""流式对话只把完整的草稿组交给员工审阅，确认一次产生有序的真实资源回执，后续模型历史不含配置原文。"""
+"""Streaming conversation hands only complete draft groups to employee review.
+
+One confirmation produces ordered real resource receipts, and later model history excludes the original
+configuration.
+"""
 
 from copy import deepcopy
 import json
@@ -15,7 +19,11 @@ from srv.persistence.django_orm import orm_alias, run_orm_transaction
 
 
 async def test_review_one_batch_then_replay_its_ordered_receipts(site):
-    """受控供应商准备两个草稿后只得到项数，员工可核对完整内容，重复确认不能再创建资源或推动修订。"""
+    """After preparing two drafts the controlled provider receives only the item count.
+
+    Employees can inspect the full content, and repeated confirmation cannot create resources or advance
+    revisions again.
+    """
     client, db = site
     await setup(client)
     await login(client)

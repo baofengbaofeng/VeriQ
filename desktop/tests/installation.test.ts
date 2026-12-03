@@ -10,8 +10,9 @@ import { verifyUpdateEnvelope, type DesktopUpdate } from "../src/main/update.ts"
 import { desktopInventory } from "../scripts/desktop-inventory.mjs";
 
 /**
- * 每个用例生成仅供合成签名验证的临时发布者密钥与版本关系，不读取操作系统保险库或使用生产证书；fixture 只描述当前应用的
- * 本地信任输入，绝不冒充真实签名安装、Mac 目标或可发布候选已经验收。
+ * Each case generates a temporary publisher key and version relation used only for synthetic signature verification,
+ * and does not read the OS vault or use production certificates; the fixture describes only the current app's local
+ * trust input and never poses as a real signed install, Mac target or accepted releasable candidate.
  */
 function fixture() {
     const keys = generateKeyPairSync("ed25519");
@@ -67,8 +68,10 @@ function fixture() {
 }
 
 /**
- * 发布者签名只能认证精确安装器与当前来源版本，测试同时观察正常升级和明确兼容的回滚；回滚方向不是跳过版本或格式检查的万
- * 能开关，同版本重放、旧格式与缺少当前引擎支持都必须拒绝。
+ * A publisher signature can only authenticate the exact installer and current origin version, and the test observes
+ * both a normal upgrade and an explicitly compatible rollback; the rollback direction is not a universal switch for
+ * skipping version or format checks, so a same-version replay, an old format and missing current-engine support must
+ * all be rejected.
  */
 test("signed update requires exact target, origin version, profile and engine compatibility", () => {
     const { release, update, envelope } = fixture();
@@ -93,8 +96,10 @@ test("signed update requires exact target, origin version, profile and engine co
 });
 
 /**
- * 合法正文和另一发布者签名、字节篡改以及本机缺少更新公钥不能获得同一更新权限，测试使用真实标准签名算法而不替换验签结果
- * ；失败在解释安装文件路径和请求维护停止之前发生，业务执行不受影响。
+ * A valid body with another publisher's signature, byte tampering, or a local host without the update public key
+ * cannot obtain the same update permission; the test uses the real standard signature algorithm and does not
+ * replace the verification result; failure occurs before interpreting the installer file path and requesting
+ * maintenance stop, so business execution is unaffected.
  */
 test("update rejects altered payload, unknown publisher and missing trust root", () => {
     const first = fixture(),
@@ -111,8 +116,10 @@ test("update rejects altered payload, unknown publisher and missing trust root",
 });
 
 /**
- * 桌面身份必须固定 Bundle ID 与四种架构组合，Mac Cookie 能力更要求同进程真实宿主核验的私有品牌；结构相同、冻结或复制的
- * 对象都无法通过这个边界，测试不授予合成 Mac 实际 Keychain 操作权限。
+ * The desktop identity must pin the Bundle ID and all four architecture combinations, and Mac Cookie capability
+ * additionally requires a private brand verified by a real host in the same process; objects with the same
+ * structure, frozen or copied, cannot pass this boundary, and the test does not grant a synthetic Mac actual
+ * Keychain operation permission.
  */
 test("desktop release identities and Mac host capabilities fail closed", () => {
     const { release } = fixture();
@@ -130,8 +137,10 @@ test("desktop release identities and Mac host capabilities fail closed", () => {
 });
 
 /**
- * GUI 字节库存覆盖真实生成入口与本地 renderer 资源，新增文件改变独立摘要而链接不能进入候选；测试创建临时普通文件并核对
- * 可观察结果，不通过扫描源码关键字或假造打包回执证明安装器可用。
+ * The GUI byte inventory covers the real generation entry points and local renderer resources; a newly added file
+ * changes the independent digest while links cannot enter the candidate; the test creates temporary regular files
+ * and checks the observable result, and does not prove the installer usable by scanning source keywords or
+ * fabricating a packaging receipt.
  */
 test("GUI inventory covers all resources and refuses linked input", async () => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), "veriq-gui-inventory-")));

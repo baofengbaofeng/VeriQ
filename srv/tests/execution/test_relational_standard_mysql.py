@@ -1,4 +1,7 @@
-"""通过 MySQL 官方元数据验证应用表的审计列尾、字符串宽度、首个自增值及真实关联约束。"""
+"""Verify application tables' audit-column tail, string widths, first auto-increment value.
+
+Real relational constraints through official MySQL metadata.
+"""
 
 import re
 
@@ -19,7 +22,10 @@ _WIDTHS = {10, 16, 45, 100, 200, 255, 512}
 
 
 async def test_mysql_head_uses_the_relational_standard(migrated_settings):
-    """核对原生初始化的全部表及列注释、原生外键和派生触发器，确保发行签名与库内实际定义一致。"""
+    """Verify all natively initialized tables, column comments, native foreign keys, and derived triggers.
+
+    Ensuring the release signature matches the actual in-database definition.
+    """
     alias = orm_alias(migrated_settings)
 
     def verify() -> None:
@@ -76,7 +82,10 @@ async def test_mysql_head_uses_the_relational_standard(migrated_settings):
 
 
 async def test_reapplying_current_head_preserves_rows_and_sequence(migrated_settings):
-    """以真实已安装库重跑同一发行迁移，核对业务主键、逻辑删除、长文本和较高的自增水位原样保留。"""
+    """Re-run the same release migration against a real installed database, verifying business primary keys.
+
+    Logical deletion, long text, and a higher auto-increment watermark are preserved as-is.
+    """
     alias = orm_alias(migrated_settings)
     original = "https://example.test/" + "a" * 1700
 

@@ -9,8 +9,9 @@ import { join } from "node:path";
 import { trackFixture, stopFixture } from "../../tests/e2e/lifecycle.ts";
 
 /**
- * 子进程持有真实 SQLite 排他事务，收到终止信号后仍等待测试明确释放，排空期间下一位拥有者不能进入；
- * 这个回归检查真实 close 与文件锁释放，不用睡眠、强制删锁或重复启动把竞态隐藏。
+ * The child process holds a real SQLite exclusive transaction and still waits for the test to release it explicitly
+ * after a termination signal, so the next owner cannot enter while draining; this regression checks real close and
+ * file lock release without hiding the race behind sleeps, forced lock deletion or repeated starts.
  */
 test("fixture teardown awaits graceful drain and stdio close before releasing the next owner", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "veriq-fixture-lock-")));

@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 /**
- * 独立浏览器只挂载真实桌面组件并使用受控的延迟 IPC，不启动平台、数据库或原生维护，结果独立保存到本次任务临时目录。
+ * The standalone browser mounts only the real desktop components and uses controlled delayed IPC, does not start
+ * the platform, database or native maintenance, and saves results separately in this task's temporary directory.
  */
 export default defineConfig({
     testDir: ".",

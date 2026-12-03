@@ -1,4 +1,7 @@
-"""为资产草稿、验证和发布登记固定业务绑定，部署清单从这些绑定中选择工具及其可公开字段。"""
+"""Register fixed business bindings for asset drafts, validation, and publishing.
+
+Deployment manifests select tools and their public fields from these bindings.
+"""
 
 from dataclasses import replace
 
@@ -65,7 +68,10 @@ _CHANGES = [
 
 
 def asset_operations(settings: Settings) -> list[RegisteredOperation]:
-    """登记资源草稿与元数据写入、校验投递和版本发布，并按业务动作绑定当前员工授权、审批策略及回执字段。"""
+    """Register resource draft and metadata writes, validation dispatch, and version publishing.
+
+    Current employee authorization, approval policy, and receipt fields bind by business action.
+    """
     service = AssetChanges(settings)
     policy = OrmApprovalPolicy(
         authorize=authorize_asset_change,

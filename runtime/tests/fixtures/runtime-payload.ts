@@ -22,23 +22,27 @@ import type {
 } from "../../scripts/runtime-payload-inputs.ts";
 
 /**
- * 测试模型允许定向篡改每一层冻结合同，但只在测试准备阶段使用可写映射；产品入口仍接收正式只读类型，测试不会通过 any 或
- * 忽略类型检查绕过公开字段约束。
+ * The test model allows targeted tampering with each layer of the frozen contract but uses writable mappings only
+ * during test preparation; the product entry still receives formal read-only types, and the test does not bypass
+ * public field constraints through any or ignored type checks.
  */
 export type Mutable<T> = T extends object ? { -readonly [K in keyof T]: Mutable<T[K]> } : T;
 /**
- * 合成字节摘要由测试独立使用 Node 密码库计算，不能从核验器的返回记录自举期望值；归档和原生文件都明确是普通测试文本，测
- * 试不会把它们作为程序执行。
+ * Synthetic byte digests are computed independently by the test using the Node cryptography library and must not
+ * bootstrap expected values from the verifier's returned records; archives and native files are explicitly ordinary
+ * test text, and the test does not execute them as programs.
  */
 export const hash = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
 /**
- * 测试编码保留普通 JSON 原始字节，与引擎条目的 JCS 摘要故意采用不同编码；这可以发现错误实现混淆 inventory 原始摘要与所
- * 选 entry 规范摘要的情况。
+ * The test encoding preserves ordinary JSON raw bytes and deliberately uses a different encoding from the engine
+ * entry's JCS digest; this can reveal an erroneous implementation that confuses the inventory raw digest with the
+ * selected entry's canonical digest.
  */
 export const bytes = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2));
 /**
- * 稳定八个执行成员由 fixture 与产品各自列出，测试仅复制明确合成的 JavaScript 字节；真实源码和编译结果的来源真实性仍由
- * 后续目标平台验收建立。
+ * The stable eight execution members are listed separately by the fixture and the product, and the test copies only
+ * explicitly synthetic JavaScript bytes; the source authenticity of real source and compilation results is still
+ * established by later target-platform acceptance.
  */
 export const executionNames = [
     "worker",
@@ -52,8 +56,9 @@ export const executionNames = [
 ].map((n) => `${n}.mjs`);
 
 /**
- * 完整微型模型包含五棵树、独立来源文件、所有工具证据和两个同名同版本但不同 peer 上下文的包；每个引用都指向真实小文件，
- * 避免用只有 DTO 的测试冒充文件输入验收。
+ * The complete miniature model contains five trees, independent source files, all tool evidence, and two packages with
+ * the same name and version but different peer contexts; every reference points to a real small file, avoiding a
+ * DTO-only test posing as file-input acceptance.
  */
 export function model(arch: Arch = "x64") {
     const data = new Map<string, Buffer>();
@@ -561,8 +566,9 @@ export function model(arch: Arch = "x64") {
 }
 
 /**
- * 每个场景创建独占中文空格临时根并在 finally 删除其自有内容，绝不扫描或清理其它任务目录；可重复保存只用于准备新的输入
- * 声明，实际核验过程中不会自动修复篡改。
+ * Each scenario creates an exclusive temporary root containing Chinese characters and spaces and deletes its own
+ * content in finally, never scanning or cleaning other task directories; repeatable saving is used only to prepare new
+ * input declarations, and tampering is not auto-repaired during actual verification.
  */
 export async function fixture(
     run: (value: ReturnType<typeof model> & { root: string; save: () => Promise<Buffer> }) => Promise<unknown>,
@@ -599,8 +605,9 @@ export async function fixture(
 }
 
 /**
- * 测试修改真实包正文后独立重算对应的 package 摘要和自有树摘要，使反例能够越过无关 hash 门槛；它不修改图中的依赖边或解
- * 析记录，关系错误仍由产品逐条核验发现。
+ * After modifying a real package body, the test independently recomputes the corresponding package digest and own tree
+ * digest so the counterexample passes unrelated hash thresholds; it changes no dependency edge or resolution record in
+ * the graph, and relation errors are still found by the product's item-by-item verification.
  */
 export function rehashPackages(value: ReturnType<typeof model>) {
     const inventory = value.inventories.dependencies;
@@ -638,8 +645,9 @@ export function rehashPackages(value: ReturnType<typeof model>) {
 }
 
 /**
- * 来源文档变异后重新绑定独立 expected 与五种 Build 的来源摘要，测试只更新外层身份而不修复文件声明内容；这样类别限额反
- * 例能够到达首次读取准入，避免先被无关来源 hash 不一致挡住。
+ * After mutating the source document, the test rebinds the independent expected value and the source digests of all
+ * five Builds, updating only the outer identity without repairing declared file content; this lets the category limit
+ * counterexample reach first-read admission instead of being blocked by an unrelated source hash mismatch.
  */
 export function rebindSource(value: ReturnType<typeof model>) {
     value.seal();
@@ -650,8 +658,9 @@ export function rebindSource(value: ReturnType<typeof model>) {
 }
 
 /**
- * 引擎正文变异时独立更新物理库存、原始 inventory 与规范 entry 摘要，但不改变文件名白名单或依赖关系；该 helper 让真实小
- * 型超限 JSON 能证明旧接受缺口，而不是只触发 hash 不匹配。
+ * When the engine body is mutated, the test independently updates the physical inventory, original inventory, and
+ * canonical entry digests without changing the file-name allowlist or dependency relations; this helper lets a real
+ * small over-limit JSON prove the old acceptance gap rather than merely triggering a hash mismatch.
  */
 export function replaceEngineFile(value: ReturnType<typeof model>, path: string, content: Buffer) {
     value.put(`trees/engine/${path}`, content);

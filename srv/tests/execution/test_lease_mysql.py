@@ -136,7 +136,10 @@ async def queued_browser_jobs(c, db, ws, count):
 
 
 async def expire_attempts(db):
-    """以数据库当前时间让测试尝试进入过期分支，并继续从公开入口触发正常回收处理。"""
+    """Use the database's current time to move the test attempt into the expired branch.
+
+    Continue triggering normal reclamation through public endpoints.
+    """
     await AttemptRow.objects.using(orm_alias(db.settings)).aupdate(
         lease_expires_at=Now() - timedelta(seconds=1)
     )
@@ -367,7 +370,8 @@ async def test_scoped_maintenance_quarantines_unknown_process_until_stop_confirm
 
     await run_orm_connection(alias, verify_release)
 
-    # 旧版可能留下已释放租约与隔离 Attempt 的矛盾。核对只报告事实，管理员仍可审核后解除隔离。
+    # A legacy version may leave the contradiction of a released lease with a quarantined Attempt. The check
+    # reports only facts; an administrator can still review and then release the quarantine.
     assert (
         await AttemptRow.objects.using(orm_alias(db.settings))
         .filter(business_id=claim["attemptId"])
@@ -462,7 +466,11 @@ async def test_bounded_chunk_upload_retains_exact_large_bytes_and_rejects_wrong_
 
 @pytest.mark.parametrize("expired", [False, True])
 async def test_actual_dropped_http_response_recovers_only_the_unactivated_attempt(site, expired):
-    """真实回环服务在提交领取后断开响应，客户端必须直连测试端口，以验证未激活领取的恢复而不受系统代理干扰。"""
+    """A real loopback service disconnects the response after committing the claim.
+
+    The client must connect directly to the test port to verify recovery of the unactivated claim without system-proxy
+    interference.
+    """
 
     c, db = site
     await setup(c)
@@ -563,7 +571,11 @@ async def test_admin_audit_release_preserves_lost_outcome_and_requires_workspace
 
 
 async def test_page_cleanup_authority_requires_explicit_cancel_and_live_lease(site):
-    """验证用户明确取消后仅向已激活且仍在租约和运行期限内的尝试保留清理许可，耗尽运行预算后撤销该许可。"""
+    """Verify that after an explicit user cancellation.
+
+    Cleanup permission is retained only for an activated attempt still within its lease and run limits, and is revoked
+    after the run budget is exhausted.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -615,7 +627,8 @@ async def test_page_cleanup_authority_requires_explicit_cancel_and_live_lease(si
     assert explicit["pageCleanupAllowed"] is True
     assert explicit["leaseExpiresAt"] == active["leaseExpiresAt"]
 
-    # 人工制造 Run 预算刚耗尽而尝试记录仍留有租约的时序，禁止把原来的用户取消当成执行授权。
+    # Artificially create the timing where the Run budget is just exhausted while the attempt record still
+    # retains a lease, forbidding the original user cancellation from counting as execution authorization.
     assert (
         await RunRow.objects.using(orm_alias(db.settings))
         .filter(workspace_id=ws, business_id=run_id)
@@ -664,7 +677,8 @@ async def test_current_requester_revocation_blocks_content_while_device_owner_re
             json={"role": "VIEWER", "status": "ACTIVE"},
         )
         assert removed.status_code == 200, removed.text
-        # 发起人降为只读成员后，设备查询仍然成功，但该执行尝试的快照访问已被拒绝，心跳也会要求取消。
+        # After the initiator is demoted to a read-only member, the device query still succeeds, but snapshot
+        # access for that attempt is rejected and heartbeat also asks for cancellation.
         assert (await c.get("/api/v1/runtime/self", headers=auth(d))).status_code == 200
         headers = {
             **auth(d),
@@ -685,7 +699,10 @@ async def test_current_requester_revocation_blocks_content_while_device_owner_re
 
 
 async def test_native_execution_token_revocation_stops_device_renewal(site, tmp_path):
-    """在另一个 Django 节点复查原发起人撤权，当前设备仍能正常查询自身。"""
+    """Recheck the initiator's revocation on another Django node.
+
+    The current device can still query itself normally.
+    """
     from test_trigger import service_token
 
     c, db = site
@@ -798,7 +815,10 @@ async def test_native_execution_token_revocation_stops_device_renewal(site, tmp_
 
 
 async def test_native_device_credential_resolution_checks_current_attempt(site):
-    """在真实激活租约下解密冻结的合成凭据，覆盖围栏、投递批准和版本撤销。"""
+    """Decrypt frozen synthetic credentials under a real activated lease.
+
+    Cover the fence, delivery approval, and version revocation.
+    """
 
     c, db = site
     await setup(c)
@@ -1006,7 +1026,10 @@ async def test_unknown_process_revokes_live_authority_and_stop_aggregates_run(si
 
 
 async def reconcile_on_peer(c, db, path, facts, headers):
-    """用独立 Django ASGI 和数据库连接池验证跨节点的同一领取和停止账本。"""
+    """Use an independent Django ASGI and database connection pool.
+
+    Verify the same claim and stop ledger across nodes.
+    """
     settings = Settings(
         database_url=db.settings.database_url,
         public_url=str(c.base_url).rstrip("/"),
@@ -1032,7 +1055,10 @@ async def reconcile_on_peer(c, db, path, facts, headers):
 async def test_timeout_and_cancel_reduce_failed_retry_with_unclaimed_case(
     site, cancellation, retry
 ):
-    """将已有失败历史的重试和首次排队的用例放入同一运行，通过两种取消入口核对各自的结果及运行原因。"""
+    """Put a retry with existing failure history and a first-time queued case into the same run.
+
+    Verify their respective results and run reasons through two cancellation entry points.
+    """
 
     c, db = site
     await setup(c)
@@ -1128,7 +1154,8 @@ async def test_claim_scans_past_multiple_pages_of_ineligible_older_jobs(site):
     alias = orm_alias(db.settings)
 
     def restrict_claim_devices():
-        # 将旧任务限定为另一台设备可领取，验证当前设备可以跨过多页不合格任务。
+        # Restrict the old job to being claimable by another device, verifying the current device can skip over
+        # multiple pages of ineligible jobs.
         jobs = JobRow.objects.using(alias)
         for identities, binding in ((older, offline), (newer, eligible)):
             for job in jobs.filter(business_id__in=identities):
@@ -1150,7 +1177,10 @@ async def test_claim_scans_past_multiple_pages_of_ineligible_older_jobs(site):
 
 @pytest.mark.parametrize("maintenance_first", [False, True])
 async def test_expired_unactivated_claim_closes_once_across_api_nodes(site, maintenance_first):
-    """验证两个接口节点并发重放同一过期未激活请求时只关闭一次，同时兼容维护流程抢先收割后保存的旧版回执。"""
+    """Verify that two interface nodes concurrently replaying the same expired unactivated request close it only once.
+
+    Remaining compatible with a legacy receipt saved after the maintenance flow harvests it first.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -1182,7 +1212,8 @@ async def test_expired_unactivated_claim_closes_once_across_api_nodes(site, main
             rows = AttemptRow.objects.using(alias).filter(business_id=first["attemptId"])
             attempt = rows.get()
             assert attempt.facts["errorCode"] == "UNACTIVATED_CLAIM_CLOSED"
-            # 保留容量与原领取关联，验证对工作进程丢失结局仍严格核对实际停止事实。
+            # Keep the capacity and original claim association, verifying that a lost worker outcome still strictly
+            # checks the actual stop fact.
             rows.update(facts={**attempt.facts, "cleanup": "UNKNOWN", "errorCode": "WORKER_LOST"})
 
         await run_orm_transaction(alias, record_ambiguous_outcome)
@@ -1257,7 +1288,10 @@ async def test_expired_unactivated_claim_closes_once_across_api_nodes(site, main
 
 
 async def test_reaper_isolates_inconsistent_claim_without_rolling_back_other_expiries(site):
-    """让一条过期领取的容量账本失配，验证回收隔离该项并提交另一条正常过期回收，拒绝整体回滚掩盖进展。"""
+    """Make one expired claim's capacity ledger mismatch, verifying reclamation quarantines it.
+
+    Commits another normal expired reclamation, refusing a whole rollback that masks progress.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -1271,7 +1305,8 @@ async def test_reaper_isolates_inconsistent_claim_without_rolling_back_other_exp
     alias = orm_alias(db.settings)
 
     def distort_capacity():
-        # 保留容量预留行的持有状态但清零设备池计数，验证回收拒绝触及非负约束的失配账本。
+        # Keep the capacity reservation row's held state but zero the device-pool count, verifying reclamation
+        # refuses to touch a mismatched ledger that would violate the non-negative constraint.
         assert CapacityPoolRow.objects.using(alias).filter(key=key).update(used=0) == 1
         AttemptRow.objects.using(alias).update(lease_expires_at=Now() - timedelta(seconds=1))
 

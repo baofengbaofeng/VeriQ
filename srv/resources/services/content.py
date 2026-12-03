@@ -1,7 +1,9 @@
-"""在线 Attempt 证据上传与内容下载：分块写入受租约与围栏约束，完成前对报告不可见，下载校验 digest，
-本文件注释仅描述该模块专属行为。create_upload 建立 AttemptUpload 与 publication；
+"""Online Attempt evidence upload and content download.
 
-chunk 追加字节并校验偏移。
+Chunk writes are constrained by lease and fence, invisible to reports until completion, and
+downloads verify the digest. This file's comments describe only the module's dedicated behavior.
+create_upload establishes AttemptUpload and publication; chunk appends bytes and validates the
+offset.
 """
 
 from typing import Any
@@ -14,7 +16,10 @@ CHUNK_BYTES = 1024 * 1024
 
 
 def upload_metadata(data: dict[str, Any], *, protected: bool) -> dict[str, Any]:
-    """仅允许受保护任务写入有界脱敏完成清单，同时校验通用文件限制。"""
+    """Only protected tasks may write a bounded redacted completion manifest.
+
+    General file limits are checked at the same time.
+    """
     if protected and (
         data["kind"] != "MANIFEST"
         or data["filename"] != "completion.json"

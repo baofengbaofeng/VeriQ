@@ -1,4 +1,4 @@
-"""在独立快照中复核报告流身份，按签名水位发送变化。"""
+"""Recheck report stream identity in an independent snapshot and send changes by signed watermark."""
 
 import asyncio
 import json
@@ -65,10 +65,15 @@ class _StreamRequest(RequestSerializer[dict[str, Any]]):
     projection = serializers.ChoiceField(choices=("header",), required=False)
 
 
-# Django 聚合表达式通过 SQL 函数编译，基础组合器的反向位运算抽象方法不会参与该调用路径。
+# Django aggregate expressions compile through SQL functions; the base combinator's reverse
+# bitwise-operation abstract method does not participate in that call path.
 # pylint: disable-next=abstract-method
 class _BitXor(Aggregate):
-    """用 MySQL 的 BIT_XOR 聚合已授权事实的摘要，查询直接使用 SQL 聚合语义而不会执行反向 Python 位运算。"""
+    """Aggregate authorized fact digests with MySQL BIT_XOR.
+
+    The query uses SQL aggregation semantics directly and never executes reverse Python bitwise
+    operations.
+    """
 
     function = "BIT_XOR"
     output_field = BinaryField()
@@ -101,7 +106,7 @@ def _evidence_revision(
 
 
 def _observe(report: RunReport) -> ReportStreamState:
-    """空闲轮次只装载稳定标识、事件位置、状态、摘要及当前资格。"""
+    """Idle rounds load only stable IDs, event positions, state, digests, and current eligibility."""
     run = report.run
     cases = list(
         report.cases.annotate(provenance_hash=_digest("provenance"))
@@ -261,7 +266,11 @@ class _ReportStream(NativeAPIView):
     verifier: OAuthVerifier | None = None
 
     def post(self, request: Request, workspace_id: str, run_id: str) -> Response:
-        """由已授权的初始报告及游标建立事件流，后续轮询逐次重验同一员工，权限撤销时用事件通知并结束投递。"""
+        """Build the event stream from the authorized initial report and cursor.
+
+        Later polls revalidate the same employee; revocation is announced with an event and delivery
+        ends.
+        """
         data = self.body(request, "ReportStreamRequest", _StreamRequest)
         config = self.config
         assert config is not None
@@ -329,5 +338,9 @@ class _ReportStream(NativeAPIView):
 def report_stream_views(
     config: Settings, verifier: OAuthVerifier | None
 ) -> dict[tuple[str, str], Callable[..., Response]]:
-    """为生产路由提供报告事件流入口，将服务配置与当前授权校验器绑定到处理签名断点和投影选择的同一视图。"""
+    """Provide the report event stream entry point for production routes.
+
+    Service configuration and the current authorization verifier bind to the same view that handles
+    signed breakpoints and projection selection.
+    """
     return {("report-stream", "POST"): _ReportStream.as_view(config=config, verifier=verifier)}

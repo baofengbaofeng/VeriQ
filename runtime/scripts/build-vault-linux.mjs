@@ -1,6 +1,8 @@
 /**
- * 构建脚本只在目标 Linux 编译固定保险库辅助程序并记录真实工具与动态库身份，开发宿主不自动安装任何系统依赖；测试提示驱动
- * 必须显式启用且输出到独立目录，不能混入正式发行库存。
+ * The build script only compiles the fixed vault helper for the target Linux and records the real
+ * tool and shared-library identities; the development host never installs system dependencies.
+ * The test prompt driver must be enabled explicitly and write to a separate directory, and it
+ * must never be mixed into the official release inventory.
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";

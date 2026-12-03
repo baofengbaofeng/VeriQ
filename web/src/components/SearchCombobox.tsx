@@ -1,5 +1,6 @@
 /**
- * 可搜索选择器共用工作区组合框的外观与键盘交互；查询、授权和增减加载由调用方维护。
+ * The searchable selector shares the workspace combobox's appearance and keyboard interaction; queries, authorization,
+ * and incremental loading are maintained by the caller.
  */
 import {
     useCallback,
@@ -111,7 +112,8 @@ export function SearchCombobox({
             document.removeEventListener("focusin", outside);
         };
     }, [open, closeMenu]);
-    // 下拉保持在设置弹窗的可滚动边界内，空间较少时向上展开，选项列表滚动而底部增减入口保持可见。
+    // Keep the dropdown within the settings dialog's scrollable boundary, expanding upward when there is little space,
+    // so the option list scrolls while the bottom incremental loading entry stays visible.
     useLayoutEffect(() => {
         if (!open || !host.current) return;
         function position() {
@@ -119,7 +121,8 @@ export function SearchCombobox({
             const anchor = host.current.getBoundingClientRect();
             const dialogNode = host.current.closest<HTMLElement>('[role="dialog"]');
             const dialog = dialogNode?.getBoundingClientRect();
-            // 当弹窗变换改变固定定位参照时，浮层坐标按该弹窗的边界计算，使定位与其焦点范围保持一致。
+            // When the dialog transform changes the fixed positioning reference, compute the popover coordinates
+            // against that dialog's bounds so positioning stays consistent with its focus scope.
             const reference =
                 portal && dialogNode && getComputedStyle(dialogNode).transform !== "none" ? dialog : undefined;
             const above = anchor.top - (dialog?.top ?? 0) - 12;

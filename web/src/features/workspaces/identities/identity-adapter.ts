@@ -1,24 +1,27 @@
 import { pageQueryString, type CollectionQuery } from "../../../lib/page-query";
 /**
- * 环境身份适配：Workspace 下 credentials 与 auth-adapters 的列表、创建、轮换与吊销。
- * CloudIdentityAdapter 路径均含 workspaceId；密钥仅出现在 POST 体并立即丢弃本地副本。
+ * Environment identity adapters: list, create, rotate, and revoke credentials and auth-adapters under a Workspace.
+ * CloudIdentityAdapter paths always include workspaceId; secrets appear only in POST bodies, and local copies are
+ * discarded immediately.
  */
 
 import type { PlatformComponents, AuthAdapterConfigV1, JsonObject } from "@veriq/contracts";
 import { request } from "../../../transport/api";
 type S = PlatformComponents["schemas"];
 /**
- * 凭据摘要提供引用名、版本与允许身份。列表在当前工作区内按检索条件和指定页码返回匹配项与总数。
+ * The credential summary provides the reference name, version, and allowed identities. The list returns matching
+ * items and the total count within the current workspace by search conditions at the requested page.
  */
 export type CredentialSummary = S["CredentialDTO"];
 /**
- * AuthAdapterDTO 摘要：适配器配置版本元数据，供环境字段下拉固定引用。configuration 已由服务端校验。revoke 后不可再被新
- * 环境草稿引用。
+ * AuthAdapterDTO summary: metadata for an adapter configuration version, referenced fixedly by environment field
+ * dropdowns. configuration is already validated by the server. After revoke, it can no longer be referenced by new
+ * environment drafts.
  */
 export type AdapterSummary = S["AuthAdapterDTO"];
 /**
- * IdentityManager 依赖的接口：credentials/adapters/createAdapter/credential/revoke*。桌面可替换实现，但不得把密钥写入
- * 可序列化快照。
+ * Interface IdentityManager depends on: credentials/adapters/createAdapter/credential/revoke*. The desktop may
+ * substitute the implementation, but must not write secrets into a serializable snapshot.
  */
 export interface IdentityAdapter {
     credentials(
@@ -42,8 +45,8 @@ export interface IdentityAdapter {
 }
 
 /**
- * HTTP 实现：/workspaces/{id}/credentials 与 auth-adapters；rotate 标志控制新版本。构造绑定单一 workspaceId，防止跨空
- * 间轮换凭证。
+ * HTTP implementation: /workspaces/{id}/credentials and auth-adapters; the rotate flag controls version creation.
+ * Construction binds a single workspaceId, preventing credential rotation across spaces.
  */
 export class CloudIdentityAdapter implements IdentityAdapter {
     constructor(private workspaceId: string) {}

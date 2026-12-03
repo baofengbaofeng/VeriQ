@@ -1,5 +1,6 @@
 /**
- * 在独立的浏览器用例中验证真实邀请签发和确认回执，关闭凭证所在页面的追踪、视频与屏幕截图。
+ * Verify real invitation issuance and confirmation receipts in an isolated browser case, disabling tracing,
+ * video, and screenshots for pages holding credentials.
  */
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
@@ -7,11 +8,13 @@ import { editorScope } from "../editor-fixture";
 import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
-// 签发流程的响应和复制字段带有一次性凭证，浏览器验收仍然通过真实接口，但不会采集这一用例的界面和网络痕迹。
+// Responses and copied fields of the issuance flow carry one-time credentials; browser acceptance still uses
+// real interfaces but collects no UI or network traces for this case.
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
 /**
- * 通过键盘提交邀请，确认共享结果和专用交付窗口按序出现，实际目录用当前语言显示角色与等待状态。
+ * Submit an invitation by keyboard, confirm the shared result and dedicated delivery window appear in order,
+ * and the real directory shows the role and pending status in the current language.
  */
 test("shows an acknowledged result before returning to the invitation link", async ({ page }) => {
     await installed(page);
@@ -73,7 +76,8 @@ test("shows an acknowledged result before returning to the invitation link", asy
         await page.keyboard.press("Escape");
         await delivery.waitFor({ state: "hidden" });
     } catch (error) {
-        // 关闭持有凭证的页面后再交给测试报告器，避免失败时自动生成的无障碍快照记录一次性链接原值。
+        // Close the page holding credentials before handing it to the test reporter, preventing the
+        // automatically generated accessibility snapshot on failure from recording the one-time link's raw value.
         await page.close();
         throw error;
     }
@@ -94,7 +98,8 @@ test("shows an acknowledged result before returning to the invitation link", asy
 });
 
 /**
- * 邀请成功后模拟目录读取拒绝，保留真实创建回执；仍可查询拒绝提示，已签发的链接不能在关闭回执后重新进入页面。
+ * After a successful invitation, simulate a directory read rejection while keeping the real creation receipt;
+ * the rejection hint is still queryable, and an issued link cannot re-enter the page after the receipt closes.
  */
 test("an explicit invitation read denial suppresses deferred delivery", async ({ page }) => {
     await installed(page);
@@ -135,7 +140,8 @@ test("an explicit invitation read denial suppresses deferred delivery", async ({
         expect((await deniedAgain).status()).toBe(403);
         if ((await delivery.count()) > 0) throw new Error("A denied invitation link was made visible");
     } catch (error) {
-        // 若待修复页面仍打开交付框，先结束页面，再让失败报告留在不包含令牌或无障碍快照的操作步骤。
+        // If the page under repair still has the delivery box open, end the page first, then leave the
+        // failure report on an operation step that contains no token or accessibility snapshot.
         await page.close();
         throw error;
     }

@@ -1,4 +1,7 @@
-"""使用真实授权接口验证临时工作副本的后端页码查询、完整搜索范围、版本竞争和独立的生命周期。"""
+"""Use real authorized endpoints to verify temporary working-copy backend page queries, full search scope.
+
+Revision contention, and independent lifecycle.
+"""
 
 import asyncio
 from datetime import timedelta
@@ -24,7 +27,10 @@ from srv.table_queries.services.table_query import cleanup_table_queries
 
 
 async def _context(client):
-    """通过正常登录和工作区创建路径建立用户私有的表格查询上下文，测试值只包含合成字段映射。"""
+    """Establish a user-private table-query context through normal login and workspace-creation paths.
+
+    Test values contain only synthetic field mappings.
+    """
     await setup(client)
     await login(client)
     workspace = await client.post(
@@ -50,7 +56,10 @@ async def _context(client):
 
 
 async def test_temporary_query_pages_and_search_entire_snapshot(site):
-    """直接读取第三页并搜索首屏外记录，计数由同一授权工作副本决定，特殊通配符按字面文本匹配。"""
+    """Read the third page directly and search for records beyond the first screen.
+
+    Counts are determined by the same authorized working copy, and special wildcards match literal text.
+    """
     client, _ = site
     base, context, _ = await _context(client)
     path = base + "/" + context["id"]
@@ -79,7 +88,10 @@ async def test_temporary_query_pages_and_search_entire_snapshot(site):
 
 
 async def test_temporary_query_revisions_delete_and_source_isolation(site):
-    """替换临时表格只能推进其私有修订号，旧修订查询与写入被拒绝，关闭会话不创建或修改资源草稿。"""
+    """Replacing a temporary table can only advance its private revision number; queries.
+
+    Writes on an old revision are rejected, and closing the session creates or modifies no resource draft.
+    """
     client, db = site
     base, context, rows = await _context(client)
     path = base + "/" + context["id"]
@@ -293,7 +305,10 @@ async def test_close_and_expiry_remove_private_rows_without_database_cascade(sit
 
 
 async def test_temporary_query_expiry_and_foreign_context_denied(site):
-    """另一个工作区不能访问既有上下文，服务端到期后拒绝读取并通过有界清理删除对应临时记录。"""
+    """Another workspace cannot access an existing context; after server-side expiry, reads are rejected.
+
+    Bounded cleanup deletes the corresponding temporary records.
+    """
     client, db = site
     base, context, _ = await _context(client)
     workspace = await client.post(
@@ -315,7 +330,10 @@ async def test_temporary_query_expiry_and_foreign_context_denied(site):
 
 
 async def test_import_preflight_is_authoritative_for_candidate_fields_and_rows(site):
-    """即使客户端提交了可序列化候选，后端仍独立核对类型、缺失、重复行键和树父链并阻止无效导入。"""
+    """Even when the client submits a serializable candidate, the backend still independently checks types.
+
+    Missing values, duplicate row keys, and tree parent chains, blocking invalid imports.
+    """
     client, _ = site
     base, _, _ = await _context(client)
     path = base + "/import-preview"
@@ -348,7 +366,10 @@ async def test_import_preflight_is_authoritative_for_candidate_fields_and_rows(s
 async def test_expiry_cleanup_does_not_delete_a_concurrently_renewed_context(
     site, monkeypatch
 ):
-    """在真实分页事务持锁时检查到期回收能跳过这行，随后查询完成续期并保留其数据。"""
+    """While the real page transaction holds the lock, verify expiry cleanup skips this row.
+
+    The query then completes renewal and preserves its data.
+    """
     from srv.core.clock import now
     from srv.table_queries import native_queries
     from srv.table_queries.services import table_query
@@ -364,7 +385,10 @@ async def test_expiry_cleanup_does_not_delete_a_concurrently_renewed_context(
     query_page = native_queries._page
 
     def read_while_locked(*args):
-        """在生产页查询已锁定上下文后暂停，等待独立回收事务提交。"""
+        """Pause after the production page query has locked the context.
+
+        Wait for the independent cleanup transaction to commit.
+        """
         loop.call_soon_threadsafe(locked.set)
         assert released.wait(timeout=20)
         return query_page(*args)
@@ -392,7 +416,10 @@ async def test_expiry_cleanup_does_not_delete_a_concurrently_renewed_context(
 
 
 def test_query_transport_preserves_existing_ten_mib_dataset_capacity():
-    """私有稳定行标识和位置包装不得缩小原十MiB业务正文的可浏览范围，接近原上限的合法草稿仍能建立临时查询。"""
+    """Private stable row identifiers and position wrapping must not shrink the browsable range of the original.
+
+    Ten-MiB business body; a legal draft near the original limit can still establish a temporary query.
+    """
     from srv.core.contracts import canonical_bytes
     from srv.table_queries.services.table_query import prepare_temporary_rows
 
@@ -417,7 +444,10 @@ def test_query_transport_preserves_existing_ten_mib_dataset_capacity():
 
 
 async def test_preflight_rejects_unhashable_shape_without_internal_error(site):
-    """JsonObject中的未受信shape可能是数组或对象；业务预检应返回定位诊断而非500。"""
+    """The untrusted shape in JsonObject may be an array or object.
+
+    Business preflight should return a locating diagnostic instead of 500.
+    """
     client, _ = site
     base, _, _ = await _context(client)
     for shape in ([], {}):
@@ -438,7 +468,10 @@ async def test_preflight_rejects_unhashable_shape_without_internal_error(site):
 
 
 async def test_application_starts_cleanup_without_new_table_context(site):
-    """应用重启后即使没有任何新建工作副本请求，过期回收调度也必须立即启用，不能让上次进程留下的正文无限期留库。"""
+    """After application restart, the expiry-cleanup scheduler must start immediately even without any new.
+
+    Working-copy request; bodies left by the previous process cannot remain in the database indefinitely.
+    """
     from srv.config.asgi import make_asgi_app
     from srv.config.settings import Settings
 
@@ -461,7 +494,10 @@ async def test_application_starts_cleanup_without_new_table_context(site):
 
 
 async def test_large_legal_dataset_query_transport_and_business_limit(site):
-    """真实HTTP接纳接近十MiB的合法正文包装，而业务预检仍拒绝超出正文限额的候选。"""
+    """Real HTTP accepts legal body wrapping near ten MiB.
+
+    Business preflight still rejects candidates exceeding the body limit.
+    """
     from srv.core.contracts import canonical_bytes
 
     client, _ = site
@@ -506,7 +542,10 @@ async def test_large_legal_dataset_query_transport_and_business_limit(site):
 
 
 def test_search_projection_rejects_utf8_beyond_mediumtext_capacity():
-    """按编码后的字节限制单行搜索投影，多字节正文不能在通过工作副本总预算后使数据库写入失败。"""
+    """Limit the single-row search projection by encoded bytes.
+
+    A multibyte body that passes the working-copy total budget cannot then make the database write fail.
+    """
     import pytest
     from srv.core.problem import Problem
     from srv.table_queries.services.table_query import prepare_temporary_rows
@@ -523,7 +562,10 @@ def test_search_projection_rejects_utf8_beyond_mediumtext_capacity():
 
 
 async def test_editor_choices_scopes_page_and_revision(site):
-    """真实 HTTP 中每次查询完整声明、步骤和它的网络监听器，精确选择也必须满足同一作用域。"""
+    """In real HTTP, each query fully declares steps and their network listeners.
+
+    Exact selection must also satisfy the same scope.
+    """
     client, _ = site
     base, _, _ = await _context(client)
     steps = [
@@ -599,7 +641,10 @@ async def test_editor_choices_scopes_page_and_revision(site):
 
 
 async def test_http_parameter_declarations_and_form_rows_use_revision_pages(site):
-    """HTTP 参数引用必须能按当前私有修订精确找到页外名称，通用表单投影只允许业务标识和搜索字段。"""
+    """HTTP parameter references must locate off-page names exactly under the current private revision.
+
+    Generic form projection allows only business identifiers and search fields.
+    """
     client, _ = site
     base, _, _ = await _context(client)
     names = {f"parameter_{i}": "string" for i in range(35)}
@@ -632,7 +677,10 @@ async def test_http_parameter_declarations_and_form_rows_use_revision_pages(site
 
 
 async def test_private_v1_undeclared_fields_are_projected_before_paging(site):
-    """受权私有查询只返回选中数据行未声明的键，翻页修订和非法源都经过真实 HTTP 与数据库路径。"""
+    """An authorized private query returns only keys not declared by the selected data row; page revisions.
+
+    Illegal sources go through real HTTP and database paths.
+    """
     client, _ = site
     base, _, _ = await _context(client)
     declared = [f"col_{i}" for i in range(31)]
@@ -682,7 +730,10 @@ async def test_private_v1_undeclared_fields_are_projected_before_paging(site):
 
 
 async def test_large_dataset_snapshot_keeps_backend_pages_search_and_replacement(site):
-    """大数据集以一份快照登记，SQL 仍按完整集合搜索和定位任意页，小修订可退回普通存储。"""
+    """A large dataset is registered as one snapshot; SQL still searches the complete set and locates any page.
+
+    A small revision can fall back to ordinary storage.
+    """
 
     client, db = site
     base, _, _ = await _context(client)
@@ -736,7 +787,10 @@ async def test_large_dataset_snapshot_keeps_backend_pages_search_and_replacement
 async def test_saved_dataset_source_copies_authorized_revision_and_keeps_private_replacements(
     site,
 ):
-    """已保存数据可直接形成私有快照；后续保存、替换、越权和旧修订不能改变其来源边界。"""
+    """Saved data can form a private snapshot directly.
+
+    Later saves, replacements, over-privileged access, and old revisions cannot change its source boundary.
+    """
     client, _ = site
     base, initial, _ = await _context(client)
     await client.delete(base + "/" + initial["id"])

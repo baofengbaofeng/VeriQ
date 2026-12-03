@@ -1,4 +1,7 @@
-"""使用真实控制面和专用 MySQL 验证数据集的规范字节上限以及按资源种类区分的请求包络，避免客户端单独放宽。"""
+"""Use the real control plane and dedicated MySQL to verify the dataset canonical-byte limit.
+
+Per-resource-kind request envelopes, preventing clients from loosening them independently.
+"""
 
 from test_auth import setup, login
 from test_workspace import workspace
@@ -14,7 +17,10 @@ _CATALOG = {
 
 
 async def _create(c, ws, key="catalog", content=None):
-    """通过资源创建端点取得后续保存使用的真实资源路径，沿用当前会话和工作区的认证与请求校验。"""
+    """Obtain the real resource path for later saves through the resource-create endpoint.
+
+    Follow the current session's and workspace's authentication and request validation.
+    """
     data = content or _CATALOG
     response = await c.post(
         f"/api/v1/workspaces/{ws}/resources",
@@ -25,7 +31,10 @@ async def _create(c, ws, key="catalog", content=None):
 
 
 async def test_dataset_draft_budget_accepts_ten_mib_and_preserves_failed_revision(site):
-    """真实请求跨过默认传输上限且准确到达数据集的规范字节边界，超限写入不能改变持久化内容或修订。"""
+    """A real request crosses the default transport limit and lands exactly at the dataset's canonical-byte boundary.
+
+    An over-limit write cannot change persisted content or revision.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -65,7 +74,10 @@ async def test_dataset_draft_budget_accepts_ten_mib_and_preserves_failed_revisio
 
 
 async def test_non_dataset_write_envelope_remains_bounded(site):
-    """资源写入路径仍按文档种类限制请求正文，扩大的数据集入口不允许其他资源使用额外的包络体积。"""
+    """Resource write paths still limit request bodies by document kind.
+
+    The enlarged dataset entry point does not allow other resources to use extra envelope size.
+    """
     c, _ = site
     await setup(c)
     await login(c)

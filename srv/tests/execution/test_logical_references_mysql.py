@@ -1,4 +1,7 @@
-"""通过原生外键验证工作区隔离、可选关系见证与父子写入在独立事务间的竞争语义。"""
+"""Verify workspace isolation, optional-relation witnesses.
+
+Parent-child write contention across independent transactions through native foreign keys.
+"""
 
 import asyncio
 from threading import Event
@@ -13,7 +16,10 @@ from srv.persistence.django_orm import orm_alias, run_orm_connection
 async def test_native_references_allow_witness_cleanup_and_reject_cross_workspace(
     migrated_settings,
 ):
-    """验证可选所有者自动生成见证，拒绝悬空、跨区、改键与父表删除，并在删除源记录后清理见证。"""
+    """Verify an optional owner automatically generates a witness, rejecting dangling, cross-scope, key-change.
+
+    Parent-delete cases, and cleaning up the witness after the source row is deleted.
+    """
     alias = orm_alias(migrated_settings)
 
     def operate() -> None:
@@ -68,7 +74,10 @@ async def test_native_references_allow_witness_cleanup_and_reject_cross_workspac
 async def test_concurrent_child_insert_and_parent_delete_are_serialized(
     migrated_settings, child_first
 ):
-    """由两个真实连接分别删除父工作区或写入子成员，证明相反顺序均等待首事务并拒绝冲突。"""
+    """Use two real connections to delete the parent workspace or write a child member respectively.
+
+    Proving both orders wait for the first transaction and reject the conflict.
+    """
     alias = orm_alias(migrated_settings)
     workspace = str(uuid4())
     first_written = asyncio.Event()

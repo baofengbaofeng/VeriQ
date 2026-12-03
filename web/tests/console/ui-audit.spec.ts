@@ -63,7 +63,8 @@ test("browser navigation audit retains a lost receipt across reload and remains 
         })
         .toEqual([{ action: "ui.200.viewWorkspaces", source: "ui", workspaceId: null }]);
 
-    // 只有真实用户关闭抽屉才经宿主适配器写入固定操作。脚本点击仍可关闭组件，但不会产生审计事件。
+    // Only a real user closing the drawer writes the fixed operation through the host adapter. A scripted
+    // click can still close the component but produces no audit event.
     const openSheet = page.getByRole("button", { name: "Test Agent", exact: true });
     const closeSheet = page.getByRole("button", { name: "Close", exact: true });
     await openSheet.click();

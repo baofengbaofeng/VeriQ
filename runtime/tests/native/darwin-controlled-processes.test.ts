@@ -1,7 +1,8 @@
 /**
- * 此 suite 只允许在真实 macOS 执行，固定 Chrome 与 B 原生文件层都必须实际存在；可信夹具隔离 Agent/outer 组件而保留真实
- * CLI、直接 child、公共浏览器连接和原对象退出，不据此宣称完整业
- * 务、安装入口或整个平台已经就绪。
+ * This suite is allowed to run only on real macOS, and both the fixed Chrome and the B native file layer must actually
+ * exist; the trusted fixture isolates Agent/outer components while retaining the real CLI, direct child, public browser
+ * connection, and original object exit, and does not claim from this that the complete business flow, installation
+ * entry point, or entire platform is ready.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -24,8 +25,10 @@ assert.equal(process.platform, "darwin", "This suite requires actual macOS; Linu
 const worker = fileURLToPath(new URL("../fixtures/darwin-controlled-worker.mjs", import.meta.url));
 
 /**
- * 原生成员方法可能具有不可写属性，故测试只用普通对象委托并绑定真实 B 接收者，不修改 NAPI 实例；每个读写、刷新和关闭仍
- * 执行实际原生实现，有限覆写只用于观察真实 File 生命周期或在真实发布之后注入不确定结果。
+ * Native member methods may have non-writable properties, so the test only delegates through ordinary objects and binds
+ * the real B receiver without modifying the NAPI instance; each read/write, flush, and close still executes the actual
+ * native implementation, and bounded overrides are used only to observe the real File lifecycle or to inject an
+ * indeterminate result after a real publication.
  */
 function delegateDirectory(
     directory: DarwinPrivateDirectory,
@@ -44,9 +47,10 @@ function delegateDirectory(
 }
 
 /**
- * 原始 BrowserServer 与实际 Chrome 对象由测试额外保留用于故障后的可靠清理，包装仍执行真实公共 launchServer 且核对
- * sandbox 与端点约束；finally 仅操作本次所得原对象并等 exi
- * t，不扫描 PID 或删除未退出写者仍需的日志。
+ * The original BrowserServer and actual Chrome objects are additionally retained by the test for reliable cleanup after
+ * faults, and the wrapper still executes the real public launchServer and checks the sandbox and endpoint constraints;
+ * finally only operates on the original objects obtained in this run and waits for exit, without scanning PIDs or
+ * deleting logs still needed by a writer that has not exited.
  */
 async function fixture(
     run: (f: {
@@ -185,8 +189,9 @@ async function fixture(
 }
 
 /**
- * 正常路径明确在真实 outer 与 Chrome 仍活着时拒绝证明，随后从日志和实际 exit 生成私有配对，重新构造无启动能力的监督器
- * 仍能只读确认；端点只能存在于私有工作配置，不能进入任何过程证明或日志。
+ * The normal path explicitly refuses proof while the real outer and Chrome are still alive, then generates a private
+ * pairing from the log and actual exit, and a rebuilt supervisor without startup capability can still confirm
+ * read-only; endpoints can exist only in the private work configuration and cannot enter any process proof or log.
  */
 for (const scenario of ["normal", "business-failure"])
     test(`actual native Chrome and controlled CLI ${scenario} commit read-only restart proof`, async () =>
@@ -229,8 +234,9 @@ for (const scenario of ["normal", "business-failure"])
         }));
 
 /**
- * 显式无浏览器的两种任务仍运行真实命令前缀且 CLI 原始日志保持空，证明必须保留计划缺席而不是从对象丢失推断缺席；复用已
- * 经占用的 Attempt 不得覆盖任何旧身份、日志或已提交停止证明。
+ * The two jobs explicitly without a browser still run the real command prefix and the CLI raw log stays empty, and the
+ * proof must retain the planned absence rather than infer absence from a lost object; reusing an Attempt already
+ * occupied must not overwrite any old identity, log, or committed stop proof.
  */
 for (const kind of ["VALIDATE", "CLEANUP"] as const)
     test(`${kind} records explicit browser absence and empty CLI journal`, async () =>
@@ -249,9 +255,10 @@ for (const kind of ["VALIDATE", "CLEANUP"] as const)
         }));
 
 /**
- * CLI 自己通过本地 socket 屏障证明已经装好 SIGINT 处理且页面操作完成，随后父层先持久授权再取消并只接受正常一百三十；
- * ACK 的存在不参与停止判断，直接 child、CLI、outer 和 Chrome 都仍须
- * 实际退出。
+ * The CLI itself proves through a local socket barrier that SIGINT handling is installed and the page operation is
+ * complete, then the parent layer first persists authorization and then cancels and accepts only the normal one hundred
+ * thirty; the presence of an ACK does not participate in the stop judgment, and the direct child, CLI, outer, and
+ * Chrome must all actually exit.
  */
 test("authorized cancellation closes actual CLI, outer and Chrome before proof", async () =>
     fixture(async ({ work, processes, id, launch }) => {
@@ -297,9 +304,10 @@ test("authorized cancellation closes actual CLI, outer and Chrome before proof",
     }));
 
 /**
- * 尚未公开 START 的真实 outer 已经装好控制监听，停止必须先取得匹配取消 ACK 才能私下释放闸门进入取消分支；该测试若收到
- * 业务 START 或执行任一命令就无法得到预期的空前缀封存，且 ACK 自身不能替代真实退出
- * 。
+ * The real outer that has not yet published START already has the control listener installed, and stopping must first
+ * obtain a matching cancellation ACK to privately release the gate into the cancellation branch; if this test receives
+ * a business START or executes any command it cannot obtain the expected empty-prefix seal, and the ACK itself cannot
+ * replace an actual exit.
  */
 test("bound cancellation before business START seals empty prefix and actually exits", async () =>
     fixture(async ({ root, processes, id, launch }) => {
@@ -319,9 +327,10 @@ test("bound cancellation before business START seals empty prefix and actually e
     }));
 
 /**
- * 错误或缺少 ACK 不能释放已经取消的 START 闸门，夹具与生产 Worker 一样只在独立 START 消息后继续；期限不延长且只用真实
- * 所持对象清理，不能凭 ACK、outer 最终被强停或空 CLI 日志获得停止正证明
- * 。
+ * An erroneous or missing ACK cannot release the already-cancelled START gate, and the fixture, like the production
+ * Worker, continues only after an independent START message; the deadline is not extended and cleanup uses only real
+ * held objects, and a positive stop proof cannot be obtained from an ACK, the outer eventually being force-stopped, or
+ * an empty CLI log.
  */
 for (const scenario of ["missing-ack", "stale-ack"])
     test(`${scenario} keeps the actual pre-START gate closed`, async () =>
@@ -342,9 +351,10 @@ for (const scenario of ["missing-ack", "stale-ack"])
         }, 1500));
 
 /**
- * 这个组件故障夹具由测试父进程实际持有一个继承同一 CLI 日志 fd4 的 Node 写者，并让已登记 outer 在未封存时退出；它验证
- * 未知写者尚活时原 B File 不能被回收，明确不冒充真实 outer 到 CLI 的孤
- * 儿祖先链或 Agent 操作系统崩溃。
+ * This component-fault fixture actually holds, in the test parent process, a Node writer that inherits the same CLI log
+ * fd4, and makes the registered outer exit before sealing; it verifies that the original B File cannot be reclaimed
+ * while an unknown writer is still alive, and explicitly does not impersonate the real outer-to-CLI orphan ancestor
+ * chain or an Agent operating system crash.
  */
 test("unsealed outer exit retains the original CLI File while an inherited writer is alive", async () => {
     const native = darwinNative(),
@@ -422,8 +432,9 @@ test("unsealed outer exit retains the original CLI File while an inherited write
 });
 
 /**
- * 观察故障的退出码与缺少封存不能被随后真实退出抹除，原始日志会保留用于排查且重启只能得出未确认；这里的故障属于组件边界
- * ，不能把同进程夹具当成真实 Agent 操作系统崩溃的验收。
+ * The exit code of the observed fault and the missing seal cannot be erased by a subsequent real exit, the raw log is
+ * retained for investigation, and a restart can only conclude unconfirmed; the fault here belongs to a component
+ * boundary, and the in-process fixture must not be treated as acceptance of a real Agent operating system crash.
  */
 for (const scenario of ["missing-seal", "cli-fault", "outer-signal"])
     test(`${scenario} remains unknown after actual member exits`, async () =>
@@ -445,8 +456,9 @@ test("missing or stale actual Worker READY cannot register or publish proof", as
 });
 
 /**
- * prepare 的受信发布能力只支持既定两个配置成员，父层取消即使发生于 await 中也必须阻止后来 outer 派生；持久意图与已启动
- * Chrome 使该路径保持未知，不能因为没有 outer 对象而编造没有任何派生。
+ * The trusted publication capability of prepare supports only the two established configuration members, and parent
+ * cancellation, even if it occurs during await, must prevent a later outer spawn; the persistent intent and the
+ * already-started Chrome keep this path unknown, and no spawn must be fabricated just because there is no outer object.
  */
 test("cancellation during preparation closes admission before a late startup can spawn outer", async () =>
     fixture(async ({ processes, id, launch }) => {
@@ -471,9 +483,10 @@ test("cancellation during preparation closes admission before a late startup can
     }));
 
 /**
- * Chrome 只有经过持久停止授权后的实际退出才能进入正证明，先前公共 server.kill 造成的异常消失必须保持故障；准备失败同样
- * 不能因为缺少 outer 句柄而返回未派生，这两种路径的测试仍持有实际 server 负责
- * finally 清理。
+ * Chrome can enter a positive proof only after an actual exit following persistent stop authorization, and the abnormal
+ * disappearance caused by an earlier public server.kill must remain a fault; a preparation failure likewise cannot
+ * return no-spawn just because the outer handle is missing, and the tests for these two paths still hold the actual
+ * server for finally cleanup.
  */
 test("unexpected actual Chrome exit and preparation failure stay quarantined", async () => {
     await fixture(async ({ processes, id, launch, servers }) => {
@@ -499,9 +512,10 @@ test("unexpected actual Chrome exit and preparation failure stay quarantined", a
 });
 
 /**
- * 公共 launchServer 可能已经派生 Chrome 却在返回句柄以前拒绝，组件此时必须保守保持未知而不能自行扫描补领对象；测试包装
- * 仍保留真实 server 供 finally 清理，这只验证公开 API 部分失败边界，
- * 不伪装后端实际取得了所有权。
+ * The public launchServer may have already spawned Chrome but reject before returning the handle, and the component
+ * must then conservatively remain unknown rather than scanning to reclaim the object itself; the test wrapper still
+ * retains the real server for finally cleanup, and this only verifies the partial-failure boundary of the public API,
+ * without pretending the backend actually acquired ownership.
  */
 test("public browser launch rejection after actual spawn never claims no process", async () =>
     fixture(async ({ processes, id, launch }) => {
@@ -521,9 +535,10 @@ test("public browser launch rejection after actual spawn never claims no process
     }));
 
 /**
- * 提交故障在真实 B 已经发布并刷新 proof 后抛出不确定结果，不替换原生文件行为或伪造 OS 退出；过程记录必须继续停在
- * RUNNING，使随后只读恢复拒绝这个半配对，即使完整 proof 字节已经在目录中可见也不能释放容
- * 量。
+ * The submission fault throws an indeterminate result after the real B has published and refreshed the proof, without
+ * replacing native file behavior or faking an OS exit; the process record must continue to stay at RUNNING, so that a
+ * subsequent read-only recovery rejects this half-pairing, and capacity cannot be released even if the complete proof
+ * bytes are already visible in the directory.
  */
 test("proof publication uncertainty leaves restart history unconfirmed", async () => {
     const native = darwinNative(),
@@ -577,8 +592,9 @@ test("proof publication uncertainty leaves restart history unconfirmed", async (
 });
 
 /**
- * 正式历史读取只接受 Darwin 对应的两份提交成员，混入旧平台 proof、孤立成员或不同 fence 都不能通过；观察前后逐字节相同
- * 表明迁移不会修复权限、删除 staging 或把不确定历史改成受控停止。
+ * Formal history reading accepts only the two commit members corresponding to Darwin, and mixing in an old-platform
+ * proof, an orphan member, or a different fence cannot pass; byte-for-byte identity before and after observation shows
+ * that migration does not repair permissions, delete staging, or turn an uncertain history into a controlled stop.
  */
 test("private history rejects mixed proofs, orphan members and stale claim generation read-only", async () =>
     fixture(async ({ root, processes, id, launch }) => {

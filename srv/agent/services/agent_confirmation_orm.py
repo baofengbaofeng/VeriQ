@@ -1,4 +1,8 @@
-"""在一个安装事务复核员工与工作区权限，应用原提议，并让确认回执、业务结果和后续任务一并提交。"""
+"""Recheck employee and workspace permissions in one installation transaction.
+
+The original proposal is applied, and the confirmation receipt, business result, and followed tasks
+commit together.
+"""
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -61,7 +65,10 @@ from srv.workspaces.models import WorkspaceRow
 
 @dataclass(frozen=True)
 class AgentConfirmation:
-    """调用方已取得安装锁并重新核验当前员工的私有会话，方法内的跨域写入和重放均沿用这份授权。"""
+    """The caller already holds the installation lock and revalidated the current employee's session.
+
+    Cross-domain writes and replays in this method reuse that authorization.
+    """
 
     alias: str
     settings: Settings
@@ -73,11 +80,18 @@ class AgentConfirmation:
 
     @property
     def actor(self) -> str:
-        """取本次已验证员工的公开业务编号作为写入归属，供确认回执、领域审计与后续任务使用相同身份。"""
+        """Use the verified employee's public business ID as the write attribution.
+
+        The confirmation receipt, domain audit, and followed tasks use the same identity.
+        """
         return "USER:" + self.employee.business_id
 
     def turn(self, identifier: str) -> AgentHistoryTurnRow:
-        """按当前工作区和私有会话读取目标轮次，使公开轮次编号无法绕过会话归属或访问其余空间的记录。"""
+        """Read the target turn by current workspace and private session.
+
+        A public turn ID therefore cannot bypass session ownership or access records in other
+        workspaces.
+        """
         row = (
             AgentHistoryTurnRow.objects.using(self.alias)
             .filter(
@@ -91,7 +105,10 @@ class AgentConfirmation:
         return row
 
     def confirm(self, identifier: str) -> AgentHistoryTurnRow:
-        """保持已确认轮次的重放能力，同时拒绝已被新结构化提议替代的旧轮次，避免误应用此前的选择。"""
+        """Preserve replay for confirmed turns while rejecting turns superseded by a newer proposal.
+
+        This prevents accidentally applying an earlier choice.
+        """
         turn = self.turn(identifier)
         if turn.proposal and not turn.receipt:
             latest = (
@@ -112,7 +129,11 @@ class AgentConfirmation:
         return turn
 
     def apply(self, turn: AgentHistoryTurnRow) -> dict[str, Any]:
-        """在安装事务内复核当前权限，依照原轮次和动作重放已有回执，首次执行则持久化真实确认结果。"""
+        """Recheck current permissions inside the installation transaction.
+
+        An existing receipt is replayed per the original turn and action; the real confirmation
+        result is persisted on first execution.
+        """
         action = turn.proposal or turn.receipt
         if turn.status != "COMPLETED" or not action:
             raise Problem(409, "AGENT_NO_PROPOSAL", "There is no reviewed action to confirm")
@@ -165,7 +186,10 @@ class AgentConfirmation:
         return receipt
 
     def draft(self, action: dict[str, Any]) -> dict[str, Any]:
-        """重新核对原待审文档及资源的最新修订，通过与编辑器共用的资源命令创建或保存同一项草稿。"""
+        """Recheck the original pending document and the resource's latest revision.
+
+        The same draft is created or saved through the resource commands shared with the editor.
+        """
         args = (self.alias, self.workspace, self.employee)
         accepted = resource_draft_proposal(*args, action, None)
         data, employee = accepted["resource"], self.employee.business_id
@@ -196,14 +220,22 @@ class AgentConfirmation:
         }
 
     def draft_batch(self, action: dict[str, Any]) -> dict[str, Any]:
-        """按员工审阅顺序应用整组草稿，在事务保存点保护各项修改和审计，任何单项失败都撤销整组结果。"""
+        """Apply the whole draft batch in employee review order.
+
+        Each modification and audit is protected by a transaction savepoint, so any single failure
+        rolls back the entire batch result.
+        """
         items = _items(action)
         with transaction.atomic(using=self.alias):
             receipts = [self.draft(item) for item in items]
         return {"type": RESOURCE_BATCH_ACTION, "items": receipts}
 
     def lifecycle(self, action: dict[str, Any]) -> dict[str, Any]:
-        """复核已确认的草稿修订与冻结来源，投递关联校验作业，或以同一来源的有效受管回执发布版本。"""
+        """Recheck the confirmed draft revision and frozen source.
+
+        Enqueue the related validation job, or publish a version with a valid managed receipt from
+        the same source.
+        """
         kind, identifier, revision = action["type"], action["resourceId"], action["revision"]
         resource = editable_resource(
             self.alias, self.workspace, self.employee, identifier, _permission(kind)
@@ -238,7 +270,11 @@ class AgentConfirmation:
             if created and local is not None:
 
                 async def notify() -> None:
-                    """等待校验作业和关联审计提交后再唤醒本机编译槽，防止工作器在作业可见前消耗该次通知。"""
+                    """Wake the local compilation slot after the validation job and audit commit.
+
+                    This prevents the worker from consuming the notification before the job is
+                    visible.
+                    """
                     local.notify_queued()
 
                 self.after_commit(notify)
@@ -270,7 +306,10 @@ class AgentConfirmation:
         return {**action, "versionId": version.business_id}
 
     def run_operation(self, turn_id: str, action: dict[str, Any]) -> dict[str, Any]:
-        """核对当前工作区的原运行和已审阅快照，取消或重新运行复用各自入口的授权与领域写入规则。"""
+        """Check the original run and reviewed snapshot in the current workspace.
+
+        Cancel and rerun reuse their entry points' authorization and domain write rules.
+        """
         if set(action) != {"type", "sourceRunId", "sourceSnapshotHash"}:
             raise Problem(
                 422, "AGENT_RUN_OPERATION_INVALID", "Confirm a complete reviewed run operation"
@@ -296,7 +335,11 @@ class AgentConfirmation:
         return {"type": "RERUN_RUN", "sourceRunId": run.business_id, "runId": repeated.business_id}
 
     def execution(self, turn_id: str, action: dict[str, Any]) -> dict[str, Any]:
-        """确认时复核当前计划修订与设备许可，再用原轮次的员工身份保存调度计划或派发现行运行作业。"""
+        """On confirmation, recheck the current plan revision and device permission.
+
+        The original turn's employee identity then saves the schedule plan or dispatches a current
+        run.
+        """
         kind = action["type"]
         plan = None
         if "planId" in action:
@@ -354,7 +397,10 @@ class AgentConfirmation:
         return {"type": kind, "runId": run.business_id}
 
     def follow(self, turn: AgentHistoryTurnRow, action: dict[str, Any], run_id: str) -> None:
-        """按员工审阅的委派模式登记私有跟踪任务，自动委派达到配额时仍允许提交原本批准的运行。"""
+        """Register a private follow task per the employee-reviewed delegation mode.
+
+        When auto-delegation reaches quota, the originally approved run may still be submitted.
+        """
         mode = turn.delegation_mode if turn.has_delegation_mode else None
         if mode in {None, "MAIN"} or (mode == "AUTO" and action.get("delegateRun") is False):
             return
@@ -385,7 +431,11 @@ class AgentConfirmation:
         actions: set[str],
         expire_pending: Callable[[], bool],
     ) -> AgentHistoryTurnRow:
-        """在不发起模型调用的确认中核对准确目标，重放时验证原身份、原意图及动作所需的当前授权。"""
+        """In a confirmation that starts no model call, check the exact target.
+
+        Replay verifies the original identity, original intent, and current authorization required
+        by the action.
+        """
         if request.get("attachments"):
             raise Problem(
                 422, "AGENT_ATTACHMENT_INVALID", "Confirmation does not accept attachments"

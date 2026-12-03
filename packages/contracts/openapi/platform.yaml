@@ -4951,7 +4951,7 @@
         "/api/v1/workspaces/{workspaceId}/mcp-operations/{operationId}": {
             "get": {
                 "operationId": "getMcpOperation",
-                "summary": "通过 VeriQ Web 审阅待确认的操作",
+                "summary": "Review pending operations through VeriQ Web",
                 "security": [
                     {
                         "WebSession": []
@@ -5062,7 +5062,7 @@
         "/api/v1/workspaces/{workspaceId}/mcp-operations/{operationId}/decision": {
             "post": {
                 "operationId": "decideMcpOperation",
-                "summary": "批准或拒绝冻结的 MCP 操作",
+                "summary": "Approve or reject a frozen MCP operation",
                 "security": [
                     {
                         "WebSession": [],
@@ -13352,7 +13352,7 @@
                         }
                     }
                 },
-                "summary": "分页查询报告用例"
+                "summary": "Paginated query of report cases"
             }
         },
         "/api/v1/workspaces/{workspaceId}/resources/{resourceId}/versions/{versionId}/compiled-source/files": {
@@ -13745,7 +13745,7 @@
             "CompiledAssetBundle": { "$ref": "../schemas/platform-v1.schema.json#/$defs/CompiledAssetBundle" },
             "RuntimeCapabilitiesV1": {
                 "$ref": "../schemas/platform-v1.schema.json#/$defs/RuntimeCapabilitiesV1",
-                "description": "VeriQ Runtime能力合同仅允许linux/x64、win32/x64、darwin/x64及darwin/arm64；Mac目标最低系统为macOS15，但合同接受不代表设备通过原生执行、进程监督、凭据或安装验收。"
+                "description": "The VeriQ Runtime capability contract allows only linux/x64, win32/x64, darwin/x64, and darwin/arm64; the minimum OS for Mac targets is macOS15, but contract acceptance does not mean the device passes native execution, process supervision, credential, or installation acceptance."
             },
             "ClaimRequest": { "$ref": "../schemas/platform-v1.schema.json#/$defs/ClaimRequest" },
             "ClaimDTO": { "$ref": "../schemas/platform-v1.schema.json#/$defs/ClaimDTO" },

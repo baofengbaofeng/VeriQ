@@ -1,13 +1,17 @@
-"""生产静态测试在临时安装包目录中生成小型发布输入并替换资源定位边界，调用真实 Django 应用的文件处理与鉴权逻辑。
-开发测试无需创建发行目录。
+"""Production static tests generate small release inputs in a temporary installed-package directory.
 
-资源定位只替换 srv 包，不影响其它 Python 依赖。此 fixture 不改 make_app、处理器或安全配置。每个测试有独立
-tmp_path，损坏文件不会传到下一个场景。安装包路径刻意包含
-static/dist 层级。fixture 本身不启动数据库、Node 或浏览器。生成内容用于协议与文件服务测试，不能作为正式发布产物。
-实际前端构建由独立 HTTPS 浏览器测试读取。该测试也只在临时包目录中生成测试库存。正式
-stage、wheel hook 和发行身份生成属于 T18。测试返回根目录，调用方可精确删除某个输入。所有声明摘要都对保存下来的原始文件字
-节计算。UTF-8 HTML、JS、CSS 和 SVG 提供不同类型的真实文件。
-内部元数据没有作为额外公开文件复制。
+Replace the resource-location boundary. They call the real Django application's file handling and authentication logic;
+development tests do not need to create a release directory.
+
+Resource resolution replaces only the srv package and does not affect other Python dependencies. This fixture does not
+change make_app, handlers, or security configuration. Each test has its own tmp_path, so corrupt files do not leak into
+the next scenario. The installed-package path deliberately contains the static/dist hierarchy. The fixture itself does
+not start a database, Node, or a browser. Generated content is used for protocol and file-service tests and cannot serve
+as a formal release artifact. The actual frontend build is read by a separate HTTPS browser test, which also generates a
+test inventory only in a temporary package directory. Formal stage, wheel hook, and release-identity generation belong
+to T18. The test returns the root directory so callers can precisely delete an input. All declared digests are computed
+over the saved raw file bytes. UTF-8 HTML, JS, CSS, and SVG provide different kinds of real files. Internal metadata is
+not copied as an additional public file.
 """
 
 import hashlib
@@ -30,7 +34,10 @@ setup_django()
 
 @pytest.fixture
 def site_environment(tmp_path, monkeypatch, django_db_blocker):
-    """为站点和独立 Worker 提供同一份用例私有配置，避免测试变更批准库存时影响其他用例或共享引擎发行。"""
+    """Provide the site and independent Worker with the same test-private configuration.
+
+    Changing the approved inventory in one test then cannot affect other tests or a shared engine release.
+    """
     source = Path(
         os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
     )
@@ -62,20 +69,29 @@ def site_environment(tmp_path, monkeypatch, django_db_blocker):
 
 @pytest.fixture
 def static_package(tmp_path, monkeypatch):
-    """构造与 Vite 清单格式一致的包内资源及公开构建元数据，测试可独立删除或损坏文件以检查生产启动失败，
-    同时避免写入源码包目录污染后续开发检查。
+    """Build in-package resources and public build metadata matching the Vite manifest format.
 
-    index.html 是唯一允许的 HTML 入口。JS 和 CSS 名称符合 Vite 默认指纹样式。favicon 刻意不进入 Vite 的 assets 引用。
-    这个图外文件必须由完整库存授权后才能被服务。
-    .vite/manifest.json 保留真实入口与 CSS 引用结构。isEntry 标记用于验证构建确实有可加载入口。模块图先写盘，
-    再进入完整库存。完整库存按相对路径稳定排序，便于手工核对失败。sizeBytes
-    来自对应文件的实际长度。sha256 来自对应文件的原始字节。库存生成时还没有写入两个身份元数据文件。
-    因而它们不会误入自身文件集合，避免哈希循环。inventory_raw 保存的字节就是顶层公开哈希的输入。
-    不在解析后重新格式化库存再计算摘要。version 使用当前 Python 包版本，覆盖前后端版本一致性。commit 和 buildId
-    为明确的测试身份，不声明真实发行来源。这些元数据不携带测试数据库地址或运行密钥。
-    monkeypatch 只替换 package resources 的定位边界。非 VeriQ 包请求仍委托原始资源实现。请求结束后 pytest
-    自动恢复该替换。临时目录由 pytest 管理，不覆盖源码静态目录。
-    测试可在应用启动后替换某个文件为链接，检查请求时门禁。
+    Tests can independently delete or corrupt files to check production startup failures while avoiding
+    writes to the source package directory that would pollute later development checks.
+
+    index.html is the only permitted HTML entry. JS and CSS names match Vite's default fingerprint style.
+    favicon deliberately stays outside Vite's assets references; this out-of-graph file must be
+    authorized by the complete inventory before it is served. .vite/manifest.json preserves the real
+    entry and CSS reference structure. The isEntry flag verifies that the build truly has a loadable
+    entry. The module graph is written first and then included in the complete inventory. The complete
+    inventory is stably sorted by relative path for easy manual failure checking. sizeBytes comes from
+    the actual length of the corresponding file. sha256 comes from the raw bytes of the corresponding
+    file. The two identity metadata files have not yet been written when the inventory is generated, so
+    they do not mistakenly enter their own file set and cause a hash cycle. The bytes stored in
+    inventory_raw are the input to the top-level public hash. Do not reformat the inventory after
+    parsing before computing the digest. version uses the current Python package version, covering
+    frontend/backend version consistency. commit and buildId are explicit test identities and do not
+    claim a real release source. These metadata do not carry the test database address or runtime keys.
+    monkeypatch replaces only the package resources resolution boundary; non-VeriQ package requests
+    still delegate to the original resource implementation. pytest automatically restores the
+    replacement after the request. Temporary directories are managed by pytest and do not overwrite the
+    source static directory. Tests can replace a file with a link after application startup to check
+    the request-time gate.
     """
     package = tmp_path / "installed" / "srv"
     root = package / "static" / "dist"

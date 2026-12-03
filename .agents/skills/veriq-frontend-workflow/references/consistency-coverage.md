@@ -1,47 +1,59 @@
-# 非数据集界面一致性覆盖记录
+# Consistency Coverage Record for Non-Dataset UI
 
-适用于 2026-11-29 整体优化；偏好依据见[user-preferences.md](user-preferences.md)。以任务为单位检查所有同类入口，不将通过的组件夹具冒充已安装原生系统验收。
+Applies to the overall optimization on 2026-11-29; see [user-preferences.md](user-preferences.md) for the preference
+basis. Check all similar entry points by task, and do not pass off passing component fixtures as acceptance on
+installed native systems.
 
-| 功能范围 | 本轮处理 | 保留的业务边界 |
+| Feature scope | Handling in this round | Business boundaries retained |
 | --- | --- | --- |
-| 夹具、断言、环境、流程、用例、套件 | 列表统一工具栏，创建弹窗，带工作区身份的独立详情，表单/JSON/版本/设置与引用四页签，返回恢复查询 | 原资源契约、权限、后端分页与编译发布围栏 |
-| 元素目录 | 沿用四页签，创建成功确认后再跳转，重命名/归档统一反馈 | 定位策略、正文与执行协议 |
-| 执行计划 | 计划/服务账户/令牌按任务页签；创建编辑、账号、签发及一次性交付弹窗；计划弹窗按内容放宽 | 原计划深链接、触发回执、Agent能力直达、令牌权限 |
-| 设备 | 设备/审批/部署账号分区；审批、管理共享与授权、账号创建及注册令牌弹窗 | 信任、所有者/成员授权、凭据下发及一次性秘密清除 |
-| 账户和认证 | 改密弹窗，提交等待与最终回执一致；认证保留原独立布局 | 登录/重置/安装与会话撤销流程 |
-| 管理员用户 | 新增用户短表单统一弹窗、失败保留、只读禁写 | 系统管理员权限与账号状态 |
-| 工作区与邀请 | 创建、改名、归档、邀请统一异步反馈；确认后交付邀请私有链接 | 成员/Owner角色、私有链接与授权范围 |
-| 模型供应商 | 配置弹窗；连接、保存等待和结果；表格状态和筛选本地化 | Provider密钥、模型预算与后台调用 |
-| AI辅助 | 用途/状态显示本地化，生成/审核/取消统一反馈，长任务退出清理 | 真实RUNNING与终态区别，不把受理当生成成功 |
-| 测试Agent | 模型设置和会话改名统一弹窗、必填、等待及焦点；资源详情支持受限内部导航 | 员工/工作区身份、能力范围、消息与后台任务职责 |
-| 报告 | Web证据下载与截图解码反馈统一 | 原报告分区、执行终态、证据权限和原生下载路径 |
-| 通知 | 核对后端筛选、空态、已读操作和详情导航，保留已符合的专属收件箱布局 | 私人可见性、工作区及报告/表单目标 |
-| 示例导入、邀请接受、落地与错误页 | 盘点既有入口与反馈，保留正常业务向导及专属认证流程 | 原导入事务与邀请身份边界 |
-| 桌面工作台与设置 | 设备绑定弹窗，原生动作/诊断/保留期等待到结果、清理危险色、必填和宿主字号/枚举 | 本地IPC、凭据、真实原生停止与清理 |
-| 桌面录制、资源、报告、AI与Agent | 保存发布同窗反馈，必填及状态本地化；核对共享/本地分区 | 录制和Run任务专属流程；执行受理继续由真实报告订阅跟踪 |
-| 数据集 | 作为稳定参照，仅回归共享改动的隔离性 | 不修改数据集功能、模型和导入/正文协议 |
+| Fixtures, assertions, environments, flows, cases, suites | Unified list toolbar, create dialog, standalone details with workspace identity, four tabs (form/JSON/versions/settings and references), return with restored query | Original resource contract, permissions, backend pagination, and compilation/publish fencing |
+| Element catalog | Reuse the four tabs, navigate only after confirming successful creation, unified feedback for rename/archive | Locating policy, body text, and execution protocol |
+| Execution plans | Plan/service account/token by task tabs; create/edit, account, issuance, and one-time delivery dialogs; plan dialog widened by content | Original plan deep links, trigger receipts, direct Agent capability access, token permissions |
+| Devices | Device/approval/deployment account sections; approval, shared management and authorization, account creation, and enrollment token dialogs | Trust, owner/member authorization, credential delivery, and one-time secret cleanup |
+| Accounts and authentication | Password change dialog with consistent submission wait and final receipt; authentication keeps its original standalone layout | Login/reset/installation and session revocation flows |
+| Admin users | New user short form in a unified dialog, input preserved on failure, write disabled when read-only | System administrator permissions and account status |
+| Workspaces and invitations | Unified asynchronous feedback for create, rename, archive, and invite; private invitation link delivered after confirmation | Member/Owner roles, private links, and authorization scope |
+| Model providers | Configuration dialog; connection, save wait, and result; localized table status and filters | Provider secrets, model budgets, and backend calls |
+| AI assistance | Localized purpose/status display, unified feedback for generate/review/cancel, cleanup on exit for long tasks | Distinction between real RUNNING and terminal states; do not treat acceptance as successful generation |
+| Test Agent | Unified dialog, required markers, wait, and focus for model settings and session rename; resource details support restricted internal navigation | Employee/workspace identity, capability scope, and message/background task responsibilities |
+| Reports | Unified Web evidence download and screenshot decoding feedback | Original report sections, execution terminal states, evidence permissions, and native download paths |
+| Notifications | Verify backend filters, empty states, read actions, and details navigation; keep the dedicated inbox layout that already complies | Private visibility, workspace, and report/form targets |
+| Example import, invitation acceptance, landing, and error pages | Inventory existing entry points and feedback; keep normal business wizards and dedicated authentication flows | Original import transactions and invitation identity boundaries |
+| Desktop workbench and settings | Device binding dialog; native action/diagnostics/retention wait through to result; danger-color cleanup, required markers, and host font size/enums | Local IPC, credentials, real native stop and cleanup |
+| Desktop recording, resources, reports, AI, and Agent | Save/publish feedback in the same window, localized required markers and status; verify shared/local partitioning | Dedicated recording and Run task flows; execution acceptance continues to be tracked through real report subscriptions |
+| Datasets | Serve as a stable reference and only regress isolation around shared changes | Do not modify dataset functionality, models, or import/body protocol |
 
-## 复用入口
+## Reusable Entry Points
 
-- 短表单：`web/src/components/FormDialog.tsx`。
-- 共享操作回执：`web/src/components/operation-feedback.tsx` 与 `ui.tsx`。
-- 资源路径：`web/src/features/resources/resource-routes.ts`，同一映射供主路由、面包屑与工作区选择使用。
-- 页签：现有 `SettingsTabList`/`SettingsPanel`；表格：现有 `DataTable`。
+- Short forms: `web/src/components/FormDialog.tsx`.
+- Shared operation receipts: `web/src/components/operation-feedback.tsx` and `ui.tsx`.
+- Resource routes: `web/src/features/resources/resource-routes.ts`; the same mapping is used by the main router,
+  breadcrumbs, and workspace selection.
+- Tabs: existing `SettingsTabList`/`SettingsPanel`; tables: existing `DataTable`.
 
-## 验证与知识库同步
+## Verification and Knowledge Base Synchronization
 
-验证结果由本次交付记录实际执行命令、浏览器、语言、视口及未执行的目标环境。
-知识库《模型辅助功能配置与使用指南》仍将供应商配置描述为 `/ai`，实际入口是工作区设置的 AI providers 页签，需后续同步；本轮未修改知识库。
+Verification results are recorded by this delivery as the actually executed commands, browser, language, viewport,
+and unexecuted target environments.
+The knowledge base document "Model-Assisted Feature Configuration and Usage Guide"
+(《模型辅助功能配置与使用指南》) still describes provider configuration as `/ai`, while the actual entry is the AI
+providers tab in workspace settings; this needs later synchronization. The knowledge base was not modified in this
+round.
 
-### 本轮实际结果
+### Actual Results for This Round
 
-- `pnpm --filter @veriq/web check`、`build`、`build:desktop` 及 `pnpm --filter @veriq/desktop check` 通过。
-- Web 单元 131；完整组件交互 76；新增资源中英文矩阵 12。
-- 执行/设备隔离交互 10；管理/辅助隔离交互 24，原账户布局补测 1。
-- 桌面隔离渲染交互 11；本地定向单元 20；源码列宽检查和技能校验通过。
-- 专用 MySQL/API/Web 的真实 HTTP 套件首轮 25/29 通过；其中两处旧界面断言已同步并定向通过。
-  八类表单、JSON恢复、主题/键盘、详情草稿及规范Case真实编译发布补测共8项通过。
-- 两项真实 Runtime CLI 登记仍受当前源码环境 OS/architecture 自检限制；Node、浏览器沙箱和控制端网络检查均通过。
-  未放宽原生准入条件，未改 Runtime/服务端/契约代码。
-- 浏览器主要覆盖 1280×800、中英文，并覆盖既有窄屏、深色和强制配色相关用例。
-  未将浏览器渲染夹具等同于已安装 Electron 或 Windows/Linux 原生发行验收；未连接真实付费模型或邮件服务。
+- `pnpm --filter @veriq/web check`, `build`, `build:desktop`, and `pnpm --filter @veriq/desktop check` passed.
+- Web unit tests: 131; full component interactions: 76; new resource Chinese/English matrix: 12.
+- Execution/device isolation interactions: 10; admin/assistance isolation interactions: 24, plus 1 supplementary
+  test for the original account layout.
+- Desktop isolated rendering interactions: 11; local targeted unit tests: 20; source column-width check and skill
+  validation passed.
+- The real HTTP suite against dedicated MySQL/API/Web passed 25/29 on the first run; two outdated UI assertions were
+  synchronized and passed as targeted tests. Eight supplementary tests passed for real compilation/publish across the
+  eight form types, JSON recovery, theme/keyboard, detail drafts, and standard Case.
+- Two real Runtime CLI enrollments are still limited by the current source environment's OS/architecture self-check;
+  Node, browser sandbox, and control-plane network checks all passed. Native admission conditions were not relaxed,
+  and no Runtime/server/contract code was changed.
+- Browser coverage mainly used 1280×800 in Chinese and English, plus existing narrow-screen, dark-mode, and
+  forced-colors cases. Browser rendering fixtures were not equated with acceptance on installed Electron or native
+  Windows/Linux releases; no real paid models or mail services were connected.

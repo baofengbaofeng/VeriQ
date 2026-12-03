@@ -4,12 +4,15 @@ import { fileURLToPath } from "node:url";
 const deploy = fileURLToPath(new URL("../deploy/desktop/", import.meta.url));
 
 /**
- * 安装配置只接受入口已经完整核验的暂存路径和明确签名选择，四种目标分开生成且不含任何自动下载业务浏览器步骤；独立
- * Runtime 原样放在 ASAR 外，Electron 自带 Node 只负责 GUI。使用 pkg
- * 的安装前脚本拒绝仍运行的产品进程，避免 Finder 覆盖绕过生命周期检查。Windows NSIS 禁止自动关闭应用，Ubuntu deb 同样在
- * 包管理脚本拒绝忙碌升级。签名身份来自操作者显式输入，
- * 未选择的模式不会被本机偶然存在的证书自动提升。不生成自动更新源，也不启用自动发布；后续正式发行仍须全部质量与目标安装
- * 验收。
+ * Installation configuration accepts only staging paths whose entries have been fully verified and explicit signing
+ * choices; the four targets are generated separately and contain no automatic business-browser download step.
+ * The standalone Runtime is placed as-is outside the ASAR, and Electron's bundled Node only handles the GUI.
+ * The preinstall script using pkg refuses product processes that are still running, preventing a Finder overwrite from
+ * bypassing lifecycle checks. Windows NSIS forbids automatically closing the application, and Ubuntu deb likewise
+ * refuses a busy upgrade in its package management script. Signing identities come from explicit operator input, and an
+ * unselected mode is never automatically promoted by a certificate that happens to exist on the machine. No auto-update
+ * feed is generated and auto-publishing is not enabled; subsequent official releases still require all quality and
+ * target installation acceptance.
  */
 export function desktopBuilderConfiguration({
     appDirectory,
@@ -22,12 +25,14 @@ export function desktopBuilderConfiguration({
     const signed = signing.mode === "NATIVE_SIGNED";
     return {
         /**
-         * 固定 Bundle ID、用户产品名与真实小写角色文件名分别表达不同身份，安装器不得随版本或架构改变它们；可执行名也决
-         * 定 Mac 的技术目录 veriq.app，Finder 显示名称另外由 Info.plist
-         * 保留 VeriQ。artifactName 包含目标 OS 与架构，避免两种 Mac 产物互相覆盖。版本由受核暂存 package.json 提供，不
-         * 使用构建机 Electron 或 Node 版本。
-         * 资源目录全部是本次调用明确传入的绝对路径。GUI 依赖来自已核 Runtime 的物理副本，不让 collector 读取开发工作区
-         * 链接。
+         * The fixed bundle ID, user-facing product name, and real lowercase role file name each express a distinct
+         * identity, and the installer must not change them with version or architecture; the executable name also
+         * determines the Mac technical directory veriq.app, while the Finder display name is separately kept as VeriQ
+         * by Info.plist. artifactName includes the target OS and architecture so the two Mac artifacts do not overwrite
+         * each other. The version comes from the verified staging package.json, not from the build machine's Electron
+         * or Node version. All resource directories are absolute paths explicitly passed in this call. GUI dependencies
+         * come from a physical copy of the verified Runtime, and the collector is not allowed to read development
+         * workspace links.
          */
         appId: "io.github.baofengbaofeng.veriq",
         productName: "VeriQ",
@@ -36,24 +41,30 @@ export function desktopBuilderConfiguration({
         directories: { app: appDirectory, output: outputDirectory },
         files: ["out/**/*", "package.json", "node_modules/**/*"],
         /**
-         * 独立 Node 无法读取 ASAR 虚拟文件，所以 Agent、Runner、npm、引擎与宿主 Chrome 全部保留在真实资源目录；桌面描
-         * 述放在 Runtime 外，避免把期望文件加入它自己要授权的库存树。
-         * Runtime 树不分拆，不重新选择浏览器，也不创建 Linux 到 Mac 的兼容映射。完整 Framework 链接由既有 Mac 库存政策
-         * 决定，复制后仍会全树复验。业务包、
-         * 设备档案和本地报告都不会从构建机进入安装资源。这份描述的真实性最终由原生安装器签名及发布审批保护。
+         * The standalone Node cannot read ASAR virtual files, so the Agent, Runner, npm, engine, and host Chrome all
+         * remain in the real resource directory; the desktop description is placed outside the Runtime to avoid adding
+         * expected files to the inventory tree it is itself meant to authorize. The Runtime tree is not split, browsers
+         * are not reselected, and no Linux-to-Mac compatibility mapping is created. Complete Framework links are
+         * decided by the existing Mac inventory policy and are still fully re-verified after copying. Business
+         * packages, device profiles, and local reports never enter the installation resources from the build machine.
+         * The truthfulness of this description is ultimately protected by native installer signatures and release
+         * approval.
          */
         extraResources: [
             { from: runtimeDirectory, to: "runtime", filter: ["**/*"] },
             { from: releaseFile, to: "desktop-release.json" },
         ],
         /**
-         * 固定 Electron 工具版本并显式配置生产 Cookie 加密与宿主注入 fuse，独立业务 Node 不受这些 GUI 二进制开关影响；
-         * 修改仅发生于 builder 的新副本，不能原位污染共享 pnpm
-         * 下载缓存。runAsNode 关闭后 GUI 壳不能替代 Node24 后台角色。NODE_OPTIONS 和命令行 inspector 无法为安装 GUI 注
-         * 入额外代码。OnlyLoadAppFromAsar
-         * 固定宿主应用入口，不接受旁边的 loose app 覆盖。支持的平台同时开启 ASAR 完整性验证，Linux 保留完整安装清单与
-         * 原生包信任。主进程实际读回 Cookie fuse，再执行 OS 提供者探针。file
-         * 协议额外权限关闭，UI 已有 veriq 安全本地协议。
+         * The Electron tool version is pinned and production Cookie encryption and the host-injected fuse are
+         * configured explicitly; the standalone business Node is unaffected by these GUI binary switches.
+         * Modifications occur only in the builder's copy and cannot pollute the shared pnpm download cache in place.
+         * With runAsNode off, the GUI shell cannot replace the Node24 background role. NODE_OPTIONS and the
+         * command-line inspector cannot inject extra code into the installed GUI.
+         * OnlyLoadAppFromAsar pins the host application entry and rejects an adjacent loose app override. Supported
+         * platforms also enable ASAR integrity validation, and Linux retains its complete installation manifest and
+         * native package trust. The main process actually reads back the Cookie fuse before running the OS provider
+         * probe.
+         * Extra file protocol privileges are off because the UI already has the secure veriq local protocol.
          */
         electronVersion: "45.3.1",
         electronFuses: {
@@ -68,12 +79,14 @@ export function desktopBuilderConfiguration({
         asar: true,
         asarUnpack: ["**/*.node"],
         /**
-         * 依赖已由 Runtime 生产器固定并经完整库存核验，builder 不能另行安装或按 Electron 宿主重编目标原生模块；关闭默
-         * 认 package.json 清理还保留原始包元数据，
-         * 便于后续将加载路径与原库存逐项比较。beforeBuild 的 false 只跳过 builder 依赖安装，不跳过外层任何库存或发布门
-         * 禁。npmRebuild 与 nodeGypRebuild 都关闭，
-         * 安装包不要求用户机器有编译器。不启用差量自动更新，首版更新始终由用户明确发起。publish 为 null 且调用端
-         * publish=never，构建成功也不会自动对外上传。
+         * Dependencies are already pinned by the Runtime producer and verified against the complete inventory, so the
+         * builder cannot install others or rebuild target native modules against the Electron host. Disabling the
+         * default package.json cleanup also retains original package metadata, making it easier to later compare load
+         * paths item by item with the original inventory. The false value for beforeBuild only skips builder dependency
+         * installation and does not skip any outer inventory or release gate. Both npmRebuild and nodeGypRebuild are
+         * off, so the installer does not require a compiler on the user's machine. Differential auto-update is not
+         * enabled and first-version updates are always initiated explicitly by the user. publish is null and the caller
+         * passes publish=never, so a successful build never uploads automatically.
          */
         beforeBuild: async () => false,
         removePackageScripts: false,
@@ -85,13 +98,16 @@ export function desktopBuilderConfiguration({
         publish: null,
         compression: "normal",
         /**
-         * Mac 两架构分别使用原生 pkg 并固定最低 macOS15，应用签名与安装器签名由两个独立身份明确选择；不自动公证、不申
-         * 请证书，也不因为本机发现某个证书就改变 unsigned 候选性质。
-         * hardenedRuntime 只在发布者签名模式启用，ad-hoc 不伪装成生产发布者。原始 Runtime 子树已经先签名再封库存，
-         * signIgnore 禁止 builder 改写这些字节。afterPack 和
-         * afterSign 再核完整库存，任何签名副作用都会让候选失败。native addon 保持 Node-API ABI，Electron 主进程仍须通
-         * 过目标加载检查。entitlement 只保留 Electron
-         * JIT，不开放任意动态库或应用沙箱绕过。真实 Cookie、控制台与 Keychain 接受度仍独立于这份配置。
+         * Both Mac architectures use the native pkg and pin a minimum of macOS15; the application signature and
+         * installer signature are explicitly chosen by two independent identities. There is no automatic notarization
+         * and no certificate request, and discovering some certificate on the machine does not change the unsigned
+         * candidate's nature. hardenedRuntime is enabled only in publisher signing mode, so ad-hoc does not masquerade
+         * as a production publisher. The original Runtime subtree is signed before being sealed into the inventory,
+         * and signIgnore forbids the builder from rewriting those bytes. afterPack and afterSign re-verify the
+         * complete inventory, and any signing side effect fails the candidate. Native addons keep the Node-API ABI,
+         * and the Electron main process must still pass the target load check. Entitlements retain only Electron JIT
+         * and do not open arbitrary dynamic libraries or application sandbox bypasses. Real Cookie, console, and
+         * Keychain acceptance remain independent of this configuration.
          */
         mac: {
             target: [{ target: "pkg", arch: [release.arch] }],
@@ -107,12 +123,16 @@ export function desktopBuilderConfiguration({
             extendInfo: { CFBundleDisplayName: "VeriQ", LSMinimumSystemVersion: "15.0" },
         },
         /**
-         * pkg 的安装前脚本只拒绝活动角色而绝不强杀进程，固定系统安装位置使应用身份与资源根可重复核验；人工回滚依赖签名
-         * 清单的明确来源版本和相同数据格式，不能被默认版本检查提前阻断。
-         * isVersionChecked=false 只允许系统包管理流程安装旧版本，不授权 GUI 自动降级。GUI 回滚仍必须验签、匹配当前版本
-         * 和引擎，并取得持续空闲证明。不允许安装到任意卷或当前用户 Home，避免同一
-         * Bundle ID 出现多个资源副本。安装脚本从本仓库固定路径取得，不能由候选配方提供任意脚本。用户档案位于应用外，安
-         * 装与回滚都不删除历史数据。
+         * The pkg preinstall script only refuses active roles and never force-kills processes, and a fixed system
+         * installation location makes the application identity and resource roots repeatably verifiable. Manual
+         * rollback relies on the explicit source version and identical data format in the signature manifest and
+         * must not be blocked early by the default version check. isVersionChecked=false only allows the system
+         * package management flow to install an older version; it does not authorize the GUI to downgrade
+         * automatically. GUI rollback must still verify signatures, match the current version and engine, and obtain
+         * proof of sustained idleness. Installation to arbitrary volumes or the current user's Home is forbidden,
+         * preventing multiple resource copies of the same bundle ID. Installation scripts come from fixed paths in
+         * this repository and cannot be supplied arbitrarily by a candidate recipe. User profiles live outside the
+         * application, and neither installation nor rollback deletes historical data.
          */
         pkg: {
             scripts: resolve(deploy, "macos/scripts"),
@@ -125,12 +145,14 @@ export function desktopBuilderConfiguration({
             allowRootDirectory: true,
         },
         /**
-         * Windows 使用固定 x64 NSIS 和显式 Authenticode 证书主体，安装器包含产品角色忙碌检查并替换框架默认的关闭应用动
-         * 作；unknown 查询错误同样拒绝，不能因无法枚举进程就放行升级。
-         * 默认按用户安装，不需要桌面自身接管机器级服务。安装目录不由 renderer 或业务包提供。卸载默认保留 appData，秘密
-         * 退役由独立明确流程负责。runAfterFinish 关闭，
-         * 避免未完成目标验收时自动触发凭据或浏览器操作。differentialPackage 关闭，因为完整人工签名升级尚未授权自动差量
-         * 协议。
+         * Windows uses a fixed x64 NSIS and an explicit Authenticode certificate subject; the installer includes
+         * product-role busy checks and replaces the framework's default close-application action. Unknown query errors
+         * are likewise refused, so an upgrade is not allowed just because processes cannot be enumerated. Installation
+         * is per-user by default and the desktop does not need to take over machine-level services. The installation
+         * directory is not provided by the renderer or business package. Uninstall keeps appData by default, and secret
+         * retirement is handled by a separate explicit process. runAfterFinish is off to avoid automatically triggering
+         * credential or browser operations before target acceptance is complete. differentialPackage is off because
+         * fully manual signed upgrades have not yet authorized an automatic differential protocol.
          */
         win: {
             target: [{ target: "nsis", arch: ["x64"] }],
@@ -154,12 +176,14 @@ export function desktopBuilderConfiguration({
             differentialPackage: false,
         },
         /**
-         * Ubuntu 交付原生 x64 deb 并声明真实系统运行库，测试 Chrome 使用包管理器固定 root-owned 路径的 AppArmor 用户命
-         * 名空间策略；不搬运构建宿主系统库，也不修改全局沙箱限制。GUI
-         * 和业务 Chrome 分别有精确路径政策，没有任意可写路径通配。默认 electron-builder 安装后脚本负责部署该应用局部政
-         * 策。安装与卸载前脚本先拒绝仍运行的自有角色，用户数据不会被清空。
-         * 系统库列表是安装前提，仍须在干净 Ubuntu24.04 验证完整离网闭包。Linux 发布者真实性由独立签名清单或包仓库认证
-         * ，不能冒充 Mac/Windows 原生签名。
+         * Ubuntu delivers a native x64 deb and declares system runtime libraries; the test Chrome uses the package
+         * manager's AppArmor user-namespace policy at a fixed root-owned path. Build-host system libraries are not
+         * copied and global sandbox restrictions are not modified. The GUI and business Chrome each have exact-path
+         * policies, with no arbitrary writable-path wildcards. The default electron-builder post-install script deploys
+         * this application-local policy. The pre-install and pre-remove scripts first refuse still-running owned roles,
+         * so user data is not wiped. The system library list is an installation prerequisite, and the complete offline
+         * closure must still be verified on a clean Ubuntu24.04. Linux publisher authenticity comes from an independent
+         * signature manifest or package repository authentication and cannot impersonate native Mac/Windows signatures.
          */
         linux: {
             target: [{ target: "deb", arch: ["x64"] }],

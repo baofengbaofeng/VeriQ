@@ -1,4 +1,8 @@
-"""异步发送密码重置邮件。投递失败时吊销令牌并记录审计，日志只保留投递状态及关联信息。"""
+"""Send password reset emails asynchronously.
+
+On delivery failure the token is revoked and an audit is recorded; logs keep only delivery status and
+correlation information.
+"""
 
 import asyncio
 import smtplib
@@ -17,7 +21,8 @@ from srv.core.token_digest import digest
 from srv.operations.audit_context import audit_actor, use_audit_actor
 from srv.persistence.django_orm import database_utc, orm_alias, run_orm_transaction
 
-# 这些预算保护单个 API 进程；同邮箱的跨节点投递冷却由数据库令牌签发时间在安装锁内判定。
+# These budgets protect a single API process; the cross-node delivery cooldown for the same email is
+# determined inside the installation lock from database token issuance times.
 MAX_PENDING_RESETS = 32
 RESET_SOURCE_LIMIT = 5
 RESET_WINDOW_SECONDS = 60
@@ -25,22 +30,38 @@ MAX_RESET_SOURCES = 1024
 
 
 class Delivery(Protocol):
-    """调度器通过异步接口发送纯文本重置邮件，测试桩与 SMTP 实现使用同一种异常约定报告失败。"""
+    """The dispatcher sends plain-text reset emails through an asynchronous interface.
+
+    Test doubles and the SMTP implementation use the same exception convention to report failures.
+    """
 
     async def send(self, recipient: str, subject: str, body: str) -> None:
-        """向指定收件人投递主题与正文，失败通过异常通知调度器，使其能够吊销本次签发的重置令牌。"""
+        """Deliver the subject and body to the given recipient.
+
+        Failures notify the dispatcher through an exception so it can revoke the reset token issued
+        for this attempt.
+        """
         ...
 
 
 class SMTPDelivery:
-    """基于 Settings 的 SMTP 实现：支持 SMTPS、STARTTLS 以及可选的用户名密码登录凭据。"""
+    """Settings-based SMTP implementation of the asynchronous delivery protocol.
+
+    It supports SMTPS, STARTTLS, and optional username/password login credentials.
+    """
 
     def __init__(self, config: Settings):
-        """保存 Settings 引用，后续发送时读取主机、端口、安全模式与可选登录凭据。"""
+        """Store the Settings reference used for later SMTP sends.
+
+        Host, port, security mode, and optional login credentials are read when sending later.
+        """
         self.config = config
 
     async def send(self, recipient: str, subject: str, body: str) -> None:
-        """组装 EmailMessage 后在线程池调用同步 SMTP 客户端，控制面事件循环继续处理其他请求。"""
+        """Assemble an EmailMessage, then call the synchronous SMTP client in a thread pool.
+
+        The control-plane event loop keeps handling other requests.
+        """
         with outbound(
             "smtp", "mail.delivered", failure_event="mail.delivery_failed", method_name="send"
         ):
@@ -52,7 +73,11 @@ class SMTPDelivery:
             await asyncio.to_thread(self._send, message)
 
     def _send(self, message: EmailMessage) -> None:
-        """按配置完成 SMTP 握手和认证，以服务器接受消息正文为成功界线，之后的会话关闭错误保留接受结果。"""
+        """Complete the SMTP handshake and authentication per configuration.
+
+        The server's acceptance of the message body is the success boundary; later session-close
+        errors preserve the accepted result.
+        """
         host = self.config.smtp_host
         assert host is not None
         context = ssl.create_default_context()
@@ -81,17 +106,28 @@ class SMTPDelivery:
 
 
 class ResetDispatcher:
-    """异步调度密码重置：持安装锁查找用户、签发令牌并投递邮件，失败则删除对应令牌摘要。"""
+    """Schedule password resets asynchronously.
+
+    Hold the installation lock to find the user, issue the token, and deliver the email; on failure
+    the corresponding token digest is deleted.
+    """
 
     def __init__(self, config: Settings, delivery: Delivery | None):
-        """保存安装配置及邮件投递器，并让服务关闭时等待已接收的任务。"""
+        """Store the installation config and email delivery adapter.
+
+        Service shutdown waits for tasks that were already accepted.
+        """
         self.config, self.delivery = config, delivery
         self.pending: set[asyncio.Task[None]] = set()
         self._emails: set[str] = set()
         self._sources: dict[str, tuple[float, int]] = {}
 
     def submit(self, email: str, *, source: str | None = None) -> None:
-        """在创建 Task 前限制来源、总积压及同邮箱在途任务；拒绝时静默合并，公开响应与账户存在性无关。"""
+        """Before creating a Task, limit sources, total backlog, and in-flight tasks for the same email.
+
+        Rejections are silently coalesced, and the public response is independent of account
+        existence.
+        """
         if self.delivery is None:
             return
         if source is not None and not self._admit_source(source):
@@ -105,14 +141,22 @@ class ResetDispatcher:
         self.pending.add(task)
 
         def completed(done: asyncio.Task[None]) -> None:
-            """任务结束或取消均释放本进程任务名额及邮箱摘要，去重只覆盖在途任务，不保留邮箱正文或无限历史。"""
+            """Task completion or cancellation releases this process's task slot and email digest.
+
+            Deduplication only covers in-flight tasks and retains neither email content nor unbounded
+            history.
+            """
             self.pending.discard(done)
             self._emails.discard(email_key)
 
         task.add_done_callback(completed)
 
     def _admit_source(self, source: str) -> bool:
-        """固定窗口只保存有界来源摘要；满表拒绝新来源，避免通过轮换来源驱逐尚有效的限流记录。"""
+        """The fixed window stores only bounded source digests.
+
+        A full table rejects new sources so rotating sources cannot evict still-valid rate-limit
+        records.
+        """
         clock = monotonic()
         self._sources = {
             key: value
@@ -133,7 +177,10 @@ class ResetDispatcher:
         return True
 
     def _prepare(self, alias: str, email: str) -> tuple[str, str, str, datetime, str] | None:
-        """在安装锁内复核员工状态及冷却期，原子签发令牌和请求审计。"""
+        """Inside the installation lock, recheck employee state and the cooldown period.
+
+        The token and request audit are then issued atomically.
+        """
         from srv.accounts.employee_orm import issue_employee_reset
         from srv.accounts.models import EmployeeRow, ResetTokenRow
         from srv.operations.domain_audit_orm import record_domain_audit
@@ -161,7 +208,10 @@ class ResetDispatcher:
         return user.email, user.business_id, token, expiry, event
 
     async def _run(self, email: str) -> None:
-        """在数据库事务外发送邮件，失败时撤销本次令牌，成功后独立结算审计。"""
+        """Send the email outside the database transaction.
+
+        On failure this attempt's token is revoked; on success the audit is settled independently.
+        """
         from srv.accounts.models import ResetTokenRow
         from srv.operations.domain_audit_orm import record_domain_audit
 
@@ -188,12 +238,14 @@ class ResetDispatcher:
                 ),
             )
         except Exception:
-            # 邮件失败日志仅记录固定事件，不附异常文本、收件人或重置链接，避免投递适配器错误将口令重置材料写入运维日志。
+            # Mail failure logs record only fixed events, without exception text, recipients, or
+            # reset links, so delivery-adapter errors cannot write password reset material into ops
+            # logs.
             if not isinstance(self.delivery, SMTPDelivery):
                 log("_undef", "mail.delivery_failed", level=ERROR)
 
             def revoke() -> None:
-                """按摘要删除本次邮件对应的令牌。"""
+                """Delete the token for this email by digest."""
                 ResetTokenRow.objects.using(alias).filter(token_hash=digest(token)).delete()
                 record_domain_audit(alias, audit_actor(), "reset.delivery_failed", user_id)
 
@@ -216,6 +268,9 @@ class ResetDispatcher:
             )
 
     async def close(self) -> None:
-        """控制面停机前等待已经发出的投递任务结束，使其仍能使用当前数据库完成失败审计和令牌吊销。"""
+        """Before control-plane shutdown, wait for already-issued delivery tasks.
+
+        They can still use the current database to finish failure audits and token revocation.
+        """
         if self.pending:
             await asyncio.gather(*list(self.pending))

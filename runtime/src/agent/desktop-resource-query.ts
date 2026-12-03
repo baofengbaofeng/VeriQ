@@ -25,7 +25,8 @@ const keys: Record<ResourceRead["collection"], string[]> = {
     scope: [],
 };
 /**
- * 只从 DSL 关联字段提取版本引用，业务行值、描述或脚本中出现相同字符串不会生成依赖。
+ * Extracts version references only from DSL association fields; the same string appearing in a business row value, a
+ * description, or a script does not create a dependency.
  */
 function references(content: S["ResourceDocumentV1"]) {
     const refs: string[] = [];
@@ -60,7 +61,8 @@ function references(content: S["ResourceDocumentV1"]) {
     return refs;
 }
 /**
- * 资源数据已由后台验证签名和工作区，此处逐项校验集合参数并且只返回相应头信息或单条详情。
+ * The background has already validated the resource data's signature and workspace; here each collection parameter is
+ * validated and only the corresponding headers or a single detail are returned.
  */
 export function queryResources(source: Source, read: ResourceRead) {
     const collection = read.collection;

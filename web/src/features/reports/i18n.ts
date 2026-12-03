@@ -1,13 +1,15 @@
 /**
- * 报告中英文案表，挂到共享 editorI18n 的 reports 命名空间，供 ReportPage useTranslation 读取。
- * 与资源编辑词条共存同一实例，但 ns 隔离避免键覆盖。
+ * Report Chinese/English message table, mounted on the shared editorI18n reports namespace for ReportPage's
+ * useTranslation to read.
+ * It coexists with resource-editing entries in the same instance, but the ns isolation prevents key collisions.
  */
 
 import { editorI18n } from "../resources/i18n";
 /**
- * 报告页中文（及双语）词条对象，涵盖门禁、Attempt、脱敏与原始证据提示等 UI 文案。键名变更需同步 en 镜像；增删改任一键
- * 名时必须同步更新 en 镜像表。
- * en 镜像同结构；变更键名时需同步两份并检查测试选择器文案。
+ * Report page Chinese (and bilingual) entry object covering UI copy for gates, Attempts, redaction, raw-evidence
+ * prompts, and so on. Renaming a key requires updating the en mirror; adding, removing, or changing any key must
+ * update the en mirror table as well.
+ * The en mirror has the same structure; when changing keys, update both copies and check test selector text.
  */
 export const zh = {
     reports: "报告",
@@ -213,7 +215,7 @@ const en: typeof zh = {
 editorI18n.addResourceBundle("zh", "reports", zh, true, true);
 editorI18n.addResourceBundle("en", "reports", en, true, true);
 /**
- * editorI18n 的别名导出，方便报告模块以 reportI18n 引用而不直接依赖 resources/i18n 路径语义。调用方应指定 ns=reports；
- * 默认 translation ns 仍留给资源编辑器。
+ * Alias export of editorI18n so the report module can reference reportI18n without depending on the resources/i18n
+ * path semantics; callers should specify ns=reports, while the default translation ns remains for the resource editor.
  */
 export { editorI18n as reportI18n };

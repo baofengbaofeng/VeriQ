@@ -1,5 +1,6 @@
 /**
- * 非数据集资源通过实际页面路由验证统一创建、详情、页签和返回位置，传输仅使用独立HTTP夹具。
+ * Non-dataset resources verify unified creation, details, tabs, and return position through actual page
+ * routes, with transport using only the independent HTTP fixture.
  */
 import { expect, test } from "@playwright/test";
 import { additionalResourceKinds, resourcePages } from "../src/features/resources/resource-routes";

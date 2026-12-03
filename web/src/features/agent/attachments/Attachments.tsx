@@ -1,5 +1,6 @@
 /**
- * 待发送文件只存在当前会话视图，内容按限额读取进提交正文；已保存轮次仅渲染服务端保存的文件元数据。
+ * Files awaiting send exist only in the current session view, and their content is read into the submission body
+ * within limits; saved turns render only the file metadata persisted by the server.
  */
 import { useEffect, useState } from "react";
 import { tx } from "../../../i18n/locale";
@@ -19,14 +20,16 @@ const fileTypes: Partial<Record<string, Upload["mediaType"]>> = {
 const sizes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 /**
- * 文件选择器接受与后端相同的后缀。浏览器可能漏报文本 MIME，实际内容仍由服务端检查并在失败时阻止发送。
+ * The file picker accepts the same suffixes as the backend. The browser may miss textual MIME types, but actual
+ * content is still checked by the server, which blocks sending on failure.
  */
 export const agentAttachmentAccept = Object.keys(fileTypes)
     .map((suffix) => `.${suffix}`)
     .join(",");
 
 /**
- * 待发附件使用本地标识切分独立操作区域，文件名和大小投影供预览，真实内容仅在用户提交时读取。
+ * Staged attachments use local IDs to separate independent action areas; file name and size projections serve
+ * previews, and real content is read only when the user submits.
  */
 export interface StagedAgentAttachment extends Metadata {
     id: string;
@@ -34,7 +37,8 @@ export interface StagedAgentAttachment extends Metadata {
 }
 
 /**
- * 选择时以当前待发列表为基础统一校验数量、累计大小和图像开关，失败保留已有列表且不会启动模型请求。
+ * On selection, validate count, cumulative size, and the image switch uniformly against the current staged list;
+ * failure keeps the existing list and starts no model request.
  */
 export function stageAgentAttachments(
     current: StagedAgentAttachment[],
@@ -58,7 +62,8 @@ export function stageAgentAttachments(
 }
 
 /**
- * 在用户发送时才编码浏览器文件，分段转换限制函数参数数量，切换会话后不再转换已读材料或建立提交编号。
+ * Encode browser files only when the user sends; chunked conversion limits function argument counts, and after a
+ * session switch, already-read material is no longer converted nor a submission ID established.
  */
 export async function encodeAgentAttachments(
     attachments: StagedAgentAttachment[],
@@ -88,7 +93,8 @@ function AttachmentThumbnail({ file, mediaType }: Pick<StagedAgentAttachment, "f
 }
 
 /**
- * 待发列表给出可移除的本地缩略图，历史列表仅显示名称和原始大小，不会重新读取、下载或重发原文件。
+ * The staged list provides removable local thumbnails, while the history list shows only name and original size and
+ * never re-reads, downloads, or resends the original file.
  */
 export function AgentAttachmentList({
     attachments,

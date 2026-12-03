@@ -1,4 +1,7 @@
-"""在已授权工作区查询运行目录和单个运行，使用现行执行表字段及稳定分页规则。"""
+"""Query the run catalog and a single run in the authorized workspace.
+
+Current execution table fields and stable paging rules are used.
+"""
 
 from __future__ import annotations
 
@@ -34,14 +37,20 @@ def _label(field: str, labels: dict[str, str], default: str | None = None) -> Lo
 
 
 def workspace_runs(alias: str, workspace_id: str) -> QuerySet[RunRow]:
-    """从已获授权的工作区范围创建运行查询集，精确读取及目录的每条记录都受当前空间限制。"""
+    """Create the run queryset from the authorized workspace scope.
+
+    Every exact read and catalog record is limited to the current space.
+    """
     from srv.execution.models import RunRow
 
     return RunRow.objects.using(alias).filter(workspace_id=workspace_id)
 
 
 def get_workspace_run(alias: str, workspace_id: str, run_id: str) -> RunRow:
-    """在调用方事务内按工作区和业务编号读取运行，跨空间的运行编号统一返回未找到。"""
+    """Read the run by workspace and business ID in the caller's transaction.
+
+    Run IDs from other spaces uniformly return not found.
+    """
     run = workspace_runs(alias, workspace_id).filter(business_id=run_id).first()
     if run is None:
         raise Problem(404, "RUN_NOT_FOUND", "Run not found")
@@ -51,7 +60,10 @@ def get_workspace_run(alias: str, workspace_id: str, run_id: str) -> RunRow:
 def list_workspace_runs(
     alias: str, workspace_id: str, page: Page, *, order: str, outcome: str | None
 ) -> dict[str, Any]:
-    """在当前工作区按实际结论和字面关键词搜索运行，按业务编号与创建时间规则稳定计数和取页。"""
+    """Search runs in the current workspace by actual outcome and literal keyword.
+
+    Count and page stably by business ID and creation time rules.
+    """
     runs = workspace_runs(alias, workspace_id)
     if outcome is not None:
         runs = runs.filter(has_outcome=True, outcome_value=outcome)

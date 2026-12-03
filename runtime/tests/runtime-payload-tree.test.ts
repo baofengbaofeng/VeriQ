@@ -9,8 +9,9 @@ import { verifyRuntimePayloadInputs as verify, RuntimePayloadError } from "../sc
 import { fixture } from "./fixtures/runtime-payload.ts";
 import { EvidenceBudget, InputReader, limits } from "../scripts/runtime-payload-tree.ts";
 /**
- * 树拒绝测试核对稳定产品异常而非字符串错误，所有变更发生于已封存声明之后的真实目录；因此遗漏完整枚举、权限核验或链接身
- * 份检查都会让对应反例被错误接受。
+ * Tree rejection tests check stable product errors rather than string errors, and all changes occur in a real
+ * directory after the declaration has been sealed; therefore a missing full enumeration, permission check, or link
+ * identity check causes the corresponding counterexample to be wrongly accepted.
  */
 const failure = (e: unknown) => e instanceof RuntimePayloadError;
 for (const [name, mutate] of Object.entries({
@@ -58,8 +59,9 @@ test("inventory rejects case collisions missing parents and unsafe member paths"
 });
 
 /**
- * 根目录的每级祖先必须真实可见，不能靠 resolve 把 symlink 或 ASAR 组件隐藏；临时根中文空格已由成功样本覆盖，这里只加入
- * 由测试拥有的别名并保证最终删除自身链接。
+ * Every ancestor level of the root directory must be genuinely visible, and resolve must not hide a symlink or
+ * ASAR component; the Chinese-with-spaces temporary root is already covered by the success sample, so this case
+ * only adds a test-owned alias and ensures the link itself is finally deleted.
  */
 test("symlink ancestor and ASAR root are rejected", async () =>
     fixture(async (f) => {
@@ -72,8 +74,9 @@ test("symlink ancestor and ASAR root are rejected", async () =>
     }));
 
 /**
- * 本地 Unix-domain socket 仅用于生成一个不属于普通文件或目录的 inode，没有 TCP、远程地址或任何连接流量；产品核验必须在
- * 打开前拒绝该 special，finally 只关闭测试自己的监听器。
+ * The local Unix-domain socket is used only to produce an inode that is neither a regular file nor a directory, with
+ * no TCP, remote address, or any connection traffic; product verification must reject this special file before
+ * opening it, and finally closes only the test's own listener.
  */
 test("special Unix socket inode is rejected without opening it", async () =>
     fixture(async (f) => {
@@ -93,8 +96,9 @@ test("special Unix socket inode is rejected without opening it", async () =>
     }));
 
 /**
- * 来源在 held FD 读取完成后被真实改写，即使某次 lstat 返回旧快照，收尾观察也必须发现变化；测试只拦截本机 fs 边界来安排
- * 确定性竞争，绝不在产品加入重试或测试专用注入钩子。
+ * The source is really rewritten after the held FD read completes, and even if some lstat returns an old snapshot,
+ * the final observation must detect the change; the test intercepts only the local fs boundary to arrange a
+ * deterministic race and never adds retry logic or a test-only injection hook to the product.
  */
 test("source mutation after held read rejects instead of retrying", async () =>
     fixture(async (f) => {
@@ -130,8 +134,10 @@ test("reference declarations exceed budget before allocating content", async () 
     }));
 
 /**
- * 五棵树共用四万成员上限，不能等扫描第二棵树时才发现总声明超额；测试只写两个几百 KiB 的库存文档，不创建声明的四万个目
- * 录，要求先按完整声明拒绝而不是误报物理遗漏。
+ * The five trees share a forty-thousand-member limit, and an excess total declaration must not be discovered only
+ * while scanning the second tree; the test writes only two inventory documents of a few hundred KiB and creates none
+ * of the declared forty thousand directories, requiring rejection by the complete declaration rather than a false
+ * physical-missing report.
  */
 test("combined five-tree entry declarations reject before body traversal", async () =>
     fixture(async (f) => {
@@ -148,8 +154,9 @@ test("combined five-tree entry declarations reject before body traversal", async
     }));
 
 /**
- * 类别限额必须在所有树第一次读取正文之前准入，而非等待包或引擎收尾重新读取；这里只放大声明且保留真实小文件，
- * PAYLOAD_LIMIT 与物理长度不符的区分能够直接观察拒绝顺序。
+ * Category limits must be admitted before all trees first read a body, rather than waiting for a package or engine
+ * finalization to re-read; here only the declaration is enlarged while keeping real small files, so the distinction
+ * between PAYLOAD_LIMIT and a physical length mismatch directly reveals rejection ordering.
  */
 for (const [kind, path, limit] of [
     ["dependencies", "node_modules/tsx/package.json", 1024 ** 2],
@@ -168,8 +175,9 @@ for (const [kind, path, limit] of [
         }));
 
 /**
- * 大长度只作为内部生产准入组件的声明，不创建两个四十 MiB 文件；来源角色先出现再作为 evidence 消费也必须各自计入固定六
- * 十四 MiB，不能因为路径已读或已见而跳过收费。
+ * Large lengths are used only as declarations for the internal production admission component, without creating two
+ * forty-MiB files; a source role that appears first and is later consumed as evidence must each count toward the
+ * fixed sixty-four MiB, and charges must not be skipped because the path was already read or seen.
  */
 test("fix1 source-first evidence admissions consume the cumulative budget", () => {
     const budget = new EvidenceBudget(),
@@ -185,8 +193,9 @@ test("fix1 source-first evidence admissions consume the cumulative budget", () =
 });
 
 /**
- * 单个 Ref 多次进入证据角色只收费一次，来源角色本身不占证据额度，边界恰好六十四 MiB 可准入；再加入一个字节必须拒绝，避
- * 免以修改上限或双重收费来掩盖跨角色绕过。
+ * A single Ref entering the evidence role multiple times is charged once, the source role itself does not consume
+ * evidence budget, and the exact sixty-four-MiB boundary is admissible; adding one more byte must be rejected,
+ * preventing a cross-role bypass hidden by changing the limit or double charging.
  */
 test("fix1 evidence repeat admissions do not double-charge", () => {
     const budget = new EvidenceBudget(),
@@ -202,8 +211,9 @@ test("fix1 evidence repeat admissions do not double-charge", () => {
 });
 
 /**
- * 真实小文件先按来源角色核字节，再多次以 evidence 角色重读，仍只产生一条成功读取记录；独立声明的计费不应伪造
- * checkedEvidence，也不能关闭原有同路径摘要冲突拒绝。
+ * A real small file first verifies bytes as the source role, then is re-read several times as evidence, still
+ * producing only one successful read record; independently declared charges must not fabricate checkedEvidence or
+ * disable the existing same-path digest conflict rejection.
  */
 test("fix1 real source evidence reuse preserves exact checked records", async () =>
     fixture(async (f) => {

@@ -1,4 +1,4 @@
-"""生产 DRF 操作共享当前 HTTP 认证、错误信封、MySQL 数据和请求关联。"""
+"""Production DRF operations share current HTTP authentication, error envelopes, MySQL data, and request correlation."""
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
@@ -57,7 +57,10 @@ from srv.core.validation import validate_api
 
 @dataclass
 class NativeRequestState:
-    """保存本次数据库别名、已验证身份及提交后的响应动作，业务线程只接收当前请求的作用域，归因不会跨请求复用。"""
+    """Save this request's database alias, verified identity, and post-commit response actions.
+
+    The business thread only receives the current request scope, and attribution is not reused across requests.
+    """
 
     alias: str
     public_url: str = ""
@@ -71,13 +74,20 @@ class NativeRequestState:
     disconnect: Event | None = None
 
     def check_connected(self) -> None:
-        """启用断线取消时读取监听线程设置的信号，在本次事务尚可回滚的边界抛出中断，避免保留未提交的变更。"""
+        """When disconnect cancellation is enabled, read the signal set by the listener thread.
+
+        Raise an interruption at a boundary where this transaction can still roll back, avoiding retaining uncommitted
+        changes.
+        """
         if self.disconnect is not None and self.disconnect.is_set():
             raise _UncommittedRequest
 
 
 class _UncommittedRequest(Exception):
-    """原生事务到达提交边界前发现客户端断开，以内部异常触发回滚，并由调用方记录对应的客户端中断结果。"""
+    """The native transaction detects a client disconnect before reaching the commit boundary.
+
+    Triggers rollback with an internal exception, and the caller records the corresponding client interruption result.
+    """
 
 
 class _NativeRequest(HttpRequest):
@@ -85,25 +95,39 @@ class _NativeRequest(HttpRequest):
 
 
 class DjangoQueryArguments:
-    """保留原请求中的全部参数值，统一分页及重复参数校验可区分空参数、重复键和真实缺省，避免默认取最后一个值。"""
+    """Preserve all parameter values from the original request; unified pagination.
+
+    Duplicate-parameter validation can distinguish empty parameters, repeated keys, and true absence, avoiding
+    defaulting to the last value.
+    """
 
     def __init__(self, params: QueryDict) -> None:
         self.params = params
 
     def get_query_arguments(self, name: str, strip: bool = True) -> list[str]:
-        """按提交顺序交付同一键的每个参数值，调用方可明确要求保留空白，其余筛选使用去除首尾空白的文本。"""
+        """Deliver every parameter value for the same key in submission order.
+
+        Callers can explicitly request preserving whitespace, while other filters use text with leading and trailing
+        whitespace removed.
+        """
         values = self.params.getlist(name)
         return [value.strip() for value in values] if strip else values
 
 
 def native_state(request: Request | HttpRequest) -> NativeRequestState:
-    """获取绑定在 Django 底层请求上的身份作用域，普通 HTTP 头与查询不能赋值这些字段。"""
+    """Obtain the identity scope bound to the underlying Django request; ordinary HTTP headers.
+
+    Queries cannot assign these fields.
+    """
     raw = request._request if isinstance(request, Request) else request
     return cast(_NativeRequest, raw).veriq
 
 
 def native_employee(request: Request) -> EmployeeRow:
-    """从当前原生事务经过 DRF 认证的身份读取员工模型，匿名或机器主体访问员工操作时得到统一的认证错误。"""
+    """Read the employee model from the identity authenticated through DRF in the current native transaction.
+
+    Anonymous or machine-subject access to employee operations gets a unified authentication error.
+    """
     employee = request.user
     if not isinstance(employee, EmployeeRow):
         raise Problem(401, "AUTHENTICATION_REQUIRED", "Please sign in")
@@ -132,7 +156,10 @@ def _xsrf_value(value: str) -> bytes | None:
 
 
 def csrf_response_token(request: Request, response: Response, *, secure: bool) -> str:
-    """为当前浏览器签发带掩码的双提交请求令牌，原 Cookie 仍可用时沿用内部值，缺失或失效时同时设置新 Cookie。"""
+    """Issue a masked double-submit request token for the current browser; reuse the internal value.
+
+    The original Cookie is still valid, and set a new Cookie together when missing or invalid.
+    """
     raw = _xsrf_value(request.COOKIES.get("_xsrf", ""))
     new = raw is None or len(raw) != 16
     if raw is None or len(raw) != 16:
@@ -146,7 +173,10 @@ def csrf_response_token(request: Request, response: Response, *, secure: bool) -
 
 
 def bind_native_employee(state: NativeRequestState, employee_id: str) -> None:
-    """将已经由当前会话验证的员工标识绑定为请求审计主体，后续事务和部署节点可沿用相同的业务身份归因。"""
+    """Bind the employee ID already verified by the current session as the request audit subject.
+
+    Subsequent transactions and deployment nodes can attribute to the same business identity.
+    """
     with audit_request():
         bind_authenticated_actor("USER", employee_id)
         state.actor = audit_actor()
@@ -159,7 +189,10 @@ def bind_native_machine(
     *,
     workspace_id: str | None = None,
 ) -> None:
-    """用验证后的 Runtime 或服务主体登记机器请求归因，只绑定调用方已确认的工作区，没有确认时清除该范围。"""
+    """Register machine request attribution with the verified Runtime or service subject.
+
+    Binding only the workspace confirmed by the caller and clearing that scope when unconfirmed.
+    """
     with audit_request():
         bind_authenticated_actor(kind, identifier)
         state.actor = audit_actor()
@@ -189,10 +222,16 @@ class _JsonNegotiation(BaseContentNegotiation):
 
 
 class EmployeeAuthentication(BaseAuthentication):
-    """认证同时支持已安装浏览器会话和已校验的员工 OAuth，为两种来源复核未过期会话以及员工仍处于启用状态。"""
+    """Authentication supports both an installed browser session and a verified employee OAuth.
+
+    Re-checking unexpired sessions and that the employee is still enabled for both sources.
+    """
 
     def authenticate(self, request: Request) -> tuple[EmployeeRow, SessionRow]:
-        """在请求数据库中复核会话持有人、当前账号状态及 OAuth 的撤销水位，成功后绑定审计主体和有界活动记录。"""
+        """Re-check the session holder, current account state, and OAuth revocation watermark in the request database.
+
+        On success, bind the audit subject and bounded activity record.
+        """
         state = native_state(request)
         alias = state.alias
         observed = now()
@@ -244,7 +283,11 @@ class EmployeeAuthentication(BaseAuthentication):
 
 
 class NativeAPIView(APIView):
-    """由共同的事务与授权入口处理生产 DRF 操作，读写分别应用声明的安装锁策略，并保留原错误及响应形状。"""
+    """Handle production DRF operations through the common transaction and authorization entry; reads.
+
+    Writes apply the declared installation lock policy respectively, and the original error and response shapes are
+    preserved.
+    """
 
     authentication_classes = [EmployeeAuthentication]
     renderer_classes = [JSONRenderer]
@@ -279,7 +322,8 @@ class NativeAPIView(APIView):
                 if self.cancel_uncommitted_on_disconnect:
                     state.check_connected()
                 response = super().dispatch(request, *args, **kwargs)
-                # 只有采用断线回滚的入口在提交前再查看连接；可重放机器写入继续结算，单独审计响应是否已中断。
+                # Only entries using disconnect rollback check the connection again before commit; replayable machine
+                # writes continue settling, and whether the response was interrupted is audited separately.
                 if self.cancel_uncommitted_on_disconnect:
                     state.check_connected()
                 return response
@@ -287,13 +331,17 @@ class NativeAPIView(APIView):
             connections[alias].close()
 
     def handle_exception(self, exc: Exception) -> Response:
-        # DRF 的缺省处理会生成 detail 信封，向外交由同一个控制面 Problem 映射，事务自动回滚。
+        # DRF's default handling generates a detail envelope; outward it is mapped by the same control-plane Problem,
+        # and the transaction rolls back automatically.
         raise exc
 
     def body(
         self, request: Request, schema: str, serializer: type[serializers.Serializer[Any]]
     ) -> dict[str, Any]:
-        """先核对请求媒体类型和已发布 JSON schema，再提取 DRF 已验证字段，解析或校验失败统一返回公开错误码。"""
+        """First verify the request media type and published JSON schema, then extract DRF-validated fields.
+
+        Parse or validation failures uniformly return a public error code.
+        """
         if request.content_type.split(";")[0] != "application/json":
             raise Problem(415, "JSON_REQUIRED", "Content-Type must be application/json")
         try:
@@ -307,7 +355,11 @@ class NativeAPIView(APIView):
 
 
 class NativeMachineAPIView(NativeAPIView):
-    """机器方法沿用自身凭据或登记密钥，由原生协议校验显式发送的 Origin，不使用同行员工会话决定机器权限。"""
+    """Machine methods use their own credential or enrollment key.
+
+    The native protocol verifies the explicitly sent Origin, and a co-located employee session never determines machine
+    permission.
+    """
 
     authentication_classes = []
     machine_auth = True
@@ -327,7 +379,10 @@ async def respond_native(
     *,
     delivery_aborted: Event | None = None,
 ) -> HttpResponseBase:
-    """匹配当前 Cookie 与 OAuth 契约，按已验证主体记录请求审计，并复用统一的日志关联头。"""
+    """Match the current Cookie and OAuth contract, record request audit with the verified subject.
+
+    Reuse unified log correlation headers.
+    """
     trace = inbound_trace(request.headers, str(uuid4()))
     request_id = trace.request_id
     assert request_id is not None

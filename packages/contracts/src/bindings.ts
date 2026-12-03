@@ -1,14 +1,16 @@
 /**
- * 本文件实现 DSL 绑定与 JSON Pointer 解析：刻意区分缺失与 null：并校验初始变量声明类型（bindings）。
+ * This file implements DSL binding and JSON Pointer resolution: it deliberately distinguishes missing from null:
+ * and validates initial variable declaration types (bindings).
  */
 
 import type { JsonValue, JsonObject, ParameterTypes, ValueType } from "./types.generated.js";
 /**
- * 公开常量函数 pointerKey 按 RFC6901 转义键中的 ~ 与 /：供拼装 JSON Pointer 路径段。
+ * Public constant function pointerKey escapes ~ and / in keys per RFC6901 for assembling JSON Pointer path segments.
  */
 export const pointerKey = (key: string): string => key.replaceAll("~", "~0").replaceAll("/", "~1");
 /**
- * 公开函数 valueType 把运行时值映射为契约 ValueType：整数与普通 number 分开识别（valueType/INVALID_POINTER）。
+ * Public function valueType maps a runtime value to the contract ValueType: integers and ordinary numbers are
+ * identified separately (valueType/INVALID_POINTER).
  */
 export function valueType(value: unknown): ValueType {
     if (value === null) return "null";
@@ -17,13 +19,15 @@ export function valueType(value: unknown): ValueType {
     return typeof value as ValueType;
 }
 /**
- * 公开函数 accepts 判断期望类型是否接受实际类型：number 期望可接受 integer 实际值（accepts/INVALID_POINTER）。
+ * Public function accepts determines whether an expected type accepts an actual type: a number expectation
+ * accepts an integer actual value (accepts/INVALID_POINTER).
  */
 export function accepts(expected: ValueType, actual: ValueType): boolean {
     return expected === actual || (expected === "number" && actual === "integer");
 }
 /**
- * 公开类型 Presence 表示指针查找结果：present:false 与 present:true 且值为 null 必须区分。
+ * Public type Presence represents a pointer lookup result: present:false must be distinguished from present:true
+ * with a null value.
  */
 export type Presence =
     | {
@@ -34,8 +38,9 @@ export type Presence =
           value: JsonValue;
       };
 /**
- * RFC6901 自有属性查找；缺失与 null 必须区分，禁止把二者当成同一语义。公开函数 resolvePointer 按 RFC6901
- * 只读自有属性查找：非法指针抛错：缺失返回 present:false。
+ * RFC6901 own-property lookup; missing and null must be distinguished, and the two must never be treated as the
+ * same semantics. Public function resolvePointer performs a read-only own-property lookup per RFC6901: an invalid
+ * pointer throws; missing returns present:false.
  */
 export function resolvePointer(value: JsonValue, pointer: string): Presence {
     if (pointer !== "" && (!pointer.startsWith("/") || /~(?![01])/u.test(pointer))) throw new Error("INVALID_POINTER");
@@ -54,7 +59,8 @@ export function resolvePointer(value: JsonValue, pointer: string): Presence {
     return { present: true, value: current };
 }
 /**
- * 公开函数 resolveBinding 展开 {{data|vars.x}} 绑定：拒绝不安全表达式：对象结果不得嵌入字符串插值。
+ * Public function resolveBinding expands {{data|vars.x}} bindings: rejects unsafe expressions: object results must
+ * not be embedded in string interpolation.
  */
 export function resolveBinding(
     value: JsonValue,
@@ -90,9 +96,9 @@ export function resolveBinding(
 }
 
 /**
- * 校验必需变量声明，并只暴露 prepare 之前的绑定作用域给后续步骤。公开函数 resolveInitialVariables校验声明类型后只暴露
- * 预准备绑定作用域：缺键或类型不符即失败（resolveInitialVariables
- * /INITIAL_VARIABLES_INVALID）。
+ * Validates required variable declarations and exposes only the binding scope before prepare to subsequent steps.
+ * Public function resolveInitialVariables validates declared types and then exposes only the pre-prepare binding
+ * scope: a missing key or type mismatch fails (resolveInitialVariables/INITIAL_VARIABLES_INVALID).
  */
 export function resolveInitialVariables(declarations: ParameterTypes | undefined, values: JsonObject): JsonObject {
     const entries = Object.entries(declarations ?? {});

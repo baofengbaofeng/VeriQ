@@ -1,7 +1,8 @@
 /**
- * 此 Electron 夹具只调用正式 Cookie 保护门闩和 Chromium 的真实持久 Session，公开合成值用于目标平台磁盘与重启验证；输出
- * 仅含保护状态与提供者，不打印 Cookie、密钥或原始平台异常，也不创建产
- * 品 UI 或替代完整安装验收。
+ * This Electron fixture only calls the official Cookie protection latch and Chromium's real persistent Session,
+ * and the public synthetic values are used for target-platform disk and restart verification; output contains
+ * only protection status and provider, prints no Cookie, key or raw platform exception, and does not create
+ * product UI or substitute for full installation acceptance.
  */
 const { app, safeStorage, session } = require("electron");
 const { require: typedRequire } = require("tsx/cjs/api");

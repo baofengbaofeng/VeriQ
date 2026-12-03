@@ -1,6 +1,7 @@
 /**
- * 资源/环境编辑器的 i18next 实例与 useTranslation 选项，中英词条覆盖保存校验发布等操作文案。报告 ns 由此实例挂载。
- * 报告模块通过 addResourceBundle 挂接 reports ns；AI 使用独立实例。
+ * The i18next instance and useTranslation options for the resource/environment editor; Chinese/English entries cover
+ * save, validate, publish, and similar operation copy. The reports namespace is mounted on this instance.
+ * The report module attaches the reports namespace through addResourceBundle; AI uses a separate instance.
  */
 
 import i18next, { type i18n } from "i18next";
@@ -290,8 +291,9 @@ const en: typeof zh = {
     language: "Language",
 };
 /**
- * 已初始化的共享编辑器 i18n，默认跟随已校验偏好或浏览器语言，interpolation.escapeValue=false 以允许内嵌标记。
- * ResourcePage 与 EnvironmentPage 均注入此实例。
+ * The initialized shared editor i18n; it follows the validated preference or browser language by default, and
+ * interpolation.escapeValue=false allows embedded markup.
+ * Both ResourcePage and EnvironmentPage inject this instance.
  */
 export const editorI18n: i18n = i18next.createInstance();
 void editorI18n.use(initReactI18next).init({
@@ -302,7 +304,7 @@ void editorI18n.use(initReactI18next).init({
     initImmediate: false,
 });
 /**
- * 预置 { i18n: editorI18n }，供 useTranslation(..., useEditorTranslationOptions) 少写样板。
- * 不要把 aiI18n 混入此对象。
+ * Provides { i18n: editorI18n } so useTranslation(..., useEditorTranslationOptions) needs less boilerplate.
+ * Do not mix aiI18n into this object.
  */
 export const useEditorTranslationOptions: { i18n: i18n } = { i18n: editorI18n };

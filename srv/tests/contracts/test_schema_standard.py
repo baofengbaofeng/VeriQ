@@ -1,4 +1,7 @@
-"""核对 Django 发行迁移图、全部非托管模型及已冻结的 MySQL 物理定义，避免资产与运行投影分叉。"""
+"""Verify the Django release migration graph, all unmanaged models, and the frozen MySQL physical definitions.
+
+Preventing assets and runtime projections from diverging.
+"""
 
 import re
 
@@ -22,12 +25,18 @@ from srv.persistence.schema_integrity import expected_tables, packaged_heads, wi
 
 @pytest.fixture(scope="module")
 def table_statements():
-    """读取生产 Django 初始迁移使用的冻结 MySQL 语句，为结构断言提供完整的物理表集合。"""
+    """Read the frozen MySQL statements used by the production Django initial migration.
+
+    Provide the complete physical table set for structure assertions.
+    """
     return initial_table_statements()
 
 
 def test_migration_graph_and_inventory_match_runtime_models(table_statements):
-    """从 Django 实际注册表核对唯一迁移头、全部工具资产和运行时非托管模型使用的具体物理表。"""
+    """Verify from Django's actual registry the single migration head and all tool assets.
+
+    Also verify the specific physical tables used by runtime unmanaged models.
+    """
     graph = MigrationLoader(None).graph
     assert graph.root_nodes(APP_LABEL) == graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, INITIAL_NAME)]
     assert packaged_heads() == (f"{APP_LABEL}.{INITIAL_NAME}",)
@@ -45,7 +54,10 @@ def test_migration_graph_and_inventory_match_runtime_models(table_statements):
 
 
 def test_frozen_primary_and_audit_fields_generate_current_table_identity(table_statements):
-    """每张应用表具备自增物理主键、最后五个审计字段、删除域约束和明确的自增起始水位。"""
+    """Every application table has an auto-increment physical primary key, the last five audit fields.
+
+    A deletion-domain constraint, and an explicit auto-increment start watermark.
+    """
     foreign_keys = []
     for table, statement in table_statements.items():
         identity, *fields = re.findall(r"^  `([a-z_0-9]+)` .*", statement, re.MULTILINE)
@@ -77,7 +89,10 @@ def test_frozen_primary_and_audit_fields_generate_current_table_identity(table_s
 
 
 def test_employee_business_uuid_and_physical_identity_remain_distinct():
-    """员工关联继续公开唯一业务编号，Django 模型使用物理自增主键定位既有员工记录。"""
+    """Employee associations continue to expose a unique business identifier.
+
+    The Django model uses the physical auto-increment primary key to locate existing employee records.
+    """
     business_id = EmployeeRow._meta.get_field("business_id")
     assert business_id.unique and not business_id.primary_key
     assert isinstance(EmployeeRow._meta.pk, models.BigAutoField)

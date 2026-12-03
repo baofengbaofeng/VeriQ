@@ -1,5 +1,7 @@
-"""仅 GitHub-hosted Ubuntu24.04 的已知桌面、服务端及 Web 验收为当前任务二进制建立精确 userns 例外；
-本模块不改变全局 sysctl，不适合作为用户安装步骤，也不运行带 sudo 的应用程序。
+"""Create exact userns exceptions for job binaries only on known GitHub-hosted Ubuntu24.04 acceptance.
+
+This covers desktop, server, and Web acceptance; the module changes no global sysctl, is not suitable as a user
+installation step, and does not run sudo-bearing applications.
 """
 
 import hashlib
@@ -17,7 +19,10 @@ KINDS = ("electron", "shell", "chrome")
 
 
 class PurposeSpec(TypedDict):
-    """每种目的固定绑定工作流、作业、策略前缀和完整角色集合，调用者不能借参数拼装新的宿主授权组合或缩减清理范围。"""
+    """Each purpose binds a workflow, job, profile stem, and full role set.
+
+    Callers cannot assemble a new host authorization combination or shrink the cleanup scope via parameters.
+    """
 
     workflow: str
     job: str
@@ -57,7 +62,11 @@ LIMITS = {
 
 
 def purpose_spec(purpose: str) -> PurposeSpec:
-    """目的只能选择预先审核的三份完整授权规格，未知值在读取宿主配置或执行命令前拒绝，不允许按任意名字推导策略范围。"""
+    """A purpose may select only one of three pre-audited complete authorization specs.
+
+    Unknown values are rejected before reading host configuration or running commands, and no policy scope is
+    derived from arbitrary names.
+    """
     if purpose not in PURPOSES:
         raise ValueError("CI_PROFILE_PURPOSE_INVALID")
     return PURPOSES[purpose]
@@ -66,8 +75,10 @@ def purpose_spec(purpose: str) -> PurposeSpec:
 def job_identity(
     environment: dict[str, str], release: dict[str, str], purpose: str = "desktop"
 ) -> str:
-    """宿主策略入口必须同时匹配 GitHub 官方托管上下文、固定 QA 工作流和实际 Ubuntu24.04 发行信息；普通本机调用或自托管
-    runner 在读取策略文件和执行任何 sudo 前拒绝，任务标识也只能由有界数字组成。
+    """The host policy entry must match the official GitHub-hosted context and fixed QA workflow.
+
+    It must also match the actual Ubuntu24.04 release; local calls or self-hosted runners are rejected before
+    reading policy files or running any sudo, and the job identity may contain only bounded digits.
     """
     spec = purpose_spec(purpose)
     required = {
@@ -89,8 +100,11 @@ def job_identity(
 
 
 def profile_text(name: str, executable: str, purpose: str = "desktop") -> str:
-    """策略使用官方 unconfined 加 userns 模型，但附件路径只能是无控制字符、无 AppArmor 通配或变量语法的绝对文件名；各份
-    profile 各有本 job 唯一名字，使加载中途失败时也能逐个精确卸载而不触及其它策略。
+    """The policy uses the official unconfined-plus-userns model.
+
+    Attachment paths must be absolute names without control characters, AppArmor wildcards, or variable
+    syntax; each profile has a unique name for this job, so partial loading failures can be unloaded precisely
+    one by one without touching others.
     """
     spec = purpose_spec(purpose)
     kinds = "|".join(spec["kinds"])
@@ -108,8 +122,10 @@ def profile_text(name: str, executable: str, purpose: str = "desktop") -> str:
 
 
 def save(path: Path, value: Any) -> None:
-    """审计状态先写入同目录临时文件再原子替换，保存的是公开宿主配置与本 job 策略身份而不含密钥；清理据此确认原始全局限制
-    ，不能把一次发送卸载命令当成真实策略已移除的证明。
+    """Audit state is atomically replaced after writing a same-directory temporary file.
+
+    It stores public host configuration and this job's policy identity, without secrets; cleanup uses it to
+    confirm original global limits, and a sent unload command is not proof that a policy was actually removed.
     """
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(value, indent=4) + "\n")
@@ -119,8 +135,10 @@ def save(path: Path, value: Any) -> None:
 def invoke(
     evidence: Path, arguments: list[str], required: bool = True
 ) -> subprocess.CompletedProcess[str]:
-    """外部命令只接收明确参数列表且不经过 shell，正常输出和失败诊断均保留为本 job 日志；有限诊断时限仅约束这些宿主配置命
-    令，不改变业务执行、浏览器测试或停止回执的时间预算。
+    """External commands receive only explicit argument lists and never a shell.
+
+    Output and diagnostics are kept in the job log; the bounded diagnostic deadline constrains only these
+    host-configuration commands, not business execution, browser tests, or stop-receipt time budgets.
     """
     result = subprocess.run(arguments, capture_output=True, text=True, timeout=30, check=False)
     with (evidence / "userns-commands.jsonl").open("a") as stream:
@@ -141,8 +159,10 @@ def invoke(
 
 
 def snapshot(evidence: Path) -> dict[str, Any]:
-    """读取真实内核限制、当前 AppArmor 标签和已加载策略集合，同时记录普通 runner 的 userns 探测结果；
-    这些观测只用于核对官方路径例外的适用条件，任何步骤都不写 sysctl 或改变其它应用的安全设置。
+    """Read real kernel limits, the current AppArmor label, and the loaded profile set.
+
+    The runner's userns probe is recorded; these observations only check eligibility for the official path
+    exception, and no step writes sysctl or changes other apps' security settings.
     """
     values = {
         key: Path(path).read_text(encoding="ascii").strip() if Path(path).exists() else None
@@ -170,8 +190,10 @@ def snapshot(evidence: Path) -> dict[str, Any]:
 
 
 def cookie_electron(root: Path, evidence: Path) -> Path:
-    """仅允许 fuse 生产器新建并逐字节核验的固定 Electron 副本进入三个既有 QA 策略之一，同时确认共享包未变；
-    策略入口再次检查真实身份和摘要，拒绝硬链接、符号链接、证据篡改和来源不一致，不接受任意可执行路径。
+    """Only the fixed Electron copy created by the fuse producer and byte-verified may enter one of three QA policies.
+
+    The shared package must also remain unchanged; the policy entry rechecks real identity and digest, rejecting
+    hard links, symlinks, evidence tampering, and source mismatch, and accepts no arbitrary executable path.
     """
     source = (root / "desktop/node_modules/electron/dist/electron").resolve(strict=True)
     selected = root / "desktop/build/electron-cookie/electron"
@@ -201,8 +223,10 @@ def cookie_electron(root: Path, evidence: Path) -> Path:
 
 
 def binaries(root: Path, evidence: Path, purpose: str = "desktop") -> dict[str, Any]:
-    """白名单只接受本工作区官方 Electron 包和固定 Playwright1254 分发路径，逐个确认真实普通可执行文件、非 SUID
-    权限及字节摘要；浏览器另执行实际版本探测，Electron 的内嵌版本仍由后续真实窗口单独记录。
+    """The allowlist accepts only this workspace's official Electron package and pinned Playwright1254 paths.
+
+    Each must be a real regular executable with non-SUID permissions and a byte digest; browsers also run a real version
+    probe, while Electron's embedded version is recorded separately by a later real window.
     """
     spec = purpose_spec(purpose)
     canonical_root = root / ".superpowers/cache/playwright"
@@ -270,8 +294,10 @@ def binaries(root: Path, evidence: Path, purpose: str = "desktop") -> dict[str, 
 
 
 def owned_file(path: Path, expected: str) -> bool:
-    """加载和删除前必须再次确认策略文件是 root 拥有的普通0644文件且字节与本 job 生成文本完全相同；文件不存在只表示尚未安
-    装，链接、替换或其它拥有者都失败关闭，不能清理一个名字相似的外部策略。
+    """Confirm the policy file is a root-owned regular 0644 file with this job's exact bytes.
+
+    Do this before loading or deleting. A missing file only means not yet installed; links, replacement, or
+    other owners fail closed, and a similarly named external policy is never cleaned.
     """
     try:
         info = path.lstat()
@@ -289,8 +315,11 @@ def owned_file(path: Path, expected: str) -> bool:
 
 
 def prepare(root: Path, evidence: Path, stem: str, purpose: str = "desktop") -> None:
-    """先持久化未修改的宿主限制和本目的精确策略意图，再逐个安装 root 文件并调用成熟 parser 加载；能力或所有权不符即停
-    止，always 清理步骤可根据已保存意图收回此前成功加载的部分，而不会开启全局 userns。
+    """First persist unmodified host limits and this purpose's exact policy intent.
+
+    Then install root files one by one and load through the mature parser; capability or ownership mismatch
+    stops immediately, and always cleanup can reclaim previously loaded parts from saved intent without enabling
+    global userns.
     """
     kinds = purpose_spec(purpose)["kinds"]
     state_file = evidence / "userns-state.json"
@@ -384,8 +413,11 @@ def prepare(root: Path, evidence: Path, stem: str, purpose: str = "desktop") -> 
 
 
 def cleanup(evidence: Path, stem: str, purpose: str = "desktop") -> None:
-    """清理只从本次意图恢复当前目的固定名字，确认已加载身份后逐个卸载并删除同一 root 文件；某项失败也继续尝试其它自有项
-    ，最后检查所有目标消失和全局限制未变，不能把清理错误吞成绿色验收。
+    """Cleanup restores only the fixed names for the current purpose from this intent.
+
+    After confirming loaded identity, unload and delete the same root file one by one; a single failure still
+    tries other owned items, and the end verifies all targets gone and global limits unchanged. Cleanup errors
+    must not be swallowed as green acceptance.
     """
     kinds = purpose_spec(purpose)["kinds"]
     state_file = evidence / "userns-state.json"
@@ -486,8 +518,11 @@ def cleanup(evidence: Path, stem: str, purpose: str = "desktop") -> None:
 
 
 def evidence_path(root: Path, environment: dict[str, str], purpose: str = "desktop") -> Path:
-    """证据目录只能由已验证 checkout 根和完整小写源码 SHA 推导，环境变量必须逐字匹配唯一位置；逐层拒绝符号链接与缺失目录
-    ，使准备和清理都不能借重定向、旧候选路径或任意用户提供地址扩大策略作用范围。
+    """The evidence directory may be derived only from the verified checkout root and full lowercase source SHA.
+
+    The environment variable must exactly match the sole location; symlinks and missing directories are rejected
+    per level, so preparation and cleanup cannot widen policy scope via redirects, old candidate paths, or
+    user-supplied addresses.
     """
     spec = purpose_spec(purpose)
     source = environment.get("GITHUB_SHA", "")
@@ -508,8 +543,11 @@ def evidence_path(root: Path, environment: dict[str, str], purpose: str = "deskt
 
 
 def main() -> None:
-    """入口在任何策略读取或 sudo 前验证托管 QA 上下文和普通 runner 身份，证据目录也固定在当前工作区；prepare 与 cleanup
-    都必须通过同样边界，测试模块导入只暴露纯文本及上下文校验而不触发系统修改。
+    """The entry verifies the hosted QA context and unprivileged runner identity before any policy read or sudo.
+
+    The evidence directory is also fixed to the current workspace; both prepare and cleanup must pass the same
+    boundary, and importing the test module exposes only pure text and context checks without triggering system
+    changes.
     """
     arguments = sys.argv[1:]
     purpose = arguments[2] if len(arguments) == 3 and arguments[1] == "--purpose" else "desktop"

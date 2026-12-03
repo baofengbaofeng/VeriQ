@@ -8,7 +8,8 @@ const mutator = fileURLToPath(new URL("../../../web/src/transport/control-fetch.
 const staging = target.replace(/\.ts$/u, `.generate-${process.pid}.ts`);
 const operations = ["getWorkspaceRolePolicy", "putWorkspaceRolePolicy", "getWorkspaceAudit", "getSystemAudit"];
 
-// Prettier 不会换行 JSDoc 正文，生成结果仍须满足仓库的一百二十列门禁。
+// Prettier does not wrap JSDoc body text, and the generated output must still satisfy the repository's
+// one-hundred-twenty-column gate.
 function wrapDocumentation(source: string) {
     const expanded = source.replace(/^([ \t]*)\/\*\* ([^\n]+) \*\/$/gmu, "$1/**\n$1 * $2\n$1 */");
     return expanded.replace(/^( +\* )(?!@)(.+)$/gmu, (_, prefix: string, paragraph: string) => {
@@ -32,7 +33,8 @@ try {
             filters: { mode: "include", operationIds: operations },
             override: {
                 transformer: (document) => {
-                    // 共享 JSON 传输已解包 data，生成函数直接返回契约声明的成功响应模型并沿用其字段。
+                    // The shared JSON transport already unwraps data, so generated functions directly return the
+                    // success response model declared by the contract and reuse its fields.
                     const found = new Set<string>();
                     for (const path of Object.values(document.paths ?? {})) {
                         for (const method of ["get", "put"] as const) {

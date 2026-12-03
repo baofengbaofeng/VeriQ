@@ -1,6 +1,8 @@
 /**
- * 布局回归使用浏览器读取实际尺寸、导航状态及资源创建结果；初次运行使用真实安装接口建立管理员。
- * 单个工作空间仅供创建回归使用，展示字号的用例直接访问已有用户列表。
+ * The layout regression uses the browser to read actual dimensions, navigation state, and resource creation
+ * results; the first run establishes an administrator through the real installation interface.
+ * A single workspace serves only the creation regression; cases demonstrating font sizes access the existing
+ * user list directly.
  */
 
 import {
@@ -27,7 +29,9 @@ import { installTemporaryQueryCleanup } from "../support/temporary-query-cleanup
 
 test.beforeEach(async ({ page }) => installed(page));
 /**
- * 冻结浏览器计时器使上一次真实菜单卸载回焦晚于新菜单提交，旧回调不得抢走新选项焦点；不改菜单状态、事件或产品等待预算。
+ * Freeze the browser timer so the previous real menu's uninstall refocus lands after the new menu commits;
+ * the old callback must not steal the new option's focus, without changing menu state, events, or product
+ * wait budgets.
  */
 test("reopened account menu retains focus when its previous menu returns focus", async ({ page }) => {
     await signIn(page);
@@ -96,7 +100,8 @@ test("reopened workspace menu retains focus when its previous menu returns focus
 });
 
 /**
- * 浏览器沿用正常表单建立会话并等待账户加载，后续可直接打开深层链接验证路由驱动的导航状态。
+ * The browser uses the normal form to establish a session and waits for the account to load; afterwards deep
+ * links can be opened directly to verify route-driven navigation state.
  */
 async function signIn(page: Page) {
     await page.goto("/login");
@@ -107,7 +112,8 @@ async function signIn(page: Page) {
 }
 
 /**
- * 同一管理页跨视口切换后，导航、表格、头像与继承正文均按基线减少两像素，根文字尺寸和横幅控件尺寸保持稳定。
+ * After switching viewports on the same admin page, navigation, tables, avatars, and inherited body text all
+ * decrease by two pixels relative to baseline, while root text size and banner control sizes stay stable.
  */
 test("console typography reduces by two pixels in the compact viewport", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -154,7 +160,8 @@ test("console typography reduces by two pixels in the compact viewport", async (
 });
 
 /**
- * 缩放使用真实数据集的源码编辑器，检查当前实例尺寸更新后仍显示同一模型，确认字号变化也覆盖嵌入式编辑区域。
+ * Zoom the source editor of a real dataset, checking that the same model still displays after the current
+ * instance resizes, confirming font-size changes also cover the embedded editing area.
  */
 test("compact typography updates the open JSON editor", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -193,7 +200,8 @@ test("compact typography updates the open JSON editor", async ({ page }) => {
 });
 
 /**
- * 在中英文各切换一轮足以滚动的真实数据集表单和源码，测量页首与页签坐标，保护完整的视口布局。
+ * Switch a real dataset form and source long enough to scroll through Chinese and English once each, measure
+ * the page-top and tab coordinates, and protect the complete viewport layout.
  */
 test("dataset detail keeps page headings and tabs anchored across editor modes", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -252,7 +260,8 @@ test("dataset detail keeps page headings and tabs anchored across editor modes",
 });
 
 /**
- * 独立数据集源码应填满首屏剩余空间，窗口高度变化和待应用提示都不能挤出草稿按钮或清除未应用文本。
+ * The standalone dataset source should fill the remaining first-screen space; window height changes and the
+ * pending-apply hint must not squeeze out the draft button or clear unapplied text.
  */
 test("dataset JSON editor tracks viewport height and keeps draft actions visible", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -269,7 +278,8 @@ test("dataset JSON editor tracks viewport height and keeps draft actions visible
     await expect(panel.getByText(/Unapplied JSON changes/u)).toBeVisible();
     const baseline = await editorHost.evaluate((element) => element.clientHeight);
 
-    // 先调高再还原窗口，按实际编辑器节点核对高度变化量，并验证操作按钮在两种高度下都完整可见。
+    // Raise then restore the window, check the height delta against the actual editor node, and verify the
+    // action button is fully visible at both heights.
     for (const height of [800, 1000, 800]) {
         await page.setViewportSize({ width: 1280, height });
         await expect
@@ -286,7 +296,8 @@ test("dataset JSON editor tracks viewport height and keeps draft actions visible
         expect(height - publish.y - publish.height).toBeLessThan(80);
         await expect(editorWidget.locator(".view-lines")).toContainText("Viewport draft sentinel");
     }
-    // 在 Monaco 内滚动超过一屏的源码，固定在编辑器边框底部的操作应保留原来的视口坐标。
+    // Scroll more than one screen of source inside Monaco; the action pinned to the editor frame bottom
+    // should keep its original viewport coordinates.
     const longSource = {
         retained: "Viewport draft sentinel",
         lines: Array.from({ length: 100 }, (_, index) => `Scroll sample ${index}`),
@@ -302,7 +313,8 @@ test("dataset JSON editor tracks viewport height and keeps draft actions visible
     await expect(sourceText).toContainText("Scroll sample 0");
     expect(await compile.boundingBox()).toEqual(anchored);
 
-    // 切换到中文后按译名逐一定位编辑区的五个操作按钮，确认每个按钮的完整边界仍位于当前视口内。
+    // After switching to Chinese, locate the editor area's five action buttons one by one by translated name,
+    // confirming each button's full boundary stays within the current viewport.
     await chooseLanguage(page, "zh");
     const translated = page.getByRole("tabpanel", { name: "数据（JSON）", exact: true });
     for (const name of ["放弃 JSON 更改", "应用 JSON", "保存草稿", "编译校验", "发布版本"]) {
@@ -310,7 +322,8 @@ test("dataset JSON editor tracks viewport height and keeps draft actions visible
     }
     await expect(translated.locator(".vq-monaco .view-lines")).toContainText("Viewport draft sentinel");
 
-    // 缩短窗口后检查编辑器仍有足够的可编辑高度，再将保存草稿按钮滚入视口，确认可以完整访问该操作。
+    // After shrinking the window, check the editor still has enough editable height, then scroll the save
+    // draft button into the viewport and confirm the operation is fully accessible.
     await page.setViewportSize({ width: 1280, height: 420 });
     const compactEditor = translated.locator(".vq-monaco .monaco-editor");
     const compactHeight = () => compactEditor.evaluate((element) => element.clientHeight);
@@ -322,7 +335,8 @@ test("dataset JSON editor tracks viewport height and keeps draft actions visible
 });
 
 /**
- * 侧栏品牌区在展开时显示横版标识，折叠后仅保留方形图标；直接测量实际渲染的图片确认两种状态都来自真实资源。
+ * The sidebar brand area shows a horizontal logo when expanded and keeps only a square icon when collapsed;
+ * directly measure the rendered images to confirm both states come from real assets.
  */
 async function expectSidebarBrand(page: Page, collapsed = false) {
     const sidebar = page.getByRole("complementary");
@@ -337,7 +351,8 @@ async function expectSidebarBrand(page: Page, collapsed = false) {
 }
 
 /**
- * 直接测量横幅内当前可见的全部交互元素；新外壳不再把品牌放入横幅，因此只校验控件高度与视口边界。
+ * Directly measure all currently visible interactive elements in the banner; the new shell no longer puts
+ * the brand in the banner, so only control height and viewport boundaries are checked.
  */
 async function expectBannerControls(page: Page, count: number, maxHeight = 32) {
     const banner = page.getByRole("banner");
@@ -354,7 +369,8 @@ async function expectBannerControls(page: Page, count: number, maxHeight = 32) {
 }
 
 /**
- * 工作区菜单按触发器的实际宽度排版，极窄时保留可读下限；直接测量浮层以覆盖浏览器定位后的尺寸。
+ * The workspace menu lays out by the trigger's actual width and keeps a readable minimum when very narrow;
+ * directly measure the overlay to cover its size after browser positioning.
  */
 async function expectWorkspaceMenuWidth(page: Page, menu: Locator) {
     const trigger = await workspacePicker(page).locator("..").boundingBox();
@@ -366,7 +382,8 @@ async function expectWorkspaceMenuWidth(page: Page, menu: Locator) {
 }
 
 /**
- * 核对不同语言和视口中工作区选择、新建及设置按钮的纵向中心，确认三个操作在头部保持同一行。
+ * Check the vertical centers of the workspace selection, create, and settings buttons across languages and
+ * viewports, confirming the three operations stay on the same header row.
  */
 async function expectWorkspaceRow(page: Page) {
     const banner = page.getByRole("banner");
@@ -385,7 +402,8 @@ async function expectWorkspaceRow(page: Page) {
 }
 
 /**
- * 头部单行高度包含三十二像素控件、上下各十六像素内边距和一像素底边框，同时核对侧栏宽度与键盘顺序。
+ * The single header row height includes a 32-pixel control, 16-pixel top and bottom padding, and a 1-pixel
+ * bottom border; also check sidebar width and keyboard order.
  */
 test("server console follows the approved layout", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -523,7 +541,8 @@ test("compact console returns focus to Menu after selecting the current route", 
 });
 
 /**
- * 在数据集列表打开真正的模态表单，确认前保留原节点和搜索内容，确认后再打开详情页并通过面包屑返回。
+ * Open the real modal form in the dataset list; before confirming, keep the original node and search content;
+ * after confirming, open the detail page and return through the breadcrumb.
  */
 test("dataset creation opens a centered dialog without replacing the current list", async ({ page }) => {
     const { workspaceId } = await editorScope(page, `console-${randomUUID()}`);
@@ -626,7 +645,8 @@ const focusColors = [
 ] as const;
 
 /**
- * 资源下拉框保留触发器底色，个人菜单以背景提示焦点，强制配色下的工作区文本框沿用系统高亮边框。
+ * The resource dropdown keeps the trigger background, the profile menu indicates focus with a background, and
+ * the workspace text box under forced colors keeps the system highlight border.
  */
 test("Web dropdowns preserve trigger fill and support keyboard focus and forced colors", async ({ page }) => {
     await editorScope(page, `focus-${randomUUID()}`, "/resources/fixtures");
@@ -751,7 +771,8 @@ for (const [mode, fill] of focusColors) {
 }
 
 /**
- * 读取实际对话框边界，在桌面与窄屏验证双轴居中、视口边距和有限宽度，避免创建表单退回右侧抽屉。
+ * Read the actual dialog bounds, verifying two-axis centering, viewport margins, and bounded width on desktop
+ * and narrow screens, preventing the create form from falling back to a right drawer.
  */
 async function expectCenteredCreateDialog(page: Page, dialog: Locator) {
     await expect(dialog).toBeVisible();
@@ -1018,8 +1039,11 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
     const ownedWorkspaces: string[] = [];
     let context: Awaited<ReturnType<typeof browser.newContext>> | undefined;
     let releaseQueries: (() => Promise<void>) | undefined;
-    // 真实长姓名和空间名触发省略号；独立上下文使用新建管理员，清理只禁用自有用户，不改变共享管理员资料和权限。
-    // 正文或清理失败都保留原始错误，不靠改写 DOM 或放松尺寸断言制造省略效果。
+    // Real long names and space names trigger ellipsis; the isolated context uses a newly created
+    // administrator, and cleanup disables only its own user without changing shared administrator profile or
+    // permissions.
+    // Both body and cleanup failures preserve the original error; the ellipsis effect is not produced by
+    // rewriting the DOM or loosening size assertions.
     await withCleanup(
         async () => {
             context = await browser.newContext({ baseURL: new URL(operator.url()).origin });
@@ -1186,8 +1210,11 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
                     await withCleanup(
                         async () => {
                             if (!ownedWorkspaces.length) return;
-                            // 界面已经验证真实注销，维护清理须另建空白上下文并登录本例用户，绝不复用原有旧会话。
-                            // 只归档本例保存的创建回执，再经过唯一 Owner 护栏禁用自有用户，不扫描其它场景的工作区。
+                            // The interface has already verified real sign-out; maintenance cleanup must
+                            // create a separate blank context and sign in this case's user, never reusing the
+                            // original old session.
+                            // Archive only the creation receipts saved by this case, then disable its own user
+                            // through the sole-Owner guard, without scanning other scenarios' workspaces.
                             const maintenance = await request.newContext({ baseURL: new URL(operator.url()).origin });
                             await withCleanup(
                                 async () => {
@@ -1319,7 +1346,8 @@ test("Workspace toolbar browses paginated members and opens workspace settings",
     await expect(trigger).toBeFocused();
     await page.getByRole("link", { name: "Datasets", exact: true }).click();
     await expect(page).toHaveURL("/resources/datasets");
-    // 地址更新先于导航布局的焦点交接，等新页面的标题或主区接到焦点后再用键盘打开工作区菜单。
+    // The address updates before the navigation layout's focus handoff; wait until the new page's title or
+    // main area receives focus, then open the workspace menu by keyboard.
     await expect(page.getByRole("heading", { name: "Dataset", level: 1, exact: true })).toBeVisible();
     await expect(page.locator("#main-content:focus, #main-content h1:focus")).toHaveCount(1);
     await trigger.press("ArrowDown");

@@ -1,4 +1,7 @@
-"""通过真实 HTTP 调用比较模型工具和平台资源接口，核对同名资源的筛选、分页与工作区授权。"""
+"""Use real HTTP calls to compare model tools and platform resource endpoints, verifying filtering, pagination.
+
+Workspace authorization for same-named resources.
+"""
 
 from uuid import uuid4
 
@@ -21,7 +24,10 @@ oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 
 async def test_asset_queries_share_rest_filters(oauth_deployment, site):
-    """在两个工作区建立同名资源后比较服务端筛选和分页结果，并核对资产详情只在授权工作区内可读。"""
+    """Create same-named resources in two workspaces, then compare server-side filter and pagination results.
+
+    Verify asset details are readable only within an authorized workspace.
+    """
     web, db = site
     _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     chosen = await workspace(web, "assets")
@@ -48,7 +54,10 @@ async def test_asset_queries_share_rest_filters(oauth_deployment, site):
     actor = f"USER:{owner['id']}"
 
     def seed_versions():
-        """预置两个已发布快照和一条工作区内依赖，MCP 和网页从真实数据库读取同一事实。"""
+        """Preseed two published snapshots and one in-workspace dependency.
+
+        MCP and the web UI read the same facts from the real database.
+        """
         ResourceVersionRow.objects.using(alias).bulk_create(
             [
                 ResourceVersionRow(

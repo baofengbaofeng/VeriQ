@@ -1,5 +1,6 @@
 /**
- * 本包聚合 runner-sdk 公开面：步骤上下文、断言、观察器、夹具生命周期、证据策略与整案执行入口（index）。。
+ * This package aggregates the runner-sdk public surface: step context, assertions, observers, fixture lifecycle,
+ * evidence policy, and the whole-case execution entry (index).
  */
 
 export * from "./observers/network.js";

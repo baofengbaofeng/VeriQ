@@ -1,5 +1,6 @@
 /**
- * 固定版本选择器仅请求当前资源类型的一页摘要，只有恢复旧选中项或实际编辑时才通过授权接口读取正文。
+ * The fixed-version selector requests only one page of summaries for the current resource kind; it reads the body
+ * through the authorized API only when restoring an old selection or when actually editing.
  */
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -28,7 +29,8 @@ export function VersionSelectionScope({
 }
 
 /**
- * 行与表单共同使用编辑器的生命周期和工作区标识，切换版本来源后发出的请求继续使用对应的授权范围。
+ * The row and form share the editor's lifetime and workspace ID; requests issued after switching the version source
+ * continue to use the corresponding authorization scope.
  */
 export function useVersionSource() {
     const scope = useContext(Context);

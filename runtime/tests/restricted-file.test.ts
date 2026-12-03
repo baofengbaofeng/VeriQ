@@ -1,6 +1,8 @@
 /**
- * 文件凭据模式的普通宿主测试只验证显式配置与实际环境拒绝边界，不把合成挂载文本或内存后端称为持久卷验收；真实专用用户、
- * 文件模式与跨进程读回应由有限 Linux 目标夹具执行，桌面默认不能自动降级到该模式。
+ * Ordinary host tests of file credential mode verify only the explicit configuration and the actual environment
+ * rejection boundary; they do not call synthetic mount text or an in-memory backend persistent-volume acceptance.
+ * Real dedicated-user, file-mode, and cross-process readback coverage must be executed by a bounded Linux target
+ * fixture, and the desktop default must not automatically downgrade to this mode.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -75,8 +77,11 @@ test("restricted-file rejects UID mismatch before opening the selected volume", 
 });
 
 /**
- * 模式参数必须由真实 CLI 入口验证，非法服务 UID 在任何凭据操作之前拒绝且不创建档案；该子进程测试仅检查选择边界，不能把
- * 缺少持久挂载的宿主当作文件后端成功运行或系统保险库替代证据。等待预算包含源码入口冷启动的模块装载。
+ * The mode argument must be verified by the real CLI entry point, and an invalid service UID is rejected before
+ * any credential operation without creating a profile; this child-process test checks only the selection
+ * boundary and must not treat a host lacking a persistent mount as a successful file backend run or as
+ * substitute evidence for the system vault. The wait budget includes module loading for a cold start of the
+ * source entry point.
  */
 test("CLI restricted-file selection rejects root service UID before any credential operation", async () => {
     const root = await mkdtemp(join(tmpdir(), "veriq-restricted-cli-"));
@@ -118,8 +123,10 @@ test("CLI restricted-file selection rejects root service UID before any credenti
 });
 
 /**
- * 显式选择 OS vault 的源码 CLI 不能因为没有发行能力而沿用旧无上下文明文分支，测试只调用自有空档案的 local-only 注销观
- * 察入口选择；拒绝必须发生在创建或清空文件之前，普通开发默认路径的整体迁移仍单独验证。
+ * A source CLI that explicitly selects OS vault must not fall back to the old context-free plaintext branch
+ * merely because release capability is absent; the test invokes only the local-only logout observation of its
+ * own empty profile to see the entry selection. Rejection must happen before creating or clearing a file, and
+ * the overall migration of the ordinary development default path is still verified separately.
  */
 test("explicit OS-vault selection refuses missing source capability instead of using legacy files", async () => {
     const root = await mkdtemp(join(tmpdir(), "veriq-explicit-os-vault-"));

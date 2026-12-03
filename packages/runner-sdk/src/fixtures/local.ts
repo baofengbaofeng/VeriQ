@@ -1,13 +1,14 @@
 /**
- * 本文件提供本机开发用凭证提供者：按 Attempt 钉选版本解析密钥：不假装成生产保险库实现（local/DUPLICATE_LOCAL_CREDENTIA
- * L）。
+ * This file provides a local development credential provider: resolves secrets by Attempt-pinned version: does not
+ * pretend to be a production vault implementation (local/DUPLICATE_LOCAL_CREDENTIAL).
  */
 
 import type { JsonValue } from "@veriq/contracts";
 import type { CredentialProvider } from "../register-case.js";
 type Reference = { workspaceId: string; secretRef: string; versionId: string };
 /**
- * 公开类 LocalCredentialProvider 包装本机 SecretResolver：供开发执行解析钉选密钥。
+ * Public class LocalCredentialProvider wraps the local SecretResolver: for development execution to resolve pinned
+ * secrets.
  */
 export class LocalCredentialProvider implements CredentialProvider {
     private readonly records = new Map<string, JsonValue>();
@@ -22,7 +23,8 @@ export class LocalCredentialProvider implements CredentialProvider {
         return JSON.stringify([reference.workspaceId, reference.secretRef, reference.versionId]);
     }
     /**
-     * 公开方法 resolve 按钉选引用解析本机密钥：忽略 signal 以外的旁路缓存：缺失即失败（resolve/CANCELLED）。
+     * Public method resolve resolves local secrets by pinned reference: ignores side-channel caches other than signal:
+     * missing fails (resolve/CANCELLED).
      */
     async resolve(reference: Reference, signal: AbortSignal): Promise<JsonValue> {
         if (signal.aborted) throw new Error("CANCELLED");

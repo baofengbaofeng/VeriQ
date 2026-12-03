@@ -1,47 +1,78 @@
 # Privacy Standard
 
-约束用户数据、证据、日志与备份中的敏感信息处理及保留期，降低泄漏与合规风险。
+Define how sensitive information in user data, evidence, logs and backups is handled and retained, reducing leakage and
+compliance risk.
 
-## 1. 数据分类（实现时按类处理）
+## 1. Data Classification (Handle by Class at Implementation Time)
 
-| 类别 | 示例 | 要求 |
+| Class | Examples | Requirements |
 | --- | --- | --- |
-| 秘密 | 密码、token、Cookie、密钥、连接串 | 不进日志/前端产物/离线包；保险库或 secret 引用 |
-| 受限证据 | Trace、截图、响应体、可能含业务数据的制品 | Workspace 授权下载；独立访问控制；可配置保留期 |
-| 结构化结果 | 步骤/断言结果、Run outcome | 按 Workspace 隔离；导入带来源标识 |
-| 运营日志 | 审计、访问、维护任务 | 英文消息；脱敏；可检索但有保留策略 |
-| 账户资料 | 邮箱、显示名 | 最小必要；禁用/删除流程明确 |
+| Secret | Passwords, tokens, Cookies, keys, connection strings | Not in logs/frontend artifacts/offline packages; vault or secret reference |
+| Restricted evidence | Trace, screenshots, response bodies, artifacts that may contain business data | Workspace-authorized download; separate access control; configurable retention period |
+| Structured results | Step/assertion results, Run outcome | Isolated by Workspace; imports carry a source identifier |
+| Operational logs | Audit, access, maintenance tasks | English messages; redacted; searchable with a retention policy |
+| Account profile | Email, display name | Minimal necessary; deactivation/deletion flow is explicit |
 
-## 2. 收集最小化
+## 2. Collection Minimization
 
-- 只收集功能所需字段；禁止「先全抓再过滤」。
-- AI 调用只发送任务所需、允许且脱敏的上下文，禁止发送秘密、原始证据或整个 Workspace 的数据。Provider 密钥仅用于对获批准端点鉴权。发送内容受预算与审核约束。对话 Agent 的会话只向当前有权的所有者开放，私人对话不得进入工作区共享的 AI 历史。见 [AI Provider ADR](../../docs/decisions/0015-模型服务接入边界.md)及[Workspace 授权](./security-standard.md#3-workspace-授权)。
-- 前端与桌面不得缓存明文秘密到可复制的本地未保护存储。
-- 联网执行中的静态行正文和 HTTP 映射值只通过授权通道进入受控执行进程内存，禁止写入生成源码、下载产物、工作目录、IPC 持久缓存、SQLite、日志及本地报告。可能回显这些数据且无法可靠脱敏的截图、Trace 或其他证据须按任务禁止采集。下载权限不能授权这类采集。见[联网任务的证据与恢复](../../docs/公共契约.md#联网任务的证据与恢复)。
+- Collect only the fields the feature needs; never "capture everything first and filter later".
+- AI calls send only the task-relevant, permitted and redacted context; never send secrets, raw evidence or an entire
+  Workspace's data. Provider keys are used only to authenticate to approved endpoints. Sent content is bounded by budgets
+  and review. A conversational Agent's sessions are open only to the owner who is currently authorized, and private
+  conversations must not enter the Workspace-shared AI history. See
+  [AI Provider ADR](../../docs/decisions/0015-模型服务接入边界.md) and
+  [Workspace Authorization](./security-standard.md#3-workspace-authorization).
+- The frontend and desktop must not cache plaintext secrets in copyable, locally unprotected storage.
+- During online execution, static row bodies and HTTP mapping values enter controlled execution-process memory only
+  through authorized channels; they must not be written into generated source, downloaded artifacts, the working
+  directory, IPC persistent caches, SQLite, logs or local reports. Screenshots, Traces or other evidence that may echo
+  this data and cannot be reliably redacted must be prohibited from collection for the task. Download permission does
+  not authorize such collection. See
+  [Evidence and Recovery for Online Tasks](../../docs/公共契约.md#联网任务的证据与恢复).
 
-## 3. 访问控制
+## 3. Access Control
 
-- 证据与原始制品下载必须校验当前 Workspace 成员及相应权限。原始 Attempt 证据须单独验证 `MANAGE_ENVIRONMENT` 和 Attempt 关联。禁止凭 URL 绕过授权。见[原始证据 ADR](../../docs/decisions/0014-报告与证据存储.md)。
-- 服务账号令牌范围最小化；不得用个人会话冒充自动化身份。
-- 未经授权的跨空间访问和直接跨空间引用须拒绝并审计。仅可按批准规格执行明确授权的跨空间操作。复制已发布数据集时，须校验当前的源 Workspace 下载权限和目标 Workspace 编辑权限，生成独立目标草稿。见[资源文档和 DSL 契约](../../docs/公共契约.md#resource-documents-and-dsl)。
+- Downloads of evidence and raw artifacts must verify current Workspace membership and the corresponding permission. Raw
+  Attempt evidence additionally requires separate verification of `MANAGE_ENVIRONMENT` and the Attempt association.
+  Never bypass authorization via URL. See
+  [Raw Evidence ADR](../../docs/decisions/0014-报告与证据存储.md).
+- Service account tokens are scoped to the minimum; do not impersonate an automation identity with a personal session.
+- Unauthorized cross-space access and direct cross-space references must be rejected and audited. Explicitly authorized
+  cross-space operations may be performed only under an approved specification. When copying a published dataset, verify
+  the current source Workspace download permission and the target Workspace edit permission, and produce an independent
+  target draft. See
+  [Resource Documents and DSL Contract](../../docs/公共契约.md#resource-documents-and-dsl).
 
-## 4. 留存与删除
+## 4. Retention and Deletion
 
-- 服务端原始证据与可过期制品按可配置保留期，通过认证维护接口有界清理。运营日志须有保留策略，最小审计记录按现有运维协议保留。活动任务、共享或固定引用及未满足清理条件的数据不得按年龄盲删。见[服务端运维](../../deploy/OPERATIONS.md)。
-- 本机证据与缓存走本机有界维护。活动或隔离占用、停止未知、待上传或引用关系未知时保留现场。见[本机持久化与维护](../../docs/validation/tasks/本机运行持久化验收.md)。
-- 清理失败须可观测；不得把清理失败伪装成业务 PASSED。
-- 用户/空间停用或撤销后：阻断新访问；已下载离线副本无法保证远程擦除，须在产品文案与规格中如实说明。
-- 备份中的敏感数据与生产同等保护；测试不得使用未脱敏生产转储。
+- Server-side raw evidence and expirable artifacts use configurable retention periods and are cleaned up within bounds
+  through authenticated maintenance interfaces. Operational logs must have a retention policy, and minimum audit records
+  are retained under the existing operations protocol. Active tasks, shared or pinned references, and data that does not
+  meet cleanup conditions must not be blindly deleted by age. See
+  [Server Operations](../../deploy/OPERATIONS.md).
+- Local evidence and caches use bounded local maintenance. Preserve the scene when there is active or isolated occupancy,
+  an unknown stop, a pending upload, or unknown reference relationships. See
+  [Local Persistence and Maintenance](../../docs/validation/tasks/本机运行持久化验收.md).
+- Cleanup failures must be observable; never disguise a cleanup failure as a business `PASSED`.
+- After user/space deactivation or revocation: block new access; already-downloaded offline copies cannot be guaranteed to
+  be remotely erased, and product copy and specifications must state this truthfully.
+- Sensitive data in backups is protected as strongly as production; tests must not use unredacted production dumps.
 
-## 5. 展示与导出
+## 5. Display and Export
 
-- UI 对已保存秘密只显示掩码或元数据。获授权的签发流程只在当次向操作人交付新令牌，交付值不进入持久客户端存储、日志或后续查询。见 [Security Standard](./security-standard.md#4-密钥与敏感数据)。
-- 历史离线导出包禁止包含密码、Cookie、设备 token 或其他秘密。认证数据只允许公开适配器元数据与精确凭据版本引用。此规则只约束历史兼容范围，见[生产路由范围](../../docs/公共契约.md#联网任务的证据与恢复)和[离线包 ADR](../../docs/decisions/0016-离线资源包边界.md)。
-- 报告展示须避免把完整鉴权头或 Cookie 打进可读字段。
+- The UI shows saved secrets only as masks or metadata. An authorized issuance flow delivers a new token to the operator
+  only for that instance, and the delivered value does not enter persistent client storage, logs or later queries. See
+  [Security Standard](./security-standard.md#4-keys-and-sensitive-data).
+- Historical offline export packages must not contain passwords, Cookies, device tokens or other secrets. Authentication
+  data may include only public adapter metadata and exact credential version references. This rule only constrains the
+  historical compatibility scope; see
+  [Production Route Scope](../../docs/公共契约.md#联网任务的证据与恢复) and
+  [Offline Package ADR](../../docs/decisions/0016-离线资源包边界.md).
+- Report display must avoid putting full authentication headers or Cookies into readable fields.
 
-## 6. 检查清单
+## 6. Checklist
 
-- [ ] 新字段已分类；秘密未进入禁入通道
-- [ ] 证据/制品下载有授权
-- [ ] 保留期与清理路径存在或明确复用现有维护任务
-- [ ] 导出/日志/AI 路径已最小化与脱敏
+- [ ] New fields are classified; secrets do not enter prohibited channels
+- [ ] Evidence/artifact downloads are authorized
+- [ ] A retention period and cleanup path exist, or an existing maintenance task is explicitly reused
+- [ ] Export/log/AI paths are minimized and redacted

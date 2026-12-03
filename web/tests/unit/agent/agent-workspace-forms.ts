@@ -1,5 +1,6 @@
 /**
- * 固定表单映射由两个宿主复用；回读旧卡、撤销人员权限或中途切换会话均不得继续进入业务页面。
+ * The fixed form mapping is reused by both hosts; reading an old card, revoking a member's permission, or
+ * switching sessions midway must not continue into business pages.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

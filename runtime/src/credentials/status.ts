@@ -13,14 +13,15 @@ const credentialIssues = [
 ] as const;
 
 /**
- * 新增公开错误码须同时更新桌面提示；类型不允许任意后端消息进入 renderer，从而防
- * 止错误路径意外披露凭据或宿主目录。
+ * A new public error code must also update the desktop prompt; the type does not allow an arbitrary backend message to
+ * enter the renderer, preventing an error path from accidentally disclosing credentials or host directories.
  */
 export type CredentialIssue = (typeof credentialIssues)[number];
 
 /**
- * 只接受提示表中的完整消息作为稳定凭据状态，未知异常统一投影为明确失败；调用方仍须保留原业务操作的拒绝行为，不能利用状
- * 态投影吞掉其它存储或执行错误。
+ * Only a complete message from the prompt table is accepted as a stable credential status, and an unknown exception is
+ * uniformly projected as an explicit failure; the caller must still preserve the rejection behavior of the original
+ * business operation and cannot use status projection to swallow other storage or execution errors.
  */
 export function credentialIssue(error: unknown): CredentialIssue {
     return (

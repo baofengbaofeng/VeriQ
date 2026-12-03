@@ -1,4 +1,7 @@
-"""将已核验的员工会话或计划执行令牌绑定到运行操作，按当前设备资格限制机器读取及审计范围。"""
+"""Bind a verified employee session or plan execution token to run operations.
+
+Machine reads and audit scope are bounded by current device eligibility.
+"""
 
 import json
 from typing import Literal
@@ -49,7 +52,10 @@ class _ExecutionAuthentication(BaseAuthentication):
 
 
 class ExecutionRunView(NativeAPIView):
-    """在安装事务中解析员工会话或显式服务令牌，由运行操作分别核对工作区能力及冻结计划范围。"""
+    """Resolve an employee session or explicit service token in the installation transaction.
+
+    Run operations separately check workspace capability and frozen plan scope.
+    """
 
     authentication_classes = [_ExecutionAuthentication]
     execution_bearer = True
@@ -63,7 +69,10 @@ def authorized_run(
     *,
     operation: Literal["read", "cancel", "trigger"] = "read",
 ) -> tuple[WorkspaceRow, RunRow]:
-    """根据当前主体和指定操作验证工作区运行，服务账号还须匹配计划与冻结设备选择的当前资格。"""
+    """Verify the workspace run for the current principal and given operation.
+
+    Service accounts must also match current eligibility for the plan and frozen device selection.
+    """
     state = native_state(request)
     bearer = request.user
     if not isinstance(bearer, ExecutionBearer):

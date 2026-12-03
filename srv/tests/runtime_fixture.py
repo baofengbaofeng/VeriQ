@@ -1,4 +1,7 @@
-"""通过真实编译发行和 Runtime CLI 启动物理执行，保留对浏览器以及进程清理证明的验证。"""
+"""Start physical execution through a real compiled release and the Runtime CLI.
+
+Retain verification of the browser and of process-cleanup proofs.
+"""
 
 import asyncio
 import json
@@ -45,7 +48,10 @@ def guardian_diagnostics(profile):
 
 
 async def server_compile_once(db, release: Path) -> None:
-    """用真实测试发行和隔离数据库处理一个验证任务，执行用例的后续测试单独启动实际连接设备。"""
+    """Process one verification job with a real test release and an isolated database.
+
+    Follow-up tests for execution cases start an actual connected device separately.
+    """
     from srv.execution.services.server_compilation import compile_next
     from srv.config.settings import Settings
 
@@ -75,7 +81,10 @@ async def server_compile_once(db, release: Path) -> None:
 
 
 async def runtime_browser_executable() -> str:
-    """让 Python 启动的物理用例和前端驱动通过同一测试入口解析浏览器路径，再由真实 Runtime 做版本检查。"""
+    """Have the Python-launched physical case and frontend driver resolve the browser path through one test entry point.
+
+    The real Runtime then performs the version check.
+    """
     resolver = await asyncio.create_subprocess_exec(
         "node",
         "--import",

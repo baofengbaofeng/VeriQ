@@ -1,4 +1,4 @@
-"""对模型输入和输出应用一致的敏感数据投影。"""
+"""Apply a consistent sensitive-data projection to model input and output."""
 
 from typing import Any
 
@@ -6,8 +6,10 @@ from srv.reports.services.report import redact
 
 
 def sanitize(value: Any, protected: set[str] | None = None) -> Any:
-    """递归清理提示与上下文中的受保护密钥字段，防止回显泄露，sanitize 遵守本文件边界，失败返回稳定 Problem，
-    并在事务提交前完成全部不变量检查。
+    """Recursively clean protected key fields from prompts and context to prevent echo leaks.
+
+    sanitize follows this file's boundary and returns a stable Problem on failure, and completes all
+    invariant checks before the transaction commits.
     """
     value = redact(value, protected or set())
     if isinstance(value, str):

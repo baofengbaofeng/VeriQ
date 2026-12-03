@@ -1,4 +1,4 @@
-"""将已认证请求交给同一临时查询上下文的注册、修订锁与分页。"""
+"""Hand authenticated requests to the same temporary query context's registration, revision lock, and pagination."""
 
 import json
 from dataclasses import dataclass
@@ -54,7 +54,10 @@ SNAPSHOT_KINDS = {DRAFT_DATASET, PACKED_DATASET}
 
 @dataclass(frozen=True)
 class TableQueryFilters:
-    """保存请求已解析的选择器和行类别条件，读取时结合锁内的查询类别验证，禁止不同临时表类型混用筛选语义。"""
+    """Save the parsed selector and row-category conditions of the request.
+
+    Reads combine them with the in-lock query kind, forbidding mixing filter semantics across temporary table types.
+    """
 
     choice_field: str | None = None
     step_index: int | None = None
@@ -134,7 +137,10 @@ def _from_draft(
 
 
 def _snapshot_page(alias: str, context: TableQueryContextRow, page: Page) -> tuple[list[Any], int]:
-    """快照正文不离开 MySQL，先搜索计数或缩小 JSON 范围，再展开当前页。"""
+    """Snapshot bodies never leave MySQL: search and count or narrow the JSON range first.
+
+    Then expand the current page.
+    """
     saved = context.kind == DRAFT_DATASET
     offset = (page.page - 1) * page.size
     columns = (
@@ -318,7 +324,10 @@ def _check_revision(context: TableQueryContextRow, revision: int) -> None:
 
 
 def create_table_query(request: Request, workspace_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """在当前工作区授权和员工配额内登记私有表，草稿在数据库复制，上传行分批写入并在提交前检查客户端连接。"""
+    """Register a private table within the current workspace authorization and employee quota.
+
+    Copy drafts in the database, write uploaded rows in batches, and check the client connection before commit.
+    """
     authorize_workspace(request, workspace_id, Permission.VIEW)
     if "draft" in body:
         return _metadata(_from_draft(request, workspace_id, body["draft"]))
@@ -337,7 +346,10 @@ def read_table_query(
     page: Page,
     filters: TableQueryFilters,
 ) -> dict[str, Any]:
-    """锁定当前员工的临时查询并核对修订，计数与分页读取同一修订，最后在事务内延长上下文的有效期。"""
+    """Lock the current employee's temporary query and verify the revision; counting.
+
+    Pagination read the same revision, and finally extend the context's validity within the transaction.
+    """
     context = _locked_context(request, workspace_id, query_id)
     _check_revision(context, revision)
     items, total = _page(native_state(request).alias, context, page, filters)
@@ -348,7 +360,10 @@ def read_table_query(
 def replace_table_query(
     request: Request, workspace_id: str, query_id: str, body: dict[str, Any]
 ) -> dict[str, Any]:
-    """先锁住查询修订再锁定员工核对最新配额，整批替换行、更新字节数及推进修订在同一事务内提交。"""
+    """Lock the query revision first and then lock the employee to check the latest quota; whole-batch row replacement.
+
+    Byte count update, and revision advancement commit in the same transaction.
+    """
     context = _locked_context(request, workspace_id, query_id)
     _check_revision(context, body["revision"])
     kind = "DATASET_ROWS" if context.kind in SNAPSHOT_KINDS else context.kind
@@ -365,7 +380,10 @@ def replace_table_query(
 
 
 def delete_table_query(request: Request, workspace_id: str, query_id: str) -> None:
-    """按工作区和员工锁定待删除的临时查询，先删除该查询的行再删除上下文，保持不同查询的生命周期相互独立。"""
+    """Lock the temporary query to delete by workspace and employee, delete the query's rows before the context.
+
+    Keeping the lifecycles of different queries independent.
+    """
     context = _locked_context(request, workspace_id, query_id, renew=False)
     alias = native_state(request).alias
     delete_table_query_values(alias, [context.business_id])
@@ -378,7 +396,7 @@ def register_native_sample(
     binding: str,
     rows: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """以当前员工的同一临时表配额登记脱敏样本。"""
+    """Register a redacted sample under the current employee's same temporary table quota."""
     prepared, size = prepare_http_sample(binding, rows)
     if size > TABLE_QUERY_BYTES:
         raise Problem(413, "BODY_TOO_LARGE", "Temporary table exceeds its size limit")
@@ -395,7 +413,7 @@ def read_native_sample(
     page: Page,
     binding: str,
 ) -> dict[str, Any]:
-    """对已绑定脱敏样本核对修订并直接查询指定页。"""
+    """Verify the revision of a bound redacted sample and query the specified page directly."""
     context = _locked_context(request, workspace_id, identifier)
     _check_revision(context, revision)
     rows, total = _page(

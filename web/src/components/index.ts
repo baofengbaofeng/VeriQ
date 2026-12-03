@@ -1,6 +1,7 @@
 /**
- * 组件库统一出口：按钮、头像、文本输入、选择框、表单字段、提示气泡与右推窗集中导出，供布局与各功能页按需引入。新增组件
- * 时在此登记，保持导入路径稳定。
+ * Unified component library exit: buttons, avatars, text inputs, selects, form fields, tooltips, and right-side drawers
+ * are exported together for layouts and feature pages to import on demand. Register new components here to keep import
+ * paths stable.
  */
 
 export { Button, type ButtonProps } from "./Button";

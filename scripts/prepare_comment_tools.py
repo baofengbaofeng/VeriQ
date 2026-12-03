@@ -1,4 +1,7 @@
-"""显式安装固定版本的 PowerShell 开发解析工具，官方归档先校验完整摘要再解包，正式审计从不自行下载或执行受检源码。"""
+"""Install the fixed-version PowerShell parser tool explicitly after verifying the official archive digest.
+
+Formal auditing never downloads or executes inspected source itself.
+"""
 
 import argparse
 import hashlib
@@ -37,7 +40,7 @@ ASSETS = {
 
 
 def tool_identity() -> dict[str, str]:
-    """只允许已核对官方摘要的宿主组合，开发者可先打印确切来源并手动下载，未知系统与架构不能猜测相近包。"""
+    """Allow only verified host combinations and print the exact source for manual download instead of guessing."""
     system = {"Darwin": "darwin", "Linux": "linux", "Windows": "win32"}.get(platform.system())
     arch = {"x86_64": "x64", "AMD64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(
         platform.machine()
@@ -55,7 +58,10 @@ def tool_identity() -> dict[str, str]:
 
 
 def tool_version(executable: Path) -> str:
-    """只启动已解包工具读取自身版本，关闭个人配置与交互，实际解析输入仍由独立适配器按结构化协议核验。"""
+    """Read only the extracted tool's own version with personal configuration and interaction disabled.
+
+    Actual parsing input is still verified by the standalone adapter through the structured protocol.
+    """
     if not executable.is_file() or executable.is_symlink():
         raise ValueError("POWERSHELL_EXECUTABLE_INVALID")
     result = subprocess.run(
@@ -80,7 +86,10 @@ def tool_version(executable: Path) -> str:
 
 
 def extract_archive(path: Path, destination: Path, filename: str) -> None:
-    """只处理已验证摘要的归档，拒绝越界路径与链接；ZIP 禁止全部符号链接，tar 使用标准库 data 过滤器保留安全内部链接。"""
+    """Handle only digest-verified archives, rejecting out-of-scope paths and links.
+
+    ZIP forbids all symbolic links, while tar uses the standard library data filter to preserve safe internal links.
+    """
     if filename.endswith(".zip"):
         with zipfile.ZipFile(path) as archive:
             for entry in archive.infolist():
@@ -108,7 +117,11 @@ def extract_archive(path: Path, destination: Path, filename: str) -> None:
 
 
 def cache_directory() -> Path:
-    """缓存只位于当前源码仓的忽略目录，已有父级不允许符号链接，准备过程不会借缓存入口改写仓库外的安装。"""
+    """Keep the cache only in an ignored directory of the current source repository.
+
+    Existing parents may not be symbolic links, and preparation never rewrites an installation outside the repository
+    through a cache entry.
+    """
     root = Path(__file__).resolve().parents[1]
     cache = root / ".superpowers" / "cache" / "powershell-parser" / VERSION
     for directory in (cache, *cache.parents):
@@ -121,7 +134,10 @@ def cache_directory() -> Path:
 
 
 def prepare(archive_path: Path, identity: dict[str, str]) -> Path:
-    """归档摘要先于任何解包检查，版本和许可核验成功后才原子发布新缓存，已有缓存也须匹配固定来源与工具版本。"""
+    """Check the archive digest before extraction and publish the cache atomically after version verification.
+
+    License verification must also pass, and an existing cache must match the fixed source and tool version.
+    """
     with archive_path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != identity["sha256"]:
             raise ValueError("POWERSHELL_ARCHIVE_HASH_MISMATCH")
@@ -155,7 +171,10 @@ def prepare(archive_path: Path, identity: dict[str, str]) -> Path:
 
 
 def main() -> None:
-    """解析开发者显式准备或来源查询请求，工具安装与正式源码审计分离，查询来源不会触发下载或系统改动。"""
+    """Handle explicit developer preparation or source queries without coupling tool installation to formal auditing.
+
+    A source query triggers no download or system change.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--archive", type=Path, help="Previously downloaded official archive")

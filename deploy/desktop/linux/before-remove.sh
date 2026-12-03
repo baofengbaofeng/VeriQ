@@ -1,6 +1,8 @@
 #!/bin/sh
-# 卸载只移除包管理器登记的应用文件并默认保留配置、设备凭据和报告，操作前拒绝仍运行的产品角色；秘密退役必须在卸载前由用户
-# 通过现有显式流程处理，不能把删除目录误称为介质擦除。
+# Uninstall removes only the application files registered by the package manager and keeps configuration, device
+# credentials, and reports by default; it refuses while product roles are still running. Secret retirement must be
+# handled by the user through the existing explicit flow before uninstall, and deleting directories must not be
+# misrepresented as media erasure.
 set -eu
 for veriq_name in veriq veriq_agent veriq_runner veriq_cli; do
     if pgrep -x "$veriq_name" >/dev/null 2>&1; then

@@ -10,11 +10,13 @@ import { isTransientGateway, isTransientNetworkError } from "../transport";
 
 type S = PlatformComponents["schemas"];
 /**
- * 公开登录状态只包含当前用户资料与到期时间，OAuth 凭证只由宿主持有；独立投影避免将服务端完整会话中的凭证字段传入页面。
+ * Public sign-in state contains only the current user profile and expiry time, and OAuth credentials are held only by
+ * the host; the separate projection avoids passing credential fields from the complete server session to the page.
  */
 export type PublicSession = Pick<S["SessionDTO"], "user" | "expiresAt">;
 
-// 宿主使用服务端每名员工的查询配额及空闲期限，在途创建也预占一个位置，避免收到回执后无法登记。
+// The host uses the server's per-employee query quota and idle deadline, and an in-flight creation also reserves a
+// slot so a receipt cannot arrive without being registered.
 const maxIssuedTables = 32;
 const tableIdleMs = 30 * 60_000;
 type IssuedTable = {
@@ -36,8 +38,9 @@ export class HostHttpError extends Error {
 }
 
 /**
- * 控制地址配置仅接受完整 HTTPS Origin 或本机开发 HTTP Origin，拒绝路径、用户信息和查询字符串；包中的签发者标签不能替代
- * 这个明确配置的认证目的地。
+ * The control address configuration accepts only a complete HTTPS Origin or a local development HTTP Origin, rejecting
+ * paths, user information, and query strings; an issuer label in a package cannot replace this explicitly configured
+ * authentication destination.
  */
 export function controlOrigin(value: string): string {
     const url = new URL(value);
@@ -57,7 +60,8 @@ export function controlOrigin(value: string): string {
 }
 
 /**
- * 员工业务传输只发送宿主持有的 OAuth 访问令牌，固定控制 Origin 和受限操作在切换员工或工作区后立即失效。
+ * Employee business transport sends only the host-held OAuth access token, and the fixed control Origin and restricted
+ * operations become invalid immediately after an employee or workspace switch.
  */
 export class HostSession {
     private lifetime = new AbortController();
@@ -73,7 +77,8 @@ export class HostSession {
     readonly origin: string;
 
     /**
-     * 宿主接收固定 Origin、受限网络适配器和独立 OAuth 授权器，公开状态不含凭证；设备注册与执行令牌使用另一条后台通路。
+     * The host receives the fixed Origin, restricted network adapter, and independent OAuth authorizer, and public
+     * state contains no credentials; device registration and execution tokens use a separate background channel.
      */
     constructor(
         private readonly session: Pick<Session, "fetch" | "clearStorageData">,
@@ -85,7 +90,8 @@ export class HostSession {
     }
 
     /**
-     * 业务请求先取得当前访问令牌再检查请求代次，统一省略 Cookie、Origin 和 CSRF；旧请求不能使用新员工身份发送。
+     * Business requests obtain the current access token before checking the request generation, uniformly omitting
+     * Cookie, Origin, and CSRF; an old request cannot be sent under the new employee identity.
      */
     private async response(
         operation: ResolvedOperation,
@@ -102,7 +108,8 @@ export class HostSession {
             if (!owner.aborted && !(error instanceof OAuthTransportUnavailable)) this.invalidate();
             throw error;
         }
-        // 等待令牌期间切换工作区时取消尚未发出的创建请求，已发送的请求仍接收回执供原员工身份清理。
+        // If the workspace switches while waiting for a token, cancel the not-yet-sent creation request; sent requests
+        // still receive a receipt for cleanup under the original employee identity.
         if (lifetime.aborted || dispatchScope?.aborted) throw new Error("HOST_SESSION_CHANGED");
         return diagnosticFetch(this.session.fetch.bind(this.session), "desktop.control", this.origin + operation.path, {
             method: operation.method,
@@ -120,13 +127,19 @@ export class HostSession {
     }
 
     /**
-     * 普通 JSON 响应通过流式读取实施三十二 MiB 上限，错误响应也不能绕过该限制；仅标准大写错误码可透传到界面，服务端返
-     * 回的 HTML、任意异常文字或缺失数据封套都不会成为可信 DTO。每次读取先累计实际字节，再保存本块。
-     * 超过上限立即进入 finally 取消 reader。成功读取同样释放流，不让旧响应占据连接。Buffer 合并发生在上限检查之后。
-     * JSON.parse 失败直接拒绝，不返回空成功对象。object 拒绝数组或非对象封套。
-     * 非成功状态在读取错误码后才区分认证问题。ENROLLMENT_INVALID 属于设备流程错误。它不能撤销仍然有效的普通员工登录。
-     * 其它 401 撤销用户摘要、工作区和旧订阅。HTTP 成功但没有 data 字段也视为协议错误。
-     * 登录状态单独投影为无凭证的公开结果。
+     * Ordinary JSON responses enforce a thirty-two MiB limit through streaming reads, and error responses cannot
+     * bypass it; only standard uppercase error codes pass through to the interface, and server-returned HTML, arbitrary
+     * exception text, or a missing data envelope never become a trusted DTO. Each read accumulates actual bytes before
+     * storing the chunk.
+     * Exceeding the limit enters finally immediately to cancel the reader. A successful read also releases the stream,
+     * so an old response does not occupy the connection. Buffer merging happens after the limit check.
+     * A JSON.parse failure is rejected directly, never returning an empty success object. object rejects arrays or
+     * non-object envelopes.
+     * Non-success status distinguishes authentication problems only after reading the error code. ENROLLMENT_INVALID is
+     * a device-flow error and cannot revoke a still-valid ordinary employee sign-in.
+     * Other 401s revoke the user summary, workspace, and old subscriptions. HTTP success without a data field is also
+     * treated as a protocol error.
+     * Sign-in state is projected separately as a credential-free public result.
      */
     private async json(
         operation: ResolvedOperation,
@@ -173,7 +186,8 @@ export class HostSession {
     }
 
     private serializeAuthentication<T>(work: () => Promise<T>, changesIdentity = false): Promise<T> {
-        // 同一宿主按请求顺序完成员工授权与上游清理，旧退出必须先结束，避免在新登录后删除另一轮刷新凭据。
+        // The same host completes employee authorization and upstream cleanup in request order; an old logout must
+        // finish first, preventing another refresh credential from being deleted after a new sign-in.
         const next = this.authentication.then(async () => {
             if (this.retired) throw new Error("HOST_SESSION_CHANGED");
             if (!changesIdentity) return work();
@@ -190,14 +204,16 @@ export class HostSession {
     }
 
     /**
-     * 取消只终止当前系统浏览器授权的宿主等待，不向 renderer 暴露回调地址、状态随机值或任何可复用认证凭据。
+     * Cancel only terminates the current host wait for system-browser authorization and does not expose the callback
+     * address, state random value, or any reusable authentication credential to the renderer.
      */
     cancelLogin(): void {
         this.oauth?.cancel();
     }
 
     /**
-     * 安全 CI 摘要的 XML 只交给原生保存入口，宿主仍校验固定操作、当前工作区和正文上限，不能成为任意下载通道。
+     * The XML of a safe CI summary is given only to the native save entry, and the host still validates the fixed
+     * operation, current workspace, and payload limit, so it cannot become an arbitrary download channel.
      */
     async download(operation: CloudOperation): Promise<Uint8Array> {
         if (operation.operation !== "getCIJUnit") throw new Error("IPC_OPERATION_DENIED");
@@ -210,7 +226,8 @@ export class HostSession {
     }
 
     /**
-     * 登录只启动宿主系统浏览器授权，再调用同一服务端会话接口确认员工；渲染进程始终只得到用户资料与到期时间。
+     * Sign-in only starts host system-browser authorization and then calls the same server session endpoint to confirm
+     * the employee; the renderer always receives only the user profile and expiry time.
      */
     login(): Promise<PublicSession> {
         return this.serializeAuthentication(async () => {
@@ -230,7 +247,8 @@ export class HostSession {
     }
 
     /**
-     * 恢复使用平台保护的刷新凭据取得新访问令牌，再由服务端检查当前员工和授权家族；本机缓存不能证明会话有效。
+     * Recovery uses the platform-protected refresh credential to obtain a new access token, and then the server checks
+     * the current employee and authorization family; a local cache cannot prove the session is valid.
      */
     restore(): Promise<PublicSession> {
         return this.serializeAuthentication(async () => {
@@ -247,7 +265,8 @@ export class HostSession {
     }
 
     /**
-     * 业务操作沿共享生产契约校验名称、正文和工作区，当前角色仍由服务端判断；二进制证据使用单独原生交付入口。
+     * Business operations validate the name, payload, and workspace along the shared production contract, and the
+     * current role is still decided by the server; binary evidence uses a separate native delivery entry.
      */
     async cloud(operation: CloudOperation): Promise<unknown> {
         if (operation.operation === "session") return { ...(await this.restore()), csrfToken: "not-applicable" };
@@ -298,7 +317,8 @@ export class HostSession {
     }
 
     /**
-     * 只允许宿主把当前员工自己的待送达事件补传到固定控制端。后台故障由 outbox 重试。
+     * Only the host may backfill the current employee's own pending events to the fixed control endpoint; background
+     * failures are retried by the outbox.
      */
     async uploadAudit(userId: string, events: S["DesktopAuditEvent"][]): Promise<string[]> {
         const lifetime = this.lifetime.signal;
@@ -343,8 +363,10 @@ export class HostSession {
     }
 
     /**
-     * 创建发送前预留登记位置，同一身份收到服务端回执并校验后，签发的标识才可用于跨工作区清理。
-     * 登记保留工作区和身份代次，正文、修订与查询结果均只随当前请求传递。
+     * A registration slot is reserved before creation is sent, and only after the same identity receives and validates
+     * the server receipt can the issued identifier be used for cross-workspace cleanup.
+     * The registration retains the workspace and identity generation, and payload, revision, and query results travel
+     * only with the current request.
      */
     private async createTable(operation: ResolvedOperation, workspaceId: string, scope: AbortSignal, sample = false) {
         const identity = this.tableReceipts.signal;
@@ -408,8 +430,10 @@ export class HostSession {
     }
 
     /**
-     * 读写请求仍随当前工作区一起撤销，响应确认服务端已使用上下文后才延长宿主登记的空闲期限。
-     * 待读取结束前保留登记，避免分页响应跨越原空闲期限时丢失归属。关闭请求与换区清理共享实际网络回执。
+     * Read and write requests are still revoked with the current workspace, and a response extends the host
+     * registration's idle deadline only after confirming the server used the context.
+     * The registration is retained until pending reads finish, preventing a paginated response from losing ownership
+     * when it crosses the original idle deadline. Close requests and switch cleanup share the actual network receipt.
      */
     private async accessTable(table: IssuedTable, operation: ResolvedOperation, scope: AbortSignal): Promise<unknown> {
         table.activeRequests++;
@@ -429,8 +453,10 @@ export class HostSession {
     }
 
     /**
-     * 换区时先等已经发出的正常关闭请求结束，成功或确认对象不存在均释放登记，其余失败补偿一次。
-     * 补偿结束即释放宿主登记，网络失败时服务端空闲期限处理剩余对象。
+     * On switch, first wait for already sent normal close requests to finish; success or confirmed object absence
+     * releases the registration, and other failures are compensated once.
+     * The host registration is released when compensation ends, and the server idle deadline handles remaining objects
+     * on network failure.
      */
     private async cleanupTable(table: IssuedTable): Promise<void> {
         if (table.closing) await table.closing.catch(() => {});
@@ -446,10 +472,12 @@ export class HostSession {
     }
 
     /**
-     * 工作区选择通过服务端当前成员检查后才替换窗口作用域，旧订阅会在切换瞬间关闭；即使存在先前列表缓存，也不允许直接拿
-     * 缓存角色建立新的宿主授权。先访问目标工作区端点，复用服务器成员检查。检查失败时不会把目标 UUID
-     * 保存成已授权状态。成功后中止原工作区的请求与流。普通用户摘要可以保留。新的工作区 DTO 在撤销旧作用域之后
-     * 赋值。
+     * Workspace selection replaces the window scope only after the server's current membership check, and old
+     * subscriptions close at the instant of switching; even with a previous list cache, cached roles may not directly
+     * establish new host authorization. First access the target workspace endpoint and reuse the server membership
+     * check. If the check fails, the target UUID is not saved as authorized state. On success, abort requests and
+     * streams of the original workspace. The ordinary user summary may be retained. The new workspace DTO is assigned
+     * after revoking the old scope.
      */
     async select(workspaceId: string): Promise<S["WorkspaceDTO"]> {
         const lifetime = this.lifetime.signal;
@@ -466,7 +494,8 @@ export class HostSession {
     }
 
     /**
-     * 退出先撤销 VeriQ 员工会话，再撤销上游刷新授权并清理本机凭据和旧流；网络失败必须报告且不影响设备身份。
+     * Logout first revokes the VeriQ employee session, then revokes upstream refresh authorization and clears local
+     * credentials and old streams; a network failure must be reported and does not affect device identity.
      */
     logout(): Promise<void> {
         return this.serializeAuthentication(async () => {
@@ -481,7 +510,9 @@ export class HostSession {
     }
 
     /**
-     * 切换控制平台先取消尚未完成的浏览器授权并终止旧请求，旧宿主不再接受操作，已有认证清理完成后才可替换来源。
+     * Switching the control platform first cancels unfinished browser authorization and terminates old requests; the
+     * old host no longer accepts operations, and the source can be replaced only after existing authentication cleanup
+     * completes.
      */
     async retire(): Promise<void> {
         this.oauth?.cancel();
@@ -491,11 +522,15 @@ export class HostSession {
     }
 
     /**
-     * 二进制读取必须同时拥有响应流和调用方明确的字节预算，按实际收到的块计数后才合并；缺少响应体不是空文件成功，取消
-     * reader 既覆盖上限异常也覆盖正常结束。源码读取使用一 MiB 上限。原始报告证据使用三十二 MiB 上限。
-     * 不采用不可信 Content-Length 作为实际长度。空但存在的流可返回零字节，由具体消费者继续判断格式。合并后显式构造
-     * Uint8Array，避免把宿主 Buffer 能力暴露出去。网络中断会沿 await read
-     * 的原始失败路径退出。finally 取消属于本请求的 reader。调用方仍须检查 HTTP 状态和业务元数据。
+     * Binary reads require both a response stream and an explicit byte budget from the caller, counting actually
+     * received chunks before merging; a missing response body is not an empty-file success, and cancelling the reader
+     * covers both limit exceptions and normal completion. Source reads use a one MiB limit. Raw report evidence uses a
+     * thirty-two MiB limit.
+     * An untrusted Content-Length is not used as the actual length. An empty but present stream may return zero bytes,
+     * and the specific consumer continues to judge the format. After merging, a Uint8Array is explicitly constructed to
+     * avoid exposing host Buffer capabilities. A network interruption exits along the original failure path of await
+     * read. finally cancels the reader belonging to this request. Callers must still check HTTP status and business
+     * metadata.
      */
     private async bytes(response: Response, maximum: number): Promise<Uint8Array> {
         const reader = response.body?.getReader(),
@@ -517,11 +552,14 @@ export class HostSession {
     }
 
     /**
-     * 原始云端证据先读取当前权限下的制品描述，再通过同一会话下载并检查大小和 SHA256；调用方只能得到宿主内字节，
-     * renderer 仍必须经过 native 保存或查看流程。先按 Attempt 获取当前可见的制品列表。只选择
-     * ID 相同且状态 AVAILABLE 的条目。记录存在但尚未可用时禁止下载。实际下载路由仍绑定当前工作区。返回长度必须等于描述
-     * 中的 sizeBytes。实际 SHA256 必须等于描述中的摘要。
-     * 任何变化均拒绝进入原生查看或保存流程。字节与描述一起返回给 main，不经过 renderer。
+     * Raw cloud evidence first reads the artifact description under the current permission, then downloads through the
+     * same session and checks size and SHA256; callers receive only host-local bytes, and the renderer must still go
+     * through the native save or view flow. First obtain the currently visible artifact list by Attempt. Select only
+     * the entry with the same ID and AVAILABLE status. Download is forbidden when the record exists but is not yet
+     * available. The actual download route is still bound to the current workspace. The returned length must equal
+     * sizeBytes in the description. The actual SHA256 must equal the digest in the description.
+     * Any change is rejected before entering the native view or save flow. Bytes and description are returned together
+     * to main without passing through the renderer.
      */
     async artifact(
         workspaceId: string,
@@ -557,11 +595,15 @@ export class HostSession {
     }
 
     /**
-     * 报告流必须来自明确的报告操作并绑定当前窗口工作区，宿主只保存流句柄；渲染端通过逐块拉取施加背压，无法提供另一个网
-     * 络地址或自选认证请求头。名额计算包含已打开 reader 和尚在等待 HTTP 的请求。随机句柄在首次
-     * await 之前登记为 pending。因此四个慢连接也会占满四个有限槽位。保存本次生命周期 signal，不能在响应返回时改读新
-     * epoch。会话已切换时先取消迟到响应体，再返回明确失败。空响应或错误 HTTP
-     * 状态也取消已有响应体。只有有效流才转移到活动 reader 表。finally 无论成功失败都释放 pending 槽位。
+     * A report stream must come from an explicit report operation and bind the current window workspace, and the host
+     * stores only the stream handle; the renderer applies backpressure through chunked pulls and cannot supply another
+     * network address or custom authentication headers. Quota counting includes open readers and requests still waiting
+     * for HTTP. A random handle is registered as pending before the first await. Thus four slow connections also fill
+     * the four limited slots. The current lifecycle signal is saved, and a response return cannot switch to the new
+     * epoch. When the session has already switched, cancel the late response body first and then return an explicit
+     * failure. An empty response or error HTTP
+     * status also cancels the existing response body. Only a valid stream moves to the active reader table. finally
+     * releases the pending slot on both success and failure.
      */
     async openStream(operation: CloudOperation): Promise<string> {
         const resolved = resolveOperation(operation, this.workspace?.id);
@@ -583,7 +625,8 @@ export class HostSession {
             if (!response.ok || !response.body) {
                 await response.body?.cancel().catch(() => undefined);
                 if (lifetime.aborted) throw new Error("STREAM_SESSION_CHANGED");
-                // 流尚未打开时只凭有限 HTTP 状态更新授权，错误正文不进入渲染层，且旧会话拒绝不会撤销新会话。
+                // Before the stream opens, authorization is updated only from the limited HTTP status; error bodies do
+                // not enter the rendering layer, and rejection by an old session does not revoke a new session.
                 const denied = {
                     401: "AUTHENTICATION_REQUIRED",
                     403: "WORKSPACE_FORBIDDEN",
@@ -602,10 +645,13 @@ export class HostSession {
     }
 
     /**
-     * 拉取只接受本会话创建的活动流标识，每个传输块都有明确上限；流结束后立即删除能力，注销或切换产生的旧标识不允许重新
-     * 使用以继续读取旧空间报告。不存在的句柄不能触发新的网络请求。每次 IPC 拉取对应底层一次 read。
-     * 当前会话中的网络读取结束时释放句柄，让页面沿已有游标重连；主动关闭或换代后的迟到读回仍拒绝。
-     * 单块超过一 MiB 时关闭整条流。返回的是序列化字节块。
+     * Pull accepts only active stream identifiers created by this session, and every transferred chunk has an explicit
+     * limit; the capability is deleted immediately after the stream ends, and old identifiers produced by logout or a
+     * switch may not be reused to continue reading old-space reports. A nonexistent handle cannot trigger a new network
+     * request. Each IPC pull corresponds to one underlying read.
+     * The handle is released when the network read in the current session ends, letting the page reconnect along the
+     * existing cursor; late reads after an active close or generation change are still rejected.
+     * A single chunk over one MiB closes the entire stream. What is returned is a serialized byte chunk.
      */
     async pullStream(id: string): Promise<{ done: boolean; bytes?: Uint8Array }> {
         const reader = this.streams.get(id);
@@ -624,9 +670,11 @@ export class HostSession {
     }
 
     /**
-     * 显式取消报告订阅只作用于该会话拥有的句柄，重复关闭已结束的流保持幂等；底层 reader 被取消后，服务端连接与宿主内存
-     * 都不再由失效窗口继续占用。先删除映射，再取消底层 reader。关闭过程中重复调用不会找到第二个句柄。
-     * 已经完成或已取消的句柄可以幂等关闭。
+     * Explicit cancellation of a report subscription applies only to handles owned by that session, and repeatedly
+     * closing a finished stream remains idempotent; after the underlying reader is cancelled, the server connection and
+     * host memory are no longer occupied by an invalid window. Delete the mapping first, then cancel the underlying
+     * reader. Repeated calls during close do not find a second handle.
+     * A completed or already cancelled handle can be closed idempotently.
      */
     async closeStream(id: string): Promise<void> {
         const reader = this.streams.get(id);
@@ -635,7 +683,8 @@ export class HostSession {
     }
 
     /**
-     * 员工或工作区变化立即取消旧请求和流句柄，工作区切换可以保留用户摘要；已撤销句柄不会在新身份下重新生效。
+     * An employee or workspace change immediately cancels old requests and stream handles, and a workspace switch may
+     * retain the user summary; revoked handles do not become effective again under a new identity.
      */
     invalidate(clearUser = true): void {
         this.revokeTables();

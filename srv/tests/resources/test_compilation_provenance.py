@@ -1,4 +1,8 @@
-"""校验回执测试比较真实 DTO 投影与接口契约，并验证两种来源只能证明其绑定的已完成作业，防止混用设备与服务端身份。"""
+"""Validation-receipt tests compare the real DTO projection with the interface contract.
+
+Verify that both origins can prove only their bound completed job, preventing mixed device and
+server identities.
+"""
 
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -14,7 +18,10 @@ from srv.core.validation import validate_api
 
 
 def test_server_receipt_exposes_only_server_compilation_identity() -> None:
-    """服务端部署未注册执行设备也能提交成功回执，API 仍须带实际来源的标识并拒绝混入旧设备字段。"""
+    """A server deployment can submit a successful receipt without a registered execution device.
+
+    The API must still carry the actual origin identifier and reject mixing in old device fields.
+    """
     compilation_id = str(uuid4())
     row = ValidationReceiptRow(
         business_id=str(uuid4()),
@@ -44,7 +51,10 @@ def test_server_receipt_exposes_only_server_compilation_identity() -> None:
 
 @pytest.mark.parametrize("server_source", [False, True])
 def test_compiler_origin_binds_completed_job_and_rejects_mixed_sources(server_source: bool) -> None:
-    """两个编译来源都需要等到对应作业成功结束，租约重领、跨空间复制和交叉填入字段均无法复用旧回执。"""
+    """Both compilation origins must wait for the corresponding job to finish successfully.
+
+    Lease re-claim, cross-space copying, and cross-filled fields cannot reuse an old receipt.
+    """
     job = JobRow(
         business_id=str(uuid4()),
         workspace_id=str(uuid4()),

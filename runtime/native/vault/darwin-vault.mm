@@ -1,6 +1,8 @@
 /**
- * Mac 文件型保险库辅助程序每次只处理一条现有 V1 请求并持有一次选定的钥匙串引用，所有身份、权限和二进制长度检查均在返回
- * 秘密之前完成；它不负责安装授权、用户界面或既有档案的密钥替换决策。
+ * The Mac file-based vault helper handles one existing V1 request at a time and holds one selected
+ * keychain reference, completing all identity, permission, and binary-length checks before returning
+ * the secret; it is not responsible for installation authorization, user interface, or
+ * key-replacement decisions for an existing profile.
  */
 #include "darwin-acl.hpp"
 #ifdef VERIQ_VAULT_TESTING
@@ -18,8 +20,10 @@ namespace {
 bool mutating = false;
 
 /**
- * 帧中的 UUID 按原始 ASCII 大小写验证后逐字节编码，避免平台比较规则合并不同的档案或版本；这里不接受别名、最新版本搜索或
- * 来自环境变量的服务名，因此所有请求都保持同一固定产品命名空间。
+ * The frame UUID is validated by raw ASCII case and then encoded byte by byte, avoiding platform
+ * comparison rules merging different profiles or versions. Aliases, latest-version search, or service
+ * names from environment variables are not accepted here, so every request keeps the same fixed
+ * product namespace.
  */
 bool uuid(const std::string &value) {
     if (value.size() != 36) return false;
@@ -31,8 +35,10 @@ bool uuid(const std::string &value) {
     return true;
 }
 /**
- * 账户组件使用每个原始 ASCII 字节的规范小写十六进制表示，编码结果自身不含分隔符也不会受平台字符串大小写折叠影响；这里保
- * 留 UUID 的原始字符身份，而不是把输入先转成统一大小写再产生可能冲突的名称。
+ * The account component uses the canonical lowercase hexadecimal representation of each raw ASCII
+ * byte, and the encoded result contains no separator itself and is unaffected by platform string
+ * case folding. This preserves the UUID's original character identity instead of first converting
+ * input to a uniform case and generating possibly conflicting names.
  */
 std::string component(const std::string &value) {
     const char *digits = "0123456789abcdef";
@@ -41,8 +47,10 @@ std::string component(const std::string &value) {
     return result;
 }
 /**
- * 固定账户名称只由已经验证的档案和版本组成，中间唯一斜杠分隔两个等长十六进制组件；不会搜索相近版本或最新版本，也不允许
- * 请求传入额外服务名，因此读取与删除均能重复绑定同一个逻辑条目。
+ * The fixed account name consists only of the verified profile and version, with a single slash
+ * separating two equal-length hex components. It searches no similar or latest version and does not
+ * let a request pass an extra service name, so reads and deletes can repeatedly bind the same logical
+ * entry.
  */
 NSString *account(const std::string &profile, const std::string &version) {
     require(uuid(profile) && uuid(version));
@@ -50,8 +58,10 @@ NSString *account(const std::string &profile, const std::string &version) {
 }
 
 /**
- * Base64 转换复用 Foundation 的成熟实现，URL 字母替换之后重编码核对全部文本并严格限定三十二字节；任何非规范尾位、填充、
- * 字符或长度在接触 Security 之前拒绝，不自行实现编码器或密码算法。
+ * Base64 conversion reuses Foundation's mature implementation, and after URL alphabet substitution
+ * it re-encodes to check all text and strictly limit to thirty-two bytes. Any non-canonical trailing
+ * bit, padding, character, or length is rejected before touching Security; no encoder or cipher is
+ * implemented here.
  */
 std::string encode(const uint8_t *bytes
 #ifdef VERIQ_VAULT_TESTING
@@ -71,8 +81,10 @@ std::string encode(const uint8_t *bytes
     return encoded.UTF8String;
 }
 /**
- * 解码入口要求精确长度和 URL 安全字母表，Foundation 返回的字节还必须是三十二字节且重编码完全相等；验证失败时传入的作用
- * 域缓冲仍由析构覆盖，非规范尾位不能通过宽松的系统解码器进入存储请求。
+ * The decode entry requires the exact length and URL-safe alphabet, and the bytes returned by
+ * Foundation must also be thirty-two long with exactly equal re-encoding. On validation failure the
+ * supplied scope buffer is still overwritten by destruction, and non-canonical trailing bits cannot
+ * enter a storage request through a lenient system decoder.
  */
 void decode(const std::string &text, Secret &key) {
     require(text.size() == 43 &&
@@ -91,8 +103,10 @@ void decode(const std::string &text, Secret &key) {
 }
 
 /**
- * 用户是否锁定只能由当前请求已经持有的同一钥匙串引用证明，交互被拒绝但仍然解锁属于失败而不是锁定；已知的默认存储或服务
- * 缺失单独返回不可用，未知错误永不变成条目不存在。
+ * Whether the user has locked the keychain can be proven only by the same keychain reference already
+ * held by the current request; a denied interaction that still unlocks counts as failure, not
+ * locking. A known default-store or service absence returns unavailable separately, and an unknown
+ * error never becomes a missing entry.
  */
 std::string status(SecKeychainRef keychain, OSStatus error, bool mutation = false) {
     if (mutation) return securityFailureStatus(error, errSecParam, 0, keychain != nullptr, true);
@@ -101,8 +115,10 @@ std::string status(SecKeychainRef keychain, OSStatus error, bool mutation = fals
     return securityFailureStatus(error, stateError, state, keychain != nullptr, false);
 }
 /**
- * 查询字典始终包含本次实际持有的唯一钥匙串引用与固定服务及精确账户，调用点只能增加返回类型或当前条目引用等约束；默认全
- * 局搜索列表不会参与查询，也不允许通过缺省字段扩大到其他产品或其他存储。
+ * The query dictionary always contains the unique keychain reference actually held this time plus
+ * the fixed service and exact account, and a call site may only add constraints such as return type
+ * or current-entry reference. The default global search list never participates, and omitted fields
+ * cannot widen the query to other products or other stores.
  */
 NSMutableDictionary *query(SecKeychainRef keychain, NSString *name) {
     return [@{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
@@ -111,8 +127,10 @@ NSMutableDictionary *query(SecKeychainRef keychain, NSString *name) {
 }
 
 /**
- * 精确查询先只取属性和条目引用而不要求秘密数据，匹配数量必须唯一且返回属性必须逐项相等；随后完整验证该引用的访问策略，
- * 避免先读秘密再根据成功读取推断权限足够严格的循环证明。
+ * The exact query first fetches only attributes and the item reference without requiring secret
+ * data, and the match count must be unique with returned attributes matching item by item. It then
+ * fully verifies that reference's access policy, avoiding a circular proof that reads the secret
+ * first and infers sufficiently strict permissions from a successful read.
  */
 OSStatus findItem(SecKeychainRef keychain, NSString *name, SecAccessRef expected, Owned<SecKeychainItemRef> &item) {
     NSMutableDictionary *request = query(keychain, name);
@@ -142,8 +160,10 @@ OSStatus findItem(SecKeychainRef keychain, NSString *name, SecAccessRef expected
     return errSecSuccess;
 }
 /**
- * 秘密读取复用已经核验的条目引用并同时保留精确存储和账户约束，避免属性检查后通过重新泛查读到另一个候选；返回值必须是完
- * 整 CFData 且长度恰为三十二，否则由上层根据修改阶段保留失败或不确定状态。
+ * Secret reading reuses the already-verified item reference while retaining the exact store and
+ * account constraints, avoiding reading another candidate through a broad re-query after attribute
+ * checking. The return value must be a complete CFData exactly thirty-two bytes long; otherwise the
+ * upper layer retains failure or uncertainty according to the modification phase.
  */
 void readKey(SecKeychainRef keychain, NSString *name, SecKeychainItemRef item, Secret &key) {
     NSMutableDictionary *request = query(keychain, name);
@@ -159,8 +179,10 @@ void readKey(SecKeychainRef keychain, NSString *name, SecKeychainItemRef item, S
 
 #ifdef VERIQ_VAULT_TESTING
 /**
- * 专用测试目标仅从继承的私有管道接收控制器配置，生产编译完全删除此分支；独立存储还须匹配真实父进程、用户、安全会话及文
- * 件所有权，普通协议测试只使用不触及存储的等待门闩。
+ * The dedicated test target receives controller configuration only from an inherited private pipe,
+ * and the production build removes this branch entirely. The isolated store must also match the real
+ * parent process, user, security session, and file ownership; ordinary protocol tests use only a
+ * wait latch that does not touch storage.
  */
 NSDictionary *testConfiguration() {
     Secret bytes;
@@ -180,8 +202,10 @@ NSDictionary *testConfiguration() {
     return parsed;
 }
 /**
- * 专用存储入口仅在测试编译中存在，要求当前 UID、安全会话、父关系和随机夹具文件形状全部相符；它只打开控制器已经创建的自
- * 有文件而不创建或选择默认存储，且这些检查不被宣称为任意同用户进程隔离。
+ * The dedicated store entry exists only in test builds and requires the current UID, security
+ * session, parent relation, and random fixture-file shape all to match. It opens only a self-owned
+ * file already created by the controller, does not create or choose a default store, and these checks
+ * are not claimed as isolation from arbitrary same-user processes.
  */
 SecKeychainRef testStore(NSDictionary *config) {
     require([config[@"mode"] isEqual:@"store"] && [config[@"disposable"] isEqual:@YES]);
@@ -205,8 +229,10 @@ SecKeychainRef testStore(NSDictionary *config) {
 }
 
 /**
- * 测试读取先在同一私有存储中取全部元数据与引用，唯一谓词同时核验数量、字典、精确服务账户及引用类型；此处不调用生产 ACL
- * 准入，以便负例仍能独立向系统请求秘密，借用引用在容器释放前增加一次持有。
+ * Test reading first fetches all metadata and references from the same private store, and the unique
+ * predicate checks count, dictionary, exact service account, and reference type together. It does not
+ * call the production ACL admission so negative cases can still request the secret from the system
+ * independently; the borrowed reference adds one retain until the container is released.
  */
 SecKeychainItemRef testReadItem(SecKeychainRef keychain, NSString *name, test::ReadEvidence &observation) {
     NSMutableDictionary *request = query(keychain, name);
@@ -242,8 +268,10 @@ SecKeychainItemRef testReadItem(SecKeychainRef keychain, NSString *name, test::R
 }
 
 /**
- * 只有专用控制器启动的测试编译目标可以执行此只读检查，先验证全部元数据中的唯一精确条目再按持有引用读取；系统实际返回的
- * 单个 CFData 必须恰为三十二字节，诊断数组及唯一事实属于此前真实元数据守卫。
+ * Only the test build target launched by the dedicated controller may perform this read-only check;
+ * it first verifies the unique exact entry in all metadata and then reads through the held reference.
+ * The single CFData actually returned by the system must be exactly thirty-two bytes, and the
+ * diagnostic array and unique fact belong to the earlier real metadata guard.
  */
 std::string inspectValue(SecKeychainRef keychain, NSString *name, test::ReadEvidence &observation) {
     Owned<SecKeychainItemRef> item(testReadItem(keychain, name, observation));
@@ -266,8 +294,11 @@ std::string inspectValue(SecKeychainRef keychain, NSString *name, test::ReadEvid
 }
 
 /**
- * 专用拒绝观察直接向系统请求精确条目的秘密数据，不经过生产策略验证器，前后均查询同一实际引用的解锁状态；只有明确授权拒
- * 绝或禁止交互错误算拒绝，私有控制端仅发送布尔事实，意外读到的数据不编码或输出。
+ * The dedicated rejection observation requests the exact entry's secret data directly from the
+ * system without the production policy verifier, and queries the same actual reference's unlock state
+ * before and after. Only an explicit authorization denial or interaction-forbidden error counts as
+ * rejection; the private control end sends only a boolean fact, and accidentally read data is neither
+ * encoded nor output.
  */
 std::string observeReadDenial(SecKeychainRef keychain, NSString *name, test::ReadEvidence &observation) {
     observation.step(test::ReadPhase::CHANNEL);
@@ -300,8 +331,10 @@ std::string observeReadDenial(SecKeychainRef keychain, NSString *name, test::Rea
 }
 
 /**
- * 竞争测试的屏障只使用额外继承的私有控制套接字，V1 输入仍由 EOF 监视线程独占；就绪字节仅在真实缺失查询之后发出，控制器
- * 释放前不调用新增，任何异常都会结束本次操作而不是猜测另一进程状态。
+ * The race test's barrier uses only the additionally inherited private control socket, while the V1
+ * input is still exclusively owned by the EOF-monitoring thread. The ready byte is sent only after a
+ * real missing query, no new call is made before the controller releases, and any exception ends this
+ * operation rather than guessing another process's state.
  */
 void raceBarrier() {
     struct stat info {};
@@ -315,8 +348,10 @@ void raceBarrier() {
 #endif
 
 /**
- * 一次写入只有在真实缺失时发送，重复竞争不会覆盖既有值而是重新查询同一作用域核对；修改调用开始后的异常包括读回或 ACL 核
- * 验失败都保留不确定状态，正常读取错误则依据同一引用重新检查真实锁定状态。
+ * A write is sent only on a real absence, and a repeated race does not overwrite an existing value
+ * but re-queries the same scope for reconciliation. An exception after the modification call starts,
+ * including a read-back or ACL verification failure, retains uncertainty; a normal read error
+ * rechecks the real lock state through the same reference.
  */
 std::string execute(const std::vector<std::string> &parts, Secret &incoming) {
 #ifdef VERIQ_VAULT_TESTING
@@ -428,8 +463,10 @@ std::string execute(const std::vector<std::string> &parts, Secret &incoming) {
 }
 
 /**
- * 主入口要求匿名管道和空参数，帧完整后先安装 EOF 与额外字节监视再进入任何 Security 操作；原始材料只留在私有管道与内存，
- * 正常退出清理本程序拥有的缓冲，强制死亡仅代表进程终止而非修改回滚。
+ * The main entry requires an anonymous pipe and empty arguments, and after the frame completes it
+ * installs EOF and extra-byte monitoring before entering any Security operation. Raw material stays
+ * only in the private pipe and memory; normal exit cleans up buffers owned by this program, and a
+ * forced death only means process termination, not modification rollback.
  */
 int main(int argc, char **) {
     @autoreleasepool {

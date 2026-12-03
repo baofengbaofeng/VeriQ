@@ -1,4 +1,7 @@
-"""当前成员在同一 MySQL 快照读取工作区运维聚合，不暴露底层业务载荷。"""
+"""The current member reads workspace operations aggregates from the same MySQL snapshot without exposing underlying.
+
+Business payloads.
+"""
 
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -133,7 +136,10 @@ def workspace_metrics(alias: str, workspace_id: str) -> dict[str, Any]:
 
 
 class WorkspaceOperations(NativeAPIView):
-    """每个 MySQL 查询只使用本次指标请求剩余的预算，数据库超时输出固定问题码。"""
+    """Each MySQL query uses only the remaining budget of this metrics request.
+
+    Database timeout emits a fixed problem code.
+    """
 
     def dispatch(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         deadline = monotonic() + _METRICS_TIMEOUT_SECONDS

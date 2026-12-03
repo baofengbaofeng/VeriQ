@@ -1,12 +1,16 @@
 /**
- * 文件后端的有限观察与实际 I/O 生命周期必须分开，截止时间只决定调用者何时得到失败或不确定结果；
- * 真实操作及其清理尚未结束时保留同目录隔离，防止下一次调用在上次未知修改仍可能完成时盲目重放。
+ * The bounded observation of the file backend and the actual I/O lifecycle must be separated, and the deadline only
+ * decides when the caller gets a failure or uncertain result; isolation in the same directory is retained while the
+ * real operation and its cleanup have not finished, preventing the next call from blindly replaying while the previous
+ * unknown mutation may still complete.
  */
 import type { VaultBackendFailure, VaultMutationResult } from "./backend.ts";
 
 /**
- * 观察层只承载凭据后端已有的有限结果及独立密钥缓冲区，不增加通用任务或路径执行能力；持有密钥的成功结果若在观察取消后才
- * 到达必须清零，错误结果不能夹带原始文件内容、异常对象或任意业务载荷。
+ * The observation layer carries only the bounded results already defined by the credential backend and an independent
+ * key buffer, and adds no general task or path execution capability; a successful result holding a key that arrives
+ * after the observation is canceled must be zeroed, and an error result cannot carry raw file content, exception
+ * objects, or arbitrary business payload.
  */
 export type RestrictedFileResult =
     | { status: "ready" }
@@ -19,8 +23,10 @@ function erase(value: RestrictedFileResult) {
 }
 
 /**
- * 调用方在整个实际文件操作和清理期间持有目录合作锁，观察层额外隔离同进程其他后端实例；最长五秒或调用者取消后返回，
- * 不取消内核请求，后续修改标记必须再次检查取消，只有真实 settle 才解除隔离。
+ * The caller holds the directory cooperation lock for the entire actual file operation and cleanup, and the
+ * observation layer additionally isolates other backend instances in the same process; it returns after at most five
+ * seconds or when the caller cancels, does not cancel the kernel request, a subsequent mutation marker must check
+ * cancellation again, and isolation is released only on a real settle.
  */
 export async function observeRestrictedOperation(
     directory: string,

@@ -1,5 +1,6 @@
 /**
- * 查询键包含空间、搜索条件与页码，进入新页只读取该页，返回已有页面时可使用同条件下的缓存。
+ * The query key includes the workspace, search conditions, and page number; entering a new page reads only that page,
+ * while returning to an existing page can use the cache under the same conditions.
  */
 import { useState } from "react";
 import { hashKey, useQuery, useQueries, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
@@ -22,7 +23,8 @@ type Options<Result extends Metadata> = {
 };
 
 /**
- * 搜索或更改每页数量后从第一页读取，越界页保留服务端返回的实际命中总数，供用户直接跳回有效页。
+ * After searching or changing the page size, read from the first page; an out-of-range page keeps the actual hit total
+ * returned by the server so the user can jump directly back to a valid page.
  */
 export function useCollectionPage<Result extends Metadata>({
     queryKey,
@@ -60,7 +62,8 @@ export function useCollectionPage<Result extends Metadata>({
 }
 
 /**
- * 选择器和对话历史共用相同的分页控件，搜索框提交检索条件，页码按钮仅请求所选页的授权记录。
+ * Selectors and conversation history share the same pagination controls; the search box submits the retrieval
+ * conditions, and page buttons request only the authorized records of the selected page.
  */
 export type CollectionView = Omit<TableDataView<unknown>, "rows">;
 export function CollectionControls({
@@ -81,7 +84,8 @@ export function CollectionControls({
 }
 
 /**
- * 单选和多选表单保留当前页之外的已选项，只补读缺少的确切标识，避免为回显一个值而逐页查找。
+ * Single- and multi-select forms keep already-selected items outside the current page and fetch only the missing exact
+ * identifiers, avoiding a page-by-page search just to display one value.
  */
 export function useSelectedOptions<Row>(
     key: QueryKey,

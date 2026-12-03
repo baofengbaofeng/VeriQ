@@ -1,4 +1,4 @@
-"""保存现行 MySQL 表中的事务内领域审计记录。"""
+"""Save transactional domain audit records in the current MySQL tables."""
 
 from datetime import datetime
 from uuid import uuid4
@@ -19,7 +19,7 @@ def record_domain_audit(
     record_id: str | None = None,
     occurred_at: datetime | None = None,
 ) -> str:
-    """将实际主体和已核验范围记录在调用方当前的业务写事务中。"""
+    """Record the actual subject and verified scope in the caller's current business write transaction."""
     row = AuditRow.objects.using(alias).create(
         business_id=record_id or str(uuid4()),
         actor_id=actor_id or "",

@@ -7,8 +7,9 @@ import { DesktopAgentClient } from "../src/agent/client.ts";
 import { updatePrivate } from "@veriq/runtime/private-files";
 
 /**
- * Agent 可能在命令完成之前退出或主动拒绝连接，宿主必须把真实 socket 关闭转为明确失败；这个测试用本机端点结束无响应连接
- * ，避免页面状态调用永久挂起且不以长超时掩盖断连。
+ * The Agent may exit before a command completes or actively refuse the connection, and the host must turn a real
+ * socket close into an explicit failure; this test ends an unresponsive connection with a local endpoint so page
+ * status calls do not hang forever and a long timeout does not hide the disconnect.
  */
 test("agent client rejects a connection closed without response", async (t) => {
     const root = await realpath(await mkdtemp("/tmp/veriq-t19-client-"));
@@ -20,7 +21,8 @@ test("agent client rejects a connection closed without response", async (t) => {
             socket: path,
             nonce: "1".repeat(64),
         }));
-        // 首次原生模块装载和配置写入属于夹具准备，保持断连请求自身的一千五百毫秒预算，避免并发编译耗时占用它。
+        // The first native module load and config write are fixture preparation; keep the disconnected request's own
+        // fifteen-hundred-millisecond budget so concurrent compile time does not consume it.
         await t.test("closed socket rejects within the request budget", { timeout: 1500 }, async () => {
             await assert.rejects(new DesktopAgentClient(root).call({ operation: "status" }), /AGENT_CONNECTION_CLOSED/);
         });

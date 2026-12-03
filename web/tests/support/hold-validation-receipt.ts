@@ -1,13 +1,17 @@
 /**
- * 发布回归只暂缓自己匹配的真实校验回执，真实请求仍由服务端生成；此屏障负责等待回调及响应资源结算，不生成或修改任何业务
- * 回执，也不卸载其它测试拥有的请求处理器。
+ * The publish regression defers only the real validation receipt it matches, while the real request is still
+ * produced by the server. This barrier waits for the callback and response resources to settle; it neither
+ * generates nor modifies any business receipt, and it does not uninstall request handlers owned by other
+ * tests.
  */
 import type { Page, Route, APIResponse } from "@playwright/test";
 import { withCleanup } from "./case-profile-cleanup.js";
 
 /**
- * 回执释放后必须等待实际回调结束再卸载处理器，否则默认卸载会自动继续仍被持有的请求；回调错误先保存后由正文等待或清理
- * 原样交付一次，避免未处理拒绝和正文、清理重复报告同一错误。
+ * After the receipt is released, the actual callback must finish before the handler is uninstalled;
+ * otherwise a default uninstall automatically continues a still-held request. A callback error is stored
+ * first and then delivered once unchanged by the body wait or cleanup, avoiding an unhandled rejection and
+ * duplicate reporting of the same error by the body and cleanup.
  */
 export async function holdValidationReceipt(page: Pick<Page, "route" | "unroute">, requested: (url: URL) => boolean) {
     let release!: () => void;

@@ -1,4 +1,7 @@
-"""持安装锁按固定容量键顺序预留、核对、隔离和释放尝试占用，同一事务同时更新池计数与相关租约。"""
+"""Reserve, verify, isolate, and release attempt occupancy by fixed capacity-key order under the installation lock.
+
+The same transaction updates pool counts and related leases.
+"""
 
 from django.db.models import Count
 
@@ -11,7 +14,10 @@ from srv.execution.services.capacity_policy import capacity_requirements
 def available_pools(
     alias: str, actor: str, settings: Settings, job: JobRow, runtime_id: str
 ) -> list[CapacityPoolRow] | None:
-    """依次锁定容量池并核对上限，已满时保留读到的合法配置，但本次领取不会登记任何预留。"""
+    """Lock capacity pools in order and check limits.
+
+    When full, keep the valid configuration read but register no reservation for this claim.
+    """
     rows = CapacityPoolRow.objects.using(alias)
     pools = []
     for key, limit in capacity_requirements(
@@ -34,7 +40,10 @@ def available_pools(
 def reserve_capacity(
     alias: str, actor: str, attempt: AttemptRow, pools: list[CapacityPoolRow]
 ) -> None:
-    """使用持有的池行锁登记每项尝试预留，同时推进计数，事务失败时不会留下部分账本或已占容量。"""
+    """Register each attempt reservation under the held pool row lock while advancing counts.
+
+    A failed transaction leaves no partial ledger or occupied capacity.
+    """
     leases = ResourceLeaseRow.objects.using(alias)
     for pool in pools:
         pool.used += 1
@@ -53,7 +62,11 @@ def reserve_capacity(
 def reservations_match(
     alias: str, settings: Settings, job: JobRow, attempt: AttemptRow, state: str
 ) -> bool:
-    """核对尝试的每一项预留及状态，仍然占用时还要和覆盖所有工作区的共有池实际未释放数量比较。"""
+    """Check each attempt reservation and state.
+
+    While still occupied, compare with the shared pool's actual unreleased count across all
+    workspaces.
+    """
     leases = ResourceLeaseRow.objects.using(alias)
     recorded = {
         key: (workspace, status)
@@ -85,7 +98,10 @@ def reservations_match(
 
 
 def quarantine_attempt_capacity(alias: str, attempt: AttemptRow, actor: str) -> None:
-    """无法证明进程已停止时隔离仍有效的资源租约，保留池占用以阻止未知进程和下一次执行重叠。"""
+    """When a process cannot be proven stopped, isolate still-valid resource leases.
+
+    Pool occupancy is retained to prevent overlap between an unknown process and the next execution.
+    """
     ResourceLeaseRow.objects.using(alias).filter(
         workspace_id=attempt.workspace_id, attempt_id=attempt.business_id
     ).exclude(state="RELEASED").update(state="QUARANTINED", updated_by=actor)
@@ -93,7 +109,10 @@ def quarantine_attempt_capacity(alias: str, attempt: AttemptRow, actor: str) -> 
 
 
 def release_attempt_capacity(alias: str, attempt: AttemptRow, actor: str) -> None:
-    """按容量池键锁定尝试的有效租约并分别扣减，已释放项在重放时保留原计数，冲突使事务回滚。"""
+    """Lock the attempt's valid leases by capacity pool key and deduct each.
+
+    Released items keep their original count on replay; a conflict rolls back the transaction.
+    """
     leases = (
         ResourceLeaseRow.objects.using(alias)
         .select_for_update()

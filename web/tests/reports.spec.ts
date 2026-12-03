@@ -50,7 +50,8 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
     });
     expect(a.status()).toBe(201);
     expect(b.status()).toBe(201);
-    // 同一事件轮次开始导航并把焦点交给顶栏，验证导航提交时不会打断员工已经开始的下一步操作。
+    // Start navigation in the same event turn and hand focus to the top bar, verifying that navigation commit
+    // does not interrupt the employee's already-started next action.
     await page.getByRole("link", { name: "Reports", exact: true }).evaluate((link: HTMLAnchorElement) => {
         link.click();
         link.ownerDocument.querySelector<HTMLButtonElement>("header button.vq-user-trigger")?.focus();
@@ -66,8 +67,9 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
 });
 
 /**
- * 工作区选择回归只创建真实账户空间并读取真实服务端分页，不构造 Run、Attempt 或报告数据；因此它能覆盖 URL 与手动选择，却
- * 不能代替受管理引擎产生的订阅和历史验收。
+ * The workspace selection regression creates only real account spaces and reads real server pagination,
+ * constructing no Run, Attempt, or report data; it therefore covers URL and manual selection but cannot
+ * replace subscription and history acceptance produced by the managed engine.
  */
 async function reportSession(page: Page) {
     const setup = (await (await page.request.get("/api/v1/setup")).json()).data;
@@ -116,7 +118,8 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     const fallback = first.items[0];
     if (!target || !fallback) throw new Error("Expected two populated workspace pages");
     const selector = workspacePicker(page);
-    // 从会话打开指定 Run 时需要直接验证第二页的工作区，未知 Run 本身仍由真实报告接口拒绝，不能退回别的工作区。
+    // Opening the specified Run from the conversation requires directly verifying the second page's workspace;
+    // an unknown Run is still rejected by the real report API and must not fall back to another workspace.
     const missingRun = randomUUID();
     const runPath = `/workspaces/${target.id}/runs/${missingRun}`;
     const lookup = page.waitForResponse(
@@ -138,8 +141,9 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     await chooseLanguage(page, "en");
     await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
     await expect(selector).toHaveAttribute("data-workspace-id", fallback.id);
-    // 同一个真实列表还覆盖首屏可见目标和缺失目标，页面导航新建选择生命周期；不能假设创建顺序就是服务端排序，所有目标与
-    // 回退项均来自刚读取的 API 分页。
+    // The same real list also covers first-screen visible targets and missing targets, and page navigation
+    // creates a selection lifecycle; do not assume creation order is server order, as all targets and fallback
+    // items come from the API page just read.
     await page.goto(`/reports?workspaceId=${fallback.id}`);
     await expect(selector).toHaveAttribute("data-workspace-id", fallback.id);
     const other = first.items.find((item) => item.id !== fallback.id);
@@ -274,7 +278,8 @@ for (const initialResponse of ["stale report", "authentication error"]) {
         await terminal.click();
         const evidence = page.getByRole("button", { name: "Download Trace", exact: true });
         await expect(evidence).toBeVisible();
-        // 等待 GET 的 JSON 正文交给 React，并让提交后的渲染完成，再检查唯一的终态帧仍然生效。
+        // Wait for the GET JSON body to reach React and for post-submit rendering to finish, then check that the
+        // single terminal frame still takes effect.
         delayed.resolve();
         await completed.promise;
         await page.evaluate(

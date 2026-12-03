@@ -1,7 +1,10 @@
-"""发行入口验收检查应急参数、原子输出和失败保留行为，使用实际文件系统而非模拟成功命令；这些测试防止未完成检查的候选获得
-正常发行标志，也防止覆盖上一次有效部署资料。
+"""Release-entry acceptance checks emergency parameters, atomic output, and failure-retention behavior.
 
-完整构建成本较高，流水线端到端验证由真实 build.sh 门禁承担。这里独立验证无需数据库或浏览器即可确定的发布安全边界。
+It uses the real filesystem rather than simulated successful commands; these tests prevent a candidate with
+incomplete checks from gaining a normal release flag, and prevent overwriting valid deployment artifacts.
+
+A full build is expensive, so pipeline end-to-end verification is handled by the real build.sh gate. Here we
+independently verify the release safety boundaries that need neither a database nor a browser.
 """
 
 import collections.abc
@@ -28,10 +31,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_skip_tests_requires_an_auditable_reason() -> None:
-    """应急跳过参数没有原因时必须在安装依赖和创建输出之前失败，错误应明确指出 reason；验证实际入口而非 argparse 源码，
-    避免新增包装脚本绕过参数约束。
+    """When the emergency skip parameter has no reason, it must fail before installing dependencies or creating output.
 
-    此请求不授权任何构建步骤执行。返回码必须是参数错误，不接受文件缺失或权限错误冒充通过。
+    The error should name reason; this verifies the actual entry point rather than argparse source, preventing a new
+    wrapper script from bypassing the parameter constraint.
+
+    This request authorizes no build step to execute. The exit code must be a parameter error; a missing file or
+    permission error must not impersonate a pass.
 
     """
     result = subprocess.run(
@@ -46,10 +52,13 @@ def test_skip_tests_requires_an_auditable_reason() -> None:
 
 
 def test_atomic_publish_preserves_previous_release_on_rejection(tmp_path: Path) -> None:
-    """发布器必须拒绝尚无完整校验结果的候选并保留旧输出，只有携带成功标志和一致性摘要的目录才能切换原子指针；
-    读者通过同一个 output/server 名称看到完整版本。
+    """The publisher must reject a candidate without complete verification results and keep old output.
 
-    实际目录与符号链接用于验证文件系统效果。未验证候选不得通过默认值或缺字段变成成功。
+    Only a directory carrying a success flag and consistent digests can switch the atomic pointer; readers see
+    the complete version through the same output/server name.
+
+    Real directories and symlinks verify filesystem effects. An unverified candidate must not become successful through
+    defaults or missing fields.
 
     """
     spec = importlib.util.spec_from_file_location(
@@ -93,11 +102,14 @@ def test_atomic_publish_preserves_previous_release_on_rejection(tmp_path: Path) 
 def test_build_cancellation_holds_lock_until_stage_descendants_stop(
     tmp_path, signum, phase, detached, force_kill=False
 ):
-    """真实构建入口在轻量替代 pnpm 阶段收到 TERM 或 INT 时，必须终止独立进程组并持锁等待仍可写入的后代退出；
-    测试通过文件握手控制退出时机，不用业务超时或重复构建掩盖残留进程。
+    """When the real build entry receives TERM or INT during a lightweight pnpm replacement stage.
 
-    替代工具只避免安装依赖，锁、构建函数、信号和子孙进程均是真实实现。阶段首进程收到 TERM 立即退出，孙进程延后退出，
-    覆盖仅 wait 父进程的漏洞。
+    It must terminate the independent process group and hold the lock until writable descendants exit. The test controls
+    exit timing through file handshakes, without masking leftover processes via business timeouts or repeated builds.
+
+    Replacement tools only avoid installing dependencies; locks, build functions, signals, and descendant
+    processes are all real. The stage's first process exits immediately on TERM, while a grandchild exits
+    later, covering the bug of waiting only for the parent.
 
     """
     sandbox = tmp_path / "checkout"
@@ -132,7 +144,8 @@ def test_build_cancellation_holds_lock_until_stage_descendants_stop(
         "        (root/'still-writable').write_text(str(time.monotonic())); time.sleep(0.01)\n"
         "    raise SystemExit(0)\n"
         "signal.signal(signal.SIGTERM,stop)\n"
-        # 父进程以 PID 文件出现作为同步点，先写完临时文件再原子替换，避免观察到空白文件而误判进程未启动。
+        # The parent process uses PID-file appearance as a synchronization point, writing a temporary file first and
+        # then replacing it atomically, avoiding an empty file being observed and the process wrongly judged unstarted.
         "pid_path = root/'descendant.pid.tmp'\n"
         "pid_path.write_text(str(os.getpid()))\n"
         "pid_path.replace(root/'descendant.pid')\n"
@@ -244,10 +257,12 @@ def test_build_cancellation_holds_lock_until_stage_descendants_stop(
 
 
 def test_process_scope_restores_handlers_and_preserves_command_results(tmp_path):
-    """进程作用域退出后必须恢复调用者原有 TERM 与 INT 行为，并保留真实命令的输出与非零退出语义；取消保护不能把失败命令改
-    成成功，也不能污染后续共享进程中的信号处理器。
+    """After the process scope exits, it must restore the caller's original TERM and INT behavior.
 
-    两个短命令均由真实 Python 子进程执行，不替换 Popen 或信号函数。
+    It must preserve real command output and non-zero exit semantics; cancellation protection must not turn a
+    failed command into success or pollute signal handlers in a later shared process.
+
+    Both short commands run through real Python subprocesses, without replacing Popen or signal functions.
 
     """
     before = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
@@ -269,11 +284,13 @@ def test_process_scope_restores_handlers_and_preserves_command_results(tmp_path)
 
 
 def test_supervisor_loss_quarantines_build_before_another_tool_starts(tmp_path):
-    """阶段监督者被异常杀死后不能证明其独立后代已经退出，必须留下持久隔离标记并拒绝下一次构建；真实残留进程仍存活时调用
-    公开构建接口，确认不会以普通失败后重试方式启动新的写入阶段。
+    """After a stage supervisor is killed abnormally, its independent descendants cannot be proven exited.
 
-    测试只杀自己创建的监督者和残留进程，不接触现有构建或数据库。清理 finally 显式终止残留进程，隔离文件只存在测试临时目
-    录。
+    A persistent quarantine marker must be left and the next build refused; the public build interface is called
+    while the real leftover process is still alive, confirming no new write stage starts as an ordinary retry.
+
+    The test kills only supervisors and leftovers it created, touching no existing build or database. Cleanup in finally
+    explicitly terminates leftovers, and quarantine files exist only in the test temporary directory.
 
     """
     run = tmp_path / "work/release-test"
@@ -307,11 +324,14 @@ def test_supervisor_loss_quarantines_build_before_another_tool_starts(tmp_path):
 
 
 def test_sync_tail_cancellation_keeps_previous_output_pointer(tmp_path):
-    """同步打包尾段在进入 publish 前收到取消信号时必须立即中止并保留旧输出指针，不能只记录标志等下一条子进程命令检查；
-    实际信号握手模拟 tar 或摘要结束后的发布边界。
+    """When the synchronous packaging tail receives a cancellation signal before publish, it must abort.
 
-    此路径故意不启动受控阶段子进程，验证外层 Python 作用域本身的取消语义。原子输出函数仍是真实实现，未替换成只记录调用的
-    测试替身。
+    It must keep the old output pointer rather than only recording a flag and waiting for the next subprocess
+    command to check; a real signal handshake simulates the publication boundary after tar or digest completion.
+
+    This path deliberately starts no controlled stage subprocess, verifying the cancellation semantics of the
+    outer Python scope itself. The atomic output function remains the real implementation, not a test double that
+    only records calls.
 
     """
     output = tmp_path / "output"
@@ -354,10 +374,12 @@ def test_sync_tail_cancellation_keeps_previous_output_pointer(tmp_path):
 
 
 def test_detached_descendant_exceeding_grace_is_killed_before_unlock(tmp_path):
-    """独立 session 后代收到 TERM 后仍拒绝退出时，真实十秒清理宽限到期必须由监督者杀死并回收它，构建锁只能随后释放；
-    此测试不改变 SDK 或其它业务超时，也不直接杀监督者代替回收。
+    """When an independent-session descendant refuses to exit after TERM, the real ten-second cleanup grace must expire.
 
-    复用同一文件握手场景，仅不发出允许退出标记以覆盖实际 KILL 分支。
+    The supervisor must then kill and reap it, and the build lock may only be released afterward; this test does not
+    change SDK or other business timeouts, nor does it kill the supervisor to substitute for reaping.
+
+    It reuses the same file-handshake scenario but withholds the allow-exit marker to cover the actual KILL branch.
 
     """
     test_build_cancellation_holds_lock_until_stage_descendants_stop(
@@ -371,11 +393,15 @@ def test_detached_descendant_exceeding_grace_is_killed_before_unlock(tmp_path):
     ids=lambda case: case["version"] or "empty",
 )
 def test_release_probes_compatible_node_and_records_actual_tools(tmp_path, monkeypatch, case):
-    """发行构建先调用真实子进程探测工具版本，稳定 Node24 候选应进入后续源码校验并留下实测记录，其它版本必须在安装前失败
-    ；轻量工具只替代外部二进制，进程监督、构建入口与记录文件仍使用正式实现。
+    """The release build first invokes a real subprocess to probe tool versions.
 
-    Git 固定失败是明确的终点，避免测试安装依赖或运行数据库与浏览器。共同矩阵覆盖 JavaScript 与 Python 边界，
-    不能只改一个语言的规则。
+    A stable Node24 candidate should proceed to later source checks and leave a measured record, while other
+    versions must fail before installation; lightweight tools replace only external binaries, while process
+    supervision, the build entry, and record files still use official implementations.
+
+    Git failing deterministically is a clear endpoint, avoiding dependency installation or running databases and
+    browsers in tests. The shared matrix covers JavaScript and Python boundaries, so a rule for only one
+    language is insufficient.
 
     """
 
@@ -414,7 +440,10 @@ def test_release_probes_compatible_node_and_records_actual_tools(tmp_path, monke
 
 
 def _python_quality_checkout(tmp_path: Path, failed_tool: str) -> tuple[Path, Path]:
-    """创建只包含待检查源码与轻量外部工具的临时目录，隔离安装和前端阶段，使真实检查器的失败成为唯一验证目标。"""
+    """Create a temporary directory containing only source under check and lightweight external tools.
+
+    Isolate installation and frontend stages so a real checker failure is the sole verification target.
+    """
     checkout = tmp_path / "checkout"
     checkout.mkdir()
     for directory in ["srv", "scripts", "tests"]:
@@ -451,9 +480,12 @@ def _python_quality_checkout(tmp_path: Path, failed_tool: str) -> tuple[Path, Pa
 def test_python_quality_failure_stops_release_before_artifacts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_tool: str, skip_tests: bool
 ) -> None:
-    """真实检查器发现临时源码错误时必须记录失败并阻断后续产物阶段，应急跳过测试也不能绕过这两项新增静态门禁。
+    """When a real checker finds a temporary source error, it must record failure and block later artifact stages.
 
-    外部安装和前端暂存使用轻量替身；检查器、进程监督、失败记录及输出目录均执行正式代码，不据此宣称完整发行通过。
+    An emergency test skip must not bypass these two newly added static gates.
+
+    External installation and frontend staging use lightweight stand-ins; checkers, process supervision, failure
+    records, and output directories run official code, and this does not claim a complete release passes.
     """
     spec = importlib.util.spec_from_file_location(
         "veriq_quality_build", ROOT / "scripts/build_release.py"
@@ -487,10 +519,14 @@ def test_python_quality_failure_stops_release_before_artifacts(
 
 def _write_namespace_imports(checkout: Path, pythonpath_case: str) -> str | None:
     """
-    在服务验收与根验收的命名空间各放一个真实模块，再让发行检查范围内的脚本通过完整包名引用两个模块。
+    Place one real module in each of the service-acceptance and root-acceptance namespaces.
 
-    临时检出保留服务端的包标记，使检查器在已有服务端安装时仍按真实检出的包结构解析服务验收命名空间。
-    外部路径包含两个目录及空项，第一个目录的同名模块提供值，第二个目录提供另一项独有依赖。
+    Then let a script within the release check scope reference both modules by full package name.
+
+    The temporary checkout keeps the server package marker so checkers still resolve the service-acceptance
+    namespace per the real checkout's package structure when a server install exists. The external path contains
+    two directories and empty entries; the first directory's same-named module supplies a value, the second
+    supplies another unique dependency.
     """
     shutil.copyfile(ROOT / "srv/__init__.py", checkout / "srv/__init__.py")
     documentation = '"""\n此模块参与真实发行静态检查，常量被另一个文件通过完整包名读取以验证跨目录导入能够解析。\n"""\n'
@@ -525,7 +561,9 @@ def _observe_release_phase_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> dict[tuple[str, ...], tuple[str | None, str | None]]:
     """
-    在真实阶段进程入口记录两项合成搜索路径以检查传播范围，原样执行进程调用并返回真实退出结果供构建器判定。
+    Record two synthetic search paths at the real stage process entry to check propagation scope.
+
+    Execute the process call unchanged and return the real exit result for the builder to decide.
     """
     processes_type = sys.modules["release_processes"].ReleaseProcesses
     real_run = typing.cast(
@@ -538,7 +576,10 @@ def _observe_release_phase_paths(
         processes: object, argv: list[str], **kwargs: object
     ) -> subprocess.CompletedProcess[str | bytes]:
         """
-        只观察显式传给阶段的搜索路径，工具探测和源码绑定等继承调用仍按原参数交给监督者处理。
+        Observe only search paths explicitly passed to the stage.
+
+        Inherited calls such as tool probing and source binding are still handed to the supervisor with original
+        arguments.
         """
         environment = typing.cast("dict[str, str] | None", kwargs.get("env"))
         if environment is not None:
@@ -561,9 +602,10 @@ def test_release_pylint_resolves_checkout_namespaces(
     skip_tests: bool,
 ) -> None:
     """
-    发行的真实 Pylint 必须解析两个仓库命名空间及调用方提供的模块，随后未排版的固定源码在 Black 阶段失败。
+    The release's real Pylint must resolve both repository namespaces and caller-provided modules.
 
-    正常和应急模式均验证阶段顺序及退出记录，并确认其它阶段和父进程保留原有搜索路径。
+    The unformatted pinned source then fails at the Black stage. Normal and emergency modes both verify stage order and
+    exit records, and confirm other stages and the parent process keep their original search paths.
     """
     spec = importlib.util.spec_from_file_location(
         "veriq_namespace_build", ROOT / "scripts/build_release.py"
@@ -635,9 +677,12 @@ def test_ruff_format_uses_service_config_and_stops_before_artifacts(
     skip_tests: bool,
     invalid_format: bool,
 ) -> None:
-    """发行格式门禁必须接受服务百列配置允许的根目录源码，并在实际格式错误时保留失败记录且阻断产物生成。
+    """The release format gate must accept root source allowed by the service's hundred-column configuration.
 
-    外部安装沿用轻量工具；真实检查器和进程监督保持运行。有效源码在后续缺少类型目录时停止，不代表完整发行成功。
+    On an actual format error it must keep a failure record and block artifact generation.
+
+    External installation keeps using lightweight tools; real checkers and process supervision stay running.
+    Valid source stops later when a type directory is missing, which does not mean a complete release passes.
     """
     spec = importlib.util.spec_from_file_location(
         "veriq_format_build", ROOT / "scripts/build_release.py"
@@ -667,7 +712,10 @@ def test_ruff_format_uses_service_config_and_stops_before_artifacts(
     run_process = sys.modules["release_processes"].ReleaseProcesses.run
 
     def run_with_format_input(processes, argv, **kwargs):
-        """前置检查通过后才注入合法但排版错误的源码，让真实格式检查器独立证明该阶段能够失败关闭并阻断产物。"""
+        """Inject legal but misformatted source only after prior checks pass.
+
+        This lets the real format checker independently prove the stage fails closed and blocks artifacts.
+        """
         if invalid_format and argv[1:4] == ["-m", "ruff", "format"]:
             (checkout / "scripts/quality_fixture.py").write_text(
                 source.replace("VALUE = ", "VALUE="), encoding="utf-8"

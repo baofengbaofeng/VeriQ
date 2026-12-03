@@ -1,4 +1,8 @@
-"""服务端编译专用执行器为每个作业创建私有目录，仅使用已批准的发行字节及运维钉选的本机工具，不接触设备认证。"""
+"""The server-compilation executor creates a private directory per job.
+
+It uses only approved release bytes and operator-pinned local tools and never touches device
+authentication.
+"""
 
 import asyncio
 import hashlib
@@ -32,7 +36,10 @@ _TSX_VERSION = "4.23.15"
 
 
 class ServerCompileError(RuntimeError):
-    """专用编译失败只携带稳定错误码和已通过契约检查的诊断，避免将私有路径、环境或源码抄进作业回应。"""
+    """Dedicated compilation failures carry only stable error codes and contract-checked diagnostics.
+
+    Private paths, environment, or source are never copied into the job response.
+    """
 
     def __init__(self, code: str, diagnostics: list[dict[str, Any]] | None = None) -> None:
         super().__init__(code)
@@ -41,7 +48,11 @@ class ServerCompileError(RuntimeError):
 
 
 def _relative_parts(value: str) -> tuple[str, ...]:
-    """所有暂存成员使用可移植相对路径，拒绝空片段、回退目录和不属于锁定产物名称字符集的内容。"""
+    """All staged members use portable relative paths.
+
+    Empty segments, parent directories, and content outside the locked artifact name character set
+    are rejected.
+    """
     parts = tuple(value.split("/"))
     if any(part in {".", ".."} or not _MEMBER_SEGMENT.fullmatch(part) for part in parts):
         raise ServerCompileError("UNSAFE_COMPILER_PATH")
@@ -49,7 +60,11 @@ def _relative_parts(value: str) -> tuple[str, ...]:
 
 
 def _regular_bytes(root: Path, relative: str, limit: int) -> bytes:
-    """从已打开目录描述符逐层访问文件，拒绝链接和特殊文件，通过有界读取防止损坏发行成员耗尽进程内存。"""
+    """Access files layer by layer from an opened directory descriptor.
+
+    Links and special files are rejected, and bounded reads prevent a corrupted release member from
+    exhausting process memory.
+    """
     parts = _relative_parts(relative)
     flags = os.O_RDONLY | os.O_NOFOLLOW
     with ExitStack() as stack:
@@ -70,7 +85,10 @@ def _regular_bytes(root: Path, relative: str, limit: int) -> bytes:
 
 
 def _stage_release(root: Path, work: Path | None, engine: dict[str, Any]) -> bytes:
-    """逐项向私有目录写入经过 SHA-256 核对的发行成员，仅在全量清单吻合时把真实编译器归档交给解包步骤。"""
+    """Write SHA-256-verified release members into the private directory item by item.
+
+    The real compiler archive reaches the unpack step only when the full manifest matches.
+    """
     seen: set[str] = set()
     remaining = _RELEASE_LIMIT
     archive = b""
@@ -104,18 +122,27 @@ def _stage_release(root: Path, work: Path | None, engine: dict[str, Any]) -> byt
 def _verified_release(
     root: Path, inventory: bytes, _file_identities: tuple[tuple[int, ...], ...]
 ) -> bool:
-    """文件身份或批准库存变化时重新校验全部发行字节，文件未变化时可以在连续轮询之间复用校验结论。"""
+    """Reverify all release bytes when file identity or the approved inventory changes.
+
+    Validation conclusions can be reused between consecutive polls when files are unchanged.
+    """
     _stage_release(root, None, json.loads(inventory))
     return True
 
 
 def _resolve_path(path: Path) -> Path:
-    """让缺文件和轮换中出现的链接环都返回操作系统错误，调用方可归入同一发行或工具不可用分支。"""
+    """Make missing files and symlink loops during rotation return OS errors.
+
+    The caller can group them into the same release-or-tool-unavailable branch.
+    """
     return Path(os.path.realpath(path, strict=True))
 
 
 def local_release_available(settings: Settings, engine: dict[str, Any]) -> bool:
-    """使用编译阶段的有界读取和摘要校验确认本机具备完整发行，编译时还会重新验证实际复制的字节。"""
+    """Use bounded reads and digest checks from the compilation stage to confirm the full release is present.
+
+    Compilation also reverifies the bytes actually copied.
+    """
     try:
         root = _resolve_path(configured_release_path(settings, engine["engineVersion"]))
         identities = []
@@ -135,7 +162,10 @@ def local_release_available(settings: Settings, engine: dict[str, Any]) -> bool:
 
 
 def _extract_compiler(work: Path) -> None:
-    """只手工写入已验证归档内的普通文件和目录，放弃归档附带的权限、所有权、链接及其它文件系统状态。"""
+    """Manually write only regular files and directories inside the verified archive.
+
+    Permissions, ownership, links, and other filesystem state attached to the archive are discarded.
+    """
     archive = work / "engine" / "compiler.tgz"
     destination = work / "engine" / "compiler"
     destination.mkdir(mode=0o700)
@@ -177,7 +207,10 @@ def _extract_compiler(work: Path) -> None:
 
 
 def _verify_lock(work: Path, engine: dict[str, Any]) -> None:
-    """安装前检查根依赖和冻结条目只引用已经核验的 vendor 归档，避免离线安装仍读取工作目录外的本机依赖。"""
+    """Before install, check that root dependencies and frozen entries reference only verified vendor archives.
+
+    Offline install must not read local dependencies outside the working directory.
+    """
     package = json.loads(_regular_bytes(work, "package.json", _RESULT_LIMIT))
     lock = json.loads(_regular_bytes(work, "package-lock.json", _RESULT_LIMIT))
     available = {
@@ -219,14 +252,21 @@ def _verify_lock(work: Path, engine: dict[str, Any]) -> None:
 
 
 def _absolute_path(value: str | None) -> Path:
-    """工作进程必须获明确绝对路径，避免启动目录、用户环境和系统搜索路径影响实际使用的编译工具或发行身份。"""
+    """Worker processes must receive explicit absolute paths.
+
+    The startup directory, user environment, and system search path must not affect the compilation
+    tool or release identity actually used.
+    """
     if value is None or not Path(value).is_absolute():
         raise ServerCompileError("SERVER_COMPILER_NOT_CONFIGURED")
     return Path(value)
 
 
 def configured_release_path(settings: Settings, engine_version: str) -> Path:
-    """按批准清单中作业的冻结版本选择明确配置的目录，单版本目录仅作为当前引擎版本的回退。"""
+    """Choose the explicitly configured directory from the job's frozen version in the approved manifest.
+
+    A single-version directory is only a fallback for the current engine version.
+    """
     chosen = settings.server_compiler_release_dirs.get(engine_version)
     if chosen is None and engine_version == settings.validation_engine_version:
         chosen = settings.server_compiler_release_dir
@@ -234,7 +274,10 @@ def configured_release_path(settings: Settings, engine_version: str) -> Path:
 
 
 def _tools(settings: Settings) -> tuple[Path, Path, Path]:
-    """解析操作员指定的工具路径并检查已锁定的加载器包，确保控制服务不会通过全局路径偶然获得编译能力。"""
+    """Resolve the operator-specified tool path and check the locked loader package.
+
+    The control service must not accidentally gain compilation capability through a global path.
+    """
     try:
         node = _resolve_path(_absolute_path(settings.server_compiler_node_path))
         npm = _resolve_path(_absolute_path(settings.server_compiler_npm_cli_path))
@@ -261,7 +304,11 @@ def _tools(settings: Settings) -> tuple[Path, Path, Path]:
 async def _run(
     argv: list[str], cwd: Path, env: dict[str, str], failure: str, *, capture: bool = False
 ) -> bytes:
-    """启动独立进程组并限制实际运行时间，超时或取消时回收编译子进程，普通子进程输出不进入 API 或日志。"""
+    """Start an independent process group and limit actual run time.
+
+    On timeout or cancellation, reclaim the compilation child process; ordinary child output never
+    enters the API or logs.
+    """
     try:
         process = await asyncio.create_subprocess_exec(
             *argv,
@@ -289,7 +336,11 @@ async def _run(
 
 
 def _collect_output(work: Path, archive: bytes) -> tuple[bytes, dict[str, bytes]]:
-    """仅回传描述符声明且摘要吻合的实际编译字节，失败结果中的结构化诊断需先通过共享契约再离开隔离目录。"""
+    """Return only actual compilation bytes declared by the descriptor and matching the digest.
+
+    Structured diagnostics in failed results must pass the shared contract before leaving the
+    isolated directory.
+    """
     output = work / "compiled"
     if (work / "diagnostics.json").exists():
         diagnostics = json.loads(_regular_bytes(work, "diagnostics.json", _RESULT_LIMIT))
@@ -326,7 +377,11 @@ def _collect_output(work: Path, archive: bytes) -> tuple[bytes, dict[str, bytes]
 def _prepare_workspace(
     work: Path, settings: Settings, engine: dict[str, Any], snapshot: dict[str, Any]
 ) -> bytes:
-    """在调用方的私有目录核验发行及依赖锁，展开通过校验的归档后写入冻结快照、发行清单和编译入口。"""
+    """Verify the release and dependency locks in the caller's private directory.
+
+    After expanding verified archives, write the frozen snapshot, release manifest, and compilation
+    entry.
+    """
     if snapshot.get("engineVersion") != engine.get("engineVersion"):
         raise ServerCompileError("ENGINE_NOT_APPROVED")
     try:
@@ -347,7 +402,11 @@ def _prepare_workspace(
 
 
 async def _workspace_io[T](operation: Callable[[], T]) -> T:
-    """让归档读写在线程中执行且不阻塞服务事件循环，取消时等待线程退出，防止读写与私有目录回收交错。"""
+    """Run archive reads and writes in a thread without blocking the service event loop.
+
+    Cancellation waits for the thread to exit, preventing reads/writes from interleaving with private
+    directory reclamation.
+    """
     task = asyncio.create_task(asyncio.to_thread(operation))
     try:
         return await asyncio.shield(task)
@@ -359,7 +418,10 @@ async def _workspace_io[T](operation: Callable[[], T]) -> T:
 async def compile_snapshot(
     settings: Settings, engine: dict[str, Any], snapshot: dict[str, Any], *, connected: bool
 ) -> tuple[bytes, dict[str, bytes]]:
-    """运行已批准引擎上的静态分析和确定性编译，产物只来自本次私有工作目录内的本机工具子进程。"""
+    """Run static analysis and deterministic compilation on the approved engine.
+
+    Artifacts come only from the local tool subprocess inside this private working directory.
+    """
     try:
         with TemporaryDirectory(prefix="veriq-server-compiler-") as directory:
             work = Path(directory)
@@ -373,7 +435,10 @@ async def compile_snapshot(
 
 
 async def _check_node_version(node: Path, work: Path, env: dict[str, str]) -> None:
-    """实际启动已配置的 Node 并核对稳定版主版本，使空闲期探测与执行编译使用同一版本和退出码规则。"""
+    """Actually start the configured Node and check the stable major version.
+
+    Idle probing and compilation execution use the same version and exit-code rules.
+    """
     version = await _run(
         [str(node), "--version"], work, env, "SERVER_COMPILER_NODE_REQUIRED", capture=True
     )
@@ -382,7 +447,10 @@ async def _check_node_version(node: Path, work: Path, env: dict[str, str]) -> No
 
 
 async def compiler_tools_ready(settings: Settings) -> bool:
-    """在工作线程检查工具文件，另用干净环境运行两秒限时的 Node 版本探测，慢挂载只占用本轮采样。"""
+    """Check tool files in a worker thread and run a two-second Node version probe in a clean environment.
+
+    A slow mount occupies only this sampling round.
+    """
     try:
         node, _, _ = await asyncio.to_thread(_tools, settings)
         async with asyncio.timeout(2):
@@ -393,14 +461,20 @@ async def compiler_tools_ready(settings: Settings) -> bool:
 
 
 async def _execute_tools(work: Path, settings: Settings, connected: bool) -> None:
-    """检查运维指定的 Node 版本，在隔离环境完成离线依赖安装及静态编译，命令不访问其他进程的配置或缓存。"""
+    """Check the operator-specified Node version.
+
+    Complete offline dependency install and static compilation in isolation; commands never access
+    another process's configuration or cache.
+    """
     node, npm, tsx = await asyncio.to_thread(_tools, settings)
     (work / "user.npmrc").touch(mode=0o600)
     (work / "global.npmrc").touch(mode=0o600)
-    # 从空环境构造命令输入，禁止把服务端数据库、密钥、Node 注入选项或系统 npm 用户配置传入子进程。
+    # Build command input from an empty environment; server databases, keys, Node injection options,
+    # or system npm user configuration must not pass to the child process.
     env = {"PATH": f"{node.parent}:/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)}
     await _check_node_version(node, work, env)
-    # 发行内的依赖全部使用经过审核的本地归档，安装不访问注册表、不处理生命周期脚本，也不共享缓存。
+    # Dependencies in the release all use audited local archives; install does not access a
+    # registry, process lifecycle scripts, or share a cache.
     await _run(
         [
             str(node),

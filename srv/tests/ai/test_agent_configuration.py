@@ -1,4 +1,8 @@
-"""验证模型只能准备可审阅的配置草稿，由已获授权的员工确认写入，旧修订和其他空间的引用仍被拒绝。"""
+"""Verify the model can only prepare reviewable configuration drafts.
+
+An authorized employee confirms the writes, while stale revisions and references from other workspaces are
+still rejected.
+"""
 
 import base64
 import json
@@ -29,7 +33,10 @@ from srv.core.validation import validate_api
 
 
 def _dataset():
-    """构造没有连接或凭据的静态测试数据集，后续用同一输入同时检查模型合同和普通资源编辑器读到的内容。"""
+    """Construct a static test dataset without connections or credentials.
+
+    Later use the same input to check both the model contract and what the ordinary resource editor reads.
+    """
     return {
         "kind": "DATASET",
         "key": "agent-samples",
@@ -47,7 +54,11 @@ def _dataset():
 
 
 def test_resource_proposal_and_receipt_are_public_contracts():
-    """旧提议合同只允许计划与运行，资源候选及保存回执必须能由同一严格验证器校验，供聊天与编辑器共享。"""
+    """The old proposal contract only allowed plans and runs.
+
+    Resource candidates and save receipts must validate with the same strict validator that chat and the
+    editor share.
+    """
     validate_api("AgentProposal", {"type": "SAVE_RESOURCE_DRAFT", "resource": _dataset()})
     validate_api(
         "AgentReceipt",
@@ -61,7 +72,10 @@ def test_resource_proposal_and_receipt_are_public_contracts():
 
 
 def test_tool_catalog_resolves_versioned_capabilities_and_rejects_invalid_arguments():
-    """核对当前版本化工具名称与参数约束，旧名称、未知版本及混入 HTTP 字段的调用均应拒绝。"""
+    """Check current versioned tool names and argument constraints.
+
+    Old names, unknown versions, and calls mixing in HTTP fields should all be rejected.
+    """
     catalog = configuration_tools(agent_response_schema()["$defs"])
     assert resolve_tool(catalog, "get_run_status_v1") is catalog["get_run_status_v1"]
     assert (
@@ -83,7 +97,10 @@ def test_tool_catalog_resolves_versioned_capabilities_and_rejects_invalid_argume
 
 
 def test_resource_preview_rejects_protected_data_instead_of_mutating_the_draft():
-    """供应商回显受保护值时不能把脱敏占位值放进待保存文档，同一个正常草稿仍可给用户逐项确认配置。"""
+    """A provider echoing a protected value must not put the redacted placeholder into the saved document.
+
+    The same normal draft can still have its configuration confirmed item by item.
+    """
     dataset = _dataset()
     proposed = {
         "reply": "Review the draft",
@@ -99,7 +116,10 @@ def test_resource_preview_rejects_protected_data_instead_of_mutating_the_draft()
 
 
 def test_invalid_stream_payload_does_not_mutate_reserved_turn():
-    """工具状态校验失败时持久化轮次应保留空结果，客户端重新打开历史也不能读到验证失败的输出或提议。"""
+    """When tool status validation fails, the persisted turn should keep empty results.
+
+    Reopening history must not read the failed output or proposal.
+    """
     from srv.config.django_setup import setup_django
 
     setup_django()
@@ -128,7 +148,10 @@ def test_invalid_stream_payload_does_not_mutate_reserved_turn():
 
 
 def test_secret_variants_are_hidden_across_every_stream_boundary():
-    """三个供应商密钥表示随机拆分也只能送出遮蔽文本，无关的回复开头无需等到整条模型回复后才显示。"""
+    """Three provider key representations randomly split can still emit only masked text.
+
+    Unrelated reply prefixes need not wait for the whole model reply before appearing.
+    """
     secret = "test+private/provider-key"
     for variant in (secret, quote(secret, safe=""), base64.b64encode(secret.encode()).decode()):
         for boundary in range(1, len(variant)):
@@ -141,7 +164,11 @@ def test_secret_variants_are_hidden_across_every_stream_boundary():
 
 @pytest.mark.parametrize("marker", ["secretRef", "{{secret"])
 def test_split_reference_marker_prevents_streaming_the_rest(marker):
-    """引用的真实名字不一定已知，检测到跨增量拼成的引用标记后，后续值始终留在服务端并由完成事件替换。"""
+    """The real name of a reference is not necessarily known.
+
+    Once a reference marker split across deltas is detected, later values stay on the server and are replaced
+    by the completion event.
+    """
     redactor = ReplyStreamRedactor(set())
     assert redactor.feed("A reference: " + marker[:4]) == "A reference: "
     assert redactor.feed(marker[4:] + " private-name") == "[WITHHELD_REFERENCE]"
@@ -150,7 +177,11 @@ def test_split_reference_marker_prevents_streaming_the_rest(marker):
 
 
 async def test_stream_stops_publishing_after_current_access_is_lost():
-    """实时授权成功后首帧可立即发送，后续权限撤销时阻止工具和回复帧，原连接不因短时重新授权而恢复写入。"""
+    """After live authorization succeeds the first frame may be sent immediately.
+
+    Later revocation blocks tool and reply frames, and the original connection does not resume writing after
+    a brief re-authorization.
+    """
     events = []
     authorized = True
 
@@ -171,7 +202,10 @@ async def test_stream_stops_publishing_after_current_access_is_lost():
 
 
 async def test_agent_dataset_draft_confirmation_and_stale_revision(site):
-    """通过员工会话准备数据集后，只有确认才产生实际草稿；重放取原回执，其他页面先保存时旧确认失败。"""
+    """After a dataset is prepared through an employee session, only confirmation produces an actual draft.
+
+    Replay returns the original receipt, and an old confirmation fails when another page saves first.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -210,7 +244,11 @@ async def test_agent_dataset_draft_confirmation_and_stale_revision(site):
 
 
 async def test_agent_cannot_propose_replacing_another_workspace_draft(site):
-    """即使员工分别拥有两个空间，将另一空间内的已知资源编号用于当前会话仍然不能生成可确认的提议。"""
+    """Even when an employee owns both workspaces, using a cross-workspace resource identifier fails.
+
+    A known identifier from the other workspace still cannot produce a confirmable proposal in the current
+    session.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -237,7 +275,10 @@ async def test_agent_cannot_propose_replacing_another_workspace_draft(site):
 
 
 def _completion_delta(delta, finish):
-    """为本机协议端点构造 SDK 可消费的实际补全增量，结束理由让网关进入下一轮工具调用或完成员工回复。"""
+    """Construct actual completion deltas the SDK can consume for the local protocol endpoint.
+
+    The finish reason lets the gateway start the next tool round or complete the employee reply.
+    """
     return {
         "id": "chatcmpl_agent_config",
         "object": "chat.completion.chunk",
@@ -248,7 +289,11 @@ def _completion_delta(delta, finish):
 
 
 def _tool_delta(name, arguments, call_id):
-    """由供应商协议提供函数名及编码参数，服务端必须按登记的版本解析，再产生下一轮可观察到的工具结果。"""
+    """The provider protocol supplies the function name and encoded arguments.
+
+    The server must resolve them against the registered version, then produce the tool result observable in
+    the next round.
+    """
     call = {
         "index": 0,
         "id": call_id,
@@ -259,7 +304,10 @@ def _tool_delta(name, arguments, call_id):
 
 
 async def test_streamed_configuration_discovery_proposes_but_does_not_save(site):
-    """经过真实供应商 SDK 的流式对话可定位已有配置并准备修订，工具只给模型表结构，用户看到待审阅的新草稿。"""
+    """A streaming conversation through the real provider SDK locates existing configuration and prepares a revision.
+
+    The tool gives the model only the table structure, and the user sees a new draft for review.
+    """
     c, _ = site
     await setup(c)
     await login(c)

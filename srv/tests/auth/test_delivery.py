@@ -1,4 +1,7 @@
-"""在回环邮件服务器上观察密码重置投递，核对存在和不存在的账号获得相同的公开响应且日志保护凭据。"""
+"""Observe password-reset delivery on a loopback mail server, verifying existing.
+
+Nonexistent accounts receive the same public response and logs protect credentials.
+"""
 
 from srv.accounts.models import ResetTokenRow
 from srv.operations.models import AuditRow
@@ -24,7 +27,10 @@ from test_auth import setup, login
     ids=["clean-quit", "quit-rejected-after-data"],
 )
 async def test_local_smtp_delivery_and_private_failure(site, caplog, quit_reply):
-    """使用真实 SMTP 验证接收邮件后即使退出应答失败也能改密，再检查拒收分支撤销令牌且日志脱敏。"""
+    """Use real SMTP to verify that a password can be changed after receiving mail even if the quit reply fails.
+
+    Then check the rejection branch revokes the token and logs are redacted.
+    """
     c, db = site
     await setup(c)
     messages = []
@@ -151,7 +157,11 @@ async def test_local_smtp_delivery_and_private_failure(site, caplog, quit_reply)
 
 
 async def test_delivered_link_survives_audit_rollback(site, caplog, monkeypatch):
-    """在投递成功后让审计提交失败，验证邮件中的链接仍能完成改密，运维可凭日志定位请求审计行。"""
+    """Make audit commit fail after successful delivery.
+
+    Verifying the link in the email can still complete the password change and operators can locate the request audit
+    row from logs.
+    """
     client, db = site
     await setup(client)
     config = Settings(
@@ -169,7 +179,7 @@ async def test_delivered_link_survives_audit_rollback(site, caplog, monkeypatch)
     write = domain_audit_orm.record_domain_audit
 
     def fail_delivered_audit(alias, actor, action, *args, **kwargs):
-        """写入实际审计行后制造故障，让真实 Django 事务执行回滚。"""
+        """Create a fault after writing the actual audit row so the real Django transaction rolls back."""
         audit_id = write(alias, actor, action, *args, **kwargs)
         if action == "reset.delivered":
             raise RuntimeError("private-database-error-marker")

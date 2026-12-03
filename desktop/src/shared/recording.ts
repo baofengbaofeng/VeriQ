@@ -9,7 +9,8 @@ export type RecordingCandidate = {
     matches: number;
 };
 /**
- * 宿主搜索和渲染器显示使用同一定位器文字，所有已支持的策略都保留实际路径或角色及文本匹配方式。
+ * Host search and renderer display use the same locator text, and every supported strategy retains its actual path or
+ * role and text matching mode.
  */
 export function locatorLabel(locator: RecordingCandidate["locator"]): string {
     return locator.by === "role"

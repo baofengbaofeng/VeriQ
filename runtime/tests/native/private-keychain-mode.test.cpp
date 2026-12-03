@@ -1,6 +1,7 @@
 /**
- * 此测试直接执行专用钥匙串夹具共用的真实 POSIX 权限守卫，通过自有临时目录观察修改、拒绝与描述符释放；它不调用 Security
- * 框架，也不以 Linux 文件行为冒充任何实际 Mac 钥匙串验收结果。
+ * This test directly exercises the real POSIX permission guard shared by the dedicated keychain fixture, observing
+ * modification, rejection, and descriptor release through its own temporary directory; it does not call the Security
+ * framework, and does not pass off Linux file behavior as any actual Mac keychain acceptance result.
  */
 #include "private-keychain-mode.hpp"
 #include <cstdio>
@@ -12,22 +13,27 @@ using veriq::test::PrivateKeychainMode;
 using veriq::test::PrivateModeFailure;
 namespace {
 /**
- * 断言失败只携带调用点的公开源码行号，默认内建参数在调用处求值且不重复求值原布尔表达式；异常仍派生自原来的
- * runtime_error，既有捕获语义保持一致，不读取 errno 或暴露断言涉及的实际文件属性。
+ * An assertion failure carries only the public source line number of the call site, default built-in parameters are
+ * evaluated at the call site and do not re-evaluate the original boolean expression; the exception still derives from
+ * the original runtime_error, existing catch semantics remain consistent, and it does not read errno or expose the
+ * actual file attributes involved in the assertion.
  */
 struct AssertionFailure : std::runtime_error {
     const int line;
     /**
-     * 构造只保存断言调用处传入的公开行号并沿用原有固定异常标识，既不拼接表达式正文也不查询当前文件状态；上层诊断会将超
-     * 出有限范围的行号标为未知，避免将其他整数解释成源码位置。
+     * Construction only stores the public line number passed at the assertion call site and keeps the original fixed
+     * exception identifier; it neither concatenates the expression text nor queries the current file state. Upper-layer
+     * diagnostics mark line numbers outside the bounded range as unknown, avoiding interpreting other integers as
+     * source locations.
      */
     explicit AssertionFailure(int value) : std::runtime_error("GUARD_TEST_FAILED"), line(value) {}
 };
 void check(bool value, int line = __builtin_LINE()) { if (!value) throw AssertionFailure(line); }
 
 /**
- * 每个案例只拥有一个新建随机目录和固定测试成员，成功时逐一清除本案例已结算的对象；异常时保留现场而不递归猜测删除，因此
- * 未知失败不会扩大到其他测试目录或系统账户文件。
+ * Each case owns only one newly created random directory and fixed test members, and on success individually removes
+ * the objects already settled by this case; on an exception it preserves the scene without recursively guessing
+ * deletions, so an unknown failure does not spread to other test directories or system account files.
  */
 struct Area {
     std::string directory;
@@ -38,13 +44,16 @@ struct Area {
         directory = value;
     }
     /**
-     * 成员路径只由案例内部固定名称拼接，测试与被测守卫均不接受命令行路径或账户选择；额外名称仅用于制造同目录硬链接和可
-     * 确定顺序的替换对象，不能指向外部已有文件。
+     * Member paths are concatenated only from fixed names internal to the case, and neither the test nor the guard
+     * under test accepts command-line paths or account selection; extra names are used only to create same-directory
+     * hard links and deterministically ordered replacement objects, and must not point to existing external files.
      */
     std::string path(const char *name = "owned.keychain-db") const { return directory + "/" + name; }
     /**
-     * 新文件先由持有描述符核对类型、当前属主和单链接，随后才建立案例要求的模式；SGID 输入必须先属于当前普通身份的主组
-     * ，所有模式都在设置后精确复核，不能把 fchmod 返回成功误当成特殊位已经保留。
+     * A new file is first checked through the held descriptor for type, current owner, and single link, and only then
+     * is the mode required by the case established; an SGID input must first belong to the primary group of the current
+     * ordinary identity, and every mode is precisely rechecked after setting, so a successful fchmod return must not be
+     * mistaken for special bits having been retained.
      */
     void file(mode_t mode, const char *name = "owned.keychain-db") {
         const int fd = open(path(name).c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
@@ -62,8 +71,10 @@ struct Area {
                 check(owner == geteuid());
                 check(primaryGroup == getegid());
                 /**
-                 * 组调整仅限此处新建的 SGID 测试输入，目标来自当前主组且 UID 哨兵保持属主不变；原组已相等时不调用
-                 * fchown，调整必须先于 fchmod，以免所有权操作清除刚准备好的特殊权限位。
+                 * Group adjustment is limited to the SGID test input newly created here, the target comes from the
+                 * current primary group and the UID sentinel keeps the owner unchanged; fchown is not called when the
+                 * original group already matches, and the adjustment must precede fchmod so an ownership operation
+                 * does not clear the just-prepared special permission bits.
                  */
                 if (before.st_gid != primaryGroup) check(fchown(fd, static_cast<uid_t>(-1), primaryGroup) == 0);
                 struct stat grouped {};
@@ -86,8 +97,10 @@ struct Area {
             check((after.st_mode & 07777) == mode);
         } catch (...) {
             /**
-             * 准备过程中任一拒绝都先单次释放已打开描述符再重新抛出原异常，清理返回值不能替换主失败；errno 保留进入清理
-             * 时的值，关闭中断也不重试，成功路径的关闭检查则放在此捕获范围之外。
+             * Any rejection during preparation first releases the opened descriptor once and then rethrows the
+             * original exception, and the cleanup return value must not replace the primary failure; errno is
+             * preserved at its value when entering cleanup, a close interruption is not retried, and the close check
+             * on the success path is outside this catch scope.
              */
             const int saved = errno;
             (void)close(fd);
@@ -97,8 +110,9 @@ struct Area {
         check(close(fd) == 0);
     }
     /**
-     * 属性观察针对测试自身已经知道的成员执行不跟随链接的查询，断言只比较内存中的模式和时间字段；失败输出保持固定英文代
-     * 码，不把路径、属主编号或其他文件身份写入持续集成日志。
+     * Attribute observation performs a non-following query against members the test itself already knows, and
+     * assertions compare only in-memory mode and time fields; failure output keeps fixed English codes and does not
+     * write paths, owner numbers, or other file identities to continuous integration logs.
      */
     struct stat info(const char *name = "owned.keychain-db") const {
         struct stat value {};
@@ -106,8 +120,9 @@ struct Area {
         return value;
     }
     /**
-     * 成功清理按测试构造时的固定成员集合执行单次删除且检查返回值，目录成员使用 rmdir 处理；这不是递归清理器，出现未知
-     * 对象或失败时立即保留剩余现场并令整个测试执行失败。
+     * Successful cleanup performs a single deletion over the fixed member set from test construction and checks return
+     * values, handling directory members with rmdir; this is not a recursive cleaner, and on an unknown object or
+     * failure it immediately preserves the remaining scene and makes the whole test fail.
      */
     void finish() {
         for (const char *name : {"owned.keychain-db", "original", "alias"}) {
@@ -121,8 +136,9 @@ struct Area {
 };
 
 /**
- * 拒绝断言只接受实际守卫抛出的固定失败类型，不吞掉测试断言或标准库异常；因此案例的成功表示该阶段真实拒绝，而不是任意错
- * 误恰好中断了路径或模拟的系统调用返回失败。
+ * The rejection assertion accepts only the fixed failure type actually thrown by the guard and does not swallow test
+ * assertions or standard library exceptions; therefore a case's success means the phase genuinely rejected, not that
+ * an arbitrary error happened to interrupt a path or a simulated system call returned failure.
  */
 void refused(const std::function<void()> &action, int expectedError = 0) {
     bool observed = false;
@@ -134,8 +150,9 @@ void refused(const std::function<void()> &action, int expectedError = 0) {
 }
 
 /**
- * 描述符快照使用固定上限的真实 fcntl 查询而不依赖 Linux 的 proc 文件系统，空槽只接受 EBADF；案例在无后台线程的独立进程
- * 中执行，守卫的新描述符由最低空槽分配并落在此有界观察窗口内。
+ * The descriptor snapshot uses real fcntl queries with a fixed upper bound and does not depend on the Linux proc
+ * filesystem, and an empty slot only accepts EBADF; cases run in a standalone process with no background threads, and
+ * new guard descriptors are allocated from the lowest empty slot and fall within this bounded observation window.
  */
 std::vector<int> descriptors() {
     std::vector<int> result;
@@ -148,8 +165,10 @@ std::vector<int> descriptors() {
 }
 
 /**
- * 正向案例逐一验证原属主位原样保留以及组和其他用户权限全部移除，私有输入还比较修改时间证明未重复执行 chmod；成功显式关
- * 闭后才清理文件，因此也覆盖守卫正常路径的单次关闭行为。
+ * Positive cases verify one by one that the original owner bits are preserved unchanged and that group and other user
+ * permissions are all removed; for private input they also compare modification times to prove chmod was not executed
+ * again; the file is cleaned only after an explicit successful close, so this also covers the guard's single-close
+ * behavior on the normal path.
  */
 void validMode(mode_t initial) {
     Area area;
@@ -180,8 +199,9 @@ void validMode(mode_t initial) {
 }
 
 /**
- * 非常规成员由本案例以真实文件操作构造，拒绝发生在打开或修改目标之前并再次核对原始模式；符号链接、FIFO、目录、硬链接和
- * 特殊权限位各自独立执行，避免一个早期失败掩盖其他分支。
+ * Atypical members are constructed by this case with real file operations, the rejection occurs before opening or
+ * modifying the target and the original mode is rechecked; symbolic links, FIFOs, directories, hard links, and special
+ * permission bits each run independently, avoiding one early failure masking other branches.
  */
 void invalidMember(int kind) {
     Area area;
@@ -208,8 +228,9 @@ void invalidMember(int kind) {
 }
 
 /**
- * 父目录的权限和预期身份在创建文件前就必须满足策略，测试用错误预期 UID 覆盖身份拒绝而不切换账户；权限案例只改变自己的
- * 随机目录并在拒绝后恢复，以便明确清理已知测试对象。
+ * The parent directory permissions and expected identity must satisfy the policy before file creation, and the test
+ * uses a wrong expected UID to cover identity rejection without switching accounts; the permission case only changes
+ * its own random directory and restores it after rejection, so known test objects can be cleaned up explicitly.
  */
 void invalidParent(int kind) {
     Area area;
@@ -228,8 +249,10 @@ void invalidParent(int kind) {
 }
 
 /**
- * 分阶段 API 让测试在确定边界替换命名对象，无须竞争线程或 sleep；绑定之后的父目录和成员替换都须拒绝，修改之后才发生的
- * 替换也不能通过身份验证，且替代文件从不受到守卫的权限修改。
+ * The staged API lets the test replace named objects at deterministic boundaries without racing threads or sleep;
+ * parent directory and member replacement after binding must both be rejected, a replacement occurring only after
+ * modification also cannot pass identity verification, and the substitute file never receives permission changes from
+ * the guard.
  */
 void replacement(int kind) {
     Area area;
@@ -269,8 +292,10 @@ void replacement(int kind) {
 }
 
 /**
- * 异常释放案例分别在只持有父目录及同时持有文件时展开栈，真实缺失成员还检查即时 ENOENT；逻辑拒绝不得携带先前残留 errno
- * ，析构则必须保留进入异常清理时的原始错误号码。
+ * Exception release cases unwind the stack while holding only the parent directory and while holding both the
+ * directory and the file, and a genuinely missing member also checks the immediate ENOENT; a logical rejection must not
+ * carry a previously residual errno, while the destructor must preserve the original error number from when exception
+ * cleanup began.
  */
 void exceptionCleanup(int kind) {
     Area area;
@@ -291,8 +316,10 @@ void exceptionCleanup(int kind) {
 }
 
 /**
- * 失败输出只包含已完成数量、固定异常类别、断言公开源码行号及守卫本身捕获的 errno，其他异常不会读取进程残留错误码；这段
- * 诊断不推断当前案例名称或失败系统调用，也不打印异常正文及任何临时文件元数据。
+ * Failure output contains only the completed count, the fixed exception class, the public source line number of the
+ * assertion, and the errno captured by the guard itself; other exceptions do not read a residual process error code.
+ * This diagnostic does not infer the current case name or failing system call, and does not print exception text or any
+ * temporary file metadata.
  */
 enum class TestFailure { ASSERTION, GUARD, RUNTIME, STANDARD, UNKNOWN };
 int failureDiagnostic(int completed, TestFailure kind, int error = -1, int line = -1) {
@@ -312,8 +339,10 @@ int failureDiagnostic(int completed, TestFailure kind, int error = -1, int line 
 }
 
 /**
- * 独立入口执行固定有限案例集合并只输出通过数量或固定失败代码，不接受参数、不启动子进程；任何未预期异常都会立即终止剩余
- * 案例并保留当前临时对象，持续集成据此拒绝将部分通过视为验收。
+ * The standalone entry executes a fixed finite case set and outputs only the pass count or a fixed failure code,
+ * accepts no arguments, and starts no subprocesses; any unexpected exception immediately terminates the remaining cases
+ * and preserves the current temporary objects, and continuous integration rejects treating a partial pass as acceptance
+ * based on this.
  */
 int main() {
     int passed = 0;

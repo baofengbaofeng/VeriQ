@@ -1,4 +1,7 @@
-"""共享两组就绪测试的真实 HTTP 应用与响应检查，让存储策略只改变启动配置及各自替代的依赖边界。"""
+"""Share the real HTTP application and response checks between the two readiness test suites.
+
+Storage strategy only changes startup configuration and the dependency boundary each replaces.
+"""
 
 from collections import abc
 import contextlib
@@ -17,14 +20,19 @@ from srv.config import settings
 from srv.core import validation
 from srv.persistence.mysql_url import parse_mysql_url
 
-# 复用唯一守卫夹具，避免另造清库算法或绕过专用库检查；新应用只借用该夹具已经迁移的数据库句柄。
+# Reuse the single guard fixture, avoiding a separate database-reset algorithm or bypassing the
+# dedicated-database check; the new application only borrows the database handle the fixture has already migrated.
 site_fixture = runpy.run_path(str(pathlib.Path(__file__).parents[1] / "auth" / "conftest.py"))[
     "site"
 ]
 
 
 class ReadinessSite(TypedDict):
-    """只保留当前生产应用及其实际依赖的句柄，让故障注入和恢复操作始终指向同一轮夹具的独占资源。"""
+    """Keep only the handles of the current production application and its actual dependencies.
+
+    Fault injection and recovery operations then always target the exclusive resources of the same
+    fixture round.
+    """
 
     client: httpx.AsyncClient
     components: dict[str, Any]
@@ -35,7 +43,10 @@ class ReadinessSite(TypedDict):
 
 
 class ReadinessStorageOptions(TypedDict, total=False):
-    """允许测试在构造应用配置前选定存储策略，缺省字段交由生产模型填充并保持原有校验和失败行为。"""
+    """Allow tests to choose the storage strategy before constructing application settings.
+
+    Production models fill default fields, preserving existing validation and failure behavior.
+    """
 
     artifact_backend: Literal["FILE", "S3"]
     artifact_s3_bucket: str
@@ -47,7 +58,8 @@ class ReadinessStorageOptions(TypedDict, total=False):
     readiness_s3_object_size: int
 
 
-# 返回的启动器只接收待校验的存储选项；异步上下文按原顺序管理监听器、探针及应用后台任务。
+# The returned launcher accepts only storage options to validate; the async context manages the listener,
+# probes, and application background tasks in their original order.
 type ReadinessServer = abc.Callable[
     [ReadinessStorageOptions], contextlib.AbstractAsyncContextManager[ReadinessSite]
 ]
@@ -59,26 +71,35 @@ def create_readiness_server(
     static_package: pathlib.Path,
     tmp_path: pathlib.Path,
 ) -> ReadinessServer:
-    """每轮启动真实生产 HTTP 应用并预建隔离制品根，沿用静态安装库存而不修改生产探针或返回结果。
+    """Start the real production HTTP application and pre-create an isolated artifact root each round.
 
-    认证夹具先在真实隔离库迁移并创建 Installation；这里不伪造数据库成功，不需要管理员会话。
-    FILE 根在启动前创建，因为正式探针禁止静默创建丢失的目录。首次探针仍由各测试的实际 HTTP 请求触发。
-    端口由系统分配，避免与复用夹具的固定认证端口冲突。客户端仅替代外部 TLS 终结，不启动浏览器。
-    收尾等待监视器工作结束后再归还共享数据库，避免线程和连接池跨越 pytest 的事件循环。
+    Reusing the static installed inventory without changing production probes or returned results.
 
-    runpy 返回既有 site 定义，pytest 仍负责它的正常建立和拆除，不在这里重复手动调用夹具。
-    新应用与 site 共用 Database，故必须先关闭本应用监视器，最后才让 site 释放连接池。
-    生产配置使用 site 的同一专用 DSN，迁移目标与探测目标不会因第二套环境变量而分离。
-    固定的合成加密密钥只满足应用配置，探针没有创建或读取任何业务密文。
-    HTTP 客户端不发送 Cookie，因而健康检查的成功不能来自认证绕过或管理员身份。
-    static_package 仅替换包资源定位，生产 load_published_site 仍校验真正落盘的库存与摘要。
-    字典同时保留文件根和数据库句柄，故障注入能精确修改当前应用实际使用的那个依赖。
-    关闭 reset_dispatcher 只回收此应用拥有的后台任务，不触碰外部服务或其它测试实例。
+    The authentication fixture first migrates on the real isolated database and creates the Installation; this fixture
+    does not fake database success and needs no administrator session. The FILE root is created before startup because
+    the formal probe forbids silently creating a missing directory. The first probe is still triggered by each test's
+    actual HTTP request. The system assigns the port, avoiding conflict with the fixed authentication port of the reused
+    fixture. The client replaces only external TLS termination and starts no browser. Teardown waits for monitor work to
+    finish before returning the shared database, so threads and connection pools do not cross pytest's event loop.
+
+    runpy returns the existing site definition, and pytest still handles its normal setup and teardown; do not manually
+    invoke the fixture again here. The new application shares the Database with site, so this application's monitor must
+    close first, and only then may site release the connection pool. Production settings use site's same dedicated DSN,
+    so migration and probe targets cannot diverge through a second set of environment variables. Fixed synthetic
+    encryption keys only satisfy application settings; probes create or read no business ciphertext. The HTTP client
+    sends no Cookie, so health-check success cannot come from an authentication bypass or administrator identity.
+    static_package replaces only package-resource resolution; production load_published_site still validates the
+    inventory and digests actually written to disk. The dictionary retains both the file root and database handle so
+    fault injection can precisely modify the dependency the current application actually uses. Closing reset_dispatcher
+    reclaims only background tasks owned by this application, touching no external service or other test instance.
     """
 
     @contextlib.asynccontextmanager
     async def launch(storage: ReadinessStorageOptions) -> abc.AsyncIterator[ReadinessSite]:
-        """在进入上下文时构造设置并绑定回环端口，退出时等待应用拥有的探针结束再归还共享数据库连接。"""
+        """Construct settings and bind a loopback port on context entry.
+
+        On exit, wait for application-owned probes to finish before returning the shared database connection.
+        """
         database = site[1]
         artifacts = tmp_path / "readiness-artifacts"
         artifacts.mkdir()
@@ -109,7 +130,10 @@ def create_readiness_server(
 
 
 def _json_strings(payload: object) -> abc.Iterator[str]:
-    """遍历解码后的对象键与字符串叶节点，数组继续逐项展开，防止转义内容在嵌套结构中绕过隐私筛查。"""
+    """Traverse decoded object keys and string leaves, continuing to expand arrays item by item.
+
+    This prevents escaped content from bypassing the privacy scan in nested structures.
+    """
     pending = [payload]
     while pending:
         value = pending.pop()
@@ -123,7 +147,10 @@ def _json_strings(payload: object) -> abc.Iterator[str]:
 
 
 def _assert_private_absent(surfaces: abc.Iterable[str], private: tuple[str | None, ...]) -> None:
-    """先逐个扫描正文与响应头，解码后再扫描嵌套键和值；一旦发现配置片段即以固定消息终止诊断。"""
+    """Scan the body and response headers one by one first, then scan nested keys and values after decoding.
+
+    On finding any configuration fragment, terminate diagnostics with a fixed message.
+    """
     for surface in surfaces:
         if any(value and value in surface for value in private):
             pytest.fail("Health response exposed private configuration", pytrace=False)
@@ -134,7 +161,10 @@ def health_payload(
     config: settings.Settings,
     markers: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """筛查原始正文、响应头与解码字符串，所有健康别名在模式或字段断言前都遵守同一条诊断脱敏顺序。"""
+    """Screen raw body, response headers, and decoded strings.
+
+    All health aliases follow the same diagnostic-redaction order before schema or field assertions.
+    """
     dsn = config.database_url.get_secret_value()
     parsed = parse_mysql_url(dsn)
     url = urlsplit(dsn)
@@ -150,7 +180,8 @@ def health_payload(
         *markers,
     )
     _assert_private_absent((response.text, *response.headers.values()), private)
-    # HTTP 头名不区分大小写，扫描前对两侧取相同的小写形式；正文和头值仍使用原始精确匹配。
+    # HTTP header names are case-insensitive, so lowercase both sides before scanning; bodies and header
+    # values still use exact original matching.
     header_markers = tuple(value.lower() for value in private if value)
     _assert_private_absent((name.lower() for name in response.headers), header_markers)
 
@@ -158,7 +189,8 @@ def health_payload(
         payload: object = response.json()
     except (ValueError, RecursionError):
         payload = None
-    # 离开解码异常处理后再发出固定失败，避免原始 JSON 文档附着在异常上下文并随诊断一起输出。
+    # Emit the fixed failure after leaving the decode exception handler, avoiding the raw JSON document
+    # attaching to the exception context and being printed with diagnostics.
     if not isinstance(payload, dict):
         pytest.fail("Health response did not contain a JSON object", pytrace=False)
     _assert_private_absent(_json_strings(payload), private)
@@ -177,22 +209,29 @@ def assert_public_response(
     failed: str | None = None,
     markers: tuple[str, ...] = (),
 ) -> None:
-    """核对完整五项依赖与标准信封，并用固定失败消息报告潜在泄漏，避免断言重写再次打印私有配置内容。
+    """Verify all five dependencies and the standard envelope, and report potential leaks with fixed failure messages.
 
-    正常结果必须精确包含五个布尔值；故障场景仅允许指定依赖变为 false，其余真实检查仍需成功。
-    校验现有 HealthDTOEnvelope，禁止多出任意异常字段。缓存头保持 no-store，代理不应持久缓存运行状态。
-    敏感项只在测试进程内比较；若泄漏，输出固定诊断而不把发现的私有地址、路径或口令放进失败日志。
+    Assertion rewriting does not print private configuration content again.
 
-    顶层只允许 data 与 requestId，避免新增异常诊断键绕过 checks 的精确相等断言。
-    状态码与 data.status 同时比较，防止只改 JSON 文本却仍让负载均衡器把故障实例判为成功。
-    Schema 校验约束字段类型，完整字典相等还约束字段数量和每个探针的独立取值。
-    DSN 整串检查覆盖完整连接地址，另外提取口令，覆盖驱动只返回密码片段的泄漏方式。
-    FILE 根路径单独检查，因为文件系统异常通常不会携带数据库 DSN 或加密密钥。
-    两个合成密钥也参与比较，避免响应错误地序列化 Settings 的秘密字段。
-    私有值不作为 assert 的操作数，pytest 的表达式展开不能因检测到泄漏而再次回显秘密。
-    这里不检查服务日志或原始 Trace，HTTP 正文没有泄漏不能被推断为所有证据通道均已安全。
-    解析前筛查原始正文和响应头，解码后筛查键和值，模式验证与请求号断言都在两次筛查之后执行。
-    字段布局未知或同时违反多个规则时，也必须优先给出固定消息，不能让模式错误抢先公开额外字段。
+    A normal result must contain exactly five booleans; a fault scenario may set only the named dependency to false
+    while the other real checks must still succeed. Validate the existing HealthDTOEnvelope and forbid any extra
+    unexpected field. The cache header stays no-store so proxies do not persist runtime state. Sensitive items are
+    compared only inside the test process; on a leak, emit fixed diagnostics without putting the discovered private
+    address, path, or password into the failure log.
+
+    The top level allows only data and requestId, preventing a new unexpected diagnostic key from bypassing checks'
+    exact-equality assertion. The status code and data.status are compared together, preventing a change to JSON text
+    that still lets a load balancer judge a faulty instance as successful. Schema validation constrains field types, and
+    full dictionary equality also constrains field count and each probe's independent value. Checking the entire DSN
+    string covers the full connection address; extracting the password separately covers leaks where the driver returns
+    only a password fragment. The FILE root path is checked separately because filesystem exceptions usually do not
+    carry the database DSN or encryption keys. Both synthetic keys also participate in comparison, preventing the
+    response from serializing Settings secret fields incorrectly. Private values are not operands of assert, so pytest
+    expression expansion cannot echo a secret again after detecting a leak. This does not check service logs or raw
+    traces; no leak in the HTTP body cannot be inferred to mean all evidence channels are safe. Screen the raw body and
+    response headers before parsing, and keys and values after decoding; schema validation and request-id assertions
+    both run after the two screenings. When field layout is unknown or multiple rules are violated at once, a fixed
+    message must still take priority, and a schema error must not be allowed to disclose extra fields first.
     """
     payload = health_payload(response, config, markers)
     checks = dict.fromkeys(("database", "mysqlVersion", "schema", "static", "storage"), True)
@@ -210,7 +249,11 @@ def assert_public_response(
 async def assert_legacy_ready(
     context: ReadinessSite, ready: bool, markers: tuple[str, ...] = ()
 ) -> None:
-    """历史就绪保留独立的成功与错误信封，先筛查注入标记和私有配置，再核对请求号关联及完整正文。"""
+    """Legacy readiness keeps separate success and error envelopes.
+
+    Screen injected markers and private configuration first, then verify request-id correlation and
+    the complete body.
+    """
     response = await context["client"].get("/api/v1/health/ready")
     payload = health_payload(response, context["config"], markers)
     request_id = response.headers["x-request-id"]
@@ -230,7 +273,10 @@ async def assert_legacy_ready(
 
 
 async def assert_live_aliases(context: ReadinessSite, markers: tuple[str, ...]) -> None:
-    """依赖故障已经生效时两个存活入口仍返回各自的精确信封，避免只凭共同的状态码掩盖旧客户端回归。"""
+    """When a dependency fault is already active, both liveness entry points still return their exact envelopes.
+
+    Preventing a shared status code from masking legacy-client regressions.
+    """
     for path, schema, data in (
         ("/health/live", "HealthDTOEnvelope", {"status": "ok", "checks": {"process": True}}),
         ("/api/v1/health/live", "LivenessDTOEnvelope", {"alive": True}),

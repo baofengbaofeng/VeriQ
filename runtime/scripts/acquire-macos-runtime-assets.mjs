@@ -8,8 +8,11 @@ import {
 import { InputReader, decode } from "./runtime-payload-tree.ts";
 
 /**
- * 资产工具只接受冻结的显式且各出现一次的参数，所有宿主路径必须绝对而候选名由核心入口核可移植规则；不从环境变量、网络或
- * 隐式工作目录补齐来源，成功 stdout 只包含完整封存结果 JSON，诊断只用稳定英文分类。
+ * The asset tool accepts only frozen, explicit arguments that each appear once; every host path
+ * must be absolute, while candidate names follow the portable rules checked by the core entry
+ * point. It fills in no source from environment variables, the network, or an implicit working
+ * directory. Successful stdout contains only the complete sealed-result JSON, and diagnostics use
+ * stable English classifications only.
  */
 function flags(args) {
     const names = ["--arch", "--source", "--input-root", "--output-parent", "--candidate"],
@@ -31,8 +34,10 @@ function flags(args) {
     return values;
 }
 /**
- * 外层输入 JSON 复用原 reader 的 held FD、无链接祖先、四 MiB 实际长度与身份收尾策略，不另造宽松解析；核心入口随后同步复
- * 制字节并核固定来源与身份，外层读取不授予后续执行或布局信任。
+ * The outer input JSON reuses the original reader's held FD, link-free ancestry, four MiB
+ * actual-length, and identity finalization policy, and no looser parsing is introduced. The core
+ * entry point then synchronously copies the bytes and verifies the fixed source and identity; outer
+ * reading grants no trust for subsequent execution or layout.
  */
 async function input(path) {
     const reader = new InputReader(dirname(path), controller.signal, []);
@@ -42,8 +47,11 @@ async function input(path) {
     return bytes;
 }
 /**
- * 信号处理只取消当前自有文件与流，首个信号启动五秒关闭期限，二次信号或期限到达明确报告 INCOMPLETE；CLI 不执行或转发信号
- * 给任何归档程序，SIGKILL 和断电不属于可确认清理范围，未确认 writer 的目录保留。
+ * Signal handling cancels only the current owned files and streams. The first signal starts the
+ * five-second shutdown deadline, and a second signal or the deadline expiry explicitly reports
+ * INCOMPLETE. The CLI neither executes nor forwards signals to any archive program; SIGKILL and
+ * power loss are outside the confirmable-cleanup scope, and a directory with an unconfirmed writer
+ * is retained.
  */
 const controller = new AbortController();
 let exit = 0,

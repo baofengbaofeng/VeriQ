@@ -1,11 +1,12 @@
 /**
- * 本文件按认领与心跳请求的发出时刻和到达时刻（单调时钟）换算本地停机截止，扣除完整往返时延并预留一秒，
- * 绝不去对照设备墙钟（LeaseGrant）。
+ * This file converts the local stop deadline from the monotonic clock times at which claim and heartbeat requests are
+ * sent and received, deducting the complete round trip and reserving one second, and never compares against the device
+ * wall clock (LeaseGrant).
  */
 
 /**
- * 公开接口 LeaseGrant 描述平台下发的租约窗口，字段含 serverTime、leaseExpiresAt 与 leaseDurationMs，
- * 只供本地换算（LeaseGrant）。
+ * The public interface LeaseGrant describes the lease window issued by the platform, with the fields serverTime,
+ * leaseExpiresAt, and leaseDurationMs, intended only for local conversion (LeaseGrant).
  */
 export interface LeaseGrant {
     serverTime: string;
@@ -14,9 +15,11 @@ export interface LeaseGrant {
 }
 
 /**
- * 公开函数 leaseDeadline 用请求发出与响应到达的单调时刻换算停机截止；字段非法抛 INVALID_LEASE，预算耗尽抛
- * LEASE_BUDGET_EXHAUSTED（leaseDeadline）。
- * 时长非法、超过六十秒或预算在响应到达前已耗尽时分别抛出 INVALID_LEASE 与 LEASE_BUDGET_EXHAUSTED。
+ * The public function leaseDeadline converts the stop deadline from the monotonic times at which the request was sent
+ * and the response arrived; invalid fields throw INVALID_LEASE and an exhausted budget throws LEASE_BUDGET_EXHAUSTED
+ * (leaseDeadline).
+ * An invalid duration, more than sixty seconds, or a budget already exhausted before the response arrives throws
+ * INVALID_LEASE and LEASE_BUDGET_EXHAUSTED respectively.
  */
 export function leaseDeadline(grant: LeaseGrant, requestStarted: number, responseReceived: number): number {
     const duration = Date.parse(grant.leaseExpiresAt) - Date.parse(grant.serverTime);
@@ -33,10 +36,8 @@ export function leaseDeadline(grant: LeaseGrant, requestStarted: number, respons
         responseReceived < requestStarted
     )
         throw new Error("INVALID_LEASE");
-    // 从发送时刻起算扣完整往返，延迟应答也会吃掉租约预算。预留一秒让监督器在服务端授权结束前完成停机与排空。Starting
-    // at send time deducts the complete roundtrip,
-    // including delayed responses. A one-second reserve allows the supervisor to stop before the server authorization
-    // ends.
+    // Deduct the complete round trip starting at send time, so a delayed response also consumes lease budget. The
+    // one-second reserve lets the supervisor finish stopping and draining before the server authorization ends.
     const deadline = requestStarted + Math.min(duration, grant.leaseDurationMs) - 1000;
     if (deadline <= responseReceived) throw new Error("LEASE_BUDGET_EXHAUSTED");
     return deadline;

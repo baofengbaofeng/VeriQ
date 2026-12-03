@@ -1,4 +1,8 @@
-"""将工作区资源的校验、进度与发布接入对话审阅，模型只收到业务标识与冻结摘要，真实编译继续由受管工作进程负责。"""
+"""Connect workspace resource validation, progress, and publishing to conversation review.
+
+The model receives only business IDs and frozen hashes; actual compilation stays with managed worker
+processes.
+"""
 
 from typing import Any
 
@@ -32,7 +36,10 @@ def _permission(kind: str) -> Permission:
 
 
 def _check_choice(action: dict[str, Any], context: dict[str, Any] | None) -> None:
-    """模型只能选择目录里投影过的草稿、员工点名的资源或已确认的资源回执，目录中的基准修订不可自动更新。"""
+    """The model may only choose projected drafts, employee-named resources, or confirmed receipts.
+
+    Catalog baseline revisions cannot be updated automatically.
+    """
     kind = action.get("type")
     if not isinstance(kind, str) or kind not in RESOURCE_LIFECYCLE_ACTIONS:
         raise _invalid()
@@ -57,7 +64,11 @@ def _check_choice(action: dict[str, Any], context: dict[str, Any] | None) -> Non
 
 
 def resource_lifecycle_tools(prepare: ToolHandler, progress: ToolHandler) -> dict[str, AgentTool]:
-    """注册无副作用的准备与查询入口，供应商工具形状只包含必要标识，员工确认仍由独立的事务接口处理。"""
+    """Register side-effect-free preparation and query entry points.
+
+    Provider tool shapes contain only necessary IDs, and employee confirmation is still handled by an
+    independent transactional endpoint.
+    """
     defs = _schema()["$defs"]
     ref = {"$ref": "#/$defs/Id"}
     common = {

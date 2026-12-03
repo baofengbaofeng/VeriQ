@@ -8,8 +8,9 @@ import "@veriq/web/desktop.css";
 import "./style.css";
 
 /**
- * 桌面入口先安装受限宿主传输再挂载共享业务视图，查询缓存属于本窗口并禁止隐式写操作重试；静态 CSS 和 worker 都由打包产
- * 物提供，页面启动不依赖控制平台在线。
+ * The desktop entry installs the restricted host transport before mounting the shared business view, and the query
+ * cache belongs to this window and forbids implicit write retries; static CSS and workers are provided by the build
+ * artifact, and page startup does not depend on the control platform being online.
  */
 installBrowserDiagnostics("desktop.renderer");
 installDesktopTransport();

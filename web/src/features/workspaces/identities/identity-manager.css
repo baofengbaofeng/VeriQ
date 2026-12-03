@@ -1,6 +1,8 @@
 /*
- * 认证分区采用 TailAdmin 的纵向标签布局，表单和已保存摘要占据右侧同一列，公共状态覆盖两列。
- * 未激活的面板保留当前工作区内的草稿，显式隐藏以免名义上不可见的控件仍被其他布局样式展示。
+ * The authentication section uses TailAdmin's vertical tab layout; the form and saved summary share
+ * the right column, while shared status spans both columns.
+ * Inactive panels keep drafts within the current workspace and are hidden explicitly so controls that
+ * are nominally invisible are not still shown by other layout styles.
  */
 .vq-identity-manager {
     display: grid;
@@ -55,9 +57,12 @@
 }
 
 /*
- * 认证适配器字段在同一行从顶部对齐，使下拉框及输入框不会因字段说明长短不同而上下错位。
- * 弹层沿用管理台 Default Dropdown 的边框和阴影，限定在本次启用该外观的选择框上。
- * 凭证目标使用两列，类型与凭证值使用三列；令牌占据右侧两列，账号和密码各占一列。
+ * Authentication adapter fields align at the top on the same row so dropdowns and inputs are not offset
+ * vertically by field hint lengths.
+ * The popover reuses the console's Default Dropdown border and shadow and is scoped to selects that
+ * opt into this appearance here.
+ * Credential targets use two columns and credential types/values use three; the token spans the right
+ * two columns, while account and password each take one.
  */
 .panel .vq-auth-adapter-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -94,7 +99,8 @@
     white-space: nowrap;
 }
 /*
- * 适配器和凭证共用管理台表头与分隔线，表格中保留紧凑的单元格边距，长版本标识由外层滚动区容纳。
+ * Adapters and credentials share the console table header and dividers; the table keeps compact cell
+ * padding, and long version identifiers are contained by the outer scroll area.
  */
 .vq-identity-table :is(th, td) {
     padding: 10px;
@@ -115,7 +121,8 @@
     width: min(560px, calc(100vw - 32px));
 }
 /*
- * 撤销确认保留两侧的滚动条空间，并为标签和等宽字体显示的完整版本编号预留列宽，长引用名称可以继续换行。
+ * The revoke confirmation reserves scrollbar space on both sides and column width for labels and the full
+ * monospaced version identifier; long reference names may still wrap.
  */
 .vq-dialog.vq-credential-revoke-dialog {
     width: min(480px, calc(100vw - 32px));
@@ -127,7 +134,8 @@
     white-space: nowrap;
 }
 /*
- * 详情两列保留较小值字体，通过字段之间的独立间距分隔较长的配置；只有版本号禁止断行，其他内容可以换行。
+ * The two detail columns keep the smaller value font and separate longer settings with spacing between
+ * fields; only the version number is prevented from wrapping, while other content may wrap.
  */
 .vq-identity-details {
     display: grid;

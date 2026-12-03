@@ -1,4 +1,7 @@
-"""使用与编译器相同的数据夹具确认服务端草稿入口接受合法结构，并将行值与树关系的业务验证留给现有可信编译环节。"""
+"""Use the same data fixtures as the compiler to confirm the server draft endpoint accepts valid structures.
+
+Leaving business validation of row values and tree relations to the existing trusted compilation step.
+"""
 
 import json
 from pathlib import Path
@@ -22,7 +25,10 @@ FIXTURES = json.loads(
 
 @pytest.mark.parametrize("fixture", FIXTURES, ids=[fixture["name"] for fixture in FIXTURES])
 def test_dataset_document_structure(fixture):
-    """标准资源校验应识别新版表格、树及空集合，但树行缺少序号或在表格附带树属性时须拒绝保存。"""
+    """Standard resource validation should recognize the new table, tree, and empty collection forms.
+
+    It must reject saving when a tree row lacks an order or a table carries tree attributes.
+    """
     content = {"kind": "DATASET", "document": fixture["document"]}
     if fixture.get("invalidStructure"):
         with pytest.raises(Problem) as error:
@@ -33,13 +39,19 @@ def test_dataset_document_structure(fixture):
 
 
 def test_legacy_dataset_document():
-    """上一个契约版本的正式示例依旧经过原资源入口验证，列声明和行仍保留在同一层级以兼容已发布资产。"""
+    """The previous contract version's formal sample still passes validation through the original resource endpoint.
+
+    Column declarations and rows remain at the same level to stay compatible with published assets.
+    """
     sample = ROOT / "fixtures/sample-workspace/assets/dataset.json"
     check_document("DATASET", json.loads(sample.read_text(encoding="utf-8")))
 
 
 async def _copy_fixture(site, content):
-    """复用真实工作区和发布接口准备冻结来源，使目标操作只接收版本标识而没有注入文档的测试捷径。"""
+    """Reuse the real workspace and publish endpoint to prepare a frozen source.
+
+    The target operation receives only a version identifier with no test shortcut that injects a document.
+    """
 
     client, db = site
     await setup(client)
@@ -59,7 +71,10 @@ async def _copy_fixture(site, content):
 
 
 async def test_copy_dataset_checks_both_workspaces(site):
-    """两个租户均有成员关系时分别撤去下载和编辑能力，确保列表和写入均在读取来源信息之前拒绝。"""
+    """When both tenants have membership, withdraw download and edit capability respectively.
+
+    Listing and writing are both rejected before reading source information.
+    """
     owner, _ = site
     content = json.loads((ROOT / "fixtures/sample-workspace/assets/dataset.json").read_text())
     route, _, body = await _copy_fixture(site, content)
@@ -86,7 +101,10 @@ async def test_copy_dataset_checks_both_workspaces(site):
 
 @pytest.mark.parametrize("legacy", [True, False])
 async def test_copy_dataset_is_independent(site, legacy):
-    """从已发布版本建立副本后修改源草稿，目标仍持有原内容；同键冲突和伪造来源均不能留下部分结果。"""
+    """After creating a copy from a published version, modify the source draft.
+
+    The target retains the original content; neither a duplicate key nor a forged source may leave partial results.
+    """
     client, db = site
     legacy_content = json.loads(
         (ROOT / "fixtures/sample-workspace/assets/dataset.json").read_text()
@@ -113,7 +131,8 @@ async def test_copy_dataset_is_independent(site, legacy):
         "total": 1,
         "totalPages": 1,
     }
-    # 先让来源草稿与已发布正文产生差异，使误读草稿的实现即使生成新的资源标识也无法通过内容断言。
+    # First make the source draft differ from the published body, so an implementation that misreads the
+    # draft cannot pass content assertions even if it generates a new resource identifier.
     assert (
         await client.put(source_path + "/draft", json={"revision": 1, "content": changed})
     ).status_code == 200
@@ -162,7 +181,10 @@ async def test_copy_dataset_is_independent(site, legacy):
 
 
 async def test_dataset_copy_discovery_paginates_only_source_dataset_versions(site):
-    """翻页只暴露指定工作区的数据集版本元信息，不能列出未发布草稿或其它类型，也不能复用另一来源的游标。"""
+    """Pagination exposes only dataset-version metadata of the specified workspace.
+
+    It cannot list unpublished drafts or other kinds, or reuse another source's cursor.
+    """
     client, db = site
     content = {"kind": "DATASET", "document": FIXTURES[0]["document"]}
     route, source_path, body = await _copy_fixture(site, content)

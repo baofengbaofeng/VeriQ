@@ -1,4 +1,7 @@
-"""员工 OAuth 保护的无状态 Streamable HTTP 入口，复用 SDK 的消息、协商与请求体上限。"""
+"""Employee OAuth-protected stateless Streamable HTTP entry point.
+
+It reuses the SDK's messages, negotiation, and request body limits.
+"""
 
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -42,19 +45,32 @@ type _CallToolHandler = Callable[[str, JsonObject], Awaitable[types.CallToolResu
 
 
 class _ToolRegistration(Protocol):
-    """锁定版 SDK 的两个工具装饰器注册后原样返回回调，此处仅声明本服务实际使用的异步签名。"""
+    """The pinned SDK's two tool decorators return callbacks unchanged after registration.
+
+    Only the async signatures this service actually uses are declared here.
+    """
 
     def list_tools(self) -> Callable[[_ListToolsHandler], _ListToolsHandler]:
-        """声明已验证工具目录的注册签名，以具体请求对象识别客户端发现并区分 SDK 内部刷新。"""
+        """Declare the registration signature of the verified tool catalog.
+
+        A concrete request object identifies client discovery and distinguishes SDK internal refresh.
+        """
         ...
 
     def call_tool(self, *, validate_input: bool) -> Callable[[_CallToolHandler], _CallToolHandler]:
-        """注册接收工具名和参数的异步回调，关闭 SDK 输入验证时由业务分派器校验并给出结构化错误。"""
+        """Register an async callback receiving the tool name and arguments.
+
+        With SDK input validation disabled, the business dispatcher validates and returns structured
+        errors.
+        """
         ...
 
 
 def create_mcp_app(settings: Settings, db: Database) -> Starlette:
-    """装配独立的 MCP ASGI 服务，逐次认证请求并管理该进程的本地编译 Worker。"""
+    """Assemble the standalone MCP ASGI service.
+
+    It authenticates each request and manages this process's local compilation workers.
+    """
     profile = settings.mcp
     if profile is None:
         raise ValueError("MCP is not configured")
@@ -71,7 +87,10 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
     server: Server = Server("VeriQ")
 
     async def audit_protocol(operation: str, status: int, actor_id: str | None = None) -> str:
-        """以固定协议名和结果状态登记发现或分派前的拒绝，审计只关联已核验身份及独立请求编号。"""
+        """Record discovery or pre-dispatch rejections with a fixed protocol name and result status.
+
+        The audit correlates only the verified identity and independent request ID.
+        """
         request_id = str(uuid4())
         with use_trace(inbound_trace({}, request_id)), audit_request():
             if actor_id is not None:
@@ -90,7 +109,11 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
 
     @cast(_ToolRegistration, server).list_tools()
     async def list_tools(request: types.ListToolsRequest) -> types.ListToolsResult:
-        """从同一份已验证目录生成工具定义，并由业务副作用类型确定只读提示，避免发现结果与分派约束分离。"""
+        """Generate tool definitions from the same verified catalog.
+
+        The business side-effect kind determines the read-only hint, keeping discovery and dispatch
+        constraints aligned.
+        """
         results = [
             types.Tool(
                 name=name,
@@ -101,14 +124,18 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
             )
             for name, tool in tools.items()
         ]
-        # SDK 注册时依据具体请求类型适配回调，内部刷新以空请求表示，只有实际客户端发现需要审计。
+        # At registration the SDK adapts the callback by concrete request type; internal refresh is
+        # represented by an empty request, and only actual client discovery needs auditing.
         if request is not None:
             await audit_protocol("list-tools", 200, selected_caller.get().identity.user_id)
         return types.ListToolsResult(tools=results)
 
     @cast(_ToolRegistration, server).call_tool(validate_input=False)
     async def call_tool(name: str, arguments: JsonObject) -> types.CallToolResult:
-        """为每次工具调用建立独立的请求标识，交由共用分派器验证契约，并返回携带相同标识的结构化结果。"""
+        """Create an independent request ID for each tool call and let the shared dispatcher validate contracts.
+
+        The returned structured result carries the same ID.
+        """
         started = monotonic()
         caller, request_id = selected_caller.get(), str(uuid4())
         with use_trace(inbound_trace({}, request_id)):
@@ -144,10 +171,16 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
     )
 
     class ProtectedEndpoint:
-        """以 ASGI 可调用对象承接 MCP 路由，保留 SDK 所需的原始收发通道及流响应控制权。"""
+        """Handle MCP routes as an ASGI callable that preserves the raw channel.
+
+        The raw send/receive channel and streaming response control the SDK needs are preserved.
+        """
 
         async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-            """先校验 Host、Origin 和员工授权再交给 SDK，完成本次请求后清除上下文中的员工身份。"""
+            """Validate Host, Origin, and employee authorization before handing off to the SDK.
+
+            The employee identity is cleared from the context after this request.
+            """
             request = Request(scope, receive)
 
             async def reject(
@@ -230,7 +263,11 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
                 selected_caller.reset(token)
 
     async def metadata(_request: Request) -> JSONResponse:
-        """资源发现只公布规范资源地址、登录签发方、员工作用域与 Bearer 传输方式，供客户端建立授权。"""
+        """Resource discovery publishes only the canonical resource URL and login issuer.
+
+        Employee scope and Bearer transport type are published too, letting clients establish
+        authorization.
+        """
         return JSONResponse(
             {
                 "resource": profile.resource_url,
@@ -242,7 +279,11 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
 
     @asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:
-        """先启动本地编译 Worker 再接收协议会话，逆序退出确保会话结束后才停止领取和回收正在运行的编译。"""
+        """Start local compilation workers before accepting protocol sessions.
+
+        Shutdown is reversed so claiming stops and running compilations are reclaimed only after
+        sessions end.
+        """
         from srv.execution.services.server_compilation import embedded_compilers
 
         async with embedded_compilers(db, settings), manager.run():

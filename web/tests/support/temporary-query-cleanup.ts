@@ -1,5 +1,7 @@
 /**
- * 临时查询只登记本页同源的真实创建回执，独立读取完整正文后原样交付，导航取消不能丢掉服务端已经提交的标识。
+ * Temporary queries register only same-origin real creation receipts from this page, read the full body
+ * independently, and deliver it unchanged; a navigation cancel must not lose an identifier the server
+ * already committed.
  */
 import type { APIResponse, Page, Response, Route } from "@playwright/test";
 import { withCleanup } from "./case-profile-cleanup.js";
@@ -12,7 +14,8 @@ const closedStatuses = [204, 404, 410];
 type Identity = { user?: { id?: string }; csrfToken?: string };
 
 /**
- * Playwright 的请求错误可包含认证头，JSON 解析异常也可能引用正文；清理仅发布固定阶段和状态，不保留原始异常链。
+ * Playwright request errors may contain authentication headers, and JSON parse failures may quote the body;
+ * cleanup publishes only fixed phases and statuses and never retains the original error chain.
  */
 async function safe<T>(operation: () => Promise<T>, message: string): Promise<T> {
     try {
@@ -79,7 +82,8 @@ export async function installTemporaryQueryCleanup(page: Page, origin: string, t
         if (closed) return route.abort();
         await tracked(
             (async () => {
-                // 手动安装可发生在登录之后；用创建请求自己的 Cookie 复核员工，不能借当前另一个会话推断创建归属。
+                // Manual installation can happen after sign-in; verify the employee with the creation request's
+                // own Cookie, and never infer creation ownership from another current session.
                 const token = await safe(
                     () => outgoing.headerValue("x-csrf-token"),
                     "Temporary query creation identity is unreadable",

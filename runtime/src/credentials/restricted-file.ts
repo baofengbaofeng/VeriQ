@@ -1,6 +1,8 @@
 /**
- * 受管理无桌面 Linux 服务可以明确选择私有文件密钥模式，但该模式不提供静态加密保护，也不能由桌面或保险库失败自动启用；
- * 后端只在核验指定服务 UID、真实持久挂载及私有目录后操作本产品有限密钥成员，不赋予控制平台信任。
+ * A managed headless Linux service may explicitly select the private-file key mode, but this mode provides no
+ * encryption-at-rest protection and cannot be enabled automatically by a desktop or vault failure; the backend operates
+ * on this product's bounded key members only after verifying the specified service UID, the real persistent mount, and
+ * the private directory, and does not grant control-plane trust.
  */
 import { open, lstat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -11,8 +13,10 @@ import type { VaultKeyBackend, VaultKeyScope, VaultBackendFailure, VaultMutation
 import type { CredentialOptions } from "./profile.ts";
 
 /**
- * 文件模式策略由可信服务启动入口明确构造，必须独立确认专用运行用户和不提供静态加密的性质；卷与档案只能是绝对数据路径，
- * 不能指定可执行程序，系统管理员仍需负责该账户专用性和外置卷的实际持久运维。
+ * The file-mode policy is explicitly constructed by the trusted service startup entry and must independently confirm
+ * the dedicated runtime user and the property that no encryption at rest is provided; the volume and profile can only
+ * be absolute data paths and cannot specify an executable, and the system administrator still remains responsible for
+ * the account's exclusivity and the actual persistent operation of the external volume.
  */
 export type ManagedFilePolicy = {
     mode: "restricted-file";
@@ -62,8 +66,10 @@ function unescapeMount(value: string): string {
     return value.replace(/\\(040|011|012|134)/g, (_all, octal: string) => String.fromCharCode(parseInt(octal, 8)));
 }
 /**
- * 挂载观察只读取当前命名空间的固定 proc 文件，按一兆字节上限完成而不相信伪文件的零长度 stat；
- * 选定卷必须恰为一个可写非内存挂载点，普通目录、容器可写层、重复遮蔽和根卷均不能冒充独立持久卷。
+ * The mount observation reads only the fixed proc file of the current namespace and completes under a one-megabyte
+ * limit without trusting the zero-length stat of a pseudo-file; the selected volume must be exactly one writable
+ * non-memory mount point, and an ordinary directory, container writable layer, duplicated overlay, or root volume
+ * cannot pass as an independent persistent volume.
  */
 async function mountedVolume(volume: string): Promise<Mount> {
     const handle = await open("/proc/self/mountinfo", "r");
@@ -144,8 +150,10 @@ function key(wire: string, scope: VaultKeyScope): Buffer {
     return result;
 }
 /**
- * 文件后端不会获得 OS vault 身份，原始随机密钥保存在同卷受限目录，因此密文载荷只复用现有完整性与事务格式；
- * 每次操作重查真实挂载与用户，读写删除均持密钥目录合作锁，不能覆盖已有确切版本或把提交不确定映射成成功。
+ * The file backend does not obtain an OS vault identity, and the raw random key is kept in a restricted directory on
+ * the same volume, so the ciphertext payload reuses only the existing integrity and transaction format; each operation
+ * re-checks the real mount and user, reads, writes, and deletes hold the key-directory cooperation lock, and it cannot
+ * overwrite an existing exact version or map an uncertain commit to success.
  */
 class RestrictedFileBackend implements VaultKeyBackend {
     private readonly directory: string;
@@ -189,8 +197,9 @@ class RestrictedFileBackend implements VaultKeyBackend {
         });
     }
     /**
-     * 读取仅解码指定档案与版本的原始三十二字节密钥并交付独立缓冲区，畸形内容和权限错误保持失败；
-     * 本模式的原始密钥可以由合法文件拥有者读取，因此任何调用方都不能把它描述成系统保险库或加密静态存储。
+     * Reads decode only the raw thirty-two-byte key of the specified profile and version and deliver an independent
+     * buffer, while malformed content and permission errors remain failures; the raw key of this mode can be read by
+     * the legitimate file owner, so no caller may describe it as a system vault or encrypted storage at rest.
      */
     async get(scope: VaultKeyScope, signal: AbortSignal): Promise<{ status: "ok"; key: Buffer } | VaultBackendFailure> {
         let member: string;
@@ -207,8 +216,10 @@ class RestrictedFileBackend implements VaultKeyBackend {
         })) as { status: "ok"; key: Buffer } | VaultBackendFailure;
     }
     /**
-     * 写入只接受新的精确版本与固定长度密钥，合作锁内发现既存成员就拒绝而不覆盖；原子文件发布复用现有刷新及未知提交处
-     * 理，取消后仍报告可能已提交，不能通过再次生成随机密钥掩盖第一次写入状态。
+     * Writes accept only a new exact version and a fixed-length key, and on finding an existing member under the
+     * cooperation lock they reject rather than overwrite; atomic file publication reuses the existing fsync and
+     * uncertain-commit handling, and after cancellation it still reports that the commit may have happened, and cannot
+     * mask the first write state by generating another random key.
      */
     async set(scope: VaultKeyScope, material: Buffer, signal: AbortSignal): Promise<VaultMutationResult> {
         let member: string;
@@ -232,8 +243,10 @@ class RestrictedFileBackend implements VaultKeyBackend {
         }) as Promise<VaultMutationResult>;
     }
     /**
-     * 删除只核验指定成员的完整范围与私有文件格式，未找到才报告 missing；调用方的凭据退休日志仍负责原密钥摘要和删除后的
-     * 实际缺失确认，单独本接口不会枚举其他档案、擦除整个目录或撤销控制平台设备。
+     * Deletion verifies only the complete scope of the specified member and the private file format, reporting missing
+     * only when not found; the caller's credential retirement journal still owns the original key digest and the actual
+     * post-deletion absence confirmation, and this interface alone does not enumerate other profiles, erase the whole
+     * directory, or revoke the control-plane device.
      */
     async delete(scope: VaultKeyScope, signal: AbortSignal): Promise<VaultMutationResult> {
         let member: string;
@@ -252,8 +265,10 @@ class RestrictedFileBackend implements VaultKeyBackend {
         }) as Promise<VaultMutationResult>;
     }
     /**
-     * 探测只证明当前时刻的用户、挂载身份和私有目录可访问，不声称外部卷在机器销毁后必然保留；服务部署者需要另外配置持久
-     * 生命周期，后端不会因探测失败搜索系统保险库或选择另一个可写目录继续运行。
+     * The probe only proves that the current user, mount identity, and private directory are accessible at this
+     * moment, and does not claim the external volume necessarily survives machine destruction; the service deployer
+     * must configure the persistence lifecycle separately, and the backend does not search the system vault or choose
+     * another writable directory to continue because a probe failed.
      */
     async probe(signal: AbortSignal): Promise<{ status: "ready" } | VaultBackendFailure> {
         return (await this.operation(signal, async () => ({ status: "ready" as const }))) as
@@ -262,8 +277,10 @@ class RestrictedFileBackend implements VaultKeyBackend {
     }
 }
 /**
- * 只有显式受管理无桌面 Linux 启动可以构造此凭据上下文，所有事实检查成功后才创建档案和密钥目录；函数不注册设备或授予
- * MANAGED 信任，也不能被桌面保险库故障路径调用作为自动降级，固定模式声明必须由调用者展示。
+ * Only an explicit managed headless Linux startup can construct this credential context, and the profile and key
+ * directory are created only after all fact checks succeed; the function does not enroll a device or grant MANAGED
+ * trust, cannot be called by the desktop vault failure path as an automatic degradation, and the fixed mode declaration
+ * must be shown by the caller.
  */
 export async function managedFileCredentials(input: ManagedFilePolicy): Promise<CredentialOptions> {
     const policy = Object.freeze({ ...input });

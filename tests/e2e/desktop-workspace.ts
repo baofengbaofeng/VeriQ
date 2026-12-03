@@ -3,8 +3,11 @@ import { expect, type _electron } from "../../desktop/tests/fixtures";
 type DesktopPage = Awaited<ReturnType<Awaited<ReturnType<typeof _electron.launch>>["firstWindow"]>>;
 
 /**
- * 选择控件的 DOM 事件不会等待 React 异步成员检查，测试必须观察宿主真实授权作用域和页面忙碌结束，才能发出后续云端操作。
- * 不直接调用内部选择方法或绕过工作区守卫，所有重登、恢复及新登记入口共用真实界面选择路径。
+ * Select-control DOM events do not wait for React's asynchronous membership check, so the test must observe the
+ * host's real authorization scope and the page finishing busy before issuing later cloud operations.
+ *
+ * Do not call internal selection methods directly or bypass workspace guards; all re-login, recovery, and
+ * new-enrollment entry points share the real UI selection path.
  */
 export async function selectDesktopWorkspace(page: DesktopPage, workspaceId: string): Promise<void> {
     const select = page.getByLabel("平台工作区 / Platform workspace");

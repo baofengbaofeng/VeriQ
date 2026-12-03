@@ -1,4 +1,7 @@
-"""在当前工作区对资源目录、依赖与发布记录查询取页，供员工 HTTP 和 MCP 共享同一数据范围。"""
+"""Page resource catalogs, dependencies, and publish records in the current workspace.
+
+Employee HTTP and MCP share the same data scope.
+"""
 
 from __future__ import annotations
 
@@ -33,7 +36,10 @@ _SEARCH_COLLATION = "utf8mb4_0900_as_cs"
 
 @dataclass(frozen=True)
 class ResourceFilters:
-    """用固定字段表达资产键、类型与状态的精确筛选，列表服务根据工作区范围统一应用这些查询条件。"""
+    """Express exact filters on asset key, kind, and state with fixed fields.
+
+    The list service applies these query conditions uniformly within the workspace scope.
+    """
 
     key: str | None = None
     kinds: tuple[str, ...] = ()
@@ -57,7 +63,11 @@ VERSION_OPTION_KINDS = {
 def version_option_header(
     identifier: str, resource_id: str, kind: str, number: int, name: str, key: str
 ) -> dict[str, Any]:
-    """选择器使用稳定版本标识和当前资源显示名，摘要不复制正文或把版本引用解释成工作区最新版本。"""
+    """The selector uses stable version IDs and the current resource display name.
+
+    The summary does not copy the body or interpret a version reference as the workspace's latest
+    version.
+    """
     return {
         "id": identifier,
         "resourceId": resource_id,
@@ -137,7 +147,10 @@ def _datasets(alias: str, workspace_id: str, ids: list[str]) -> dict[str, dict[s
 
 
 def catalog_summaries(alias: str, workspace_id: str, ids: list[str]) -> dict[str, dict[str, Any]]:
-    """计算同工作区元素目录的已存草稿摘要与不同来源资源的引用数，不查询任何草稿正文。"""
+    """Count stored draft summaries and references from different source resources.
+
+    The scope is the same workspace element catalog; no draft body is queried.
+    """
     from srv.accounts.models import EmployeeRow
     from srv.resources.models import ResourceDependencyRow, ResourceDraftRow
 
@@ -177,14 +190,20 @@ def catalog_summaries(alias: str, workspace_id: str, ids: list[str]) -> dict[str
 
 
 def workspace_resources(alias: str, workspace_id: str) -> QuerySet[ResourceRow]:
-    """按已授权的工作区编号创建资源查询，供详情、反向依赖和目录使用相同的范围谓词。"""
+    """Create a resource query by authorized workspace ID.
+
+    Details, reverse dependencies, and catalogs use the same scope predicate.
+    """
     from srv.resources.models import ResourceRow
 
     return ResourceRow.objects.using(alias).filter(workspace_id=workspace_id)
 
 
 def get_workspace_resource(alias: str, workspace_id: str, resource_id: str) -> ResourceRow:
-    """仅在当前已获授权的工作区按业务编号查找资源，其他工作区记录等同于缺失。"""
+    """Find the resource by business ID only in the currently authorized workspace.
+
+    Records in other workspaces count as missing.
+    """
     resource = workspace_resources(alias, workspace_id).filter(business_id=resource_id).first()
     if resource is None:
         raise Problem(404, "RESOURCE_NOT_FOUND", "Resource not found")
@@ -192,7 +211,10 @@ def get_workspace_resource(alias: str, workspace_id: str, resource_id: str) -> R
 
 
 def get_workspace_draft(alias: str, workspace_id: str, resource_id: str) -> ResourceDraftRow:
-    """在一个明确工作区及父资源下读取当前可编辑草稿，父资源归属由调用方在同一事务内核对。"""
+    """Read the current editable draft under one explicit workspace and parent resource.
+
+    The caller checks parent ownership in the same transaction.
+    """
     from srv.resources.models import ResourceDraftRow
 
     row = (
@@ -206,7 +228,10 @@ def get_workspace_draft(alias: str, workspace_id: str, resource_id: str) -> Reso
 
 
 def workspace_versions(alias: str, workspace_id: str) -> QuerySet[ResourceVersionRow]:
-    """按包含资源和依赖的工作区限定已发布版本，精确读取时由调用方进一步按父资源匹配。"""
+    """Limit published versions by workspace including resources and dependencies.
+
+    Exact reads are further matched by parent resource by the caller.
+    """
     from srv.resources.models import ResourceVersionRow
 
     return ResourceVersionRow.objects.using(alias).filter(workspace_id=workspace_id)
@@ -215,7 +240,10 @@ def workspace_versions(alias: str, workspace_id: str) -> QuerySet[ResourceVersio
 def get_workspace_version(
     alias: str, workspace_id: str, resource_id: str, version_id: str
 ) -> ResourceVersionRow:
-    """工作区、父资源和不可变版本三者同时匹配时返回已发布记录，拒绝借用其他资源的版本编号。"""
+    """Return the published record only when workspace, parent resource, and immutable version all match.
+
+    Version IDs borrowed from other resources are rejected.
+    """
     row = (
         workspace_versions(alias, workspace_id)
         .filter(resource_id=resource_id, business_id=version_id)
@@ -227,7 +255,10 @@ def get_workspace_version(
 
 
 def resource_metadata(resource: ResourceRow) -> dict[str, str]:
-    """导出当前资源头的已发布版本指针和公开元数据，隐藏创建幂等键和请求摘要等内部字段。"""
+    """Export the current resource header's published version pointer and public metadata.
+
+    Internal fields such as the creation idempotency key and request digest are hidden.
+    """
     result = {
         "id": resource.business_id,
         "workspaceId": resource.workspace_id,
@@ -242,7 +273,10 @@ def resource_metadata(resource: ResourceRow) -> dict[str, str]:
 
 
 def draft_representation(row: ResourceDraftRow) -> dict[str, Any]:
-    """以当前草稿的可编辑内容、修订和更新时间构造编辑视图，并按同一个文档计算可比对的摘要。"""
+    """Build the edit view from the current draft's editable content, revision, and update time.
+
+    Compute a comparable digest from the same document.
+    """
     return {
         "resourceId": row.resource_id,
         "revision": row.revision,
@@ -253,7 +287,10 @@ def draft_representation(row: ResourceDraftRow) -> dict[str, Any]:
 
 
 def resource_version_representation(version: ResourceVersionRow) -> dict[str, Any]:
-    """导出不可变发布版本的公开元数据和冻结正文，提供给在同一事务内验证过父资源的调用方。"""
+    """Export the immutable published version's public metadata and frozen body.
+
+    It is provided to callers that verified the parent resource in the same transaction.
+    """
     return {
         "id": version.business_id,
         "resourceId": version.resource_id,
@@ -289,7 +326,10 @@ def list_resources(
     *,
     summaries: bool = False,
 ) -> dict[str, Any]:
-    """按空间、类型、状态和字面关键词计算资源目录及稳定页，可为当前页附加草稿汇总而不读取正文。"""
+    """Compute the resource catalog and a stable page by space, kind, state, and literal keyword.
+
+    Draft summaries may attach to the current page without reading bodies.
+    """
     resources = workspace_resources(alias, workspace_id)
     if filters.key is not None:
         resources = resources.filter(key=filters.key)
@@ -334,7 +374,10 @@ def _add_summaries(
 def list_resource_dependents(
     alias: str, workspace_id: str, resource_id: str, page: Page
 ) -> dict[str, Any]:
-    """以本工作区目标资源的全部发布版本反查依赖方，避免在搜索和分页结果中显示空间外的资源。"""
+    """Reverse-look up dependents from all published versions of the target resource in this workspace.
+
+    Resources outside the space are kept out of search and paging results.
+    """
     from srv.resources.models import ResourceDependencyRow
 
     versions = workspace_versions(alias, workspace_id)
@@ -356,7 +399,10 @@ def list_resource_dependents(
 def list_resource_versions(
     alias: str, workspace_id: str, resource_id: str, page: Page, *, include_content: bool
 ) -> dict[str, Any]:
-    """对本工作区指定资源的版本号和业务标识搜索分页，工具摘要只查固定元数据列且跳过正文。"""
+    """Search and page version numbers and business IDs for the specified resource in this workspace.
+
+    Tool summaries query only fixed metadata columns and skip bodies.
+    """
     versions = workspace_versions(alias, workspace_id).filter(resource_id=resource_id)
     versions = _search_versions(versions, page.q, "business_id", "version_no").order_by(
         "version_no"
@@ -399,7 +445,7 @@ def _search_versions(
 
 
 def workspace_version_options(alias: str, workspace_id: str) -> QuerySet[ResourceVersionRow]:
-    """已发布选项的版本行与其外键关联的父资源均需位于同一个已获授权的工作区。"""
+    """The published option's version row and its linked parent resource must share one workspace."""
     return workspace_versions(alias, workspace_id).filter(resource__workspace_id=workspace_id)
 
 
@@ -412,7 +458,10 @@ def list_resource_version_options(
     resource_id: str | None = None,
     exclude_archived: bool = False,
 ) -> dict[str, Any]:
-    """以当前工作区和父资源范围筛选版本选择项，使用稳定分页且仅在精确父资源筛选时附带摘要。"""
+    """Filter version options by current workspace and parent resource scope.
+
+    Stable paging applies, and summaries attach only when filtering by an exact parent resource.
+    """
     versions = workspace_version_options(alias, workspace_id)
     if resource_id:
         versions = versions.filter(resource_id=resource_id.lower())

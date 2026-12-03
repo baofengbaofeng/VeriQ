@@ -1,6 +1,7 @@
 /**
- * 工作区与成员邀请的中英文文案按实际管理流程组织，翻译只改变可见标签、状态和操作说明；空间标识、角色枚举、邀请凭证及后
- * 端请求仍由原有授权接口独立处理。
+ * The Chinese/English strings for workspaces and member invitations follow the actual management flow; translation
+ * changes only visible labels, states, and operation descriptions. Space IDs, role enums, invitation credentials,
+ * and backend requests are still handled independently by the existing authorization APIs.
  */
 export const workspacesMessages: Record<string, readonly [string, string]> = {
     "Role permissions": ["角色权限", "Role permissions"],

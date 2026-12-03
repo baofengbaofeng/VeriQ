@@ -1,4 +1,7 @@
-"""从已注册的 Django 模型核查当前工作区制品引用，仅回收能在有限预算内确认无持有者的内联字节。"""
+"""Check current workspace artifact references through registered Django models.
+
+Only inline bytes whose lack of holders is confirmed within a bounded budget are reclaimed.
+"""
 
 from collections.abc import Iterator
 from datetime import timedelta
@@ -44,14 +47,18 @@ BINARY_LEAVES = {
 
 
 class IncompleteGraph(ValueError):
-    """引用闭包不能完整证明时使用稳定原因代替业务载荷和路径，调用方仅把原因写入最小审计行并保留全部候选，
-    不把未知格式当成没有子引用的普通叶子节点。
+    """Use a stable reason instead of business payload and paths when the reference closure is unprovable.
+
+    The caller writes only the reason to a minimal audit row and keeps all candidates, never treating
+    an unknown format as an ordinary leaf with no child references.
     """
 
 
 def references(value: Any, *, depth: int = 0) -> set[str]:
-    """保守收集 JSON 键值及文本中出现的全部十六进制内容摘要，实际不是制品引用的哈希只会额外保护内容；
-    超过嵌套边界或非可移植值导致闭包不可证明，不能安静忽略。
+    """Conservatively collect every hex content digest in JSON keys, values, and text.
+
+    Hashes that are not actual artifact references merely protect extra content; exceeding nesting
+    bounds or non-portable values make the closure unprovable and must not be silently ignored.
     """
     if depth > 64:
         raise IncompleteGraph("depth")
@@ -76,7 +83,10 @@ def references(value: Any, *, depth: int = 0) -> set[str]:
 
 
 def _reference_tables() -> Iterator[tuple[type[models.Model], dict[str, str], list[str]]]:
-    """按现行 ORM 注册的物理表和列识别工作区摘要与 JSON 引用根，保留无需下载原字节的查询范围。"""
+    """Identify workspace digests and JSON reference roots from current ORM-registered tables and columns.
+
+    The query scope avoids downloading raw bytes.
+    """
     for table in apps.get_models():
         if table._meta.managed or table is ArtifactRow:
             continue
@@ -96,7 +106,10 @@ def _reference_tables() -> Iterator[tuple[type[models.Model], dict[str, str], li
 
 
 def archive_pinned(alias: str, bundle: BundleRow) -> bool:
-    """检查同工作区的其他已定稿记录和活跃冻结闭包是否仍引用该归档摘要，任一匹配都会保留原字节。"""
+    """Check whether other finalized records and active frozen closures in the workspace reference the archived digest.
+
+    Any match keeps the original bytes.
+    """
     for model, hashes, _ in _reference_tables():
         preserve_uploads = model._meta.db_table in {
             "veriq_attempt_uploads",
@@ -140,7 +153,11 @@ def archive_pinned(alias: str, bundle: BundleRow) -> bool:
 
 
 def _roots(alias: str, workspace: str, settings: Settings) -> tuple[set[str], set[str], int]:
-    """先在数据库汇总真实匹配行数与列的字节数，在预算允许后才加载引用字段，避免扫描撑大进程内存。"""
+    """First aggregate the real matching row count and column byte size in the database.
+
+    Reference fields load only when the budget allows, preventing scans from inflating process
+    memory.
+    """
     roots: set[str] = set()
     strong: set[str] = set()
     row_budget = settings.lifecycle_graph_max_rows
@@ -203,7 +220,11 @@ def _roots(alias: str, workspace: str, settings: Settings) -> tuple[set[str], se
 
 
 def protected_closure(alias: str, workspace: str, settings: Settings) -> set[str]:
-    """遍历每个已核验引用直到查清完整闭包，遇到未知类型、缺失强引用或预算耗尽时保留可能涉及的字节。"""
+    """Traverse every verified reference until the full closure is known.
+
+    On an unknown type, missing strong reference, or exhausted budget, bytes that may be involved are
+    retained.
+    """
     roots, strong, byte_budget = _roots(alias, workspace, settings)
     protected: set[str] = set()
     pending = list(roots)
@@ -269,7 +290,10 @@ def protected_closure(alias: str, workspace: str, settings: Settings) -> set[str
 def expire_cache(
     alias: str, actor: str, settings: Settings, workspace: str, limit: int, cursor: str
 ) -> tuple[int, bool, str | None]:
-    """在安装事务内清除已证明不可达的到期内联字节，保留原存储身份和墓碑以支持审计及重复维护。"""
+    """Clear proven-unreachable expired inline bytes in the installation transaction.
+
+    The original storage identity and tombstone are kept for audit and repeat maintenance.
+    """
     if cursor and not DIGEST.fullmatch(cursor):
         raise Problem(400, "INVALID_CURSOR", "Cache retention cursor is invalid")
     current = database_utc(alias)

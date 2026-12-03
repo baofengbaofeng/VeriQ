@@ -6,7 +6,10 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("INVALI
 export const desktopApiOrigin = `http://127.0.0.1:${port}`;
 
 /**
- * 独立端口必须在 Electron 首次恢复会话前写入本轮自建档案，避免短暂访问默认开发平台；未覆盖端口时沿用原始默认行为。
+ * An independent port must be written into this round's self-created profile before Electron first restores a session.
+ *
+ * This avoids briefly reaching the default development platform; without a port override, the original default
+ * behavior is kept.
  */
 export async function desktopTestProfile(prefix: string): Promise<string> {
     const profile = await realpath(await mkdtemp(prefix));

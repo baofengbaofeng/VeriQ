@@ -1,4 +1,7 @@
-"""原生设备入口认证当前凭据并处理轮换与注销，安装写锁协调凭据代际和经过认证的审计归属。"""
+"""The native device entry authenticates the current credential and handles rotation and logout.
+
+The installation write lock coordinates credential generations and authenticated audit attribution.
+"""
 
 from collections.abc import Callable
 from datetime import timedelta
@@ -47,7 +50,10 @@ def _credential(token: RuntimeTokenRow, secret: str) -> dict[str, str]:
 def issue_native_runtime_token(
     request: Request, binding: RuntimeBindingRow, secret: str | None = None
 ) -> dict[str, str]:
-    """在已授权的安装事务内为绑定设备签发二十四小时凭据，持久化摘要并在当前响应交付明文。"""
+    """Issue a twenty-four-hour credential to the bound device within the authorized installation transaction.
+
+    Persist the digest, and deliver the plaintext in the current response.
+    """
     state = native_state(request)
     secret = secret or token_urlsafe(32)
     issued = now()
@@ -101,12 +107,18 @@ class _Empty(RequestSerializer[dict[str, Any]]):
 
 
 class DeviceInfo(NativeMachineAPIView):
-    """当前设备凭据只读取绑定设备和工作区的公开投影，安装锁使读取和并发注销按同一顺序生效。"""
+    """The current device credential reads only the public projection of the bound device and workspace.
+
+    The installation lock makes reads and concurrent logout take effect in the same order.
+    """
 
     lock_installation_on_read = True
 
     def get(self, request: Request) -> Response:
-        """核对当前代凭据后返回设备资料和工作区内授权名单，设备主体的响应管理权限固定为关闭。"""
+        """After verifying the current-generation credential, return device details and the workspace grant list.
+
+        The device subject's response management permission is fixed off.
+        """
         binding, _ = require_native_device(request, request.headers.get("Authorization", ""))
         binding.can_manage = False
         grants = RuntimeGrantRow.objects.using(native_state(request).alias).filter(
@@ -116,10 +128,16 @@ class DeviceInfo(NativeMachineAPIView):
 
 
 class DeviceRotate(NativeMachineAPIView):
-    """轮换在同一安装写锁内撤销旧代并签发新代，恢复已提交结果时核对旧凭据、原请求和替代凭据。"""
+    """Rotation revokes the old generation and issues a new one within the same installation write lock.
+
+    Recovering a committed result checks the old credential, original request, and replacement credential.
+    """
 
     def post(self, request: Request) -> Response:
-        """校验轮换正文，空正文生成新凭据，传入请求编号与替代凭据时按两者的持久关联恢复轮换。"""
+        """Validate the rotation body; an empty body generates a new credential, and when a request ID.
+
+        Replacement credential are provided, recover the rotation from their persistent association.
+        """
         data = self.body(request, "DeviceRotationRequest", _Rotation)
         authorization = request.headers.get("Authorization", "")
         if not data:
@@ -158,10 +176,16 @@ class DeviceRotate(NativeMachineAPIView):
 
 
 class DeviceLogout(NativeMachineAPIView):
-    """原生注销撤销本次请求的设备凭据，保留设备所在工作区绑定并将撤销审计归属到已认证设备。"""
+    """Native logout revokes this request's device credential, preserves the device's workspace binding.
+
+    Attributes the revocation audit to the authenticated device.
+    """
 
     def post(self, request: Request) -> Response:
-        """验证空请求对象和当前设备凭据，在同一事务写入凭据撤销与归属审计，成功返回空对象。"""
+        """Validate the empty request object and current device credential, write credential revocation.
+
+        Attribution audit in the same transaction, and return an empty object on success.
+        """
         self.body(request, "EmptyObject", _Empty)
         binding, token = require_native_device(request, request.headers.get("Authorization", ""))
         _revoke_token(request, binding, token)
@@ -169,7 +193,10 @@ class DeviceLogout(NativeMachineAPIView):
 
 
 def device_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将设备自身查询、轮换与注销注册为生产 Django 的方法回调，各回调沿用机器主体认证边界。"""
+    """Register the device's own query, rotation, and logout as production Django method callbacks.
+
+    Each reusing the machine-subject authentication boundary.
+    """
     return {
         ("device-info", "GET"): DeviceInfo.as_view(),
         ("device-rotate", "POST"): DeviceRotate.as_view(),

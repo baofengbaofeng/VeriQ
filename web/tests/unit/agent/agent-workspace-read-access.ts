@@ -1,5 +1,6 @@
 /**
- * 使用真实查询缓存验证工作区与所有者的隔离，并确认失效的授权快照不能撤销或恢复另一代许可。
+ * Use a real query cache to verify workspace and owner isolation, and confirm that a stale authorization
+ * snapshot cannot revoke or restore another generation's permission.
  */
 import { strict as assert } from "node:assert";
 import { test } from "node:test";

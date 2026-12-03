@@ -38,7 +38,8 @@ export function browserLog(level: LogLevel, tag: LogInput["tag"], fields: LogInp
             }),
         );
     } catch {
-        // 诊断失败必须保留调用方原有结果，此处吞掉输出错误，避免再次调用已包装的控制台接口而递归产生日志。
+        // Diagnostics failures must preserve the caller's original result; swallow output errors here to avoid
+        // re-entering the wrapped console interface and recursively producing logs.
     }
 }
 

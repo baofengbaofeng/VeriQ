@@ -1,4 +1,7 @@
-"""将证明确认的设备主体与当前尝试授权连接起来，复用现行设备绑定、工作区范围和发起人策略。"""
+"""Connect the device principal confirmed by proof to current attempt authorization.
+
+Current device binding, workspace scope, and initiator policy are reused.
+"""
 
 from rest_framework.request import Request
 
@@ -9,7 +12,10 @@ from srv.transport.native_control import native_state
 
 
 def native_attempt_header_proof(request: Request) -> CredentialProofTransport:
-    """从公开设备授权头读取令牌、租约及围栏，交给共用解析器校验格式并沿用既有证明错误码。"""
+    """Read the token, lease, and fence from public device authorization headers.
+
+    Hand them to the shared parser for format validation, reusing existing proof error codes.
+    """
     return CredentialProofTransport.parse(
         request.headers.get("Authorization", ""),
         request.headers.get("X-VeriQ-Lease-Token", ""),
@@ -25,7 +31,11 @@ def require_native_attempt(
     active: bool = True,
     requester: bool = True,
 ) -> AttemptAuthority:
-    """登记已认证设备及绑定工作区，在同一数据库事务验证原尝试、租约、围栏与可选发起人资格。"""
+    """Register the authenticated device and bound workspace.
+
+    Verify the original attempt, lease, fence, and optional initiator eligibility in the same
+    database transaction.
+    """
     binding, _ = require_native_device(request, proof.authorization)
     return verify_attempt(
         native_state(request).alias, binding, attempt_id, proof, active=active, requester=requester

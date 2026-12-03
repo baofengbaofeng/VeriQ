@@ -57,7 +57,8 @@ const scopedRoutes = new Map<string, UiAction>([
 ]);
 
 /**
- * 浏览器原始路径只在本地匹配固定页面类型，返回的动作及作用域不包含路径原文、参数或片段。
+ * The raw browser path is matched locally against fixed page types only; the returned action and scope contain
+ * no raw path, parameters, or fragment.
  */
 export function browserAuditRoute(value: string): { action: UiAction; scoped: boolean } | undefined {
     const path = value.toLowerCase().replace(/\/$/, "");
@@ -89,12 +90,14 @@ function readEvent(value: string | null, id: string): UiEvent | undefined {
                 : {}),
         };
     } catch {
-        // 本地记录解码失败时略过该事件，发送批次只接收通过固定动作、结果和时间检查的事件投影。
+        // If decoding the local record fails, skip the event; outgoing batches accept only event projections that
+        // pass the fixed-action, outcome, and time checks.
     }
 }
 
 /**
- * 事件按员工和编号分键保存，多窗口可以重新发送同一事件而不覆写同一员工的其他待送达记录。
+ * Events are keyed by employee and ID, so multiple windows can resend the same event without overwriting the same
+ * employee's other pending-delivery records.
  */
 export class UiAuditQueue {
     private readonly prefix: string;
@@ -120,7 +123,8 @@ export class UiAuditQueue {
                 this.storage.setItem(this.prefix + event.id, JSON.stringify(event));
                 return;
             } catch {
-                // 浏览器存储写入被拒绝后，事件改存本窗口的有界内存队列，本次会话仍可继续向服务器补传。
+                // After the browser rejects a storage write, the event moves to this window's bounded in-memory
+                // queue so the session can keep backfilling events to the server.
             }
         }
         if (this.volatile.size < 1000) this.volatile.set(event.id, event);
@@ -140,7 +144,8 @@ export class UiAuditQueue {
                 }
             }
         } catch {
-            // 读取浏览器存储出错时仍保留内存中的事件，将已收集记录按时间和事件编号排序后分批发送。
+            // If reading browser storage fails, keep the in-memory events and send the collected records in
+            // batches sorted by time and event ID.
         }
         return {
             accountId: this.accountId,
@@ -166,7 +171,8 @@ export class UiAuditQueue {
             try {
                 this.storage?.removeItem(this.prefix + id);
             } catch {
-                // 确认批次后即使本地删除失败，后续重放仍使用原事件编号，已经落账的记录由服务端按事件编号去重。
+                // After a batch is acknowledged, even if local deletion fails, later replays still use the original
+                // event ID; the server deduplicates already-recorded entries by event ID.
             }
         }
         return true;

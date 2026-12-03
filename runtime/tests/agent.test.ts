@@ -163,8 +163,10 @@ test("an installation missing its native launcher fails closed without compiling
     const root = await mkdtemp(join(tmpdir(), "veriq-t10-no-launcher-"));
     try {
         /**
-         * 缺守护程序的安装夹具仍保留完整真实源码布局与外部依赖解析，避免单独复制入口后先因其间接模块缺失而失败；仅不提
-         * 供 build 下的原生 launcher，断言必须实际到达业务派生前的正式能力检查。
+         * The installation fixture without a guardian still keeps the complete real source layout and external
+         * dependency resolution, so copying only the entry point does not fail first on missing indirect modules;
+         * only the native launcher under build is omitted, and the assertion must actually reach the formal
+         * capability check before business derivation.
          */
         await cp(new URL("../src", import.meta.url), join(root, "src"), { recursive: true });
         await symlink(fileURLToPath(new URL("../node_modules", import.meta.url)), join(root, "node_modules"), "dir");
@@ -187,7 +189,8 @@ test("an installation missing its native launcher fails closed without compiling
 });
 
 /**
- * 真实本机套接字保留旧运行标志和进程号，并接收有限暂停及处置状态；通过同一带随机 nonce 的连接仍可发起停止。
+ * The real local socket retains the old run flag and process ID and receives bounded pause and disposition
+ * states; a stop can still be initiated through the same connection carrying a random nonce.
  */
 test("nonce status carries maintenance fields without changing the stop operation", async (t) => {
     const { agentControl, serveAgentControl } = await import("../src/agent/control.ts");
@@ -462,7 +465,8 @@ test("only a committed closure for the pending UUID permits a durably published 
         id === oldId
             ? Response.json({ code: closed, details: { clientRequestId: id } }, { status: 409 })
             : new Response(null, { status: 204 });
-    // 已确认关闭后、写新 UUID 前重启；本地没有发布成功的新请求，网络上只能看见旧 UUID。
+    // Restart after the closure is confirmed but before the new UUID is written; locally no new request was
+    // published, so only the old UUID is visible on the network.
     let checks = 0;
     const interrupted = t.mock.method(options.supervisor, "checkStorageAdmission", async () => {
         if (++checks === 2) throw new Error("INTERRUPTED_AFTER_CLOSE");

@@ -1,4 +1,7 @@
-"""在调用方当前事务校验并书写工作区执行计划，REST 和审批提交共享修订与冻结选择边界。"""
+"""Validate and write workspace execution plans in the caller's current transaction.
+
+REST and approval submission share revision and frozen-selection boundaries.
+"""
 
 from __future__ import annotations
 
@@ -49,7 +52,10 @@ def check_plan_write(
     data: dict[str, Any],
     current: ExecutionPlanRow | None,
 ) -> None:
-    """在已确认编辑权限后核对期望修订、活动发布来源以及当前员工对选定设备的派发资格。"""
+    """After confirming edit permission, check the expected revision and active publish sources.
+
+    Also check the current employee's dispatch eligibility for the selected devices.
+    """
     from srv.execution.services.dispatch_orm import check_runtime_dispatch
 
     workspace_id = workspace.business_id
@@ -74,7 +80,10 @@ def write_workspace_plan(
     *,
     resolve: bool = False,
 ) -> ExecutionPlanRow:
-    """保存仍可使用的计划选择和最新修订，要求解析时可复用完全匹配且仍活动的已保存计划。"""
+    """Save the still-usable plan selection and latest revision.
+
+    Resolution must be able to reuse a fully matching, still-active saved plan.
+    """
     from srv.operations.domain_audit_orm import record_domain_audit
 
     check_plan_write(alias, employee, workspace, data, current)
@@ -122,7 +131,10 @@ def write_workspace_plan(
 def archive_workspace_plan(
     alias: str, employee: str, plan: ExecutionPlanRow, revision: int
 ) -> ExecutionPlanRow:
-    """以调用方已核验的员工身份归档原修订，保留此前的运行记录并在同一事务写入审计。"""
+    """Archive the original revision under the caller-verified employee identity.
+
+    Earlier run records are retained and the audit is written in the same transaction.
+    """
     from srv.operations.domain_audit_orm import record_domain_audit
 
     editor = "USER:" + employee

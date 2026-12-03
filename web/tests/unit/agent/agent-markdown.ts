@@ -1,5 +1,6 @@
 /**
- * 在真实 Chromium 中挂载会话使用的 Markdown 组件，核对文本格式和显式链接，并观察渲染是否主动请求远程资源。
+ * Mount the Markdown component used by conversations in real Chromium, verify text formatting and explicit
+ * links, and observe whether rendering actively requests remote resources.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -13,7 +14,8 @@ test("Agent Markdown renders formatting and links without loading remote assets"
     const entry = "virtual:agent-markdown-test";
     const moduleId = `\0${entry}`;
     const temporaryTable = "/src/features/temporary-tables/temporary-table.tsx";
-    // 使用生产依赖编译实际组件并放入浏览器空页，保持测试独立于工作区、后端和模型供应商夹具。
+    // Compile the actual component with production dependencies and place it in an empty browser page, keeping
+    // the test independent of workspace, backend, and model-provider fixtures.
     const fixture = await build({
         root,
         configFile: false,

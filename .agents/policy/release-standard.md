@@ -1,100 +1,139 @@
 # Release Standard
 
-- [发行、配置与回滚](#1-发行配置与回滚)
-- [原生与跨平台要求](#2-原生与跨平台要求)
+- [Release, Configuration and Rollback](#1-release-configuration-and-rollback)
+- [Native and Cross-Platform Requirements](#2-native-and-cross-platform-requirements)
 
-## 1. 发行、配置与回滚
+## 1. Release, Configuration and Rollback
 
-约束服务端/桌面/引擎发行物的完整性、可追溯与安全默认配置，降低错误发布与不可回滚风险。
+Define the integrity, traceability and secure default configuration of server/desktop/engine artifacts, reducing the risk
+of erroneous releases and failed rollbacks.
 
-### 1.1 构建完整性
+### 1.1 Build Integrity
 
-- 生产服务端：Web check/build → 安全 stage 到 `static/dist` → wheel；缺 `index.html` 或清单则失败。
-- 正式产物须含迁移、版本资料、校验和/SBOM/NOTICE 所需输入；禁止手工塞未知文件进发行目录。
-- 默认完整测试；跳过测试必须带原因，且不得把结果标为已验证正式发行。
-- 锁文件冻结安装；构建宿主与目标 ABI/OS 差异须被显式处理（wheelhouse、原生二进制按目标出）。
+- Production server: Web check/build → secure stage into `static/dist` → wheel; fail if `index.html` or the manifest is
+  missing.
+- Formal artifacts must contain migrations, version data, and the inputs needed for checksums/SBOM/NOTICE; never manually
+  stuff unknown files into the release directory.
+- Full tests by default; skipping tests must carry a reason and the result must not be labeled a verified formal release.
+- Frozen-lockfile installation; differences between the build host and target ABI/OS must be handled explicitly
+  (wheelhouse, native binaries built per target).
 
-### 1.2 身份与晋升
+### 1.2 Identity and Promotion
 
-- 引擎/候选包身份（版本、hash、批准状态）不可静默覆盖；晋升走独立流程。
-- 桌面升级与回滚由用户手动启动已核验的安装程序，须验证签名并兼容数据库、本地日志和旧引擎。不得借更新强制取消业务执行。见 [Runtime 分发 ADR](../../docs/decisions/0021-运行时发行与原生边界.md)。
-- 升级、回滚与卸载均把准备中的 `startupId`、正在执行的任务、在线 Worker、未知或隔离进程视为忙。替换或卸载文件前须取得同一次操作的真实停止证明。进程名扫描仅用于发现应拒绝的情况，不构成停止证明；禁止按名称强杀进程。
-- 配置与构建产物不得混入密钥；`release.json` 等元数据须诚实标记测试是否跳过。
+- Engine/candidate package identity (version, hash, approval state) must not be silently overwritten; promotion follows a
+  separate process.
+- Desktop upgrades and rollbacks are started manually by the user with a verified installer, must verify signatures and
+  must be compatible with the database, local logs and the old engine. Do not force-cancel business execution through an
+  update. See [Runtime Distribution ADR](../../docs/decisions/0021-运行时发行与原生边界.md).
+- Upgrades, rollbacks and uninstalls treat a `startupId` being prepared, an executing task, an online Worker, and an
+  unknown or isolated process as busy. Obtain a real stop proof for the same operation before replacing or uninstalling
+  files. Process-name scanning is only for discovering cases that should be rejected and does not constitute a stop proof;
+  never force-kill processes by name.
+- Configuration and build artifacts must not contain secrets; metadata such as `release.json` must truthfully mark whether
+  tests were skipped.
 
-### 1.3 配置安全默认
+### 1.3 Secure Configuration Defaults
 
-- 默认拒绝不安全模式（例如关闭鉴权、允许任意 CORS、关闭签名校验）。
-- 配置项须校验类型与取值范围；错误配置在启动/doctor 阶段失败，而不是带病运行。
-- 区分开发与生产配置；生产不得依赖开发 HMR 代理或可写源码树。
+- Reject insecure modes by default (for example disabling authentication, allowing any CORS, disabling signature
+  verification).
+- Configuration items must be validated for type and value range; misconfiguration fails at startup/doctor rather than
+  running while unhealthy.
+- Separate development and production configuration; production must not depend on a development HMR proxy or a writable
+  source tree.
 
-### 1.4 回滚与备份
+### 1.4 Rollback and Backup
 
-- 数据库迁移的回滚/前进策略在发布前写明；无法自动回滚时须有人工步骤与数据风险说明。
-- 备份恢复演练对象包括库与制品存储配置；恢复后须再跑迁移版本一致性检查。
-- 桌面卸载默认保留外置历史和配置，并文档化所保留的用户数据。升级失败不得静默清空凭证。
+- Document the rollback/forward strategy for database migrations before release; when automatic rollback is impossible,
+  provide manual steps and a data-risk description.
+- Backup recovery drills include the database and artifact storage configuration; after recovery, re-run the migration
+  version consistency check.
+- Desktop uninstall preserves external history and configuration by default, and documents the retained user data. A
+  failed upgrade must not silently wipe credentials.
 
-### 1.5 运行时运维接口
+### 1.5 Runtime Operations Interfaces
 
-- 保留期清理、租约回收等走认证维护接口；有界批次 + 幂等 + `hasMore`。
-- 无内部 Cron；外部调度配置示例与健康监控随部署资料提供。
+- Retention cleanup, lease reaping and similar operations go through authenticated maintenance interfaces; bounded
+  batches + idempotency + `hasMore`.
+- No internal Cron; external scheduling configuration examples and health monitoring are provided with the deployment
+  materials.
 
-### 1.6 检查清单
+### 1.6 Checklist
 
-- [ ] 产物清单、hash、许可声明齐全且与锁文件一致
-- [ ] 未把跳过测试的包标为正式验证
-- [ ] 配置默认安全；启动校验失败关闭
-- [ ] 回滚/备份风险已文档化
-- [ ] 桌面升级或回滚有发布者签名和兼容性核验；替换或卸载文件前有本次操作的停止证明
+- [ ] Artifact manifest, hashes and license declarations are complete and consistent with the lockfile
+- [ ] Packages that skipped tests are not labeled formally verified
+- [ ] Configuration is secure by default; startup validation fails closed
+- [ ] Rollback/backup risks are documented
+- [ ] Desktop upgrade or rollback has publisher signatures and compatibility verification; files are not replaced or
+  uninstalled without a stop proof for this operation
 
-## 2. 原生与跨平台要求
+## 2. Native and Cross-Platform Requirements
 
-约束桌面/Runtime 在各 OS 上的进程、凭据、文件系统与停止证明，避免用单一平台假设冒充全平台正确。
+Define the processes, credentials, filesystem and stop proof of the desktop/Runtime on each OS, preventing a
+single-platform assumption from masquerading as cross-platform correctness.
 
-### 2.1 目标矩阵
+### 2.1 Target Matrix
 
-| 目标 | 要求 |
+| Target | Requirements |
 | --- | --- |
-| macOS 15+ x64 / arm64 | 最高优先；宿主原生 Chrome；真实架构验收；Rosetta 不能代替另一架构结论 |
-| Windows 11 x64 | 必须交付；Server 验证不能自动等同 Win11 安装验收 |
-| Ubuntu 24.04 x64 | 必须交付 |
-| 服务端 Linux x64 | 控制面无 Node/Chrome 运行时依赖 |
+| macOS 15+ x64 / arm64 | Highest priority; host-native Chrome; real-architecture acceptance; Rosetta cannot replace a conclusion for the other architecture |
+| Windows 11 x64 | Must be delivered; Server verification is not automatically equivalent to Win11 installation acceptance |
+| Ubuntu 24.04 x64 | Must be delivered |
+| Server Linux x64 | Control plane has no Node/Chrome runtime dependency |
 
-每平台分别构建与验收；禁止「在 A 平台绿了就声称 B 支持」。
+Build and accept each platform separately; never "claim B is supported because A is green".
 
-业务 Playwright 浏览器在目标环境默认启用适用的沙箱，验收须提供实际启动、有界面与无界面运行及同一 Attempt 的停止证据。Electron 界面沙箱证据不能代替业务浏览器证据。宿主缺少必要授权时 doctor 须明确说明，不得放宽全局沙箱策略。见 [Runtime 分发 ADR](../../docs/decisions/0021-运行时发行与原生边界.md)。
+The business Playwright browser enables the applicable sandbox in the target environment by default, and acceptance must
+provide evidence of actual launch, headed and headless runs, and stop proof for the same Attempt. Electron UI sandbox
+evidence cannot replace business browser evidence. When the host lacks the necessary authorization, doctor must state it
+explicitly and must not relax the global sandbox policy. See
+[Runtime Distribution ADR](../../docs/decisions/0021-运行时发行与原生边界.md).
 
-### 2.2 进程命名与监督
+### 2.2 Process Naming and Supervision
 
-- 真实 OS 进程名：`veriq` / `veriq_agent` / `veriq_runner`（及 Windows `.exe`）。
-- Electron 内嵌 Node ≠ 锁定 Node 24 执行引擎；测试浏览器 ≠ 桌面 UI Chromium。
-- Linux / Windows：全后代停止范围 `FULL_DESCENDANT_TREE`（subreaper / Job 等经核实机制）。
-- macOS：`CONTROLLED_WORKER_BROWSER`；不确定则隔离；禁止写成 `DRAINED` 全树证明。
-- 各平台仅在该 Attempt 的持久状态证明从未派生执行进程时，才可在停止回执中使用 `NO_PROCESS_SPAWNED`。`SPAWNING` 状态不明时不得使用。枚举值见[共享契约 Schema](../../packages/contracts/schemas/platform-v1.schema.json)。
-- 不得以 PID 扫描、窗口关闭、裸退出码单独作为完整停止回执。
+- Real OS process names: `veriq` / `veriq_agent` / `veriq_runner` (and Windows `.exe`).
+- Electron embedded Node ≠ the pinned Node 24 execution engine; test browser ≠ desktop UI Chromium.
+- Linux/Windows: full-descendant stop scope `FULL_DESCENDANT_TREE` (subreaper / Job and similar verified mechanisms).
+- macOS: `CONTROLLED_WORKER_BROWSER`; when uncertain, isolate; never write it as a `DRAINED` whole-tree proof.
+- On each platform, `NO_PROCESS_SPAWNED` may be used in a stop receipt only when that Attempt's persistent state proves it
+  never spawned an execution process. Do not use it when the `SPAWNING` state is unclear. For enum values see the
+  [shared contract schema](../../packages/contracts/schemas/platform-v1.schema.json).
+- PID scanning, window closing or a bare exit code must not alone constitute a complete stop receipt.
 
-### 2.3 凭据与私有存储
+### 2.3 Credentials and Private Storage
 
-- 默认使用各平台批准的系统保险库，大型载荷使用批准的加密信封并将密钥存入保险库。Windows Credential Manager、Linux Secret Service、macOS Keychain 等方案须按规格选择并验证。保险库锁定、不可用或故障时须失败关闭，禁止明文回退。
-- 仅受管理的无桌面 Linux 服务可逐次显式选择 `restricted-file` 并确认其不提供静态加密。须使用专用非 root UID 与外置持久卷，核验卷和所有者、`0700` 私有目录与 `0600` 密钥文件。桌面没有此入口，保险库故障不得触发切换。此模式不授予设备 `MANAGED` 信任。参见[显式服务文件模式](../../docs/本机凭据管理.md#显式服务文件模式--explicit-managed-file-mode)。
-- Darwin 等平台须考虑扩展 ACL 等超出简单 `0600` 的威胁。
-- Cookie / 密钥文件权限与所有者检查须在目标 OS 验证；不要假设 POSIX 权限模型处处成立。
+- Use the system vault approved for each platform by default, and use an approved encryption envelope for large payloads
+  with the key stored in the vault. Solutions such as Windows Credential Manager, Linux Secret Service and macOS Keychain
+  must be selected and verified per the specification. When the vault is locked, unavailable or failing, fail closed;
+  plaintext fallback is prohibited.
+- Only an explicitly managed headless Linux service may select `restricted-file` explicitly for each instance and confirm
+  that it provides no encryption at rest. Use a dedicated non-root UID and an external persistent volume, and verify the
+  volume and owner, the `0700` private directory and the `0600` key files. The desktop has no such entry point, and a vault
+  failure must not trigger a switch. This mode does not grant the device `MANAGED` trust. See
+  [explicit managed file mode](../../docs/本机凭据管理.md#显式服务文件模式--explicit-managed-file-mode).
+- On platforms such as Darwin, consider threats beyond simple `0600`, such as extended ACLs.
+- Cookie/key file permissions and owner checks must be verified on the target OS; do not assume the POSIX permission model
+  holds everywhere.
 
-### 2.4 文件系统与路径
+### 2.4 Filesystem and Paths
 
-- 拒绝路径穿越与任意链接跟随（按平台规则）；Mac `.app` 内符号链接策略须显式设计，禁止全局放开。
-- 路径长度、socket 路径上限、换行符（LF/CRLF）差异须在原生与测试中显式处理。
-- 私有日志 FD / 目录 fd 相对操作等能力缺失时失败关闭，不得 silently 退回不安全 API。
+- Reject path traversal and arbitrary link following (per platform rules); the symlink policy inside a Mac `.app` must be
+  designed explicitly and never opened globally.
+- Path length, socket path limits and newline (LF/CRLF) differences must be handled explicitly in native code and tests.
+- When capabilities such as private log FDs or directory-FD-relative operations are unavailable, fail closed; do not
+  silently fall back to unsafe APIs.
 
-### 2.5 能力声明
+### 2.5 Capability Declaration
 
-- Runtime 须声明平台、架构与停止范围等能力；服务端按声明校验正回执，不远程「重做」OS 事实。
-- 缺能力则 doctor/ready 失败，不得带病领取浏览器任务。
+- The Runtime must declare capabilities such as platform, architecture and stop scope; the server validates positive
+  receipts against the declaration and does not "redo" OS facts remotely.
+- If a capability is missing, doctor/ready fails; do not claim browser tasks while unhealthy.
 
-### 2.6 检查清单
+### 2.6 Checklist
 
-- [ ] 变更在目标 OS/架构有对应证据或明确未验证声明
-- [ ] `processStopScope` 与平台匹配
-- [ ] 凭据与私有文件无明文 fallback
-- [ ] 如使用 `restricted-file`，已验证显式确认、专用 UID、外置持久卷和私有文件保护，并说明不提供静态加密
-- [ ] 业务浏览器沙箱证据覆盖目标平台，并独立于 Electron 界面沙箱证据
-- [ ] 未用跨平台假设掩盖路径/权限/进程差异
+- [ ] Changes have corresponding evidence on the target OS/architecture, or an explicit unverified declaration
+- [ ] `processStopScope` matches the platform
+- [ ] Credentials and private files have no plaintext fallback
+- [ ] If `restricted-file` is used, explicit confirmation, a dedicated UID, an external persistent volume and private file
+  protection are verified, and the lack of encryption at rest is stated
+- [ ] Business browser sandbox evidence covers the target platform and is independent of Electron UI sandbox evidence
+- [ ] Cross-platform assumptions do not hide path/permission/process differences

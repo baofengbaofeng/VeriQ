@@ -1,4 +1,7 @@
-"""设备停止确认和有界租约回收进入同一领域服务，安装锁内协调租约、容量、运行汇总与操作回执。"""
+"""Device stop confirmation and bounded lease reclamation enter the same domain service.
+
+The installation lock coordinates lease, capacity, run summary, and operation receipt.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -26,17 +29,29 @@ class _StopFacts(RequestSerializer[dict[str, Any]]):
 
 
 class _LeaseMaintenance(NativeMachineAPIView):
-    """把原生机器请求接入执行维护事务，设备确认和服务回收复用相同运行汇总及容量账本边界。"""
+    """Connect native machine requests to the execution maintenance transaction.
+
+    Device confirmation and service reclamation reuse the same run summary and capacity ledger
+    boundaries.
+    """
 
     config: Settings | None = None
     audit_aborted_request = True
 
 
 class RuntimeStopConfirmation(_LeaseMaintenance):
-    """接收当前设备报告的停止事实，经原围栏与停机证据复核后释放或隔离对应尝试持有的容量。"""
+    """Accept the stop fact reported by the current device.
+
+    After rechecking the original fence and stop evidence, release or isolate the capacity held by
+    the corresponding attempt.
+    """
 
     def post(self, request: Request, attempt_id: str) -> Response:
-        """校验停机正文及当前设备凭据，把尝试编号、原围栏及清理结果交由领域服务在锁内结算。"""
+        """Validate the stop body and the current device credential.
+
+        Hand the attempt ID, original fence, and cleanup result to the domain service for settlement
+        under the lock.
+        """
         facts = self.body(request, "ReconcileRequest", _StopFacts)
         binding, _ = require_native_device(request, request.headers.get("Authorization", ""))
         state = native_state(request)
@@ -44,10 +59,17 @@ class RuntimeStopConfirmation(_LeaseMaintenance):
 
 
 class ExpiredLeaseReap(_LeaseMaintenance):
-    """只在受限维护令牌的指定工作区执行有界回收，保存当前批次进度与用于原请求重放的回执。"""
+    """Run bounded reclamation only in the workspace specified by a restricted maintenance token.
+
+    Save current batch progress and the receipt used to replay the original request.
+    """
 
     def post(self, request: Request) -> Response:
-        """验证明确工作区、批次范围和幂等键，把授权及游标传给同一事务内执行的过期租约回收。"""
+        """Validate the explicit workspace, batch scope, and idempotency key.
+
+        Pass authorization and the cursor to expired lease reclamation running in the same
+        transaction.
+        """
         data = self.body(request, "MaintenanceRequest", MaintenanceRequest)
         workspace_id = data.get("workspaceId")
         if not workspace_id:
@@ -66,7 +88,10 @@ class ExpiredLeaseReap(_LeaseMaintenance):
 
 
 def lease_maintenance_views(config: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
-    """绑定设备停止确认和租约回收的生产方法，使用当前请求的数据库事务。"""
+    """Bind production methods for device stop confirmation and lease reclamation.
+
+    They use the current request's database transaction.
+    """
     return {
         ("reconcile", "POST"): RuntimeStopConfirmation.as_view(),
         ("expired-leases/reap", "POST"): ExpiredLeaseReap.as_view(config=config),

@@ -1,7 +1,10 @@
 """
-以实际桥接器和审计入口验证固定工具标记的范围与计量，并隔离运行 Vite 转换确认警告差异及原始词元的保留。
+Verify the range and counting of pinned tool markers through the actual bridge and audit entry.
 
-输入只包含合成模块，动态导入表达式用于转换，测试不执行这些模块。
+Run Vite transformation in isolation to confirm warning differences and raw-token retention.
+
+Inputs contain only synthetic modules, dynamic import expressions are used for transformation, and tests do not
+execute these modules.
 """
 
 import json
@@ -21,8 +24,8 @@ repository_fixture = comment_audit_support.repository_fixture
 
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _DIRECTIVE = "/* @vite-ignore */"
-_BODY = "这条说明解释模块地址由调用方传入，动态加载保留调用方的原始地址并交由浏览器解析，不预先解析模块来源。"
-_BODY_ISSUE = "Chinese comment first line must contain at least 40 characters"
+_BODY = "The caller supplies the module address, dynamic loading keeps it unchanged, and the browser resolves it."
+_BODY_ISSUE = "English comment first line must contain 40 to 120 characters"
 _RANGE_FIELDS = {
     "start",
     "end",
@@ -38,7 +41,9 @@ def test_dynamic_import_directive_keeps_code_denominator(
     repository: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
     """
-    只有动态导入和固定标记的仓库仍有一行代码，真实审计命令须因零注释比例退出且不报告正文问题。
+    A repository with only a dynamic import and a pinned marker still has one code line.
+
+    The real audit command must exit due to a zero comment ratio and report no body issues.
     """
     name = "sample.ts"
     output = tmp_path / "audit.json"
@@ -98,7 +103,9 @@ def test_multiline_directive_preserves_coordinates_and_nonempty_lines(
     repository: pathlib.Path, newline: str, coordinates: tuple[int, int, int, int]
 ) -> None:
     """
-    中文与补充字符前缀分别校验 UTF16 和码点位置，三行含词元的原文计入代码，夹在其中的空行不计入。
+    Chinese and supplementary-character prefixes verify UTF16 and code-point positions respectively.
+
+    Three source lines containing the token count as code, while the empty line between them does not.
     """
     name = "sample.mjs"
     directive = newline.join(["/*", "", "\t@vite-ignore", "*/"])
@@ -134,7 +141,9 @@ def test_import_directive_accepts_javascript_whitespace(
     repository: pathlib.Path, directive: str
 ) -> None:
     """
-    词元可没有周围空白，也可包含 JavaScript 接受的制表符及非 ASCII 空白，原文须完整回传。
+    The token may have no surrounding whitespace or contain JavaScript-accepted tabs and non-ASCII whitespace.
+
+    The original text must be returned in full.
     """
     name = "sample.js"
     comment_audit_support.write_source(repository, name, f"import({directive} modulePath);")
@@ -149,8 +158,8 @@ def test_import_directive_accepts_javascript_whitespace(
     ("source", "spelling", "code"),
     [
         pytest.param("import(@ modulePath);", "/* @Vite-ignore */", 1, id="wrong-case"),
-        pytest.param("import(@ modulePath);", "/* 中文 @vite-ignore */", 1, id="chinese-before"),
-        pytest.param("import(@ modulePath);", "/* @vite-ignore 中文 */", 1, id="chinese-after"),
+        pytest.param("import(@ modulePath);", "/* text @vite-ignore */", 1, id="text-before"),
+        pytest.param("import(@ modulePath);", "/* @vite-ignore text */", 1, id="text-after"),
         pytest.param("import(@ modulePath);", "/* @vite-ignore-extra */", 1, id="prefix"),
         pytest.param("import(@ modulePath);", "/* @vite-ignroe */", 1, id="typo"),
         pytest.param("import(@ modulePath);", "/*\u0085@vite-ignore\u0085*/", 1, id="nel"),
@@ -168,7 +177,9 @@ def test_unqualified_tool_spelling_remains_an_ordinary_comment(
     repository: pathlib.Path, source: str, spelling: str, code: int
 ) -> None:
     """
-    只有首参前导区间的完整固定块词元获分类，拼法或宿主不合格时区间结构及普通正文检查保持原口径。
+    Only a complete pinned block token in the leading range of the first argument is classified.
+
+    When the spelling or host is unqualified, range structure and ordinary body checks keep their original behavior.
     """
     name = "sample.ts"
     comment_audit_support.write_source(repository, name, source.replace("@", spelling))
@@ -182,8 +193,11 @@ def test_unqualified_tool_spelling_remains_an_ordinary_comment(
 def test_literal_markers_are_code_without_comment_ranges(
     repository: pathlib.Path,
 ) -> None:
-    """
-    字符串、模板静态正文、正则字符组及 JSX 标签文字中的同形内容不得进入范围，四条赋值仍占四行代码。
+    """Identical content inside strings, template static text, regex character classes.
+
+    JSX tag text must not enter ranges.
+
+    The four assignments still occupy four code lines.
     """
     name = "sample.tsx"
     source = (
@@ -202,14 +216,16 @@ def test_literal_markers_are_code_without_comment_ranges(
     ("body", "issues"),
     [
         pytest.param(_BODY, [], id="valid-note"),
-        pytest.param("太短", [1], id="short-note"),
+        pytest.param("too short", [1], id="short-note"),
     ],
 )
 def test_same_line_ordinary_comment_and_repeated_directives(
     repository: pathlib.Path, body: str, issues: list[int]
 ) -> None:
     """
-    同一行的两个合格工具词元只保留一行代码，同行普通说明仍独立进入注释行数并按正文质量决定门禁。
+    Two qualified tool tokens on the same line keep only one code line.
+
+    An ordinary same-line explanation still enters the comment count separately and decides the gate by body quality.
     """
     name = "sample.ts"
     source = f"import(/* {body} */ {_DIRECTIVE} {_DIRECTIVE} modulePath);\n"
@@ -228,7 +244,10 @@ def test_unknown_role_remains_an_ordinary_comment(
     repository: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    将未知角色交给正式审计消费者，确认类型声明外的运行时值不参与豁免，仍遮罩代码并校验中文正文。
+    Hand an unknown role to the official audit consumer.
+
+    Confirm that runtime values outside type declarations do not gain exemptions and still mask code and
+    validate Chinese body text.
     """
     name = "sample.js"
     comment_audit_support.write_source(repository, name, _DIRECTIVE)
@@ -248,7 +267,9 @@ def test_invalid_syntax_prevents_partial_bridge_output(
     repository: pathlib.Path, paths: list[str]
 ) -> None:
     """
-    混合批次含坏语法时必须拒绝发布所有范围，即使合法的动态导入先被读取，也不能泄露半份 JSON。
+    A mixed batch containing bad syntax must refuse to publish all ranges.
+
+    Even if a valid dynamic import is read first, half a JSON document must not leak.
     """
     comment_audit_support.write_source(repository, "valid.ts", f"import({_DIRECTIVE} modulePath);")
     comment_audit_support.write_source(repository, "invalid.ts", f"import({_DIRECTIVE} modulePath;")
@@ -264,7 +285,10 @@ def _assert_counts(
     root: pathlib.Path, name: str, comments: int, code: int, issues: list[int]
 ) -> None:
     """
-    将手算物理行数与正式审计报告逐项比较，同一行上的说明与代码分别进入计数，违规位置应指向实际词元。
+    Compare hand-computed physical line counts with the official audit report item by item.
+
+    Explanations and code on the same line enter the counts separately, and violation positions should point
+    at the actual token.
     """
     report = comment_audit_support.audit(root)
     assert report["files"] == [{"path": name, "commentLines": comments, "codeLines": code}]
@@ -342,14 +366,17 @@ def test_vite_transform_consumes_exact_dynamic_import_directive(
     tmp_path: pathlib.Path,
 ) -> None:
     """
-    同形的合成 JS 与 TS 模块通过 Vite 公开转换入口，真实分析警告只在缺标记或标记被改写的负例出现。
+    Identical synthetic JS and TS modules go through Vite's public transformation entry.
 
-    中间件不监听，配置和环境路径局限于临时目录，仅向子进程提供可执行文件搜索路径。
+    Real analysis warnings appear only in negative cases with a missing or rewritten marker.
+
+    Middleware does not listen, configuration and environment paths are confined to the temporary directory, and the
+    subprocess receives only an executable search path.
     """
     cases = {
         "exact": f"{_DIRECTIVE} modulePath",
         "absent": "modulePath",
-        "chinese": "/* 普通中文 @vite-ignore */ modulePath",
+        "extra": "/* extra text @vite-ignore */ modulePath",
         "typo": "/* @vite-ignroe */ modulePath",
     }
     paths: dict[str, str] = {}

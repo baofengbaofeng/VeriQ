@@ -1,4 +1,7 @@
-"""将员工审批绑定到计划修订和本次执行选择，提交时复核领域基准，并沿用实际运行的准入事务。"""
+"""Bind employee approval to the plan revision and this execution selection.
+
+Submission rechecks the domain baseline and reuses the actual run admission transaction.
+"""
 
 from __future__ import annotations
 
@@ -42,7 +45,11 @@ _MANAGE = {"CREATE_PLAN", "UPDATE_PLAN", "ARCHIVE_PLAN"}
 
 
 def execution_access(args: JsonObject) -> ApprovalAccess:
-    """按冻结动作选择工作区领域权限，计划创建、更新和归档使用编辑权限，其余运行操作使用执行权限。"""
+    """Choose the workspace domain permission from the frozen action.
+
+    Plan creation, update, and archive use edit permission; other run operations use execute
+    permission.
+    """
     permission = Permission.EDIT if args["action"] in _MANAGE else Permission.EXECUTE
     return ApprovalAccess(permission=permission)
 
@@ -60,7 +67,10 @@ def _workspace(call: OrmApprovalCall, args: JsonObject) -> WorkspaceRow:
 
 
 def authorize_execution(call: OrmApprovalCall, args: JsonObject) -> None:
-    """在当前安装事务复核工作区及实际授权能力，执行和编辑类型分别使用对应的写入权限。"""
+    """Recheck the workspace and actual authorized capabilities in the current installation transaction.
+
+    Execute and edit types use their corresponding write permissions.
+    """
     _workspace(call, args)
 
 
@@ -110,7 +120,10 @@ def _reference_ids(selection: JsonObject) -> list[str]:
 def _variable_diff(
     before: JsonObject, after: JsonObject, public_keys: frozenset[str]
 ) -> list[JsonObject]:
-    """只列出白名单变量键的新增、删除或更新，判断同键变更时比较规范字节，历史私有键仅统计数量。"""
+    """List only additions, deletions, or updates of allowlisted variable keys.
+
+    Same-key changes compare canonical bytes; historical private keys are only counted.
+    """
     changes = []
     for key in sorted(public_keys & (before.keys() | after.keys())):
         if key not in before:
@@ -127,7 +140,10 @@ def _variable_diff(
 
 
 class ExecutionActions:
-    """把计划变更和运行操作的批准预览与执行连接起来，使用原领域服务验证选择、权限和任务事实。"""
+    """Connect approved previews and execution for plan changes and run operations.
+
+    The original domain services validate the selection, permissions, and task facts.
+    """
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -276,7 +292,11 @@ class ExecutionActions:
         return "A successful managed draft validation is selected. Exact matrix is checked at submission."
 
     def preview(self, call: OrmApprovalCall, args: JsonObject) -> ApprovalPreview:
-        """按当前计划或运行验证冻结选择，生成可审阅差异、公开引用和修订基准，变量只展示获准键名。"""
+        """Validate the frozen selection against the current plan or run.
+
+        A reviewable diff, public references, and revision baseline are generated; variables show
+        only approved key names.
+        """
         action = args["action"]
         from srv.workspaces.services.access_orm import authorize_workspace_member
 
@@ -352,7 +372,11 @@ class ExecutionActions:
         )
 
     def is_current(self, call: OrmApprovalCall, args: JsonObject, base: JsonObject) -> bool:
-        """在同一审批事务重读关联计划，保持原修订和活动状态，计划变化时禁止使用冻结预览。"""
+        """Re-read the related plan in the same approval transaction.
+
+        The original revision and active state are preserved; a changed plan disallows the frozen
+        preview.
+        """
         if "planId" in args:
             from srv.workspaces.services.access_orm import authorize_workspace_member
 
@@ -364,7 +388,11 @@ class ExecutionActions:
         return True
 
     def execute(self, call: OrmApprovalCall, args: JsonObject) -> JsonObject:
-        """在原审批事务应用计划或运行操作，复用现行准入和审计，并按审批编号构造运行幂等键。"""
+        """Apply the plan or run operation in the original approval transaction.
+
+        Current admission and audit are reused, and the run idempotency key is built from the approval
+        ID.
+        """
         from srv.execution.run_queue_orm import RunQueue
         from srv.execution.services.plan_commands_orm import (
             archive_workspace_plan,

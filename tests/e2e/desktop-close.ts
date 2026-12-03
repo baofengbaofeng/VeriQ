@@ -39,7 +39,10 @@ export function trackDesktop(electron: Desktop) {
 }
 
 /**
- * 原生确认和同一子进程正常退出后允许重开界面；标准流以及原框架关闭操作有独立回执，后台停止以后仍须全部通过。
+ * Reopening the UI is allowed only after native confirmation and a normal exit of the same subprocess.
+ *
+ * Standard streams and the original framework-close operation have independent receipts, and all must still
+ * pass after the background stops.
  */
 export function desktopCloseReceipts(
     facts: ProcessFacts,
@@ -56,8 +59,12 @@ export function desktopCloseReceipts(
 }
 
 /**
- * Linux 桌面测试退出仍经过生产原生确认，先登记所属主窗口再向其模态框发送按键，不能用框架 close 绕过确认；
- * 确认失败原样报告，既不强杀未知后台，也不替换 dialog 返回值；最终仍等待 Electron 实际退出及标准流关闭。
+ * The Linux desktop test exit still goes through production native confirmation.
+ *
+ * It first registers the owning main window, then sends keys to its modal, and must not bypass confirmation
+ * with a framework close; a confirmation failure is reported unchanged, neither force-killing an unknown
+ * background nor replacing the dialog return value. Finally it still waits for Electron's real exit and
+ * standard-stream closure.
  */
 export function startTestDesktopClose(electron: Desktop, intent: "cleanup" | "quit") {
     const facts = trackDesktop(electron);
@@ -134,7 +141,8 @@ export function startTestDesktopClose(electron: Desktop, intent: "cleanup" | "qu
         return { confirmed, framework };
     };
     const receipts = desktopCloseReceipts(facts, request());
-    // 原回执在启动时已经同步登记；此处的时间线仅旁路写入，不能把日志缺失当作进程退出或标准流关闭。
+    // The original receipts are registered synchronously at startup; the timeline here is side-written only, and
+    // missing logs must not be treated as process exit or standard-stream closure.
     void facts.exited.then(
         () => record("child-exit"),
         () => record("child-exit"),

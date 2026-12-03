@@ -5,8 +5,11 @@ import { InputReader, decode } from "./runtime-payload-tree.ts";
 import { checked, schemas } from "./runtime-payload-receipts.ts";
 
 /**
- * prepare 只接受五个显式且各出现一次的参数，所有宿主路径必须绝对而候选名由核心入口核可移植规则；不从环境变量、网络或隐
- * 式工作目录补齐来源，成功 stdout 只包含完整封存结果 JSON，诊断只用稳定英文分类。
+ * prepare accepts only five explicit arguments that each appear once; every host path must be
+ * absolute, while candidate names follow the portable rules checked by the core entry point. It
+ * fills in no source from environment variables, the network, or an implicit working directory.
+ * Successful stdout contains only the complete sealed-result JSON, and diagnostics use stable
+ * English classifications only.
  */
 function flags(args) {
     const names = ["--inputs", "--expected", "--input-root", "--output-parent", "--candidate"],
@@ -28,9 +31,10 @@ function flags(args) {
     return values;
 }
 /**
- * 两个外层 JSON 复用原 reader 的 held FD、无链接祖先、四 MiB 实际长度与身份收尾策略，不另造宽松解析；expected 始终来自
- * 独立显式文件，核心 intake 随后再次同步复制字节并完成真实 b1a
- * 准入与来源核验。
+ * Both outer JSON files reuse the original reader's held FD, link-free ancestry, four MiB
+ * actual-length, and identity finalization policy, and no looser parsing is introduced. expected
+ * always comes from an independent explicit file; the core intake then synchronously copies the
+ * bytes again and completes the real b1a admission and source verification.
  */
 async function input(path) {
     const reader = new InputReader(dirname(path), controller.signal, []);
@@ -40,8 +44,11 @@ async function input(path) {
     return bytes;
 }
 /**
- * 信号处理只取消当前自有文件与流，首个信号启动五秒关闭期限，二次信号或期限到达明确报告 INCOMPLETE；CLI 不执行或转发信号
- * 给任何归档程序，SIGKILL 和断电不属于可确认清理范围，未确认 writer 的目录保留。
+ * Signal handling cancels only the current owned files and streams. The first signal starts the
+ * five-second shutdown deadline, and a second signal or the deadline expiry explicitly reports
+ * INCOMPLETE. The CLI neither executes nor forwards signals to any archive program; SIGKILL and
+ * power loss are outside the confirmable-cleanup scope, and a directory with an unconfirmed writer
+ * is retained.
  */
 const controller = new AbortController();
 let exit = 0,

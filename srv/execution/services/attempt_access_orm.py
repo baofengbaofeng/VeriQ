@@ -1,4 +1,7 @@
-"""以当前设备、工作区、租约及围栏核验尝试，按原员工或服务授权复查在途执行的当前资格。"""
+"""Verify attempts by current device, workspace, lease, and fence.
+
+Recheck in-flight execution eligibility under the original employee or service authorization.
+"""
 
 from dataclasses import dataclass
 from hmac import compare_digest
@@ -26,7 +29,10 @@ from srv.workspaces.models import ServiceAccountRow, ServiceTokenRow, WorkspaceR
 
 @dataclass(frozen=True)
 class AttemptAuthority:
-    """保存同一事务中已按设备与工作区核对的尝试、作业及运行，供激活、心跳和冻结读取复用。"""
+    """Store the attempt, job, and run checked by device and workspace in the same transaction.
+
+    Activation, heartbeat, and frozen reads reuse them.
+    """
 
     attempt: AttemptRow
     job: JobRow
@@ -85,7 +91,10 @@ def require_native_requester(
     binding: RuntimeBindingRow,
     run: RunRow | None,
 ) -> None:
-    """按原始发起的员工、执行令牌或维护令牌复核派发资格，当前绑定还必须符合该主体的设备访问规则。"""
+    """Recheck dispatch eligibility under the original initiating employee, execution token, or maintenance token.
+
+    The current binding must also satisfy that principal's device access rules.
+    """
     if not job.has_requester_service_token_id:
         _require_employee_dispatch(alias, workspace, job, binding)
         return
@@ -137,7 +146,10 @@ def verify_attempt(
     active: bool = True,
     requester: bool = True,
 ) -> AttemptAuthority:
-    """在安装事务内核对设备绑定、当前 Job、围栏、租约、期限及可选的激活与发起人授权。"""
+    """Check device binding, current Job, fence, lease, and deadline.
+
+    Optional activation and initiator authorization are checked in the installation transaction.
+    """
     authority = assigned_attempt(alias, binding, attempt_id, requester=requester)
     require_attempt_proof(alias, authority, proof, active=active)
     return authority
@@ -146,7 +158,10 @@ def verify_attempt(
 def assigned_attempt(
     alias: str, binding: RuntimeBindingRow, attempt_id: str, *, requester: bool = True
 ) -> AttemptAuthority:
-    """读取当前设备和工作区的尝试、派发作业及运行，可在完成重放时复核发起人而无需重新发放已终止的租约。"""
+    """Read the attempt, dispatched job, and run for the current device and workspace.
+
+    Completion replay can recheck the initiator without reissuing a terminated lease.
+    """
     attempt = (
         AttemptRow.objects.using(alias)
         .filter(
@@ -175,7 +190,10 @@ def assigned_attempt(
 def require_attempt_proof(
     alias: str, authority: AttemptAuthority, proof: CredentialProofTransport, *, active: bool = True
 ) -> None:
-    """仅在当前围栏、租约摘要和数据库期限均匹配时给予执行权限，新业务事实通常还要求设备已激活。"""
+    """Grant execution permission only when the current fence, lease digest, and database deadline all match.
+
+    New business facts usually also require the device to be activated.
+    """
     attempt, job = authority.attempt, authority.job
     if (
         attempt.fencing_token != proof.fencing_token

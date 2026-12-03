@@ -1,8 +1,11 @@
-"""VeriQ 受控示例通过真实业务认证、SQLite 事务与独立夹具身份演示完整生命周期，数据仅写入显式配置的私有路径，
-禁止连接生产业务数据库。
+"""The VeriQ controlled example demonstrates the complete lifecycle through real business authentication.
 
-示例沿用控制服务已有的 Uvicorn 和 Django HTTP 响应组件。令牌由外部环境注入，夹具准备与业务写入采用不同身份。
-外部调用维护接口完成 TTL 补偿，进程内部不启动定时器。
+SQLite transactions, and independent fixture identities; data is written only to explicitly configured private paths,
+and connecting to a production business database is forbidden.
+
+The example reuses the control service's existing Uvicorn and Django HTTP response components. Tokens are injected from
+the external environment, and fixture preparation and business writes use different identities. TTL compensation is
+performed by external calls to the maintenance interface; the process starts no internal timers.
 """
 
 import asyncio
@@ -38,7 +41,10 @@ _MISSING = object()
 
 
 class HTTPError(Exception):
-    """把演示业务拒绝携带的固定 HTTP 状态交给同一响应边界，测试请求的参数和凭据不进入错误正文或访问日志。"""
+    """Routes the fixed HTTP status carried by a demo-business rejection to the same response boundary.
+
+    Test request parameters and credentials never enter the error body or access logs.
+    """
 
     def __init__(self, status):
         super().__init__(status)
@@ -46,7 +52,10 @@ class HTTPError(Exception):
 
 
 class DemoRequest:
-    """读取真实 ASGI 请求的独立来源、原始正文和头字段，为演示业务保留重复参数检查与分站 Cookie 作用域。"""
+    """Reads the independent origin, raw body, and header fields of a real ASGI request.
+
+    Preserving duplicate-parameter checks and per-site cookie scopes for the demo business.
+    """
 
     def __init__(self, scope, body):
         self.headers = Headers(scope["headers"])
@@ -63,7 +72,10 @@ class DemoRequest:
             self.cookies.load(header)
 
     def form(self):
-        """登录只读取浏览器提交的表单格式和原始字段列表，调用方继续独立核对缺失字段、未知字段与重复参数。"""
+        """Sign-in reads only the form format and raw field list submitted by the browser.
+
+        The caller continues to independently check for missing fields, unknown fields, and duplicate parameters.
+        """
         media = self.headers.get("Content-Type", "").split(";", maxsplit=1)[0].strip().lower()
         if media != "application/x-www-form-urlencoded":
             return {}
@@ -71,7 +83,10 @@ class DemoRequest:
 
 
 class DemoEndpoint:
-    """为每个演示请求创建独占响应，结束时按原顺序交出响应头与独立 Cookie，业务方法保留原有权限及事务。"""
+    """Creates an exclusive response for each demo request and, at the end, hands over the response headers.
+
+    Independent cookies in their original order; business methods retain their existing permissions and transactions.
+    """
 
     def __init__(self, request, settings, options):
         self.request, self.settings = request, settings
@@ -80,13 +95,22 @@ class DemoEndpoint:
         self.initialize(**options)
 
     def initialize(self):
-        """实例化后由普通业务处理器保存本案的存储和令牌，身份站仅从实例应用配置读取自己的生命周期记录。"""
+        """After instantiation, the ordinary business handler stores this case's storage and tokens.
+
+        The identity site reads its own lifecycle records only from the instance application configuration.
+        """
 
     def prepare(self):
-        """演示默认业务站允许配置的监听来源，登录相关子类在分派动作之前复核站点协议和准确主机名。"""
+        """The default demo business site allows the configured listening origins.
+
+        Login-related subclasses re-check the site scheme and exact host name before dispatching actions.
+        """
 
     def set_default_headers(self):
-        """由演示业务处理器附上私有缓存与内容类型约束，独立身份站会在验证来源后设置自己的响应约束。"""
+        """The demo business handler attaches private cache and content-type constraints.
+
+        The independent identity site sets its own response constraints after validating the origin.
+        """
 
     def set_header(self, name, value):
         self.response[name] = value
@@ -124,7 +148,10 @@ class DemoEndpoint:
 
 
 class DemoApplication:
-    """用实际 ASGI 消息隔离请求和响应，只有完整且在上限内的正文进入示例，分站路由直接拒绝其它路径。"""
+    """Isolates requests and responses with real ASGI messages; only bodies that are complete.
+
+    Within the limit enter the example, and per-site routing rejects other paths outright.
+    """
 
     def __init__(
         self, handler, *, options=None, paths=None, max_body=100 * 1024 * 1024, **settings
@@ -191,12 +218,18 @@ class DemoApplication:
 class DemoServer(Server):
     @contextmanager
     def capture_signals(self):
-        """多个独立监听由同一演示进程管理，监听器共享调度循环，终端信号仍由外层命令负责处理或结束进程。"""
+        """Multiple independent listeners are managed by the same demo process; the listeners share the scheduling loop.
+
+        The outer command remains responsible for handling terminal signals or ending the process.
+        """
         yield
 
 
 def bind_listener(port=0, address="127.0.0.1"):
-    """先占用本次演示的监听地址，让 SSO 两端可用已绑定的真实端口记录完整 HTTPS 来源再启动服务器。"""
+    """Claims the listening address for this demo first.
+
+    Both SSO ends can record the full HTTPS origins with the already bound real ports before the servers start.
+    """
     listener = socket()
     try:
         listener.bind((address, port))
@@ -208,7 +241,10 @@ def bind_listener(port=0, address="127.0.0.1"):
 
 @asynccontextmanager
 async def listen(app, listener, *, tls=None):
-    """启动本演示拥有的 Uvicorn 套接字并等待内核接受连接，退出时关闭监听与在途请求，访问日志不记录回调参数。"""
+    """Starts the Uvicorn sockets owned by this demo and waits for the kernel to accept connections.
+
+    On exit it closes the listeners and in-flight requests, and access logs never record callback parameters.
+    """
     with listener:
         cert, key = tls if tls is not None else (None, None)
         server = DemoServer(
@@ -248,14 +284,21 @@ def _loopback_https_origin(origin):
 
 
 class DemoSso:
-    """使用进程内一次性记录把本地应用的发起浏览器与身份站授权关联，两个站点之间不共享登录 Cookie 或浏览器配置。
+    """Uses in-process one-time records to associate the browser that initiated a local application with the identity.
 
-    站点来源只在启动时确定，回调位置由业务站配置生成；登录表单输入只可用于证明该示例的合成测试身份。
-    时间和容量限制适用于每种临时记录，退出实例后不恢复任何会话。
+    Site's authorization; the two sites do not share sign-in cookies or browser configuration.
+
+    Site origins are fixed only at startup, and the callback location is generated from the business-site configuration;
+    sign-in form input can only prove this example's synthetic test identity. Time and capacity limits apply to each
+    kind of temporary record, and no session is restored after the instance exits.
     """
 
     def __init__(self, app_origin, idp_origin, username, password, clock=None):
-        """初始化两个真实回环来源和专用合成账号，保留密码哈希而非密码原文，后续比较时沿用成熟的验证实现。"""
+        """Initializes the two real loopback origins and the dedicated synthetic account.
+
+        Keeping a password hash instead of the plaintext password and using the established verification implementation
+        for later comparisons.
+        """
         app = _loopback_https_origin(app_origin)
         idp = _loopback_https_origin(idp_origin)
         if app.hostname == idp.hostname or app.port == idp.port:
@@ -278,21 +321,32 @@ class DemoSso:
             raise HTTPError(503)
 
     def start(self):
-        """为当前业务入口分配不可预测的状态，浏览器收到的发起标记下次只能在本实例对应的短期记录中找到。"""
+        """Allocates an unpredictable state for the current business entry.
+
+        The initiation marker the browser receives can only be found in this instance's corresponding short-lived record
+        next time.
+        """
         self._reserve(self.attempts)
         state = secrets.token_urlsafe(32)
         self.attempts[state] = (self.clock() + _SSO_ATTEMPT_TTL, None)
         return state
 
     def pending(self, state):
-        """只允许未签发授权码且仍在期内的状态进入登录表单，过期尝试或已经提交过的表单必须重新发起。"""
+        """Only a state that has not issued an authorization code.
+
+        Is still within its lifetime may enter the sign-in form; expired attempts or already submitted forms must be
+        initiated again.
+        """
         record = self.attempts.get(state)
         if record is None or record[0] <= self.clock() or record[1] is not None:
             raise HTTPError(403)
         return record[0]
 
     def authorize(self, state, username, password):
-        """身份站只有在表单仍待处理且账号密码验证通过时才签发回跳码，每个业务入口状态至多获发一个授权码。"""
+        """The identity site issues a callback code only when the form is still pending.
+
+        The account credentials verify; each business-entry state receives at most one authorization code.
+        """
         expires = self.pending(state)
         if username != self.username or not 1 <= len(password) <= 256:
             raise HTTPError(401)
@@ -305,7 +359,11 @@ class DemoSso:
         return code
 
     def finish(self, state, code, browser_state):
-        """业务回调同时核验发起 Cookie、一次性码和时限，成功前不建立会话，其他浏览器的错误提交也不会消耗记录。"""
+        """The business callback verifies the initiating cookie, the one-time code, and the time limit together.
+
+        No session is established before success, and erroneous submissions from other browsers do not consume the
+        record.
+        """
         record = self.attempts.get(state)
         if (
             state != browser_state
@@ -321,28 +379,45 @@ class DemoSso:
         return session
 
     def session_active(self, session):
-        """仅把本实例签发且仍在有效期内的业务 Cookie 判为普通员工身份，应用 API 不读取或依赖身份站 Cookie。"""
+        """Only a business cookie issued by this instance.
+
+        Still within its validity period is treated as an ordinary employee identity; application APIs neither read nor
+        depend on identity-site cookies.
+        """
         record = self.sessions.get(session)
         return record is not None and record[0] > self.clock()
 
 
 class DemoIdpHandler(DemoEndpoint):
-    """独立身份站只展示一份同页登录表单和固定提交接口，回跳地址来自业务实例配置，不接收浏览器提供的目标。"""
+    """The independent identity site renders only a single same-page sign-in form and a fixed submission endpoint.
+
+    The callback address comes from the business-instance configuration and never from a browser-supplied target.
+    """
 
     @property
     def sso(self):
-        """从应用配置读取同一实例的短期记录，身份站处理器不持有员工数据库，不能直接建立应用的浏览器会话。"""
+        """Reads the short-lived records of the same instance from the application configuration.
+
+        The identity-site handler holds no employee database and cannot directly establish the application's browser
+        session.
+        """
         return self.settings["sso"]
 
     def prepare(self):
-        """在读取表单前核对请求到达登记的身份站 HTTPS 来源，拒绝不匹配的主机名或协议进入身份站处理路径。"""
+        """Checks that the request reached the registered identity-site HTTPS origin before reading the form.
+
+        Rejecting mismatched host names or schemes from the identity-site handling path.
+        """
         if self.request.origin != self.sso.idp_origin:
             raise HTTPError(403)
         self.set_header("Cache-Control", "no-store")
         self.set_header("Referrer-Policy", "same-origin")
 
     async def get(self, path):
-        """登录页只接受唯一、服务器已登记的待登录状态，验证后嵌入随机状态令牌以关联随后提交的账号密码。"""
+        """The sign-in page accepts only a single pending sign-in state registered by the server.
+
+        After validation it embeds a random state token to associate the subsequently submitted credentials.
+        """
         if path != "sign-in":
             raise HTTPError(405)
         states = self.get_query_arguments("state")
@@ -361,7 +436,10 @@ class DemoIdpHandler(DemoEndpoint):
         )
 
     async def post(self, path):
-        """拒绝其它来源或重复表单字段，验证合成凭据后使用固定业务回调地址发起浏览器跳转，而非重送登录正文。"""
+        """Rejects other origins or duplicate form fields; after verifying the synthetic credentials.
+
+        It redirects the browser to the fixed business callback address instead of resubmitting the sign-in body.
+        """
         if path != "login":
             raise HTTPError(405)
         if self.request.headers.get("Origin") != self.sso.idp_origin:
@@ -448,8 +526,9 @@ class Store:
                 "SELECT * FROM fixtures WHERE key=? AND namespace=?", (key, namespace)
             ).fetchone()
             if row is None:
-                # 清理先建立关闭墓碑，阻止尚未到达的准备请求重新打开这个命名空间；数据库唯一约束同时禁止其它幂等键取得既
-                # 有命名空间的归属权，失败不提交事务。
+                # Cleanup first writes a closed tombstone to stop preparation requests that have not yet arrived from
+                # reopening this namespace; a database unique constraint also prevents other idempotency keys from
+                # claiming ownership of the existing namespace, and a failure does not commit the transaction.
                 self.db.execute(
                     "INSERT INTO fixtures VALUES(?,?,?,?,?,?,?,?)",
                     (str(uuid4()), key, namespace, "closed", "", "CLOSED", time.time(), "{}"),
@@ -487,11 +566,12 @@ class Store:
             raise
 
     def namespace_for_code(self, code):
-        """把夹具公开输出的稳定业务代码解析为真实命名空间，保持既有严格输出 Schema 只含 code，并让可导入 DSL
-        无需假设运行时存在隐藏变量。此查询不返回 cleanupToken，
+        """Resolves the stable business code publicly emitted by the fixture into the real namespace.
 
-        关闭的命名空间仍交由事务内的写入检查拒绝。
+        Keeping the existing strict output schema containing only code and letting the importable DSL avoid assuming the
+        runtime has hidden variables. This query does not return cleanupToken.
 
+        Closed namespaces are still rejected by the in-transaction write checks.
         """
         if not isinstance(code, str) or not code:
             raise HTTPError(400)
@@ -557,9 +637,10 @@ class Handler(DemoEndpoint):
         )
 
     async def validate_employee(self, name):
-        """业务名称在写入前执行正常类型和长度校验，子类可用于受控竞争测试阻塞请求，但真正提交时必须在同一事务重新检查命
-        名空间，不能以先前的校验结果绕过清理围栏。
+        """Performs the normal type and length validation on the business name before writing.
 
+        A subclass may block requests for controlled race tests, but the actual commit must re-check the namespace in
+        the same transaction and must not bypass the cleanup fence using an earlier validation result.
         """
         if not isinstance(name, str) or not 1 <= len(name) <= 160:
             raise HTTPError(400)
@@ -706,26 +787,41 @@ class Handler(DemoEndpoint):
 
 
 class SsoEmployeeHandler(Handler):
-    """仅在显式启用的业务站保护页面入口和处理回跳，员工接口与隔离夹具继续使用既有事务及角色权限规则。"""
+    """Protects only the explicitly enabled business site's page entry and callback handling; employee interfaces.
+
+    Isolated fixtures continue to use the existing transaction and role-permission rules.
+    """
 
     @property
     def sso(self):
-        """从当前业务站应用配置提取本实例的短期授权记录，独立 HTTP 夹具和默认员工站不会共享该注册表。"""
+        """Extracts this instance's short-lived authorization records from the current business-site application.
+
+        Configuration; independent HTTP fixtures and the default employee site do not share this registry.
+        """
         return self.settings["sso"]
 
     def prepare(self):
-        """业务站在任何身份或业务操作之前核对 HTTPS 来源，拒绝同一监听端口收到的不匹配主机名和协议。"""
+        """The business site checks the HTTPS origin before any identity or business operation.
+
+        Rejecting mismatched host names and schemes received on the same listening port.
+        """
         if self.request.origin != self.sso.app_origin:
             raise HTTPError(403)
 
     def identity(self):
-        """把有效的业务站会话映射到现有普通员工角色，夹具和维护身份仍由原有凭据授权规则分别判定。"""
+        """Maps a valid business-site session to the existing ordinary employee role; fixture.
+
+        Maintenance identities are still determined separately by the original credential authorization rules.
+        """
         if self.sso.session_active(self.get_cookie(_SSO_SESSION_COOKIE)):
             return "editor"
         return super().identity()
 
     async def get(self):
-        """未登录的业务页面请求发起新的登录往返，回调和正常业务路由分别处理，并保留独立身份接口的 401。"""
+        """An unauthenticated business-page request starts a new sign-in round trip; the callback.
+
+        Normal business routes are handled separately, and the independent identity interface still returns 401.
+        """
         path = self.request.path
         if path == "/sso/callback":
             self._sso_callback()
@@ -735,7 +831,8 @@ class SsoEmployeeHandler(Handler):
             await super().get()
 
     def _start_sso(self):
-        # 入口只接受当前业务来源并设置不含域属性的安全 Cookie；浏览器前往身份站时不会把业务状态 Cookie 一同发送。
+        # The entry point accepts only the current business origin and sets a secure cookie with no domain attribute;
+        # the browser does not send the business state cookie when it goes to the identity site.
         state = self.sso.start()
         self.response.set_cookie(
             _SSO_STATE_COOKIE, state, path="/", secure=True, httponly=True, samesite="Lax"
@@ -743,7 +840,8 @@ class SsoEmployeeHandler(Handler):
         self.redirect(self.sso.idp_origin + "/sso/sign-in?" + urlencode({"state": state}))
 
     def _sso_callback(self):
-        # 完成回调后立刻重定向至无授权参数的业务页面，成功响应仅签发该业务来源专属的短期会话 Cookie。
+        # Immediately after the callback completes, redirect to the business page without authorization parameters;
+        # the success response issues only a short-lived session cookie exclusive to this business origin.
         self.set_header("Referrer-Policy", "no-referrer")
         states = self.get_query_arguments("state")
         codes = self.get_query_arguments("code")
@@ -789,7 +887,11 @@ def application(
 
 
 def sso_applications(store, tokens, sso, *, build_sha="development"):
-    """创建两个单独监听的员工业务和测试身份站应用，独立夹具仍沿用原有令牌和接口，二者仅共享当前次受控的授权记录。"""
+    """Creates two separately listening applications, the employee business site and the test identity site.
+
+    Independent fixtures still use the original tokens and interfaces, and the two applications share only the current
+    controlled authorization records.
+    """
     business = application(store, *tokens, handler=SsoEmployeeHandler, build_sha=build_sha, sso=sso)
     idp = DemoApplication(
         DemoIdpHandler,
@@ -805,7 +907,8 @@ async def _listen_sso(stack, store, tokens, build_sha):
     idp_origin = os.environ["VERIQ_DEMO_SSO_IDP_ORIGIN"]
     cert = os.environ["VERIQ_DEMO_SSO_CERT"]
     key = os.environ["VERIQ_DEMO_SSO_KEY"]
-    # 本地 SSO 的回环绑定固定在启动器内，两个端口从各自的 HTTPS 来源读取，证书可以按独立站点配置。
+    # Loopback bindings for local SSO are fixed inside the launcher; the two ports are read from their respective HTTPS
+    # origins, and certificates can be configured per independent site.
     idp_files = (
         os.environ.get("VERIQ_DEMO_SSO_IDP_CERT", cert),
         os.environ.get("VERIQ_DEMO_SSO_IDP_KEY", key),
@@ -822,7 +925,8 @@ async def _listen_sso(stack, store, tokens, build_sha):
         listen(idp, bind_listener(urlsplit(idp_origin).port), tls=idp_files)
     )
     if fixture_port := os.environ.get("VERIQ_DEMO_SSO_FIXTURE_PORT"):
-        # 仅本地隔离验收可额外绑定独立 HTTP 夹具来源；该监听不运行身份站，也不提供员工页面或员工数据接口。
+        # Only local isolated acceptance may additionally bind an independent HTTP fixture origin; this listener does
+        # not run the identity site and provides neither employee pages nor employee data interfaces.
         fixture = application(
             store,
             *tokens,
@@ -836,9 +940,11 @@ async def _listen_sso(stack, store, tokens, build_sha):
 
 
 async def main():
-    """示例服务只使用操作者明确配置的私有数据路径并从秘密环境读取独立令牌，启动前拒绝符号链接或公开文件；
-    网络监听显式配置，不自动接入真实生产业务系统。
+    """The example service uses only the private data paths explicitly configured by the operator.
 
+    Reads independent tokens from the secret environment, refusing symbolic links or public files before startup;
+    network listeners are explicitly configured and it never automatically connects to a real production business
+    system.
     """
     database = Path(os.environ["VERIQ_DEMO_DATABASE"]).absolute()
     if database.parent.stat().st_mode & 0o022:

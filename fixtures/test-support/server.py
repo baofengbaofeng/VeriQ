@@ -1,6 +1,9 @@
-"""为迟到请求测试在真实演示业务校验通过后暂缓指定请求，并由测试驱动放行以控制后续操作的顺序。
+"""For late-request tests, hold a designated request after real demo-business validation passes.
 
-驱动从标准输出读取监听端口，通过维护路由等候请求进入屏障、允许请求继续或让指定夹具过期。
+Let the test driver release it to control the order of subsequent operations.
+
+The driver reads the listening port from standard output and uses maintenance routes to wait for a request to reach the
+barrier, allow the request to continue, or let a designated fixture expire.
 """
 
 import asyncio

@@ -6,8 +6,9 @@ import { resolve } from "node:path";
 const require = createRequire(import.meta.url);
 
 /**
- * 桌面构建把独立 Agent 和 main 作为不同入口并保留原生 Node 依赖，工作区源码直接编入宿主产物以消除开发 tsx 别名；
- * 两个隔离 preload 各自打包为独立 CommonJS 文件，满足 sandbox 的有限加载器要求。
+ * The desktop build treats the Agent and main as separate entries and keeps native Node dependencies; workspace
+ * source is compiled directly into the host artifact to remove development tsx aliases. The two isolated preloads are
+ * each bundled as an independent CommonJS file to satisfy the sandbox's limited loader requirements.
  */
 export default defineConfig(({ mode }) => {
     const source = mode === "source-workbench";

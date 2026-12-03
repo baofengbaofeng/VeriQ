@@ -228,7 +228,8 @@ test("v3 and v4 retain rows, audit and high sequences when adding foreign keys",
                     "INSERT INTO veriq_local_owner(run_id,workspace_id,attempt_id,state) VALUES(?,?,?,'ALLOCATED')",
                 ).run(runId, workspaceId, attemptId);
                 old.prepare("INSERT INTO veriq_local_lifecycle(run_id) VALUES(?)").run(runId);
-                // 第三版和第四版样本共用列与索引，构造第三版时在历史表定义中恢复内联外键并保留样本行。
+                // The v3 and v4 samples share columns and indexes; when constructing v3, restore the inline foreign
+                // key in the historical table definition and preserve the sample rows.
                 for (const table of legacyVersion === 3 ? tables : []) {
                     const ddl = old
                         .prepare("SELECT type,sql FROM sqlite_schema WHERE tbl_name=? ORDER BY type='table' DESC, name")
@@ -294,7 +295,8 @@ test("v3 and v4 retain rows, audit and high sequences when adding foreign keys",
                     () => db.prepare("UPDATE veriq_local_owner SET workspace_id=?").run(randomUUID()),
                     /FOREIGN KEY/,
                 );
-                // 停用外键检查以模拟外部删除留下的孤儿占用，此时读取、恢复领取及新占用登记都必须拒绝继续。
+                // Disable foreign-key checks to simulate an orphaned occupancy left by an external delete; reads,
+                // claim recovery, and registration of a new occupancy must then all refuse to continue.
                 db.exec("PRAGMA foreign_keys=OFF");
                 remove.run(runId);
                 assert.throws(() => migrated.active(), /LOCAL_STORE_REFERENCE_INVALID/);
@@ -482,8 +484,10 @@ test("two OS processes compete for one durable local context", async () => {
             `),randomUUID());console.log('ACQUIRED');}catch(e){console.log(e.message);}finally{store.clo` +
             `se();}`;
         /**
-         * 两个独立子进程仍同时争抢同一自有 SQLite 档案，失败时保留有限输出与真实退出状态以定位原因；这只增加诊断，不改
-         * 变竞争时序、断言、重试次数或把子进程失败当作容量已释放。
+         * Two independent child processes still contend concurrently for the same owned SQLite file, retaining
+         * limited output and the real exit status on failure to locate the cause; this only adds diagnostics and
+         * does not change the contention timing, assertions, or retry count, nor treat a child-process failure as
+         * capacity released.
          */
         const compete = () =>
             new Promise<string>((resolve, reject) => {
@@ -518,8 +522,10 @@ test("two OS processes compete for one durable local context", async () => {
 });
 
 /**
- * 启动完成只推进相同持久代际的状态而不重贴新代际，旧 SPAWNING 令牌及重复提交必须拒绝；重开后 RUNNING 仍持有容量，既不
- * 能借内存状态释放，也不能成为没有派生的停止依据。
+ * Startup completion advances only the state of the same persisted generation without re-tagging a new
+ * generation; the old SPAWNING token and duplicate submissions must be rejected. After reopening, RUNNING still
+ * holds capacity, so it can neither be released through in-memory state nor serve as a stop basis without a
+ * derivation.
  */
 test("running admission commits the launch generation and rejects stale state after reopen", async () => {
     const { LocalStore } = await import("../src/offline/store.ts");

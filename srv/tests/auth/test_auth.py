@@ -1,4 +1,7 @@
-"""使用独立的浏览器会话及真实服务核对首次安装、管理员停用、密码重置和线上会话失效的条件。"""
+"""Use independent browser sessions and the real service to verify the conditions for first installation.
+
+Administrator disabling, password reset, and online session invalidation.
+"""
 
 import asyncio
 import hashlib
@@ -28,7 +31,10 @@ from srv.persistence.schema_integrity import installed_heads, packaged_heads
 
 
 async def test_setup_guard_and_session_security(site):
-    """让两次安装竞争同一管理员名额，核对登录后的会话和防伪令牌均按接口要求生效及注销。"""
+    """Have two setup requests compete for the same administrator slot, verifying the post-login session.
+
+    Anti-forgery token take effect and log out as the interface requires.
+    """
     c, db = site
     bad = await c.post(
         "/api/v1/setup",
@@ -66,7 +72,7 @@ async def test_setup_guard_and_session_security(site):
 
 
 async def test_native_setup_and_auth_use_published_transactions(site):
-    """通过真实安装、会话和重置入口验证授权及 Cookie 契约。"""
+    """Verify authorization and Cookie contracts through real setup, session, and reset endpoints."""
     from urllib.parse import parse_qs, urlsplit
 
     c, _ = site
@@ -101,7 +107,10 @@ async def test_native_setup_and_auth_use_published_transactions(site):
 
 
 async def test_admin_reset_disable_and_last_admin(site):
-    """覆盖管理员创建账号及签发一次性重置链接的过程，并核对数据库摘要、停用状态和匿名响应。"""
+    """Cover the administrator creating an account and issuing a one-time reset link.
+
+    Verify the database digest, disabled state, and anonymous response.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -169,7 +178,10 @@ async def test_admin_reset_disable_and_last_admin(site):
 
 
 async def test_expiry_revoke_password_origin_and_safe_errors(site):
-    """让真实会话记录过期并重新登录，检查会话撤销、密码变更、跨源写入及超大请求的公开失败结果。"""
+    """Expire a real session record and log in again, checking public failure results for session revocation.
+
+    Password change, cross-origin writes, and oversized requests.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -225,7 +237,8 @@ async def test_expiry_revoke_password_origin_and_safe_errors(site):
     assert (await login(c, password="New password 123!")).status_code == 200
     assert (await c.post("/api/v1/account/sessions/revoke", json={})).status_code == 200
     assert (await c.get("/api/v1/auth/session")).status_code == 401
-    # 让登录正文刚超过应用层上限，验证服务仍以约定的 JSON 错误格式返回 413 和 BODY_TOO_LARGE。
+    # Make the login body just exceed the application-layer limit, verifying the service still returns 413
+    # and BODY_TOO_LARGE in the agreed JSON error format.
     oversized = await c.post(
         "/api/v1/auth/login",
         content="x" * 65537,
@@ -235,7 +248,10 @@ async def test_expiry_revoke_password_origin_and_safe_errors(site):
 
 
 async def test_concurrent_last_admin_and_disabled_session(site):
-    """两个独立浏览器同时停用各自的管理员账号，验证只有一项成功且被停用的会话随即无法读取。"""
+    """Two independent browsers concurrently disable their own administrator accounts.
+
+    Only one succeeds, and the disabled session can no longer read.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -251,7 +267,8 @@ async def test_concurrent_last_admin_and_disabled_session(site):
             },
         )
     ).json()["data"]["id"]
-    # 使用两个独立管理员会话并发停用各自账号，断言只有一个请求成功，数据库里仍有一名启用的管理员。
+    # Use two independent administrator sessions to concurrently disable their own accounts; assert only one
+    # request succeeds and one enabled administrator remains in the database.
     async with httpx.AsyncClient(
         base_url=str(c.base_url), headers={"Origin": str(c.base_url).rstrip("/")}
     ) as other:
@@ -272,7 +289,10 @@ async def test_concurrent_last_admin_and_disabled_session(site):
 
 
 async def test_reset_and_admin_revoke_invalidate_another_browser(site):
-    """在独立客户端保留普通成员的原有会话，分别验证密码重置和管理员撤销使该会话立即失效。"""
+    """Keep an ordinary member's existing session in an independent client.
+
+    Verify that password reset and administrator revocation each invalidate it immediately.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -321,21 +341,26 @@ async def test_reset_and_admin_revoke_invalidate_another_browser(site):
 async def test_production_cookie_and_database_shape(
     site, static_package, tmp_path, site_environment
 ):
-    """生产 Cookie 检查继续使用真实数据库并提供有效包内静态库存，同时验证已有会话与深链接在同一应用协作；
-    顶层健康别名遵守标准 DTO，而历史探针和数据库结构断言保持原有兼容。
+    """The production Cookie check continues to use the real database and provides valid in-package static inventory.
 
-    该客户端用 HTTP 替代外部 TLS 终结，所以显式传 Cookie 验证服务端会话。真正浏览器的 Secure Cookie 保存与发送由后面的
-    HTTPS 集成承担。计划页带查询参数刷新，仍必须返回 index 与
-    no-cache。缺少 CSRF 的登录不能因静态装配而放行。合法登录的会话应可读取真实账户邮箱。带有效 CSRF 但错误 Origin
-    的退出仍须拒绝。生产会话 Cookie 保留 Secure、HttpOnly 与
-    SameSite=Strict。canonical readiness 同时要求真实数据库、迁移、静态库存及临时 FILE 根可用。
-    最后的版本、事务隔离、迁移和列约束仍逐项检查。
+    Verifying existing sessions and deep links cooperate in the same application; the top-level health alias follows the
+    standard DTO, while the legacy probe and database-structure assertions keep their original compatibility.
+
+    The client replaces external TLS termination with HTTP, so it sends Cookies explicitly to verify server-side
+    sessions. A real browser's Secure Cookie storage and sending are handled by the later HTTPS integration. The plan
+    page refreshed with query parameters must still return index and no-cache. A login missing CSRF cannot be allowed
+    because of static wiring. A legitimately logged-in session must read the real account email. Logout with a valid
+    CSRF token but wrong Origin must still be rejected. The production session Cookie retains Secure, HttpOnly, and
+    SameSite=Strict. Canonical readiness simultaneously requires the real database, migrations, static inventory, and a
+    temporary FILE root to be available. The final version, transaction isolation, migrations, and column constraints
+    are still checked item by item.
     """
 
     c, db = site
     await setup(c)
-    # 生产测试继续通过真实 MySQL 校验登录和会话，只将外部 TLS 终结替换为本地 HTTP 传输；包内静态 fixture 提供完整库存，
-    # 绝不通过降级开发环境绕过正式启动门禁。
+    # The production test still verifies login and sessions through real MySQL, replacing only external TLS
+    # termination with local HTTP transport; the in-package static fixture provides the complete inventory,
+    # and a degraded development environment must never bypass the formal startup gate.
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
     config = Settings(
@@ -463,40 +488,53 @@ async def test_production_cookie_and_database_shape(
 async def test_production_https_browser_uses_built_frontend(
     site, static_package, tmp_path
 ):
-    """实际 Vite 前端通过生产 HTTPS Django 完成浏览器登录与计划页刷新，不运行开发代理或替代鉴权；
-    测试库存只在临时包目录生成，正式打包脚本和干净 wheel 安装仍由后续发行任务负责。
+    """The actual Vite frontend completes browser login.
 
-    现有 site fixture 负责专用数据库清理、迁移和初始化密钥。setup 创建真实管理员，浏览器随后通过正常登录获取会话。生产
-    Application 仍与开发 fixture 共享同一真实 Database。只有
-    package resources 定位边界被指向临时安装目录。前端必须先执行正常的 pnpm build。dist 缺失直接失败，
-    不使用默认跳过或替代 HTML。将完整 dist 复制到临时包目录，包含 Vite 实际输出
-    worker。测试库存列出该目录中的全部普通文件。每个文件记录真实 SHA-256 与字节长度。Vite 模块图也属于完整库存。
-    两个身份元数据后写入，排除自引用哈希。commit 与 buildId 明确为测试身份。
-    此测试不证明正式 CI 的源版本真实性。证书使用已有 cryptography 生成临时 EC 密钥。SAN 只允许当前回环 IP，
-    不创建外部域名凭证。有效期限定一小时，私钥仅写在 pytest 临时目录。
-    私钥权限限制为当前用户可读写。TLS 由 Uvicorn 直接终结。不需要额外反向代理、Vite 进程或 Node 服务。
-    监听使用随机端口，防止与 5173 开发源冲突。public_url 使用实际
-    HTTPS 监听源。浏览器因而必须按真实规则保存 Secure Cookie。Browser 驱动是测试子进程，控制服务本身仍是 Python。
-    子进程连接同一 HTTPS 应用，负责可见表单和页面断言。不使用固定 sleep、
-    重试到绿或强制点击。子进程退出码是最终成功依据。捕获输出只在失败时显示，合成账号之外没有私有配置参数。
-    九十秒超时是整个浏览器测试上限，不改变产品请求逻辑。finally 始终关闭监听与仍存连接。数据库最终释放仍由现有 site
-    fixture 管理。
+    Plan-page refresh through production HTTPS Django without running a development proxy or substitute authentication;
+    test inventory is generated only in a temporary package directory, and the formal packaging script and clean wheel
+    install remain the responsibility of a later release task.
+
+    The existing site fixture handles dedicated-database cleanup, migration, and initial key setup. setup creates a real
+    administrator, and the browser then obtains a session through normal login. The production Application still shares
+    the same real Database with the development fixture. Only the package resources resolution boundary is pointed at
+    the temporary installed directory. The frontend must first run the normal pnpm build. A missing dist fails directly,
+    without default skipping or substitute HTML. Copy the complete dist to the temporary package directory, including
+    Vite's actual output worker. Test inventory lists all ordinary files in that directory. Each file records its real
+    SHA-256 and byte length. The Vite module graph is also part of the complete inventory. The two identity metadata
+    files are written afterward, excluding self-referential hashes. commit and buildId are explicitly test identities.
+    This test does not prove the source-version authenticity of a formal CI release. The certificate uses an existing
+    cryptography-generated temporary EC key. SAN allows only the current loopback IP and creates no external domain
+    credential. Validity is limited to one hour, and the private key is written only to a pytest temporary directory.
+    Private-key permissions are limited to the current user's read/write. TLS is terminated directly by Uvicorn. No
+    extra reverse proxy, Vite process, or Node service is needed. Listening uses a random port to prevent conflict with
+    the 5173 development source. public_url uses the actual HTTPS listening origin. The browser must therefore store
+    Secure Cookies according to real rules. The Browser driver is a test child process, while the control service itself
+    remains Python. The child connects to the same HTTPS application and is responsible for visible forms and page
+    assertions. Do not use fixed sleeps, retry-until-green, or forced clicks. The child process exit code is the final
+    success criterion. Captured output is shown only on failure, and there are no private configuration parameters
+    beyond the synthetic account. The ninety-second timeout is the overall browser test limit and does not change
+    product request logic. finally always closes the listener and any remaining connections. The database's final
+    release is still managed by the existing site fixture.
     """
 
     c, db = site
     await setup(c)
-    # 当前测试必须使用真实构建输出而不是小型静态 fixture 的占位入口，先检查模块图再复制全部文件；
-    # 若构建未执行应明确失败，不能自动调用发行流水线或默默跳过浏览器验收。复制目的地仅为此测试的 tmp_path 包目录。已有
-    # source/static/dist 不会被创建或清理。
+    # This test must use real build output rather than the small static fixture's placeholder entry; check the
+    # module graph first, then copy all files.
+    # If the build was not run, fail explicitly; do not automatically invoke the release pipeline or silently
+    # skip browser acceptance. The copy destination is only this test's tmp_path package directory. Existing
+    # source/static/dist is not created or cleaned.
     built = Path("web/dist")
     manifest_path = built / ".vite/manifest.json"
     build_hint = "Run pnpm --filter @veriq/web build before production browser tests"
     assert manifest_path.is_file(), build_hint
     shutil.rmtree(static_package)
     shutil.copytree(built, static_package)
-    # 测试库存只为观察服务端完整性门禁准备输入，逐个文件读取精确内容并记录稳定的相对路径；正式库存 writer、
-    # 阶段原子性和清理旧输出的发布职责仍由 T18 单独实现与验证。此时目录里只有 Vite 构建产物。两个身份文件尚不存在，
-    # 因此不会进入自己的库存。
+    # The test inventory prepares input only for observing the server's integrity gate, reading exact content
+    # per file and recording stable relative paths; the formal inventory writer,
+    # stage atomicity, and cleanup of old output remain implemented and verified separately by T18. At this point
+    # the directory contains only Vite build output. The two identity files do not exist yet,
+    # so they do not enter their own inventory.
     inventory = {
         "schemaVersion": "1.0",
         "files": [
@@ -521,9 +559,11 @@ async def test_production_https_browser_uses_built_frontend(
             }
         )
     )
-    # 为真实 Secure Cookie 场景提供短期回环 TLS 证书，复用现有密码学依赖生成测试密钥；不通过改成 HTTP 或手工向浏览器塞
-    # Cookie 来绕过生产会话的正常使用条件。浏览器只忽略这个临时证书的信任链错误。
-    # 服务器端的 HTTPS public_url 和 Origin 校验仍然生效。
+    # Provide a short-lived loopback TLS certificate for the real Secure Cookie scenario, reusing existing
+    # cryptography dependencies to generate a test key; do not bypass normal production-session conditions by
+    # switching to HTTP or manually injecting a Cookie into the browser. The browser ignores only this temporary
+    # certificate's trust-chain error.
+    # Server-side HTTPS public_url and Origin checks still take effect.
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
     cert = (
@@ -550,12 +590,16 @@ async def test_production_https_browser_uses_built_frontend(
         )
     )
     key_path.chmod(0o600)
-    # 私钥写盘后设置最小文件权限，再交给监听器的 TLS 配置；证书与监听都只存在于此次隔离测试，
-    # 不注册任何系统 CA 或修改用户浏览器的全局信任配置。SAN 绑定回环地址，避免域名解析依赖。不关闭
-    # TLS 校验相关的产品配置项。
-    # 在构造生产配置前先绑定随机套接字，保证 public_url 与浏览器访问的实际源完全一致；这让表单请求的 Origin
-    # 由浏览器自然产生，不需要在测试里重写或伪造成功登录头。服务沿用生产 ASGI 工厂。原有 API、
-    # 静态适配和应用控制插槽都在同一实例内。
+    # After writing the private key, set minimal file permissions before handing it to the listener's TLS
+    # configuration; the certificate and listener exist only in this isolated test,
+    # registering no system CA or modifying the user browser's global trust configuration. SAN binds a loopback
+    # address, avoiding domain-resolution dependency.
+    # Do not disable product configuration items related to TLS verification.
+    # Bind a random socket before constructing production configuration, ensuring public_url exactly matches the
+    # origin the browser accesses; this makes the form request's Origin
+    # naturally generated by the browser, without rewriting or forging a successful login header in the test.
+    # The service uses the production ASGI factory. The existing API,
+    # static adaptation, and application control slots are all in the same instance.
     sockets = bind_loopback_sockets(0, "127.0.0.1")
     origin = f"https://127.0.0.1:{sockets[0].getsockname()[1]}"
     config = Settings(
@@ -565,9 +609,11 @@ async def test_production_https_browser_uses_built_frontend(
         signing_key="b" * 64,
     )
     async with listen_control(config, db, sockets, tls_files=(cert_path, key_path)):
-        # Node 仅运行 Playwright 测试驱动，收到的唯一命令参数是本地 HTTPS 源；服务端已经由 Python 在当前事件循环运行，
-        # 等待子进程期间继续处理真实页面与 API 请求。stdout 与 stderr
-        # 合并捕获以便定位断言失败。不传递 test-env 内容、会话或密钥到命令行。
+        # Node only runs the Playwright test driver and receives the local HTTPS origin as its only command
+        # argument; the server already runs under Python in the current event loop,
+        # continuing to handle real page and API requests while waiting for the child process. stdout and stderr
+        # are captured together to locate assertion failures. Do not pass test-env content, sessions, or keys
+        # on the command line.
         process = await asyncio.create_subprocess_exec(
             "node",
             "web/tests/production-static.mjs",
@@ -581,7 +627,9 @@ async def test_production_https_browser_uses_built_frontend(
             if process.returncode is None:
                 process.kill()
                 await process.wait()
-        # 子进程中的 UI、Cookie、缓存和 404 断言必须全部成功才接受测试，失败输出保留原文以便报告；
-        # 测试不会因只看到登录成功而忽略后续刷新或安全门禁错误。标准输出中的固定英文成功句不是单独的通过依据。
-        # returncode 检查覆盖浏览器启动失败与脚本异常。
+        # The child process's UI, Cookie, cache, and 404 assertions must all succeed for the test to pass;
+        # failure output is kept verbatim for the report.
+        # The test does not ignore later refresh or security-gate errors just because login succeeded. The fixed
+        # English success sentence on standard output is not by itself a pass criterion.
+        # The returncode check covers browser startup failure and script exceptions.
         assert process.returncode == 0, output.decode()

@@ -1,6 +1,7 @@
 /**
- * 普通 Mac 流水线只观察有界协议、真实子进程退出及内存中的权限模板，这组测试绝不发送能够触及默认钥匙串的合法生产请求，
- * 因而不能代替独立登录会话中的持久存储验收。
+ * The ordinary Mac pipeline observes only the bounded protocol, real child-process exit, and an in-memory permission
+ * template; this group never sends a legitimate production request that could touch the default keychain, and
+ * therefore cannot replace persistence acceptance in an independent login session.
  */
 import test from "node:test";
 import assert from "node:assert/strict";

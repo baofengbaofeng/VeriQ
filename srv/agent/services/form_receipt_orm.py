@@ -1,4 +1,7 @@
-"""在 Django 领域写事务内验证已完成表单轮次的员工与工作区归属，并登记实际业务操作回执。"""
+"""Verify the employee and workspace ownership of completed form turns in a Django write transaction.
+
+The actual business operation receipt is then recorded.
+"""
 
 from uuid import uuid4
 
@@ -20,7 +23,10 @@ def record_form_receipt(
     capability: str,
     revision: int | None = None,
 ) -> None:
-    """在调用方事务锁定原员工的已完成私有轮次，校验表单能力一致后写入目标编号及可选修订。"""
+    """Lock the original employee's completed private turn in the caller's transaction.
+
+    After the form capability matches, the target ID and optional revision are written.
+    """
     if origin is None:
         return
     missing = Problem(404, "AGENT_FORM_NOT_FOUND", "Workspace form not found")

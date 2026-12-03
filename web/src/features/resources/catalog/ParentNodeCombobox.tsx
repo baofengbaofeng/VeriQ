@@ -1,5 +1,6 @@
 /**
- * 父节点候选复用数据行工作副本，展开后由后端按一百条查询；增减加载只维护已请求的页。
+ * Parent-node candidates reuse the data-row working copy; after expansion the backend queries in pages of one
+ * hundred, and incremental load/less only maintains the pages already requested.
  */
 import { useEffect, useId, useState } from "react";
 import type { DataRowV2 } from "@veriq/contracts";

@@ -1,8 +1,10 @@
-"""前端依赖 SBOM 使用 pnpm 已解析的生产依赖树与实际安装包元数据，交由 CycloneDX 模型生成并验证标准格式；
-报告明确表示捆绑前闭包，不把 tree-shaking 后的实际代码大小伪装成精确组件范围。
+"""Build the frontend dependency SBOM from pnpm's production dependency tree and actual installed package metadata.
 
-本模块不实现版本解析或锁文件依赖求解。上游许可和 NOTICE 原文复制到发行目录，不能只保留 SPDX 名称。根锁文件摘要与 BOM
-一同保存，便于对应构建输入。
+The CycloneDX model generates and validates the standard format. The report explicitly describes the pre-bundling
+closure and does not misrepresent post-tree-shaking code size as the exact component scope. This module implements
+neither version resolution nor lock-file dependency solving. Upstream license and NOTICE texts are copied to the
+release directory rather than reduced to SPDX names. The root lock-file digest is saved with the BOM so it corresponds
+to the build inputs.
 """
 
 from hashlib import sha256
@@ -26,11 +28,13 @@ from packageurl import PackageURL
 def npm_sbom(
     root: Path, destination: Path, run_process: RunProcess = subprocess.run
 ) -> dict[str, Any]:
-    """调用 pnpm 读取真实生产依赖闭包，逐包读取实际版本与许可证后建立 CycloneDX 组件和依赖边；缺少许可元数据时失败，
-    并保留上游声明文本供最终发行审查。
+    """Read the real production dependency closure from pnpm and build CycloneDX components and dependency edges.
 
-    工作区包采用自身真实版本，不把 link 路径当成版本号。同一包的不同版本分别建立组件，不能按名称合并。
-    重复树节点只复用组件，依赖边仍从每次出现的节点收集。pnpm 输出负责依赖选择，本模块只做标准格式适配。
+    Actual versions and licenses are read per package, missing license metadata fails the build, and upstream
+    declaration text is preserved for final release review. Workspace packages use their own real versions and do not
+    treat link paths as version numbers. Different versions of the same package become separate components and cannot
+    be merged by name. Repeated tree nodes reuse components while dependency edges are still collected from each
+    occurrence. pnpm output owns dependency selection, and this module only adapts the standard format.
     """
     tree = json.loads(
         run_process(
@@ -56,10 +60,11 @@ def npm_sbom(
     license_factory = LicenseFactory()
 
     def visit(node: dict[str, Any]) -> Component:
-        """一个树节点对应一个已安装 package.json，使用该文件定义组件身份并复制许可证；递归处理已解析子节点时只登记依赖边
-        ，不猜测缺失路径或通过网络补齐供应商信息。
+        """Map one tree node to one installed package.json, then register only dependency edges for resolved children.
 
-        package.json 路径由 pnpm 提供，不受用户业务输入控制。许可证原文保留文件名，重复组件不会重复复制。
+        The file defines component identity and supplies copied licenses. Recursion never guesses missing paths or fills
+        vendor information from the network. The package.json path comes from pnpm, not from user business input.
+        License texts retain their filenames, and duplicate components are not copied twice.
         """
         directory = Path(node["path"])
         metadata = json.loads((directory / "package.json").read_bytes())

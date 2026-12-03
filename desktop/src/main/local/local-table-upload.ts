@@ -5,14 +5,16 @@ import { tableCapacityBytes, tableFrameBytes } from "../../shared/table-transfer
 type ReadRows = (length: unknown) => Promise<Uint8Array>;
 
 /**
- * 端口与单次授权请求绑定。仅在原工作区鉴权完成后分配暂存区，工作区失效、端口关闭或发送方停滞均收回容量。
+ * The port is bound to a single authorized request. Staging space is allocated only after the original workspace is
+ * authenticated, and capacity is reclaimed when the workspace becomes invalid, the port closes, or the sender stalls.
  */
 export class LocalTableUploads {
     private scope = new AbortController();
     private reserved = 0;
 
     /**
-     * 每次窗口或当前授权发生变化时撤销原有读取许可；即便切回同一空间，新请求也持有不同的取消信号。
+     * Every window or current authorization change revokes the original read permission; even when switching back to
+     * the same workspace, a new request holds a different cancellation signal.
      */
     clear(): void {
         this.scope.abort();
@@ -20,7 +22,8 @@ export class LocalTableUploads {
     }
 
     /**
-     * 接收方先用 IPC 事件鉴别发送者和业务范围，再通过回调读取正文。应答只含业务结果或稳定错误码。
+     * The receiver first identifies the sender and business scope with the IPC event, then reads the payload through
+     * the callback. Replies contain only business results or stable error codes.
      */
     async accept(port: MessagePortMain, handle: (read: ReadRows) => Promise<unknown>): Promise<void> {
         const signal = this.scope.signal;

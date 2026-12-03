@@ -1,4 +1,7 @@
-"""原生工作区接口沿用公开业务编号、角色矩阵及成员关系，写入在安装事务内协调审计和业务回执。"""
+"""Native workspace endpoints reuse public business IDs, role matrices, and memberships.
+
+Writes coordinate audit and business receipts within the installation transaction.
+"""
 
 from datetime import timedelta
 from secrets import token_urlsafe
@@ -58,7 +61,10 @@ from srv.workspaces.services.invitation_orm import accept_invitation_membership
 
 
 class WorkspaceFilter(filters.FilterSet):  # type: ignore[misc]
-    """在已授权的工作区查询集上执行名称搜索及结构化过滤，使用同一结果范围执行计数和直接取页。"""
+    """Run name search and structured filtering on the authorized workspace queryset.
+
+    Counting and direct paging use the same result scope.
+    """
 
     q = filters.CharFilter(method="search")
     key = filters.CharFilter(field_name="key")
@@ -69,20 +75,31 @@ class WorkspaceFilter(filters.FilterSet):  # type: ignore[misc]
     def search(
         self, queryset: QuerySet[WorkspaceRow], name: str, value: str
     ) -> QuerySet[WorkspaceRow]:
-        """在当前员工可见的工作区查询中匹配显示名或不可变业务键，与其他筛选条件在数据库计数及取页前组合。"""
-        # django-filter 提供声明的筛选字段名称，搜索条件始终由工作区名称和不可变业务键共同决定。
+        """Match display names or immutable business keys in the employee-visible workspace query.
+
+        It combines with other filters before database counting and paging.
+        """
+        # django-filter supplies the declared filter field name; search is always determined by the
+        # workspace name and immutable business key together.
         del name
         return search_workspaces(queryset, value)
 
     def roles(self, queryset: Any, name: str, value: str) -> Any:
-        """按当前员工的有效角色限定工作区结果，多个角色按并集匹配，同时保留原有归档和关键字查询条件。"""
-        # 通用筛选器按照接口约定提供字段名称，角色条件固定查询当前成员的有效角色注解，再交给其余筛选。
+        """Limit workspace results by the employee's effective roles, matching multiple roles as a union.
+
+        The original archive and keyword query conditions are preserved.
+        """
+        # The generic filter supplies the field name per the endpoint contract; the role condition
+        # always queries the current member's effective-role annotation before other filters.
         del name
         return queryset.filter(member_role__in=value.split(","))
 
 
 class WorkspaceRepresentation(RepresentationSerializer[WorkspaceRow]):
-    """对齐 Web、桌面与公开契约的工作区资料和时间精度，由当前成员角色计算实际可用权限。"""
+    """Align workspace data and time precision for Web, desktop, and the public contract.
+
+    Actual permissions are computed from the current member role.
+    """
 
     def to_representation(self, instance: WorkspaceRow) -> dict[str, Any]:
         return {
@@ -99,33 +116,49 @@ class WorkspaceRepresentation(RepresentationSerializer[WorkspaceRow]):
 
 
 class WorkspaceRename(RequestSerializer[Any]):
-    """保留改名请求通过共享契约校验后的名称，公共表示继续沿用路径解析得到的原工作区业务键。"""
+    """Keep the rename request name after shared-contract validation.
+
+    The public representation keeps using the original workspace business key resolved from the path.
+    """
 
     name = serializers.CharField(max_length=160, trim_whitespace=False, allow_blank=True)
 
 
 class WorkspaceCreate(WorkspaceRename):
-    """创建使用与改名相同的显示名规则，并额外接受创建时确定且归档后仍被保留的工作区业务键。"""
+    """Creation uses the same display-name rules as rename.
+
+    It additionally accepts a workspace business key that is fixed at creation and retained after
+    archiving.
+    """
 
     key = serializers.CharField(max_length=160, trim_whitespace=False)
 
 
 class WorkspaceRolePolicy(RequestSerializer[Any]):
-    """请求携带当前策略版本及完整角色权限矩阵，领域层按共享权限目录和所有者恢复规则再次校验。"""
+    """The request carries the current policy version and full role permission matrix.
+
+    The domain layer validates again against the shared permission catalog and owner recovery rules.
+    """
 
     version = serializers.IntegerField()
     roles = serializers.DictField()
 
 
 class WorkspaceMemberChange(RequestSerializer[Any]):
-    """成员写入正文明确提出角色与有效状态，实际更新由目标工作区授权和所有者保护规则共同裁决。"""
+    """The member write body explicitly provides the role and active state.
+
+    The actual update is decided jointly by target workspace authorization and owner protection rules.
+    """
 
     role = serializers.ChoiceField(choices=ROLES)
     status = serializers.ChoiceField(choices=("ACTIVE", "DISABLED"))
 
 
 class InvitationWrite(RequestSerializer[Any]):
-    """邀请正文指定目标邮箱、角色及是否投递邮件，创建入口在当前工作区复核授予该角色的权限。"""
+    """The invitation body specifies the target email, role, and whether to send mail.
+
+    The creation entry point rechecks permission to grant that role in the current workspace.
+    """
 
     email = serializers.CharField(trim_whitespace=False)
     role = serializers.ChoiceField(choices=ROLES[1:])
@@ -133,7 +166,11 @@ class InvitationWrite(RequestSerializer[Any]):
 
 
 class InvitationAccept(RequestSerializer[Any]):
-    """接受单次邀请须提交原始令牌，新账户还提供显示名和密码，已登记员工由当前会话确认身份。"""
+    """Accepting a single-use invitation requires the raw token.
+
+    New accounts also provide a display name and password; registered employees are identified by the
+    current session.
+    """
 
     token = serializers.CharField(trim_whitespace=False)
     password = serializers.CharField(trim_whitespace=False, required=False)
@@ -211,10 +248,16 @@ def _deliver_invitation(request: Request, invitation: InvitationRow) -> None:
 
 
 class WorkspaceCollection(NativeAPIView):
-    """列表按当前成员资格及有效查看权搜索分页，创建事务一起写入工作区、首位所有者与领域审计。"""
+    """Lists search and page by current membership and effective view permission.
+
+    The creation transaction writes the workspace, first owner, and domain audit together.
+    """
 
     def get(self, request: Request) -> Response:
-        """先从已认证员工的有效关系及角色策略限定查看范围，再应用公开目录条件计算总数和稳定页。"""
+        """First limit the view scope by the authenticated employee's active relations and role policy.
+
+        Public catalog conditions then compute the total and a stable page.
+        """
         args = DjangoQueryArguments(request.query_params)
         archived = boolean_filter(args, "archived")
         page = Page.read(args)
@@ -239,7 +282,10 @@ class WorkspaceCollection(NativeAPIView):
         return Response(page.result([representation.to_representation(row) for row in rows], count))
 
     def post(self, request: Request) -> Response:
-        """分配全局未占用的工作区键并写入初始角色矩阵，在同一事务登记创建者为有效所有者和关联审计。"""
+        """Allocate a globally unused workspace key and write the initial role matrix.
+
+        The same transaction registers the creator as the active owner and records the related audit.
+        """
         data = self.body(request, "WorkspaceWrite", WorkspaceCreate)
         alias = native_state(request).alias
         if WorkspaceRow.objects.using(alias).filter(key=data["key"]).exists():
@@ -273,10 +319,17 @@ class WorkspaceCollection(NativeAPIView):
 
 
 class WorkspaceDetail(NativeAPIView):
-    """按路径业务编号读取已获授权的工作区，改名需要管理权，归档由拥有恢复权的工作区所有者执行。"""
+    """Read the authorized workspace by path business ID.
+
+    Rename needs management permission; archiving is performed by the workspace owner with recovery
+    rights.
+    """
 
     def get(self, request: Request, workspace_id: str) -> Response:
-        """从当前工作区查看授权读取详情及有效权限，现行成员可依角色策略查询已归档工作区的公开资料。"""
+        """Read details and effective permissions under the current workspace view authorization.
+
+        Current members may query public data of archived workspaces according to role policy.
+        """
         return Response(
             WorkspaceRepresentation(
                 authorize_workspace(request, workspace_id, Permission.VIEW)
@@ -284,7 +337,10 @@ class WorkspaceDetail(NativeAPIView):
         )
 
     def patch(self, request: Request, workspace_id: str) -> Response:
-        """核对工作区可写及管理权后更新显示名，登记审计并推进受影响收件箱以刷新工作区标题。"""
+        """Check workspace writability and management permission, then update the display name.
+
+        The audit is recorded and affected inboxes advance to refresh the workspace title.
+        """
         data = self.body(request, "WorkspaceRename", WorkspaceRename)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
@@ -298,7 +354,11 @@ class WorkspaceDetail(NativeAPIView):
         return Response(WorkspaceRepresentation(workspace).data)
 
     def delete(self, request: Request, workspace_id: str) -> Response:
-        """核对所有权后将工作区标为归档，领域审计、Agent 回执和通知可见性更新在同一事务完成。"""
+        """After checking ownership, mark the workspace archived.
+
+        The domain audit, Agent receipt, and notification visibility updates complete in the same
+        transaction.
+        """
         workspace = authorize_workspace(request, workspace_id, Permission.OWNERSHIP, write=True)
         record_workspace_form_receipt(
             request,
@@ -316,15 +376,25 @@ class WorkspaceDetail(NativeAPIView):
 
 
 class WorkspacePolicy(NativeAPIView):
-    """角色策略管理者可读取授权配置与固定恢复权限，更新时完整提交所观察版本和各角色的能力列表。"""
+    """Role policy managers can read authorization configuration and fixed recovery permissions.
+
+    Updates submit the observed version and each role's capability list in full.
+    """
 
     def get(self, request: Request, workspace_id: str) -> Response:
-        """认证当前成员具有角色策略管理能力后返回当前版本、可分配权限、默认角色和固定恢复能力。"""
+        """After verifying role-policy management capability, return the current version.
+
+        Assignable permissions, default roles, and fixed recovery capabilities are included.
+        """
         workspace = authorize_workspace(request, workspace_id, Permission.MANAGE_ROLE_POLICY)
         return Response(RolePolicy.load(workspace.role_policy).payload())
 
     def put(self, request: Request, workspace_id: str) -> Response:
-        """使用现行版本核对并发更新及所有者恢复能力，在写事务保存新矩阵、记录审计并刷新通知可见性。"""
+        """Use the current version to check concurrent updates and owner recovery capabilities.
+
+        The write transaction saves the new matrix, records the audit, and refreshes notification
+        visibility.
+        """
         data = self.body(request, "WorkspaceRolePolicyWrite", WorkspaceRolePolicy)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_ROLE_POLICY, write=True
@@ -339,10 +409,16 @@ class WorkspacePolicy(NativeAPIView):
 
 
 class WorkspaceMembers(NativeAPIView):
-    """工作区成员目录按当前查看授权读取公开成员字段，在同一查询视图执行筛选、排序、计数和取页。"""
+    """The workspace member directory reads public member fields under current view authorization.
+
+    Filtering, sorting, counting, and paging run in the same query view.
+    """
 
     def get(self, request: Request, workspace_id: str) -> Response:
-        """查询已授权工作区的成员，以角色、状态及公开身份条件筛选，按邮箱和员工编号返回稳定页。"""
+        """Query members of the authorized workspace, filtering by role, state, and public identity.
+
+        A stable page is returned ordered by email and employee ID.
+        """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
@@ -396,10 +472,16 @@ class WorkspaceMembers(NativeAPIView):
 
 
 class WorkspaceMemberDetail(NativeAPIView):
-    """在安装锁内变更现行成员角色与状态或移除关系，核对所有者保护并登记领域审计和表单回执。"""
+    """Change current member roles and states or remove relations under the installation lock.
+
+    Owner protection is checked while domain audit and form receipts are recorded.
+    """
 
     def put(self, request: Request, workspace_id: str, user_id: str) -> Response:
-        """检查目标原角色和新角色的授予权限，对所有者状态变更加以保护，再保存角色、状态及关联审计。"""
+        """Check grant permission for the target's old and new roles and protect owner state changes.
+
+        Role, state, and the related audit are then saved.
+        """
         data = self.body(request, "MemberWrite", WorkspaceMemberChange)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_MEMBERS, write=True
@@ -431,7 +513,11 @@ class WorkspaceMemberDetail(NativeAPIView):
         return Response(_member_representation(member))
 
     def delete(self, request: Request, workspace_id: str, user_id: str) -> Response:
-        """验证成员管理权并排除当前员工本人，保留最后一位有效所有者，事务内移除目标关系并记入审计。"""
+        """Verify member management permission and exclude the current employee.
+
+        The last active owner is preserved; the target relation is removed and audited in the
+        transaction.
+        """
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_MEMBERS, write=True
         )
@@ -455,7 +541,10 @@ class WorkspaceMemberDetail(NativeAPIView):
 
     @staticmethod
     def member(request: Request, workspace: WorkspaceRow, user_id: str) -> MemberRow:
-        """按已授权工作区和目标员工编号读取成员，返回关联账号前再次核对当前调用者可管理其角色。"""
+        """Read the member by authorized workspace and target employee ID.
+
+        Before returning the linked account, recheck that the current caller may manage its role.
+        """
         member = (
             MemberRow.objects.using(native_state(request).alias)
             .select_related("user")
@@ -471,10 +560,17 @@ class WorkspaceMemberDetail(NativeAPIView):
 
 
 class WorkspaceInvitations(NativeAPIView):
-    """邀请目录和签发要求当前成员管理权限，列表在同一观察时刻区分接受、撤销、过期及待处理状态。"""
+    """The invitation directory and issuance require current member management permission.
+
+    Lists distinguish accepted, revoked, expired, and pending states at the same observation time.
+    """
 
     def get(self, request: Request, workspace_id: str) -> Response:
-        """先核对工作区成员管理权，再按角色、生命周期和邮箱筛选邀请，在数据库计数并返回公开资料页。"""
+        """First check workspace member management permission.
+
+        Invitations are filtered by role, lifecycle, and email, counted in the database, and returned
+        as a public data page.
+        """
         authorize_workspace(request, workspace_id, Permission.MANAGE_MEMBERS)
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
@@ -525,7 +621,11 @@ class WorkspaceInvitations(NativeAPIView):
         )
 
     def post(self, request: Request, workspace_id: str) -> Response:
-        """检查可授予角色并创建有效七天的邀请，提交后按需尝试邮寄，响应包含当前可复制的邀请链接。"""
+        """Check the grantable role and create an invitation valid for seven days.
+
+        After commit, mail is attempted as needed, and the response includes the current copyable
+        invitation link.
+        """
         data = self.body(request, "InviteRequest", InvitationWrite)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_MEMBERS, write=True
@@ -589,12 +689,19 @@ class WorkspaceInvitations(NativeAPIView):
 
 
 class AcceptWorkspaceInvitation(NativeAPIView):
-    """有效单次邀请为新账号和已登记员工提供接纳路径，已有账号必须证明其会话匹配受邀邮箱。"""
+    """A valid single-use invitation provides an acceptance path for new and registered employees.
+
+    An existing account must prove its session matches the invited email.
+    """
 
     authentication_classes = []
 
     def post(self, request: Request) -> Response:
-        """校验未撤销且有效的邀请和当前工作区，核对受邀员工或建立新账号，同一事务接纳成员关系。"""
+        """Validate an unrevoked, valid invitation and the current workspace.
+
+        The invited employee is verified or a new account is created, and membership is accepted in
+        the same transaction.
+        """
         data = self.body(request, "InvitationAcceptRequest", InvitationAccept)
         state = native_state(request)
         alias = state.alias
@@ -654,10 +761,17 @@ class AcceptWorkspaceInvitation(NativeAPIView):
 
 
 class WorkspaceInvitationDetail(NativeAPIView):
-    """工作区邀请撤销按当前成员管理权及可授予的角色判断，在事务内更新邀请和相关收件箱进度。"""
+    """Workspace invitation revocation is decided by member management permission and grantable roles.
+
+    The invitation and related inbox progress are updated in the transaction.
+    """
 
     def delete(self, request: Request, workspace_id: str, invitation_id: str) -> Response:
-        """以工作区和邀请编号定位目标，核对原邀请角色后撤销，在当前事务登记审计并推进相关收件箱。"""
+        """Locate the target by workspace and invitation ID.
+
+        After checking the original invitation role, revoke it, record the audit, and advance related
+        inboxes in the current transaction.
+        """
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_MEMBERS, write=True
         )

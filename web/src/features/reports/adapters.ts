@@ -1,7 +1,8 @@
 import { pageQueryString, type CollectionQuery } from "../../lib/page-query";
 /**
- * 报告适配：Cloud 拉 runs/report/history/artifacts 并 SSE 订阅；Local 只读宿主已验签快照。
- * 原始证据下载仍受 Workspace 角色约束；脱敏展示字段由 display 接口提供。
+ * Report adapters: Cloud fetches runs/report/history/artifacts and subscribes over SSE; Local reads only the
+ * host's already-verified snapshot.
+ * Raw evidence downloads remain constrained by Workspace role; redacted display fields come from the display API.
  */
 
 import { validateSchema, type BrowserSsoResultV1, type PlatformComponents } from "@veriq/contracts";
@@ -17,7 +18,8 @@ import {
 import { getWorkspaceAudit } from "../../generated/control-client";
 type S = PlatformComponents["schemas"];
 
-// 报告订阅只在断网、超时或可恢复的网关故障后重连，业务拒绝与协议错误交给当前报告视图处理。
+// The report subscription reconnects only after a network drop, timeout, or recoverable gateway failure; business
+// rejections and protocol errors are left to the current report view.
 function reportStreamUnavailable(error: unknown): boolean {
     return (
         error instanceof TypeError ||
@@ -27,18 +29,21 @@ function reportStreamUnavailable(error: unknown): boolean {
     );
 }
 /**
- * RunReportDTO：某次 Run 的汇总门禁、用例结果与当前 Attempt 指针，供报告头与列表共用。门禁字段区分执行时与当前。
- * subscribe 推送的也是此类型；workspaceId 必须与适配器作用域一致。
+ * RunReportDTO: the aggregate gate, case results, and current Attempt pointers for a Run, shared by the report
+ * header and list. Gate fields distinguish execution-time values from current ones.
+ * subscribe also pushes this type; workspaceId must match the adapter scope.
  */
 export type RunReport = S["RunReportDTO"];
 export type ReportHeader = S["RunReportHeader"];
 /**
- * ReportEventDTO：Attempt 时间线中的步骤/断言/网络事件，用于增量 history 渲染。序号必须单调递增消费。after 序号分页；
- * 缺失值可能因脱敏显示为 withheld。
+ * ReportEventDTO: step/assertion/network events in the Attempt timeline, used for incremental history rendering.
+ * Sequence numbers must be consumed in monotonically increasing order. `after` paginates by sequence; missing
+ * values may be shown as withheld because of redaction.
  */
 export type ReportEvent = S["ReportEventDTO"];
 /**
- * 只从尝试的终态事件读取经过契约校验的认证事实，通用历史 JSON 中的未知字段或任意错误文本不能进入摘要。
+ * Reads only contract-validated authentication facts from the attempt's terminal event; unknown fields in the
+ * generic history JSON or arbitrary error text must not enter the summary.
  */
 export function reportAuthentication(events: readonly ReportEvent[]): BrowserSsoResultV1 | undefined {
     const payload = events.find((event) => event.type === "ATTEMPT_FINISHED")?.payload;
@@ -48,24 +53,27 @@ export function reportAuthentication(events: readonly ReportEvent[]): BrowserSso
     return authentication as BrowserSsoResultV1;
 }
 /**
- * ReportArtifactDTO：截图/Trace 等证据元数据；download 另取 Blob，不把原始字节放进 React state。受限证据仅
- * Owner/Admin 可取；失败时表面错误而非空文件。
+ * ReportArtifactDTO: metadata for evidence such as screenshots/traces; download fetches the Blob separately and
+ * keeps raw bytes out of React state. Restricted evidence is available only to Owner/Admin; on failure, surface
+ * an error rather than an empty file.
  */
 export type ReportArtifact = S["ReportArtifactDTO"];
 /**
- * ReportDisplayDTO：历史标签与脱敏后的展示投影，避免 UI 直接解析含凭证的原始 Trace。缺失标签时 UI 显示占位文案。
- * labels 不可用时 ReportView 显示 labelsAbsent 提示。
+ * ReportDisplayDTO: history labels and the redacted display projection, so the UI never parses raw traces that
+ * contain credentials. When labels are missing, the UI shows placeholder text.
+ * When labels are unavailable, ReportView shows the labelsAbsent notice.
  */
 export type ReportDisplay = S["ReportDisplayDTO"];
 /**
- * 报告视图契约：list/report/display/history/artifacts/download/audit/subscribe 与 readOnly 标志。
- * Cloud 可写订阅；Local 只读且 download 依赖宿主 readRaw。
+ * Report view contract: list/report/display/history/artifacts/download/audit/subscribe plus a readOnly flag.
+ * Cloud can write and subscribe; Local is read-only and download relies on the host's readRaw.
  */
 export interface ReportAdapter {
     readonly readOnly: boolean;
     /**
-     * 桌面原始证据在宿主完成授权、校验与保存或本机查看，这个可选入口避免敏感字节经过渲染进程；普通 Web 适配器不实现它
-     * 时继续保持现有 Blob 下载行为。
+     * Desktop raw evidence is authorized, verified, and saved or viewed locally by the host; this optional entry
+     * point keeps sensitive bytes out of the renderer. Ordinary Web adapters that do not implement it keep the
+     * existing Blob download behavior.
      */
     nativeArtifact?(
         attemptId: string,
@@ -100,8 +108,8 @@ export interface ReportAdapter {
     subscribe(runId: string, receive: (report: RunReport) => void, signal: AbortSignal): Promise<void>;
 }
 /**
- * Workspace 作用域 HTTP+SSE：streamRequest 解析 report 事件，authorization 事件则抛错要求重载。download 用
- * same-origin fetch，审计由服务端按指定页码查询。
+ * Workspace-scoped HTTP+SSE: streamRequest parses report events, and an authorization event throws to require a
+ * reload. download uses same-origin fetch, and audits are queried by the server at the requested page.
  */
 export class CloudReportAdapter implements ReportAdapter {
     readonly readOnly = false;
@@ -208,8 +216,9 @@ export class CloudReportAdapter implements ReportAdapter {
     }
 }
 /**
- * 宿主验签后的不可变快照：reports/history/displays/artifacts，构造 LocalReportAdapter 前必须校验空间一致。
- * 原始字节授权与签名验证属于宿主，不在渲染进程重复实现。
+ * Immutable snapshot after host signature verification: reports/history/displays/artifacts; space consistency must
+ * be validated before constructing LocalReportAdapter.
+ * Raw-byte authorization and signature verification belong to the host and are not reimplemented in the renderer.
  */
 export interface LocalReportSnapshot {
     workspaceId: string;
@@ -219,8 +228,10 @@ export interface LocalReportSnapshot {
     artifacts: Record<string, ReportArtifact[]>;
 }
 /**
- * 只读适配器：structuredClone 快照后按 attempt 提供 history/artifacts；跨空间条目构造即失败。
- * subscribe 为空操作或立即推送静态 report，避免桌面离线包误连云端流。
+ * Read-only adapter: structuredClone's the snapshot and then serves history/artifacts per attempt; cross-space
+ * entries fail at construction.
+ * subscribe is a no-op or immediately pushes a static report, preventing desktop offline bundles from mistakenly
+ * connecting to cloud streams.
  */
 export class LocalReportAdapter implements ReportAdapter {
     readonly readOnly = true;

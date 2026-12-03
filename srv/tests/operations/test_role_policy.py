@@ -1,4 +1,4 @@
-"""核对内置授权、配置更新与所有者恢复权限。"""
+"""Verify built-in grants, configuration updates, and owner recovery permissions."""
 
 import pytest
 from srv.accounts.auth.authorization import Actor, Authorization, Permission, WorkspaceScope

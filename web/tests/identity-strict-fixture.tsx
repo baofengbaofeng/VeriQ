@@ -1,6 +1,7 @@
 import "../src/app/register-locales";
 /**
- * 使用真实会话和工作区网络适配器重放 React 请求效果，保持认证配置编辑和凭证元数据的授权边界与管理台一致。
+ * Replay React request effects with real session and workspace network adapters, keeping authorization
+ * boundaries for authentication configuration editing and credential metadata consistent with the admin console.
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,7 +16,8 @@ import "../src/styles/admin.css";
 import "../src/styles/web-theme.css";
 
 /**
- * 仅在读取真实员工会话及目标空间成员资格后挂载，网络请求继续经现有适配器，不注入作为成功证据的模拟列表。
+ * Mount only after reading the real employee session and target space membership; network requests continue
+ * through existing adapters, injecting no simulated list as success evidence.
  */
 async function mount() {
     const workspaceId = new URLSearchParams(location.search).get("workspaceId");

@@ -5,8 +5,10 @@ import { trackObservedCli } from "./controlled-child.mjs";
 import { inspectJournalFd, LIMITS, validateBinding, validateJournal } from "./controlled-child-protocol.mjs";
 
 /**
- * VeriQ 的 Worker 只持有固定顺序的三个直接命令，借入两份私有日志描述符且始终保留原始子对象；管理失败与实际退出独立，
- * 任何未知状态都不能靠迟到退出重新取得封存资格。
+ * VeriQ's Worker holds only the three direct commands in fixed order, borrows two private journal descriptors, and
+ * always
+ * keeps the original child objects; management failure and actual exit are independent, and no unknown state can regain
+ * sealing eligibility through a late exit.
  */
 export function createControlledCommandOwner(options) {
     const commandBinding = validateBinding(validateBinding(options.commandBinding));
@@ -39,8 +41,10 @@ export function createControlledCommandOwner(options) {
     const preload = fileURLToPath(new URL("./controlled-child-preload.mjs", import.meta.url));
 
     /**
-     * 管理故障先同步关闭准入并固定首个英文原因，所有尚未结清的管理观察随即失败；独立实际退出等待器不在这里完成，
-     * 描述符也不在任何故障路径被关闭。
+     * A management fault first synchronously closes admission and fixes the first English reason, and all unsettled
+     * management observations then fail; the independent actual-exit waiter is not completed here, and descriptors are
+     * not
+     * closed on any fault path.
      */
     function fail(reason = "CONTROLLED_COMMAND_OWNER_FAILED") {
         fault ??= reason;
@@ -52,8 +56,10 @@ export function createControlledCommandOwner(options) {
     }
 
     /**
-     * 每帧定位追加并同步刷新才允许下一步派生，短写必须取得正进展且遵守唯一 C1 上限；写入或刷新出错立即粘滞失败，
-     * 不能留下半帧后继续写出看似正常的封存。
+     * Each frame must be appended by position and flushed synchronously before the next derivation is allowed, and a
+     * short
+     * write must make positive progress and obey the unique C1 limit; a write or flush error immediately sticks the
+     * failure, and a half frame cannot be left behind before continuing to write an apparently normal seal.
      */
     function append(type, fields = {}) {
         if (fault || sealed) throw new Error(fault ?? "CONTROLLED_COMMAND_ADMISSION_CLOSED");
@@ -83,8 +89,11 @@ export function createControlledCommandOwner(options) {
 
     return {
         /**
-         * 固定角色使用当前受信 Node 执行，INTENT 刷新后立即注册同一对象的全部事件；CLI 独占目标 fd4 和可信 preload，
-         * 另两个角色不继承观察标记或任何日志描述符。
+         * The fixed role executes with the current trusted Node, and after the INTENT flush all events of the same
+         * object
+         * are registered immediately; the CLI exclusively owns target fd4 and the trusted preload, and the other two
+         * roles
+         * inherit no observation marker or journal descriptor.
          */
         start(role, command) {
             if (closed || sealed || fault) throw new Error("CONTROLLED_COMMAND_ADMISSION_CLOSED");
@@ -126,8 +135,11 @@ export function createControlledCommandOwner(options) {
                 throw new Error(fault);
             }
             member.child = child;
-            // 只有 spawn 实际返回原始对象后才创建对外等待器，之前的同步异常直接抛稳定码且保留未结清意图，
-            // 避免拒绝一个调用方永远拿不到的隐藏 promise 而触发未处理异常。
+            // Only after spawn actually returns the original object is the external waiter created; an earlier
+            // synchronous
+            // exception directly throws a stable code and keeps the unsettled intent, avoiding rejecting a hidden
+            // promise
+            // the caller can never obtain and triggering an unhandled exception.
             let resolveExit;
             let resolveResult;
             const exited = new Promise((resolve) => {
@@ -198,8 +210,11 @@ export function createControlledCommandOwner(options) {
         },
 
         /**
-         * 同代取消先关闭准入且只对仍然存活的原始对象操作，CLI 必须先取得共享观察器授权才发 SIGINT；
-         * 错误绑定不产生任何副作用，已经发生的退出也不能补授取消。
+         * Same-generation cancellation first closes admission and operates only on a still-alive original object, and
+         * the
+         * CLI must first obtain the shared observer authorization before SIGINT is sent; a wrong binding has no side
+         * effect,
+         * and an exit that has already occurred cannot retroactively authorize cancellation.
          */
         requestStop(value) {
             let snapshot;
@@ -235,16 +250,23 @@ export function createControlledCommandOwner(options) {
         },
 
         /**
-         * Worker 的断连或未捕获故障只能提交固定管理失败，不允许调用方拼接第三方输出或任意错误文本；
-         * 此方法不伪造命令退出，也不接管借入文件的关闭责任。
+         * A Worker disconnect or uncaught fault can only submit a fixed management failure and does not allow the
+         * caller
+         * to
+         * concatenate third-party output or arbitrary error text; this method does not fabricate a command exit or take
+         * over
+         * responsibility for closing borrowed files.
          */
         fail() {
             fail();
         },
 
         /**
-         * 所有实际命令及 CLI 最终日志均结清后才追加唯一封存，再从原 FD 定位读取交给唯一 C1 验证器；
-         * 前缀可以为空但未结清意图、故障或封存后启动都不能获得成功。
+         * The unique seal is appended only after all actual commands and the CLI final journal are settled, then read
+         * by
+         * position from the original FD and handed to the unique C1 validator; the prefix may be empty, but an
+         * unsettled
+         * intent, a fault, or a launch after sealing cannot obtain success.
          */
         seal() {
             if (fault) throw new Error(fault);

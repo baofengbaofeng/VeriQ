@@ -1,6 +1,8 @@
 <#
-原生验收由本次新建的普通账户及实际加载的档案完成，构建只执行一次，相同源码与产物以只读权限交给测试。
-临时账户只写自己的夹具与证据，退出后按精确身份回收档案、账户和目录；产品私有文件检查始终使用原有规则。
+Native acceptance is performed by a standard account created for this run and the profile actually loaded; the build
+runs only once, and the same source and artifacts are handed to the tests with read-only permission. The temporary
+account writes only its own fixtures and evidence, and on exit the profile, account, and directories are reclaimed by
+exact identity; product private-file checks always use the original rules.
 #>
 [CmdletBinding()]
 param(
@@ -16,14 +18,16 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 <#
-证据文件仅保存在调用者明确提供的本次目录内，序列化深度覆盖身份与构建摘要，不能把未知对象无限展开到日志。
+Evidence files are stored only inside this run's directory explicitly provided by the caller, serialization depth covers
+identity and build digests, and unknown objects must not be expanded indefinitely into logs.
 #>
 function Write-Record([string]$Name, $Value) {
     $Value | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $EvidenceDirectory $Name) -Encoding utf8
 }
 
 <#
-附加观察的读取与保存必须全部隔离失败，连固定回退记录也不能覆盖原拒绝；真正的权限设置和强断言不经过此入口。
+Reading and saving supplementary observations must isolate every failure, and even a fixed fallback record must not
+overwrite the original rejection; real permission setup and strong assertions do not pass through this entry point.
 #>
 function Write-Observation([string]$Name, [scriptblock]$Observe) {
     try {
@@ -36,7 +40,8 @@ function Write-Observation([string]$Name, [scriptblock]$Observe) {
 }
 
 <#
-权限诊断只读取本次选定对象的拥有者与有限访问项，不记录文件正文或账户口令，诊断失败也不能替换原拒绝错误。
+Permission diagnostics read only the owner and limited access entries of the object selected in this run, never record
+file bodies or account passwords, and a diagnostic failure must not replace the original rejection error.
 #>
 function Get-AclObservation([string]$Path) {
     $acl = Get-Acl -LiteralPath $Path
@@ -55,7 +60,9 @@ function Get-AclObservation([string]$Path) {
 }
 
 <#
-恢复判断只接受原始有序访问项和保护请求位完全保留，系统可单向增加自动继承回执，重复或未知标志一律拒绝。
+Restoration judgment accepts only when the original ordered access entries and protection request bits are fully
+preserved; the system may unidirectionally add auto-inheritance receipts, but duplicate or unknown flags are always
+rejected.
 #>
 function Compare-SourceDacl([string]$Expected, [string]$Actual) {
     $result = @{
@@ -88,7 +95,8 @@ function Compare-SourceDacl([string]$Expected, [string]$Actual) {
 }
 
 <#
-构建摘要同时绑定确切运行时和全部原生构建成员，普通账户直接读取这些锁定文件，测试前后不得出现替换或重建。
+The build digest binds the exact runtime and every native build member together; the standard account reads these locked
+files directly, and no replacement or rebuild may occur before or after the tests.
 #>
 function Get-BuildHashes {
     $hashes = @{}
@@ -100,7 +108,9 @@ function Get-BuildHashes {
 }
 
 <#
-边界检查使用当前普通身份的真实令牌评价对象删除权与父目录删除子项权，不根据叶文件只读授权推断整条祖先安全。
+The boundary check uses the real token of the current standard identity to evaluate object-delete rights and
+parent-directory child-delete rights, and never infers the safety of the whole ancestor chain from a leaf file's
+read-only grant.
 #>
 function Assert-ControlledPaths {
     $pathAccessSource = @'
@@ -176,7 +186,8 @@ public static class VeriQNativePathAccess {
 }
 
 if ($Mode -eq 'Child') {
-    # 启动闸门由父身份独占写入，普通账户只有读取能力，未完成精确身份记录与外层进程监管前不能启动任何测试。
+    # The startup gate is written exclusively by the parent identity, and the standard account has read-only access; no
+    # test may start before exact identity recording and outer-process supervision are complete.
     $control = Join-Path $OutputRoot 'control'
     $controlDenied = $false
     try { [IO.File]::WriteAllText((Join-Path $control 'child-write-must-fail'), 'denied') }
@@ -214,7 +225,9 @@ if ($Mode -eq 'Child') {
         throw 'NATIVE_STANDARD_USER_WORKING_DIRECTORY_INVALID'
     }
     Assert-ControlledPaths
-    # 子进程环境指向系统实际加载的当前账户档案，避免继承管理员目录后把其他身份的凭据位置误当作本次验收。
+    # The subprocess environment points at the current account profile actually loaded by the system, avoiding
+    # inheritance of an administrator directory that would mistake another identity's credential location for this
+    # acceptance.
     $env:USERPROFILE = $profile
     $env:USERNAME = $identity.Name.Split('\')[-1]
     $env:LOCALAPPDATA = Join-Path $profile 'AppData/Local'
@@ -230,7 +243,8 @@ if ($Mode -eq 'Child') {
     catch [UnauthorizedAccessException] { $denied = $true }
     if (!$denied) { throw 'NATIVE_CHECKOUT_MUST_BE_READ_ONLY' }
     $inputs = Get-Content -LiteralPath (Join-Path $OutputRoot 'readonly-inputs.json') -Raw | ConvertFrom-Json
-    # 已有成员只尝试取得写句柄且绝不写入字节，每个源码和构建输入都必须实际拒绝写入，不能仅凭根目录规则推断。
+    # Existing members only attempt to obtain a write handle and never write bytes; every source and build input must
+    # actually refuse writing, and this cannot be inferred from the root-directory rule alone.
     foreach ($inputPath in $inputs) {
         $writable = $null
         try {
@@ -259,7 +273,8 @@ if ($Mode -eq 'Child') {
     }
     if ($owner -ne $sid) { throw 'NATIVE_NODE_FILE_OWNER_REQUIRED' }
     Write-Record 'standard-user-build-inputs.json' @{ source = $Source; hashes = (Get-BuildHashes) }
-    # 完整保留原生及可移植用例选择，真实凭据库、进程监管、联接和权限拒绝均使用普通身份执行，不跳过任何用例。
+    # The native and portable test selection is preserved in full; the real credential store, process supervision,
+    # linking, and permission denial all execute under the standard identity, and no test case is skipped.
     $tests = @(
         'tests/native/windows.test.ts', 'tests/native/windows-scheduling.test.ts',
         'tests/native/windows-constructor.test.ts', 'tests/native/windows-response-close.test.ts',
@@ -274,8 +289,10 @@ if ($Mode -eq 'Child') {
 }
 
 <#
-外层作业句柄不继承且关闭即终止整棵进程树，不允许脱离监管；系统进程快照另按账户身份确认没有残留进程。
-这里只声明验收监管所需的固定系统调用，类型可独立编译检查，实际作业和账户行为仍必须由真实系统运行证明。
+The outer job handle is not inherited, and closing it terminates the entire process tree, so escaping supervision is not
+allowed; the system process snapshot separately confirms by account identity that no process remains. Here only the
+fixed system calls required for acceptance supervision are declared, and the type can be compiled and checked
+independently, while the actual job and account behavior must still be proven by real system execution.
 #>
 $jobSource = @'
 using System;
@@ -421,7 +438,8 @@ public sealed class VeriQNativeJob : IDisposable {
 Add-Type -TypeDefinition $jobSource
 
 <#
-回收只对本次合成夹具使用备份意图句柄，逐级相对打开并核对真实拥有者，任何链接仅删除自身而不读取或改写目标。
+Reclamation uses backup-intent handles only for this run's synthetic fixtures, opens them level by level relative to the
+parent and verifies the real owner, and any link deletes only itself without reading or rewriting the target.
 #>
 function Initialize-CleanupAccess {
     if ('VeriQNativeCleanup' -as [type]) { return }
@@ -762,7 +780,9 @@ public static class VeriQNativeCleanup {
 }
 
 <#
-自验目录身份与阶段先保存在监管状态中，再以创建时私有描述符生成目录；恢复只接受同一随机身份且权限完全匹配的残留。
+The self-check directory identity and phase are first saved in the supervision state, then the directory is generated
+with the private descriptor from creation time; recovery accepts only residue with the same random identity and fully
+matching permissions.
 #>
 function Start-CleanupProof {
     $proof = Join-Path $state.outputRoot 'cleanup-proof'
@@ -784,7 +804,8 @@ function Start-CleanupProof {
 }
 
 <#
-自验成员限定为刚创建的私有监管目录内固定两个子目录和哨兵连接，故障恢复必须经过相同成员构造和真实句柄校验。
+Self-check members are limited to the two fixed subdirectories and the sentinel junction inside the just-created private
+supervision directory, and fault recovery must pass through the same member construction and real handle verification.
 #>
 function New-CleanupProofMembers {
     $proof = Join-Path $state.outputRoot 'cleanup-proof'
@@ -796,14 +817,17 @@ function New-CleanupProofMembers {
 }
 
 <#
-永久清理自验在本次独占目录内创建外部哨兵与真实目录连接，实际删除后核对正文和完整权限，错范围与未知拥有者必须拒绝。
+The permanent-cleanup self-check creates an external sentinel and a real directory junction inside this run's exclusive
+directory, verifies content and complete permissions after the actual deletion, and must reject wrong scopes and
+unknown owners.
 #>
 function Test-CleanupBoundary {
     $proof = Join-Path $state.outputRoot 'cleanup-proof'
     Start-CleanupProof
     if (!$state.cleanupProofRecoveryTested) {
         New-CleanupProofMembers
-        # 只捕获此处刻意注入的固定失败，真实文件或身份错误仍外抛；保留注入记录并实际再进入同一补偿路径证明可重入。
+        # Only the fixed failure deliberately injected here is caught; real file or identity errors are still rethrown.
+        # The injected record is retained and the same compensation path is actually re-entered to prove reentrancy.
         $faultObserved = $false
         try { throw 'NATIVE_CLEANUP_RECOVERY_PROBE_INJECTED' }
         catch {
@@ -824,7 +848,8 @@ function Test-CleanupBoundary {
     $tree = Join-Path $proof 'tree'
     New-CleanupProofMembers
     $sentinel = Join-Path $external 'sentinel.txt'
-    # 父身份默认拥有者也可能是管理员组，只初始化刚创建的四个固定自验成员，链接拥有者只经不跟随句柄设置。
+    # The default owner of the parent identity may also be the Administrators group; only the four fixed self-check
+    # members just created are initialized, and link ownership is set only through non-following handles.
     [VeriQNativeCleanup]::InitializeFreshProof($state.outputRoot, $parentSid)
     $section = [Security.AccessControl.AccessControlSections]::All
     $before = (Get-Acl -LiteralPath $sentinel).GetSecurityDescriptorSddlForm($section)
@@ -846,7 +871,8 @@ function Test-CleanupBoundary {
 }
 
 <#
-状态文件在本次运行的独占目录内原子替换且不含口令，目录只允许父身份与系统访问，补偿步骤必须重新校验来源。
+The state file is atomically replaced inside this run's exclusive directory and contains no password; the directory
+allows access only to the parent identity and the system, and compensation steps must re-verify the source.
 #>
 function Save-State {
     $temporary = Join-Path $stateDirectory ([guid]::NewGuid().ToString('N') + '.json')
@@ -855,7 +881,8 @@ function Save-State {
 }
 
 <#
-私有监管目录明确设置拥有者与保护授权，普通账户仅能读取启动闸门，不能伪造状态、提前放行或继承监管句柄。
+The private supervision directory explicitly sets the owner and protection grants; the standard account can only read
+the startup gate and cannot forge state, release early, or inherit supervision handles.
 #>
 function Set-ControlAcl(
     [string]$Path, [string]$Reader = '',
@@ -884,7 +911,8 @@ function Set-ControlAcl(
 }
 
 <#
-补偿只能使用当前运行与当前源码生成的受保护状态，随机名称、账户身份和输出目录必须彼此吻合且没有重解析。
+Compensation may use only the protected state generated by the current run and current source; the random name, account
+identity, and output directory must agree with each other and involve no reparse.
 #>
 function Assert-StateContainer {
     foreach ($path in @($stateDirectory, $statePath)) {
@@ -908,7 +936,8 @@ function Assert-StateContainer {
 }
 
 <#
-账户和作业名称必须由本次随机标识推导，已有同名却不同身份的账户一律拒绝，不能把过期状态当作回收授权。
+The account and job names must be derived from this run's random identifier; an existing account with the same name but
+a different identity is always rejected, and stale state must not be treated as reclamation authorization.
 #>
 function Assert-State {
     Assert-StateContainer
@@ -943,7 +972,8 @@ function Assert-State {
 }
 
 <#
-终止前用持有句柄核对根进程完整创建时间和账户身份，未纳入作业的根只能在启动闸门尚未放行时单独终止。
+Before termination, use the held handle to verify the root process's full creation time and account identity; a root not
+included in the job may be terminated individually only while the startup gate has not yet released.
 #>
 function Stop-OwnedExecution {
     $openedJob = $null
@@ -991,7 +1021,8 @@ function Stop-OwnedExecution {
 }
 
 <#
-回收先确认作业与该账户全部进程退出并等待档案卸载，再恢复源目录权限；任何未知身份或未排空状态保留保护。
+Reclamation first confirms the job and all processes of the account have exited and waits for the profile to unload,
+then restores source-directory permissions; any unknown identity or non-drained state keeps its protection.
 #>
 function Complete-Cleanup {
     Assert-State
@@ -1017,7 +1048,8 @@ function Complete-Cleanup {
             }
         }
     }
-    # 只在完整排空和档案卸载后复制固定证据，使原始失败可独立回查，不能让后续权限恢复错误再次遮住具体成员。
+    # Fixed evidence is copied only after complete draining and profile unloading, so the original failure can be
+    # investigated independently, and a later permission-restoration error must not obscure the specific member again.
     $userEvidence = Join-Path $state.outputRoot 'evidence'
     if (Test-Path -LiteralPath $userEvidence) {
         foreach ($name in @(
@@ -1074,7 +1106,8 @@ function Complete-Cleanup {
     }
     $state.aclRestored = $true
     Save-State
-    # 合成输出只接受固定顶层成员并按句柄回收，身份删除放在所有私有夹具之后，避免失败时失去本次拥有者的归属证据。
+    # Synthetic output accepts only fixed top-level members and is reclaimed by handle; identity deletion comes
+    # after all private fixtures, avoiding loss of ownership evidence for this run's owner on failure.
     if (Test-Path -LiteralPath $state.outputRoot) {
         foreach ($scope in @('evidence', 'runtime', 'control', 'readonly-inputs.json')) {
             if (Test-Path -LiteralPath (Join-Path $state.outputRoot $scope)) {
@@ -1172,7 +1205,9 @@ try {
     $job = [VeriQNativeJob]::Create($state.jobName, $parentSid)
     $state.jobCreated = $true
     Save-State
-    # 密码学随机字符逐一加入安全字符串，口令仅在内存中交给账户登录接口，不转换成明文、不进入参数或环境文件。
+    # Cryptographically random characters are added to the secure string one by one; the password is handed to the
+    # account sign-in interface only in memory, is never converted to plaintext, and never enters arguments or
+    # environment files.
     foreach ($character in 'aZ9!'.ToCharArray()) { $password.AppendChar($character) }
     $alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#%+-_'
     for ($index = 0; $index -lt 40; $index++) {
@@ -1187,7 +1222,9 @@ try {
     New-Item -ItemType Directory -Path $OutputRoot | Out-Null
     Set-ControlAcl $OutputRoot
     $outputAcl = Get-Acl -LiteralPath $OutputRoot
-    # 容器本身不给普通账户删除权限，避免通过重命名祖先替换只读运行目录；可写夹具子项仍继承原有修改能力。
+    # The container itself grants no delete permission to the standard account, preventing replacement of the
+    # read-only run directory by renaming an ancestor; writable fixture children still inherit the original
+    # modification capability.
     $outputAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
         $user.SID, 'ReadAndExecute,Write', 'None', 'None', 'Allow'))
     $outputAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
@@ -1199,7 +1236,8 @@ try {
     $control = Join-Path $OutputRoot 'control'
     New-Item -ItemType Directory -Path $control | Out-Null
     Set-ControlAcl $control $state.sid
-    # 共享工具缓存已实测允许普通主体写入，因此只复制相同锁定字节到本次只读运行目录，不改变全机工具的权限。
+    # The shared tool cache has been measured to permit writing by ordinary principals, so only the same locked bytes
+    # are copied into this run's read-only run directory, without changing machine-wide tool permissions.
     $runtimeDirectory = Join-Path $OutputRoot 'runtime'
     New-Item -ItemType Directory -Path $runtimeDirectory | Out-Null
     Set-ControlAcl $runtimeDirectory $state.sid 'runtime'
@@ -1234,7 +1272,9 @@ try {
     [VeriQNativeCleanup]::WriteOutput(
         $OutputRoot, 'readonly-inputs.json', (ConvertTo-Json -InputObject $inputs), $state.sid, $parentSid)
     $readAcl = Get-Acl -LiteralPath $Workspace
-    # 源码根仅为新建身份增加读取与禁止修改规则，既有其他身份授权保持原样，退出时恢复并核对原根访问控制描述。
+    # The source root receives only a read and deny-modification rule for the newly created identity; existing grants
+    # for other identities stay as they are, and on exit the original root access-control description is restored and
+    # verified.
     $readAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
         $user.SID, 'ReadAndExecute', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
     $readAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
@@ -1277,7 +1317,8 @@ try {
         '-Workspace', $Workspace, '-EvidenceDirectory', $userEvidence, '-NodePath', $NodePath,
         '-Source', $Source, '-ExpectedSid', $state.sid, '-OutputRoot', $OutputRoot
     )
-    # 启动接口会拼接参数列表，因此每个无秘密的路径都显式加引号并拒绝嵌入引号或换行，口令只存在凭据对象中。
+    # The launch interface concatenates the argument list, so every secret-free path is explicitly quoted and embedded
+    # quotes or newlines are rejected; the password exists only in the credential object.
     foreach ($value in $parameters) {
         if ($value.Contains('"') -or $value.Contains("`r") -or $value.Contains("`n")) {
             throw 'NATIVE_HARNESS_ARGUMENT_INVALID'

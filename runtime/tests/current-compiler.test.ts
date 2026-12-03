@@ -15,7 +15,9 @@ import { developmentExecutionPaths } from "../src/execution/paths.ts";
 const run = promisify(execFile);
 
 /**
- * 用正式构建器生成当前源码的引擎候选，沿 Runtime 发行加载和工作进程入口核对同一冻结快照的校验、执行准备与篡改拒绝。
+ * Uses the formal builder to generate an engine candidate from the current source, and follows the Runtime
+ * distribution loading and worker entry to check validation, execution preparation, and tamper rejection for the
+ * same frozen snapshot.
  */
 test(
     "current release validates a frozen source and verifies its bundle before TEST",
@@ -39,7 +41,8 @@ test(
             release,
         ]);
         const approved = await loadRelease(release, source.engineVersion);
-        // 工作区只接收库存核验过的文件；置于系统临时目录，避免 Node 回退到源码树中已安装的依赖。
+        // The workspace accepts only files verified by the inventory; it is placed in the system temporary
+        // directory to keep Node from falling back to dependencies already installed in the source tree.
         for (const [path, bytes] of Object.entries(approved.files)) {
             await mkdir(dirname(join(work, path)), { recursive: true });
             await writeFile(join(work, path), bytes);
@@ -140,7 +143,8 @@ test(
         assert.deepEqual(await invoke("TEST"), { kind: "READY" });
         assert.deepEqual(JSON.parse(await readFile(bundlePath, "utf8")), bundle);
 
-        // 替换产物摘要后 TEST 必须拒绝；替换输入摘要后 VALIDATE 应返回定位到字段的诊断。
+        // After replacing the artifact digest, TEST must reject; after replacing the input digest, VALIDATE should
+        // return a diagnostic localized to the field.
         await writeFile(bundlePath, canonicalBytes({ ...bundle, sourceHash: "0".repeat(64) }));
         await assert.rejects(invoke("TEST"), { code: 1, stderr: /COMPILED_PROVENANCE_MISMATCH/ });
         await writeFile(sourcePath, canonicalBytes({ ...source, sourceHash: "0".repeat(64) }));

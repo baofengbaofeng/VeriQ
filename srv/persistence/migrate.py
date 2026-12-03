@@ -1,4 +1,7 @@
-"""使用同一物理 MySQL 连接持有数据库级命名锁，由 Django 执行首次结构迁移并确认双版本记录。"""
+"""Hold a database-level named lock on the same physical MySQL connection.
+
+Let Django perform the first structural migration, and confirm the dual-version records.
+"""
 
 import asyncio
 from contextlib import suppress
@@ -35,14 +38,21 @@ if TYPE_CHECKING:
 
 
 def _migration_lock_name(database: object) -> str:
-    """从当前连接选中的逻辑数据库名派生迁移及恢复共用的命名锁，使同一安装的独立进程保持互斥。"""
+    """Derive the named lock shared by migration.
+
+    Restore from the logical database name selected on the current connection, keeping independent processes of the same
+    installation mutually exclusive.
+    """
     if not isinstance(database, str) or not database:
         raise RuntimeError("MIGRATION_SCHEMA_UNKNOWN")
     return "veriq_migrate_" + sha256(database.encode("utf-8")).hexdigest()[:48]
 
 
 def _migrate_initial(connection: "BaseDatabaseWrapper") -> None:
-    """区分空库、可信安装前缀和已应用版本，拒绝未标记的已有表、重复记录或物理结构漂移。"""
+    """Distinguish an empty database, a trusted installation prefix, and an applied version.
+
+    Rejecting unmarked existing tables, duplicate records, or physical structure drift.
+    """
     if packaged_heads() != (INITIAL_HEAD,):
         raise RuntimeError("MIGRATION_PACKAGED_HEAD_UNEXPECTED")
     initial = (APP_LABEL, INITIAL_NAME)
@@ -81,7 +91,10 @@ def _migrate_initial(connection: "BaseDatabaseWrapper") -> None:
 
 
 def _release_lock(connection: "BaseDatabaseWrapper", name: str, owner: int, driver: object) -> None:
-    """仅允许原物理 MySQL 连接在确认连接编号后释放锁，驱动重连或失效均作为未确认状态处理。"""
+    """Only the original physical MySQL connection may release the lock after confirming the connection ID.
+
+    A driver reconnect or invalidation is treated as unconfirmed.
+    """
     if connection.connection is not driver:
         raise RuntimeError("MIGRATION_LOCK_RELEASE_UNCONFIRMED")
     with connection.cursor() as cursor:
@@ -94,7 +107,10 @@ def _release_lock(connection: "BaseDatabaseWrapper", name: str, owner: int, driv
 
 
 def _run_migration(alias: str, timeout: int, stopped: Event) -> None:
-    """持数据库级命名锁，等待期间取消会放弃迁移，持锁后的主要异常优先于附加的清理故障。"""
+    """Hold the database-level named lock; cancellation during the wait abandons the migration.
+
+    The primary exception after acquiring the lock takes precedence over attached cleanup failures.
+    """
     connection = connections[alias]
     with connection.cursor() as cursor:
         cursor.execute("SELECT VERSION(), DATABASE(), CONNECTION_ID()")
@@ -107,7 +123,8 @@ def _run_migration(alias: str, timeout: int, stopped: Event) -> None:
             cursor.execute("SELECT GET_LOCK(%s, %s)", (name, timeout))
             acquired = cursor.fetchone()
         except Exception:
-            # 获取结果未知时由外层关闭同一专用连接释放可能持有的锁，新会话的状态无法证明原锁是否取得。
+            # When the acquisition result is unknown, the outer layer closes the same dedicated connection to release a
+            # possibly held lock; a new session's state cannot prove whether the original lock was acquired.
             raise RuntimeError("MIGRATION_LOCK_ACQUIRE_UNCONFIRMED") from None
     if acquired == (0,):
         raise RuntimeError("MIGRATION_LOCK_BUSY")
@@ -132,7 +149,10 @@ def _run_migration(alias: str, timeout: int, stopped: Event) -> None:
 
 
 async def migrate(settings: Settings, *, lock_timeout_seconds: int = 60) -> None:
-    """在独立线程的专用 Django 连接上等待 MySQL 安装锁，应用并核对实际迁移后才报告完成。"""
+    """Wait for the MySQL installation lock on a dedicated Django connection in an independent thread.
+
+    Report completion only after applying and verifying the actual migration.
+    """
     if (
         not isinstance(lock_timeout_seconds, int)
         or isinstance(lock_timeout_seconds, bool)

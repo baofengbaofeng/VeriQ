@@ -13,10 +13,12 @@ type Reader = {
 export const RecordingChoiceContext = createContext<Reader | undefined>(undefined);
 
 /**
- * 宿主收到冻结的选项源后签发上下文，编辑或卸载会关闭旧版本；迟到的创建回执仍携带标识并立即清理。
+ * After the host receives a frozen option source it issues a context, and editing or unmounting closes the old version;
+ * a late creation receipt still carries the identifier and is cleaned up immediately.
  */
 export function useChoiceSource(workspaceId: string, source: RecordingChoiceSource | undefined) {
-    // 源身份绑定空间及原始源引用；重试只更换请求代次，保留分页缓存键并阻止旧空间回执进入新视图。
+    // The source identity binds the workspace and the original source reference; retry changes only the request
+    // generation, retaining the paginated cache key and preventing old-workspace receipts from entering the new view.
     const identity = useMemo(() => ({ workspaceId, source, key: crypto.randomUUID() }), [workspaceId, source]);
     const [ready, setReady] = useState<{ identity: typeof identity; reader: Reader }>();
     const [failure, setFailure] = useState<{ identity: typeof identity; retry: number; message: string }>();

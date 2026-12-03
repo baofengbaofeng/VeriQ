@@ -1,6 +1,8 @@
 /**
- * Windows 档案组成测试通过真实库创建、设备公开 API、安装库存和独立角色进程验证权限边界；所有文件与合成令牌都属于临时测
- * 试根，不读取真实档案，也不把单个 ACL 检查替代实际提交失败后的原字节和生命周期证明。
+ * Windows profile composition tests verify permission boundaries through real store creation, the public device API,
+ * an installed inventory, and independent role processes; all files and synthetic tokens belong to a temporary test
+ * root, do not read real profiles, and do not let a single ACL check replace the original bytes and lifecycle
+ * evidence from an actual failed commit.
  */
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -43,8 +45,9 @@ const device = {
 };
 
 /**
- * 自有辅助进程的就绪与退出分别具有有限等待，超时只作为测试失败而不冒充释放成功；调用者仍负责关闭自己持有的输入端并记录
- * 真实退出，不把计时器触发等价为文件句柄已经关闭。
+ * Readiness and exit of owned helper processes each have bounded waits; a timeout only fails the test and never
+ * impersonates a successful release. Callers still close the input end they hold and record the actual exit, and do
+ * not equate a fired timer with a closed file handle.
  */
 async function bounded<T>(operation: Promise<T>, label: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,8 +64,9 @@ async function bounded<T>(operation: Promise<T>, label: string): Promise<T> {
 }
 
 /**
- * 临时根由当前测试唯一持有，失败保留合成档案供 CI 诊断，成功才删除；持有子进程或数据库的场景必须先在自身 finally 完成
- * 关闭，不能用递归删除或强杀掩盖未退出的资源。
+ * The current test exclusively owns the temporary root; failures retain the synthetic profile for CI diagnosis and
+ * only success deletes it. Scenarios holding child processes or databases must finish closing in their own finally
+ * first, and must not hide resources that failed to exit behind recursive deletion or a forced kill.
  */
 async function fixture(context: TestContext, run: (root: string) => Promise<void>) {
     const root = await mkdtemp(join(tmpdir(), "veriq profile 中文 "));
@@ -76,8 +80,10 @@ async function fixture(context: TestContext, run: (root: string) => Promise<void
 }
 
 /**
- * 独立的 Windows ACL 查询校验每个成员只有当前 SID 的允许项；原生预创建的主库必须显式受保护，其余库创建的成员必须来自
- * 父目录继承，不能把两种合法来源混为一种或让宽权限成员借继承名义通过。
+ * An independent Windows ACL query verifies every member has only an allow entry for the current SID; the primary
+ * database precreated natively must be explicitly protected, while members created by the remaining libraries must
+ * come from parent directory inheritance. The two legitimate sources must not be merged into one, and wide-permission
+ * members must not pass under the name of inheritance.
  */
 async function privateChildAcl(paths: string[], explicitDatabase: string) {
     const { stdout } = await promisify(execFile)(
@@ -144,8 +150,9 @@ ConvertTo-Json -InputObject @{ inputCount=@($paths).Count; pipelineInputs=$pipel
 }
 
 /**
- * Node、SQLite 与 proper-lockfile 都使用自身正常创建流程，父目录从创建起提供当前 SID 继承；实际子文件能被有限私有接口
- * 接受，SQLite WAL 和锁目录也不能短暂借用公共默认 ACL。
+ * Node, SQLite, and proper-lockfile all use their own normal creation flow, and the parent directory provides
+ * current-SID inheritance from creation onward; actual child files can be accepted by the bounded private interface,
+ * and SQLite WAL and lock directories must not briefly borrow the public default ACL either.
  */
 test("Windows private profile inherits ACLs into Node SQLite and lockfile children", async (context) => {
     await fixture(context, async (root) => {
@@ -181,8 +188,10 @@ test("Windows private profile inherits ACLs into Node SQLite and lockfile childr
 });
 
 /**
- * 设备保存通过真实 DeviceStore 完成，创建时权限与已有设备排他均属于公开合同；合成令牌只存在自有临时文件，测试不注册设
- * 备、不访问网络，也不把后续收紧权限视为首次创建成功。
+ * Device persistence goes through the real DeviceStore; permissions at creation and exclusion from existing devices
+ * are both part of the public contract. Synthetic tokens exist only in owned temporary files; the test does not
+ * register a device or access the network, and does not treat later permission tightening as a successful first
+ * creation.
  */
 test("Windows DeviceStore creates private credentials and refuses a second enrollment", async (context) => {
     await fixture(context, async (root) => {
@@ -199,8 +208,9 @@ test("Windows DeviceStore creates private credentials and refuses a second enrol
 });
 
 /**
- * 先用原生私有创建建立合法设备并实际读取，再由系统 icacls 仅给自有合成文件增加 World 读取权限；公开加载必须拒绝这个已
- * 经证实不私有的对象，不能继续把 Windows 模式检查跳过当成授权。
+ * First create a legitimate device through native private creation and actually read it, then use the system icacls
+ * to grant only the owned synthetic file World read permission; public loading must reject this object now proven
+ * non-private, and must not continue to treat a skipped Windows mode check as authorization.
  */
 test("Windows DeviceStore rejects existing public credentials without changing bytes", async (context) => {
     await fixture(context, async (root) => {
@@ -230,8 +240,10 @@ test("Windows DeviceStore rejects existing public credentials without changing b
 });
 
 /**
- * 独立进程用真实 FileShare.Read 保持正式文件打开，允许旧代读取而禁止 rename 删除共享；首次更新失败必须保留字节、只执行
- * 一次回调并清理自有临时成员，释放真实句柄后同一 API 才能成功发布下一代。
+ * An independent process keeps the official file open with a real FileShare.Read, allowing reads of the old
+ * generation but forbidding rename deletion sharing; the first update must fail while preserving bytes, run the
+ * callback exactly once, and clean up owned temporary members, and only after the real handle is released can the
+ * same API successfully publish the next generation.
  */
 test("Windows private update preserves the old generation on a real sharing-denied commit", async (context) => {
     await fixture(context, async (root) => {
@@ -327,8 +339,9 @@ finally { $file.Dispose() }
 });
 
 /**
- * 合成发行沿用现有库存格式，仅角色 Node 和 addon 使用真实本次二进制，其余占位成员不执行；这验证库存绑定与私有访问顺序
- * ，不把小型布局夹具冒充完整浏览器或正式安装包验收。
+ * The synthetic distribution reuses the existing inventory format; only the role Node and addon use the real current
+ * binaries, and the remaining placeholder members are not executed. This verifies inventory binding and private
+ * access ordering, and does not pass a small layout fixture off as a full browser or official installer acceptance.
  */
 async function distribution(root: string, includeNative: boolean) {
     const directory = join(root, "installed"),
@@ -385,8 +398,9 @@ async function distribution(root: string, includeNative: boolean) {
 }
 
 /**
- * 缺少原生模块的 Windows 库存不能完成可信启动，即使源码树碰巧有可加载 addon 也必须拒绝；这是安装分支所需成员检查，不改
- * 变明确开发模式或把环境中的全局模块作为安装回退。
+ * A Windows inventory missing the native module cannot complete a trusted startup; even if the source tree happens to
+ * have a loadable addon it must be rejected. This is the required-member check for the installation branch, and does
+ * not change explicit development mode or use a global module from the environment as an installation fallback.
  */
 test("Windows distribution rejects a missing native capability before private profile access", async (context) => {
     await fixture(context, async (root) => {
@@ -396,8 +410,9 @@ test("Windows distribution rejects a missing native capability before private pr
 });
 
 /**
- * 独立重命名 Agent Node 在干净模块缓存中核验真实库存并访问自有私有档案，随后检查实际加载的 addon 物理路径；源码开发
- * addon 即使存在也不能代替已核验安装成员，且路径不来自档案内容。
+ * An independently renamed Agent Node verifies the real inventory in a clean module cache and accesses its owned
+ * private profile, then checks the physical path of the addon actually loaded; even if a source development addon
+ * exists it cannot replace the verified installation member, and the path does not come from inventory content.
  */
 test("Windows verified distribution binds its actual addon before private profile access", async (context) => {
     await fixture(context, async (root) => {

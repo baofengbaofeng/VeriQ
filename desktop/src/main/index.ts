@@ -64,23 +64,34 @@ const logger = getLogger("desktop.main");
 installDiagnosticConsole("desktop.main.console");
 
 /**
- * 主进程负责桌面窗口、普通登录网络与独立后台的连接边界，启动配置只从可信安装路径或开发启动器读取；这些进程级设置不能通
- * 过资源 DSL、资源包内容或 renderer 自选路径覆盖。模块目录用于定位随包的 preload、
- * renderer 和独立 Agent JavaScript。默认档案位于 Electron 的用户数据目录，安装升级不应把用户证据放进程序目录。测试或可
- * 信开发启动器可显式给出独立档案，以隔离设备、Cookie 和历史。自定义档案时
- * Electron userData 放在其 electron 子目录。这样同档案的单实例锁、Cookie 分区和后台配置属于一致的本机身份。窗口产品名
- * 使用 VeriQ，主进程 title 使用技术进程名 veriq。应用协议在
- * Electron ready 之前登记为标准且安全的来源。supportFetchAPI 仅让同来源的资源和 worker 正常工作，不授予任意 HTTP。全局
- * window 指向当前授权主窗口，证据窗口不会替换这个引用。
- * quitting 区分用户明确退出与普通关闭按钮事件。普通关闭保留后台，明确退出也只结束 UI，不顺带停止独立 Node。
- * HostSession 的 origin 与设备配置中的 origin 分开保存并各自校验。默认
- * loopback 仅用于本机开发，正式配置仍要求 HTTPS。代理值由有限配置接口校验，不接收包含用户名和密码的代理 URL。
- * AgentClient 从私有档案取得 socket 和 nonce，页面不会获得这两项。开发默认
- * Node 路径指向资源目录，安装模式改由完整发行清单派生角色路径。Node 的实际版本还会在启动时核对，不能仅凭文件名 node 假
- * 设匹配。默认引擎目录与测试浏览器目录都是安装资源路径。开发可见浏览器允许单独配置，
- * 安装模式使用同一完整 Chrome，不把 headless shell 重新标记为有界面。这些配置仅决定本机执行候选，真正执行前 Runtime 仍
- * 核验发行与签名包。没有从 renderer 暴露 env、argv、
- * 任意读写文件或进程启动接口。
+ * The main process owns the connection boundary for the desktop window, ordinary sign-in network, and the standalone
+ * Agent, and startup configuration is read only from a trusted installation path or the development launcher; these
+ * process-level settings cannot be overridden by a resource DSL, package contents, or a renderer-chosen path. The
+ * module directory locates the packaged preload,
+ * renderer, and standalone Agent JavaScript. The default profile lives in Electron's user data directory, and an
+ * installation upgrade must not put user evidence in the program directory. Tests or the trusted development launcher
+ * may explicitly provide a separate profile to isolate devices, Cookies, and history. For a custom profile,
+ * Electron userData is placed in its electron subdirectory. This way the single-instance lock, Cookie partition, and
+ * Agent configuration of the same profile belong to a consistent local identity. The window product name is VeriQ, and
+ * the main process title uses the technical process name veriq. The application protocol is registered as a standard
+ * and secure origin before Electron ready. supportFetchAPI only lets same-origin resources and workers work normally
+ * and does not grant arbitrary HTTP. The global window points to the current authorized main window, and evidence
+ * windows do not replace this reference.
+ * quitting distinguishes explicit user exit from ordinary close button events. Ordinary close keeps the Agent, and an
+ * explicit exit also ends only the UI without stopping the standalone Node.
+ * HostSession origin and the origin in device configuration are stored separately and validated separately. The default
+ * loopback is for local development only, and formal configuration still requires HTTPS. Proxy values are validated by
+ * the limited configuration interface, and a proxy URL containing a username and password is not accepted.
+ * AgentClient obtains the socket and nonce from the private profile, and the page never receives these two. The
+ * development default Node path points to the resource directory, and installation mode derives role paths from the
+ * complete release manifest instead. The actual Node version is also checked at startup and cannot be assumed to
+ * match based on the file
+ * name node alone. The default engine directory and test browser directory are installation resource paths. The
+ * development visible browser may be configured separately,
+ * and installation mode uses the same complete Chrome, not relabeling the headless shell as headed. These settings only
+ * determine local execution candidates, and the Runtime still
+ * verifies the release and signed package before actual execution. No env, argv,
+ * arbitrary file read/write, or process launch interface is exposed from the renderer.
  */
 const directory = dirname(fileURLToPath(import.meta.url));
 const recording = new RecordingView(join(directory, "../preload"));
@@ -167,7 +178,8 @@ function recordingBounds(value: unknown): RecordingBounds | null {
 }
 
 /**
- * 可信窗口只提交环境版本标识。宿主用自己的已认证会话核对发布版本，且在异步返回后再次核对用户和工作区。
+ * Trusted windows submit only the environment version identifier. The host checks the published version with its own
+ * authenticated session and re-checks the user and workspace after the asynchronous return.
  */
 async function openRecording(input: unknown, owner: BrowserWindow): Promise<{ sessionId: string }> {
     const scope = recordingScope();
@@ -214,20 +226,33 @@ async function openRecording(input: unknown, owner: BrowserWindow): Promise<{ se
 }
 
 /**
- * 连接已有后台优先于拉起新进程，只有明确的不可用或首次档案缺失才进入启动路径；已损坏的描述文件与未知错误必须原样失败，
- * 避免错误重启抢占仍在执行的同一档案。先调用真实 status，成功说明该 nonce 和 socket
- * 对应的后台能处理协议。仅看到 socket 文件存在不足以证明进程可用，因此不采用文件存在即成功。启动配置写入之前，选定
- * Node 必须实测为稳定24.x，安装发行还须与清单具体版本一致。版本探测使用 execFile 和参数数组，
- * 不经 shell 拼接。十秒版本探测只限制这个工具查询，不改变业务用例时限。后台配置写入使用私有原子配置接口，包含当前明确
- * 选择的控制 Origin。日志打开为追加模式，重连不会覆盖前一次后台启动的诊断。新日志的权限限制为当前用户，
- * 避免把后台诊断交给其它本机账户。独立 Node 只执行随包 agent.js，运行时不使用开发 tsx 入口。detached 让后台生命周期脱
- * 离 UI 进程的正常关闭。标准输入忽略，后台不能等待一个已经退出的 UI 提供终端输入。
- * 输出和错误都写本机日志，不保留继承 GUI 驱动管道的句柄。明确代理配置通过 Node 原生代理环境变量传入。没有代理设置时不
- * 人为伪造一个不同于系统环境的网络路径。unref 解除 UI 事件循环对该 child 的等待，
- * 不代表后台已经执行成功。主进程关闭自己的日志 fd，child 继续持有它已继承的句柄。启动后通过有限次数的实际状态请求等待
- * 协议可用。等待之间的短延时只用于 IPC 就绪检查，不参与业务正确性判定。最终不可用时返回
- * AGENT_START_FAILED，界面仍可显示其它本地信息。后台自身的档案锁负责并发启动排他，不能仅依赖 UI 的单实例锁。此处不杀死
- * 未知 PID，也不删除无法证明属于本档案的进程资源。
+ * Connecting to an existing Agent takes priority over launching a new process, and only an explicit unavailable result
+ * or a missing first profile enters the startup path; a damaged descriptor file and unknown errors must fail as-is,
+ * preventing an erroneous restart from preempting the same profile that is still executing. First call the real status;
+ * success shows that the Agent corresponding to this nonce and socket can handle the protocol. Merely seeing a socket
+ * file exist is not enough to prove the process is usable, so file existence is not treated as success. Before startup
+ * configuration is written, the selected
+ * Node must be measured as stable 24.x, and an installation release must also match the exact manifest version. Version
+ * probing uses execFile and an argument array,
+ * never shell concatenation. The ten-second version probe limits only this tool query and does not change business case
+ * time limits. Agent configuration is written through the private atomic configuration interface including the
+ * explicitly selected control Origin. The log is opened in append mode, so reconnecting does not overwrite the
+ * diagnostics of the previous Agent startup. The new log is limited to the current user,
+ * preventing Agent diagnostics from being handed to other local accounts. The standalone Node runs only the packaged
+ * agent.js and does not use the development tsx entry at runtime. detached lets the Agent lifecycle leave the UI
+ * process's normal shutdown. Standard input is ignored, so the Agent cannot wait for an already exited UI to provide
+ * terminal input.
+ * Output and errors are written to the local log, retaining no handle inherited from the GUI driver pipe. Explicit
+ * proxy configuration is passed through Node's native proxy environment variables. When no proxy is set, the code
+ * does not artificially fabricate a network path different from the system environment. unref removes the UI event
+ * loop's wait for this child but does not mean the Agent executed successfully. The main process closes its own log
+ * fd, while the child continues
+ * to hold the handle it inherited. After startup it waits for the protocol to become available through a limited number
+ * of actual status requests. The short delay between waits is only for the IPC readiness check and does not participate
+ * in business correctness. When finally unavailable it returns
+ * AGENT_START_FAILED, and the interface can still show other local information. The Agent's own profile lock handles
+ * concurrent startup exclusion; the UI single-instance lock cannot be relied on alone. This does not kill
+ * unknown PIDs or delete process resources that cannot be proven to belong to this profile.
  */
 async function ensureAgent(): Promise<void> {
     try {
@@ -295,16 +320,20 @@ async function ensureAgent(): Promise<void> {
 }
 
 /**
- * 公开状态组合普通会话的最小投影与后台的无密钥事实，后台暂时无法连接时仍允许窗口显示已配置 Origin 和 UI 版本；这里不会
- * 因为轮询而重新启动用户明确停止的后台。
- * 后台读取失败时 agent 字段缺省，页面据此显示不可用。
- * 用户信息来自 HostSession 的 PublicSession，不含 masked CSRF。
- * 工作区信息来自最近一次服务端成员校验，不由 renderer 写入角色。
- * 托盘能力反映实际是否创建 Tray 对象，不把桌面环境名称当作已显示图标证明。
- * 版本使用 Electron app 读取的本包版本，不把执行引擎版本混入 UI 版本。
- * 有条件展开字段避免把 undefined 伪装成一个存在但无效的登录对象。
- * 状态读取不触发登录恢复、设备注册或在线任务领取。
- * 控制平台离线和后台离线是两个不同事实，界面可以分别呈现。
+ * Public state combines the minimal projection of the ordinary session with the Agent's keyless facts, and when the
+ * Agent is temporarily unreachable the window can still show the configured Origin and UI version; polling does not
+ * restart an Agent the user explicitly stopped.
+ * When the Agent read fails, the agent field is omitted and the page shows unavailable accordingly.
+ * User information comes from HostSession's PublicSession and contains no masked CSRF.
+ * Workspace information comes from the most recent server membership check and is not written with roles by the
+ * renderer.
+ * Tray capability reflects whether a Tray object was actually created, and the desktop environment name is not treated
+ * as proof that an icon is shown.
+ * The version uses the package version read by the Electron app, without mixing the execution engine version into the
+ * UI version.
+ * Conditional spread avoids disguising undefined as an existing but invalid sign-in object.
+ * State reads do not trigger sign-in recovery, device enrollment, or online task claiming.
+ * Control platform offline and Agent offline are two different facts, and the interface can present them separately.
  */
 async function state(): Promise<DesktopState> {
     let agent: DesktopState["agent"];
@@ -354,13 +383,14 @@ async function state(): Promise<DesktopState> {
 }
 
 /**
- * 恢复入口总是作用于已拥有的主窗口，先显示再恢复并请求焦点，供托盘、系统激活和第二实例共用；它不创建新窗口、不建立新后
- * 台，也不改变当前执行或用户的 Workspace 选择。
- * 隐藏到托盘的窗口需要 show 才重新出现在桌面。
- * 已经最小化的窗口需要 restore 才能恢复到可交互状态。
- * focus 是对系统窗口管理器的请求，不保证抢占其它应用焦点。
- * 可选链处理启动阶段尚未创建主窗口的激活事件。
- * 证据窗口有独立生命周期，不参与这个应用恢复入口。
+ * The restore entry always acts on the owned main window, showing it first, then restoring and requesting focus, shared
+ * by the tray, system activation, and the second instance; it creates no new window, starts no new Agent, and does not
+ * change the current execution or the user's Workspace selection.
+ * A window hidden to the tray needs show to reappear on the desktop.
+ * An already minimized window needs restore to return to an interactive state.
+ * focus is a request to the system window manager and does not guarantee stealing focus from other applications.
+ * Optional chaining handles activation events during startup before the main window exists.
+ * Evidence windows have an independent lifecycle and do not participate in this application restore entry.
  */
 function show() {
     window?.show();
@@ -368,18 +398,22 @@ function show() {
     window?.focus();
 }
 /**
- * 涉及退出、停止、解绑和原始证据的确认由主进程创建真实原生对话框，renderer 只能请求某个有限操作而不能直接提交确认结果
- * ；对话框默认选择取消，关闭对话框同样视为未授权。
- * 必须存在当前主窗口，不能在未绑定窗口身份时弹出后台确认。
- * 原生对话框绑定该窗口，测试也据此精确识别 transient 所属关系。
- * 按钮文案同时给出中英文，避免系统语言与应用语言不同导致误解。
- * defaultId 选择取消，按回车不会默认批准可能影响执行的操作。
- * cancelId 同样选择取消，Escape 或关闭都不会变成确认。
- * 只有第二个按钮的实际响应值才返回 true。
- * 业务分支负责说明具体影响，不把模糊确认当成任意未来操作的授权。
- * 该函数不接受从 renderer 传来的 response 或 confirmed 字段。
- * 确认通过后仍要执行原有权限与资源归属检查。
- * 用户取消不是后台执行失败，各调用分支按自身约定返回或 USER_CANCELLED。
+ * Confirmations involving exit, stop, unbind, and raw evidence create a real native dialog in the main process, and the
+ * renderer can only request a limited operation, never submit a confirmation result directly; the dialog defaults to
+ * cancel, and closing the dialog is likewise treated as unauthorized.
+ * The current main window must exist, so a confirmation cannot be shown without a bound window identity.
+ * The native dialog is bound to that window, and tests use this to precisely identify the transient owner relationship.
+ * Button text is given in both Chinese and English, preventing misunderstanding when the system language and
+ * application language differ.
+ * defaultId selects cancel, so pressing Enter does not default-approve an operation that may affect execution.
+ * cancelId likewise selects cancel, so Escape or close never becomes confirmation.
+ * Only the actual response value of the second button returns true.
+ * Business branches explain the specific impact and do not treat a vague confirmation as authorization for any future
+ * operation.
+ * This function accepts no response or confirmed field from the renderer.
+ * Original permission and resource ownership checks still run after confirmation.
+ * User cancellation is not an Agent execution failure, and each calling branch returns according to its own convention
+ * or USER_CANCELLED.
  */
 async function confirm(message: string) {
     if (!window) throw new Error("WINDOW_UNAVAILABLE");
@@ -394,8 +428,9 @@ async function confirm(message: string) {
 }
 
 /**
- * 界面退出总是明确说明独立后台会继续运行，正在准备或执行时同时展示当前真实占用；系统菜单和快捷键复用此入口，不能通过
- * before-quit 绕过原生确认，也不把 UI 退出当成进程停止证明。
+ * UI exit always clearly states that the standalone Agent continues running, and shows the current real occupation
+ * while preparing or executing; the system menu and shortcut reuse this entry, cannot bypass native confirmation
+ * through before-quit, and do not treat UI exit as proof the process stopped.
  */
 async function quitUI(): Promise<void> {
     if (sourceWorkbench) {
@@ -417,8 +452,9 @@ async function quitUI(): Promise<void> {
 }
 
 /**
- * 停止后台可能取消业务执行，因此与退出窗口保持独立原生确认；只有后台真实停止回执才视为请求完成，超时与未知错误直接展示
- * ，后续更新仍必须再次取得不含隔离占用的持久维护边界。
+ * Stopping the Agent may cancel business execution, so it keeps an independent native confirmation from closing the
+ * window; only a real Agent stop receipt counts as request completion, timeouts and unknown errors are shown directly,
+ * and subsequent updates must again obtain a persistent maintenance boundary free of quarantined occupation.
  */
 async function stopAgent(): Promise<void> {
     if (sourceWorkbench) throw new Error("INSTALLED_RUNTIME_REQUIRED");
@@ -429,12 +465,18 @@ async function stopAgent(): Promise<void> {
 }
 
 /**
- * 人工升级和回滚只接受用户选择的发布者签名清单，原生安装器先暂存并验证后才请求持续空闲证明；活动 Run、准备阶段、在线领
- * 取及隔离历史一律拒绝，不以更新为由强制取消业务或替换仍在使用的文件。
- * 成功准备后停止后台并打开已核验安装器所在目录，退出 UI 后由用户手动启动原生安装。
- * 不直接抢先启动 NSIS，避免安装器检查忙碌时旧 UI 尚未完全退出的竞争。
- * 系统安装脚本仍会再次拒绝真实活动角色，准备回执不授权未来任意时刻强制更新。
- * 已暂存安装器保留供人工安装和失败排查；失败或用户取消只清理本次副本。
+ * Manual upgrade and rollback accept only a publisher-signed manifest selected by the user, and the native installer is
+ * staged and verified before requesting proof of sustained idleness; active Runs, preparation, online polling, and
+ * quarantined history are all rejected, and neither business is force-cancelled nor files still in use are replaced for
+ * an update.
+ * After successful preparation, stop the Agent and open the directory containing the verified installer; after the UI
+ * exits the user starts the native installation manually.
+ * NSIS is not preemptively launched, avoiding a race where the old UI has not fully exited when the installer checks
+ * for busy roles.
+ * The system installation script still rejects real active roles, and a preparation receipt does not authorize a forced
+ * update at any future time.
+ * The staged installer is retained for manual installation and failure investigation; failure or user cancellation
+ * cleans up only this copy.
  */
 async function prepareUpdate(): Promise<void> {
     if (!release || !installed || !window) throw new Error("DESKTOP_PACKAGED_UPDATE_REQUIRED");
@@ -475,20 +517,24 @@ async function prepareUpdate(): Promise<void> {
 }
 
 /**
- * 统一 IPC 处理器先验证发送窗口、主 frame 和随包入口，再进入逐操作处理分支；同源 URL 或知道通道名称都不足以取得能力，
- * 所有网络和本机路径参数仍由所属分支独立验证。
- * 没有当前窗口时拒绝，避免启动和退出期间出现悬空授权对象。
- * 缺少真实 senderFrame 时不能用 URL 字符串补造一个主 frame。
- * 授权上下文使用当前 window.webContents，而非消息中的任意字段。
- * 操作名为 unknown，switch 之外的值统一拒绝。
- * 状态、登录、云端业务、本机业务和原生生命周期是不同分支。
- * 普通云端操作先经过固定 OpenAPI 白名单解析，再由 HostSession 再次执行校验。
- * 没有提供 fetch、request、readFile 或 spawn 这样的通用底层方法。
- * 会话对象和 CSRF 不作为响应结构返回给 renderer。
- * 流能力使用随机句柄逐块读取，不把 Electron Response 或 Session 对象跨边界传递。
- * 查看原始证据只走宿主 artifact 分支，而不是把下载 bytes 直接送到 React。
- * 生命周期分支只能影响本应用拥有的窗口和 Agent。
- * 未知动作即使带有合法业务参数，也不会回退到某个默认处理器。
+ * The unified IPC handler first verifies the sending window, main frame, and packaged entry, then enters per-operation
+ * branches; a same-origin URL or knowing a channel name is not enough to obtain capability, and all network and local
+ * path parameters are still independently verified by the owning branch.
+ * When there is no current window it rejects, avoiding a dangling authorization object during startup and exit.
+ * Without a real senderFrame, a URL string cannot be used to fabricate a main frame.
+ * The authorization context uses the current window.webContents, not any field in the message.
+ * The operation name is unknown, and values outside the switch are uniformly rejected.
+ * State, sign-in, cloud business, local business, and native lifecycle are different branches.
+ * Ordinary cloud operations first pass the fixed OpenAPI allowlist resolution and then are validated again by
+ * HostSession.
+ * No generic low-level methods such as fetch, request, readFile, or spawn are provided.
+ * Session objects and CSRF are not returned to the renderer as response structures.
+ * Stream capability uses random handles to read chunk by chunk, without passing Electron Response or Session objects
+ * across the boundary.
+ * Viewing raw evidence goes only through the host artifact branch rather than sending downloaded bytes directly to
+ * React.
+ * Lifecycle branches can affect only windows and Agents owned by this application.
+ * An unknown action does not fall back to some default handler even with valid business parameters.
  */
 function installBridge() {
     const local = (input: unknown) =>
@@ -683,7 +729,8 @@ function installBridge() {
                 try {
                     return await host.cloud(input as CloudOperation);
                 } catch (error) {
-                    // Electron 跨 IPC 只保留 Error.message；只发送经过清理的 HTTP 状态和机器错误码。
+                    // Electron keeps only Error.message across IPC; send only the sanitized HTTP status and machine
+                    // error code.
                     if (error instanceof HostHttpError) throw new Error(`HOST_HTTP_${error.status} ${error.code}`);
                     throw error;
                 }
@@ -704,7 +751,8 @@ function installBridge() {
                 const scope = recordingScope();
                 const currentRevision = tableScopeRevision;
                 const currentOrigin = origin;
-                // 读取本机授权或等待查询结果期间，登录、窗口或工作区都可能改变，返回前再次确认发送者仍属于原范围。
+                // While reading local authorization or waiting for a query result, sign-in, window, or workspace may
+                // change, so before returning confirm the sender still belongs to the original scope.
                 const assertCurrentScope = () => {
                     if (
                         currentRevision !== tableScopeRevision ||
@@ -862,7 +910,8 @@ function installBridge() {
 }
 
 /**
- * 持久会话打开前先核验已安装宿主身份、加密提供者和旧 Cookie 退役状态，只有全部通过才允许使用登录分区。
+ * Before a persistent session opens, verify the installed host identity, encryption provider, and legacy Cookie
+ * retirement state; only when all pass may the sign-in partition be used.
  */
 async function preparePersistentSession(hostIdentity: Awaited<ReturnType<typeof verifyDesktopHost>>) {
     await privateDirectory(profile);
@@ -899,40 +948,52 @@ async function preparePersistentSession(hostIdentity: Awaited<ReturnType<typeof 
 }
 
 /**
- * 应用准备完成后按私有配置、独立 Session、本地协议和主窗口的顺序建立桌面环境，首窗加载与控制平台恢复相互独立；离线或后
- * 台不可用不应让随包工作台消失，也不能因此放宽网络和沙箱设置。
- * 先等待 Electron ready，避免在平台尚未初始化时创建 Session 或窗口。
- * 档案目录由 Runtime 私有目录工具检查，不能默许链接或宽权限状态。
- * 读取本机设置时再次校验控制 Origin，不信任曾经写入的 JSON 一定合法。
- * 只允许首次缺少设置文件的情况使用默认值。
- * 员工 OAuth 请求使用 persist:veriq-host 网络适配器，恢复依赖 OS 保护的刷新材料。
- * 主业务 renderer 使用独立非持久分区，不能读取员工访问令牌或刷新材料。
- * 请求权限和同步权限检查都拒绝，覆盖两种 Electron 权限调用方式。
- * 应用页面只允许自己的 veriq 资源和同来源 blob，不能直接联系控制平台。
- * 控制平台请求统一留在主进程 HostSession 内执行。
- * 静态资源目录从随包模块位置计算，不从请求或 renderer 指定。
- * 协议处理只接受 app 主机、GET 方法和无查询的静态资源请求。
- * 路径解码后再 resolve，随后检查结果仍在静态资源根内。
- * 文件必须存在、为普通文件且不是符号链接。
- * 缺少静态文件返回真实404，不把任意路径回退成 index.html。
- * 本地 net.fetch 仅读取已确定路径的 file URL，不开放给页面传入。
- * 响应头增加严格 script-src self，renderer 不允许动态编译代码。
- * 样式允许现有组件库所需内联样式，脚本没有 unsafe-inline 或 unsafe-eval。
- * 图片和字体只接受本地或明确数据形式，不为 UI 引入远程 CDN。
- * worker 来源保留 self 和 blob，以运行随包 Monaco worker。
- * frame-src none 阻止业务 UI 任意嵌入网页；Trace 使用另一隔离 Session。
- * BrowserWindow 显式开启 sandbox 和 contextIsolation，关闭 Node 集成与 webview。
- * 预加载文件固定为构建产生的单个 CommonJS 文件。
- * 弹窗请求统一拒绝，导航也由主进程阻止。
- * renderer 崩溃会撤销普通会话内的请求和流，再加载固定本地入口。
- * 崩溃恢复不调用 Agent stop，所以独立执行的生命周期保持不变。
- * 普通 close 事件被拦截为隐藏或最小化，只有 quitting 才放行真正关闭。
- * 托盘只在明确支持的平台环境启用；没有托盘时保持可恢复的窗口回退。
- * 托盘 Quit 仍经过相同原生确认，不能绕过界面退出影响说明。
- * 先加载本地窗口，再尝试恢复平台会话，断网不阻挡静态工作台挂载。
- * 后台启动失败只记录稳定英文诊断，工作台仍能显示不可用状态。
- * 程序单实例锁决定是否进入 main，第二实例只请求恢复已存在窗口。
- * 最后的 before-quit 撤销 UI 所属云端请求，不顺带取消后台测试。
+ * After application preparation completes, the desktop environment is established in the order of private
+ * configuration, isolated Session, local protocol, and main window, with first-window loading and control platform
+ * recovery independent; being offline or having an unavailable Agent must not make the packaged workbench disappear,
+ * nor relax network and sandbox settings.
+ * First wait for Electron ready, avoiding creating Sessions or windows before the platform is initialized.
+ * The profile directory is checked by the Runtime private directory tool, and links or broad permissions cannot be
+ * tolerated.
+ * Reading local settings revalidates the control Origin, not trusting that previously written JSON is necessarily
+ * valid.
+ * Default values are allowed only when the settings file is missing for the first time.
+ * Employee OAuth requests use the persist:veriq-host network adapter, and recovery relies on OS-protected refresh
+ * material.
+ * The main business renderer uses a separate non-persistent partition and cannot read employee access tokens or refresh
+ * material.
+ * Both request permissions and synchronous permission checks are rejected, covering both Electron permission
+ * invocation styles.
+ * Application pages may use only their own veriq resources and same-origin blobs and cannot directly contact the
+ * control platform.
+ * Control platform requests uniformly stay inside the main-process HostSession.
+ * The static resource directory is computed from the packaged module location, not specified by a request or the
+ * renderer.
+ * Protocol handling accepts only the app host, GET method, and query-free static resource requests.
+ * The path is decoded and then resolved, and the result is checked to remain inside the static resource root.
+ * The file must exist, be a regular file, and not be a symbolic link.
+ * A missing static file returns a real 404, never falling back any path to index.html.
+ * Local net.fetch reads only a file URL of a determined path and is not opened up to page-supplied input.
+ * Response headers add a strict script-src self, and the renderer may not dynamically compile code.
+ * Styles allow inline styles required by the existing component library; scripts have no unsafe-inline or unsafe-eval.
+ * Images and fonts accept only local or explicit data forms, introducing no remote CDN for the UI.
+ * The worker source retains self and blob to run the packaged Monaco worker.
+ * frame-src none prevents the business UI from arbitrarily embedding pages; Trace uses a separate isolated Session.
+ * BrowserWindow explicitly enables sandbox and contextIsolation and disables Node integration and webview.
+ * The preload file is fixed to the single CommonJS file produced by the build.
+ * Popup requests are uniformly rejected, and navigation is also blocked by the main process.
+ * A renderer crash revokes requests and streams within the ordinary session, then loads the fixed local entry.
+ * Crash recovery does not call Agent stop, so the standalone execution lifecycle remains unchanged.
+ * Ordinary close events are intercepted as hide or minimize, and only quitting allows a real close.
+ * The tray is enabled only in explicitly supported platform environments; without a tray a recoverable window
+ * fallback remains.
+ * Tray Quit still passes the same native confirmation and cannot bypass the UI exit impact explanation.
+ * The local window is loaded first, then platform session recovery is attempted; being offline does not block mounting
+ * the static workbench.
+ * Agent startup failure logs only a stable English diagnostic, and the workbench can still show the unavailable state.
+ * The program single-instance lock decides whether to enter main, and the second instance only requests restoring an
+ * existing window.
+ * The final before-quit revokes cloud requests owned by the UI without incidentally cancelling Agent tests.
  */
 function createEmployeeHost(network: Electron.Session): HostSession {
     const oauth = new NativeOAuth(
@@ -947,8 +1008,9 @@ function createEmployeeHost(network: Electron.Session): HostSession {
 async function main() {
     await app.whenReady();
     /**
-     * 正式 Electron 入口从自身资源布局核验独立 Runtime 并绑定原生能力，再读取任何私有档案；配置无法指定 addon 路径，库
-     * 存失败也不能因为已有后台可连接而跳过本次宿主的启动授权。
+     * The formal Electron entry verifies the standalone Runtime from its own resource layout and binds native
+     * capability before reading any private profile; configuration cannot specify an addon path, and inventory failure
+     * cannot skip this host's startup authorization merely because an existing Agent is connectable.
      */
     release = app.isPackaged ? await readDesktopRelease(process.resourcesPath) : undefined;
     const hostIdentity = release ? await verifyDesktopHost(release, process.resourcesPath) : undefined;

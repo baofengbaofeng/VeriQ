@@ -33,7 +33,9 @@ on:
 permissions:
     contents: read
 jobs:
-    # 三种显式手动目的共用唯一的有限路由检查，冲突输入必须先让本任务失败再阻止所有检出和构建；普通推送始终进入原有无专用存储授权的任务，不继承手动持久测试选择。
+    # Three explicit manual purposes share a single bounded routing check, and conflicting input must first fail this
+    # job before blocking all checkouts and builds; ordinary pushes always enter the original job without dedicated
+    # storage authorization and do not inherit the manual persistent test selection.
     macos-mode-guard:
         runs-on: ubuntu-24.04
         timeout-minutes: 2
@@ -114,7 +116,10 @@ jobs:
                   const inputs = ["runtime/tests/native/private-keychain-mode.hpp", "runtime/tests/native/private-keychain-mode.test.cpp"];
                   const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
                   const fail = () => { throw new Error("PRIVATE_MODE_GUARD_REFUSED"); };
-                  // 子进程诊断只保存固定状态、实际退出码及有界捕获长度，系统错误名称必须经过枚举过滤；未知对象和异常正文不进入记录，尚未调用子进程与调用后状态不明分别保留，不能从阶段耗时猜测执行结果。
+                  // Subprocess diagnostics save only fixed state, the actual exit code, and bounded capture lengths, and
+                  // system error names must pass enum filtering; unknown objects and exception bodies never enter the
+                  // record, a subprocess not yet invoked and an unknown status after invocation are kept distinct, and
+                  // execution results are never inferred from stage duration.
                   const errorCode = (error) => ["ENOENT", "EACCES", "ETIMEDOUT", "ENOBUFS", "ENOMEM", "EINVAL", "E2BIG", "EMFILE", "ENFILE", "EIO"].includes(error?.code) ? error.code : "UNKNOWN";
                   const childFailure = (error) => {
                       const status = Number.isInteger(error?.status) && error.status >= 0 && error.status <= 255 ? error.status : error?.status === null ? null : "UNKNOWN";
@@ -128,7 +133,10 @@ jobs:
                           incomplete: timeout === true || code === "ENOBUFS" || state !== "EXITED",
                           captureTruncated: code === "ENOBUFS" ? true : Buffer.isBuffer(error?.stderr) && Buffer.isBuffer(error?.stdout) ? false : "UNKNOWN" };
                   };
-                  // 测试进程的失败正文只允许固定一行计数、错误类别与已知 errno，成功仍由原来的精确通过输出判定；解析拒绝或缺失诊断不会转成通过，也不利用完成数量推断下一个案例的身份或失败所在系统调用。
+                  // The test process's failure body allows only one fixed line with a count, error class, and known
+                  // errno, and success is still determined by the original exact pass output; parse rejection or missing
+                  // diagnostics never turns into a pass, and the completion count is not used to infer the next case's
+                  // identity or which system call failed.
                   const testFailure = (stdout, stderr) => {
                       if (!Buffer.isBuffer(stderr) || stderr.length === 0) return { state: "UNKNOWN" };
                       if (!Buffer.isBuffer(stdout) || stdout.length !== 0 || stderr.length > 160) return { state: "REJECTED" };
@@ -138,7 +146,10 @@ jobs:
                           (match[4] !== "UNKNOWN" && (match[2] !== "ASSERTION" || Number(match[4]) > 4095))) return { state: "REJECTED" };
                       return { state: "ACCEPTED", completed: Number(match[1]), errorClass: match[2], errno: match[3] === "UNKNOWN" ? "UNKNOWN" : Number(match[3]), line: match[4] === "UNKNOWN" ? "UNKNOWN" : Number(match[4]) };
                   };
-                  // 只有编译阶段可以输出冻结公开源码对应的 stderr，工作区与本步骤临时输出前缀先归一化再限制 UTF8 字节数；测试正文绝不传给此函数，截断和缺失均显式标记且不改变原始编译退出状态。
+                  // Only the compilation phase may output stderr corresponding to frozen public source; the workspace and
+                  // this step's temporary output prefixes are normalized first, then the UTF-8 byte count is limited;
+                  // test bodies are never passed to this function, and truncation and absence are both explicitly
+                  // marked without changing the original compilation exit status.
                   const compilerFailure = (stderr, directory, child) => {
                       if (!Buffer.isBuffer(stderr)) return { available: false };
                       let text = stderr.toString("utf8");
@@ -152,7 +163,10 @@ jobs:
                   };
                   let phase = "ARCH", child = { state: "NOT_INVOKED" }, compilerStderr, testStdout, testStderr, directory;
                   let primary, rebindFailure;
-                  // 同步调用保留原有期限和缓冲上限，但用 Buffer 取得真实捕获字节数再按原调用约定解码；错误对象只在当前作用域读取有限字段，编译诊断与测试诊断分别暂存，避免误把测试 stderr 作为公开编译文本输出。
+                  // The synchronous call keeps the original timeout and buffer limit but uses a Buffer to obtain the real
+                  // captured byte count and then decodes per the original call convention; the error object is read for
+                  // limited fields only within the current scope, and compiler diagnostics and test diagnostics are
+                  // stored separately, avoiding mistakenly outputting test stderr as public compilation text.
                   const runChild = (command, args, settings = options) => {
                       child = { state: "UNKNOWN" };
                       try {
@@ -166,7 +180,10 @@ jobs:
                           throw error;
                       }
                   };
-                  // 原始失败先冻结自己的阶段和子进程事实，finally 的来源复核随后独立保存异常而不替换首错；所有阶段名称来自此固定程序，清理或来源拒绝不能冒充测试执行，整个步骤仍沿用失败退出状态。
+                  // The original failure first freezes its own phase and subprocess facts, and the subsequent source
+                  // review in finally saves the exception independently without replacing the first error; all phase
+                  // names come from this fixed program, cleanup or source rejection cannot masquerade as test
+                  // execution, and the whole step still carries the failing exit status.
                   const remember = (error) => {
                       const record = { phase, errorCode: errorCode(error), lastChild: child };
                       if (phase === "COMPILE") record.compiler = compilerFailure(compilerStderr, directory, child);
@@ -206,7 +223,10 @@ jobs:
                               if (JSON.stringify(bind()) !== JSON.stringify(before)) fail();
                           } catch (error) { remember(error); throw error; }
                       }
-                      // 编译器与测试都已同步返回成功后才删除本步骤拥有的二进制及空目录，任何超时或未知失败均保留现场；这种结算不承诺终止编译器的任意后代，也不递归删除未确认归属的对象。
+                      // Only after both compiler and tests have synchronously returned success are the binary and empty
+                      // directory owned by this step deleted; any timeout or unknown failure preserves the scene; this
+                      // settlement does not promise to terminate arbitrary descendants of the compiler and does not
+                      // recursively delete objects with unconfirmed ownership.
                       phase = "CLEANUP"; child = { state: "NOT_INVOKED" };
                       unlinkSync(binary);
                       rmdirSync(directory);
@@ -387,7 +407,10 @@ jobs:
                   import { createHash } from "node:crypto";
                   import { join } from "node:path";
                   const destination = process.env.VERIQ_MAC_UPLOAD;
-                  // 完整日志先检查安全计数中的阳性结果，任何命中都在创建上传目录之前阻断；该门禁不把预期 JSON 交付负例的 partial/unreached 当作完整保密通过，也不复制任何私密 artifact 正文。
+                  // The complete log first checks the positive results in the safety counts, and any hit blocks before
+                  // the upload directory is created; this gate does not treat partial/unreached outcomes of expected
+                  // JSON delivery counterexamples as a full confidentiality pass, and it does not copy any private
+                  // artifact body.
                   const businessLog = join(process.env.VERIQ_MAC_EVIDENCE,"business.log");
                   if (existsSync(businessLog)) {
                       const businessFd = openSync(businessLog,"r");
@@ -456,7 +479,9 @@ jobs:
                   include-hidden-files: true
                   if-no-files-found: warn
 
-    # VeriQ 会话预检以独立手动任务隔离诊断产物，两个架构只观察既有控制器的安全会话谓词；该输入不授权持久钥匙串操作，也不能推导真实图形登录完成或账户可丢弃。
+    # The VeriQ session preflight isolates diagnostic artifacts in an independent manual job, and both architectures
+    # only observe the existing controller's safe-session predicate; this input does not authorize persistent keychain
+    # operations and cannot infer that a real graphical login completed or that the account is discardable.
     macos-session-preflight:
         needs: macos-mode-guard
         if: ${{ needs.macos-mode-guard.outputs.mode == 'preflight' }}
@@ -475,7 +500,9 @@ jobs:
             PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
             EXPECTED_ARCH: ${{ matrix.arch }}
         steps:
-            # 检出和工具安装之前直接读取可信工作流提供的真实运行器上下文，拒绝自托管环境及混合手动目的；初始化的失败报告保证后续步骤未完成时仍不会留下误导性的成功事实。
+            # Before checkout and tool installation, directly read the real runner context provided by the trusted
+            # workflow, rejecting self-hosted environments and mixed manual purposes; an initialization failure report
+            # ensures that when later steps are not completed, misleading success facts are still not left behind.
             - name: Require hosted context and exclusive read-only purpose before checkout
               env:
                   VERIQ_RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -503,7 +530,9 @@ jobs:
                   set -euo pipefail
                   npm install --prefix "$RUNNER_TEMP/veriq-node-tools" pnpm@11.25.0 --ignore-scripts
                   node "$RUNNER_TEMP/veriq-node-tools/node_modules/pnpm/bin/pnpm.cjs" install --frozen-lockfile --ignore-scripts
-            # 原生构建复用既有四成员驱动并保留实际构建事实，受限进程调用只发送一次 session 后结束输入；退出状态与精确字段全部有效才记录安全谓词通过，任何异常均仅输出静态错误码。
+            # The native build reuses the existing four-member driver and preserves actual build facts; the restricted
+            # process call sends session only once and then ends input; the safe predicate is recorded as passed only
+            # when the exit status and all exact fields are valid, and any exception outputs only a static error code.
             - name: Build existing vault members and observe bounded read-only session facts
               env:
                   VERIQ_RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -550,7 +579,9 @@ jobs:
                   let stage = "SESSION_PREFLIGHT_IDENTITY_INVALID";
                   const options = { encoding: "utf8", timeout: 5000, maxBuffer: 4096,
                       killSignal: "SIGKILL", env: { PATH: "/usr/bin:/bin" }, stdio: ["pipe", "pipe", "pipe"] };
-                  // 实际系统版本与 CPU 必须独立于标签核验，来源摘要只覆盖固定源码输入及当前 Node 二进制；这些有限事实用于追溯本次诊断，不收集账户环境、凭据或任何持久存储正文。
+                  // The actual system version and CPU must be verified independently of labels, and the source digest
+                  // covers only the fixed source inputs and the current Node binary; these limited facts trace this
+                  // diagnosis and collect no account environment, credentials, or any persistent storage body.
                   try {
                       report.os = execFileSync("/usr/bin/sw_vers", ["-productVersion"], options).trim();
                       report.cpu = execFileSync("/usr/bin/uname", ["-m"], options).trim();
@@ -571,7 +602,9 @@ jobs:
                               sha256: createHash("sha256").update(readFileSync(path)).digest("hex"),
                           }));
                       stage = "SESSION_PREFLIGHT_BUILD_FAILED";
-                      // 构建驱动自身对每次编译器调用实施超时及缓冲上限，此处再限制总时长和原始输出；失败仅保存有界 stdout 与 stderr 字节，绝不序列化包含环境或命令对象的原始异常。
+                      // The build driver itself applies a timeout and buffer limit to each compiler call, and this adds
+                      // an overall duration and raw-output limit; on failure only bounded stdout and stderr bytes are
+                      // saved, and a raw exception containing environment or command objects is never serialized.
                       try {
                           const output = execFileSync(process.execPath, ["scripts/build-vault-darwin.mjs", "--tests"], {
                               ...options, cwd: resolve("runtime"), timeout: 300000, maxBuffer: 1048576,
@@ -600,7 +633,9 @@ jobs:
                           report.controller.signal = ["SIGKILL", "SIGTERM", "SIGABRT", "SIGSEGV"].includes(error.signal) ? error.signal : null;
                           fail(stage);
                       }
-                      // 只在真实零退出之后解析单个 JSON 对象，并要求字段集合及数值范围精确匹配既有控制器协议；不保存失败原文，也不将强杀、额外字段、空登录名或伪造会话视为通过。
+                      // Only after a real zero exit is a single JSON object parsed, and its field set and numeric ranges
+                      // must exactly match the existing controller protocol; the raw failure text is not saved, and a
+                      // forced kill, extra fields, an empty login name, or a forged session is never considered a pass.
                       stage = "SESSION_PREFLIGHT_SESSION_FACTS_INVALID";
                       const factsResult = JSON.parse(output);
                       if (!factsResult || Array.isArray(factsResult) ||
@@ -628,7 +663,9 @@ jobs:
                   path: ${{ runner.temp }}/veriq-session-preflight-${{ matrix.arch }}/*
                   if-no-files-found: warn
 
-    # 专用持久验收只由互斥的手动目的启动，每个矩阵成员使用自己的新建托管账户并重新观察本机安全会话；旧预检产物不能授权当前虚拟机，生产默认存储与 Cookie 路线仍独立关闭。
+    # Dedicated persistent acceptance is started only by the mutually exclusive manual purpose, and each matrix member
+    # uses its own newly created hosted account and re-observes the local safe session; old preflight artifacts cannot
+    # authorize the current VM, and the production default storage and cookie path remain independently disabled.
     macos-private-store-acceptance:
         needs: macos-mode-guard
         if: ${{ needs.macos-mode-guard.outputs.mode == 'private' }}
@@ -670,7 +707,9 @@ jobs:
             - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
               with:
                   node-version: 24.x
-            # 当前任务把身份、四成员构建、只读会话、私有声明和两组既有测试放在同一个有界执行器内；各阶段先登记固定预算和未完成状态，任何首错都会阻断后续操作并留下单独的失败制品。
+            # This job places identity, the four-member build, the read-only session, private declarations, and two
+            # existing test groups in the same bounded executor; each stage first records a fixed budget and incomplete
+            # state, and any first error blocks subsequent operations and leaves a separate failure artifact.
             - name: Observe same-job session and accept only the existing private-store suites
               env:
                   VERIQ_PRIVATE_EVIDENCE: ${{ runner.temp }}/veriq-private-store-${{ matrix.arch }}
@@ -729,7 +768,10 @@ jobs:
                   let stage = "PRIVATE_STORE_IDENTITY_INVALID", config, configDirectory, collectDiagnostics;
                   const observationOptions = { encoding: "utf8", timeout: 5000, maxBuffer: 4096,
                       killSignal: "SIGKILL", env: { PATH: "/usr/bin:/bin" }, stdio: ["pipe", "pipe", "pipe"] };
-                  // 每个子进程分别记录实际 close、状态码与完整输出界限，超时或溢出先保留首个原因再终止当前子进程；宽限后仍未知就销毁观察管道并失败，不扫描存储、不声称后代已退出或账户偏好已经恢复。
+                  // Each subprocess separately records the actual close, status code, and complete output limits, and a
+                  // timeout or overflow first preserves the first cause before terminating the current subprocess; if it
+                  // is still unknown after the grace period, the observation pipes are destroyed and it fails, without
+                  // scanning storage and without claiming descendants exited or account preferences were restored.
                   const run = async (name, file, args, timeout, env, cwd = runtime) => {
                       const record = { name, command: [file, ...args], cwd, timeoutMs: timeout,
                           started: new Date().toISOString(), exitStatus: null, signal: null,
@@ -776,7 +818,10 @@ jobs:
                       let outputs = buffers.map((chunks) => Buffer.concat(chunks));
                       const originalStdout = outputs[0].toString("utf8");
                       buffers.flat().forEach((bytes) => bytes.fill(0));
-                      // 控制器诊断只由实际夹具的共享过滤器重新验证，收集发生在测试子进程有限结算之后并先于日志导出；原始候选行全部移除，报告最多保留两个有限概要，诊断缺失或拒绝不改变原测试结果和清理推导。
+                      // Controller diagnostics are revalidated only by the actual fixture's shared filter, and collection
+                      // happens after the test subprocess's bounded settlement and before log export; all original
+                      // candidate lines are removed, at most two limited summaries are kept in the report, and missing
+                      // or rejected diagnostics do not change the original test result or cleanup inference.
                       if (name === "dedicated") {
                           try {
                               const collected = collectDiagnostics(outputs);
@@ -789,7 +834,10 @@ jobs:
                               report.controllerDiagnostics.rejected = true;
                           }
                       }
-                      // 既有夹具仅返回布尔和固定状态，原始秘密协议从不进入 TAP；导出前仍拒绝协议帧、会话声明和长编码材料，拒绝时只保留摘要与静态失败状态，绝不上传可疑正文或原始异常对象。
+                      // The existing fixture returns only booleans and fixed states, and the raw secret protocol never
+                      // enters TAP; before export it still rejects protocol frames, session declarations, and
+                      // long-encoded material, and on rejection keeps only a digest and a static failure state, never
+                      // uploading suspicious bodies or raw exception objects.
                       for (const [index, bytes] of outputs.entries()) {
                           const text = bytes.toString("utf8");
                           if (/\bV1 (?:ok|set|get|delete|probe)\b|"(?:acknowledgement|attestation|disposable|password|keys|key)"\s*:|(?:^|[\s"'=:])(?:[A-Za-z0-9+/]{43}=|[A-Za-z0-9_-]{43})(?=$|[\s"',])/m.test(text)) {
@@ -804,7 +852,10 @@ jobs:
                       if (!record.captureComplete || record.exitStatus !== 0 || record.signal !== null) fail();
                       return originalStdout;
                   };
-                  // 清理结论只从精确且完整的既有 TAP 记录推导，测试进程零退出与两个具名测试通过缺一不可；重复、缺失、跳过、取消或截断均保持未知，控制器退出码和独立确认制品从未被夹具捕获。
+                  // The cleanup conclusion is derived only from exact and complete existing TAP records, requiring both
+                  // a zero exit of the test process and passing of two named tests; duplicates, absence, skips,
+                  // cancellations, or truncation remain unknown, and the controller exit code and independent
+                  // confirmation artifacts were never captured by the fixture.
                   const checkTap = (tap, expected) => {
                       const lines = tap.split("\n");
                       const results = lines.filter((line) => /^(?:not )?ok \d+ - /.test(line));
@@ -849,7 +900,10 @@ jobs:
                       await run("tools", join(process.execPath, "..", "npm"), ["install", "--prefix", toolsRoot, "pnpm@11.25.0", "--ignore-scripts"], report.budgets.toolsMs, installEnv, process.cwd());
                       stage = "PRIVATE_STORE_DEPENDENCIES_FAILED";
                       await run("dependencies", process.execPath, [join(toolsRoot, "node_modules/pnpm/bin/pnpm.cjs"), "install", "--frozen-lockfile", "--ignore-scripts"], report.budgets.dependenciesMs, installEnv, process.cwd());
-                      // 已安装的锁定 tsx 提供实际 TypeScript 导入能力，工作流直接复用被摘要绑定的夹具过滤器而不复制字段解码器；此时仅加载纯函数，不启动控制器、不读取声明，也不增加原生调用或测试次数。
+                      // The installed locked tsx provides actual TypeScript import capability, and the workflow directly
+                      // reuses the fixture filter bound by digest without copying field decoders; at this point only pure
+                      // functions are loaded, the controller is not started, declarations are not read, and no native
+                      // calls or test counts are added.
                       try {
                           const requireRuntime = createRequire(join(runtime, "package.json"));
                           const { tsImport } = await import(pathToFileURL(requireRuntime.resolve("tsx/esm/api")).href);
@@ -925,7 +979,10 @@ jobs:
                       process.exitCode = 1;
                       console.error(stage);
                   } finally {
-                      // 声明文件只删除本执行器刚创建的精确成员及空目录，不接触控制器创建的任何钥匙串路径；声明清理失败与存储清理未知分别记录，虚拟机销毁永远不能提升实际验收结论。
+                      // Attestation files delete only the exact members and empty directories just created by this
+                      // executor and touch no keychain path created by the controller; attestation cleanup failure and
+                      // unknown storage cleanup are recorded separately, and VM destruction can never upgrade the actual
+                      // acceptance conclusion.
                       if (configDirectory) {
                           try { if (config) unlinkSync(config); rmdirSync(configDirectory); report.attestationRemoval = "COMPLETED"; }
                           catch { report.attestationRemoval = "FAILED"; report.error ??= "PRIVATE_STORE_ATTESTATION_REMOVAL_FAILED"; process.exitCode = 1; }

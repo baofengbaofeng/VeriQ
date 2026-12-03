@@ -1,8 +1,11 @@
-"""正式发行读取已跟踪的规范示例模块和 JSON 资产，核对仓库兼容副本并输出本次构建的源文件库存，不生成业务回执、
-不改写源码，也不依赖运行中的服务或 Git 查询。
+"""Read the canonical sample sources, verify repository-compatible copies, and write this build's source inventory.
 
-规范来源固定为 Python 包，安装后 API 与 CLI 均读取同一资源。仓库副本不参与运行，差异使发行失败而不是静默选择其中之一。
-库存只写入受构建入口控制的 work 目录，不向包目录添加生成文件。
+A normal release reads the tracked canonical sample modules and JSON assets, verifies the repository-compatible copies,
+and writes the source inventory for this build without creating business receipts, rewriting sources, or relying on a
+running service or Git queries. The canonical source is the Python package, and both the API and CLI read the same
+resource after installation. The repository copy does not participate in runtime, and a difference fails the release
+rather than silently choosing one of them. The inventory is written only to the work directory controlled by the build
+entry point and adds no generated files to the package directory.
 """
 
 import argparse
@@ -20,8 +23,11 @@ DATA = ("data/manifest.json", *(f"data/assets/{name}.json" for name in ASSETS))
 
 
 def _read(root: Path, name: str) -> bytes:
-    """只读取约定目录中的普通源文件并逐级拒绝符号链接，不允许包资源或仓库兼容副本通过路径别名指向其它内容，
-    文件上限防止意外大文件进入发行源码库存。
+    """Read only ordinary source files in the agreed directory and reject symbolic links and oversized files.
+
+    Reject symbolic links at every level so package resources and repository-compatible copies cannot point to other
+    content through path aliases, and cap file size so unexpectedly large files cannot enter the release source
+    inventory.
     """
     path = root / name
     current = path
@@ -39,12 +45,15 @@ def _read(root: Path, name: str) -> bytes:
 
 
 def stage_examples(root: Path, output: Path) -> dict[str, Any]:
-    """为正常发行生成可追溯的模块和数据散列，兼容 JSON 必须与规范包逐字节相同；输出仅允许当前仓库 work 下的普通路径，
-    库存不声明代码经过编译或业务验收。
+    """Generate traceable module and data hashes; compatible JSON must match the canonical package byte for byte.
 
-    源文件完全保持跟踪状态，避免正常构建末尾的源码绑定复核漂移。wheel 自身的 RECORD 与已有发行源绑定仍是完整性依据。
-    缺文件、差异、非法清单或不安全输出均在 wheel 构建之前失败。本函数由持有发行锁的编排器调用，
-    独立入口只生成独立库存文件。
+    A normal release generates traceable module and data hashes, and compatible JSON must be byte-for-byte identical to
+    the canonical package. Output is allowed only at an ordinary path under the current repository work directory, and
+    the inventory does not claim that the code was compiled or accepted by business tests. Source files remain fully
+    tracked, which prevents source-binding drift at the end of a normal build. The wheel's own RECORD and the existing
+    release source binding remain the integrity basis. Missing files, differences, invalid manifests, or unsafe output
+    all fail before the wheel build. This function is called by the orchestrator holding the release lock; the
+    standalone entry point only generates a standalone inventory file.
     """
     root = root.absolute()
     work = root / "work"
@@ -93,8 +102,11 @@ def stage_examples(root: Path, output: Path) -> dict[str, Any]:
 
 
 def main() -> None:
-    """独立源码库存入口只读取固定示例来源并把结果写到明确 work 子路径，不运行应用、编译器、测试或网络；
-    实际正式发行应通过 build_release 在统一源码身份下调用此阶段。
+    """Read fixed sample sources and write to an explicit work subpath without apps, compilers, tests, or network.
+
+    The standalone source-inventory entry point reads only the fixed sample sources and writes the result to an explicit
+    work subpath without running the application, compiler, tests, or the network; an actual normal release should call
+    this phase through build_release under a unified source identity.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])

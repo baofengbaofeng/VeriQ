@@ -11,7 +11,8 @@ const documentRels = "http://schemas.openxmlformats.org/officeDocument/2006/rela
 const contentTypes = "http://schemas.openxmlformats.org/package/2006/content-types";
 
 /**
- * 构造真实的工作簿容器，同时保留单元格原生类型和行号，浏览器测试会从文件选择器读取完整档案。
+ * Build a real workbook container that preserves cell native types and row numbers; the browser test reads
+ * the complete archive from the file picker.
  */
 function workbook(rowNumber: number, departmentCell: string, padding?: { bytes: number; compressed?: boolean }) {
     const rows =
@@ -69,7 +70,8 @@ function workbook(rowNumber: number, departmentCell: string, padding?: { bytes: 
 }
 
 /**
- * 用户只能应用预检通过的工作簿，稀疏坐标超出预算时仍保留原草稿，之后正确文件可以按原类型导入并保存。
+ * The user can apply only a workbook that passed preflight; when sparse coordinates exceed the budget the
+ * original draft is retained, and a later correct file can import with original types and save.
  */
 test("previews and saves a typed Excel worksheet, rejecting a sparse workbook first", async ({ page }) => {
     await installed(page);
@@ -170,7 +172,8 @@ test("previews and saves a typed Excel worksheet, rejecting a sparse workbook fi
 });
 
 /**
- * 将表格中可见的第二页行编辑后再筛选，保存时必须修改完整文档中的原记录，前一页不得被替换。
+ * Edit a visible second-page row of the table and then filter; saving must modify the original record in the
+ * complete document, and the previous page must not be replaced.
  */
 test("keeps dataset row identity across page size and search changes", async ({ page }) => {
     await installed(page);
@@ -232,7 +235,8 @@ test("keeps dataset row identity across page size and search changes", async ({ 
 });
 
 /**
- * 在实际详情页测量分区、页签和下拉选项，并拖入表格文件走完预检、应用及草稿保存的原有路径。
+ * On the actual detail page, measure sections, tabs, and dropdown options, then drag in a table file to go
+ * through the original preflight, apply, and draft-save path.
  */
 test("keeps dataset import controls aligned and accepts file drops", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });

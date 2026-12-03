@@ -1,6 +1,8 @@
 /**
- * 集成测试直接调用生产凭据消费者并读取其真实私有文件，内存后端只替代当前宿主没有的系统密钥服务；真实加密、原子发布、锁
- * 和恢复均由生产代码执行，断言不能依赖夹具自行保存业务秘密。
+ * The integration test calls the production credential consumer directly and reads its real private
+ * files; the in-memory backend replaces only the system key service that the current host lacks. Real
+ * encryption, atomic publication, locking, and recovery are all executed by production code, and
+ * assertions cannot rely on fixtures keeping business secrets themselves.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,8 +14,10 @@ import { SecretStore } from "../src/credentials/store.ts";
 import { DeviceStore } from "../src/agent/enrollment.ts";
 
 /**
- * 测试后端仅保留按精确档案和版本分隔的随机密钥副本，并允许测试施加真实消费者可见的失败状态；它不会接触业务载荷或文件，
- * 因而不能代替生产加密读写及错误传播的被测行为。
+ * The test backend retains only randomized key copies separated by exact profile and version, and
+ * allows the test to impose failure states visible to a real consumer; it never touches business
+ * payloads or files, so it cannot replace the tested behavior of production encrypted reads and writes
+ * or error propagation.
  */
 class MemoryKeys implements VaultKeyBackend {
     keys = new Map<string, Buffer>();
@@ -133,8 +137,10 @@ test("DeviceStore and business storage share profile key while remove preserves 
     }));
 
 /**
- * 丢失轮换响应必须保留同一加密候选而不是生成新令牌，真实本机 HTTP 服务记录两次请求相等；磁盘检查同时覆盖旧设备与候选中
- * 的替换秘密，恢复后业务凭据仍须可用且候选已经退休。
+ * A lost rotation response must retain the same encrypted candidate rather than generating a new
+ * token, and the real local HTTP service records both requests as equal; the on-disk check also
+ * covers the old device and the replacement secret in the candidate, and after recovery the business
+ * credentials must still be usable with the candidate retired.
  */
 test("encrypted DeviceStore rotation resumes the same request after a lost HTTP response", async () =>
     fixture(async (directory, backend) => {
@@ -188,8 +194,10 @@ test("encrypted DeviceStore rotation resumes the same request after a lost HTTP 
     }));
 
 /**
- * 业务容量仍按旧聚合 JSON 计算，接近一兆字节的真实 storageState 会产生超过一兆字节的密文；第二条短值与超额失败分别验证
- * 没有错误计入信封开销，也没有在拒绝后改变已确认的凭据。
+ * Business capacity is still computed from the old aggregate JSON, so a real storageState close
+ * to one MiB produces more than one MiB of ciphertext; the second short value and the over-limit
+ * failure separately verify that envelope overhead is not counted incorrectly and that
+ * already-confirmed credentials are not changed after a rejection.
  */
 test("large storageState keeps the original aggregate quota beyond one MiB ciphertext", async () =>
     fixture(async (directory, backend) => {
@@ -210,8 +218,11 @@ test("large storageState keeps the original aggregate quota beyond one MiB ciphe
     }));
 
 /**
- * 旧档案必须经明确停止迁移才可进入正常加密消费，测试先使用原公开接口建立真实明文，再检验拒绝、完整读回和退休；现有业务
- * 及设备语义保持，迁移后新实例只能依赖系统密钥与已发布密文。
+ * A legacy profile may enter normal encrypted consumption only through an explicit stopped
+ * migration; the test first uses the original public interfaces to create real plaintext, then
+ * checks rejection, complete readback, and retirement. Existing business and device semantics are
+ * preserved, and after migration a new instance may depend only on system keys and
+ * already-published ciphertext.
  */
 test("explicit stopped migration covers business device and rotation before retiring plaintext", async () =>
     fixture(async (directory, backend) => {
@@ -243,8 +254,10 @@ test("explicit stopped migration covers business device and rotation before reti
     }));
 
 /**
- * 真实文件权限故障发生在清单已经提交后的旧记录退休阶段，测试不模拟加密或文件接口；恢复必须完成同一删除而不是假称回滚、
- * 重新运行更新函数或重新激活仍留在磁盘上的旧密文。
+ * The real file permission fault occurs during retirement of old records after the manifest has
+ * been committed, and the test does not simulate encryption or file interfaces; recovery must
+ * complete the same deletion rather than falsely claiming rollback, re-running the update function,
+ * or reactivating old ciphertext still on disk.
  */
 test("post-commit retirement failure resumes cleanup without resurrecting deleted business data", async () =>
     fixture(async (directory, backend) => {
@@ -268,8 +281,10 @@ test("post-commit retirement failure resumes cleanup without resurrecting delete
     }));
 
 /**
- * 活动 Agent 的真实合作锁必须阻止整个迁移事务，失败后旧明文字节保持原样；释放停止所有权后同一个显式操作才可继续，不能
- * 把短暂检查到停止状态解释为迁移期间仍拥有排他权限。
+ * A real cooperative lock held by an active Agent must block the entire migration transaction, and
+ * the old plaintext bytes remain unchanged after the failure; the same explicit operation can
+ * continue only after stopping ownership is released, and a momentary observation of a stopped state
+ * must not be interpreted as still holding exclusive permission during migration.
  */
 test("migration refuses active Agent ownership and preserves original bytes until release", async () =>
     fixture(async (directory, backend) => {
@@ -292,8 +307,10 @@ test("migration refuses active Agent ownership and preserves original bytes unti
     }));
 
 /**
- * 清单丢失不能使现存密文被当成空档案并生成替代密钥，测试删除当前私有清单后再次调用真实消费者；原密钥写入次数和已落盘密
- * 文都必须保持，明确错误要求恢复元数据而非静默覆盖。
+ * A lost manifest must not allow existing ciphertext to be treated as an empty profile and a
+ * replacement key to be generated; the test deletes the current private manifest and then calls the
+ * real consumer again. The original key write count and already-persisted ciphertext must both be
+ * preserved, and the explicit error requires restoring metadata rather than silently overwriting.
  */
 test("missing profile manifest with existing ciphertext refuses replacement initialization", async () =>
     fixture(async (directory, backend) => {
@@ -312,8 +329,10 @@ test("missing profile manifest with existing ciphertext refuses replacement init
     }));
 
 /**
- * 单独的 CLI 迁移必须同时排除仍持有桌面后台所有权的进程，否则在线锁空闲不能证明离线执行已经停止；真实合作锁下的拒绝必
- * 须发生在写入密钥或退休旧明文之前，保持原字节与后端状态不变。
+ * A standalone CLI migration must also exclude a process that still holds desktop background
+ * ownership, because an idle online lock does not prove offline execution has stopped; a rejection
+ * under a real cooperative lock must occur before writing a key or retiring old plaintext, keeping
+ * the original bytes and backend state unchanged.
  */
 test("migration refuses a separately owned Desktop Agent even when the online Agent lock is free", async () =>
     fixture(async (directory, backend) => {
@@ -334,8 +353,10 @@ test("migration refuses a separately owned Desktop Agent even when the online Ag
     }));
 
 /**
- * 信封文件入口必须实际容纳两兆字节但拒绝再多一个字节，一般配置入口仍保持原一兆额度；测试对已确认文件进行超额替换后核验
- * 原字节未变，不能把 JavaScript 字符长度或配置上限当作原生能力证明。
+ * The envelope file entry must actually hold two MiB but reject one more byte, while the general
+ * configuration entry keeps its original one-MiB limit; after an over-limit replacement attempt on a
+ * confirmed file, the test verifies the original bytes are unchanged, and JavaScript character length
+ * or the configuration limit cannot be treated as proof of native capability.
  */
 test("vault file boundary accepts two MiB while oversized replacement and general config remain bounded", async () =>
     fixture(async (directory) => {
@@ -360,8 +381,10 @@ test("vault file boundary accepts two MiB while oversized replacement and genera
     }));
 
 /**
- * 未知停止与正在恢复的离线占用即使没有活着的 Agent 锁也不能迁移，测试使用真实 SQLite 所有权转换后关闭连接再重新读取；
- * 拒绝发生在系统密钥创建和明文退休之前，不依据内存 Promise 或进程缺失推断停止。
+ * Unknown stops and offline ownership being recovered cannot migrate even without a live Agent
+ * lock; the test uses a real SQLite ownership transition, then closes the connection and reads it
+ * again. Rejection occurs before system key creation and plaintext retirement, and stop is not
+ * inferred from an in-memory Promise or a missing process.
  */
 test("migration refuses durable quarantined and recovering worker ownership", async () =>
     fixture(async (directory, backend) => {
@@ -401,8 +424,10 @@ test("migration refuses durable quarantined and recovering worker ownership", as
     }));
 
 /**
- * 空闲守卫必须实际阻止同进程另一 SQLite 连接和独立 OS 进程插入执行占用，测试使用原 reserve API 与原三秒忙等待；守卫释
- * 放后同一真实子程序才能登记成功，不能仅检查一个虚构锁标志。
+ * The idle guard must actually stop another SQLite connection in the same process and an
+ * independent OS process from inserting execution ownership, and the test uses the original reserve
+ * API with the original three-second busy wait; only after the guard is released can the same real
+ * child program register successfully, and merely checking a fictional lock flag is not enough.
  */
 test("idle migration guard excludes concurrent reservations across connections and OS processes", async () =>
     fixture(async (directory) => {
@@ -446,8 +471,11 @@ test("idle migration guard excludes concurrent reservations across connections a
     }));
 
 /**
- * 大量短条目从真实受限旧文件一次迁移到独立认证记录，业务聚合仍小于一兆而密文总量实际超过两兆；测试核验全部引用并检查旧
- * 文件退休，防止把单文件信封上限误用作整个保险库容量或只覆盖单个大 storageState。
+ * A large number of short entries migrate at once from a real restricted legacy file into
+ * independent authenticated records, with the business aggregate still under one MiB while the total
+ * ciphertext actually exceeds two MiB; the test verifies every reference and checks retirement of the
+ * legacy file, preventing the single-file envelope limit from being mistaken for whole-vault capacity
+ * or coverage of only one large storageState.
  */
 test("many short credentials preserve one MiB business quota beyond two MiB aggregate ciphertext", async () =>
     fixture(async (directory, backend) => {
@@ -483,8 +511,10 @@ test("many short credentials preserve one MiB business quota beyond two MiB aggr
     }));
 
 /**
- * 故障注入只包裹真实持久文件写入后的返回边界，密文、清单、日志及恢复仍执行正式实现；准备态未知失败保持旧值，发布后未知
- * 失败恢复新值，两者都不得再次运行调用方回调或生成替代系统密钥。
+ * Fault injection wraps only the return boundary after a real persistent file write; ciphertext,
+ * manifests, logs, and recovery still run the formal implementation. An unknown failure in the staged
+ * state keeps the old value, and an unknown failure after publication restores the new value, and
+ * neither may run the caller callback again or generate a replacement system key.
  */
 test("interrupted staged and unconfirmed published transactions recover exact values without replay", async () =>
     fixture(async (directory, backend) => {
@@ -537,8 +567,11 @@ test("interrupted staged and unconfirmed published transactions recover exact va
     }));
 
 /**
- * 显式迁移在所有密文已经核验后遇到第二个明文成员退休错误，必须保留 verified 日志和仍未删除的原字节；正常消费者继续要求
- * 迁移，随后恢复只退休剩余固定成员，不重新写入主密钥或丢失已发布业务与设备数据。
+ * An explicit migration encounters a second plaintext member retirement error after all ciphertext
+ * has been verified, and must preserve the verified log and the original bytes that have not yet been
+ * deleted; normal consumers continue to require migration, and the subsequent recovery only retires
+ * the remaining fixed members without rewriting the master key or losing already-published business
+ * and device data.
  */
 test("partial plaintext retirement remains explicit and resumes verified migration", async () =>
     fixture(async (directory, backend) => {
@@ -587,8 +620,10 @@ test("partial plaintext retirement remains explicit and resumes verified migrati
     }));
 
 /**
- * 初始化中断且系统确实没有原版本密钥时，只有显式恢复才可建立新版本，并保持同一档案身份；原意图与精确退休事实必须留在非
- * 秘密日志，普通消费者重复访问不能自动生成新密钥或覆盖已发布凭据。
+ * When initialization is interrupted and the system truly has no original-version key, only explicit
+ * recovery may establish a new version while preserving the same profile identity; the original
+ * intent and exact retirement facts must remain in the non-secret log, and ordinary consumers visiting
+ * repeatedly must not automatically generate a new key or overwrite already-published credentials.
  */
 test("explicit empty initialization recovery changes only missing key version and preserves intent", async () =>
     fixture(async (directory, backend) => {
@@ -622,8 +657,10 @@ test("explicit empty initialization recovery changes only missing key version an
     }));
 
 /**
- * 活动档案缺钥、系统锁定和残留密文不是空初始化，显式恢复也必须拒绝而保留现有索引与秘密文件；该测试直接操作自有测试后端
- * 或文件制造这些状态，拒绝路径不得创建替代密钥或退休旧版本。
+ * An active profile with missing keys, a system lock, or residual ciphertext is not an empty
+ * initialization, and explicit recovery must also reject while preserving the existing index and
+ * secret files; the test directly manipulates its own test backend or files to create these states,
+ * and the rejection path must not create a replacement key or retire the old version.
  */
 test("initialization recovery refuses active missing keys locked vaults and residual ciphertext", async () =>
     fixture(async (directory, backend) => {
@@ -656,8 +693,11 @@ test("initialization recovery refuses active missing keys locked vaults and resi
     }));
 
 /**
- * 新版本系统写入后旧版本才迟到时，恢复只清理同一显式日志中校验值匹配的旧钥；删除返回不确定会保留 pending 并阻断正常消
- * 费者，再次显式恢复只确认原版本缺失，不重放新钥写入或更换已验证的新版本。
+ * When the old version arrives late after the new version has been written to the system, recovery
+ * cleans up only old keys whose checksum matches in the same explicit log; an uncertain delete result
+ * keeps the state pending and blocks normal consumers, and a second explicit recovery only confirms
+ * the original version is absent without replaying the new key write or replacing the
+ * already-verified new version.
  */
 test("initialization retirement uncertainty preserves exact late key cleanup without rewriting replacement", async () =>
     fixture(async (directory, backend) => {
@@ -711,8 +751,10 @@ test("initialization retirement uncertainty preserves exact late key cleanup wit
     }));
 
 /**
- * 恢复意图已经落盘而下一清单发布未执行时，重启必须保留两个确切旧意图并另建未激活版本，不能复用已丢失随机密钥的摘要；测
- * 试在真实日志写回后注入中断，最后核验每个退休范围与唯一可用系统密钥。
+ * When the recovery intent has been persisted but the next manifest publication was not executed,
+ * a restart must preserve both exact old intents and create a separate inactive version, and must not
+ * reuse the digest of the lost random key; the test injects an interruption after the real log
+ * write-back, and finally verifies each retirement scope and the single usable system key.
  */
 test("initialization recovery resumes a durable intent interrupted before manifest publication", async () =>
     fixture(async (directory, backend) => {

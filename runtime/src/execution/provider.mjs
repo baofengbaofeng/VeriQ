@@ -1,8 +1,10 @@
 /**
- * 本文件是受信任的工作进程注入模块：由监督器复制进 Attempt 工作区：创建执行上下文且永不由 DSL 选取（provider）。
+ * This file is the trusted worker-process injection module that the supervisor copies into the Attempt work directory;
+ * it creates the execution context and is never selected by the DSL (provider).
  */
 import { join } from "node:path";
-// 工作进程加载监督器复制的固定模块，由它读取随任务写入的调用配置和执行快照，再建立本次执行的上下文。
+// The worker loads the fixed module copied by the supervisor, which reads the invocation configuration and execution
+// snapshot written with the task, then builds this execution's context.
 import { readFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { canonicalBytes, validateSchema } from "@veriq/contracts";
@@ -10,7 +12,8 @@ import { connect } from "node:net";
 import { createHttpLifecycle } from "@veriq/runner-sdk";
 const settings = JSON.parse(await readFile(new URL("./invocation.json", import.meta.url), "utf8"));
 /**
- * 公开函数 contact 与 Attempt 私有代理进行握手：确认工作进程控制通道可用后才继续执行用例（contact）。
+ * The public function contact handshakes with the Attempt's private proxy and continues executing cases only after
+ * confirming the worker control channel is available (contact).
  */
 export async function contact(message, signal) {
     signal?.throwIfAborted();
@@ -57,7 +60,8 @@ export async function contact(message, signal) {
     });
 }
 /**
- * 原始字节完整组装并通过摘要验证后才解码，分段可能切开一个多字节字符，空段、顺序变化或长度偏差均拒绝。
+ * The raw bytes are fully assembled and digest-verified before decoding; a segment may split a multibyte character, and
+ * an empty segment, changed order, or length deviation is rejected.
  */
 export async function readStaticDataset(selection, expected, send = contact, budget = { remaining: 16 * 1024 * 1024 }) {
     return readFrames(selection, expected, send, budget);
@@ -109,7 +113,8 @@ async function readFrames(selection, expected, send, budget, liveId) {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
 }
 /**
- * 编译器需要完整的冻结闭包来复查源摘要，执行用例只需要声明别名的版本；两者都仅在内存中恢复数据正文。
+ * The compiler needs the complete frozen closure to re-check source digests, while the execution case needs only
+ * versions declared by aliases; both restore the data body only in memory.
  */
 export async function hydrateSource(projected, aliases) {
     const { originalSha256, ...rest } = projected;
@@ -134,7 +139,8 @@ export async function hydrateSource(projected, aliases) {
     return source;
 }
 /**
- * 行投影的版本与摘要同时约束恢复过程，没有矩阵数据的用例无需申请行内容，保持原来的执行上下文验证方式。
+ * The row projection's version and digest constrain the restore process together, and a case without matrix data need
+ * not request row content, keeping the original execution context validation.
  */
 export async function hydrateExecution(projected) {
     if (projected.schemaVersion !== "2.0") return projected;
@@ -149,7 +155,8 @@ export async function hydrateExecution(projected) {
     return { ...rest, schemaVersion: "1.0", dataRow };
 }
 /**
- * 可信工作进程只把重建的上下文交给本次用例，设备凭证与远程请求均由私有代理完成并受租约约束。
+ * The trusted worker hands only the rebuilt context to this case, and device credentials and remote requests are both
+ * handled by the private proxy and constrained by the lease.
  */
 export async function createExecutionContext() {
     const controller = new AbortController();
@@ -203,7 +210,9 @@ export async function createExecutionContext() {
         datasetProtected: settings.datasetProtected === true,
         finalizeExecution: async (context) => {
             try {
-                // 可信取消后不再启动可选截图，但无论截图是否执行都必须关闭上下文，才能结算物理完成与重试观察。
+                // After a trusted cancellation, optional screenshots are no longer started, but the context must be
+                // closed
+                // whether or not the screenshot runs, so physical completion and retry observation can settle.
                 const page = context.pages()[0];
                 if (!settings.datasetProtected && !controller.signal.aborted && page && !page.isClosed())
                     await page.screenshot({

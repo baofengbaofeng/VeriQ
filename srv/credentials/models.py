@@ -1,4 +1,4 @@
-"""映射由 Django 安装迁移建立的现行物理表。"""
+"""Map the current physical tables created by the Django installation migration."""
 
 from __future__ import annotations
 
@@ -8,20 +8,29 @@ from srv.core.models import AttributedRow
 
 
 class SecretReferenceRow(AttributedRow):
-    """保存工作区内稳定的凭据引用键，引用与加密版本分开，调用方可用当前作用域定位该逻辑名称。"""
+    """Save a stable credential reference key within a workspace; the reference is separate from the encrypted version.
+
+    Callers can locate the logical name within the current scope.
+    """
 
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
     key: models.CharField[str, str] = models.CharField(max_length=160)
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
     class Meta(AttributedRow.Meta):
-        """凭据引用按工作区和键映射长期存在的名称目录，密文及版本撤销状态由凭据版本表保存。"""
+        """Credential references map long-lived name directories by workspace and key; ciphertext.
+
+        Version revocation state are saved in the credential version table.
+        """
 
         db_table = "veriq_secret_refs"
 
 
 class CredentialVersionRow(AttributedRow):
-    """凭据精确版本保留工作区、逻辑引用、加密材料与允许的身份编号，可单独撤销已冻结版本。"""
+    """A precise credential version preserves the workspace, logical reference, encrypted material.
+
+    Allowed identity IDs, and a frozen version can be revoked individually.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -34,13 +43,19 @@ class CredentialVersionRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
     class Meta(AttributedRow.Meta):
-        """凭据版本表按工作区与引用区分密文，业务版本编号用于冻结身份和设备投递的精确匹配。"""
+        """The credential version table distinguishes ciphertext by workspace and reference.
+
+        The business version ID is used for exact matching of frozen identities and device delivery.
+        """
 
         db_table = "veriq_secret_versions"
 
 
 class AuthAdapterRow(AttributedRow):
-    """认证适配配置版本保存工作区、内容摘要与撤销状态，冻结输入可按版本检查配置是否仍可用。"""
+    """An auth adapter configuration version stores the workspace, content digest, and revocation state.
+
+    Frozen input can check by version whether the configuration is still usable.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -50,6 +65,9 @@ class AuthAdapterRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
     class Meta(AttributedRow.Meta):
-        """认证适配配置映射到版本表，既有业务编号保持稳定，内容摘要用于识别同一份冻结配置。"""
+        """Auth adapter configuration maps to the version table; existing business IDs stay stable.
+
+        The content digest identifies the same frozen configuration.
+        """
 
         db_table = "veriq_auth_adapter_versions"

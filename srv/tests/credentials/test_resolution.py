@@ -1,4 +1,7 @@
-"""凭据解析须核对尝试租约、固定的凭据版本及当前授权，覆盖传输层证明转换和与并发撤权共享的数据库锁。"""
+"""Credential resolution must verify the attempt lease, the pinned credential version, and current authorization.
+
+Covering transport-layer proof conversion and the database lock shared with concurrent revocation.
+"""
 
 import pytest
 from test_auth import setup, login
@@ -7,7 +10,10 @@ from srv.core.problem import Problem
 
 
 async def test_internal_http_requires_and_forwards_typed_lease_proof(site, monkeypatch):
-    """通过生产 Django ASGI 确认只有格式正确的证明头会以整数围栏值传到当前尝试校验器。"""
+    """Through the production Django ASGI, confirm that only correctly formatted proof headers reach the current.
+
+    Attempt validator with an integer fencing value.
+    """
     from srv.credentials import credential_drf
     from srv.execution.attempt_proof import CredentialProofTransport
 
@@ -41,7 +47,10 @@ async def test_internal_http_requires_and_forwards_typed_lease_proof(site, monke
 
 
 async def test_adapter_and_secret_authorization_lock_serializes_revocation(site):
-    """在签发事务持有适配器与凭据版本行锁时尝试并发撤权，事务结束后撤销适配器应阻止后续解密。"""
+    """Try concurrent revocation while the issuance transaction holds row locks on the adapter and credential version.
+
+    After the transaction ends, revoking the adapter must prevent later decryption.
+    """
     from asgiref.sync import async_to_sync
     from django.db import OperationalError
 
@@ -92,7 +101,8 @@ async def test_adapter_and_secret_authorization_lock_serializes_revocation(site)
             (AuthAdapterRow, adapter["versionId"]),
             (CredentialVersionRow, secret["versionId"]),
         )
-        # 签发事务锁定两个实际物理行。独立连接尝试立即取锁时均应失败，原事务随后可按精确版本解密。
+        # The issuance transaction locks two actual physical rows. An independent connection attempting
+        # an immediate lock must fail for both; the original transaction can then decrypt by exact version.
         for model, version in versions:
 
             def contend():

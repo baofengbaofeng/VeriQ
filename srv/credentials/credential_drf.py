@@ -1,4 +1,7 @@
-"""工作区凭据治理和 Runtime 精确版本解析使用现行权限与安装写锁。"""
+"""Workspace credential governance and Runtime exact-version resolution use current permissions.
+
+The installation write lock.
+"""
 
 import json
 from collections.abc import Callable, Iterable
@@ -79,7 +82,7 @@ class _ResolveCredentialRequest(RequestSerializer[Any]):
 
 
 class _Empty(RequestSerializer[Any]):
-    """空对象由共享 HTTP 契约校验。"""
+    """Empty objects are validated by the shared HTTP contract."""
 
 
 def _credential(row: CredentialVersionRow) -> dict[str, Any]:
@@ -373,10 +376,11 @@ def _attempt_identities(alias: str, scope: AttemptAuthority) -> list[dict[str, A
 
 
 class _ResolveCredential(NativeMachineAPIView):
-    """仅向当前设备和已激活 Attempt 交付冻结身份的精确凭据版本。"""
+    """Deliver only the exact credential version of a frozen identity to the current device and activated Attempt."""
 
     config: Settings | None = None
-    # 此端点的旧机器协议由显式设备、租约与围栏证明授权，Origin 不携带权限。
+    # This endpoint's legacy machine protocol authorizes by explicit device, lease, and fence proof; Origin carries no
+    # permission.
     check_machine_origin = False
 
     def post(self, request: Request, attempt_id: str) -> Response:
@@ -386,7 +390,8 @@ class _ResolveCredential(NativeMachineAPIView):
         data = self.body(request, "CredentialResolveRequest", _ResolveCredentialRequest)
         if not (
             scope.job.state != "CANCEL_REQUESTED"
-            # 设备绑定已从数据库读入，Django 外键解析到当前设备记录，用于在同一事务核对交付所需信任状态。
+            # The device binding has been read from the database, and Django resolves the foreign key to the current
+            # device record for checking delivery trust state in the same transaction.
             and scope.binding.runtime.trust_status == "MANAGED"  # pylint: disable=no-member
             and scope.binding.allow_credential_delivery
             and scope.attempt.lease_expires_at > now()

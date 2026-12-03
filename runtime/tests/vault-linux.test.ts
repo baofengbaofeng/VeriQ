@@ -1,6 +1,7 @@
 /**
- * 本地 Linux 后端测试运行实际自有子进程来观察协议、环境投影和取消后的真实退出，所有密钥都为合成内存值；脚本夹具只验证
- * 宿主边界，不替代目标系统 libsecret 或真实锁定保险库的证据。
+ * Local Linux backend tests run actual owned child processes to observe the protocol, environment projection, and
+ * real exit after cancellation; all keys are synthetic in-memory values. Script fixtures verify only the host
+ * boundary and do not replace evidence from the target system's libsecret or a real locked vault.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

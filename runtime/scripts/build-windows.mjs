@@ -1,7 +1,9 @@
 /**
- * Windows 原生构建是显式开发步骤，binding.gyp 放在 native 子目录避免依赖安装时隐式编译；目标流水线使用已锁定 node-gyp
- * 与官方 Node 头文件，成功后只把本次正式 guardian、addo
- * n 与有限凭据 helper 复制到各自固定 Runtime 开发布局供真实角色测试。
+ * The Windows native build is an explicit development step, and binding.gyp lives in the native
+ * subdirectory so dependency installation never compiles implicitly. The target pipeline uses the
+ * pinned node-gyp and official Node headers, and on success copies only this run's official
+ * guardian, addons, and limited credential helper into their fixed Runtime development layouts for
+ * real role tests.
  */
 import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -18,8 +20,10 @@ const root = new URL("../", import.meta.url);
 const options = ["rebuild", "--msvs_version=2022", "--directory", fileURLToPath(new URL("native/", root))];
 if (process.argv[2]) options.push(`--devdir=${process.argv[2]}`);
 /**
- * 正式构建显式关闭调度及故障测试目标，只有命令行专用参数可编译独立测试二进制；该开关不启用生产 guardian 或 addon 的故障
- * 调用和导出，也不会读取全局环境变量来赋予运行时调度能力。
+ * The official build explicitly disables the fault-scheduling and fault-test targets, and only a
+ * command-line-specific argument may compile the standalone test binary. That switch neither
+ * enables fault calls or exports in the production guardian or addons nor reads global environment
+ * variables to grant runtime scheduling capability.
  */
 options.push("--", `-Dveriq_native_tests=${testSchedules ? 1 : 0}`);
 execFileSync(process.execPath, [fileURLToPath(new URL("node_modules/node-gyp/bin/node-gyp.js", root)), ...options], {
@@ -45,8 +49,10 @@ if (testSchedules) {
 }
 
 /**
- * 只有构建流水线显式指定证据目录时才运行 SDK 导入诊断，工具来自现有 vswhere 解析出的真实 VS 安装；固定 addon 名单、参数
- * 数组与输出上限阻止任意命令或二进制采集，普通产品运行不读取此开关。
+ * The SDK import diagnosis runs only when the build pipeline explicitly names an evidence
+ * directory, and the tools come from the real VS installation resolved by the existing vswhere.
+ * The fixed addon list, argument arrays, and output limits prevent arbitrary command or binary
+ * collection, and normal product runs never read this switch.
  */
 if (process.env.VERIQ_NATIVE_EVIDENCE) {
     const evidence = process.env.VERIQ_NATIVE_EVIDENCE;
@@ -73,8 +79,10 @@ if (process.env.VERIQ_NATIVE_EVIDENCE) {
     if (!/^\d+\.\d+\.\d+$/.test(toolVersion)) throw new Error("NATIVE_IMPORT_TOOL_UNAVAILABLE");
     const dumpbin = join(installation, "VC/Tools/MSVC", toolVersion, "bin/Hostx64/x64/dumpbin.exe");
     /**
-     * 工具和被检查模块仅流式计算摘要，记录与本次实际导入输出绑定的字节身份；既不复制系统 DLL，也不把工具版本字符串误认
-     * 为编译器、运行库或所有目标系统都已固定到相同版本。
+     * The tool and inspected modules are hashed in a streaming fashion only, recording the byte
+     * identity bound to this run's actual import output; no system DLL is copied, and a tool version
+     * string is never mistaken for proof that the compiler, runtime library, or all target systems
+     * are pinned to the same version.
      */
     const hash = async (path) => {
         const digest = createHash("sha256");
@@ -96,8 +104,10 @@ if (process.env.VERIQ_NATIVE_EVIDENCE) {
         });
         await writeFile(join(evidence, `${name}.imports.log`), imports);
         /**
-         * 实际导入命令成功返回的标题才用于记录工具版本，帮助开关的非零退出不能冒充执行失败或成功；每个模块都要求同一非
-         * 空版本标题，真正的导入错误仍由 execFileSync 原样抛出并阻止构建通过。
+         * Only the title returned by a successful actual import command is used to record the tool
+         * version, and a nonzero exit from a help switch cannot impersonate an execution failure or
+         * success. Every module requires the same non-empty version title, and a real import error is
+         * still thrown verbatim by execFileSync and blocks the build from passing.
          */
         const observedVersion = imports
             .split(/\r?\n/)

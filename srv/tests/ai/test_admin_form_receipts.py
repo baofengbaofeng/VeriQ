@@ -1,4 +1,7 @@
-"""通过实际员工表单写入验证会话回执、凭据数据隔离、供应商修订和工作区归档都遵循各自的事务边界。"""
+"""Use real employee form writes to verify conversation receipts and credential isolation.
+
+Also check that provider revisions and workspace archival follow their transaction boundaries.
+"""
 
 from uuid import uuid4
 
@@ -13,7 +16,10 @@ from srv.core.clock import now
 
 
 async def test_admin_form_mutations_commit_only_scoped_receipts(site):
-    """让一条错误能力的凭据提交先失败，再复用同一引用正确创建，核对版本、修订与归档的权威回执。"""
+    """Fail a credential submission with the wrong capability, then reuse the same reference correctly.
+
+    Check the authoritative receipts for versions, revisions, and archival.
+    """
     client, database = site
     workspace = await _scope(client)
     conversation = await _create(client, workspace, "Administrative forms")

@@ -1,3 +1,5 @@
-"""VeriQ 凭据子系统包：涵盖钥匙串加密、身份注册表冻结校验以及 Attempt 证明解析；该包注释描述模块职责边界，
-不含可执行逻辑。
+"""VeriQ credentials subsystem package for keyring and proof boundaries.
+
+It covers keyring encryption, frozen identity registry verification, and Attempt proof resolution; the package comment
+describes module responsibility boundaries and contains no executable logic.
 """

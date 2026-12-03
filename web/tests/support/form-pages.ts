@@ -1,5 +1,6 @@
 /**
- * 组件交互的独立HTTP夹具维护分页查询上下文，复用真实表单发出的投影与修订，不访问人工验收数据库。
+ * The independent HTTP fixture for component interaction maintains the paged query context, reusing the
+ * projection and revision sent by real forms, without accessing the manual acceptance database.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";

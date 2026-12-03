@@ -1,6 +1,8 @@
 /**
- * 服务端编译入口只读取独立工作目录中的冻结快照与已核准发行，沿用同一编译器生成校验产物及用例入口。
- * 本进程不读取控制服务配置，不提供外部连接或运行用例的入口，错误仅写入结构化静态分析诊断。
+ * The server compilation entry reads only the frozen snapshot and approved release in an isolated
+ * working directory; the same compiler generates validation artifacts and the case entry.
+ * This process does not read control-service configuration, provide external connections or a way to
+ * run cases, and writes errors only as structured static-analysis diagnostics.
  */
 
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -33,7 +35,8 @@ if (diagnostics.length) {
 } else {
     const compiled = compiler.compileFiles(snapshot, distribution, { connected: process.argv[2] === "--connected" });
     for (const [path, bytes] of Object.entries(compiled.files)) {
-        // 编译器所列路径进入文件系统之前仍须检查相对成员格式，避免坏描述符突破本任务的私有输出目录。
+        // Before compiler-listed paths enter the filesystem, still check the relative member format
+        // so a bad descriptor cannot escape this task's private output directory.
         if (path.split("/").some((part) => !/^[A-Za-z0-9_.-]+$/u.test(part) || part === "." || part === "..")) {
             throw new Error("UNSAFE_COMPILER_PATH");
         }

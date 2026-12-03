@@ -4,8 +4,9 @@ import { createRequire, isBuiltin } from "node:module";
 import { isAbsolute, posix } from "node:path";
 
 /**
- * 使用项目已锁定的 TypeScript 解析器读取真实导入。Git 提供候选文件范围，可提交但未暂存的文件也纳入，
- * 任何引用到本机忽略的源码都会失败。值依赖与类型依赖分别检查，消除隐式重新导出带来的漏报。
+ * Use the project's locked TypeScript parser to read real imports. Git provides the candidate file scope, including
+ * tracked but uncommitted files, and any reference to locally ignored source fails. Value and type dependencies are
+ * checked separately, eliminating misses caused by implicit re-exports.
  */
 const root = new URL("../", import.meta.url);
 const require = createRequire(new URL("packages/contracts/package.json", root));
@@ -69,7 +70,8 @@ function imports(source) {
 }
 
 /**
- * 解析相对导入使用的真实源码或静态资源，兼顾生成的扩展名和目录入口，随后从候选文件清单确认目标会随提交交付。
+ * Resolve relative imports to real source or static assets, accounting for generated extensions and directory entries,
+ * then confirm from the candidate file list that the target will ship with the commit.
  */
 function relativeTarget(file, specifier) {
     if (!specifier.startsWith(".") || isAbsolute(specifier)) return undefined;
@@ -100,7 +102,8 @@ function packageTarget(specifier) {
 }
 
 /**
- * 根据调用方所属产品和进程检查源码依赖，应用通过公开包入口使用共享能力，桌面共享协议不能读取进程私有实现。
+ * Check source dependencies by the product and process that own the caller; applications use shared capabilities
+ * through public package entries, and desktop shared protocols cannot read process-private implementations.
  */
 function owner(file) {
     return file
@@ -152,7 +155,8 @@ function boundary(file, target, specifier, typeOnly) {
 }
 
 /**
- * 按实际值导入查找文件级循环，输出组成环的源码路径，纯类型导出也接受边界检查但不会带入初始化依赖图。
+ * Find file-level cycles through actual value imports and output the source paths that form each cycle; pure type
+ * exports still pass boundary checks but do not enter the initialization dependency graph.
  */
 function circularEdges(graph) {
     const result = [];
@@ -201,7 +205,8 @@ for (const file of sources.sort()) {
                 edges.set(file, imported);
             }
         }
-        // 编译入口的冻结引擎由发行工具装配，独立制品图验证该目录和文件归属，候选源码阶段保留这条延后装配的路径。
+        // The frozen engine used by the compilation entry is assembled by release tooling; the standalone artifact
+        // graph verifies that directory and file ownership, and the candidate source phase keeps this deferred path.
         const stagedCompiler =
             file === "runtime/src/execution/compile-entry.mjs" && edge.name === "./engine/compiler/src/index.ts";
         if (local && !tracked.has(local) && !stagedCompiler)

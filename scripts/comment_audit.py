@@ -1,8 +1,9 @@
-"""仓库注释门禁按实际语法中的注释与文档串计算非空行比例，并检查中文及四十字符首行；自动结果只证明可机械验证的条件，
-符号职责与解释质量仍须独立代码审查。
+"""Compute the non-empty comment and docstring ratio and check first-line length and non-English scripts.
 
-仅排除明确生成的合同文件、依赖和私有证据，不排除测试或旧代码。Python 使用 tokenize 与 AST，TypeScript
-使用官方解析器区间。缺少解析工具或源码不可解析时直接失败，不输出虚假的零问题结果。
+Automated results prove only mechanically verifiable conditions; symbol responsibility and explanatory quality still
+require independent code review. The gate excludes only explicitly generated contract files, dependencies, and private
+evidence, not tests or old code. Python uses tokenize and AST, while TypeScript uses official parser ranges. Missing
+parsing tools or unparsable source fail directly instead of producing a false zero-issue result.
 """
 
 import argparse
@@ -18,7 +19,8 @@ import tokenize
 from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# 发行入口和验收都允许按文件路径加载模块，因此先注册脚本目录再导入同级库存，避免依赖调用方当前目录。
+# Release entry points and acceptance both allow loading modules by file path, so register the script directory before
+# importing the sibling inventory and avoid depending on the caller's current directory.
 import comment_syntax  # pylint: disable=wrong-import-position
 import source_inventory  # pylint: disable=wrong-import-position
 
@@ -41,7 +43,9 @@ _PYTHON_TYPE_IGNORE_MARKERS = {
 
 class _CommentBlock(NamedTuple):
     """
-    记录语法范围起始行和逐行原文正文，空白行保留偏移，行注释标记限制只合并相邻的同类型注释。
+    Record a syntax range's start line and raw body lines, preserving blank-line offsets.
+
+    Line-comment markers limit merging to adjacent comments of the same type.
     """
 
     start: int
@@ -52,7 +56,9 @@ class _CommentBlock(NamedTuple):
 
 class _CommentRange(TypedDict):
     """
-    记录 TypeScript 桥接器给出的原始码点位置与行号，只有经语法确认的固定工具标记携带已知代码角色。
+    Record raw code point positions and line numbers from the TypeScript bridge.
+
+    Only syntax-confirmed fixed tool markers carry a known code role.
     """
 
     offsetCodePoint: int
@@ -68,21 +74,27 @@ type _SourceCommentRange = _CommentRange | comment_syntax.CommentRange
 
 def _nonempty_rows(rows: list[str]) -> set[int]:
     """
-    按调用语言已经划分的物理行返回非空行号，代码遮罩和分词结果使用同一坐标以排除纯空白行。
+    Return non-empty line numbers so code masking and tokenization share one coordinate system.
+
+    Physical lines are already split by the calling language, and purely whitespace lines are excluded.
     """
     return {number for number, row in enumerate(rows, 1) if row.strip()}
 
 
 def _python_position(rows: list[str], line: int, byte_column: int) -> tuple[int, int]:
     """
-    将 AST 的行内 UTF8 字节偏移转换成分词器的码点列，确保中文或补充字符前后的真实代码仍在区间之外。
+    Convert an AST UTF-8 byte offset to the tokenizer's code point column for accurate code exclusion.
+
+    Real code before or after Chinese or supplementary characters remains outside the range.
     """
     return line, len(rows[line - 1].encode("utf-8")[:byte_column].decode("utf-8"))
 
 
 def _python_docstrings(text: str, rows: list[str]) -> dict[tuple[int, int], tuple[int, int]]:
     """
-    由 AST 确认四类宿主的首表达式文档串，保存含外层括号的精确起止坐标，普通三引号字面量仍是代码。
+    Confirm first-expression docstrings for four AST host kinds and save exact span coordinates.
+
+    The coordinates include outer parentheses, and ordinary triple-quoted literals remain code.
     """
     spans = {}
     for node in ast.walk(ast.parse(text)):
@@ -98,7 +110,9 @@ def _python_docstrings(text: str, rows: list[str]) -> dict[tuple[int, int], tupl
 
 def _add_docstring_body(rows: list[str], offset: int, spelling: str) -> None:
     """
-    使用分词器给出的真实字符串拼写去掉前缀及引号，按物理行连接相邻片段，保留转义字符在原文中的位置。
+    Remove prefixes and quotes using the tokenizer's real spelling and preserve escape-character positions.
+
+    Adjacent pieces are joined by physical line.
     """
     literal = spelling.lstrip("rRuU")
     width = 3 if literal.startswith(('"""', "'''")) else 1
@@ -108,7 +122,9 @@ def _add_docstring_body(rows: list[str], offset: int, spelling: str) -> None:
 
 def _python_type_ignore_tags(text: str) -> dict[int, str]:
     """
-    提取辅助类型注释语法确认的已知单码标签，解析拒绝某条类型注释时整份源码仍沿用普通说明计量。
+    Extract known single-code tags from auxiliary type comments without discarding ordinary source accounting.
+
+    If parsing rejects a type comment, the whole source still uses ordinary explanation counting.
     """
     try:
         tree = ast.parse(text, type_comments=True)
@@ -123,9 +139,11 @@ def _python_type_ignore_tags(text: str) -> dict[int, str]:
 
 def _python_source(text: str) -> tuple[list[_CommentBlock], set[int]]:
     """
-    文档串按完整语法区间扣除对应代码词元，仍单独提取区间内的井号说明，并保留文档串前后的真实同行代码。
+    Subtract complete docstring spans from code while preserving hash comments and same-line code.
 
-    仅已进入代码计数的同行名称、数字或字符串词元可承载辅助语法确认的固定类型检查标记。
+    Hash explanations inside the span are still extracted separately, and real same-line code around docstrings is
+    retained. Only same-line name, number, or string tokens already counted as code may carry a fixed type-check
+    marker confirmed by auxiliary syntax.
     """
     source = io.StringIO(text, newline=None)
     text = source.getvalue()
@@ -170,7 +188,10 @@ def _python_source(text: str) -> tuple[list[_CommentBlock], set[int]]:
 
 def _typescript_body(raw: str) -> list[str]:
     """
-    正式行说明只去掉双斜杠，块说明按编译器换行去掉边缘标记和续行装饰星号，保留真实正文中的其它标点。
+    Remove only the syntax markers from line and block comments while preserving real body punctuation.
+
+    Line comments lose only the double slash; block comments remove edge markers and continuation decorative stars
+    according to compiler newlines.
     """
     if raw.startswith("//"):
         return [raw[2:]]
@@ -183,9 +204,11 @@ def _typescript_source(
     text: str, spans: Sequence[_SourceCommentRange]
 ) -> tuple[list[_CommentBlock], set[int]]:
     """
-    以原始码点区间遮罩普通说明并按编译器换行统计代码，确认的固定标记保留原文，不参与正文检查。
+    Mask ordinary explanations by raw code point ranges and count code with compiler newlines.
 
-    未知或缺失角色的区间继续按普通说明处理，同行的固定标记和说明可分别贡献代码与注释计数。
+    Confirmed fixed markers keep their original text and do not participate in body checks. Ranges with unknown or
+    missing roles remain ordinary explanations, and a fixed marker and explanation on the same line can contribute
+    separately to code and comment counts.
     """
     ordinary_spans = [item for item in spans if item.get("codeDirective") != "vite-ignore"]
     blocks = [
@@ -203,7 +226,9 @@ def _typescript_source(
 
 def _legacy_comments(blocks: list[_CommentBlock]) -> tuple[int, list[tuple[int, str]]]:
     """
-    每个物理行的有效正文只计一次，相邻行注释共享首行检查，文档串和星号块各自保留起始位置及首行。
+    Count each physical line's effective body once and share first-line checks for adjacent line comments.
+
+    Docstrings and star blocks each keep their own start position and first line.
     """
     comments: set[int] = set()
     checks: list[tuple[int, str]] = []
@@ -224,12 +249,18 @@ def _legacy_comments(blocks: list[_CommentBlock]) -> tuple[int, list[tuple[int, 
 
 
 def _is_shell(name: str) -> bool:
-    """只为已登记的脚本后缀和精确安装路径选择井号正文规则，避免类型脚本或样式正文中的普通井号被误作分隔符。"""
+    """Select hash-body rules only for registered script suffixes and exact installation paths.
+
+    Ordinary hashes in TypeScript or style bodies are not mistaken for delimiters.
+    """
     return Path(name).suffix == ".sh" or name in source_inventory.SOURCE_PATHS
 
 
 def _comment_body(name: str, raw: str) -> str:
-    """正文仅剥离所属语言的实际注释分隔符，脚本内字面的斜杠星号须保留，样式表适配继续使用既有剥离顺序。"""
+    """Strip only the owning language's actual comment delimiters while preserving literal markers in scripts.
+
+    Stylesheet adaptation keeps the existing stripping order.
+    """
     if Path(name).suffix in {".java", ".sql"}:
         if raw.startswith("/*"):
             return _block_comment_body(raw)
@@ -244,7 +275,10 @@ def _comment_body(name: str, raw: str) -> str:
 
 
 def _block_comment_body(raw: str) -> str:
-    """去掉已经验证过的斜杠星号边界及逐行装饰，同时保留原始正文对应的物理分行与其他字面标记。"""
+    """Remove verified slash-star boundaries and line decoration while preserving physical breaks.
+
+    Other literal markers from the original body remain intact.
+    """
     opening = 3 if raw.startswith(("/**", "/*!")) and len(raw) > 4 else 2
     rows = raw[opening:-2].splitlines()
     return "\n".join(
@@ -254,7 +288,10 @@ def _block_comment_body(raw: str) -> str:
 
 
 def _first_comment_line(name: str, content: str) -> str:
-    """首行跳过纯空白分隔符但保留脚本正文的字面星号，块注释续行仍沿用原有星号前缀剥离和 Unicode 长度契约。"""
+    """Skip blank separators for the first line while preserving literal stars in scripts.
+
+    Block-comment continuation lines still use the existing star-prefix stripping and Unicode length contract.
+    """
     if Path(name).suffix in {".java", ".html", ".ps1", ".sql"}:
         return next((line.strip() for line in content.splitlines() if line.strip()), "")
     return next(
@@ -268,7 +305,10 @@ def _first_comment_line(name: str, content: str) -> str:
 
 
 def _read_source(root: Path, name: str, ranges: dict[str, Sequence[_SourceCommentRange]]) -> str:
-    """读取源文时保留原始换行并为新增语言装入已验证区间，保证字节定位与后续码点遮罩来自同一份未经转换的文本。"""
+    """Preserve original newlines when reading source and install validated ranges for added languages.
+
+    Byte positioning and later code point masking therefore use the same untransformed text.
+    """
     suffix = Path(name).suffix
     language = source_inventory.RANGED_FILE_LANGUAGES.get(suffix)
     if language is not None or _is_shell(name):
@@ -280,7 +320,10 @@ def _read_source(root: Path, name: str, ranges: dict[str, Sequence[_SourceCommen
 
 
 def _comment_lines(name: str, start: int, content: str) -> set[int]:
-    """按现有适配器的物理分行从真实正文计算覆盖，区分结构化正文与样式表和脚本已采用的空分隔符判断。"""
+    """Compute coverage from the real body using each existing adapter's physical line splits.
+
+    Structured bodies are distinguished from the blank-separator decisions used by stylesheets and scripts.
+    """
     if Path(name).suffix in {".java", ".html", ".ps1", ".sql"}:
         return {start + offset for offset, line in enumerate(content.splitlines()) if line.strip()}
     return {
@@ -292,7 +335,9 @@ def _comment_lines(name: str, start: int, content: str) -> set[int]:
 
 def _masked_source(text: str, spans: Sequence[_SourceCommentRange], terminators: str) -> str:
     """
-    用空格遮住语法区间中的文字，同时完整保留所属语言的行终止字符，避免评论空行的偏移吞掉后续代码。
+    Mask syntax-range text with spaces while preserving line terminators so offsets cannot swallow code.
+
+    Keeping the owning language's line terminators prevents a blank comment line from shifting later code.
     """
     residual = list(text)
     for item in spans:
@@ -306,7 +351,9 @@ def _adapted_counts(
     name: str, text: str, spans: Sequence[_SourceCommentRange]
 ) -> tuple[int, int, list[tuple[int, str]]]:
     """
-    保留样式表、脚本、Java 和 HTML 各自的正文与分行约定，已有的块归并和质量位置继续沿用原适配路径。
+    Preserve stylesheet, script, Java, and HTML body and line conventions through the original adapters.
+
+    Existing block merging and quality positions keep using the original adaptation path.
     """
     blocks = [(item["start"], item["end"], _comment_body(name, item["text"])) for item in spans]
     merged: list[tuple[int, int, str]] = []
@@ -328,7 +375,9 @@ def _file_counts(
     name: str, text: str, ranges: dict[str, Sequence[_SourceCommentRange]]
 ) -> tuple[int, int, list[tuple[int, str]]]:
     """
-    按库存已认可的语言选择坐标及正文适配过程，向报告统一提供有效注释行数、代码行数和独立首行待检查项。
+    Choose coordinates and body adaptation by language, then report comment lines, code lines, and checks.
+
+    The report receives effective comment line counts, code line counts, and independent first-line items.
     """
     suffix = Path(name).suffix
     if suffix in source_inventory.PYTHON_EXTENSIONS:
@@ -342,11 +391,13 @@ def _file_counts(
 
 
 def audit(root: Path) -> dict[str, Any]:
-    """审计 Git 记录及尚未忽略的新源码，注释与代码同一行时分别进入分子和代码分母；连续行注释合并为一个块检查首行，
-    文档串只接受 AST 确认的模块、类与函数说明。
+    """Audit Git-recorded and non-ignored source, counting comments and code sharing a line separately.
 
-    空行不计入分子，单独的注释分隔符也不制造有效说明。大段字符串常量不会被当作文档串增加比例。自动检查不能判断内容是否灌
-    水，报告明确保留人工审查责任。每个文件保留计数，便于 T22 按实际符号整改。
+    Consecutive line comments merge into one block for first-line checking, and docstrings accept only module, class,
+    and function descriptions confirmed by the AST. Blank lines do not enter the numerator, and a standalone comment
+    delimiter does not create an effective explanation. Large string constants are not treated as docstrings to inflate
+    the ratio. Automated checks cannot judge whether content is padded, and the report explicitly retains human review
+    responsibility. Each file keeps its counts so T22 can remediate actual symbols.
     """
     entries = [
         entry
@@ -384,18 +435,15 @@ def audit(root: Path) -> dict[str, Any]:
         text = _read_source(root, name, ranges)
         comments, code, checks = _file_counts(name, text, ranges)
         for start, first in checks:
-            if not 40 <= len(first) <= 120 or not re.search(r"[\u3400-\u9fff]", first):
-                violations.append(
-                    {
-                        "path": name,
-                        "line": start,
-                        "reason": (
-                            "Chinese comment first line must contain 40 to 120 characters"
-                            if len(first) > 120
-                            else "Chinese comment first line must contain at least 40 characters"
-                        ),
-                    }
-                )
+            if not 40 <= len(first) <= 120:
+                reason = "English comment first line must contain 40 to 120 characters"
+            elif re.search(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]", first):
+                reason = "English comment first line must not contain non-English scripts"
+            elif not re.search(r"[A-Za-z]", first):
+                reason = "English comment first line must contain English text"
+            else:
+                continue
+            violations.append({"path": name, "line": start, "reason": reason})
         rows.append({"path": name, "commentLines": comments, "codeLines": code})
     comment_count, code_count = (
         sum(row["commentLines"] for row in rows),
@@ -417,10 +465,11 @@ def audit(root: Path) -> dict[str, Any]:
 
 
 def main() -> None:
-    """输出可保存的逐文件计数与违规位置，并以严格大于百分之四十及首行规则共同决定退出码；报告中的人工审查标志不能被自动
-    流水线解释为已证明注释语义质量。
+    """Output per-file counts and violation locations and decide the exit code from ratio and first-line rules.
 
-    默认根目录来自脚本位置，不受调用 cwd 影响。不提供跳过旧代码或降低阈值的命令行参数。
+    The ratio must be strictly greater than forty percent. The human-review flag in the report must not be interpreted
+    by automation as proof of comment semantic quality. The default root comes from the script location and is
+    unaffected by the caller's cwd. No command-line option skips old code or lowers the threshold.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)

@@ -1,10 +1,16 @@
-"""历史资源包登记应用保留归档清单的数据库映射，为兼容仍受支持的资源包查询及历史输入提供记录。"""
+"""The historical bundle registration app preserves the database mapping of archived manifests.
+
+Providing records for still-supported compatibility bundle queries and historical input.
+"""
 
 from django.apps import AppConfig
 
 
 class BundlesConfig(AppConfig):
-    """历史资源包的应用配置标记已有归档记录的归属，供兼容接口通过 Django 获取模型元数据。"""
+    """The historical bundle app configuration marks ownership of existing archive records.
+
+    Letting compatibility interfaces obtain model metadata through Django.
+    """
 
     name = "srv.bundles"
     label = "veriq_bundles"

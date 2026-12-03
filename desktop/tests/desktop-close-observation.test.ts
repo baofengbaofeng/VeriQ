@@ -16,7 +16,9 @@ const rows = (path: string) =>
               .map((line) => JSON.parse(line))
         : [];
 /**
- * 夹具仅替身原生对话框的 Promise 与事件源，用于核验旁路观察不修改调用契约，不触发宿主窗口或自动选择确认结果。
+ * The fixture only stands in for the native dialog's Promise and event source, used to verify that the
+ * side-channel observation does not modify the call contract, does not trigger a host window, and does not
+ * automatically select a confirmation result.
  */
 function setup() {
     const dir = mkdtempSync(join(tmpdir(), "veriq-close-observation-"));
@@ -39,7 +41,8 @@ function setup() {
     return { dir, path, app, dialog, promise, fulfill, reject, calls, source, request };
 }
 /**
- * 同一 owner 只能安装一层观察，原方法接收完全相同的 receiver 与参数，完成值和 Promise 身份均须保持一致。
+ * The same owner can install only one layer of observation, the original method receives exactly the same receiver
+ * and arguments, and both the completion value and Promise identity must stay consistent.
  */
 test("observer preserves original receiver args promise result and installs only once", async () => {
     const f = setup();
@@ -76,7 +79,8 @@ test("observer preserves original receiver args promise result and installs only
     }
 });
 /**
- * 原生拒绝仍以原对象传给调用方，非退出消息不进入记录，诊断文件不可用时也不能改变真实调用成功或失败。
+ * A native rejection is still passed to the caller as the original object, non-quit messages do not enter the
+ * record, and an unavailable diagnostic file must not change whether the real call succeeds or fails.
  */
 test("rejection and non-QUIT calls remain unchanged and diagnostic failure cannot change results", async () => {
     for (const failure of [false, true]) {
@@ -113,7 +117,8 @@ test("rejection and non-QUIT calls remain unchanged and diagnostic failure canno
     }
 });
 /**
- * 诊断输出不得跟随链接，也不能超过单文件大小及固定事件数边界；丢弃记录不会写入其他自有文件或传播系统异常。
+ * Diagnostic output must not follow links and must not exceed the single-file size and fixed event-count
+ * boundaries; a discarded record does not write to other owned files or propagate system exceptions.
  */
 test("bounded observation rejects symlink sink and cannot write beyond 8 KiB", () => {
     const f = setup();

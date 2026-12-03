@@ -12,7 +12,8 @@ import {
 } from "../src/index.js";
 import { snapshot, asset, catalog, rehash, hash, id } from "./helpers.js";
 const bytes = (s: string) => new TextEncoder().encode(s);
-// 字节完整性用例用固定字节模拟依赖归档并构造锁摘要，以验证装配时对归档字节、清单与闭包的核对。
+// This byte integrity case uses fixed bytes to simulate a dependency archive and construct the lock digest,
+// verifying that assembly checks archive bytes, the manifest, and the closure.
 function distribution(): EngineDistribution {
     const archive = bytes("isolated dependency byte fixture");
     const integrity = "sha512-" + createHash("sha512").update(archive).digest("base64");
@@ -528,7 +529,8 @@ it.each([
     { secondValue: "B", scenario: "distinct row contents" },
     { secondValue: "A", scenario: "identical row contents" },
 ])("binds a frozen suite ordinal to its dataset with $scenario", ({ secondValue }) => {
-    // 两个条目共用同一用例和执行轴，第一条继承用例默认版本，第二条覆盖版本，因此行值相同也不能交换版本。
+    // Both entries share the same case and execution axis; the first inherits the case default version and the
+    // second overrides it, so versions cannot be swapped even when row values are identical.
     const rowA = { key: "shared", values: { name: "A" } };
     const rowB = { key: "shared", values: { name: secondValue } };
     const columns = { name: "string" };
@@ -563,7 +565,8 @@ it("keeps a historical CASE ordinal while requiring its default dataset", () => 
     const dataset = asset(3, "DATASET", { schemaVersion: "1.0", columns: { name: "string" }, rows: [row] });
     const source = snapshot(undefined, [dataset], { datasetVersionId: dataset.versionId });
     const { bundle, files } = compileFiles(source, distribution());
-    // 历史多用例运行用原列表序号记录每次执行，但各用例分开编译，单用例源码因此仍可对应非零序号。
+    // Historical multi-case runs record each execution with the original list ordinal, but each case is compiled
+    // separately, so a single-case source can still correspond to a non-zero ordinal.
     const frozen = {
         ...execution(),
         assetSourceHash: source.sourceHash,
@@ -744,7 +747,7 @@ it("cold assembly validates declared initial values and complete fixture schemas
             },
             required: ["name", "constant"],
             if: { properties: { name: { const: "Ada" } } },
-            // biome-ignore lint/suspicious/noThenProperty: 此处 then 为 JSON Schema 条件关键字，非 Promise thenable
+            // biome-ignore lint/suspicious/noThenProperty: then is a JSON Schema keyword, not a Promise thenable
             then: { properties: { constant: { const: 1 } } },
             else: { properties: { constant: { const: 2 } } },
         },
@@ -919,7 +922,8 @@ it("shared verification preserves the canonical validation-only library", () => 
 });
 
 /**
- * 冷装配验证新版树行在旧执行快照中的投影，既接受正确字段值也拒绝任意篡改，即使行键仍匹配原始资产。
+ * Cold assembly verifies the projection of a new tree row into an old execution snapshot, accepting correct
+ * field values and rejecting arbitrary tampering even when the row key still matches the original asset.
  */
 it("checks a frozen tree matrix row using the existing execution row identity", () => {
     const s = snapshot(

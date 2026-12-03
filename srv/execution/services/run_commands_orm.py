@@ -1,4 +1,7 @@
-"""在包含当前员工或服务授权的安装事务中入队及取消运行，复用持久回执与实际容量规则。"""
+"""Enqueue and cancel runs in the installation transaction carrying current employee or service authorization.
+
+Persistent receipt and actual capacity rules are reused.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +21,10 @@ if TYPE_CHECKING:
 
 
 def cancel_workspace_run(alias: str, actor: str, workspace: WorkspaceRow, run: RunRow) -> RunRow:
-    """在既有的授权事务内取消候选作业、复核活跃尝试并汇总运行，终态与通知在同一次提交发布。"""
+    """Cancel candidate jobs, recheck active attempts, and summarize the run in the existing authorization transaction.
+
+    Terminal state and notification publish in the same commit.
+    """
     from srv.execution.models import AttemptRow, CaseExecutionRow, JobRow
     from srv.notifications.notification_write_orm import record_run_finished
 
@@ -104,7 +110,10 @@ def cancel_workspace_run(alias: str, actor: str, workspace: WorkspaceRow, run: R
 
 
 def enqueue_employee_run(queue: RunQueue, key: str, data: dict[str, Any]) -> RunRow:
-    """核对原员工及完整请求摘要后回放对应运行，新的请求由当前冻结选择生成运行和测试作业。"""
+    """Replay the corresponding run after checking the original employee and full request digest.
+
+    A new request generates the run and test jobs from the current frozen selection.
+    """
     fingerprint = sha256(canonical_bytes({"actorId": queue.initiator, "request": data})).hexdigest()
     run = _existing_run(queue.alias, queue.workspace_id, key)
     if run is None:
@@ -152,7 +161,10 @@ def trigger_workspace_plan(
     authorize_replay: Callable[[RunRow], None] | None = None,
     bind_scope: Callable[[], None] | None = None,
 ) -> tuple[RunRow, Literal["ENQUEUED", "REUSED", "SKIPPED"]]:
-    """在现有授权范围复核计划及冻结设备，按当前重叠策略、幂等键和容量决定并持久化运行。"""
+    """Recheck the plan and frozen devices within the existing authorization scope.
+
+    Decide and persist the run by current overlap policy, idempotency key, and capacity.
+    """
     from srv.notifications.notification_write_orm import record_run_finished
     from srv.operations.domain_audit_orm import record_domain_audit
     from srv.resources.models import ResourceRow

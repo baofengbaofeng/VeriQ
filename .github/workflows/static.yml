@@ -44,7 +44,8 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
-          # 仅发布上一步明确列出的首页资源，服务源码与部署配置不进入站点工件。
+          # Publish only the home-page assets explicitly listed in the previous step; service source and deployment
+          # configuration do not enter the site artifact.
           path: '_site'
       - name: Deploy to GitHub Pages
         id: deployment

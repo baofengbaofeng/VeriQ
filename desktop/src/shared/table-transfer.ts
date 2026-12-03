@@ -1,5 +1,6 @@
 /**
- * 表快照按固定上限切帧，宿主每次只接收一块，避免 Electron 在分发 IPC 前一次反序列化整个工作副本。
+ * Table snapshots are split into frames with a fixed limit, and the host receives only one chunk at a time, preventing
+ * Electron from deserializing the entire working copy at once before dispatching IPC.
  */
 export const tableFrameBytes = 1024 * 1024;
 export const tableCapacityBytes = 64 * 1024 * 1024;

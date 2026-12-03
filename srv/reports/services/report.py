@@ -1,8 +1,9 @@
-"""
-报告服务在 Workspace 授权下读取 Run 与 Attempt 的事件和产物元数据，供报告和审计使用。
+"""The report service reads Run and Attempt event and artifact metadata under Workspace authorization.
 
-在线投影使用 redact 递归脱敏，离线事件只提供结构字段，offline_report 保留保守的正式门禁。
-下载 Trace 等受限产物的原始字节，另须 Workspace 的 MANAGE_ENVIRONMENT 权限和精确 Attempt 关联。
+The data serves reports and audits. Online projections use redact for recursive redaction; offline
+events provide only structural fields, and offline_report keeps conservative formal gates. Downloading
+raw bytes of restricted artifacts such as Trace additionally requires Workspace MANAGE_ENVIRONMENT
+permission and an exact Attempt association.
 """
 
 from __future__ import annotations
@@ -38,7 +39,10 @@ SENSITIVE = {
 
 
 def protected_string_variants(secrets: set[str]) -> list[str]:
-    """列出模型和报告需要共同识别的秘密表示，长形式优先匹配，避免只替换重叠编码中较短的一部分。"""
+    """List secret representations recognized by both model and reports.
+
+    Longer forms match first, avoiding replacement of only a shorter part of an overlapping encoding.
+    """
     return sorted(
         {
             v
@@ -52,8 +56,12 @@ def protected_string_variants(secrets: set[str]) -> list[str]:
 
 
 def redact(value: Any, secrets: set[str], *, dynamic_keys: bool = True) -> Any:
-    """递归脱敏结构中的秘密字符串与动态键，避免报告响应泄露凭据材料，redact 遵守本文件边界，失败返回稳定 Problem。
-    redact 处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载 Trace。
+    """Recursively redact secret strings and dynamic keys in a structure.
+
+    This keeps report responses from leaking credential material. redact follows this file's boundary
+    and returns a stable Problem on failure. redact handles report or evidence access: raw artifact
+    and structured report permissions must be checked separately to prevent unauthorized Trace
+    downloads.
     """
     protected = protected_string_variants(secrets)
 
@@ -65,8 +73,9 @@ def redact(value: Any, secrets: set[str], *, dynamic_keys: bool = True) -> Any:
         if isinstance(item, list):
             return [visit(v) for v in item]
         if isinstance(item, dict):
-            # 动态 JSON 对象的任一键命中受保护值时，整对象都替换为 [REDACTED]，避免逐个改写键名
-            # 时合并不同成员，或撞上已经存在的字面键 [REDACTED]。
+            # When any key of a dynamic JSON object hits a protected value, replace the whole object
+            # with [REDACTED], avoiding merged members from per-key rewriting or collision with an
+            # existing literal [REDACTED] key.
             if dynamic_keys and any(secret in k for k in item for secret in protected):
                 return "[REDACTED]"
             if str(item.get("name", "")).lower() in SENSITIVE and "value" in item:
@@ -80,7 +89,10 @@ def redact(value: Any, secrets: set[str], *, dynamic_keys: bool = True) -> Any:
 
 
 def combined_gate(run: RunRow, gates: list[dict[str, Any]]) -> dict[str, Any]:
-    """完整报告与交互报告头按同一规则合并尝试门禁，使无执行记录与运行未通过时的原因在两处一致。"""
+    """Full reports and interactive report headers merge attempt gates by the same rule.
+
+    Reasons for no execution record and a failed run are consistent in both places.
+    """
     reasons = sorted({reason for item in gates for reason in item["reasons"]})
     if run.outcome != "PASSED":
         reasons.append("RUN_NOT_PASSED")
@@ -92,7 +104,7 @@ def combined_gate(run: RunRow, gates: list[dict[str, Any]]) -> dict[str, Any]:
 def case_report_entry(
     case: CaseExecutionRow, case_id: str, attempts: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """同一用例字段和按尝试序号的稳定顺序用于所有读取入口。"""
+    """The same case fields and stable ordering by attempt number apply to every read entry point."""
     return {
         "id": case_id,
         "caseVersionId": case.case_version_id,
@@ -110,7 +122,7 @@ def online_attempt_report_entry(
     current: dict[str, Any],
     compensations: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """只投影报告允许的在线事实及已计算的两道门禁。"""
+    """Project only online facts permitted by the report and the two computed gates."""
     facts = {
         key: value
         for key, value in attempt.facts.items()
@@ -150,7 +162,10 @@ def offline_attempt_report_entry(
     attempt_id: str,
     imported: OfflineImportRow,
 ) -> dict[str, Any]:
-    """保留导入事实及来源，不将离线完成状态提升为正式门禁。"""
+    """Keep offline import facts and their source unchanged.
+
+    Never promote an offline completion state to a formal gate.
+    """
     return {
         "id": attempt_id,
         "attemptNo": attempt.attempt_no,
@@ -180,12 +195,13 @@ def project_offline_history(
     limit: int = 100,
     byte_budget: int = 1024 * 1024,
 ) -> dict[str, Any]:
-    """离线事件只提供已入库的有界结构与原有事件位置。"""
+    """Offline events provide only stored bounded structures and original event positions."""
     offline_items: list[dict[str, Any]] = []
     total = 0
     for event in rows[:limit]:
-        # 服务端无法获知离线本地库的凭据值，导入历史通过授权与保留期检查后只投影白名单内的结构事实，
-        # 显式标记 valuesAvailable=False，返回时使用服务端保存的离线 Attempt ID。
+        # The server cannot know credential values in the offline local database; after authorization
+        # and retention checks, import history projects only allowlisted structural facts and marks
+        # valuesAvailable=False explicitly, returning the server-saved offline Attempt ID.
         payload = {
             k: v
             for k, v in event["payload"].items()
@@ -226,7 +242,7 @@ def project_online_history(
     limit: int = 100,
     byte_budget: int = 1024 * 1024,
 ) -> dict[str, Any]:
-    """普通查询与报告流共享事件脱敏、字节上限和恢复位置。"""
+    """Ordinary queries and report streams share event redaction, byte limits, and resume positions."""
     items: list[dict[str, Any]] = []
     total_bytes = 0
     for e in rows[:limit]:
@@ -253,8 +269,9 @@ def project_online_history(
                     ),
                 },
             }
-        # 断言的 expected 和存在时的 actual.value 是 JsonValue，可能含响应选定的动态键，须先脱敏。
-        # 事件信封、payload 和 ActualValue 的外层键由协议定义，处理外层时保留原键。
+        # Assertion expected and, when present, actual.value are JsonValues that may contain
+        # response-selected dynamic keys, so they must be redacted first. The event envelope, payload,
+        # and ActualValue outer keys are protocol-defined and kept when processing the outer layers.
         item = redact(
             {**e, "payload": payload, "valuesAvailable": available},
             secrets,
@@ -266,7 +283,9 @@ def project_online_history(
             and authentication
             and not validate_schema("BrowserSsoResultV1", authentication)
         ):
-            # 认证阶段、结果、错误码和耗时均为有界协议值，不依赖凭据可读，也不受凭据碰巧等于枚举值的影响。
+            # Authentication phase, result, error code, and duration are bounded protocol values; they
+            # do not depend on credential readability and are unaffected by a credential's value
+            # coincidentally matching an enum value.
             item["payload"]["authentication"] = authentication
         size = len(canonical_bytes(item))
         if items and total_bytes + size > byte_budget:
@@ -283,7 +302,7 @@ def project_online_history(
 def display_environment(
     snapshot: dict[str, Any], secrets: set[str], available: bool
 ) -> dict[str, Any]:
-    """从派发快照只投影展示所需且可以安全披露的环境字段。"""
+    """Project from the dispatch snapshot only the environment fields needed for display and safe to disclose."""
     environment = {k: snapshot[k] for k in ["browser", "environmentVersionId"] if k in snapshot}
     environment.update(
         {
@@ -301,7 +320,7 @@ def display_environment(
 
 
 def display_case(display: dict[str, Any], case_version_id: str) -> dict[str, Any] | None:
-    """校验唯一用例标识并选择匹配当前冻结版本的展示数据。"""
+    """Validate the unique case ID and select display data matching the current frozen version."""
     if validate_schema("ReportDisplayV1", display) or len(
         {c["caseVersionId"] for c in display["cases"]}
     ) != len(display["cases"]):
@@ -313,7 +332,10 @@ def display_case(display: dict[str, Any], case_version_id: str) -> dict[str, Any
 def display_labels(
     result: dict[str, Any], selected: dict[str, Any], expected: dict[str, Any], secrets: set[str]
 ) -> dict[str, Any]:
-    """在脱敏前要求显示标签与已编译计划的身份、顺序、树和观察器完全一致。"""
+    """Require display labels to match the compiled plan exactly before redaction.
+
+    Identity, order, tree, and observers must all match.
+    """
     plan = next(
         (c for c in expected["cases"] if c["caseVersionId"] == selected["caseVersionId"]), None
     )

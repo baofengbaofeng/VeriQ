@@ -20,7 +20,8 @@ import { ResourceLifetime } from "./editor-support";
 const datasetIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
- * * 独立数据集详情沿用管理台的工作区授权。在目录验证分享链接的工作区之前，不读取资源头也不挂载旧空间的草稿。
+ * * The standalone dataset detail reuses the admin console's workspace authorization. Before the directory verifies
+ * the shared link's workspace, it neither reads the resource header nor mounts an old space's draft.
  */
 export function CatalogDetailPage() {
     return <DatasetDetailPage catalog />;
@@ -82,7 +83,8 @@ export function DatasetDetailPage({
 }
 
 /**
- * * 详情元数据的资源标识、类型或工作区不匹配时单独识别身份错误，后台回读失败也不得保留先前缓存的可编辑视图。
+ * * When the detail metadata's resource ID, kind, or workspace mismatches, recognize it as a separate identity
+ * error; even if a background re-read fails, a previously cached editable view must not be retained.
  */
 class ResourceDetailIdentityError extends Error {}
 
@@ -112,7 +114,8 @@ function DatasetDetail({
         queryKey,
         queryFn: async ({ signal: querySignal }) => {
             const resource = await adapter.resource(id, AbortSignal.any([signal, querySignal]));
-            // 只有路径指定的资源类型、标识和工作区都匹配时才读取草稿，即使元数据读取本身已经通过成员鉴权。
+            // Read the draft only when the path-specified resource kind, ID, and workspace all match, even if the
+            // metadata read itself already passed member authorization.
             if (!matchesDetail(resource)) throw new ResourceDetailIdentityError(notFound);
             return resource;
         },
@@ -123,7 +126,8 @@ function DatasetDetail({
         if (!target) return;
         const document = target.ownerDocument;
         const active = document.activeElement;
-        // 工作区授权返回后，只有页面仍停留在默认焦点或路由留下的主内容区时，才把焦点交给详情页标题。
+        // After workspace authorization returns, hand focus to the detail page heading only if the page is still at
+        // the default focus or the main content area left by the route.
         if (!active || active === document.body || active === target.closest("main")) {
             target.focus({ preventScroll: true });
         }

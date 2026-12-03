@@ -77,7 +77,8 @@ async def test_raw_trace_claimed_redacted_requires_current_environment_permissio
     await run_orm_transaction(alias, lambda: member.update(role="EXECUTOR"), lock_installation=True)
     assert (await c.get(path)).status_code == 403
 
-    # 保留期用例让此前实际上传的制品过期，核对下载入口失效后原执行尝试的结果和证据状态仍然可读。
+    # The retention case expires an artifact actually uploaded earlier, verifying that after the download
+    # entry point fails, the original attempt's outcome and evidence state remain readable.
     def prepare_retention_fixture():
         member.update(role="OWNER", status="ACTIVE")
         attempts.update(
@@ -106,8 +107,9 @@ async def test_raw_trace_claimed_redacted_requires_current_environment_permissio
         "Idempotency-Key": str(uuid4()),
     }
     target = "/internal/v1/maintenance/artifacts/expire"
-    # 旧执行尝试即使早已创建且处于终态，只要服务端未记录结束时间，保留期任务就应跳过其制品。
-    # 创建时间、客户端时间和租约时间均不能替代服务端记录的结束时间。
+    # Even if an old attempt was created long ago and is terminal, the retention task must skip its
+    # artifacts as long as the server recorded no finish time.
+    # Creation time, client time, and lease time cannot replace the server-recorded finish time.
     unknown = await c.post(target, json={"workspaceId": ws, "limit": 100}, headers=headers)
     assert unknown.status_code == 200 and unknown.json()["data"]["processedCount"] == 0
     await run_orm_transaction(

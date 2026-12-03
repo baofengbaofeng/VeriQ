@@ -1,4 +1,7 @@
-"""在已持有安装锁的 Django 事务中冻结和应用员工原授权的审批，状态、业务和回执一起提交。"""
+"""Freeze and apply employee-authorized approvals in an installation-locked Django transaction.
+
+State, business result, and receipt commit together.
+"""
 
 from __future__ import annotations
 
@@ -47,7 +50,11 @@ def _view(row: McpReviewRow) -> JsonObject:
 
 
 class OrmApprovals:
-    """由工具分派器持安装锁创建，复用单个 Django 事务核对审批原授权、工作区及领域操作所需条件。"""
+    """Created by the tool dispatcher holding the installation lock.
+
+    A single Django transaction rechecks the original approval authorization, workspace, and
+    domain-operation requirements.
+    """
 
     def __init__(self, call: OrmApprovalCall, bindings: Mapping[str, ApprovalBinding]):
         self.call = call
@@ -116,13 +123,19 @@ class OrmApprovals:
         )
 
     def get(self, args: JsonObject) -> JsonObject:
-        """在已核验原员工授权下读取审批状态并结算到期，已应用操作仅在保留期限内投影回执。"""
+        """Read approval state and settle expiry under verified original employee authorization.
+
+        Applied operations project receipts only within the retention window.
+        """
         row = self._load(args)
         self._reconcile(row)
         return _view(row)
 
     def prepare(self, tool: str, args: JsonObject, client_request_id: str) -> JsonObject:
-        """按工作区、员工及原授权去重同一请求编号，首次准备仅写入冻结预览、应用基准和审计。"""
+        """Deduplicate the same request ID by workspace, employee, and original authorization.
+
+        First preparation writes only the frozen preview, application baseline, and audit.
+        """
         from srv.mcp_api.models import McpReviewRow
 
         call = self.call
@@ -172,7 +185,11 @@ class OrmApprovals:
         return {**_view(row), **approval_preview_fields(row.payload)}
 
     def commit(self, args: JsonObject) -> JsonObject:
-        """应用已批准的 Django 变更并写入经验证回执，只有实际业务与审批状态一起提交后回执才可见。"""
+        """Apply the approved Django change and write the verified receipt.
+
+        The receipt becomes visible only after the actual business result and approval state commit
+        together.
+        """
         row = self._load(args)
         binding = self._reconcile(row)
         if binding is None:

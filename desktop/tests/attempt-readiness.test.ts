@@ -161,7 +161,8 @@ test("readiness retains malformed and unsafe journal failures instead of polling
 });
 
 /**
- * 日志声明的 UID 不能替代内核当前进程拥有者，worker 与 guardian 任一属于其它用户时都不得进入业务观察阶段。
+ * A UID declared by the log cannot replace the kernel's current process owner, and if either worker or guardian
+ * belongs to another user neither may enter the business observation stage.
  */
 test("readiness rejects a live worker or guardian owned by another UID", async () => {
     for (const foreignPid of [111, 222]) {
@@ -183,7 +184,9 @@ test("readiness rejects a live worker or guardian owned by another UID", async (
 });
 
 /**
- * Run 尚在收束不代表所选 Attempt 仍可执行，平台明确终态字段必须阻断本机残留运行日志，不能继续等待业务请求。
+ * A Run still converging does not mean the selected Attempt is still executable, and an explicit terminal-state
+ * field from the platform must block the local residual run log instead of continuing to wait for business
+ * requests.
  */
 test("readiness rejects a terminal Attempt while its parent Run may still be converging", () => {
     assert.doesNotThrow(() => requireUnfinishedAttempt({ phase: "PREPARING", finishedAt: null, outcome: null }));

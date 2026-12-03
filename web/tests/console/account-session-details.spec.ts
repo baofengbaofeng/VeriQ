@@ -1,5 +1,7 @@
 /**
- * 通过账户真实路由验证会话显示与单条吊销，不连接开发账号。合成网络边界控制确认、旧会话和刷新失败的时序。
+ * Verify session display and single-session revocation through real account routes without connecting a
+ * development account. Synthetic network boundaries control the timing of confirmation, old sessions, and
+ * refresh failures.
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";

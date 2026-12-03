@@ -1,5 +1,7 @@
 /**
- * 静态数据集夹具送入冻结快照分析，确认结构可接受的草稿仍要接受编译语义检查，独立库与执行矩阵的要求也不同。
+ * Static dataset fixtures are fed into frozen snapshot analysis to confirm that structurally acceptable drafts
+ * still pass compile semantic checks, and that standalone libraries and execution matrices have different
+ * requirements.
  */
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
@@ -9,7 +11,8 @@ import { analyze } from "../src/validate.js";
 import { asset, id, rehash, snapshot } from "./helpers.js";
 
 /**
- * 用真实资产摘要和验证目标重建独立数据集发布输入，使数据行诊断不会被来源摘要或无入口用例的校验错误遮住。
+ * Rebuilds standalone dataset publishing input with real asset digests and a validation target, so data row
+ * diagnostics are not masked by source digest errors or validation errors for a case with no entries.
  */
 function diagnostics(document: unknown) {
     const target = asset(1, "DATASET", document);

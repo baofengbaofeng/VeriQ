@@ -1,6 +1,9 @@
-"""可信注释适配验收直接调用固定成熟语法树，独立列出字符串与正文边界，拒绝坏语法及无法映射原文的字节位置。
+"""Trusted-comment adapter acceptance calls the pinned mature syntax trees directly and lists string/body boundaries.
 
-合成输入均为数据，不执行脚本；版本漂移和缺包只在受控加载边界注入，实际语法测试仍使用服务环境的正式包。
+It rejects bad syntax and byte positions that cannot map back to the original text.
+
+Synthetic inputs are all data and execute no scripts; version drift and missing packages are injected only at controlled
+load boundaries, while actual syntax tests still use the official packages from the service environment.
 """
 
 import hashlib
@@ -17,7 +20,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 
 def _syntax() -> Any:
-    """延迟导入正式适配模块以便旧实现给出缺失能力的红测，解析成功后的区间必须逐项符合独立声明的预期值。"""
+    """Import the official adapter module lazily so the old implementation produces red tests for missing capability.
+
+    After successful parsing, each range must match the independently declared expected value.
+    """
     return importlib.import_module("comment_syntax")
 
 
@@ -54,7 +60,10 @@ def _syntax() -> Any:
 def test_mature_parser_ignores_literal_markers(
     language: str, source: str, expected: list[str]
 ) -> None:
-    """引号、地址及多种 heredoc 中的标记必须保持数据身份，成熟语法树只返回真实注释而首行解释器指令保留为代码。"""
+    """Markers inside quotes, URLs, and various heredocs must stay data.
+
+    Mature syntax trees return only real comments, while the first-line interpreter directive remains code.
+    """
     spans = _syntax().comment_ranges(source.encode(), language, "sample")
     assert [span["text"] for span in spans] == expected
     for span in spans:
@@ -63,7 +72,10 @@ def test_mature_parser_ignores_literal_markers(
 
 
 def test_mysql_comment_coordinates_ignore_strings_names_and_functional_hints() -> None:
-    """同时核对 MySQL 引号、负数减号和优化提示中的伪注释，真实双横线、井号和块说明必须保留原始源码位置。"""
+    """Check pseudo-comments in MySQL quotes, negative-minus signs, and optimizer hints alike.
+
+    Real double-dash, hash, and block explanations must preserve their original source positions.
+    """
     source = (
         'SELECT 9--1, \'含\\\'/*内容*/\', "双""引号#值", `列``名-- 值`; -- 中😀文\r\n'
         "SELECT /*+ MAX_EXECUTION_TIME(50) */ 1#井号说明\r\n"
@@ -96,14 +108,20 @@ def test_mysql_comment_coordinates_ignore_strings_names_and_functional_hints() -
     ],
 )
 def test_mysql_ambiguous_or_invalid_source_fails_closed(source: str, category: str) -> None:
-    """末尾词法异常必须拒绝整份文件，已有可信注释不能被提前返回，也不能借其他数据库方言吞掉业务代码。"""
+    """A trailing lexical anomaly must reject the entire file.
+
+    Existing trusted comments must not be returned early, and another database dialect must not swallow business code.
+    """
     syntax = _syntax()
     with pytest.raises(syntax.CommentSyntaxError, match=category):
         syntax.comment_ranges(source.encode(), "sql", "input.sql")
 
 
 def test_mysql_lexer_version_is_checked_before_measuring(monkeypatch: pytest.MonkeyPatch) -> None:
-    """词法引擎的实际冻结版本不符时，连最简单的 SQL 注释也必须拒绝，不能静默切到猜测或空结果。"""
+    """When the lexer engine's actual frozen version mismatches, even the simplest SQL comment must be rejected.
+
+    It must not silently switch to guessing or an empty result.
+    """
     import importlib.metadata
 
     monkeypatch.setattr(importlib.metadata, "version", lambda _: "0.0.0")
@@ -126,7 +144,11 @@ def test_mysql_lexer_version_is_checked_before_measuring(monkeypatch: pytest.Mon
 def test_byte_and_codepoint_spans_preserve_crlf_and_eof(
     source: str, language: str, expected: tuple[int, int, int, int, int, int]
 ) -> None:
-    """字节与码点坐标须分别指向原始文本，回车换行和补充字符不能让遮罩漂移，结束行以最后一个实际字符所在物理行为准。"""
+    """Byte and code-point coordinates must both point into the original text.
+
+    Carriage-return newlines and supplementary characters must not shift the span, and the end line follows the
+    physical line of the last actual character.
+    """
     (span,) = _syntax().comment_ranges(source.encode(), language, "sample")
     assert (
         tuple(
@@ -156,7 +178,11 @@ def test_byte_and_codepoint_spans_preserve_crlf_and_eof(
     ],
 )
 def test_errors_and_missing_nodes_fail_without_partial_ranges(language: str, source: str) -> None:
-    """未闭合正文、引号和缺失节点必须使整次解析拒绝，先有合法注释不能导致部分成功，诊断不能复制输入中的敏感标记。"""
+    """Unclosed bodies, quotes, and missing nodes must reject the whole parse.
+
+    An earlier valid comment must not cause partial success, and diagnostics must not reproduce sensitive markers
+    from the input.
+    """
     with pytest.raises(ValueError) as caught:
         _syntax().comment_ranges(source.encode(), language, "path\n" + "x" * 300)
     message = str(caught.value)
@@ -167,7 +193,11 @@ def test_errors_and_missing_nodes_fail_without_partial_ranges(language: str, sou
 
 
 def test_invalid_utf8_is_rejected_before_parsing() -> None:
-    """不可解码字节必须以有界英文错误拒绝，不能使用替换字符继续计算注释比例或泄露解码失败位置附近的原始数据。"""
+    """Undecodable bytes must be rejected with a bounded English error.
+
+    Replacement characters must not be used to keep computing comment ratios or to leak raw data near the
+    decoding failure.
+    """
     with pytest.raises(ValueError, match="Invalid UTF-8"):
         _syntax().comment_ranges(b"/*hidden_secret\xff*/", "css", "sample.css")
 
@@ -177,7 +207,10 @@ def test_invalid_utf8_is_rejected_before_parsing() -> None:
     ["tree-sitter", "tree-sitter-bash", "tree-sitter-css", "tree-sitter-java"],
 )
 def test_exact_version_drift_fails_closed(monkeypatch: pytest.MonkeyPatch, package: str) -> None:
-    """任何已冻结解析包的版本漂移都必须阻止适配器输出范围，测试只替换发行元数据而不模拟真实语法树或注释位置。"""
+    """Version drift in any frozen parser package must stop the adapter from emitting ranges.
+
+    The test only replaces distribution metadata and does not simulate real syntax trees or comment positions.
+    """
     metadata = importlib.import_module("importlib.metadata")
     original = metadata.version
     monkeypatch.setattr(
@@ -189,7 +222,10 @@ def test_exact_version_drift_fails_closed(monkeypatch: pytest.MonkeyPatch, packa
 
 @pytest.mark.parametrize("name", ["tree_sitter", "tree_sitter_css", "tree_sitter_java"])
 def test_missing_parser_import_fails_closed(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    """核心或当前语言包不能加载时须明确报错，失败路径不得返回空范围，也不依赖全局偶然存在的另一版本作为回退。"""
+    """Failure to load the core or the current language package must be reported explicitly.
+
+    The failure path must not return empty ranges or fall back to another version that happens to exist globally.
+    """
     original = importlib.import_module
 
     def unavailable(module: str, package: str | None = None) -> Any:
@@ -208,7 +244,10 @@ def test_missing_parser_import_fails_closed(monkeypatch: pytest.MonkeyPatch, nam
 
 
 def test_incompatible_core_abi_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    """核心声明的兼容范围不足以接纳冻结语法 ABI 时必须拒绝，不能仅凭构造器暂时接受便忽略安装环境已经漂移的事实。"""
+    """Reject when the core's declared compatibility range cannot accept the frozen grammar ABI.
+
+    A constructor temporarily accepting it must not hide the fact that the installed environment has drifted.
+    """
     core = importlib.import_module("tree_sitter")
     monkeypatch.setattr(core, "LANGUAGE_VERSION", 14)
     with pytest.raises(ValueError, match="Parser ABI mismatch"):
@@ -226,7 +265,10 @@ def test_incompatible_core_abi_is_rejected(monkeypatch: pytest.MonkeyPatch) -> N
     ],
 )
 def test_invalid_ranges_cannot_mask_source(spans: list[tuple[int, int, bytes]]) -> None:
-    """越界、重叠、码点内部和原文字节不一致的范围必须全部拒绝，防止错误解析坐标进入消费者后遮掉真实代码。"""
+    """Out-of-bounds, overlapping, intra-code-point, and byte-inconsistent ranges must all be rejected.
+
+    This prevents wrongly parsed coordinates from reaching consumers and masking real code.
+    """
     with pytest.raises(ValueError, match="Invalid comment span"):
         _syntax().convert_ranges("中/*文*/".encode(), spans, "sample.css")
 
@@ -242,14 +284,20 @@ def test_invalid_ranges_cannot_mask_source(spans: list[tuple[int, int, bytes]]) 
     ],
 )
 def test_css_ambiguous_comment_contexts_fail_closed(source: str) -> None:
-    """成熟语法仍会误标未引号地址内的标记，因此仅接纳顶层或普通块注释，函数及声明上下文须显式拒绝而不能静默抬分。"""
+    """Mature syntax can still mislabel markers inside unquoted URLs, so only top-level or ordinary blocks are accepted.
+
+    Function and declaration contexts must be rejected explicitly rather than silently increasing the score.
+    """
     with pytest.raises(ValueError, match="Unsupported CSS comment context") as caught:
         _syntax().comment_ranges(source.encode(), "css", "ambiguous.css")
     assert "hidden_secret" not in str(caught.value)
 
 
 def test_css_top_level_and_direct_block_comments_remain_supported() -> None:
-    """保守上下文限定仍须接纳顶层与普通规则块中的真实说明，不能通过关闭整个样式族或删除源码路径来掩盖解析器边界。"""
+    """Conservative context limits must still accept real explanations at the top level and in ordinary rule blocks.
+
+    Parser boundaries must not be masked by disabling the whole stylesheet family or deleting source paths.
+    """
     source = "/*top*/ a { /*block*/ color: red; } /*tail*/"
     spans = _syntax().comment_ranges(source.encode(), "css", "sample.css")
     assert [span["text"] for span in spans] == ["/*top*/", "/*block*/", "/*tail*/"]
@@ -257,20 +305,30 @@ def test_css_top_level_and_direct_block_comments_remain_supported() -> None:
 
 @pytest.mark.parametrize("newline", ["\r", "\u2028", "\r\n"])
 def test_span_lines_follow_consumer_physical_lines(newline: str) -> None:
-    """样式注释中的物理换行须遵循消费者既有分行定义，不能直接使用语法树仅按换行字节累计的行号来定位有效正文。"""
+    """Physical newlines inside style comments must follow the consumer's existing line-splitting definition.
+
+    The syntax tree's line numbers accumulated solely from newline bytes must not be used directly to locate body text.
+    """
     (span,) = _syntax().comment_ranges(("/*中" + newline + "😀*/").encode(), "css", "sample.css")
     assert (span["start"], span["end"]) == (1, 2)
 
 
 def test_shell_crlf_comment_retains_raw_carriage_return() -> None:
-    """脚本注释节点可能包含回车字符，适配器必须保留成熟语法原始字节并确保整段范围仍归属于正确的单个物理行。"""
+    """A script comment node may contain carriage-return characters.
+
+    The adapter must preserve the mature syntax's original bytes and ensure the range still belongs to one
+    physical line.
+    """
     (span,) = _syntax().comment_ranges("#!/bin/sh\r\n#中😀\r\n".encode(), "shell", "sample.sh")
     assert span["text"] == "#中😀\r"
     assert (span["start"], span["end"]) == (2, 2)
 
 
 def test_escaped_css_url_is_rejected_without_custom_name_normalization() -> None:
-    """转义函数名无需自制归一化即可依据成熟树的注释上下文拒绝，不能把未引号地址正文误当可信说明或回退猜测。"""
+    """An escaped function name can be rejected from the mature tree's comment context without custom normalization.
+
+    Unquoted URL bodies must not be mistaken for trusted explanations or fall back to guessing.
+    """
     source = r"a { x: u\72l(foo/*hidden_secret*/bar); }"
     with pytest.raises(ValueError, match="Unsupported CSS comment context") as caught:
         _syntax().comment_ranges(source.encode(), "css", "escaped.css")
@@ -288,7 +346,10 @@ def test_escaped_css_url_is_rejected_without_custom_name_normalization() -> None
 def test_java_mature_ranges_keep_literals_and_original_coordinates(
     source: str, expected: list[str]
 ) -> None:
-    """正式语法区分文本块和普通引号内的伪标记，真实注释在回车换行和补充字符之后仍准确指向未经预处理的原始坐标。"""
+    """Official syntax distinguishes pseudo-markers in text blocks and plain quotes.
+
+    Real comments still point accurately to unpreprocessed original coordinates after CRLF and supplementary characters.
+    """
     spans = _syntax().comment_ranges(source.encode(), "java", "sample.java")
     assert [span["text"] for span in spans] == expected
     for span in spans:
@@ -310,7 +371,10 @@ def test_java_mature_ranges_keep_literals_and_original_coordinates(
 def test_java_raw_unicode_marker_is_rejected_before_parser(
     monkeypatch: pytest.MonkeyPatch, source: bytes
 ) -> None:
-    """原始小写标记无论资格和所在语法位置都须先拒绝，合法转义字面量也保守失败且不能调用解析器或返回部分注释。"""
+    """Raw lowercase markers must be rejected first regardless of qualification or syntactic position.
+
+    Legal escaped literals also fail conservatively and must not invoke the parser or return partial comments.
+    """
 
     def forbidden(language: str, path: str) -> Any:
         pytest.fail(f"Parser constructed for guarded input: {language}, {path}")
@@ -332,7 +396,10 @@ def test_java_raw_unicode_marker_is_rejected_before_parser(
     ids=["class-after-comment", "field-after-comment", "textblock", "bare-cr-at-eof"],
 )
 def test_java_bare_cr_rejects_valid_source(source: bytes) -> None:
-    """裸回车是 Java 行终止符，无法获信的原始输入必须整份拒绝，避免成熟语法返回包含真实声明的虚假行注释范围。"""
+    """A bare carriage return is a Java line terminator, and untrusted raw input must be rejected wholesale.
+
+    This avoids the mature syntax returning false line-comment ranges that contain real declarations.
+    """
     with pytest.raises(ValueError, match="Unsupported Java bare carriage return") as caught:
         _syntax().comment_ranges(source, "java", "sample.java")
     assert str(caught.value) == '"sample.java": Unsupported Java bare carriage return; line 1'
@@ -341,7 +408,10 @@ def test_java_bare_cr_rejects_valid_source(source: bytes) -> None:
 def test_java_bare_cr_is_rejected_before_parser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """完整回车换行不能掩盖同一文件稍后出现的裸回车，必须在构造任何语法解析器前拒绝这类混合输入。"""
+    """A full CRLF must not mask a bare carriage return appearing later in the same file.
+
+    Such mixed input must be rejected before any syntax parser is constructed.
+    """
 
     def forbidden(language: str, path: str) -> Any:
         pytest.fail(f"Parser constructed for guarded input: {language}, {path}")
@@ -359,7 +429,10 @@ def test_java_bare_cr_is_rejected_before_parser(
     ],
 )
 def test_java_malformed_tree_never_returns_partial_spans(source: str) -> None:
-    """已找到真实注释之后的未闭合文本块或块注释仍使整次结果失败，成熟树恢复不能把坏输入交付给比例和排版消费者。"""
+    """An unclosed text block or block comment after a real comment was found still fails the whole result.
+
+    Mature-tree recovery must not hand bad input to ratio and layout consumers.
+    """
     with pytest.raises(ValueError) as caught:
         _syntax().comment_ranges(source.encode(), "java", "sample.java")
     assert "hidden_secret" not in str(caught.value)
@@ -369,7 +442,10 @@ def test_java_malformed_tree_never_returns_partial_spans(source: str) -> None:
 def test_exact_language_abi_is_enforced(
     monkeypatch: pytest.MonkeyPatch, language: str, abi: int
 ) -> None:
-    """每族正式解析器必须加载精确已审计的语法版本，其他仍在核心兼容范围内的 ABI 也不能被当成同一冻结语法接受。"""
+    """Each official parser family must load the exact audited grammar version.
+
+    Other ABIs still within the core's compatibility range must not be accepted as the same frozen grammar.
+    """
     core = importlib.import_module("tree_sitter")
     grammar = importlib.import_module(_syntax().GRAMMARS[language])
     assert core.Language(grammar.language()).abi_version == abi
@@ -386,13 +462,16 @@ def test_exact_language_abi_is_enforced(
     "name,count",
     [
         ("FixtureController", 13),
-        ("FixtureStore", 12),
+        ("FixtureStore", 14),
         ("IdentityFilter", 3),
         ("VeriqExample", 2),
     ],
 )
 def test_all_actual_java_paths_use_qualified_mature_ranges(name: str, count: int) -> None:
-    """四个实际业务夹具保持原字节并由成熟语法交付已观察的真实注释数量，这只验证限定支持域而不执行或编译任何 Java。"""
+    """Four real business fixtures keep original bytes, and mature syntax yields the observed real comment count.
+
+    This only verifies the bounded support domain and does not execute or compile any Java.
+    """
     path = Path("fixtures/integration/spring-boot-2.3.1/src/main/java/dev/veriq/example") / (
         name + ".java"
     )
@@ -404,7 +483,10 @@ def test_all_actual_java_paths_use_qualified_mature_ranges(name: str, count: int
 def test_java_missing_distribution_metadata_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """语法模块即使能被导入也不能替代正式发行元数据，缺少固定 Java 包身份时必须拒绝范围而不回退偶然可用的代码。"""
+    """An importable grammar module cannot substitute for official distribution metadata.
+
+    When the fixed Java package identity is missing, ranges must be rejected rather than falling back to available code.
+    """
     metadata = importlib.import_module("importlib.metadata")
     original = metadata.version
 
@@ -439,7 +521,9 @@ def test_html_ranges_keep_raw_bytes_and_allow_void_and_implicit_closure(
     source: str, expected: tuple[int, int, int, int, int, int, str]
 ) -> None:
     """
-    普通属性中的样式字面量不产生注释，空脚本正文与可省略结束标签的页面仍可返回精确字节和物理行边界。
+    Style literals inside ordinary attributes produce no comments.
+
+    Pages with empty script bodies and optional end tags can still return exact bytes and physical line boundaries.
     """
     raw = source.encode()
     (span,) = _syntax().comment_ranges(raw, "html", "sample.html")
@@ -467,7 +551,9 @@ def test_html_ranges_keep_raw_bytes_and_allow_void_and_implicit_closure(
 )
 def test_html_allows_only_the_documented_external_script_variants(script: str) -> None:
     """
-    明确允许的经典脚本和模块属性只作为页面代码保留，源码引用不会执行，外部脚本之后的真实注释仍能通过资格验证。
+    Explicitly allowed classic-script and module attributes are kept only as page code.
+
+    Source references are not executed, and real comments after an external script still pass qualification.
     """
     source = "<title>标题 &amp; 值</title>" + script + "<p><!--真说明--></p>"
     (span,) = _syntax().comment_ranges(source.encode(), "html", "sample.html")
@@ -595,8 +681,11 @@ def test_html_allows_only_the_documented_external_script_variants(script: str) -
     ],
 )
 def test_html_unqualified_context_cannot_return_earlier_comment(markup: str, category: str) -> None:
-    """
-    当成熟语法误标属性或输入落在嵌入上下文时必须拒绝完整文档，前面的真实说明不能作为部分结果交付或出现在错误中。
+    """When mature syntax mislabels an attribute or input lands in an embedded context.
+
+    The whole document must be rejected.
+
+    An earlier real explanation must not be delivered as a partial result or appear in the error.
     """
     with pytest.raises(ValueError, match=category) as caught:
         _syntax().comment_ranges(("<!--真实-->" + markup).encode(), "html", "sample.html")
@@ -623,7 +712,9 @@ def test_html_unqualified_context_cannot_return_earlier_comment(markup: str, cat
 )
 def test_html_whole_tree_errors_reject_even_a_valid_prefix(source: bytes, category: str) -> None:
     """
-    坏字节和未闭合注释、引号或脚本都必须具名拒绝，语法恢复期间找到的真实注释不能成为比例消费者的部分分子。
+    Bad bytes and unclosed comments, quotes, or scripts must be rejected with a named error.
+
+    A real comment found during syntax recovery must not become a partial numerator for ratio consumers.
     """
     with pytest.raises(ValueError, match=category) as caught:
         _syntax().comment_ranges(source, "html", "malformed.html")
@@ -635,7 +726,9 @@ def test_html_parser_dependency_faults_are_named(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     """
-    固定包元数据、导入与精确语法 ABI 都是独立准入条件，受控故障通过真实接口传播且不会退回其他已安装语法。
+    Pinned package metadata, imports, and the exact grammar ABI are independent admission conditions.
+
+    Controlled faults propagate through the real interface and do not fall back to another installed grammar.
     """
     metadata = importlib.import_module("importlib.metadata")
     core = importlib.import_module("tree_sitter")
@@ -646,7 +739,10 @@ def test_html_parser_dependency_faults_are_named(
 
     def version(name: str) -> str:
         """
-        只在目标发行包模拟逐渐失效的元数据，现有依赖继续调用真实查询，确保失败由新增语言自己的准入条件触发。
+        Simulate progressively failing metadata only for the target distribution package.
+
+        Existing dependencies keep using the real query, ensuring the failure is triggered by the new language's own
+        admission condition.
         """
         if name == "tree-sitter-html":
             if fault == "missing-metadata":
@@ -657,7 +753,10 @@ def test_html_parser_dependency_faults_are_named(
 
     def load(name: str, package: str | None = None) -> types.ModuleType:
         """
-        仅在目标语法加载时注入不可用异常，保留其余模块和真实元数据，验证诊断不会输出第三方异常中的源码内容。
+        Inject an unavailable exception only when loading the target grammar.
+
+        Other modules and real metadata are preserved, verifying that diagnostics do not output source content from
+        third-party exceptions.
         """
         if name == "tree_sitter_html" and fault == "missing-import":
             raise ImportError("hidden_secret")
@@ -665,9 +764,12 @@ def test_html_parser_dependency_faults_are_named(
 
     def wrong_language(capsule: object) -> object:
         """
-        用实际样式语法的兼容 ABI 模拟错误的语法胶囊，检验版本正确也不能绕开对精确语言 ABI 的核验。
+        Use the compatible ABI of the actual stylesheet grammar to simulate a wrong grammar capsule.
+
+        This checks that a correct version cannot bypass verification of the exact language ABI.
         """
-        # 故障替身固定提供样式语法以验证精确版本检查，因此无需读取本应传给核心的正确语法胶囊。
+        # The fault double always supplies the stylesheet grammar to verify the exact-version check,
+        # so it need not read the correct grammar capsule that should be passed to the core.
         del capsule
         return original_language(css.language())
 
@@ -688,7 +790,9 @@ def test_html_parser_dependency_faults_are_named(
 
 def test_all_tracked_actual_html_keeps_original_bytes_and_no_comments() -> None:
     """
-    候选源码清单中的页面以已知摘要绑定原字节，只有完整语法解析通过且返回零范围才能固定无注释结论。
+    Pages in the candidate source inventory bind original bytes to known digests.
+
+    The no-comment conclusion is fixed only when complete syntax parsing passes and returns zero ranges.
     """
     expected = {
         "desktop/src/renderer/index.html": "200abad5c14d5758e5601f11e0292eb8159d64adb1befbb541580daf63ceb295",
@@ -726,7 +830,9 @@ def test_html_root_error_flag_prevents_partial_ranges(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    即使现有子节点都可以验证，完整语法树的错误标志仍阻断结果，故障替身只改变单独节点无法解释的根状态。
+    Even when all existing child nodes are verifiable, the full syntax tree's error flag still blocks the result.
+
+    The fault double changes only the root state that individual nodes cannot explain.
     """
     syntax = _syntax()
     core = importlib.import_module("tree_sitter")
@@ -745,14 +851,19 @@ def test_html_root_error_flag_prevents_partial_ranges(
 
     def flagged_parser(language: str, path: str) -> types.SimpleNamespace:
         """
-        保留真实树及它的完整子节点列表，仅模拟语法层的顶层错误状态，验证检测器没有把可读取范围当成语法成功。
+        Keep the real tree and its full child list, simulating only the grammar layer's top-level error state.
+
+        This verifies the detector does not treat readable ranges as syntax success.
         """
-        # 替身复用固定语言和路径的真实节点，只覆盖根节点的错误标志，无需用参数重新选择解析器。
+        # The double reuses real nodes from the fixed language and path, overriding only the root error flag,
+        # so it need not use the arguments to reselect a parser.
         del language, path
 
         def parse(raw: bytes) -> types.SimpleNamespace:
             """
-            固定夹具的原始字节必须保持相同，封装只覆盖语法树的错误标志并把真实节点交给共享遍历。
+            Raw bytes of the fixed fixture must stay identical.
+
+            The wrapper overrides only the syntax tree's error flag and hands real nodes to the shared traversal.
             """
             assert raw == source
             return types.SimpleNamespace(root_node=flagged_root)

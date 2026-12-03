@@ -1,10 +1,12 @@
 /*
- * 服务端入口在共享样式后加载本主题，使渲染到 body 的 Radix 弹层也能使用相同字号、颜色与焦点标记。
- * 桌面入口继续单独打包原有共享样式。
+ * The server entry loads this theme after the shared styles, so Radix overlays rendered to the
+ * body also use the same font size, colors and focus markers.
+ * The desktop entry continues to bundle the existing shared styles separately.
  */
 /*
- * Outfit 字体由仓库自托管（SIL OFL 1.1 许可），避免运行时依赖外部字体 CDN；
- * 拉丁与扩展子集覆盖界面拉丁字符，其余文字回退系统字体。
+ * The Outfit font is self-hosted by the repository (SIL OFL 1.1 license), avoiding a runtime
+ * dependency on an external font CDN; the Latin and extended subsets cover Latin characters in the
+ * UI, and other text falls back to system fonts.
  */
 @font-face {
     font-family: "Outfit";
@@ -61,7 +63,8 @@
     background: var(--vq-canvas);
 }
 /*
- * Web 支持的视口在 1280px 起沿用标准字号。更窄视口仍紧凑显示，保留根字号以维持 rem 间距和布局尺寸。
+ * Web-supported viewports use the standard font size from 1280px upward. Narrower viewports still
+ * render compactly, keeping the root font size to preserve rem spacing and layout dimensions.
  */
 @media (max-width: 1279px) {
     :root[data-veriq-web] {
@@ -72,8 +75,9 @@
     font-size: calc(16px - var(--vq-font-reduction, 0px));
 }
 /*
- * 管理台正文和右侧编辑区共享紧凑字号，保留根字号来维持各组件的间距，并让侧栏和账户菜单继续使用各自的字号。
- * 抽屉和对话框可能由 Radix 挂在文档主体，因此独立列出这些容器。
+ * The console body and right-side editor share the compact font size, keeping the root font size to
+ * preserve component spacing while the sidebar and account menu keep their own sizes.
+ * Drawers and dialogs may be attached to the document body by Radix, so these containers are listed separately.
  */
 :root[data-veriq-web] {
     --vq-console-text-size: calc(12px - var(--vq-font-reduction, 0px));
@@ -91,7 +95,9 @@
     font-size: var(--vq-console-text-size);
 }
 /*
- * 外壳改为横向两列：左列侧栏全高，右列头部与内容纵向排列，为侧栏折叠与内容区留出独立滚动空间。
+ * The shell becomes two horizontal columns: the left column is a full-height sidebar, and the right
+ * column stacks the header and content vertically, giving the collapsible sidebar and content area
+ * independent scroll space.
  */
 .vq-shell {
     display: flex;
@@ -100,7 +106,8 @@
     background: var(--vq-canvas);
 }
 /*
- * 左侧栏通栏全高并固定在视口左侧，宽度由令牌控制，折叠态通过 data-collapsed 收窄为图标栏宽度。
+ * The sidebar spans the full height and is fixed to the left of the viewport; its width is controlled
+ * by a token, and the collapsed state narrows it to the icon-rail width via data-collapsed.
  */
 .vq-sidebar {
     width: var(--vq-sidebar-width);
@@ -119,7 +126,8 @@
     flex-basis: var(--vq-sidebar-collapsed-width);
 }
 /*
- * 右列承载 sticky 头部与可滚动内容，采用纵向弹性布局，使头部在内容滚动时始终停留在顶部。
+ * The right column carries the sticky header and scrollable content in a vertical flex layout, keeping
+ * the header at the top while content scrolls.
  */
 .vq-main {
     flex: 1;
@@ -156,7 +164,8 @@
     }
 }
 /*
- * 面板作为内容卡片保留白色底，外壳与内容区改用画布色，以区分页面背景与可交互内容区域。
+ * Panels keep a white background as content cards, while the shell and content area use the canvas
+ * color to distinguish the page background from interactive content regions.
  */
 .panel {
     background: var(--vq-surface);
@@ -219,7 +228,8 @@
     background: var(--vq-hover);
 }
 /*
- * 侧栏头部在展开与折叠时均水平居中品牌标识，保留上下内边距，为下方分组导航提供稳定起点。
+ * The sidebar header centers the brand mark horizontally in both expanded and collapsed states,
+ * keeping vertical padding to give the grouped navigation below a stable starting point.
  */
 .vq-sidebar-header {
     display: flex;
@@ -241,7 +251,9 @@
     height: 40px;
 }
 /*
- * 导航在剩余高度内独立滚动，中文与英文标签都使用单行。展开态缩小横向内边距，为标签留出完整的显示宽度。
+ * Navigation scrolls independently within the remaining height, and both Chinese and English labels
+ * use a single line. The expanded state reduces horizontal padding to leave full display width for
+ * labels.
  */
 .vq-sidebar .vq-nav {
     flex: 1;
@@ -254,7 +266,9 @@
     padding-inline: 16px;
 }
 /*
- * 分组标签沿用 demo 的 12 号大写灰色文字标注当前导航分组；一级导航项由图标、文字与右对齐折叠箭头组成，统一行高与圆角。
+ * Group labels follow the demo's 12px uppercase gray text to mark the current navigation group;
+ * top-level navigation items combine an icon, text and a right-aligned collapse chevron with
+ * consistent line height and radius.
  */
 .vq-nav-group-label {
     display: block;
@@ -292,7 +306,8 @@
     transform: rotate(-90deg);
 }
 /*
- * 子菜单相对一级项缩进三十六像素并与上方保持八像素间距，组内链接之间用四像素间距对齐 demo 的层级节奏。
+ * Submenus indent 36px relative to top-level items with 8px spacing above, and links within a group
+ * use 4px spacing to match the demo's hierarchy rhythm.
  */
 .vq-nav-children {
     margin-inline-start: 36px;
@@ -302,7 +317,8 @@
     gap: 4px;
 }
 /*
- * 分组折叠时组件输出 hidden 属性，作者样式的 display 会覆盖浏览器默认隐藏，这里显式恢复隐藏语义。
+ * When a group is collapsed the component outputs the hidden attribute; author-sheet display rules
+ * would override the browser's default hiding, so the hidden semantics are restored explicitly here.
  */
 .vq-nav-children[hidden] {
     display: none;
@@ -325,7 +341,8 @@
     font-weight: 600;
 }
 /*
- * 折叠成图标时隐藏文字与子菜单，仅保留一级图标并居中排列，使窄栏保持整齐清晰的图标导航。
+ * When collapsed to icons, hide labels and submenus, keeping only top-level icons centered so the
+ * narrow rail remains a tidy, clear icon navigation.
  */
 .vq-sidebar[data-collapsed="true"] .vq-sidebar-header {
     padding: 20px 0 32px;
@@ -390,7 +407,8 @@ a {
     color: var(--vq-brand);
 }
 /*
- * 面包屑在顶部栏下沿内容容器左侧对齐，图标与祖先文字使用灰阶，当前项和可访问焦点沿用主题令牌。
+ * Breadcrumbs align with the left side of the content container below the top bar; icons and ancestor
+ * text use grayscale, while the current item and accessible focus follow theme tokens.
  */
 .vq-breadcrumb {
     margin-block-end: 12px;
@@ -458,7 +476,8 @@ form {
     background: var(--vq-field);
 }
 /*
- * 计划、Runtime 和凭据区域复用原生字段分组，默认最小宽度会被长 UUID 撑开；组内控件仍按可用列宽折行。
+ * The plan, Runtime and credential sections reuse native field groups; their default minimum width
+ * is stretched by long UUIDs, while controls within a group still wrap to the available column width.
  */
 .panel fieldset {
     min-width: 0;
@@ -630,7 +649,8 @@ button:not(:disabled):hover {
     background: var(--vq-surface);
 }
 /*
- * 贴边抽屉与悬浮菜单、对话框共用细边框和双层阴影；悬浮的菜单和对话框保留十二像素圆角，形成清晰边界。
+ * Edge-attached drawers share a thin border and double-layer shadow with floating menus and dialogs;
+ * floating menus and dialogs keep a 12px radius for a clear boundary.
  */
 .vq-menu,
 .vq-dialog {
@@ -648,7 +668,8 @@ button:not(:disabled):hover {
     color: white;
 }
 /*
- * Monaco 在组合控件外层绘制查找和命令输入框，这里同步文本框底色与聚焦边框，保留编辑器内联校验颜色。
+ * Monaco draws its find and command inputs outside the composite control; this synchronizes the
+ * text-box background and focus border while preserving the editor's inline validation colors.
  */
 :root :is(.monaco-editor, .monaco-diff-editor, .monaco-component) {
     --vscode-list-focusOutline: transparent;
@@ -952,7 +973,8 @@ tbody tr:hover td {
     line-height: 18px;
 }
 /*
- * 工作区基本信息按「标签 | 值」两列排布，只读展示标识、名称与状态，长 UUID 换行避免撑破卡片布局。
+ * Workspace basic information is laid out as a two-column "label | value" list, read-only showing
+ * the identifier, name and status; long UUIDs wrap to avoid breaking the card layout.
  */
 .vq-workspace-meta {
     display: grid;
@@ -974,7 +996,8 @@ tbody tr:hover td {
     font-size: calc(14px - var(--vq-font-reduction, 0px));
 }
 /*
- * 用户目录工具栏把搜索与多选筛选排列在同一行，搜索区尺寸与常规操作对齐，较窄时各控件可以自然换行。
+ * The user directory toolbar places search and multi-select filters on the same row; the search
+ * area matches the size of regular actions, and controls can wrap naturally on narrower screens.
  */
 .vq-user-toolbar {
     display: flex;
@@ -1038,7 +1061,8 @@ tbody tr:hover td {
     padding: 6px;
 }
 /*
- * 筛选下拉沿用 Default Dropdown 的圆角和双层阴影，菜单的尺寸与选项间距统一由网页和桌面共用样式控制。
+ * Filter dropdowns follow the Default Dropdown radius and double-layer shadow; menu size and option
+ * spacing are controlled uniformly by styles shared between web and desktop.
  */
 .vq-dropdown {
     max-height: 320px;
@@ -1073,7 +1097,8 @@ tbody tr:hover td {
     background: var(--vq-border);
 }
 /*
- * 用户及成员目录沿用带分隔线的表头和数据行，行与单元格使用共享表格字号和间距，长名称可在外层容器滚动查看。
+ * User and member directories follow headers and data rows with separators; rows and cells use shared
+ * table font sizes and spacing, and long names can be viewed by scrolling the outer container.
  */
 .vq-user-table {
     width: 100%;
@@ -1111,7 +1136,8 @@ tbody tr:hover td {
     color: var(--vq-muted);
 }
 /*
- * 邀请表单：邮箱、角色、邮件开关与提交按钮同行排列，窄屏自动折行；邀请链接用等宽字体展示。
+ * Invite form: email, role, email toggle and submit button are arranged on one row, wrapping
+ * automatically on narrow screens; the invite link is shown in a monospace font.
  */
 .vq-invite-form {
     display: flex;
@@ -1175,7 +1201,8 @@ tbody tr:hover td {
     border-radius: 8px;
 }
 /*
- * 创建工作区时加粗正在编辑的字段标签，输入框的焦点背景和正常边框继续沿用共用规则及系统的强制配色。
+ * When creating a workspace, bold the label of the field being edited; the input's focus background
+ * and normal border continue to follow shared rules and the system's forced colors.
  */
 .vq-workspace-form .vq-field:focus-within > label {
     color: var(--vq-profile-heading);
@@ -1197,7 +1224,9 @@ tbody tr:hover td {
     font-weight: 500;
 }
 /*
- * 头部左侧的折叠、通知与主题按钮统一为三十二像素方形轮廓，采用主题边框和表面色，使浅色下三个控件外观一致。
+ * The collapse, notification and theme buttons on the left of the header share a 32px square outline
+ * with theme border and surface colors, giving the three controls a consistent appearance in light
+ * mode.
  */
 .vq-hamburger,
 .vq-icon-button,
@@ -1216,7 +1245,8 @@ tbody tr:hover td {
     color: var(--vq-secondary);
 }
 /*
- * 悬停时改用浅色高亮与品牌文字色，为鼠标和键盘用户提供一致反馈，同时不改变按钮尺寸以避免头部布局抖动。
+ * On hover, switch to a light highlight and brand text color to give mouse and keyboard users
+ * consistent feedback without changing button size, avoiding header layout jitter.
  */
 .vq-hamburger:hover,
 .vq-icon-button:hover,
@@ -1226,7 +1256,8 @@ tbody tr:hover td {
     color: var(--vq-brand-text);
 }
 /*
- * 右侧工具区依靠自动外边距贴齐头部末端，内部采用八像素间距并与三十二像素控件同高，形成稳定的横向节奏。
+ * The right tool area aligns to the end of the header via automatic margin; it uses 8px internal
+ * spacing and matches the height of 32px controls, forming a stable horizontal rhythm.
  */
 .vq-header-tools {
     margin-inline-start: auto;
@@ -1235,13 +1266,15 @@ tbody tr:hover td {
     gap: 8px;
 }
 /*
- * 用户菜单由文字和头像组成，在工具区中移除边框，避免与相邻图标按钮产生重复轮廓线并保持轻量入口观感。
+ * The user menu consists of text and an avatar; its border is removed in the tool area to avoid a
+ * duplicate outline against adjacent icon buttons and keep a lightweight entry appearance.
  */
 .vq-header-tools .vq-user-trigger {
     border: 0;
 }
 /*
- * 窄屏收起工具组时用 hidden 属性彻底退出布局与键盘顺序，作者样式显式恢复浏览器默认的隐藏语义。
+ * When narrow screens collapse the tool group, the hidden attribute removes it entirely from layout
+ * and keyboard order; the author styles explicitly restore the browser's default hidden semantics.
  */
 .vq-header-tools[hidden] {
     display: none;
@@ -1252,7 +1285,9 @@ tbody tr:hover td {
     }
 }
 /*
- * 窄屏头部允许换行：折叠、工作区与更多按钮留在首行，展开的工具组独占第二行，保持 72 像素基准高度且不横向溢出。
+ * The narrow-screen header allows wrapping: collapse, workspace and more buttons stay on the first
+ * row, while the expanded tool group occupies the second row, keeping the 72px base height without
+ * horizontal overflow.
  */
 @media (max-width: 1024px) {
     .vq-header {
@@ -1260,7 +1295,8 @@ tbody tr:hover td {
         height: auto;
         min-height: var(--vq-header-height);
         /*
-         * 两行三十二像素控件加七像素间距和一像素底边，保持展开工具栏的总高度与原有窄屏布局一致。
+         * Two rows of 32px controls plus 7px spacing and a 1px bottom edge keep the expanded
+         * toolbar's total height consistent with the existing narrow-screen layout.
          */
         row-gap: 7px;
     }
@@ -1274,7 +1310,8 @@ tbody tr:hover td {
     }
 }
 /*
- * 手机宽度收紧头部内边距与控件间距，让汉堡、工作区切换和“更多”按钮在单行内排布。
+ * At phone widths, tighten header padding and control spacing so the hamburger, workspace switcher
+ * and "more" button fit on a single row.
  */
 @media (max-width: 560px) {
     .vq-header {

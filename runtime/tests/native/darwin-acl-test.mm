@@ -1,6 +1,7 @@
 /**
- * 本程序仅构造内存 SecAccess 模板和公开类型树，不创建、打开、读取或锁定任何持久钥匙串；跨进程快照只通过匿名管道传递并在
- * 父进程内比较，标准输出只报告固定结果而不泄漏签名主体内容。
+ * This program constructs only in-memory SecAccess templates and public type trees, and does not create, open, read, or
+ * lock any persistent keychain; cross-process snapshots pass only through anonymous pipes and are compared inside the
+ * parent process, and stdout reports only fixed results without leaking signing subject content.
  */
 #include "../../native/vault/darwin-acl.hpp"
 #include <sys/wait.h>
@@ -13,8 +14,10 @@
 using namespace veriq;
 namespace {
 /**
- * 状态回归只向生产共用的错误边界及分类器传入明确标注的合成公开 OSStatus，不调用钥匙串服务或假称已经观察到服务故障；测试
- * 核验原码传播、真实状态事实的分类约定及修改不确定优先级，失败只输出固定标识。
+ * The state regression passes only explicitly marked synthetic public OSStatus values to the error boundary and
+ * classifier shared with production, without calling the keychain service or claiming to have observed a service
+ * failure; the test verifies original-code propagation, the classification convention for real state facts, and the
+ * modified-uncertainty priority, emitting only a fixed marker on failure.
  */
 bool securityStatusRegression() {
     const auto captured = [](OSStatus code) {
@@ -55,8 +58,9 @@ bool securityStatusRegression() {
 }
 
 /**
- * 真正的父死亡检查由一个重新执行的专用父进程持有 helper 输入，直到祖先进程完成精确 PID 的内核退出观察注册才离开；父进程
- * 保留未回收的 child 关系，防止注册前 PID 被回收或用名称扫描替代真实所有权。
+ * The real parent-death check has a re-executed dedicated parent process hold the helper input until the ancestor
+ * completes kernel exit-observation registration for the exact PID; the parent retains the unreaped child relation,
+ * preventing the PID from being reclaimed before registration or a name scan from substituting for real ownership.
  */
 int pipeOwner(const char *self) {
     try {
@@ -97,8 +101,9 @@ int pipeOwner(const char *self) {
 }
 
 /**
- * 祖先进程只观察直接创建的父进程所报告的 helper，并在父仍持有输入时注册 NOTE_EXIT；注册失败或提前退出都失败关闭，只有父
- * 实际退出与随后 helper 的内核退出事件同时成立才算父死亡保活测试通过。
+ * The ancestor process observes only the helper reported by the directly created parent and registers NOTE_EXIT while
+ * the parent still holds the input; registration failure or early exit fails closed, and the parent-death keepalive
+ * test passes only when the parent's actual exit and the helper's subsequent kernel exit event both hold.
  */
 void parentDeath(const char *self) {
     int input[2], output[2];
@@ -141,8 +146,9 @@ void parentDeath(const char *self) {
 }
 
 /**
- * 重新执行的是同一个固定测试二进制，子进程导出后立即退出，父进程要求实际 waitpid 成功且完整读取有界数据；该检查只证明新
- * 模板的重复性，不声称持久条目重新打开或签名升级已经兼容。
+ * The re-execution uses the same fixed test binary, the child exits immediately after export, and the parent requires a
+ * successful actual waitpid and a complete read of bounded data; this check proves only the repeatability of the new
+ * template, not that persistent entry reopening or signature upgrade is compatible.
  */
 Bytes restartSnapshot(const char *self) {
     int descriptors[2];
@@ -173,8 +179,10 @@ Bytes restartSnapshot(const char *self) {
 }
 
 /**
- * 恶意结构测试在独立子进程中构造循环、别名和超限节点，断言检查器选择明确的失败退出而非无限递归或释放栈对象；这些合成对
- * 象只是内存算法负例，不被当作系统实际返回了损坏 ACL 的证据。
+ * Malicious-structure tests construct cycles, aliases, and over-limit nodes in an independent child process and assert
+ * that the checker chooses an explicit failure exit rather than infinite recursion or releasing stack objects; these
+ * synthetic objects are only in-memory algorithm counterexamples and are not taken as evidence that the system actually
+ * returned a corrupted ACL.
  */
 void rejectsTree(SecAccessRef expected, unsigned scenario) {
     const pid_t child = fork();
@@ -219,8 +227,9 @@ void rejectsTree(SecAccessRef expected, unsigned scenario) {
 }
 
 /**
- * 附加权限条目通过公开 API 在脱离存储的模板上创建，任何通配、空集合或额外秘密授权都必须使验证失败；单独的标准加密元数据
- * 条目保持可接受，避免把平台正常模板误判成开放秘密访问。
+ * Additional permission entries are created through the public API on a storage-detached template, and any wildcard,
+ * empty set, or extra secret authorization must fail verification; a standalone standard cryptographic metadata entry
+ * remains acceptable, avoiding a false judgment that a normal platform template allows open secret access.
  */
 void rejectsGrant(SecAccessRef expected, CFArrayRef rights) {
     Owned<SecAccessRef> changed(restrictedAccess());
@@ -232,8 +241,10 @@ void rejectsGrant(SecAccessRef expected, CFArrayRef rights) {
 }
 
 /**
- * 不透明代码主体的数据只在测试中逐字节改变而不解释私有签名格式，定位依据是公开的主体类型而非猜测路径或摘要布局；修改后
- * 的公开导入必须失败或被验证器拒绝，不能因为显示路径相同而忽略实际主体差异。
+ * Opaque code-subject data is changed byte by byte only in the test without interpreting the private signature format,
+ * and localization relies on the public subject type rather than guessed path or digest layout; the modified public
+ * import must fail or be rejected by the verifier, and an identical display path must not cause the actual subject
+ * difference to be ignored.
  */
 bool changeCodeDatum(CSSM_LIST &list, bool codeSubject = false) {
     if (list.Head && list.Head->ElementType == CSSM_LIST_ELEMENT_WORDID &&
@@ -251,8 +262,10 @@ bool changeCodeDatum(CSSM_LIST &list, bool codeSubject = false) {
 }
 
 /**
- * 公开 CSSM 导入仅用于创建脱离存储的恶意权限候选，逐项改变所有者、委托、未知权利或完整代码主体后观察真实验证结果；这些
- * 候选不持久化，也不声称已经模拟了签名升级或系统隐藏有效期条件。
+ * Public CSSM import is used only to create storage-detached malicious permission candidates, and the test observes
+ * real verification results after changing the owner, delegation, unknown entitlement, or complete code subject; these
+ * candidates are not persisted, and this does not claim to simulate signature upgrade or system-hidden validity
+ * conditions.
  */
 void rejectsAlteration(SecAccessRef expected, unsigned scenario) {
     RawAccess raw(expected);
@@ -277,8 +290,10 @@ void rejectsAlteration(SecAccessRef expected, unsigned scenario) {
 }
 
 /**
- * 两个真实可信应用对象形成比单 helper 模板更宽的主体，验证器必须拒绝整个备选授权而不是只找到一个匹配程序就放行；第二个
- * 应用仅作为内存身份对象，不执行该程序，也不改变任何钥匙串或系统信任设置。
+ * Two real trusted application objects form a broader subject than the single-helper template, and the verifier must
+ * reject the entire alternative authorization rather than passing because it found one matching program; the second
+ * application is only an in-memory identity object, and that program is not executed nor any keychain or system trust
+ * setting changed.
  */
 void rejectsSecondPrincipal(SecAccessRef expected) {
     Owned<SecTrustedApplicationRef> self, other;
@@ -293,8 +308,10 @@ void rejectsSecondPrincipal(SecAccessRef expected) {
 }
 
 /**
- * 测试入口只接受内部快照、合成状态回归或无参数检查，系统 API 局限于内存权限对象及真实子进程；失败只返回静态退出码和固定
- * 标识，父调用者据此保留未验证状态，不输出原始 ACL、路径或系统异常文本。
+ * The test entry accepts only an internal snapshot, synthetic state regression, or no-argument check, and system APIs
+ * are limited to in-memory permission objects and real child processes; failure returns only a static exit code and
+ * fixed marker, by which the parent caller preserves an unverified state, without emitting raw ACLs, paths, or system
+ * exception text.
  */
 int main(int argc, char **argv) {
     if (argc == 2 && std::string(argv[1]) == "--status-regression") {

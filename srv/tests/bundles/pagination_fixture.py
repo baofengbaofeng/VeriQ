@@ -1,4 +1,8 @@
-"""在专用浏览器测试库内填充历史版本，原发布版本的业务编号、来源和制品字节留作真实分页验证。"""
+"""Populate historical versions in the dedicated browser test database.
+
+The originally published version's business identifier, provenance, and artifact bytes remain for
+real pagination verification.
+"""
 
 import asyncio
 import json
@@ -14,7 +18,10 @@ from srv.persistence.django_orm import orm_alias, run_orm_transaction
 
 
 async def main() -> None:
-    """将选定的首发版本移至第三十一号，前三十条保留完全相同的已冻结物理内容供浏览器定位。"""
+    """Move the selected initial release version to number thirty-one.
+
+    The first thirty rows keep exactly identical frozen physical content for browser location.
+    """
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from database_safety import assert_isolated_database
 
@@ -33,7 +40,10 @@ async def main() -> None:
     versions = [str(UUID(value)) for value in sys.argv[1:]]
 
     def seed():
-        """在同一个安装事务内复制完整物理列，原行、唯一序号与冻结数据在提交前保持一致。"""
+        """Copy the complete physical columns inside the same installation transaction.
+
+        The original row, unique sequence numbers, and frozen data stay consistent before commit.
+        """
         connection = connections[alias]
         with connection.cursor() as cursor:
             cursor.execute("SELECT DATABASE()")

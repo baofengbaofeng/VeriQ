@@ -1,4 +1,7 @@
-"""按操作类型登记计划与 Run 的审批绑定，并限定动作专有参数、预览字段和成功回执的可公开范围。"""
+"""Register plan and Run approval bindings by operation type.
+
+Action-specific parameters, preview fields, and the public scope of success receipts are bounded.
+"""
 
 from srv.core.contracts import _schema
 from srv.mcp_api.execution_operations import (
@@ -19,7 +22,10 @@ type _Action = tuple[str, str, JsonObject, tuple[str, ...]]
 
 
 def _inline(value: object) -> object:
-    """展开 OpenAPI 子结构中的文档引用，使独立发布的 MCP 工具参数无需同时装载整份接口文档。"""
+    """Expand document references inside OpenAPI subschemas.
+
+    Independently published MCP tool parameters need not load the whole API document.
+    """
     if isinstance(value, dict):
         if "$ref" in value:
             name = value["$ref"].rsplit("/", 1)[-1]
@@ -107,7 +113,11 @@ def _combined_action_schema(choices: list[_Action]) -> JsonObject:
 
 
 def execution_action_operations(settings: Settings) -> list[OrmApprovalOperation]:
-    """为执行计划和运行操作绑定同一审批策略，并同时发布按动作区分的组合入口及各独立操作的参数契约。"""
+    """Bind execution plans and run operations to the same approval policy.
+
+    Publish both the action-specific combined entry points and each independent operation's parameter
+    contract.
+    """
     service = ExecutionActions(settings)
     choices = _execution_actions()
     receipt = {

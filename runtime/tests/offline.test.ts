@@ -85,7 +85,8 @@ test(
             const state = structuredClone(f.issuer);
             state.revision++;
             state.keys[0]!.revoked = true;
-            // 测试通过登记的控制地址和设备令牌刷新发行方状态，夹具核对请求方法与接口，再返回撤销和替换记录。
+            // The test refreshes issuer state through the registered control address and device token; the
+            // fixture checks the request method and endpoint, then returns revocation and replacement records.
             const replacement = generateKeyPairSync("ed25519")
                 .publicKey.export({ format: "der", type: "spki" })
                 .subarray(-32);
@@ -196,7 +197,8 @@ test("signed portable directory aliases and compressed oversize members are reje
 });
 
 /**
- * 两个归档都由受信任测试签发者签名，验证与安装必须保留旧版数据集的可用性，同时在落盘前拒绝新版数据集正文。
+ * Both archives are signed by trusted test issuers; verification and installation must preserve the
+ * availability of the old dataset while rejecting the new dataset body before it is written to disk.
  */
 test("signed offline bundle installs a legacy dataset and rejects V2 before installation", async () => {
     const f = await fixture();
@@ -684,9 +686,10 @@ test(
             assert.equal(retried.attempts.length, 2);
             assert.notEqual(retried.attempts[0]!.execution!.namespace, retried.attempts[1]!.execution!.namespace);
             /**
-             * 故障仅注入真实 SQLite 已写入 SPAWNING 事务的 COMMIT 操作，后续回滚、停止和报告仍走生产流程；未提交意图不
-             * 能因内存 owner 仍是 ALLOCATED 而产生未派生回执，也不能
-             * 因开启重试而再次派生。
+             * The fault is injected only into the COMMIT operation of a real SQLite transaction that has written
+             * SPAWNING; subsequent rollback, stop, and reporting still follow the production flow. An uncommitted
+             * intent must not produce an underived receipt just because the in-memory owner is still ALLOCATED,
+             * nor be derived again because retry is enabled.
              */
             const { DatabaseSync } = await import("node:sqlite");
             const originalExec = DatabaseSync.prototype.exec;
@@ -821,8 +824,10 @@ test(
 );
 
 /**
- * 发布前失败只清理本次仍匹配原 inode 的 staging，测试通过真实重命名与替换观察清理边界；新对象即使占据同一旧字符串也不
- * 能被 chmod 或删除，既有目标中的用户成员同样必须保持原字节而不被导入覆盖。
+ * A pre-publication failure cleans up only staging that still matches the original inode in this run, and the
+ * test observes the cleanup boundary through real rename and replacement; a new object must not be chmodded or
+ * deleted even if it occupies the same old string, and user members in an existing target likewise must keep
+ * their original bytes instead of being overwritten by import.
  */
 test("publication failure cleans only unchanged owned staging and preserves substituted directories", async () => {
     const fs = await import("node:fs/promises");

@@ -32,7 +32,8 @@ const permissionLabels: Record<string, string> = {
 };
 
 /**
- * 角色策略查询按身份和工作区隔离，本次挂载重新取回配置后才显示，访问错误时提供重试入口。
+ * The role policy query is isolated by identity and workspace; the configuration appears only after this mount
+ * refetches it, and access errors provide a retry entry.
  */
 export function RolePolicy({
     workspaceId,

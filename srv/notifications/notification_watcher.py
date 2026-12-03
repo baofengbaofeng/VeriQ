@@ -1,4 +1,4 @@
-"""为活跃 SSE 连接合并通知版本查询，并调度到期投递。"""
+"""Coalesce notification version queries for active SSE connections and schedule due deliveries."""
 
 import asyncio
 from collections.abc import Callable
@@ -25,7 +25,8 @@ async def _native_poll[**P, T](operation: Callable[P, T], *args: P.args, **kwarg
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:
-        # MySQL 同步驱动仍在工作时保留取消任务，节点关闭会等连接与事务退出。
+        # Keep the cancellation task while the MySQL synchronous driver is still working; node shutdown waits for the
+        # connection and transaction to exit.
         with suppress(DatabaseError):
             await task
         raise
@@ -33,7 +34,10 @@ async def _native_poll[**P, T](operation: Callable[P, T], *args: P.args, **kwarg
 
 @dataclass(eq=False)
 class _Subscriber:
-    """每条连接只保留最新投递版本，慢客户端无需保留逐条事件，重新取快照可以恢复任意合并的中间版本。"""
+    """Each connection keeps only the latest delivery revision; slow clients need not retain per-event items.
+
+    Re-fetching a snapshot can recover any coalesced intermediate version.
+    """
 
     user_id: str
     session_id: str
@@ -41,7 +45,10 @@ class _Subscriber:
     revision: str | None = None
 
     def send(self, revision: str | None) -> None:
-        """队列中有尚未写出的状态时直接替换，连接关闭和授权失效以空值解除等待，避免持续积压或占用连接。"""
+        """Replace directly when the queue has an unwritten state; connection close.
+
+        Authorization loss release the wait with an empty value, avoiding sustained backlog or connection occupation.
+        """
         if self.pending.full():
             self.pending.get_nowait()
         self.pending.put_nowait(revision)
@@ -49,10 +56,16 @@ class _Subscriber:
 
 
 class NotificationWatcher:
-    """每个应用节点合并本节点所有活跃连接的会话检查和版本读取，进程内订阅只负责把数据库中已提交的状态送出。"""
+    """Each application node coalesces session checks and version reads for all its active connections.
+
+    In-process subscriptions only deliver committed state from the database.
+    """
 
     def __init__(self, alias: str):
-        """读取器绑定当前 Django 数据库别名及有限连接集合，构造时不启动任务，最后一条连接离开就停止读取。"""
+        """The reader binds the current Django database alias and a bounded connection set.
+
+        Construction does not start tasks, and reading stops when the last connection leaves.
+        """
         self.alias = alias
         self._subscribers: set[_Subscriber] = set()
         self._task: asyncio.Task[None] | None = None
@@ -62,7 +75,11 @@ class NotificationWatcher:
         self._wake = asyncio.Event()
 
     def subscribe(self, user_id: str, session_id: str) -> _Subscriber:
-        """在成功验证会话后建立本地订阅，唤醒节点共享读取器获取首个持久化版本，不从客户端接收版本游标。"""
+        """Establish a local subscription after successfully verifying the session.
+
+        Wake the node-shared reader to obtain the first persisted version, and do not accept version cursors from the
+        client.
+        """
         if self._closed:
             raise Problem(503, "NOTIFICATION_UNAVAILABLE", "Inbox stream is unavailable")
         if len(self._subscribers) >= _STREAM_LIMIT:
@@ -76,7 +93,10 @@ class NotificationWatcher:
         return subscriber
 
     def unsubscribe(self, subscriber: _Subscriber) -> None:
-        """先移除连接再释放等待，节点没有订阅时取消当前读取任务，新订阅可启动新的读取周期恢复状态。"""
+        """Remove the connection before releasing the wait; when the node has no subscriptions.
+
+        Cancel the current reading task, and a new subscription can start a new reading cycle to restore state.
+        """
         self._subscribers.discard(subscriber)
         if not self._subscribers and self._task is not None:
             self._cancel(self._task)
@@ -84,7 +104,11 @@ class NotificationWatcher:
             self._stop_delivery()
 
     async def close(self) -> None:
-        """应用停止后解除本节点剩余连接与数据库任务，等待取消完成再归还连接池，其他节点可继续处理未投递记录。"""
+        """After the application stops, release the node's remaining connections and database tasks.
+
+        Wait for cancellation to complete before returning to the connection pool; other nodes can continue processing
+        undelivered records.
+        """
         self._closed = True
         tasks = self._draining | {task for task in (self._task, self._delivery) if task is not None}
         for subscriber in self._subscribers:
@@ -99,19 +123,28 @@ class NotificationWatcher:
                 await task
 
     def _stop_delivery(self) -> None:
-        """节点停止监听时一并放弃本地正在等待的投递事务，下一次请求会从仍未完成的持久化记录继续恢复。"""
+        """When the node stops listening, also abandon the locally waiting delivery transaction.
+
+        The next request resumes from the still-incomplete persisted records.
+        """
         if self._delivery is not None:
             self._cancel(self._delivery)
             self._delivery = None
 
     def _cancel(self, task: asyncio.Task[None]) -> None:
-        """最后一个订阅退出时保留取消任务直到数据库已回滚，节点随后停止也可以等待已离开调度器的任务。"""
+        """When the last subscription exits, keep the cancellation task until the database has rolled back.
+
+        A node stopping afterward can wait for tasks already leaving the scheduler.
+        """
         self._draining.add(task)
         task.add_done_callback(self._draining.discard)
         task.cancel()
 
     async def _deliver(self) -> None:
-        """到期投递可能排队获取写锁，使用单独的事务与任务，避免延误所有连接的会话撤销和收件箱版本读取。"""
+        """Due delivery may queue for the write lock; use a separate transaction.
+
+        Task to avoid delaying session revocation and inbox version reads for all connections.
+        """
         try:
             with use_audit_actor("SYSTEM:NOTIFICATION_DELIVERY"):
                 from srv.notifications.services.inbox_orm import poll_native_notification_delivery
@@ -124,7 +157,10 @@ class NotificationWatcher:
                 self._delivery = None
 
     async def _read(self) -> None:
-        """每轮独立推进到期事件和已提交版本，某一轮数据库异常后重新读取，恢复时由持久化版本补齐更新。"""
+        """Advance due events and committed versions independently each round; after a database exception in one round.
+
+        Re-read, and restore updates from persisted versions.
+        """
         try:
             while self._subscribers:
                 self._wake.clear()
@@ -146,7 +182,10 @@ class NotificationWatcher:
                 self._stop_delivery()
 
     async def _refresh(self) -> None:
-        """按真实会话主键批量核对当前所有者、账户状态和数据库过期时间，失效连接收不到后续投递版本。"""
+        """Batch-check the current owner, account state, and database expiration by real session primary key.
+
+        Invalid connections receive no further delivery revisions.
+        """
         from srv.notifications.services.inbox_orm import poll_native_notification_revisions
 
         subscribers = tuple(self._subscribers)

@@ -3,8 +3,9 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /**
- * 执行路径来自可信宿主或完整核验后的安装清单，签名业务包与 renderer 均不能选择这些入口；Agent 和 Runner
- * 使用独立角色文件，npm 与编译加载器只接收实际 JavaScript 路径。
+ * Execution paths come from the trusted host or a fully verified installation manifest, and neither a signed business
+ * bundle nor the renderer can choose these entries; the Agent and Runner use independent role files, and npm and the
+ * compile loader accept only actual JavaScript paths.
  */
 export interface ExecutionPaths {
     runnerExecutable: string;
@@ -17,8 +18,9 @@ export interface ExecutionPaths {
 }
 
 /**
- * 开发入口保持当前 Node 与原生监管器的既有关系，但把 npm 符号链接解析到实际 CLI JavaScript；
- * 安装模式必须显式传入已验证路径，不应调用此开发回退函数来寻找全局工具。
+ * The development entry keeps the existing relationship between the current Node and the native supervisor, but
+ * resolves the npm symlink to the actual CLI JavaScript; installation mode must explicitly pass verified paths and
+ * should not call this development fallback to find global tools.
  */
 export function developmentExecutionPaths(): ExecutionPaths {
     return {
@@ -35,8 +37,9 @@ export function developmentExecutionPaths(): ExecutionPaths {
 }
 
 /**
- * 本机路径归属使用当前平台的 relative 与绝对路径判定，禁止用固定斜线前缀误判 Windows 盘符或相邻同名前缀目录；
- * 该词法检查不替代文件打开前的符号链接与实际句柄校验。
+ * Local path ownership uses the current platform's relative and absolute path checks, forbidding a fixed slash prefix
+ * from misjudging Windows drive letters or adjacent same-prefix directories; this lexical check does not replace
+ * symbolic-link and actual-handle verification before opening files.
  */
 export function containedPath(root: string, path: string): boolean {
     const child = relative(root, path);

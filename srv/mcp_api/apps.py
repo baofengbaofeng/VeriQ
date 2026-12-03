@@ -1,10 +1,16 @@
-"""模型工具协议应用登记网页审批与原授权之间的记录，供当前员工决定及原始授权后续应用读取。"""
+"""The model tool protocol app registers records between Web approval and original authorization.
+
+Current employee decisions and later original-authorization application read them.
+"""
 
 from django.apps import AppConfig
 
 
 class McpApiConfig(AppConfig):
-    """审批模型通过独立应用标签定位冻结摘要和决定记录，员工页面与 MCP 授权据此复核同一审批。"""
+    """The approval model locates frozen digests and decision records by its app label.
+
+    Employee pages and MCP authorization recheck the same approval through it.
+    """
 
     name = "srv.mcp_api"
     label = "veriq_mcp_api"

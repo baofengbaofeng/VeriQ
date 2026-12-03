@@ -21,16 +21,18 @@ from srv.resources.models import ResourceVersionRow, ValidationReceiptRow
 
 
 def _resource_lock(*parts: str) -> str:
-    """
-    以标准库为固定字符串数组生成紧凑的 UTF-8 正文及摘要，独立核对任务持久化的资源锁标识。
+    """Generate compact UTF-8 content and a digest for a fixed string array with the standard library.
+
+    Independently verifying the job-persisted resource lock identifier.
     """
     raw = json.dumps(parts, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 
 
 def _snapshot(alias, ws, job):
-    """
-    用请求指定的工作空间与任务内容摘要读取快照原件，分别核对任务及冻结数据所属的工作空间。
+    """Read the original snapshot using the requested workspace and job content digest.
+
+    Verifying separately the workspace of the job and of the frozen data.
     """
     assert job.workspace_id == ws
     frozen = json.loads(
@@ -41,8 +43,9 @@ def _snapshot(alias, ws, job):
 
 
 def _assert_dataset_snapshots(alias, ws, env, datasets, reference, run_id):
-    """
-    根据提交套件的条目顺序确定预期数据集和行值，逐一核对执行来源、冻结快照及数据资源锁。
+    """Determine the expected dataset and row value from the submitted suite's entry order.
+
+    Verifying execution provenance, frozen snapshot, and data resource lock item by item.
     """
     from srv.core.contracts import canonical_bytes, validate_schema
 
@@ -94,8 +97,9 @@ def _assert_dataset_snapshots(alias, ws, env, datasets, reference, run_id):
 
 
 def _assert_data_free_snapshot(alias, ws, run_id, env):
-    """
-    从调试运行的持久化记录读取执行与快照，确认空数据行只保留空来源键且不增加数据资源锁。
+    """Read the execution and snapshot from a debug run's persisted records.
+
+    Confirming an empty data row keeps only an empty source key and adds no data resource lock.
     """
     execution = CaseExecutionRow.objects.using(alias).get(run_id=run_id)
     job = JobRow.objects.using(alias).get(run_id=run_id)
@@ -111,8 +115,9 @@ def _assert_data_free_snapshot(alias, ws, run_id, env):
 
 
 async def test_suite_matrix_preserves_dataset_row_provenance_and_frozen_variables(site):
-    """
-    经真实运行入口验证跨数据集矩阵、冻结输入及资源锁，并保留同一运行的幂等和容量控制断言。
+    """Verify the cross-dataset matrix, frozen inputs, and resource locks through the real run endpoint.
+
+    Retaining idempotency and capacity-control assertions for the same run.
     """
     c, db = site
     await setup(c)
@@ -164,7 +169,8 @@ async def test_suite_matrix_preserves_dataset_row_provenance_and_frozen_variable
             ],
         },
     )
-    # 变体共享行键但分别冻结旧表和新版树，身份必须保留数据集版本，执行行仅包含稳定键与字段值。
+    # Variants share a row key but freeze the old table and new tree respectively; identity must retain
+    # the dataset version, and the execution row contains only stable keys and field values.
     datasets = [
         await published(
             c,
@@ -227,7 +233,8 @@ async def test_suite_matrix_preserves_dataset_row_provenance_and_frozen_variable
     assert bad.status_code == 422, bad.text
     data["variables"] = {"initial": "frozen input"}
     key = str(uuid4())
-    # 第二个套件条目在已入队的正常角色后选中缺失角色，整批写入须回滚，同一个请求键仍可用于修正后的角色选择。
+    # The second suite entry selects a missing role after the normal role has been queued; the whole batch
+    # write must roll back, and the same request key can still be used for the corrected role selection.
     late_failure = await c.post(
         endpoint, json={**data, "roleKeys": ["reader", "absent"]}, headers={"Idempotency-Key": key}
     )
@@ -302,8 +309,9 @@ async def test_suite_matrix_preserves_dataset_row_provenance_and_frozen_variable
 
 
 async def test_debug_candidate_waits_for_validation_without_fabricating_published_version(site):
-    """
-    调试运行先冻结不含数据行的候选快照，仍须经原验证任务完成后才能领取，且不生成发布版本。
+    """A debug run first freezes a candidate snapshot without data rows.
+
+    It can be claimed only after the original validation job completes, and it generates no published version.
     """
     from test_publish import create, queue, completed
     from test_lease_mysql import auth, claim_body
@@ -369,7 +377,8 @@ async def test_debug_candidate_waits_for_validation_without_fabricating_publishe
     assert (
         await c.post("/api/v1/runtime/jobs/claim", json=claim_body(d), headers=auth(d))
     ).status_code == 204
-    # 依赖未完成时领取返回空响应，再由校验夹具补齐回执，验证相同领取请求重放能够取回同一个执行尝试。
+    # When the dependency is incomplete, claim returns an empty response; the validation fixture then
+    # supplies the receipt, verifying the same claim request replay retrieves the same execution attempt.
     await completed(db, validation["id"])
     request = claim_body(d)
     claim = await c.post("/api/v1/runtime/jobs/claim", json=request, headers=auth(d))
@@ -380,7 +389,10 @@ async def test_debug_candidate_waits_for_validation_without_fabricating_publishe
 
 
 async def test_draft_run_selects_frozen_rows(site, monkeypatch):
-    """验证已冻结候选按矩阵原有顺序展开指定行，省略选择时保留完整矩阵，相同幂等请求重复提交时复用原运行。"""
+    """Verify the frozen candidate expands specified rows in the matrix's original order.
+
+    Omitting the selection keeps the full matrix, and resubmitting the same idempotent request reuses the original run.
+    """
     from test_publish import queue
 
     c, db = site
@@ -466,7 +478,10 @@ async def test_draft_run_selects_frozen_rows(site, monkeypatch):
     assert rejected.json()["code"] == "INVALID_DATA_ROW_SELECTION"
 
     async def measured_create_run(data):
-        """在真实数据库连接上统计发布版本查询，增加同一候选用例的数据行数不应增加此类查询次数。"""
+        """Count published-version queries on a real database connection.
+
+        Increasing data rows for the same candidate case should not increase this query count.
+        """
         from django.db.backends.utils import CursorWrapper
 
         version_reads = 0
@@ -613,7 +628,10 @@ async def test_claim_skips_corrupt_historical_inputs_and_aggregates_failed_run(s
 
 
 async def historical_dataset_case(c, db, ws):
-    """通过正常发布流程生成包含静态行的真实用例版本，使历史分配的套件成员和原始验证回执都可以独立核对。"""
+    """Generate a real case version containing static rows through the normal publish flow.
+
+    Historically assigned suite members and the original validation receipt can each be verified independently.
+    """
     dataset = await published(
         c,
         db,
@@ -659,7 +677,11 @@ async def historical_dataset_case(c, db, ws):
 
 
 def historical_test_manifest(alias, job, case, source, *, pinned=True):
-    """用仓库保留的旧版序列化样例还原执行分配，测试可以分别提供已编译摘要、在途验证依赖或故意损坏的清单。"""
+    """Restore execution assignment using the legacy serialization sample retained by the repository.
+
+    Tests can separately supply a compiled digest, an in-flight validation dependency, or a deliberately corrupted
+    manifest.
+    """
     from srv.core.contracts import canonical_bytes
 
     examples = json.loads(Path("packages/contracts/fixtures/compatibility.json").read_bytes())
@@ -710,7 +732,10 @@ def historical_test_manifest(alias, job, case, source, *, pinned=True):
 
 
 def historical_compiler_settings(tmp_path, *, connected=False):
-    """按历史节点声明构造批准发行，使用相同版本与真实领取器验证发现新数据能力后的跨节点交接。"""
+    """Construct an approved release per the historical node declaration, using the same version.
+
+    Real claimer to verify cross-node handoff after new data capability is discovered.
+    """
     settings = compiler_settings(tmp_path)
     if connected:
         inventory_path = Path(settings.approved_engine_inventory_path)
@@ -724,7 +749,11 @@ def historical_compiler_settings(tmp_path, *, connected=False):
 
 @pytest.mark.parametrize("defect", ["empty", "overflow", "snapshot", "pending", "bundle"])
 async def test_historical_manifests_are_verified_before_projection(site, defect, tmp_path):
-    """检查历史清单的损坏只终结相应排队任务，兼容节点可领取完整投影，而已租给旧设备的清单和尝试保留原值。"""
+    """Verify corruption of a historical manifest terminates only the corresponding queued job.
+
+    A compatible node can claim the complete projection, and manifests and attempts already leased to an old device keep
+    original values.
+    """
     from test_lease_mysql import auth, claim_body, queued_browser_jobs
     from test_publish import queue
     from srv.core.contracts import canonical_bytes

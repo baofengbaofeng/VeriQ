@@ -1,5 +1,6 @@
 /**
- * 跨进程请求只能使用普通键值对象。调用者提供键集合时，额外字段也会被拒绝，确保信封只携带协议约定的信息。
+ * A cross-process request may only use a plain key-value object. When the caller supplies a key set, extra fields are
+ * also rejected, ensuring the envelope carries only the information the protocol has agreed on.
  */
 export function commandObject(value: unknown, keys?: readonly string[]): Record<string, unknown> {
     if (

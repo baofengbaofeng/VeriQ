@@ -1,14 +1,18 @@
 /**
- * 原生 D1 测试调用器只能启动构建脚本约定的固定成员，并把私有协议内容保存在内存中；它不授予正式 Runtime 发行能力、不修
- * 改宿主凭据后端，也不把独立测试通路误称为已安装产品接入。
+ * The native D1 test caller can start only the fixed members agreed by the build script and
+ * keeps private protocol content in memory; it grants no formal Runtime release capability, does not
+ * modify the host credential backend, and does not misrepresent an independent test path as installed
+ * product integration.
  */
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readFile, lstat } from "node:fs/promises";
 
 /**
- * 固定路径只供本测试模块内部验证构建成员使用，正式发行仍必须由既有库存解析器授权；其中测试辅助程序与控制器位于独立目录
- * ，任何业务配置均不能通过这里替换生产可执行程序。
+ * The fixed paths are used only inside this test module to verify build members, and a formal
+ * release must still be authorized by the existing inventory parser; the test helper and controller
+ * reside in separate directories, and no business configuration can replace a production executable
+ * through this path.
  */
 export const nativePaths = Object.freeze({
     production: fileURLToPath(new URL("../../build/vault-darwin/veriq_agent", import.meta.url)),
@@ -18,8 +22,10 @@ export const nativePaths = Object.freeze({
 });
 
 /**
- * 目标操作必须在真实 Mac 进程中开始，Linux 开发环境只能进行语法或类型验证；抛出的静态错误保留缺少实际目标的事实，既不
- * 自动下载工具链，也不将整组跳过计作原生通过。
+ * The target operation must start in a real Mac process, and a Linux development environment can
+ * only perform syntax or type verification; the thrown static error retains the fact that the actual
+ * target is missing, neither automatically downloading a toolchain nor counting a whole-group skip
+ * as native success.
  */
 export function requireMac() {
     if (process.platform !== "darwin" || !["x64", "arm64"].includes(process.arch))
@@ -27,8 +33,11 @@ export function requireMac() {
 }
 
 /**
- * 独立测试调用选项仅描述固定构建成员的协议输入、继承配置以及取消观察，不作为正式凭据后端的能力对象；期限始终限制在五十
- * 到五千毫秒，测试门闩与额外参数负例不会进入生产可执行程序的运行选择接口。
+ * The independent test invocation options describe only the protocol input, inherited configuration,
+ * and cancellation observation of fixed build members and are not capability objects of the
+ * formal credential backend; the deadline is always limited to fifty to five thousand milliseconds,
+ * and test barriers and extra-argument negative cases do not enter the production executable's run
+ * selection interface.
  */
 type Options = {
     args?: string[];
@@ -39,8 +48,10 @@ type Options = {
     cancel?: boolean;
 };
 /**
- * 调用观察把实际 close 确认、退出码和停止原因分别记录，不能由超时信号推导 exitConfirmed；响应缓冲只供调用者在内存中验
- * 证并随后覆盖，原始 stderr 和系统异常对象不属于此公开测试结果类型。
+ * Invocation observation records actual close confirmation, exit code, and stop reason separately,
+ * and exitConfirmed cannot be inferred from a timeout signal; the response buffer is only for the
+ * caller to verify in memory and then overwrite, and raw stderr and system exception objects are not
+ * part of this public test result type.
  */
 type Observation = {
     code: number | null;
@@ -51,8 +62,10 @@ type Observation = {
 };
 
 /**
- * 测试管道沿用正式协议的单帧与五秒上限，并独立等待 close 事实才完成调用；超时只终止本次子进程，任何秘密响应在断言前转
- * 换为布尔或固定状态，原始标准错误完全不进入测试报告。
+ * The test pipe follows the formal protocol's single-frame and five-second limits and independently
+ * waits for the close fact before completing the call; a timeout terminates only this subprocess, and
+ * any secret response is converted to a boolean or fixed state before assertion, with raw standard
+ * error never entering the test report.
  */
 export async function nativeCall(path: string, frame: string, options: Options = {}): Promise<Observation> {
     requireMac();
@@ -118,8 +131,10 @@ export async function nativeCall(path: string, frame: string, options: Options =
 }
 
 /**
- * 内存测试先用合成系统状态检查生产共用错误边界，再比较跨重启模板和恶意类型树，标准输出只接受固定标记；这些回归不访问持
- * 久存储，调用者也不会把 ACL、签名数据或原始系统异常加入测试日志。
+ * Memory tests first use synthetic system states to check shared production error boundaries, then
+ * compare cross-restart templates and hostile type trees, and standard output accepts only fixed
+ * markers; these regressions do not access persistent storage, and the caller does not add ACLs,
+ * signature data, or raw system exceptions to the test log.
  */
 export async function runMemoryChecks(): Promise<boolean> {
     const status = await nativeCall(nativePaths.memory, "", { args: ["--status-regression"] });
@@ -147,8 +162,10 @@ export async function runMemoryChecks(): Promise<boolean> {
 }
 
 /**
- * 创建诊断只允许固定阶段、有限状态和即时数值结果，字段表同时约束控制器输入与工作流收集；这里不保存原始协议、路径或异常
- * 文字，新增阶段必须经过生产者及消费者的一致性检查。
+ * Creation diagnostics allow only fixed stages, finite states, and immediate numeric results, and
+ * the field table constrains both controller input and workflow collection; this does not store raw
+ * protocols, paths, or exception text, and a new stage must pass producer and consumer consistency
+ * checks.
  */
 const diagnosticStages = [
     "STARTUP",
@@ -206,8 +223,10 @@ type DiagnosticRecord = {
     privateMode?: boolean;
 };
 /**
- * Node 测试结算只记录固定来源与有限状态，绝不读取被抛出对象的名称、消息、堆栈或构造器；正文、覆盖和清理分别保留事实，
- * 使报告能区分主失败与随后发生的次要失败而不推断系统清理成功。
+ * Node test settlement records only a fixed source and finite states, and never reads the name,
+ * message, stack, or constructor of a thrown object; body, wipe, and cleanup facts are retained
+ * separately so a report can distinguish a primary failure from a later secondary one without
+ * inferring system cleanup success.
  */
 export type DarwinCaseFacts = {
     bodyStatus: "NOT_RECORDED" | "PASSED" | "FAILED";
@@ -218,8 +237,10 @@ export type DarwinCaseFacts = {
 };
 
 /**
- * 正文先结算并发布有限状态，然后按原序逐一尝试覆盖全部密钥且恰好清理一次，任何观察器异常均被隔离；独立布尔标志保留抛出
- * undefined 等值的失败事实，最后重新抛出最早的同一个对象供原测试报告器处理。
+ * The body settles first and publishes finite states, then all keys are wiped one by one in their
+ * original order and cleanup runs exactly once, and any observer exception is isolated; an independent
+ * boolean flag retains failure facts such as throwing undefined, and finally the earliest same object
+ * is rethrown for the original test reporter.
  */
 export async function settleDarwinCase(
     body: () => Promise<void>,
@@ -306,8 +327,10 @@ type OperationContext = {
 };
 
 /**
- * Node 结算字段必须构成按正文、覆盖、清理顺序可到达的真实状态，额外字段和不一致主次来源一律拒绝；校验器只重建有限值对
- * 象，旧概要完全缺少此字段时仍由调用方保留未知而不是补出成功。
+ * Node settlement fields must form real states reachable in body, wipe, cleanup order, and extra
+ * fields and inconsistent primary/secondary sources are rejected; the validator rebuilds only finite
+ * value objects, and when a legacy summary lacks this field entirely the caller still keeps it unknown
+ * rather than filling in success.
  */
 function caseFacts(value: unknown): DarwinCaseFacts | undefined {
     if (!value || typeof value !== "object" || Array.isArray(value)) return;
@@ -343,8 +366,10 @@ function caseFacts(value: unknown): DarwinCaseFacts | undefined {
 }
 
 /**
- * 操作上下文只接受固定派发表、调用方提供的协议动词和已返回的退出与形状事实，命令序号不能由字符串强制转换；正文边界仅定
- * 位断言前最后一次调用，与控制器或 helper 的失败证据明确分开。
+ * The operation context accepts only the fixed dispatch table, caller-provided protocol verbs, and
+ * already-returned exit and shape facts, and the command ordinal cannot be coerced from a string; a
+ * body boundary locates only the last call before the assertion and is kept clearly separate from
+ * controller or helper failure evidence.
  */
 function operationContext(value: unknown): OperationContext | undefined {
     if (!value || typeof value !== "object" || Array.isArray(value)) return;
@@ -396,8 +421,10 @@ const diagnosticByteLimit = 8192;
 const diagnosticRecordLimit = 96;
 
 /**
- * 操作诊断单独使用 OP 命名空间与有限子阶段，旧创建清理阶段的字段语义不变；子阶段缺少返回事实仍然合法且保持未知，只有当
- * 前原调用已经返回的数值或原谓词已经求值的布尔值才能进入记录。
+ * Operation diagnostics use a separate OP namespace with finite substages, and the field semantics
+ * of legacy creation/cleanup stages are unchanged; a substage missing returned facts is still legal
+ * and remains unknown, and only a numeric value already returned by the original call or a boolean
+ * predicate already evaluated may enter the record.
  */
 const nativeSeedStages = [
     "input",
@@ -482,8 +509,10 @@ const nativePredicateStages = [
 const nativeEventStages = ["event-before", "event-denied", "event-after"];
 
 /**
- * 原生操作记录只重建声明字段且逐项约束阶段与事实类型，进入及完成记录不允许携带上一步遗留数值；事件 errno 只与实际 poll
- * 或 read 失败共同出现，原始标记字节与 helper 推测退出码始终不属于此协议。
+ * Native operation records rebuild only declared fields and constrain stages and fact types item by
+ * item, and entered and completed records may not carry values left over from the previous step;
+ * event errno appears only together with an actual poll or read failure, and raw marker bytes and
+ * helper-inferred exit codes never belong to this protocol.
  */
 function nativeOperationRecord(item: Record<string, unknown>): DiagnosticRecord | undefined {
     if (
@@ -520,8 +549,10 @@ function nativeOperationRecord(item: Record<string, unknown>): DiagnosticRecord 
     const facts = ["osStatus", "errno", "predicate", "eventFailure", "controllerExit", "controllerReply"].filter(
         (key) => key in item,
     );
-    // 移除事实只绑定首次原始删除调用，入口及调用前失败均不得携带状态，成功必须明确保存系统零值；没有返回值的调用阶段保
-    // 留失败未知，不允许借用 seed 或读取拒绝的字段来补全删除证明。
+    // Removal facts bind only the first original delete call, neither the entry nor a pre-call failure
+    // may carry status, and success must explicitly store the system zero value; a call stage with no
+    // return value retains failure unknown, and fields from seed or read denial are not borrowed to
+    // complete removal proof.
     if (item.nativeOperation === "remove") {
         if (facts.some((key) => key !== "osStatus")) return;
         if (
@@ -611,8 +642,10 @@ function nativeOperationRecord(item: Record<string, unknown>): DiagnosticRecord 
 }
 
 /**
- * 每个夹具最多接纳首次移除的入口和一个终态，校验同时用于流式过滤与已序列化报告的复核；只有入口而没有终态仍须标记不完整
- * ，第二次调用或重复终态不能冒充同一次删除的补充事实。
+ * Each fixture admits at most one entry and one terminal state for the first removal, and the
+ * validation is used both for streaming filtering and for reviewing serialized reports; an entry
+ * without a terminal state must still be marked incomplete, and a second call or duplicate terminal
+ * state cannot impersonate supplemental facts of the same deletion.
  */
 function validRemoveSequence(records: readonly DiagnosticRecord[]): boolean {
     const removes = records.filter((record) => record.stage === "OP" && record.nativeOperation === "remove");
@@ -624,8 +657,10 @@ function validRemoveSequence(records: readonly DiagnosticRecord[]): boolean {
 }
 
 /**
- * 私有读取证据按控制器传输观察与 helper 已执行事实分层重建，阶段之前没有执行的字段保持缺失；完整短路前缀必须逐项为真，
- * 状态整数不接受强制转换，未知传输不能伪装成系统错误或业务成功。
+ * Private read evidence is rebuilt layer by layer from controller transport observation and helper
+ * executed facts, and fields not executed before their stage remain absent; a complete shortcut
+ * prefix must be true item by item, status integers do not accept coercion, and unknown transport
+ * cannot masquerade as a system error or business success.
  */
 function helperReadRecord(item: Record<string, unknown>): DiagnosticRecord | undefined {
     if (
@@ -672,8 +707,10 @@ function helperReadRecord(item: Record<string, unknown>): DiagnosticRecord | und
           : [...common, "channel", "before", "read", "after", "done"];
     if (h.source !== "TEST_HELPER" || typeof h.phase !== "string" || !phases.includes(h.phase)) return;
     const fields: string[] = [];
-    // 新流程的数组和唯一事实来自同一次元数据查询，唯一同时包含类型、精确服务账户与引用守卫；旧记录没有查询槽时沿用原语
-    // 义，不能把新流程查询错误塞进秘密读取状态以换取合法记录。
+    // The new flow's array and unique facts come from the same metadata query, and unique simultaneously
+    // contains type, exact service account, and reference guard; legacy records without a query slot keep
+    // the original semantics, and new-flow query errors cannot be stuffed into the secret read status to
+    // obtain a legal record.
     if (lookupFlow) {
         fields.push("lookupStatus");
         if (h.phase !== "lookup") {
@@ -721,8 +758,10 @@ function helperReadRecord(item: Record<string, unknown>): DiagnosticRecord | und
         if (["after", "done"].includes(h.phase)) fields.push("afterStatus");
         if (h.phase === "done") fields.push("unlockedBefore", "unlockedAfter");
     }
-    // 当前调用尚未返回时允许它的状态缺失，已经进入下一步的状态则必须存在；这种区分保留异常发生在调用中与原状态返回后失
-    // 败的不同事实，避免任何缺省零值变成成功。
+    // When the current call has not yet returned, its status may be absent, but a status that has
+    // entered the next step must exist; this distinction preserves the different facts of an exception
+    // during the call and a failure after the original status returned, preventing any default zero from
+    // becoming success.
     const optional =
         h.phase === "lookup"
             ? "lookupStatus"
@@ -760,8 +799,10 @@ function helperReadRecord(item: Record<string, unknown>): DiagnosticRecord | und
 }
 
 /**
- * 字段校验先拒绝所有未声明属性，再重建有序的安全记录，避免反序列化对象夹带私有信息；系统状态只接受有符号三十二位整数，
- * errno 只能是非负整数而布尔事实不接受数值替代。
+ * Field validation first rejects all undeclared properties and then rebuilds an ordered safe record,
+ * preventing a deserialized object from carrying private information; system status accepts only
+ * signed thirty-two-bit integers, errno only nonnegative integers, and boolean facts do not accept
+ * numeric substitutes.
  */
 function diagnosticRecord(value: unknown): DiagnosticRecord | undefined {
     if (!value || typeof value !== "object" || Array.isArray(value)) return;
@@ -812,8 +853,10 @@ function diagnosticRecord(value: unknown): DiagnosticRecord | undefined {
         safe[key] = item[key];
     }
     /**
-     * 三个文件事实只允许形成原短路链可到达的终态前缀，失败必须以实际求值的假值结束且成功必须全部为真；旧记录全部缺失时
-     * 继续保留未知，带 errno 的调用失败不能同时声称后续谓词已经执行。
+     * The three file facts may form only the terminal-state prefix reachable by the original
+     * short-circuit chain, a failure must end with an actually evaluated false value and success must be
+     * all true; when legacy records lack all of them, unknown is retained, and a failed call with errno
+     * cannot simultaneously claim later predicates were evaluated.
      */
     if (["regularFile", "ownerMatches", "privateMode"].some((key) => key in item)) {
         if (safe.stage !== "KEYCHAIN_STAT" || safe.state === "entered" || "errno" in item) return;
@@ -829,8 +872,10 @@ function diagnosticRecord(value: unknown): DiagnosticRecord | undefined {
 }
 
 /**
- * 每个夹具的流式过滤器只保留已验证记录，单行原始缓冲固定为五百一十二字节且消费后覆盖；预算包含概要预留空间，达到字节或
- * 条数上限后继续排空输入但不再接受记录，也不改变控制器结果。
+ * Each fixture's streaming filter retains only validated records, and the single-line raw buffer is
+ * fixed at five hundred twelve bytes and overwritten after consumption; the budget includes summary
+ * reserve, and after the byte or record limit is reached input continues to be drained but no records
+ * are accepted, nor is the controller result changed.
  */
 export function createDarwinDiagnosticFilter() {
     const records: DiagnosticRecord[] = [];
@@ -861,8 +906,10 @@ export function createDarwinDiagnosticFilter() {
     };
     return {
         /**
-         * 命令上下文在实际排队结束后记录，非法值与序号耗尽只停止元数据接纳而不阻断真实操作；固定动词由已知调用方提供，
-         * 绝不从帧中提取档案、版本、密钥或任意请求字段加入诊断。
+         * The command context is recorded after the actual queue completes, and invalid values and
+         * exhausted ordinals stop only metadata admission without blocking real operations; fixed verbs are
+         * provided by the known caller, and profile, version, key, or arbitrary request fields are never
+         * extracted from a frame into diagnostics.
          */
         operation(operation: string, verb: string) {
             if (metadataStopped) return;
@@ -884,8 +931,10 @@ export function createDarwinDiagnosticFilter() {
             };
         },
         /**
-         * helper 事实只来自已经返回的控制器信封以及实际回复验证结果，缺失退出码绝不猜测成非零；预期故障恢复可以传入有
-         * 效条件，合法领域拒绝也不会被当作协议失败而覆盖之后正文的断言边界。
+         * Helper facts come only from an already-returned controller envelope and the actual reply
+         * verification result, and a missing exit code is never guessed as nonzero; expected fault recovery
+         * may pass a valid condition, and a legal domain refusal is not treated as a protocol failure that
+         * overwrites the later body assertion boundary.
          */
         helper(code: unknown, shape: string, valid: boolean) {
             if (metadataStopped || !current) return;
@@ -904,8 +953,10 @@ export function createDarwinDiagnosticFilter() {
             if (!valid) capture("HELPER", "CONTROLLER");
         },
         /**
-         * 测试结算通过独立 Node 来源写入状态，正文失败只在尚无原操作失败时冻结最后边界；恶意访问器或观察分类异常只标记
-         * 不完整，不得替换调用方原错误或将后续清理拒绝变成最早原因。
+         * Test settlement writes status through an independent Node source, and a body failure freezes the
+         * last boundary only when no original operation failure exists yet; a hostile accessor or observation
+         * classification exception only marks incompleteness and must not replace the caller's original
+         * error or turn a later cleanup refusal into the earliest cause.
          */
         nodeCase(value: DarwinCaseFacts) {
             if (metadataStopped) return;
@@ -922,8 +973,10 @@ export function createDarwinDiagnosticFilter() {
             }
         },
         /**
-         * 原始分块只逐字节进入有限行缓冲，跨块换行与非法编码使用相同验证路径；超长行直接丢弃到下一换行，达到总体上限则
-         * 停止接纳，最终无论解析结果如何都覆盖调用者交付的原始分块。
+         * Raw chunks enter the finite line buffer byte by byte, and cross-chunk newlines and invalid
+         * encoding use the same validation path; an oversized line is dropped directly until the next
+         * newline, and once the overall limit is reached admission stops, with the caller-delivered raw chunk
+         * overwritten finally regardless of the parse result.
          */
         push(bytes: Buffer) {
             try {
@@ -982,8 +1035,10 @@ export function createDarwinDiagnosticFilter() {
             }
         },
         /**
-         * 首个固定失败类别一旦出现便不再被退出或清理错误覆盖，未知输入只降低观察完整性而不变成日志正文；此方法不触发
-         * kill、重试或协议回复，也不修改调用方已有错误对象与抛出时机。
+         * Once the first fixed failure category appears it is no longer overwritten by exit or cleanup
+         * errors, and unknown input only reduces observation completeness without becoming log text; this
+         * method triggers no kill, retry, or protocol reply, and does not modify the caller's existing error
+         * object or throw timing.
          */
         fail(reason: DiagnosticFailure) {
             if (diagnosticFailures.includes(reason)) {
@@ -992,8 +1047,9 @@ export function createDarwinDiagnosticFilter() {
             } else rejected = true;
         },
         /**
-         * 退出事实只在真实 child close 回调写入，未记录的状态保持空值而不是猜测成功；退出信号映射到有限集合，其他信号
-         * 只保留静态 OTHER 标志，不能从任何退出状态推导钥匙串清理完成。
+         * Exit facts are written only in the real child close callback, and an unrecorded status remains
+         * empty rather than assuming success; exit signals map to a finite set, other signals retain only the
+         * static OTHER marker, and keychain cleanup completion cannot be inferred from any exit status.
          */
         close(exitCode: number | null, exitSignal: string | null) {
             closeObserved = true;
@@ -1007,8 +1063,10 @@ export function createDarwinDiagnosticFilter() {
                       : "OTHER";
         },
         /**
-         * 概要在原有有限退出结算后生成，未闭合阶段、残留半行和任何截断都保留为不完整观察；返回值复制已验证记录并覆盖原
-         * 始缓冲，此后继续排空迟到分块但不把晚到信息补成既有清理成功。
+         * The summary is generated after the original finite exit settlement, and unclosed stages, residual
+         * half lines, and any truncation are retained as incomplete observations; the return value copies
+         * validated records and overwrites the raw buffer, and late chunks continue to be drained afterward
+         * without filling late information into an existing cleanup success.
          */
         finish(fixture: number): DiagnosticSummary {
             const entered = new Set<string>();
@@ -1053,8 +1111,10 @@ export function createDarwinDiagnosticFilter() {
 }
 
 /**
- * 工作流只消费夹具已收敛的概要并再次使用同一字段校验，诊断行从原始 TAP 日志删除后仅保存在报告内；最多两个不同序号和十
- * 六 KiB，非法或截断候选不回显，原测试失败与清理推导均保持独立。
+ * The workflow consumes only the fixture's converged summary and reuses the same field validation,
+ * and diagnostic lines are removed from the raw TAP log and kept only in the report; at most two
+ * distinct ordinals and sixteen KiB, illegal or truncated candidates are not echoed, and the original
+ * test failure and cleanup inference remain independent.
  */
 export function collectDarwinDiagnostics(streams: Buffer[]) {
     const fixtures: DiagnosticSummary[] = [];
@@ -1151,8 +1211,10 @@ export function collectDarwinDiagnostics(streams: Buffer[]) {
 let diagnosticOrdinal = 0;
 
 /**
- * 专用控制器由操作者配置的会话声明启动，并在原生层再次核对真实 UID、登录名和安全会话；声明文件不含密码或密钥，密码由系
- * 统随机源在控制器内产生，创建与删除的偏好副作用只允许发生在该可丢弃账户。
+ * The dedicated controller is started from an operator-configured session declaration and rechecks
+ * the real UID, login name, and security session at the native layer; the declaration file contains
+ * no password or key, the password is generated inside the controller from the system random source,
+ * and create/delete preference side effects may occur only in that disposable account.
  */
 export async function dedicatedFixture() {
     requireMac();
@@ -1177,8 +1239,10 @@ export async function dedicatedFixture() {
     let emitted = false;
     let settling = false;
     /**
-     * 诊断输出延后至原控制器的有界退出结算，避免 stdout 拒绝先到而遗漏已经排队的 stderr 阶段；只有两个固定序号可导出，
-     * 序列化或观察输出失败不能替换原 SESSION_REFUSED 或清理失败。
+     * Diagnostic output is deferred until the original controller's bounded exit settlement, avoiding
+     * an early stdout refusal that misses already-queued stderr stages; only two fixed ordinals may be
+     * exported, and serialization or observation output failure cannot replace the original
+     * SESSION_REFUSED or cleanup failure.
      */
     const emitDiagnostics = () => {
         if (emitted || ordinal > 2) return;
@@ -1202,8 +1266,10 @@ export async function dedicatedFixture() {
         }),
     );
     /**
-     * 控制器错误也必须等待真实 close 才能交回调用方，最多一秒的退出核对与五秒请求期限分别计量；超过核对期限保留明确未
-     * 知结果，不把已经调用 kill 当成控制器及其自有存储都完成清理。
+     * Controller errors must also wait for a real close before being returned to the caller, and the
+     * at-most-one-second exit verification and five-second request deadline are measured separately; if
+     * the verification deadline passes, an explicit unknown result is retained, and an already-issued kill
+     * is not treated as both the controller and its own storage having completed cleanup.
      */
     const confirmedExit = async () => {
         if (closed) return;
@@ -1367,8 +1433,11 @@ export async function dedicatedFixture() {
     };
     return {
         /**
-         * 专用测试通过同一可移植结算器先保留正文结局再逐一覆盖原缓冲和清理，只有诊断导出延后至结算完成；实际清理函数的
-         * 命令、终止、期限和退出确认仍保持原顺序，失败对象交回原测试报告器。
+         * The dedicated test first preserves the body outcome through the same portable settler and then
+         * wipes the original buffers one by one and cleans up, with only diagnostic export deferred until
+         * settlement completes; the actual cleanup function's command, termination, deadline, and exit
+         * confirmation keep their original order, and the failure object goes back to the original test
+         * reporter.
          */
         async settle(body: () => Promise<void>, wipes: (() => void)[]) {
             settling = true;
@@ -1380,8 +1449,10 @@ export async function dedicatedFixture() {
             }
         },
         /**
-         * 普通状态调用只允许既有 V1 固定状态回执且要求原生进程已经正常退出，任何含密钥的读取回复都不能误入此解析器；原
-         * 始管道缓冲在返回或抛错之前覆盖，测试断言只能得到不会泄漏材料的状态字符串。
+         * A normal status call allows only an existing V1 fixed-status reply and requires the native
+         * process to have exited normally, and any read reply containing a key must not enter this parser;
+         * the raw pipe buffer is overwritten before returning or throwing, so test assertions can only obtain
+         * a status string that leaks no material.
          */
         async status(operation: string, profile: string, version: string, key?: Buffer) {
             const result = await call(operation, profile, version, key);
@@ -1404,8 +1475,10 @@ export async function dedicatedFixture() {
             }
         },
         /**
-         * 精确版本读取通过新的真实 helper 进程完成，并在内存里与期望三十二字节的规范 V1 编码比较；实际回复和期望缓冲都
-         * 在 finally 中覆盖，失败仅返回布尔而不让断言框架打印两个密钥的字节差异。
+         * Exact-version reads are completed through a new real helper process and compared in memory with
+         * the expected canonical thirty-two-byte V1 encoding; the actual reply and expected buffer are both
+         * overwritten in finally, and failure returns only a boolean so the assertion framework does not
+         * print the byte difference of the two keys.
          */
         async matches(profile: string, version: string, key: Buffer) {
             const result = await call("get", profile, version);
@@ -1424,15 +1497,19 @@ export async function dedicatedFixture() {
             }
         },
         /**
-         * 测试管理操作只交给已经完成会话声明的固定控制器，调用方不能选择任意可执行程序或钥匙串路径；方法等待该操作的明
-         * 确结果并由控制器负责真正的 lock 或 unlock，不在 TypeScript 中模拟锁定标志。
+         * Test management operations are handed only to a fixed controller that has completed the session
+         * declaration, and the caller cannot choose an arbitrary executable or keychain path; the method
+         * waits for the operation's explicit result, and the controller performs the actual lock or unlock
+         * rather than TypeScript simulating a lock flag.
          */
         async control(operation: string, fields: object = {}) {
             await command(operation, fields);
         },
         /**
-         * 两个真实 helper 在控制器内同时启动并停在已确认缺失的写入边界，测试要求真实系统返回一次新增和一次重复；返回值
-         * 只包含计数、布尔和退出事实，不把排队串行调用误当作竞争，也不输出任一密钥正文。
+         * Two real helpers start simultaneously inside the controller and stop at a confirmed-missing write
+         * boundary, and the test requires the real system to return one addition and one duplicate; the return
+         * value contains only counts, booleans, and exit facts, does not mistake queued serial calls for a
+         * race, and outputs neither key body.
          */
         async race(profile: string, version: string, first: Buffer, second: Buffer) {
             const reply = await command("race", {
@@ -1450,8 +1527,10 @@ export async function dedicatedFixture() {
             );
         },
         /**
-         * 未变化证明要求控制器实际重读目标材料、公开 ACL 和非秘密属性三个独立结果都成立，任何不可读取或不匹配都不会降
-         * 级成主密文文件未变；调用方只接收布尔组合，底层材料和权限主体保持在私有通道内。
+         * An unchanged proof requires three independent results to all hold: the controller actually
+         * re-reads the target material, public ACL, and non-secret attributes; any unreadable or mismatched
+         * result is not downgraded to the primary ciphertext file being unchanged; the caller receives only a
+         * boolean combination, and underlying material and permission subjects stay on the private channel.
          */
         async unchanged(profile: string, version: string) {
             const reply = await command("unchanged", {
@@ -1461,8 +1540,10 @@ export async function dedicatedFixture() {
             return reply.valueUnchanged === true && reply.aclUnchanged === true && reply.attributesUnchanged === true;
         },
         /**
-         * 独立系统拒绝检查要求被拒绝的 helper 实际尝试秘密读取并观察自身前后解锁，控制器另行核验真实状态及值、ACL、属
-         * 性未变；所有事实与正常退出都必须成立，缺失字段或任何错误均不能被当作策略拒绝已有覆盖。
+         * The independent system denial check requires the denied helper to actually attempt a secret read
+         * and observe its own before/after unlock, and the controller separately verifies the real status and
+         * that the value, ACL, and attributes are unchanged; all facts and the normal exit must hold, and
+         * missing fields or any error cannot be treated as policy denial with existing coverage.
          */
         async readDenial(profile: string, version: string) {
             const reply = await command("read-denial", { profile, version });
@@ -1481,8 +1562,10 @@ export async function dedicatedFixture() {
             ].every((field) => reply[field] === true);
         },
         /**
-         * 测试故障分别在系统新增和删除返回后使 helper 死亡，调用器先确认没有确定性成功回复且进程确实退出，再用同一档案
-         * 版本只读核对；新增读回原材料而删除读回缺失，两种结果都不能由死亡本身推导或自动重放。
+         * Test faults kill the helper after the system add and delete return respectively, and the caller
+         * first confirms there is no deterministic success reply and the process really exited, then checks
+         * read-only with the same profile and version; add reads back the original material and delete reads
+         * back missing, and neither result may be inferred from the death itself or replayed automatically.
          */
         async uncertainRecovery(profile: string, version: string, key: Buffer) {
             const result = await call("set", profile, version, key, "after-add");
@@ -1509,8 +1592,10 @@ export async function dedicatedFixture() {
             }
         },
         /**
-         * 夹具清理要求控制器显式完成自有存储删除并关闭自身进程，错误路径也覆盖积累的私有响应并有界核对实际退出；若内核
-         * 没有确认退出则抛出未知清理错误，而不是让 finally 结束被误解为系统状态已经恢复。
+         * Fixture cleanup requires the controller to explicitly complete deletion of its own storage and
+         * close its own process, and the error path also overwrites accumulated private responses and verifies
+         * the actual exit within bounds; if the kernel does not confirm exit, an unknown cleanup error is
+         * thrown rather than letting the end of finally be mistaken for restored system state.
          */
         cleanup,
     };

@@ -131,7 +131,8 @@ const guidance: Record<string, readonly [string, string]> = {
 };
 
 /**
- * 桌面异常可以直接携带稳定错误码，也可以由 Electron 包装，提取时只接受约定的固定结尾格式。
+ * A desktop exception may carry a stable error code directly or be wrapped by Electron; extraction accepts only the
+ * agreed fixed trailing format.
  */
 export function desktopErrorCode(failure: unknown): string {
     const message = failure instanceof Error ? failure.message : typeof failure === "string" ? failure : "";
@@ -141,7 +142,8 @@ export function desktopErrorCode(failure: unknown): string {
 }
 
 /**
- * 桌面错误提示按稳定错误码查找中英文指引，保留机器代码供诊断，并且避免显示目录、堆栈与系统原文。
+ * Desktop error messages look up Chinese and English guidance by stable error code, retain the machine code for
+ * diagnostics, and avoid showing directories, stacks, or raw system text.
  */
 export function desktopErrorMessage(failure: unknown, language: "zh" | "en"): string {
     const code = desktopErrorCode(failure);
@@ -157,8 +159,9 @@ export function desktopErrorMessage(failure: unknown, language: "zh" | "en"): st
 }
 
 /**
- * 本机运行与上传状态保留机器代码供诊断，同时补充固定中英文含义，未知业务状态只显示原有有限值而不猜测已经成功；该映射只
- * 用于状态投影，用户资源名、日志正文和凭据值不会进入翻译路径。
+ * Local run and upload states retain the machine code for diagnostics while adding fixed Chinese and English meanings;
+ * an unknown business state shows only its original limited value rather than guessing success. This mapping is used
+ * only for state projection; user resource names, log bodies, and credential values never enter the translation path.
  */
 export function desktopStateLabel(state: string): string {
     const names: Record<string, string> = {

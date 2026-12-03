@@ -1,4 +1,7 @@
-"""定义版本化模型操作名称、入参和服务端处理函数，既有 HTTP 路由的参数及实现不会决定模型工具的调用形状。"""
+"""Define versioned model operation names, inputs, and server handlers.
+
+Existing HTTP route parameters and implementations do not determine the model tool call shape.
+"""
 
 from typing import Any
 
@@ -17,7 +20,11 @@ from srv.core.problem import Problem
 def _arguments(
     fields: dict[str, Any], required: list[str], definitions: dict[str, Any]
 ) -> dict[str, Any]:
-    """各操作复用同一封闭输入形状，公用定义只嵌入这一操作所需的部分以保持发给供应商的工具参数有界。"""
+    """Operations reuse one closed input shape.
+
+    Shared definitions embed only the parts this operation needs, keeping the tool parameters sent
+    to the provider bounded.
+    """
     return {
         "type": "object",
         "properties": fields,
@@ -28,7 +35,10 @@ def _arguments(
 
 
 def _run_status(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    """运行查询仅返回当前员工在本工作区实际有权读取的运行状态和结论，保持报告及原始制品的独立入口。"""
+    """Run queries return only statuses and conclusions the employee may read in this workspace.
+
+    Reports and raw artifacts keep their independent entry points.
+    """
     from srv.agent.services.agent_proposals_orm import load_run, require_permission
 
     require_permission(call.workspace, call.employee, Permission.VIEW)
@@ -37,14 +47,21 @@ def _run_status(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _find(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    """资源发现由本工作区目录查询处理，工具仅提供实际已投影的有界候选和明确选中资源的安全草稿结构。"""
+    """Resource discovery is handled by this workspace's catalog query.
+
+    The tool provides only actually projected bounded candidates and safe draft structures for
+    explicitly selected resources.
+    """
     return find_configuration(
         call.alias, call.workspace.business_id, args, call.context, call.protected
     )
 
 
 def _run_report(call: ToolExecution, args: dict[str, Any], *, diagnose: bool) -> dict[str, Any]:
-    """复用员工正式报告的保留期与当前门禁，再裁剪只允许发送给模型的摘要、状态和公开证据引用。"""
+    """Reuse the employee's official report retention and current gates.
+
+    Then trim to the summary, state, and public evidence references allowed to be sent to the model.
+    """
     from srv.agent.services.agent_proposals_orm import load_run, require_permission
     from srv.agent.services.agent_run_operations import project_run_report
     from srv.reports.services.run_report_orm import RunReport
@@ -56,17 +73,28 @@ def _run_report(call: ToolExecution, args: dict[str, Any], *, diagnose: bool) ->
 
 
 def _read_report(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    """选择确切运行的真实结果和门禁，向模型交付有界统计和最近尝试引用，原始报告证据仍受独立访问权约束。"""
+    """Choose the exact run's real result and gates.
+
+    The model receives bounded statistics and recent attempt references; raw report evidence remains
+    subject to independent access rights.
+    """
     return _run_report(call, args, diagnose=False)
 
 
 def _diagnose_report(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    """从同一正式报告按完整授权事实统计异常，再按限额输出失败用例和近期尝试，以供员工回查证据。"""
+    """Count anomalies from the same official report using full authorized facts.
+
+    Failed cases and recent attempts are then emitted within limits for employee evidence review.
+    """
     return _run_report(call, args, diagnose=True)
 
 
 def _prepare_run(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    """复核运行范围和实际可重跑条件，再冻结员工审阅的原报告引用，运行副作用只发生于独立确认事务。"""
+    """Recheck the run scope and actual rerun conditions.
+
+    The employee-reviewed report reference is then frozen; run side effects only occur in an
+    independent confirmation transaction.
+    """
     from srv.agent.services.agent_proposals_orm import run_operation_proposal
 
     return run_operation_proposal(
@@ -75,14 +103,20 @@ def _prepare_run(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _execution_preview(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    """执行计划提议沿用获准候选和最新修订，实际确认仍重新验证设备权限与同一组用例组合。"""
+    """Execution plan proposals reuse approved candidates and the latest revision.
+
+    Actual confirmation still revalidates device permissions and the same case combination.
+    """
     from srv.agent.services.agent_proposals_orm import plan_proposal
 
     return plan_proposal(call.alias, call.workspace, call.employee, args["proposal"], call.context)
 
 
 def _resource_preview(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    """提议中出现当前供应商密钥或其编码值时整份拒绝，避免替换敏感字符串后还把残缺草稿误认为可以保存。"""
+    """Reject the whole proposal when it contains the current provider key or its encoded value.
+
+    A redacted, incomplete draft must not be mistaken as saveable.
+    """
     from srv.agent.services.agent_proposals_orm import resource_draft_proposal
 
     sanitized = sanitize_proposal_output(args, call.protected)
@@ -92,14 +126,20 @@ def _resource_preview(call: ToolExecution, args: dict[str, Any]) -> dict[str, An
 
 
 def _open_form(call: ToolExecution, arguments: dict[str, Any]) -> dict[str, Any]:
-    """仅按当前员工在本工作区的实际权限生成已登记表单入口，模型无法指定接收人或外部地址。"""
+    """Generate registered form entry points only from the employee's actual workspace permissions.
+
+    The model cannot specify recipients or external addresses.
+    """
     from srv.agent.services.agent_reply_orm import native_workspace_form
 
     return native_workspace_form(call.workspace, call.employee, arguments["capability"])
 
 
 def _prepare_batch(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    """在任何草稿使用保护值或未经授权引用时拒绝整组待审提议，准备阶段不修改已持久草稿。"""
+    """Reject the entire pending proposal when any draft uses protected values or unauthorized references.
+
+    The preparation stage does not modify already persisted drafts.
+    """
     from srv.agent.services.agent_proposals_orm import resource_batch_proposal
 
     proposal = args["proposal"]
@@ -113,7 +153,10 @@ def _prepare_batch(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _prepare_lifecycle(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    """准备准确修订的校验或发布动作，冻结摘要和受管回执由领域查询生成供后续员工确认。"""
+    """Prepare validation or publish actions at the exact revision.
+
+    Frozen hashes and managed receipts come from domain queries for later employee confirmation.
+    """
     from srv.agent.services.agent_proposals_orm import lifecycle_proposal
 
     return lifecycle_proposal(
@@ -122,7 +165,10 @@ def _prepare_lifecycle(call: ToolExecution, args: dict[str, Any]) -> dict[str, A
 
 
 def _validation_progress(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    """允许具备工作区查看权的员工查询单一作业或草稿修订，响应只包含可公开的业务状态及校验回执。"""
+    """Let employees with workspace view permission query a single job or draft revision.
+
+    The response contains only public business status and validation receipts.
+    """
     from srv.agent.services.agent_proposals_orm import require_permission
     from srv.agent.services.agent_validation_queries_orm import validation_progress
 
@@ -131,7 +177,11 @@ def _validation_progress(call: ToolExecution, args: dict[str, Any]) -> dict[str,
 
 
 def sanitize_proposal_output(output: object, protected: set[str]) -> dict[str, Any]:
-    """聊天文本与计划继续使用脱敏副本，完整草稿发生脱敏时须拒绝保存，避免确认经过静默替换的配置值。"""
+    """Chat text and plans continue to use redacted copies.
+
+    A full draft that was redacted must be rejected from saving so silently replaced configuration is
+    never confirmed.
+    """
     sanitized = sanitize(output, protected)
     proposal = output.get("proposal") if isinstance(output, dict) else None
     if (
@@ -148,7 +198,10 @@ def sanitize_proposal_output(output: object, protected: set[str]) -> dict[str, A
 
 
 def configuration_tools(definitions: dict[str, Any]) -> dict[str, AgentTool]:
-    """列出目前已登记的版本化业务能力，供应商只看到明确公开的工具名称、参数和用途说明。"""
+    """List the versioned business capabilities currently registered.
+
+    The provider sees only explicitly public tool names, parameters, and usage descriptions.
+    """
     ids = {"Id": definitions["Id"]}
     plan_defs = {
         k: definitions[k] for k in ("Id", "Browser", "AgentRunSelection", "DraftPlanProposal")
@@ -242,7 +295,10 @@ def configuration_tools(definitions: dict[str, Any]) -> dict[str, AgentTool]:
 
 
 def resolve_tool(tools: dict[str, AgentTool], name: str) -> AgentTool:
-    """仅解析已公开的版本化工具名称，未知版本、旧名称和没有登记的命令均以固定错误拒绝。"""
+    """Resolve only published versioned tool names.
+
+    Unknown versions, old names, and unregistered commands are rejected with a fixed error.
+    """
     tool = tools.get(name)
     if tool is None:
         raise Problem(400, "AGENT_TOOL_UNKNOWN", "Unknown agent tool")

@@ -1,10 +1,12 @@
 /**
- * 编译入口需要将分析问题写入结构化结果，此处以固定英文说明替换原始消息，并按长度和分段白名单决定是否保留路径。
+ * The compilation entry needs to write analysis issues into structured results; here original messages are
+ * replaced with fixed English descriptions, and whether to retain a path is decided by length and a segment whitelist.
  */
 
 import type { ValidationIssue } from "./dependency.js";
 /**
- * 仅保留这里枚举的模式属性名与有限十进制索引段，动态对象键即使来自合法源文档也可能包含凭据而需要隐藏。
+ * Only the schema property names enumerated here and bounded decimal index segments are retained; dynamic
+ * object keys may contain credentials even when they come from a valid source document and must be hidden.
  */
 const propertyWords =
     "assets document steps children beforeAssertions afterAssertions assertions observers target action path method " +
@@ -32,9 +34,12 @@ const messages: Record<string, string> = {
     DATASET_FIELD_TYPE_MISMATCH: "Dataset field value does not match its declared type.",
 };
 /**
- * 最多投影前一百条分析问题，路径不满足本地白名单检查时置空；消息只取固定英文映射或通用说明，不复制原始消息。
- * 路径检查限制长度为 512 个字符串单元，非空值须以 ASCII 斜杠起始；后续段只接受白名单名称、0 或无前导零的六位以内整数。
- * EXACT 表示原路径通过上述检查并原样保留，REDACTED 表示路径隐藏；代码只校验大写标识形状。
+ * Projects at most the first one hundred analysis issues; a path that fails the local whitelist check is blanked;
+ * messages take only fixed English mappings or generic descriptions and never copy the original message.
+ * The path check limits length to 512 string units, and non-empty values must start with an ASCII slash; subsequent
+ * segments accept only whitelisted names, 0, or integers of at most six digits without leading zeros.
+ * EXACT means the original path passed the checks above and is retained verbatim, REDACTED means the path is
+ * hidden; the code validates only the uppercase identifier shape.
  */
 export function safeDiagnostics(issues: ValidationIssue[]) {
     return issues.slice(0, 100).map((issue) => {

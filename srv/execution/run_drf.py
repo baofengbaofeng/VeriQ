@@ -1,4 +1,7 @@
-"""工作区运行目录及详情支持当前员工会话与受限计划凭据，授权和冻结设备资格先于数据投影。"""
+"""Workspace run catalog and details support current employee sessions and restricted plan credentials.
+
+Authorization and frozen device eligibility precede data projection.
+"""
 
 from collections.abc import Callable
 
@@ -25,7 +28,11 @@ from srv.workspaces.native_access import authorize_workspace
 
 class _Runs(ExecutionRunView):
     def get(self, request: Request, workspace_id: str) -> Response:
-        """按工作区及当前主体验证可见运行范围，在数据库执行条件搜索和计数，返回按稳定顺序的目标页。"""
+        """Verify the visible run scope by workspace and current principal.
+
+        Execute conditional search and counting in the database, returning the target page in stable
+        order.
+        """
         if isinstance(request.user, ExecutionBearer):
             raise Problem(403, "PLAN_REQUIRED", "Service token cannot enumerate Workspace Runs")
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
@@ -46,11 +53,17 @@ class _Runs(ExecutionRunView):
 
 class _Run(ExecutionRunView):
     def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
-        """按工作区与运行编号逐项复核当前授权，返回共享运行投影中的状态、来源及已有业务结论。"""
+        """Recheck current authorization item by item by workspace and run ID.
+
+        Return state, source, and existing business outcomes from the shared run projection.
+        """
         _, run = authorized_run(request, workspace_id, run_id)
         return Response(run_representation(run.business_id, run))
 
 
 def run_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将运行集合和指定运行的读取方法绑定到生产工作区路由，使用共用执行主体与权限解析规则。"""
+    """Bind the run collection and specified-run read methods to production workspace routes.
+
+    Shared execution-principal and permission resolution rules apply.
+    """
     return {("runs", "GET"): _Runs.as_view(), ("run", "GET"): _Run.as_view()}

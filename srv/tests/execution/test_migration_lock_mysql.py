@@ -1,4 +1,7 @@
-"""以独立 MySQL 连接验证迁移命名锁、等待取消、释放确认和不同连接之间的真实互斥。"""
+"""Use independent MySQL connections to verify the migration named lock, wait cancellation, release confirmation.
+
+Real mutual exclusion between connections.
+"""
 
 import asyncio
 from threading import Event
@@ -17,14 +20,20 @@ _LOCK_QUERY = "SELECT CONCAT('veriq_migrate_', LEFT(SHA2(DATABASE(), 256), 48))"
 
 
 def _observed_owner(alias: str) -> int | None:
-    """用另一连接上 MySQL 自己计算的锁名观察持有者，避免复用待测试的 Python 命名计算。"""
+    """Use the MySQL-computed lock name on another connection to observe the owner.
+
+    This avoids reusing the Python naming calculation under test.
+    """
     with connections[alias].cursor() as cursor:
         cursor.execute(f"SELECT IS_USED_LOCK(({_LOCK_QUERY}))")
         return cursor.fetchone()[0]
 
 
 async def test_two_migrations_contend_on_the_same_real_lock(migration_settings, monkeypatch):
-    """暂停首次真实 Django 迁移以检查其物理连接拥有锁，第二连接立即被拒绝而等待者最终成功。"""
+    """Pause the first real Django migration to check its physical connection owns the lock.
+
+    The second connection is rejected immediately while a waiter eventually succeeds.
+    """
     alias = orm_alias(migration_settings)
     entry = asyncio.Event()
     waiting = asyncio.Event()
@@ -76,7 +85,10 @@ async def test_two_migrations_contend_on_the_same_real_lock(migration_settings, 
 async def test_cancelled_waiter_does_not_start_ddl_when_lock_becomes_available(
     migration_settings, monkeypatch
 ):
-    """外部连接持锁时取消等待者，随后释放外部锁并验证取消会话未执行迁移且已交还实际锁。"""
+    """Cancel a waiter while an external connection holds the lock, then release the external lock.
+
+    Verify the cancelled session performed no migration and returned the actual lock.
+    """
     alias = orm_alias(migration_settings)
     locked = asyncio.Event()
     waiting = asyncio.Event()
@@ -129,7 +141,10 @@ async def test_cancelled_waiter_does_not_start_ddl_when_lock_becomes_available(
 async def test_killed_session_reports_unconfirmed_release_and_allows_fresh_owner(
     migration_settings, monkeypatch, has_primary
 ):
-    """从另一实际连接终止迁移会话，核对首个异常优先以及新连接确实可以重新取得并释放命名锁。"""
+    """Terminate the migration session from another real connection, verifying the first exception takes precedence.
+
+    A new connection can truly reacquire and release the named lock.
+    """
     alias = orm_alias(migration_settings)
     run = migration._migrate_initial
     primary = RuntimeError("initial primary failure")
@@ -161,7 +176,10 @@ async def test_killed_session_reports_unconfirmed_release_and_allows_fresh_owner
 async def test_acquisition_unknown_does_not_apply_and_closes_uncertain_owner(
     migration_settings, monkeypatch
 ):
-    """模拟服务器已持锁但客户端未收到成功回执，由独立连接确认失败后没有遗留命名锁和结构变更。"""
+    """Simulate the server holding the lock while the client never receives the success receipt.
+
+    An independent connection confirms no named lock or structure change remains after failure.
+    """
     alias = orm_alias(migration_settings)
     execute = CursorWrapper.execute
 
@@ -188,20 +206,26 @@ async def test_acquisition_unknown_does_not_apply_and_closes_uncertain_owner(
 
 @pytest.mark.parametrize("timeout", [-1, 61, True, 1.0, None])
 async def test_invalid_timeout_rejected_before_database_access(timeout):
-    """无效的等待时限应在读取安装配置或打开 MySQL 连接前被拒绝，限定可接受的实际整数范围。"""
+    """An invalid wait limit should be rejected before reading installation configuration or opening a MySQL connection.
+
+    Bounding the acceptable real integer range.
+    """
     with pytest.raises(ValueError, match="^MIGRATION_LOCK_TIMEOUT_INVALID$"):
         await migration.migrate(cast(Settings, None), lock_timeout_seconds=timeout)
 
 
 @pytest.mark.parametrize("schema", [None, "", 17])
 def test_unknown_schema_rejected(schema):
-    """无法确定实际数据库名时拒绝猜测锁身份，避免多个未经确认的安装使用默认锁继续迁移。"""
+    """When the actual database name cannot be determined, refuse to guess the lock identity.
+
+    Preventing multiple unconfirmed installations from continuing migration with a default lock.
+    """
     with pytest.raises(RuntimeError, match="^MIGRATION_SCHEMA_UNKNOWN$"):
         migration._migration_lock_name(schema)
 
 
 def test_schema_lock_mapping_is_stable_bounded_and_distinct():
-    """使用固定向量和多字节数据库名验证锁长度、散列输入与目标数据库之间的隔离。"""
+    """Use a fixed vector and multibyte name to verify lock length, hash input, and database isolation."""
     assert migration._migration_lock_name("veriq_test") == (
         "veriq_migrate_" + "48a230fc2a442dd6f0bbe2ca37ae4bff3d2b7179127332fd"
     )

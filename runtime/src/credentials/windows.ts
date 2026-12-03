@@ -1,14 +1,16 @@
 /**
- * Windows 平台入口通过可信库存中的真实 veriq_agent 辅助进程访问当前用户 Credential Manager，
- * 沿用有界私有管道和实际退出证据；系统 API 不进入宿主事件循环，也不改变进程令牌、拥有者规则或
- * 交互登录策略。
+ * The Windows platform entry accesses the current user's Credential Manager through the real veriq_agent helper process
+ * in the trusted inventory, continuing the bounded private pipe and actual exit evidence; the system API does not
+ * enter the host event loop and does not change the process token, owner rules, or interactive logon policy.
  */
 import type { RuntimeDistribution } from "../distribution/runtime.ts";
 import { VaultHelperBackend } from "./helper.ts";
 
 /**
- * Windows 后端只允许固定平台和经过验证的 helper 能力，缺失能力或错误平台立即拒绝；同值恢复、
- * 冲突拒绝与不确定修改仍由固定协议表达，调用方不能通过选项注入 DLL、程序路径或任意原生操作。
+ * The Windows backend allows only the fixed platform and a verified helper capability, rejecting a missing capability
+ * or the wrong platform immediately; same-value restore, conflict rejection, and uncertain mutation are still expressed
+ * by the fixed protocol, and the caller cannot inject a DLL, program path, or arbitrary native operation through
+ * options.
  */
 export class WindowsVaultBackend extends VaultHelperBackend {
     constructor(distribution: RuntimeDistribution, options: ConstructorParameters<typeof VaultHelperBackend>[1] = {}) {

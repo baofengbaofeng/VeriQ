@@ -1,6 +1,6 @@
 /**
- * 本文件是宿主的受限私有配置入口：渲染进程不得获得路径、令牌或密钥：读写均施加字节与模式约束（
- * config/UNSAFE_CONFIGURATION）。
+ * This file is the host's restricted private configuration entry; the renderer must not obtain paths, tokens, or keys,
+ * and reads and writes apply byte and mode constraints (config/UNSAFE_CONFIGURATION).
  */
 
 import { mkdir, lstat, chmod, open, rename, unlink } from "node:fs/promises";
@@ -9,8 +9,9 @@ import { join, dirname, basename } from "node:path";
 import { randomUUID } from "node:crypto";
 import lockfile from "proper-lockfile";
 /**
- * 私有目录用于宿主持久配置而不是 renderer 文件操作，Windows 在创建时使用当前 SID 可继承保护 DACL 并拒绝祖先重解析；
- * Linux 保留目录类型检查和 0700 权限收紧，不把两种权限模型互相替代。
+ * The private directory is for the host's persistent configuration rather than renderer file operations; Windows uses
+ * the current SID's inheritable protection DACL at creation and rejects ancestor reparse points, while Linux keeps the
+ * directory-type check and 0700 permission tightening and does not substitute one permission model for the other.
  */
 export async function privateDirectory(directory: string) {
     if (process.platform === "darwin") {
@@ -21,8 +22,10 @@ export async function privateDirectory(directory: string) {
     }
     if (process.platform === "win32") {
         /**
-         * Windows 能力模块只在真实平台分支内按固定模块标识延迟导入，避免 Linux 测试入口加载仅供原生宿主使用的 ESM
-         * 位置逻辑；模块自身原有装载规则保持不变，配置内容不能选择插件路径或触发回退。
+         * The Windows capability module is lazily imported by fixed module identifier only inside the real platform
+         * branch, preventing the Linux test entry from loading ESM location logic used only by the native host; the
+         * module's original loading rules stay unchanged, and configuration content cannot choose a plugin path or
+         * trigger a fallback.
          */
         const { windowsNative } = await import("../native/windows.ts");
         windowsNative().privatePath(directory, true);
@@ -34,21 +37,24 @@ export async function privateDirectory(directory: string) {
     await chmod(directory, 0o700);
 }
 /**
- * 公开函数 readBoundedFile 在字节上限内读取文件：超限或非常规文件立即失败：避免把巨型对象载入内存（
- * readBoundedFile/UNSAFE_CONFIGURATION）。
+ * The public function readBoundedFile reads a file within a byte limit; exceeding the limit or a non-regular file fails
+ * immediately, avoiding loading a huge object into memory (readBoundedFile/UNSAFE_CONFIGURATION).
  */
 export async function readBoundedFile(path: string, limit: number, restricted = false): Promise<Buffer> {
     /**
-     * Windows 私有读取由实际原生文件句柄贯穿授权与读取，不能在验证 DACL 后再调用 Node 按路径重新打开；
-     * 未受限的公开包读取保留既有库存校验流程，Linux 的描述符与权限合同也保持不变。
+     * Windows private reads carry authorization and reading through the actual native file handle and cannot call Node
+     * to reopen by path after validating the DACL; unrestricted public package reads keep the existing inventory
+     * verification flow, and the Linux descriptor and permission contract also stay unchanged.
      */
     if (restricted && process.platform === "win32") {
         const { windowsNative } = await import("../native/windows.ts");
         return windowsNative().readPrivateFile(path, limit);
     }
     /**
-     * Darwin 受限读取持有原生父目录直至读完同一实际成员，B 层检查类型、所有者、模式及扩展 ACL；公开包不走这一分支，
-     * 因此既有大包额度不会变成原生私有文件额度，也不先按路径检查再重新打开。
+     * Darwin restricted reads hold the native parent directory until the same actual member is fully read, and the B
+     * layer checks type, owner, mode, and extended ACL; public packages do not take this branch, so the existing
+     * large-package quota does not become the native private file quota, and the path is not checked first and
+     * reopened.
      */
     if (restricted && process.platform === "darwin") {
         const { darwinNative } = await import("../native/darwin.ts");
@@ -80,8 +86,8 @@ export async function readBoundedFile(path: string, limit: number, restricted = 
     }
 }
 /**
- * 公开函数 readPrivate 从私有目录读取命名 JSON 配置：供信任根与本机密钥等宿主状态使用（
- * readPrivate/UNSAFE_CONFIGURATION）。
+ * The public function readPrivate reads a named JSON configuration from the private directory for host state such as
+ * the trust root and local keys (readPrivate/UNSAFE_CONFIGURATION).
  */
 export async function readPrivate<T>(directory: string, name: string): Promise<T> {
     if (process.platform === "darwin") {
@@ -107,8 +113,10 @@ export async function readPrivate<T>(directory: string, name: string): Promise<T
     return JSON.parse((await readBoundedFile(join(directory, name), 1024 * 1024, true)).toString("utf8")) as T;
 }
 /**
- * 私有 JSON 更新在合作锁内读取上一代并只执行一次调用方回调，内容超限或回调失败不提交；Windows
- * 使用原生句柄原子替换并保留提交不确定性，Linux 保持既有私有临时文件刷新与 rename 流程。
+ * A private JSON update reads the previous generation under the cooperation lock and executes the caller callback only
+ * once, and an over-limit content or callback failure is not committed; Windows uses a native handle for atomic
+ * replacement and preserves commit uncertainty, while Linux keeps the existing private temporary-file flush and rename
+ * flow.
  */
 export async function updatePrivate<T>(
     directory: string,
@@ -125,8 +133,10 @@ export async function updatePrivate<T>(
     const tmp = join(directory, temporaryName);
     try {
         /**
-         * Darwin 更新在合作锁内保留同一原生目录，从读取旧值到原子发布均使用此能力；刷新之后的提交不确定性原样传播，
-         * finally 不通用 unlink 临时名，不会把已经发布或已被替换的对象作为回滚垃圾删除。
+         * A Darwin update keeps the same native directory under the cooperation lock and uses this capability from
+         * reading the old value to atomic publication; commit uncertainty after the flush propagates as is, and finally
+         * does not generically unlink the temporary name and does not delete an object already published or replaced as
+         * rollback garbage.
          */
         if (process.platform === "darwin") {
             const { darwinNative } = await import("../native/darwin.ts");
@@ -155,8 +165,10 @@ export async function updatePrivate<T>(
         const value = JSON.stringify(update(old));
         if (Buffer.byteLength(value) > 1024 * 1024) throw new Error("CONFIGURATION_LIMIT");
         /**
-         * Windows 提交使用原生持有的父目录与临时文件句柄完成，刷新失败的不确定性直接返回调用方；回调只执行一次，后续
-         * finally 仅释放合作锁，不按旧临时字符串删除可能已经更换的文件。
+         * Windows commit completes with the natively held parent directory and temporary file handle, and a flush
+         * failure's uncertainty is returned directly to the caller; the callback runs only once, and the subsequent
+         * finally only releases the cooperation lock and does not delete a possibly replaced file by the old temporary
+         * string.
          */
         if (process.platform === "win32") {
             const { windowsNative } = await import("../native/windows.ts");
@@ -178,8 +190,9 @@ export async function updatePrivate<T>(
 }
 
 /**
- * 私有配置退休在 Windows 使用已授权父链下的真实文件句柄删除，Linux 保留原有 unlink 语义；调用方只能明确处理 ENOENT，
- * 权限拒绝和未知错误不能被当成已经清空配置或自动重试更新回调。
+ * Private configuration retirement deletes through a real file handle under the authorized parent chain on Windows and
+ * keeps the original unlink semantics on Linux; the caller may explicitly handle only ENOENT, and a permission denial
+ * or unknown error cannot be treated as configuration already cleared or an automatic retry of the update callback.
  */
 export async function removePrivate(directory: string, name: string): Promise<void> {
     if (process.platform === "darwin") {

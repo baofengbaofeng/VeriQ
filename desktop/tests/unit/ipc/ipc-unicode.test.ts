@@ -10,8 +10,9 @@ import { AttemptBroker } from "../../../../runtime/src/execution/broker.ts";
 import { updatePrivate } from "@veriq/runtime/private-files";
 
 /**
- * 响应经真实私有 socket 发送，刻意在中文与非 BMP 字符的每个字节后让出 I/O 轮次，接收方必须还原原文；这个边界不允许通过
- * 替换原始业务字符串或放宽源码哈希来掩盖传输损坏。
+ * The response is sent over a real private socket, deliberately yielding the I/O round after each byte of Chinese
+ * and non-BMP characters, and the receiver must restore the original text; this boundary does not allow replacing
+ * the original business string or relaxing the source hash to mask transport corruption.
  */
 test("client preserves fragmented Chinese and non-BMP response bytes", async () => {
     const root = await realpath(await mkdtemp("/tmp/veriq-unicode-client-"));
@@ -48,8 +49,9 @@ test("client preserves fragmented Chinese and non-BMP response bytes", async () 
 });
 
 /**
- * 请求经实际 AttemptBroker 的认证与帧边界解析，逐字节片段包括四字节 Unicode 和跨行 JSON 转义；超过六十四 KiB 的原始字
- * 节必须在业务回调前拒绝，不能改用 JavaScript 字符长度计费。
+ * The request passes through the actual AttemptBroker authentication and frame-boundary parsing, with byte
+ * fragments including four-byte Unicode and cross-line JSON escapes; raw bytes over sixty-four KiB must be
+ * rejected before the business callback, and billing cannot switch to JavaScript character length.
  */
 test("broker preserves fragmented input and enforces its raw byte cap", async () => {
     const root = await realpath(await mkdtemp("/tmp/veriq-unicode-broker-"));
@@ -91,8 +93,9 @@ test("broker preserves fragmented input and enforces its raw byte cap", async ()
 });
 
 /**
- * 恶意后台响应即使尚未形成完整 JSON 也受三十二 MiB 原始字节上限约束，达到超限后客户端必须主动断连并返回稳定错误；测试
- * 不等待协议超时，也不让本机字符串解码后的长度改变预算。
+ * A malicious background response is bounded by the thirty-two MiB raw byte limit even before it forms complete
+ * JSON, and after the limit is reached the client must actively disconnect and return a stable error; the test
+ * does not wait for the protocol timeout, nor let the length after local string decoding change the budget.
  */
 test("client caps raw response bytes before a complete frame", async () => {
     const root = await realpath(await mkdtemp("/tmp/veriq-unicode-limit-"));

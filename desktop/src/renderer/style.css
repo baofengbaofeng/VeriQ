@@ -144,7 +144,8 @@ pre {
     background: #24493b;
 }
 /*
- * 桌面工具栏保留浅绿色的已选状态，键盘焦点复用共享控件的填色样式，并在强制配色时遵循系统的高亮设置。
+ * The desktop toolbar keeps the light-green selected state, reuses the shared control fill style for keyboard focus,
+ * and follows the system highlight setting in forced-colors mode.
  */
 .toolbar button[aria-pressed="true"] {
     background: #deeee5;
@@ -538,7 +539,8 @@ main {
 }
 
 /*
- * 录制定位表单包含完整角色集合，菜单高度受视口约束并由内部 viewport 滚动，确保所有选项可激活。
+ * The recording locator form contains the complete role set, and the menu height is bounded by the viewport and
+ * scrolled by an inner viewport, ensuring all options can be activated.
  */
 .recording-locator-menu,
 .recording-locator-menu [data-radix-select-viewport] {
@@ -549,7 +551,8 @@ main {
 }
 
 /*
- * 宿主工作台标题、品牌和统计值遵循字号上限，专用类只作用于桌面壳层，不改变共享资源与数据集视图的字号继承。
+ * Host workbench titles, branding, and statistics follow font-size limits, and dedicated classes affect only the
+ * desktop shell without changing font-size inheritance for shared resource and dataset views.
  */
 .desktop-header h1,
 .desktop-brand strong,

@@ -299,7 +299,8 @@ it("a captured dialog does not time out while later children finish their busine
         reach();
         await held;
     });
-    // 捕获与后续业务断言分开推进时间：原生点击耗时不应决定本例是否覆盖到「已捕获」分支。
+    // Advance time separately for capture and subsequent business assertions: native click latency should not decide
+    // whether this case covers the captured branch.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const wrapper = step({
         id: "flow",
@@ -352,8 +353,9 @@ it("a captured dialog does not time out while later children finish their busine
 it("rejects a second popup arriving during the after-assertion phase", async () => {
     const ctx = createStepContext(f.options);
     f.hooks.set("/late-popup", async () => {
-        // 在断言发起 HTTP 请求的窗口内打开第二个弹窗，并等待 Playwright 交付事件后再让请求继续。
-        // 仅凭 window.open 返回无法确认弹窗事件已经送达。
+        // Open a second popup within the window where the assertion is making an HTTP request, and let the request
+        // continue only after Playwright delivers the event.
+        // window.open returning alone cannot confirm the popup event has been delivered.
         const popup = f.page.waitForEvent("popup");
         await f.page.evaluate(() => window.open("/", "_blank"));
         await popup;

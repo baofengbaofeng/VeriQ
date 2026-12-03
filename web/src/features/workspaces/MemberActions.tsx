@@ -1,7 +1,8 @@
 import { canExportWorkspaceTable, hasWorkspacePermission } from "./workspace-access";
 import { useCollectionPage } from "../../components/collection-page";
 /**
- * 工作区成员管理使用已授权的成员记录，用户选择的角色与成员状态同时提交，涉及所有者的变更由服务器再次核验。
+ * Workspace member management uses authorized member records; the user-selected role and membership status are
+ * submitted together, and owner-related changes are re-verified by the server.
  */
 import { useContext, useId, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -180,7 +181,8 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
 }
 
 /**
- * 普通工作区成员从成员接口取得姓名、账号状态和角色，服务器的系统账号目录只在全局管理员视图中使用。
+ * Regular workspace members obtain names, account status, and roles from the members API; the server's system
+ * account directory is used only in the global administrator view.
  */
 export function MemberRoster({ ws, refresh }: Management) {
     const { signal } = useWorkspace();

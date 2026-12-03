@@ -1,5 +1,6 @@
 /**
- * 以个人收件箱的跨空间记录验证原生宿主调用、回执归属、当前会话撤销与同工作区报表的精确目标。
+ * Use cross-space records of the personal inbox to verify native host invocation, receipt ownership, current
+ * session revocation, and the exact target of same-workspace reports.
  */
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";

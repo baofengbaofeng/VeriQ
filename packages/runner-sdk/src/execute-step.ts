@@ -1,6 +1,6 @@
 /**
- * 本文件执行或跳过单个编译步骤：驱动观察器、断言与子步骤：并把实时事件交给上层登记回调（execute-step）（execute_step）
- * 。
+ * This file executes or skips a single compiled step: drives observers, assertions, and child steps: and passes
+ * live events to the upper-layer registration callback (execute-step) (execute_step).
  */
 
 import type { DatasetPhase } from "./datasets.js";
@@ -32,7 +32,8 @@ import { apiRequest } from "./http.js";
 import { authorizedURL } from "./request-origin.js";
 import { assertionExpectedSource, runAssertion } from "./assertions/http.js";
 /**
- * 公开函数 executeStep 按 ResolvedStep 执行动作、观察器与断言：预算耗尽或取消时中断：子步骤递归推进。
+ * Public function executeStep executes actions, observers, and assertions according to ResolvedStep: interrupts on
+ * budget exhaustion or cancellation: child steps advance recursively.
  */
 export async function executeStep(plan: ResolvedStep, outer: StepContext): Promise<StepResult> {
     let ctx = {
@@ -302,7 +303,8 @@ export async function executeStep(plan: ResolvedStep, outer: StepContext): Promi
             result.blockedByStepId = s.id;
             result.blockedByAssertionId = blocker;
             const all = [...plan.before, ...plan.responseAssertions, ...plan.after];
-            // requestCount 断言要等观察窗口结算后执行，补记跳过结果时也排在其他断言之后，以保持实际阻塞顺序。
+            // requestCount assertions run after the observation window settles, and when backfilling skipped results
+            // they also come after other assertions to preserve the actual blocking order.
             const ordered = [
                 ...all.filter((a) => a.assertion.type !== "requestCount"),
                 ...all.filter((a) => a.assertion.type === "requestCount"),
@@ -356,7 +358,8 @@ export async function executeStep(plan: ResolvedStep, outer: StepContext): Promi
 }
 
 /**
- * 公开函数 skipStep 在上游失败或被跳过时标记本步骤及子树为跳过：仍发出可观测事件：不执行副作用动作（skipStep）。
+ * Public function skipStep marks this step and its subtree as skipped when an upstream step fails or is skipped:
+ * still emits observable events: performs no side-effecting actions (skipStep).
  */
 export async function skipStep(
     plan: ResolvedStep,

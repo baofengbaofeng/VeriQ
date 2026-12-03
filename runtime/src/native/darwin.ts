@@ -1,9 +1,11 @@
 /**
- * Darwin 私有文件适配只从普通开发 Node 的固定产物或严格 Mac 库存授予的安装路径装载本架构模块，
- * 正式角色没有库存能力时仍失败关闭；模块不搜索全局路径、不回退 Windows addon，也不自行授权执行或 doctor
- * 。
- * 所有 API 都同步完成有限原生操作，业务用途白名单和更小读取额度保留在调用者。
- * File 对象拥有 fd 生命周期，整数借用不能用于构造新的授权对象。
+ * The Darwin private file adapter loads this architecture's module only from the fixed artifact of an ordinary
+ * development Node or the installation path granted by the strict Mac inventory, and an official role without inventory
+ * capability still fails closed; the module does not search global paths, does not fall back to a Windows addon, and
+ * does not by itself authorize execution or doctor.
+ * All APIs complete bounded native operations synchronously, and the business-purpose allowlist and smaller read quota
+ * stay with the caller.
+ * The File object owns the fd lifecycle, and an integer borrow cannot be used to construct a new authorization object.
  */
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -12,9 +14,12 @@ import { verifiedNativeAddon } from "../distribution/native-capability.ts";
 import type { RuntimeDistribution } from "../distribution/runtime.ts";
 
 /**
- * 普通私有文件对象只来自当前目录的独占创建并持有原始 inode，fd 只借给所属 CLI 的显式 stdio 映射；
- * 调用方必须保活对象直到实际 CLI 退出及最终日志校验完成，再明确关闭，不能仅保存整数。read 不移动共享文件偏移，
- * 仍核实际文件 owner、模式、单链接和有界长度。close 幂等，错误后也不再拥有原描述符，因此不能自动重试关闭数字。
+ * The ordinary private file object comes only from exclusive creation in the current directory and holds the original
+ * inode; the fd is lent only to the owning CLI's explicit stdio mapping; the caller must keep the object alive until
+ * the actual CLI exits and the final log verification completes, then close it explicitly, and cannot keep only the
+ * integer. read does not move the shared file offset and still verifies the actual file owner, mode, single link, and
+ * bounded length. close is idempotent and also no longer owns the original descriptor after an error, so closing a
+ * number cannot be retried automatically.
  */
 export interface DarwinPrivateFile {
     readonly fd: number;
@@ -23,9 +28,12 @@ export interface DarwinPrivateFile {
 }
 
 /**
- * 有界枚举返回完整观察到的有限名字和独立 overflow 标记，未识别成员不能被过滤为安全空目录；每次使用独立原生游标并以不跟
- * 随链接的元数据检查拒绝非普通或不私有的条目。limit 零仍观察第一项，因此 empty
- * 不会被空返回数组误导。正式调用者在这些名字上继续执行自己的用途语法及扫描数量限制。
+ * Bounded enumeration returns the complete observed bounded names and an independent overflow marker, and an
+ * unrecognized member cannot be filtered into a safe empty directory; each call uses an independent native cursor and
+ * rejects
+ * non-regular or non-private entries with metadata checks that do not follow links. A limit of zero still observes the
+ * first item, so empty is not misled by an empty returned array. The official caller continues to apply its own purpose
+ * syntax and scan count limit to these names.
  */
 export interface DarwinPrivateEntries {
     names: string[];
@@ -33,11 +41,14 @@ export interface DarwinPrivateEntries {
 }
 
 /**
- * 目录会话持有从根逐级无链接打开的真实目录描述符，路径重命名不改变后续成员操作锚点；replace 单独接收已有成员限额，
- * 新正文始终另受原生两兆上限，不放宽 local-secrets 等较小配置。createExclusive
- * 的文件和父目录刷新成功后才交付拥有者，重复名字不会覆盖。remove/replace 发布后的必要刷新或关闭失败返回
- * COMMIT_UNCONFIRMED，由业务层保持恢复语义。close 仅关闭目录自身，已交付 File
- * 继续由其独立拥有者负责。
+ * The directory session holds the real directory descriptor opened level by level without links from the root, and a
+ * path rename does not change the anchor of subsequent member operations; replace separately receives the existing
+ * member quota, and the new body is always additionally limited by the native two-megabyte cap and does not widen
+ * smaller configurations such as local-secrets. createExclusive delivers the owner only after the file and
+ * parent-directory
+ * flush succeed, and a duplicate name is not overwritten. A necessary flush or close failure after remove/replace
+ * publication returns COMMIT_UNCONFIRMED, and the business layer keeps the recovery semantics. close closes only the
+ * directory itself, and a delivered File continues to be owned by its independent owner.
  */
 export interface DarwinPrivateDirectory {
     read(name: string, limit: number): Buffer;
@@ -50,28 +61,35 @@ export interface DarwinPrivateDirectory {
 }
 
 /**
- * 原生入口只允许绝对路径与显式创建布尔值，目录链校验和最终 owner/七百模式在实际描述符上执行；只读打开不创建、不
- * realpath、不修权限，缺失之外的任何拒绝都不能解释为没有历史。该接口只提供文件能力，
- * 不签发安装发行能力或进程停止证明。公开函数类型用于约束正式消费者与独立测试，不向调用方暴露原始目录 fd。
+ * The native entry allows only an absolute path and an explicit create boolean, and directory-chain validation and the
+ * final owner/seven-hundred mode are enforced on the actual descriptor; a read-only open does not create, does not
+ * realpath, and does not fix permissions, and any rejection other than absence cannot be interpreted as having no
+ * history. This interface only provides file capability and does not issue installation release capability or process
+ * stop proof. The public function type constrains official consumers and independent tests and does not expose the raw
+ * directory fd to the caller.
  */
 export interface DarwinNative {
     openPrivateDirectory(path: string, create: boolean): DarwinPrivateDirectory;
     /**
-     * Cookie 元数据入口只接受 Partitions/veriq-host 及其 Network 子目录的四个精确成员，六十四兆额度不扩大普通读取；
-     * 退休后刷新或关闭失败保留 COMMIT_UNCONFIRMED，
-     * 返回缺失不证明先前持久提交或物理擦除。false 仅检查实际元数据，true 退休已验证成员，两者都不读取正文或交付原始描述
-     * 符。
+     * The cookie metadata entry accepts only the four exact members of Partitions/veriq-host and its Network
+     * subdirectory, and the sixty-four-megabyte quota does not expand ordinary reads; a flush or close failure after
+     * retirement keeps COMMIT_UNCONFIRMED, and returning absence does not prove a prior persistent commit or physical
+     * erasure. false only checks actual metadata, true retires verified members, and neither reads the body or delivers
+     * the raw descriptor.
      */
     privateCookieFile(path: string, retire: boolean): boolean;
     /**
-     * 报告退休只核验并删除固定 offline/work/Attempt/evidence 下同一普通文件，大小与 SHA256 在原生流式核对；
-     * 缓存库存退休先隔离专用 UUID 命名空间后才改变只读属性，未知成员或关闭失败
-     * 保持错误，不扩大凭据读取能力。
+     * Evidence retirement only verifies and deletes the same regular file under the fixed
+     * offline/work/Attempt/evidence, and its size and SHA256 are verified natively in a stream; cache inventory
+     * retirement isolates the dedicated UUID namespace before changing read-only attributes, and an unknown member or
+     * close failure keeps the error without expanding credential read capability.
      */
     retirePrivateEvidence(path: string, file: { path: string; sizeBytes: number; sha256: string }): void;
     /**
-     * 有限库存必须由宿主信任校验产生且本机 SQLite 已提交退休意图，原生只允许 bundles/UUID 到对应退休名的隔离与清单成员
-     * 删除；单次最大四千零九十八文件及一百二十八 MiB，不能删除引擎、凭据或未知源目录。
+     * The bounded inventory must be produced by host trust verification and the local SQLite must have committed the
+     * retirement intent; natively only bundles/UUID isolation to the corresponding retirement name and manifest member
+     * deletion are allowed; at most four thousand ninety-eight files and one hundred twenty-eight MiB per run, and it
+     * cannot delete the engine, credentials, or unknown source directories.
      */
     retirePrivateInventory(
         directory: string,
@@ -85,9 +103,12 @@ let installedPath: string | undefined;
 let loadedPath: string | undefined;
 
 /**
- * 安装角色与 Electron 主进程只能绑定完整 Mac 库存解析器颁发的有限原生能力，已有开发模块或不同发行的模块不能被静默置换；
- * 标准加载器仍实际检查 MachO 与 NodeAPI，失败时不寻找备用模块或读取私有业务文件。
- * 宿主应先检查自身应用身份与签名，再将经过独立期望值核验的发行对象传入此函数。
+ * The installation role and the Electron main process can bind only the bounded native capability issued by the
+ * complete Mac inventory resolver, and an existing development module or a module from a different release cannot be
+ * silently replaced; the standard loader still actually checks MachO and NodeAPI, and on failure it does not look for a
+ * replacement module or read private business files.
+ * The host should first check its own application identity and signature, then pass the release object verified against
+ * independent expectations to this function.
  */
 export function bindDarwinDistribution(distribution: RuntimeDistribution): void {
     if (process.platform !== "darwin") throw new Error("DARWIN_NATIVE_PLATFORM_REQUIRED");
@@ -99,10 +120,15 @@ export function bindDarwinDistribution(distribution: RuntimeDistribution): void 
 }
 
 /**
- * 开发装载只接受普通 Node 宿主和固定源码相邻的 Darwin 产物位置，安装角色使用同一进程内原始库存对象绑定的独立路径；
- * veriq 角色或 Electron 等其他宿主缺少可信能力时明确拒绝，不能读取开发副本冒充已安装验收。
- * Darwin 产物使用独立目录及名称，避免覆盖 Windows 已有库存身份。Node 标准加载器会验证实际 Mach-O/ABI，
- * 装载失败原样传播且不另寻替代路径。缓存只在真实加载成功后写入，不把缺失模块变成空能力或文件路径后备。
+ * Development loading accepts only an ordinary Node host and the Darwin artifact location adjacent to the fixed source,
+ * while the installation role uses an independent path bound to the original inventory object in the same process; the
+ * veriq role or another host such as Electron is explicitly rejected when it lacks trusted capability, and a
+ * development copy cannot be read to impersonate installed acceptance.
+ * The Darwin artifact uses an independent directory and name, avoiding overwriting the existing Windows inventory
+ * identity. The Node standard loader verifies the actual Mach-O/ABI, and a load failure propagates as is without
+ * seeking an alternative path. The cache is written only after a real successful load, and a missing module is not
+ * turned into
+ * empty capability or a file path fallback.
  */
 export function darwinNative(): DarwinNative {
     if (process.platform !== "darwin") throw new Error("DARWIN_NATIVE_PLATFORM_REQUIRED");

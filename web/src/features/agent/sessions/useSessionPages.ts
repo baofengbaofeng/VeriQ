@@ -1,5 +1,6 @@
 /**
- * 会话选择器和宽屏侧栏按每批一百条累积用户已请求的后端页，活动与归档分别维护加载范围。
+ * The session selector and wide-screen sidebar accumulate backend pages the user requested in batches of one hundred,
+ * with active and archived maintaining separate load ranges.
  */
 import { useQueries, type QueryKey } from "@tanstack/react-query";
 import { useCollectionPage } from "../../../components/collection-page";

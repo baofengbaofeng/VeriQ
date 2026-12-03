@@ -1,4 +1,7 @@
-"""生产应用每个登记的 API 方法都必须有可生成的契约，离线写入只在历史夹具上注册。"""
+"""Every registered API method in the production application must have a generatable contract.
+
+Offline writes are registered only on historical fixtures.
+"""
 
 import re
 
@@ -12,7 +15,10 @@ from srv.core.validation import api_document
 
 
 def expected_security(action, method):
-    """按登记的入口与身份协议核对文档，读请求无 CSRF，外部令牌仅适用于获准的计划操作。"""
+    """Check the document against the registered entry points and identity protocols.
+
+    Read requests have no CSRF, and external tokens apply only to approved plan operations.
+    """
     if action in {
         "public-live",
         "public-ready",
@@ -69,7 +75,10 @@ def expected_security(action, method):
 
 
 async def test_openapi_matches_registered_production_methods_and_authentication():
-    """双向核对生产组件交给 Django 的路由、动词和权限声明，确认每个动词均有实际处理方法。"""
+    """Cross-check the routes, verbs, and permission declarations that production components hand to Django.
+
+    Confirm that every verb has an actual handler.
+    """
     config = Settings(
         database_url="mysql://test:test@127.0.0.1/veriq_test",
         public_url="http://127.0.0.1:18889",

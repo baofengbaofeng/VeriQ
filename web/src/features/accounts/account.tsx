@@ -1,6 +1,7 @@
 import { useCollectionPage } from "../../components/collection-page";
 /**
- * 账户页展示当前帐号资料和会话摘要并支持确认后吊销其他会话；切换帐号时立即清空列表并取消未完成的请求。
+ * The account page shows the current account profile and session summary and supports revoking other sessions
+ * after confirmation; switching accounts immediately clears the list and cancels unfinished requests.
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -43,7 +44,8 @@ const systemNames: Record<NonNullable<AccountSession["operatingSystem"]>, string
 };
 
 /**
- * 设备名称和可选数字版本来自服务端，旧会话缺失的部分保持占位，搜索和下载共用展示值。
+ * The device name and optional numeric versions come from the server; parts missing on older sessions keep a
+ * placeholder, and search and download share the same display values.
  */
 function sessionDevice(session: AccountSession) {
     const browser =
@@ -61,7 +63,8 @@ function sessionDevice(session: AccountSession) {
 const sessionLabel = (session: AccountSession) => tx(session.current ? "This session" : "Other session");
 
 /**
- * 会话详情与写入均由当前账号拥有。单条吊销只刷新列表，改密或吊销全部才重新探测当前认证身份。
+ * Session details and writes are owned by the current account. Revoking a single session only refreshes the list;
+ * only changing the password or revoking all sessions re-probes the current authenticated identity.
  */
 export function Account() {
     const { language } = useAppLocale();
@@ -95,7 +98,8 @@ export function Account() {
         await collection.refetch();
     };
     /**
-     * 身份切换时在布局阶段终止旧帐号的分页请求并清空结果；本地筛选与每页数量变化不重复获取会话摘要。
+     * On identity change, abort the previous account's paged requests during the layout phase and clear the
+     * results; local filtering and page-size changes do not refetch the session summary.
      */
     useLayoutEffect(() => {
         const controller = new AbortController();
@@ -103,7 +107,8 @@ export function Account() {
         return () => controller.abort();
     }, [userId]);
     /**
-     * 只有服务端确认吊销或告知目标已不存在才移除该行。读取重试独立报告，以免把刷新失败误判为吊销失败。
+     * Removes the row only when the server confirms the revocation or reports that the target no longer exists.
+     * Read retries are reported separately so a refresh failure is not mistaken for a revocation failure.
      */
     function revokeSession(target: AccountSession, trigger: HTMLButtonElement | null) {
         const active = owner.current;

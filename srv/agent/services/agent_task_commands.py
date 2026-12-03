@@ -1,4 +1,4 @@
-"""写入按原私有会话和请求身份约束的后台跟踪任务。"""
+"""Write background follow tasks scoped by the original private session and request identity."""
 
 from uuid import uuid4
 
@@ -27,7 +27,7 @@ def create_follow_task(
     mode: str,
     analyze: bool,
 ) -> AgentTaskRow:
-    """登记已授权的同空间运行，校验同一请求身份及私有任务并发上限。"""
+    """Register an authorized same-workspace run, checking request identity and task concurrency limits."""
     workspace_id = session.workspace_id
     tasks = AgentTaskRow.objects.using(alias)
     owned_tasks = tasks.filter(session_id=session.business_id)

@@ -1,4 +1,8 @@
-"""员工资源令牌先经签名与实时 introspection 验证，再进入共享数据库会话；外部网络调用不持有业务事务锁。"""
+"""Employee resource tokens are validated by signature and live introspection.
+
+After that they enter a shared database session; external network calls do not hold business
+transaction locks.
+"""
 
 from __future__ import annotations
 
@@ -22,7 +26,10 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class OAuthIdentity:
-    """验证后的员工声明绑定原始授权时间和独立授权家族，令牌刷新不得改变撤销判定所用的身份字段。"""
+    """The validated employee claims bind the original authorization time and an independent grant family.
+
+    Token refresh must not change the identity fields used for revocation decisions.
+    """
 
     user_id: str
     subject: str
@@ -34,7 +41,11 @@ class OAuthIdentity:
 
     @property
     def key(self) -> str:
-        """数据库只保存不可重放的授权指纹，分隔采用规范数组编码，避免不同字段拼接产生相同授权身份。"""
+        """The database only stores a non-replayable authorization fingerprint.
+
+        Separators use canonical array encoding, so concatenating different fields cannot produce the
+        same authorization identity.
+        """
         parts = [self.issuer, self.subject, self.grant_id]
         if self.client_id is not None:
             parts.extend(("mcp", self.client_id))
@@ -42,7 +53,11 @@ class OAuthIdentity:
 
 
 class OAuthVerifier:
-    """签名算法只接受非对称资源令牌，每次请求重新 introspection，短期公钥缓存不会把已撤销令牌缓存为有效。"""
+    """The signing algorithm only accepts asymmetric resource tokens.
+
+    Introspection runs again on every request, and the short-lived public-key cache never makes a
+    revoked token appear valid.
+    """
 
     def __init__(
         self,
@@ -51,7 +66,10 @@ class OAuthVerifier:
         client: httpx.AsyncClient | None = None,
         mcp_client_ids: tuple[str, ...] | None = None,
     ):
-        """桌面继续使用固定客户端和旧授权指纹，MCP 则把令牌的客户端标识纳入授权家族指纹。"""
+        """Desktop keeps using the fixed client and old grant fingerprint.
+
+        MCP includes the token's client identifier in the grant-family fingerprint.
+        """
         self.settings = settings
         self.client = client
         self.mcp_profile = mcp_client_ids is not None
@@ -87,7 +105,11 @@ class OAuthVerifier:
                 await client.aclose()
 
     async def verify(self, authorization: str) -> OAuthIdentity:
-        """只认明确的 Bearer 资源令牌，校验签名和当前授权后返回不可变主体，失败路径不会尝试浏览器或设备身份。"""
+        """Accept only an explicit Bearer resource token.
+
+        Return an immutable subject after validating the signature and current grant; failure paths
+        never fall back to browser or device identities.
+        """
         if not authorization.startswith("Bearer ") or not 1 <= len(authorization[7:]) <= 16384:
             raise Problem(401, "OAUTH_TOKEN_INVALID", "Employee access token required")
         token, cfg = authorization[7:], self.settings
@@ -103,7 +125,9 @@ class OAuthVerifier:
             async with self._lock:
                 matching = [key for key in self._keys if key.get("kid") == kid]
                 if time.monotonic() >= self._keys_until or not matching:
-                    # 未知 key 只能每秒刷新一次，正常缓存到期仍会取新公钥，避免伪造 kid 放大外部请求。
+                    # An unknown key triggers at most one refresh per second; normal cache expiry
+                    # still fetches new public keys, preventing forged kids from amplifying external
+                    # requests.
                     if time.monotonic() - self._last_fetch >= 1:
                         self._last_fetch = time.monotonic()
                         data = await self._json("GET", cfg.jwks_url)

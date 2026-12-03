@@ -1,5 +1,6 @@
 /**
- * 统一控制表格的搜索范围、当前页和可访问分页按钮，保留各业务表对搜索字段与服务端查询边界的控制。
+ * Unify the table's search scope, current page, and accessible pagination buttons, while keeping each business table
+ * in control of its search fields and server-side query boundary.
  */
 import { useState, type ReactNode } from "react";
 import { Button } from "./Button";
@@ -9,7 +10,8 @@ import { tx, useAppLocale } from "../i18n/locale";
 type PaginationView = { page: number; pageCount: number; setPage: (page: number) => void };
 
 /**
- * 业务页面负责授权范围、搜索条件及后端分页请求，共享表格外壳仅处理当前页的可见记录和交互控件，不推算完整集合。
+ * The business page owns authorization scope, search conditions, and backend pagination requests; the shared table
+ * shell handles only the visible rows of the current page and the interaction controls, and never infers the full set.
  */
 export type TableDataView<Row> = PaginationView & {
     rows: readonly Row[];
@@ -21,7 +23,8 @@ export type TableDataView<Row> = PaginationView & {
 };
 
 /**
- * 调用方逐列声明可下载的展示值，表格外壳不会从记录对象、隐藏单元格或业务操作入口取值。
+ * The caller declares downloadable display values per column; the table shell never takes values from the record
+ * object, hidden cells, or business action entries.
  */
 export type TableExportColumn<Row> = {
     label: string;
@@ -31,8 +34,10 @@ export type TableExportColumn<Row> = {
 const standardPageSizes = [5, 10, 20, 25, 50, 100];
 
 /**
- * 文本前置的公式标记、制表符或回车换行会被电子表格作特殊解释，导出时保留原值并用文本前缀阻断公式执行。
- * 数字与布尔值由受控列提供，负数按数字保留。所有字段统一转义，确保逗号、引号和换行不能分裂单元格。
+ * A leading formula marker, tab, or carriage-return/newline in text is interpreted specially by spreadsheets; export
+ * preserves the original value and uses a text prefix to block formula execution.
+ * Numbers and booleans are supplied by the controlled columns, and negative numbers are kept as numbers. All fields
+ * are escaped uniformly so commas, quotes, and line breaks cannot split a cell.
  */
 function csvCell(value: ReturnType<TableExportColumn<never>["value"]>) {
     const text = String(value ?? "");
@@ -41,7 +46,8 @@ function csvCell(value: ReturnType<TableExportColumn<never>["value"]>) {
 }
 
 /**
- * 按当前页顺序生成工作表可读取的 UTF-8 编码文件。下载由浏览器处理，本地路径和文件系统权限留在宿主。
+ * Generate a UTF-8 encoded file readable by spreadsheet applications, in current-page order. The browser handles the
+ * download; local paths and file system permissions remain with the host.
  */
 function downloadTablePage<Row>(label: string, rows: readonly Row[], columns: readonly TableExportColumn<Row>[]) {
     const lines = [
@@ -60,13 +66,16 @@ function downloadTablePage<Row>(label: string, rows: readonly Row[], columns: re
     link.href = url;
     link.download = `${filename}.csv`;
     link.click();
-    // 下载由宿主异步开始，等点击事件返回后再释放文件地址，同时避免每次导出都留下未释放的对象。
+    // The host starts the download asynchronously; release the file URL after the click event returns, while also
+    // avoiding an unreleased object left behind by every export.
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /**
- * 全站数据表使用统一工具栏、原生表格和页脚。布局不定义业务列，也不替调用方决定需要分页的查询范围。
- * 筛选菜单和重置入口可放到搜索与下载之间，其它表保留原工具栏和既有独立筛选行。
+ * Data tables across the site use a unified toolbar, native table, and footer. The layout does not define business
+ * columns, nor does it decide for the caller which query scope needs pagination.
+ * A filter menu and reset entry can be placed between search and download; other tables keep the original toolbar and
+ * existing standalone filter row.
  */
 export function DataTable<Row>({
     label,
@@ -106,7 +115,9 @@ export function DataTable<Row>({
     const format = new Intl.NumberFormat(language);
     const start = view.rows.length ? (view.page - 1) * view.pageSize + 1 : 0;
     const end = start ? start + view.rows.length - 1 : 0;
-    // 匹配总数由可信数据源连同当前页一并返回，即使当前请求越界也保留真实总量，前端不能以当前记录数猜测集合大小。
+    // The match total is returned together with the current page by the trusted data source; even when the current
+    // request is out of range, the true total is preserved, and the frontend must not guess the set size from the
+    // current row count.
     const count = view.filteredCount;
     const summary = {
         first: format.format(start),
@@ -188,7 +199,8 @@ export function DataTable<Row>({
 }
 
 /**
- * 搜索框以调用方给出的字段描述作为可访问名称，同时沿用控制台搜索图标和输入框样式，供多表页面区分各自的搜索框。
+ * The search field uses the caller-provided field description as its accessible name and reuses the console search
+ * icon and input styling, so multi-table pages can distinguish their search fields.
  */
 export function TableSearch({
     label,
@@ -220,7 +232,8 @@ export function TableSearch({
 }
 
 /**
- * 分页按钮依据后端返回的真实总页数生成，按需显示指定页码输入，不要求先遍历或缓存此前所有页面。
+ * Pagination buttons are generated from the real total page count returned by the backend and show a specific-page
+ * input as needed, without requiring a walk or cache of all previous pages first.
  */
 export function TablePagination({
     view: { page, pageCount, setPage },

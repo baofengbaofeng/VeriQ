@@ -4,7 +4,8 @@ import schema from "@veriq/contracts/schemas/platform-v1.schema.json";
 const validRoles: ReadonlySet<string> = new Set(schema.$defs.LocatorV1.oneOf[1]!.properties.role!.enum);
 
 /**
- * 仅从 DOM 结构推导录制所需的常见角色，不读取控件原值或近似可访问名称；完整角色范围由契约下拉提供。
+ * Derives only the common roles needed by recording from the DOM structure, without reading control values or
+ * approximate accessible names; the full role range is provided by the contract dropdown.
  */
 export function elementRole(element: Element): string | undefined {
     const explicit = element
@@ -67,8 +68,10 @@ const unsafeText = [
 ].join(",");
 
 /**
- * 只读取静态文本节点，不触碰表单 value。不能安全完成全树计数时沿用 10001 哨兵，禁止误报唯一定位。
- * 文本归一化、最内层匹配及 label 优先级与锁定的 Playwright 版本一致，由真实 Electron 对照验收。
+ * Reads only static text nodes and never touches form value. When whole-tree counting cannot be completed safely, the
+ * 10001 sentinel is retained, forbidding a false report of a unique match.
+ * Text normalization, innermost matching, and label precedence match the pinned Playwright version and are validated
+ * against real Electron.
  */
 export function recordingCandidates(
     event: Event,
@@ -133,7 +136,8 @@ export function recordingCandidates(
             matches: roleIncomplete ? 10001 : roleMatches,
         });
 
-    // 结构定位只保留 HTML 标签与同类型兄弟序号，不拼接 id、name、value 等可能回显凭据的页面属性。
+    // Structural location keeps only HTML tags and same-type sibling indices, never concatenating page attributes such
+    // as id, name, or value that might echo credentials.
     const parts: { tag: string; index: number }[] = [];
     let structureBudget = 10000;
     for (let node: Element | null = target; node; node = node.parentElement) {

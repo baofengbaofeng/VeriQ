@@ -1,4 +1,7 @@
-"""在 Django 完成模型注册后绑定实际控制面路由，为每个实例保留数据库连接、认证来源与响应收尾任务。"""
+"""Bind the actual control-plane routes after Django finishes model registration, keeping the database connection.
+
+Authentication source, and response finishing tasks per instance.
+"""
 
 import asyncio
 from collections.abc import Callable
@@ -73,7 +76,10 @@ from srv.workspaces.service_account_drf import service_account_views
 
 @dataclass
 class NativeViews:
-    """保存每个控制面实例独立的数据库、授权和回调，使已经开始的写入在客户端离开后沿用原实例完成结算。"""
+    """Store the database, authorization, and callbacks independent to each control-plane instance.
+
+    A write already started can finish settlement on the original instance after the client leaves.
+    """
 
     settings: Settings
     database: Database
@@ -83,7 +89,10 @@ class NativeViews:
     callbacks: dict[tuple[str, str], Callable[..., Response]]
 
     def verify_operations(self, registered: list[tuple[str, str, tuple[str, ...]]]) -> None:
-        """在 ASGI 开始监听之前比较登记操作与原生回调的完整集合，缺少实现或方法越出登记范围都会终止启动。"""
+        """Compare the full set of registered operations with native callbacks before ASGI starts listening.
+
+        A missing implementation or a method outside the registered range stops startup.
+        """
         expected = {(action, method) for _, action, methods in registered for method in methods}
         if expected != self.callbacks.keys():
             missing = ", ".join(
@@ -102,7 +111,10 @@ class NativeViews:
             log("_undef", "control.response_failed", level=ERROR, error_type=type(error).__name__)
 
     def operation_route(self, action: str, methods: tuple[str, ...]) -> Callable[..., Any]:
-        """将原生处理器绑定为 ASGI 回调，沿用正文上限与拒绝审计，并确保已开始的事务使用原请求身份结算。"""
+        """Bind the native handler as an ASGI callback, reusing the body limit and rejection audit.
+
+        Ensuring a started transaction settles with the original request identity.
+        """
         views = {method: self.callbacks[action, method] for method in methods}
 
         def body_limit(method: str) -> int:
@@ -159,7 +171,8 @@ class NativeViews:
                     delivery_aborted.set()
                 raise
 
-        # Django 注册的是可调用对象，ASGI 请求读取和契约校验从对象属性获取当前路由的可信元数据。
+        # Django registers a callable; ASGI request reading and contract validation obtain trusted metadata for the
+        # current route from object attributes.
         setattr(registered_view, "methods", frozenset(methods))
         setattr(registered_view, "native_methods", frozenset(views))
         setattr(registered_view, "action", action)
@@ -173,7 +186,10 @@ def build_native_views(
     components: dict[str, Any],
     active_tasks: set[asyncio.Task[Any]],
 ) -> NativeViews:
-    """以已经登记的 Django 模型构造原生视图及实例依赖，通知后台读取与当前控制面使用同一数据库别名。"""
+    """Construct native views and instance dependencies from already-registered Django models.
+
+    Background notification reading uses the same database alias as the current control plane.
+    """
     alias = orm_alias(settings)
     watcher = components["notification_watcher"]
     callbacks = {

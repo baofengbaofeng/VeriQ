@@ -1,6 +1,8 @@
-"""制品存储以工作区、摘要及发布代际定位对象，文件与 S3 后端执行相同的完整性检查和退役屏障。
+"""Artifact storage locates objects by workspace, digest, and publish incarnation.
 
-下载服务复核当前工作区权限与尝试关联，离线制品还须匹配导入清单中的单条声明。
+The file and S3 backends perform the same integrity checks and retirement barriers. The download
+service rechecks current workspace permission and attempt association; offline artifacts must also
+match a single declaration in the import manifest.
 """
 
 import asyncio
@@ -19,31 +21,51 @@ RAW_KINDS = {"TRACE", "HTML", "SCREENSHOT", "DOWNLOAD", "LOG", "JUNIT"}
 
 
 class OfflineArtifactReference(Protocol):
-    """以同一项的路径、摘要、大小和种类识别离线证据，上传和清单仅在四个字段都一致时建立关联。"""
+    """Identify offline evidence by the same item's path, digest, size, and kind.
+
+    Uploads and manifests associate only when all four fields match.
+    """
 
     @property
     def path(self) -> str:
-        """返回条目在离线证据清单声明的路径拼写，用于与上传记录匹配，实体存储仍由摘要键定位。"""
+        """Return the path spelling declared by the item in the offline evidence manifest.
+
+        It matches upload records, while physical storage is still located by the digest key.
+        """
         ...
 
     @property
     def sha256(self) -> str:
-        """返回清单或上传记录的内容摘要，使同一路径被替换后仍须匹配该证据声明所指向的原始字节。"""
+        """Return the content digest from the manifest or upload record.
+
+        Even if the same path is replaced, it must still match the original bytes the evidence
+        declaration points to.
+        """
         ...
 
     @property
     def size_bytes(self) -> int:
-        """返回清单声明或上传核验得到的字节数，用来确认引用所期待的完整内容及读取时需要的边界。"""
+        """Return the byte count declared by the manifest or verified on upload.
+
+        It confirms the full content the reference expects and the boundaries needed when reading.
+        """
         ...
 
     @property
     def kind(self) -> str:
-        """返回条目声明的制品类型，使同一路径和内容用于另一类证据时仍需与相应清单记录分别匹配。"""
+        """Return the artifact kind declared by the item.
+
+        If the same path and content serve another evidence kind, it must still match the
+        corresponding manifest record separately.
+        """
         ...
 
 
 def listed_offline_artifact(document: dict[str, Any], upload: OfflineArtifactReference) -> bool:
-    """确认同一清单项同时对应上传路径、摘要、大小和类型，再允许离线导入把该上传关联到指定尝试。"""
+    """Confirm one manifest item matches upload path, digest, size, and kind together.
+
+    Offline import may then associate that upload with the given attempt.
+    """
     return any(
         file["path"] == upload.path
         and file["sha256"] == upload.sha256
@@ -54,7 +76,10 @@ def listed_offline_artifact(document: dict[str, Any], upload: OfflineArtifactRef
 
 
 def key(workspace: str, digest: str, incarnation: str | None = None) -> str:
-    """仅从规范工作区 UUID、十六进制摘要及可选发布代际构造对象键，兼顾工作区隔离与代际区分。"""
+    """Build the object key only from the canonical workspace UUID, hex digest, and optional incarnation.
+
+    This provides both workspace isolation and incarnation separation.
+    """
     if str(UUID(workspace)) != workspace or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("INVALID_ARTIFACT_KEY")
     if incarnation is not None and str(UUID(incarnation)) != incarnation:
@@ -63,41 +88,68 @@ def key(workspace: str, digest: str, incarnation: str | None = None) -> str:
 
 
 def verify(content: bytes, digest: str, size: int) -> bytes:
-    """读写共用内容核验，只有大小在约定上限内且实际字节数与 SHA-256 均匹配时才返回原始字节。"""
+    """Shared read/write content verification for artifact bytes.
+
+    Raw bytes are returned only when the size is within the agreed limit and both the actual byte
+    count and SHA-256 match.
+    """
     if size > MAX_FILE or len(content) != size or sha256(content).hexdigest() != digest:
         raise ValueError("INVALID_ARTIFACT_BYTES")
     return content
 
 
 class ArtifactStore(Protocol):
-    """文件与对象存储共用工作区和代际身份，调用方依据发布状态决定读取、删除或写入退役屏障。"""
+    """File and object storage share workspace and incarnation identity.
+
+    Callers decide whether to read, delete, or write a retirement barrier based on publish state.
+    """
 
     async def put(
         self, workspace: str, digest: str, content: bytes, incarnation: str | None = None
     ) -> None:
-        """在指定工作区和代际写入已匹配摘要的字节，重复写入同一对象时继续核验已存在的内容。"""
+        """Write digest-matched bytes to the given workspace and incarnation.
+
+        Repeated writes to the same object continue verifying the existing content.
+        """
         ...
 
     async def read(
         self, workspace: str, digest: str, size: int, incarnation: str | None = None
     ) -> bytes:
-        """读取指定代际的内容并重新核对声明大小及摘要，调用方只有收到通过复核的字节才可继续响应。"""
+        """Read the given incarnation and recheck the declared size and digest.
+
+        The caller may continue responding only after receiving verified bytes.
+        """
         ...
 
     async def delete(self, workspace: str, digest: str, incarnation: str | None = None) -> None:
-        """只删除调用方指定工作区和代际的实体对象，允许维护任务安全重试已经不存在的相同对象键。"""
+        """Delete only the physical object for the caller-specified workspace and incarnation.
+
+        Maintenance tasks may safely retry the same object key after it no longer exists.
+        """
         ...
 
     async def retire(self, workspace: str, digest: str, incarnation: str | None = None) -> None:
-        """在原代际键上保留可验证的空对象屏障，使迟到的条件写入无法重新创建已退役的真实制品。"""
+        """Keep a verifiable empty-object barrier at the original incarnation key.
+
+        A late conditional write can then not recreate a retired real artifact.
+        """
         ...
 
 
 class FileArtifactStore:
-    """本地后端用私有工作区目录保存制品，写入和退役都先同步副本，再原子更新相应代际的目标键。"""
+    """The local backend stores artifacts in private workspace directories.
+
+    Writes and retirements sync a copy first, then atomically update the target key for the
+    incarnation.
+    """
 
     def __init__(self, root: Path, volume_id: str | None = None):
-        """保存绝对存储根和确认的卷身份，后续访问在拼接工作区对象键前核对该卷仍为安装所绑定。"""
+        """Store the absolute storage root and confirmed volume identity.
+
+        Later access checks that the volume is still bound to the installation before joining
+        workspace object keys.
+        """
         self.root = root.absolute()
         self.volume_id = volume_id
 
@@ -110,7 +162,11 @@ class FileArtifactStore:
         return path
 
     def check_retired(self, workspace: str, digest: str, incarnation: str | None) -> None:
-        """升级绑定前逐代核对已经完成删除的对象仍有零字节退役屏障，防止缺失历史的目录成为安装的权威卷。"""
+        """Before upgrading the binding, check every deleted incarnation still has a zero-byte retirement barrier.
+
+        This prevents a directory with missing history from becoming the installation's authoritative
+        volume.
+        """
         path = self._path(workspace, digest, incarnation)
         if not path.is_file() or path.stat().st_size != 0:
             raise ValueError("Missing retired artifact barrier")
@@ -118,7 +174,10 @@ class FileArtifactStore:
     async def put(
         self, workspace: str, digest: str, content: bytes, incarnation: str | None = None
     ) -> None:
-        """先校验内容并同步临时文件，再用排他链接发布目标，目标已存在时重新核对它的实际字节。"""
+        """First verify content and sync a temporary file, then publish the target with an exclusive link.
+
+        If the target already exists, recheck its actual bytes.
+        """
         verify(content, digest, len(content))
 
         def write() -> None:
@@ -147,23 +206,32 @@ class FileArtifactStore:
     async def read(
         self, workspace: str, digest: str, size: int, incarnation: str | None = None
     ) -> bytes:
-        """在核对卷与路径后读取至多期望大小再加一字节，确保尾部追加内容与摘要或大小不符都会拒绝。"""
+        """After checking the volume and path, read at most the expected size plus one byte.
+
+        Appended trailing content that mismatches the digest or size is always rejected.
+        """
         return await asyncio.to_thread(self.read_verified, workspace, digest, size, incarnation)
 
     def read_verified(
         self, workspace: str, digest: str, size: int, incarnation: str | None = None
     ) -> bytes:
-        """同步验证同一存储实例的文件边界、长度及内容摘要。"""
+        """Synchronously verify the file boundary, length, and content digest for the same storage instance."""
         path = self._path(workspace, digest, incarnation)
         with path.open("rb") as stream:
             return verify(stream.read(min(size, MAX_FILE) + 1), digest, size)
 
     async def delete(self, workspace: str, digest: str, incarnation: str | None = None) -> None:
-        """维护任务按工作区和代际删除本地制品对象，目标已经缺失时视为成功，允许安全重试同一任务。"""
+        """Maintenance deletes local artifact objects by workspace and incarnation.
+
+        A missing target counts as success, allowing safe retry of the same task.
+        """
         await asyncio.to_thread(self._path(workspace, digest, incarnation).unlink, missing_ok=True)
 
     async def retire(self, workspace: str, digest: str, incarnation: str | None = None) -> None:
-        """将已同步的零字节屏障原子替换到原代际目标并同步父目录，保留迟到写入仍能观察到的对象键。"""
+        """Atomically replace the original incarnation target with the synced zero-byte barrier.
+
+        The parent directory is synced, keeping the object key observable to late writes.
+        """
 
         def barrier() -> None:
             path = self._path(workspace, digest, incarnation)
@@ -185,27 +253,34 @@ class FileArtifactStore:
 
 
 class S3ArtifactStore:
-    """S3 兼容后端，对象键隔离 Workspace，delete/retire 映射对象生命周期操作。
+    """S3-compatible backend; object keys isolate Workspace, and delete/retire map object lifecycle operations.
+
     S3ArtifactStore
 
-    处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载 Trace。
+    Report or evidence access: raw artifact and structured report permissions must be checked separately to prevent
+    unauthorized Trace downloads.
     """
 
     def __init__(self, bucket: str, endpoint: str | None = None, region: str = "us-east-1"):
-        """保存 bucket、endpoint 与 region，惰性创建客户端以免无配置崩溃。
+        """Store bucket, endpoint, and region; create the client lazily to avoid crashing without configuration.
+
         __init__
 
-        处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载 Trace。
+        Report or evidence access: raw artifact and structured report permissions must be checked separately to prevent
+        unauthorized Trace downloads.
         """
         self.bucket, self.endpoint, self.region = bucket, endpoint, region
         self._client: Any = None
 
     @property
     def client(self) -> Any:
-        """构造 boto3 客户端；endpoint 可用于兼容实现与本地测试。client
-        处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载
+        """Build the boto3 client lazily for the configured bucket.
 
-        Trace。
+        endpoint may serve compatible implementations and local tests. client
+        Report or evidence access: raw artifact and structured report permissions must be checked
+        separately to prevent unauthorized
+
+        Trace downloads.
         """
         if self._client is None:
             import boto3
@@ -227,10 +302,11 @@ class S3ArtifactStore:
     async def put(
         self, workspace: str, digest: str, content: bytes, incarnation: str | None = None
     ) -> None:
-        """校验后上传对象，键含 Workspace 与 digest，可选 incarnation 后缀。put
-        处理报告或证据访问：原始制品与结构化报告权限需分开校验，
+        """Upload the object after verification under the caller's fixed key.
 
-        避免越权下载 Trace。
+        The key contains Workspace and digest with an optional incarnation suffix. put
+        Report or evidence access: raw artifact and structured report permissions must be checked
+        separately to prevent unauthorized Trace downloads.
         """
         from botocore.exceptions import ClientError
 
@@ -265,20 +341,27 @@ class S3ArtifactStore:
     async def read(
         self, workspace: str, digest: str, size: int, incarnation: str | None = None
     ) -> bytes:
-        """下载对象并复验摘要大小，不匹配则视为损坏，S3ArtifactStore.read 遵守本文件边界，失败返回稳定 Problem。read
-        处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载
+        """Download the object and reverify digest and size; a mismatch counts as corruption.
 
-        Trace。
+        S3ArtifactStore.read follows this file's boundary and returns a stable Problem on failure. read
+        Report or evidence access: raw artifact and structured report permissions must be checked
+        separately to prevent unauthorized
+
+        Trace downloads.
         """
         return await asyncio.to_thread(
             self._read, key(workspace, digest, incarnation), digest, size
         )
 
     async def delete(self, workspace: str, digest: str, incarnation: str | None = None) -> None:
-        """删除对象键；不存在视为幂等成功，S3ArtifactStore.delete 遵守本文件边界，失败返回稳定 Problem。delete
-        处理报告或证据访问：原始制品与结构化报告权限需分开校验，避免越权下载
+        """Delete the object key; absence counts as idempotent success.
 
-        Trace。
+        S3ArtifactStore.delete follows this file's boundary and returns a stable Problem on failure.
+        delete
+        Report or evidence access: raw artifact and structured report permissions must be checked
+        separately to prevent unauthorized
+
+        Trace downloads.
         """
         await asyncio.to_thread(self._mutate, "delete", key(workspace, digest, incarnation))
 
@@ -296,5 +379,8 @@ class S3ArtifactStore:
                 )
 
     async def retire(self, workspace: str, digest: str, incarnation: str | None = None) -> None:
-        """在原代际对象键写入零字节及退役元数据，使迟到的条件写入仍能观察到占位并拒绝覆盖。"""
+        """Write zero bytes and retirement metadata at the original incarnation key.
+
+        A late conditional write still observes the placeholder and refuses to overwrite.
+        """
         await asyncio.to_thread(self._mutate, "retire", key(workspace, digest, incarnation))

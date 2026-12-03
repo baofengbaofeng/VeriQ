@@ -1,4 +1,4 @@
-"""登记 Django 控制面操作、静态安装库存和应用服务。"""
+"""Register Django control-plane operations, the static installation inventory, and application services."""
 
 from typing import Any
 
@@ -15,7 +15,7 @@ from srv.config.settings import Settings
 
 
 def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
-    """登记公共操作的唯一路径、动作和允许方法。"""
+    """Register the unique paths, actions, and allowed methods of public operations."""
     return [
         ("/health/live", "public-live", ("GET",)),
         ("/health/ready", "public-ready", ("GET",)),
@@ -467,7 +467,7 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
 def application_components(
     settings: Settings, db: Database, delivery: Delivery | None = None
 ) -> dict[str, Any]:
-    """装配生产静态预检、身份验证与应用生命周期服务。"""
+    """Assemble production static preflight, authentication, and application lifecycle services."""
     published_site = load_published_site(settings)
     delivery = delivery or (SMTPDelivery(settings) if settings.smtp_host else None)
     return {

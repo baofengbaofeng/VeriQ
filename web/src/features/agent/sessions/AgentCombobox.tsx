@@ -1,5 +1,6 @@
 /**
- * 模型和会话选择器复用共享组合框，Agent 层为它提供失败重试提示、加载信息和对应的列表空态。
+ * The model and session selectors reuse the shared combobox, and the Agent layer supplies failure retry prompts,
+ * loading information, and the corresponding empty-list state.
  */
 import type { ComponentProps } from "react";
 import { SearchCombobox } from "../../../components/SearchCombobox";

@@ -1,5 +1,7 @@
 /*
- * 资料页与个人菜单按 TailAdmin 的布局和色板显示，字号继续遵循管理台规范；这些样式只由 Web 入口载入。
+ * The profile page and personal menu are displayed with TailAdmin's layout and color palette, and
+ * font sizes continue to follow the console specification; these styles are loaded only by the Web
+ * entry.
  */
 :root {
     --vq-surface: #fff;
@@ -255,7 +257,8 @@
     color: #fda29b;
 }
 /*
- * 窄视口将语言选项排在触发项下方，使手指或指针从入口移到选项时无需跨过其他行；父菜单负责滚动。
+ * At narrow viewports, language options are placed below the trigger item so a finger or pointer
+ * moving from the entry to an option does not cross other rows; the parent menu handles scrolling.
  */
 .vq-language-inline > [data-radix-popper-content-wrapper] {
     position: static !important;
@@ -418,7 +421,9 @@
 }
 
 /*
- * 根节点同时容纳 Web 路由与挂在文档主体的菜单、抽屉和确认框。交互颜色独立于正文，保持高亮、只读和错误可辨。
+ * The root node hosts both the Web routes and menus, drawers and confirm dialogs attached to the
+ * document body. Interaction colors are independent of body text, keeping highlight, read-only and
+ * error states distinguishable.
  */
 :root[data-theme="dark"] {
     --vq-surface: #1d2939;
@@ -443,7 +448,8 @@
     background: var(--vq-canvas);
 }
 /*
- * 暗色下侧栏与头部改用更深的表面色，并继续沿用统一的边框色，避免浅色卡片在画布上形成刺眼的亮带。
+ * In dark mode the sidebar and header switch to a deeper surface color while continuing to use the
+ * unified border color, preventing light cards from forming harsh bright bands on the canvas.
  */
 [data-theme="dark"] .vq-sidebar {
     background: var(--vq-surface);
@@ -453,7 +459,8 @@
     border-color: var(--vq-border);
 }
 /*
- * 品牌字标在暗色下切换为浅色版本，主侧栏与访客头部共用同一作用域，避免折叠态或头部出现反色图标。
+ * The brand wordmark switches to a light version in dark mode; the main sidebar and guest header
+ * share the same scope, preventing inverted icons in the collapsed state or header.
  */
 [data-theme="dark"] .vq-sidebar-brand .vq-brand-light {
     display: none;
@@ -465,7 +472,8 @@
     background: var(--vq-canvas);
 }
 /*
- * 管理台的卡片和表头分别使用表面色与轨道色，暗色模式下层次仍与浅色模式一致，行悬停沿用现有颜色令牌。
+ * Console cards and table headers use the surface and rail colors respectively; the hierarchy in
+ * dark mode still matches light mode, and row hover uses existing color tokens.
  */
 [data-theme="dark"] .vq-shell .panel {
     background: var(--vq-surface);
@@ -512,7 +520,8 @@
     background: #3641f5;
 }
 /*
- * 深色账户菜单中的注销项沿用危险操作的红色悬停底色，限定实际指针模式以免覆盖方向键导航的统一焦点填色。
+ * The sign-out item in the dark account menu keeps the danger action's red hover background, scoped
+ * to actual pointer mode so it does not override the unified focus fill used by arrow-key navigation.
  */
 [data-theme="dark"] :is(.vq-danger, .vq-btn-danger, [role="alert"]),
 :root[data-theme="dark"][data-vq-pointer-menu]
@@ -569,7 +578,8 @@
     color: #fda29b;
 }
 /*
- * 暗色画布会吞没浅色投影，因此卡片和浮层使用有更高不透明度的阴影，保持原有的表面层级和可辨识边缘。
+ * The dark canvas swallows light shadows, so cards and overlays use shadows with higher opacity,
+ * preserving the original surface hierarchy and distinguishable edges.
  */
 [data-theme="dark"] .panel {
     box-shadow: 0 1px 2px rgb(0 0 0 / 24%);
@@ -590,7 +600,8 @@
 }
 
 /*
- * 工作区切换使用 TailAdmin 的轮廓按钮和浮层行；名称可缩短，图标操作保留原生标题与可访问名称。
+ * The workspace switcher uses TailAdmin's outline button and overlay rows; the name can be shortened,
+ * while icon actions keep native titles and accessible names.
  */
 .vq-workspace-caption {
     flex: none;
@@ -687,7 +698,8 @@
 }
 
 /*
- * 工作区设置沿用 TailAdmin 的图标下划线变体；窄屏允许标签文字折行，键盘焦点仍使用 Web 的中性轮廓。
+ * Workspace settings follow TailAdmin's icon underline variant; narrow screens allow label text to
+ * wrap, while keyboard focus still uses the Web neutral outline.
  */
 .vq-settings-tabs {
     display: flex;

@@ -1,4 +1,7 @@
-"""在领域事务内写入通知事件、即时受众和收件箱版本，使其他节点只读取与已提交业务相符的状态。"""
+"""Write notification events, immediate audiences, and inbox versions within the domain transaction.
+
+Other nodes read state consistent with committed business.
+"""
 
 from collections.abc import Iterable
 from datetime import datetime, timedelta
@@ -17,7 +20,10 @@ from srv.workspaces.models import MemberRow, WorkspaceRow
 
 
 def invalidate_member_inbox(alias: str, actor: str, user_id: str) -> None:
-    """在业务事务内推进相关成员已存在的收件箱版本，通知其他节点的订阅者重新读取当前可见范围。"""
+    """Advance the revision of an existing inbox for the relevant member within the business transaction.
+
+    Prompting subscribers on other nodes to re-read the current visible scope.
+    """
     InboxRow.objects.using(alias).filter(user_id=user_id).update(
         revision=F("revision") + 1, updated_by=actor
     )
@@ -32,7 +38,10 @@ def publish_immediate_notification(
     payload: dict[str, Any],
     recipients: Iterable[str],
 ) -> None:
-    """调用方持有安装锁时登记新事件、当时的受众以及各自的通知序号，重复同一来源时复用已有记录。"""
+    """When the caller holds the installation lock, register the new event, the audience at that time.
+
+    Their notification sequences; reuse existing records for the same source.
+    """
     events = NotificationEventRow.objects.using(alias)
     if events.filter(workspace_id=workspace_id, kind=kind, subject_id=subject_id).exists():
         return
@@ -98,7 +107,10 @@ def record_agent_reply(
     turn_id: str,
     reply: str | None,
 ) -> None:
-    """将已结算回复登记为私人待投递事件，使用数据库 UTC 留出客户端确认已看到回复的时间。"""
+    """Register the settled reply as a private pending-delivery event.
+
+    Use database UTC to leave time for the client to confirm it has seen the reply.
+    """
     if not reply:
         return
     events = NotificationEventRow.objects.using(alias)
@@ -130,14 +142,20 @@ def record_agent_reply(
 
 
 def record_run_finished(alias: str, actor: str, workspace: WorkspaceRow, run: RunRow) -> None:
-    """计划运行的终态随当时具有查看权限的接收范围一起提交，通知内容保留已归约的运行结论。"""
+    """The terminal state of a plan run is committed together with the recipient scope that had view permission at the.
+
+    Time; the notification payload preserves the reduced run outcome.
+    """
     _record_run_event(alias, actor, workspace, run, "RUN_FINISHED")
 
 
 def record_run_transition(
     alias: str, actor: str, workspace: WorkspaceRow, run: RunRow, previous: str
 ) -> None:
-    """计划首次领取和到达终态时写入对应通知，业务状态与当时的接收范围通过同一 MySQL 事务落账。"""
+    """Write the corresponding notification on the plan's first claim and when reaching a terminal state.
+
+    The business state and the recipient scope at that time are recorded in the same MySQL transaction.
+    """
     if previous == run.state:
         return
     if run.state == "RUNNING" and previous == "QUEUED":

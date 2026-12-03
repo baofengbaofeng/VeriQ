@@ -1,4 +1,7 @@
-"""从冻结资源和已核验编译溯源构造运行请求，按当前授权选择 Runtime 并保存快照及测试作业。"""
+"""Build run requests from frozen resources and verified compilation provenance.
+
+Select Runtime under current authorization and save the snapshot and test jobs.
+"""
 
 import json
 from collections.abc import Awaitable, Callable
@@ -40,7 +43,10 @@ from srv.workspaces.models import WorkspaceRow
 
 @dataclass(frozen=True)
 class RunQueue:
-    """收纳本次入队的工作区、发起身份和计划上下文，筛选资源和设备时沿用相同数据库别名与范围。"""
+    """Hold this enqueue's workspace, initiating identity, and plan context.
+
+    Resource and device filtering reuse the same database alias and scope.
+    """
 
     alias: str
     actor: str
@@ -53,12 +59,18 @@ class RunQueue:
 
     @property
     def workspace_id(self) -> str:
-        """返回入队固定的工作区业务编号，资源查找、制品键和运行记录沿用已经授权的同一工作区。"""
+        """Return the workspace business ID fixed at enqueue time.
+
+        Resource lookup, artifact keys, and run records reuse the same authorized workspace.
+        """
         return self.workspace.business_id
 
     @property
     def token_id(self) -> str:
-        """以服务令牌业务编号标记机器发起的运行，员工请求返回空值，持久化时同时记录该字段是否存在。"""
+        """Mark machine-initiated runs with the service token business ID.
+
+        Employee requests return None; persistence also records whether the field exists.
+        """
         return self.bearer.token.business_id if self.bearer is not None else ""
 
     def _artifact(self, digest: str) -> ArtifactRow:
@@ -70,7 +82,10 @@ class RunQueue:
         )
 
     def version(self, version_id: str) -> ResourceVersionRow:
-        """在已经授权的工作区内按业务编号取冻结版本，缺失和超出工作区范围均用相同查询失败响应。"""
+        """Fetch the frozen version by business ID in the authorized workspace.
+
+        Missing and out-of-workspace versions use the same query failure response.
+        """
         version = (
             ResourceVersionRow.objects.using(self.alias)
             .filter(workspace_id=self.workspace_id, business_id=version_id)
@@ -81,7 +96,10 @@ class RunQueue:
         return version
 
     def runtimes(self, ids: list[str]) -> list[RuntimeRow]:
-        """根据员工或计划服务令牌校验每个请求设备的当前派发许可，返回仍符合该主体和工作区的设备。"""
+        """Check each requested device's current dispatch permission for an employee or plan service token.
+
+        Return devices still valid for that principal and workspace.
+        """
         if self.bearer is None:
             return check_runtime_dispatch(self.alias, self.initiator, self.workspace, ids)
         assert self.plan is not None
@@ -307,7 +325,7 @@ class RunQueue:
         *,
         runtimes: list[RuntimeRow] | None = None,
     ) -> RunRow:
-        """在安装锁中完成全局容量、冻结读取、运行和全部作业入队。"""
+        """Complete global capacity, frozen reads, run creation, and all job enqueue under the installation lock."""
         if RunRow.objects.using(self.alias).exclude(state="FINISHED").count() >= 10:
             raise Problem(429, "RUN_LIMIT", "At most ten unfinished Runs are admitted")
         dispatch = self._dispatch(data, runtimes)
@@ -371,7 +389,11 @@ class RunQueue:
         return run
 
     def skip(self, data: dict[str, Any], key: str, fingerprint: str, location: str) -> RunRow:
-        """以请求和计划修订生成重叠跳过快照，创建带原请求幂等身份的终态运行，供调度方查回结果。"""
+        """Generate the overlap-skipped snapshot from the request and plan revision.
+
+        Create the terminal run with the original request's idempotent identity so the scheduler can
+        retrieve the result.
+        """
         assert self.plan is not None
         snapshot = self._store({"request": data, "planRevision": self.plan.revision})
         return self._new_run(

@@ -6,8 +6,10 @@ import { ProcessSupervisor } from "../src/execution/processes.ts";
 import { workerEnvironment } from "../src/execution/worker-environment.ts";
 
 /**
- * 实际原生监管器启动一个只观察环境的 Node worker，验证可见连接穿过既有 fresh-env 边界且任意父环境秘密没有被继承；本机
- * 此例不声称浏览器可见窗口成功，完整 Chromium 窗口另由专门 CI 实证。
+ * The actual native supervisor launches a Node worker that only observes the environment, verifying that the
+ * visible connection crosses the existing fresh-env boundary and that no parent environment secrets are
+ * inherited; this case does not claim a visible browser window succeeds locally, and a full Chromium window is
+ * proven separately by dedicated CI.
  */
 test("supervised visible worker receives only trusted display connection fields", async () => {
     const root = await mkdtemp("/tmp/veriq-display-env-");
@@ -41,8 +43,9 @@ test("supervised visible worker receives only trusted display connection fields"
 });
 
 /**
- * 无头执行不携带桌面显示授权，可见模式只认可本机 X11 显示编号与有界绝对 authority 路径；远程显示地址、控制字符和相对路
- * 径在进程启动前失败，避免把新选项扩展成通用环境注入。
+ * Headless execution carries no desktop display authorization; visible mode accepts only a local X11 display
+ * number and a bounded absolute authority path, and remote display addresses, control characters, and relative
+ * paths fail before process startup, so the new option does not expand into general environment injection.
  */
 test("display environment rejects unsupported connection input and omits it in headless mode", () => {
     const headless = workerEnvironment("/tmp/run", "/tmp/run/provider.mjs", true, {

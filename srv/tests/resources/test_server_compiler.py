@@ -1,4 +1,7 @@
-"""服务端编译执行器在启动 Node 前核查批准发行的全部文件，失败时保留可供作业协调器处理的稳定错误码。"""
+"""The server compilation executor checks all files of the approved release before starting Node.
+
+Retaining stable error codes the job coordinator can handle on failure.
+"""
 
 from hashlib import sha256
 import json
@@ -9,7 +12,11 @@ from srv.config.settings import Settings, load_settings
 
 
 def test_release_roots_preserve_frozen_engine_versions(tmp_path, monkeypatch):
-    """明确配置多版本目录后，历史作业只读取其冻结版本的目录，当前版本还能使用单发行路径完成过渡。"""
+    """After explicitly configuring multi-version directories.
+
+    Historical jobs read only their frozen version's directory, while the current version can still use the
+    single-release path during transition.
+    """
     from srv.execution.server_compiler import ServerCompileError, configured_release_path
 
     current, historical = tmp_path / "current", tmp_path / "historical"
@@ -33,7 +40,11 @@ def test_release_roots_preserve_frozen_engine_versions(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_refuses_modified_engine_before_compilation(tmp_path):
-    """发行清单批准的是具体字节，替换任一成员不能借助仍合法的文件名取得编译权限或生成可发布结果。"""
+    """The release manifest approves specific bytes.
+
+    Replacing any member cannot obtain compilation permission or produce publishable results through a
+    still-valid filename.
+    """
     from srv.execution.server_compiler import ServerCompileError, compile_snapshot
 
     release = tmp_path / "release"
@@ -68,7 +79,11 @@ async def test_refuses_modified_engine_before_compilation(tmp_path):
 
 @pytest.mark.asyncio
 async def test_refuses_local_dependencies_outside_inventory(tmp_path):
-    """即使发行清单包含锁文件，离线安装也不能读取它声明的任意宿主路径，只允许读取批准的本地 vendor 归档。"""
+    """Even when the release manifest includes a lock file.
+
+    Offline installation cannot read arbitrary host paths it declares; only the approved local vendor archive may be
+    read.
+    """
     from srv.execution.server_compiler import ServerCompileError, compile_snapshot
 
     release = tmp_path / "release"

@@ -1,5 +1,6 @@
 /**
- * 本文件负责从运维目录装载已批准引擎发行：读取 inventory.json 并校验路径白名单与 sha256：拒绝 Job 自批准。
+ * This file loads an approved engine release from the operations directory: it reads inventory.json and verifies the
+ * path allowlist and sha256, rejecting self-approval by the Job.
  */
 
 import { readFile } from "node:fs/promises";
@@ -7,11 +8,14 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalBytes, validateSchema, type ApprovedEngineInventoryV1 } from "@veriq/contracts";
 /**
- * 公开常量函数 sha256 使用 Node crypto 计算十六进制摘要：供 loadRelease 比对清单声明与本地文件。
+ * The public constant function sha256 computes a hexadecimal digest with Node crypto for loadRelease to compare
+ * manifest
+ * declarations with local files.
  */
 export const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 /**
- * 公开接口 EngineRelease 描述已通过运维 inventory 校验的本机引擎发行：包含条目、文件字节表与清单哈希。
+ * The public interface EngineRelease describes a local engine release that passed operations inventory verification,
+ * including entries, the file byte table, and the manifest hash.
  */
 export interface EngineRelease {
     entry: ApprovedEngineInventoryV1["engines"][number];
@@ -19,8 +23,8 @@ export interface EngineRelease {
     inventoryHash: string;
 }
 /**
- * 公开函数 loadRelease 读取运维目录 inventory.json：按版本装载发行成员并校验路径白名单与内容哈希。
- * 缺少强制文件时失败关闭。
+ * The public function loadRelease reads inventory.json in the operations directory, loads release members by version,
+ * and verifies the path allowlist and content hashes. It fails closed when a mandatory file is missing.
  */
 export async function loadRelease(root: string, version: string): Promise<EngineRelease> {
     const raw = await readFile(join(root, "inventory.json"));

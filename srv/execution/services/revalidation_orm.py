@@ -1,4 +1,7 @@
-"""按原发布验证和发起范围创建持久重验证，设备领取和矩阵派发共用相同内容投影及编译器唤醒。"""
+"""Create persistent revalidation from the original publish validation and initiator scope.
+
+Device claims and matrix dispatch share the same content projection and compiler wakeup.
+"""
 
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -38,7 +41,11 @@ def revalidate_bundle(
     plan_id: str | None,
     after_commit: Callable[[Callable[[], Awaitable[None]]], None],
 ) -> tuple[JobRow, str | None]:
-    """基于原始冻结源和批准制品选择可复用结果，必要时写复验的下一代，并仅在提交后唤醒同一节点编译器。"""
+    """Choose a reusable result from the original frozen source and approved artifact.
+
+    When needed, write the next revalidation generation and wake the same node's compiler only after
+    commit.
+    """
     needed = required_revalidation(source, compiled, job.required_capabilities)
     if needed is None:
         return (

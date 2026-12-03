@@ -1,12 +1,14 @@
 import fs from "node:fs/promises";
 
 /**
- * 准入失败只向本机状态交付两种固定原因，路径和系统错误留在宿主边界内，调用方据此选择复查或退出。
+ * Admission failure delivers only two fixed reasons to the local state, keeping paths and system errors inside the host
+ * boundary, so the caller can choose to re-check or exit.
  */
 export type StoragePauseReason = "RUNTIME_STORAGE_LOW" | "RUNTIME_STORAGE_UNAVAILABLE";
 
 /**
- * 独立挂载的工作目录需要单独观察；只有明确不存在时才复用已核对的 Runtime 根卷，其他失败保留未知状态。
+ * An independently mounted work directory needs separate observation; only an explicit absence reuses the verified
+ * Runtime root volume, and other failures keep the unknown state.
  */
 async function workDirectory(path: string) {
     try {
@@ -18,7 +20,8 @@ async function workDirectory(path: string) {
 }
 
 /**
- * 领取前对实际写入父目录测量普通用户可用块数；这里只读目录元数据，观察结果不预留字节，也不授权回收。
+ * Before claiming, measure the free blocks available to ordinary users on the actual write parent directory; this only
+ * reads directory metadata, and the observation reserves no bytes and authorizes no reclamation.
  */
 export async function storagePauseReason(
     root: string,
@@ -35,7 +38,8 @@ export async function storagePauseReason(
 
         let low = false;
         /**
-         * 即使根卷已低于界限，仍核验其余卷；任何探测无法确认时优先报告容量未知，否则报告已经测得的空间不足。
+         * Even if the root volume is already below the bound, verify the remaining volumes; when any probe cannot
+         * confirm, report the capacity as unknown first, otherwise report the measured insufficient space.
          */
         for (const path of new Set(currentWork ? [root, work, temporary] : [root, temporary])) {
             const { blocks, bsize, bavail } = await fs.statfs(path, { bigint: true });

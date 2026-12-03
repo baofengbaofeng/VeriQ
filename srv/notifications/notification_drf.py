@@ -1,4 +1,7 @@
-"""在现有 MySQL 表和安装事务护栏中查询、投递与更新个人收件箱，统一按当前会话和工作区授权投影通知。"""
+"""Query, deliver, and update the personal inbox within existing MySQL tables and installation transaction guards.
+
+Uniformly projecting notifications by current session and workspace authorization.
+"""
 
 import asyncio
 import json
@@ -172,7 +175,7 @@ def _mark(row: NotificationRow, request: Request, current: datetime) -> None:
 
 
 class _Empty(RequestSerializer[Any]):
-    """请求必须仍通过公开 Empty 正文验证。"""
+    """The request must still pass public Empty body validation."""
 
 
 class _ReadAll(RequestSerializer[Any]):
@@ -192,10 +195,17 @@ class _InboxView(NativeAPIView):
 
 
 class InboxCollection(_InboxView):
-    """提供当前员工可见的通知页、未读总数和签名水位，来自同一安装事务视图，避免批量已读跨越后到事件。"""
+    """Provide the current employee's visible notification page, unread total.
+
+    Signed watermark from the same installation transaction view, preventing bulk read-all from crossing later-arriving
+    events.
+    """
 
     def get(self, request: Request) -> Response:
-        """处理到期通知后按当前员工及水位限定查询，在数据库中搜索和分页，同时保留全体可见未读通知的数量。"""
+        """After processing due notifications, limit the query by the current employee and watermark, search.
+
+        Paginate in the database, and preserve the count of all visible unread notifications.
+        """
         args = DjangoQueryArguments(request.query_params)
         unread = boolean_filter(args, "unread") is True
         page = Page.read(args)
@@ -255,19 +265,32 @@ class InboxCollection(_InboxView):
 
 
 class InboxDetail(_InboxView):
-    """详情按现行通知可见范围取单件投影，邀请状态以数据库当前时间及工作区状态计算，与列表呈现一致。"""
+    """Details take a single projection within the current notification visible scope.
+
+    Invitation status is computed with the database's current time and workspace state, consistent with the list
+    presentation.
+    """
 
     def get(self, request: Request, notification_id: str) -> Response:
-        """验证单件通知归属并返回同一投影结构，调用者无法用另一员工的标识读取内容或推断其邀请状态。"""
+        """Verify the single notification's ownership and return the same projection structure.
+
+        The caller cannot read content or infer invitation status using another employee's identifier.
+        """
         notice = _notification(request, notification_id)
         return Response(_items([notice], database_utc(native_state(request).alias), request)[0])
 
 
 class InboxRead(_InboxView):
-    """为单件已授权通知登记已读，首次办理记录工作区回执，重复提交仍返回按当前身份计算的同一详情形状。"""
+    """Register read for a single authorized notification, record a workspace receipt on first handling.
+
+    Repeated submissions still return the same detail shape computed by the current identity.
+    """
 
     def post(self, request: Request, notification_id: str) -> Response:
-        """仅接受空请求并复核通知范围，用数据库当前时间设置已读和变更版本，再返回更新后的单件摘要。"""
+        """Accept only an empty request and re-check the notification scope, set read.
+
+        Change the revision with the database's current time, and return the updated single-item summary.
+        """
         self.body(request, "Empty", _Empty)
         notice = _notification(request, notification_id)
         if not notice.has_read_at:
@@ -284,10 +307,16 @@ class InboxRead(_InboxView):
 
 
 class InboxReadAll(_InboxView):
-    """只更新当前员工仍然可见且位于签名水位以内的未读通知，之后到达或已经撤权的通知会留待独立处理。"""
+    """Only update unread notifications still visible to the current employee and within the signed watermark.
+
+    Notifications arriving later or already revoked are left for independent handling.
+    """
 
     def post(self, request: Request) -> Response:
-        """解读员工提交的签名页水位，批量更新匹配的通知并在实际发生变更时推进版本，返回本次更新数量。"""
+        """Decode the employee-submitted signed page watermark, batch-update matching notifications.
+
+        Advance the revision only when an actual change occurs; return the number updated this time.
+        """
         body = self.body(request, "NotificationReadAllRequest", _ReadAll)
         position = read_through_position(
             self.signing_key, native_employee(request).business_id, body["through"]
@@ -308,10 +337,17 @@ class InboxReadAll(_InboxView):
 
 
 class InboxAccept(_InboxView):
-    """按收件人当前身份处理工作区邀请，无效或归档条件按原策略拒绝，成功时统一返回已加入的工作区标识。"""
+    """Handle the workspace invitation by the recipient's current identity.
+
+    Invalid or archived conditions are rejected by the original policy, and success uniformly returns the joined
+    workspace ID.
+    """
 
     def post(self, request: Request, notification_id: str) -> Response:
-        """复核通知对应的邀请是否可消费，已接受时要求成员仍为活动状态，首次接受写入成员和回执后标记已读。"""
+        """Re-check whether the invitation corresponding to the notification is consumable; if already accepted.
+
+        Require the member to still be active; on first acceptance write the member and receipt, then mark read.
+        """
         self.body(request, "Empty", _Empty)
         notice = _notification(request, notification_id)
         event = notice.event
@@ -352,10 +388,16 @@ class InboxAccept(_InboxView):
 
 
 class InboxAgentSeen(_InboxView):
-    """员工已经看到私有 Agent 回复时将其通知置为已读，延迟投递还未分配序号时提前抑制以免再提示同一轮次。"""
+    """When an employee has seen a private Agent reply, mark its notification read.
+
+    When delayed delivery has not yet assigned a sequence, suppress it early to avoid prompting the same turn again.
+    """
 
     def post(self, request: Request) -> Response:
-        """按已授权工作区、会话和轮次定位回复通知，已有序号就标已读，尚未投递就抑制，返回是否匹配。"""
+        """Locate the reply notification by authorized workspace, session, and turn; mark read if a sequence exists.
+
+        Suppress if not yet delivered, and return whether it matched.
+        """
         body = self.body(request, "NotificationAgentSeenRequest", _AgentSeen)
         row = (
             _visible_notices(request, delivered=False)
@@ -382,7 +424,10 @@ class InboxAgentSeen(_InboxView):
 
 
 class InboxStream(NativeAPIView):
-    """在开始响应前确认首个数据库版本，随后追踪当前会话并输出有限事件。"""
+    """Confirm the first database version before starting the response, then track the current session.
+
+    Output bounded events.
+    """
 
     body_limit = 8192
     lock_installation_on_write = False
@@ -390,7 +435,11 @@ class InboxStream(NativeAPIView):
     verifier: OAuthVerifier | None = None
 
     def post(self, request: Request) -> Response:
-        """事务提交后取得订阅初始版本再开始事件投递，持续核对会话和 OAuth 归属，流关闭时从共享观察器注销。"""
+        """After the transaction commits, obtain the subscription's initial version before starting event delivery.
+
+        Continuously re-check session and OAuth ownership, and unregister from the shared watcher when the stream
+        closes.
+        """
         self.body(request, "Empty", _Empty)
         state = native_state(request)
         state.activity = None
@@ -473,7 +522,10 @@ def notification_views(
     watcher: NotificationWatcher,
     verifier: OAuthVerifier | None,
 ) -> dict[tuple[str, str], Callable[..., Response]]:
-    """提供个人收件箱读写和事件流的生产路由，水位签名与流观察器只注入实际需要它们的已注册视图。"""
+    """Provide production routes for personal inbox reads/writes and the event stream; the watermark signing key.
+
+    Stream watcher are injected only into registered views that actually need them.
+    """
     return {
         ("notification-list", "GET"): InboxCollection.as_view(signing_key=signing_key),
         ("notification-detail", "GET"): InboxDetail.as_view(),

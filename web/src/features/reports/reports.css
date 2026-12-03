@@ -1,5 +1,6 @@
 /*
- * 报告历史使用共享表格的工具栏，较长的标识只会增大表格内部宽度，较窄的桌面窗口内仍能滚动读完同一行。
+ * Report history uses the shared table toolbar; long identifiers only widen the table internally,
+ * and a narrow desktop window can still scroll through the same row.
  */
 .veriq-reports {
     min-width: 0;

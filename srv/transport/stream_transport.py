@@ -1,4 +1,4 @@
-"""流写入调用只暴露独立于 HTTP 框架的断开信号。"""
+"""Stream write calls expose only a disconnect signal independent of the HTTP framework."""
 
 from collections.abc import AsyncGenerator, Awaitable, Callable
 
@@ -6,11 +6,14 @@ from django.http import StreamingHttpResponse
 
 
 class StreamDisconnected(ConnectionError):
-    """传输连接已断开，调用方可以停止写出并正常收尾。"""
+    """The transport connection is disconnected; the caller may stop writing and finish normally."""
 
 
 class NativeStreamResponse(StreamingHttpResponse):
-    """即使在首帧写出前断线，也显式释放订阅并记录终止结果。"""
+    """Explicitly release the subscription and record the termination result even when disconnected before the first.
+
+    Frame write.
+    """
 
     def __init__(self, frames: AsyncGenerator[bytes, None], release: Callable[[], None]) -> None:
         super().__init__(
@@ -33,7 +36,10 @@ class NativeStreamResponse(StreamingHttpResponse):
 
 
 async def flush_stream(flush: Callable[[], Awaitable[None]]) -> None:
-    """仅在写入传输边界转换底层 I/O 错误，业务计算与数据库异常继续传播。"""
+    """Convert underlying I/O errors only at the write transport boundary; business computation.
+
+    Database exceptions continue to propagate.
+    """
     try:
         await flush()
     except StreamDisconnected:

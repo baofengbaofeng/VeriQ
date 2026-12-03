@@ -1,4 +1,7 @@
-"""站内信传输用真实会话和两套独立 Django ASGI 应用验证，请求沿同一部署域进行 CSRF 核对。"""
+"""Verify in-app notification transport with real sessions and two independent Django ASGI applications.
+
+Requests check CSRF along the same deployment domain.
+"""
 
 import asyncio
 import json
@@ -32,7 +35,10 @@ _ROOT = "/api/v1/notifications"
 
 @asynccontextmanager
 async def _node(settings):
-    """每个节点使用单独连接池和应用状态，通过系统分配环回端口，避免与本机开发服务或其它测试进程争用。"""
+    """Each node uses a separate connection pool and application state and obtains a system-assigned loopback port.
+
+    Avoiding contention with local development services or other test processes.
+    """
     database = Database(settings)
     sockets = bind_loopback_sockets(0, "127.0.0.1")
     try:
@@ -44,7 +50,10 @@ async def _node(settings):
 
 @pytest.fixture(name="notification_nodes")
 async def _notification_nodes(tmp_path, site_environment):
-    """测试专用数据库在重建前必须符合库名和表名双重约束，随后迁移到当前版本并初始化一次控制面安装记录。"""
+    """The dedicated test database must satisfy both database-name and table-name constraints before rebuilding.
+
+    Then migrate to the current version and initialize one control-plane installation record.
+    """
     dsn = site_environment["mysql_dsn"]
     assert_isolated_database(dsn)
     settings = Settings(
@@ -68,7 +77,10 @@ async def _notification_nodes(tmp_path, site_environment):
 
 @asynccontextmanager
 async def _client(address, email=None):
-    """发起真实匿名初始化请求获取防跨站令牌，按用例需要登录后使用服务端更新过的令牌和会话 Cookie。"""
+    """Make a real anonymous setup request to obtain the anti-CSRF token.
+
+    When the test requires login, use the server-updated token and session cookie.
+    """
     async with httpx.AsyncClient(
         base_url=address, headers={"Origin": _ORIGIN}, timeout=10, trust_env=False
     ) as client:
@@ -84,7 +96,11 @@ async def _client(address, email=None):
 
 
 async def _install(address):
-    """两节点安装共享一个数据库，先从写节点完成初始化，再创建一个没有工作区成员身份的已注册邀请对象。"""
+    """The two-node installation shares one database.
+
+    First complete setup on the writer node, then create a registered invitation recipient without
+    workspace membership.
+    """
     async with _client(address) as client:
         setup = await client.post(
             "/api/v1/setup",
@@ -110,7 +126,11 @@ async def _install(address):
 
 
 async def _invite(owner, key):
-    """由真实邀请写入口发出通知，每次用独立工作区获得不同投递，测试不通过内部接口伪造消息。"""
+    """Send notifications through the real invitation write entry point.
+
+    Using an independent workspace each time to get a different delivery; the test does not forge messages through
+    internal interfaces.
+    """
     workspace = await owner.post("/api/v1/workspaces", json={"key": key, "name": key})
     assert workspace.status_code == 201, workspace.text
     workspace_id = workspace.json()["data"]["id"]
@@ -123,7 +143,10 @@ async def _invite(owner, key):
 
 
 async def _frame(lines):
-    """按帧读取实际网络流并跳过心跳，等待靠具体事件推进，服务端提前关闭或不发送事件都会形成失败。"""
+    """Read the actual network stream frame by frame and skip heartbeats.
+
+    Progression waits on concrete events, so early server closure or a missing event results in failure.
+    """
     async with asyncio.timeout(10):
         current = {}
         async for line in lines:
@@ -137,7 +160,10 @@ async def _frame(lines):
 
 
 async def test_inbox_requires_session_csrf_and_same_origin(notification_nodes):
-    """验证匿名和伪造来源的请求均在传输层终止，错误响应仍走统一 JSON 信封且不会建立持续事件流。"""
+    """Verify that anonymous and forged-origin requests terminate at the transport layer.
+
+    Error responses still use the unified JSON envelope without establishing a persistent event stream.
+    """
     (first, _), (second, _) = notification_nodes
     await _install(first)
     async with _client(second) as anonymous:
@@ -156,7 +182,10 @@ async def test_inbox_requires_session_csrf_and_same_origin(notification_nodes):
 
 
 async def _receive_invitation(owner, recipient):
-    """节点乙保持真实流连接，节点甲提交首条邀请，同时验证空白收件箱首帧、代理头与跨节点有效版本帧。"""
+    """Node B keeps a real stream connection while node A submits the first invitation.
+
+    Also verify the empty-inbox first frame, proxy headers, and a valid cross-node version frame.
+    """
     async with recipient.stream("POST", _ROOT + "/stream", json={}) as response:
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/event-stream")
@@ -173,7 +202,10 @@ async def _receive_invitation(owner, recipient):
 
 
 async def _mark_and_reconnect(address, recipient, through, revision):
-    """在原写入节点复用现有浏览器会话并标记旧快照，重新创建连接时只依据该节点读出的持久化版本继续。"""
+    """On the original writer node, reuse the existing browser session and mark the old snapshot.
+
+    When recreating the connection, continue only from the persisted version read by that node.
+    """
     async with httpx.AsyncClient(
         base_url=address, cookies=recipient.cookies, headers=recipient.headers, trust_env=False
     ) as other:
@@ -187,7 +219,10 @@ async def _mark_and_reconnect(address, recipient, through, revision):
 
 
 async def test_cross_node_stream_reconnect_and_read_watermark(notification_nodes):
-    """在节点甲写入并由节点乙推送，只用真实 HTTP 读取状态，同时验证读到的水位不会消耗其后提交的第二条邀请。"""
+    """Write on node A and push from node B, reading state only through real HTTP.
+
+    Verify that the read watermark does not consume the second invitation submitted after it.
+    """
     (first, _), (second, _) = notification_nodes
     await _install(first)
     async with (
@@ -218,7 +253,7 @@ async def test_cross_node_stream_reconnect_and_read_watermark(notification_nodes
 
 
 async def test_native_inbox_scope_updates_and_watermark(notification_nodes):
-    """验证两个节点共用投递水位、权限约束及快捷接受结果。"""
+    """Verify that the two nodes share delivery watermarks, permission constraints, and quick-accept results."""
     pytest.importorskip("MySQLdb")
 
     (first, _), (second, _) = notification_nodes
@@ -265,7 +300,10 @@ async def test_native_inbox_scope_updates_and_watermark(notification_nodes):
 
 
 async def test_native_list_delivers_due_agent_only_after_authorization(notification_nodes):
-    """同一账号查询直接推进到期 Agent 回复，未投递确认或失权时不增加可见未读。"""
+    """Queries by the same account directly advance due Agent replies.
+
+    When delivery is unconfirmed or authorization is lost, visible unread counts do not increase.
+    """
     pytest.importorskip("MySQLdb")
     (first, writer), (second, _) = notification_nodes
     await _install(first)
@@ -312,7 +350,10 @@ async def test_native_list_delivers_due_agent_only_after_authorization(notificat
 
 
 async def test_native_notification_stream_closes_after_peer_logout(notification_nodes):
-    """验证通知流投递首帧，并在另一节点撤销会话后终止。"""
+    """Verify that the notification stream delivers its first frame.
+
+    It terminates after another node revokes the session.
+    """
     pytest.importorskip("MySQLdb")
 
     (first, _), (second, reader) = notification_nodes
@@ -361,7 +402,11 @@ async def _stream_audit(reader, correlation):
 
 
 async def test_stream_session_revocation_visible_across_nodes(notification_nodes):
-    """已建立的流连接仍按活跃会话检查，另一节点退出之后只收到稳定授权事件，随后连接结束且无法读取通知。"""
+    """An established stream connection is still checked against the active session.
+
+    After another node logs out, it receives only a stable authorization event, then the connection
+    ends and notifications cannot be read.
+    """
     (first, _), (second, _) = notification_nodes
     await _install(first)
     async with _client(second, "recipient@example.com") as recipient:
@@ -387,14 +432,20 @@ async def test_stream_session_revocation_visible_across_nodes(notification_nodes
 
 @contextmanager
 def _observe_installation_lock(monkeypatch):
-    """按单次 HTTP 的跟踪号捕获真实行锁调用，只观察该请求何时交给驱动。"""
+    """Capture real row-lock calls by the trace ID of a single HTTP request.
+
+    Observe only when that request reaches the driver.
+    """
     attempting = asyncio.Event()
     trace = uuid4().hex
     loop = asyncio.get_running_loop()
     execute = CursorWrapper.execute
 
     def observe(cursor, sql, params=None):
-        """记录当前请求已开始等待安装锁，保留 Django 实际提交的参数和驱动调用。"""
+        """Record that the current request has started waiting for the installation lock.
+
+        Retain the parameters and driver call that Django actually issued.
+        """
         context = current_trace()
         if (
             context is not None
@@ -411,7 +462,10 @@ def _observe_installation_lock(monkeypatch):
 
 
 async def _queue_under_held_lock(tasks, operation, attempting):
-    """持锁事务只等待目标请求向驱动提交获取锁的语句，返回得更早的请求没有参与同一个数据库串行化边界。"""
+    """The lock-holding transaction waits only for the target request to submit its lock-acquisition statement to the.
+
+    Driver; a request returning earlier did not join the same database serialization boundary.
+    """
     request = tasks.create_task(operation)
     observed = tasks.create_task(attempting.wait())
     async with asyncio.timeout(5):
@@ -421,7 +475,10 @@ async def _queue_under_held_lock(tasks, operation, attempting):
 
 
 async def _read_after_revoke(writer, recipient, route, monkeypatch):
-    """持锁模拟另一节点提交会话撤销，目标请求在取得同一安装锁后应重新授权。"""
+    """Hold the lock to simulate another node committing a session revocation.
+
+    The target request must reauthorize after acquiring the same installation lock.
+    """
     session_token = recipient.cookies.get("veriq_session")
     assert session_token
     alias = orm_alias(writer.settings)
@@ -451,7 +508,10 @@ async def _read_after_revoke(writer, recipient, route, monkeypatch):
 async def test_inbox_read_waits_for_inflight_session_revocation(
     notification_nodes, detail, monkeypatch
 ):
-    """并发退出一旦在真实 MySQL 事务中提交，已排队的列表或详情请求须重新确认会话，并以认证错误结束。"""
+    """Once a concurrent logout commits in a real MySQL transaction.
+
+    A queued list or detail request must re-confirm the session and end with an authentication error.
+    """
     (first, writer), (second, _) = notification_nodes
     await _install(first)
     async with (
@@ -470,7 +530,11 @@ async def test_inbox_read_waits_for_inflight_session_revocation(
 
 
 async def test_http_logout_waits_for_installation_lock(notification_nodes, monkeypatch):
-    """另一节点持锁时实际注销请求也须排队，待成功注销后旧客户端无法打开收件箱，再注销仍沿用既有错误。"""
+    """When another node holds the lock, the actual logout request must also queue.
+
+    After successful logout the old client cannot open the inbox, and a second logout still returns
+    the existing error.
+    """
     (first, _), (second, reader) = notification_nodes
     await _install(first)
     async with _client(second, "recipient@example.com") as recipient:

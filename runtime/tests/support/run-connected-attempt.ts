@@ -1,5 +1,6 @@
 /**
- * 集成用例通过真实设备会话和监督器执行一个已认领任务，可指定已安装浏览器以验证软件包行为，独立发行验收另行运行。
+ * The integration case executes an already claimed task through a real device session and supervisor, and may
+ * specify an installed browser to verify package behavior; independent distribution acceptance runs separately.
  */
 import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";

@@ -1,4 +1,7 @@
-"""将制品卷上的随机标识与共享 MySQL 安装绑定，使独立空卷无法冒充已登记的卷。"""
+"""Bind the random identifier on the artifact volume to the shared MySQL installation.
+
+An independent empty volume cannot impersonate a registered one.
+"""
 
 import os
 import stat
@@ -10,7 +13,11 @@ from srv.core.problem import Problem
 
 
 def check_volume(root: Path, expected: str) -> None:
-    """每次访问都读取卷上已登记的完整标识，挂载丢失时拒绝操作，防止在本地空目录生成虚假的删除回执。"""
+    """Read the full registered identifier on the volume on every access.
+
+    Refuse operations when the mount is missing, preventing a false deletion receipt from being generated in a local
+    empty directory.
+    """
     try:
         fd = os.open(root / ".veriq-volume", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as stream:
@@ -22,7 +29,10 @@ def check_volume(root: Path, expected: str) -> None:
 
 
 def initial_volume(root: Path) -> str:
-    """以硬链接一次发布已经写完并同步的卷标识，若数据库事务回滚，下次登记可核验同一份标识并重试。"""
+    """Publish the already-written and synced volume identifier with a single hard link.
+
+    If the database transaction rolls back, the next registration can verify the same identifier and retry.
+    """
     marker = root / ".veriq-volume"
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     volume_id = str(uuid4())

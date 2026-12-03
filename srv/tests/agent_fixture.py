@@ -1,10 +1,16 @@
-"""使用真实私有会话和安装锁验证 Agent 的原生跨领域命令，保留提交后回调的真实执行顺序。"""
+"""Verify the Agent's native cross-domain commands with a real private session and installation lock.
+
+Preserve the real execution order of post-commit callbacks.
+"""
 
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 
 
 async def native_agent_action(client, db, workspace_id, employee_id, settings):
-    """建立真实员工对话，在调用方拥有的安装锁事务里使用当前成员、员工和私有会话访问领域命令。"""
+    """Establish an employee conversation and access domain commands under the caller-owned installation lock.
+
+    Use the current member, employee, and private session inside that installation-lock transaction.
+    """
     response = await client.post(
         f"/api/v1/workspaces/{workspace_id}/agent/sessions", json={"title": "Resource action"}
     )

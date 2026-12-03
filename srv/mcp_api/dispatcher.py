@@ -1,4 +1,8 @@
-"""分派器以当前员工身份调用已发布工具，先验证入参，再于授权事务内校验输出投影和回执结构。"""
+"""The dispatcher calls published tools under the current employee identity.
+
+It validates arguments first, then checks the output projection and receipt shape in the authorized
+transaction.
+"""
 
 from asyncio import CancelledError
 from collections.abc import Awaitable, Callable
@@ -39,7 +43,10 @@ from srv.mcp_api.catalog import Tool
 
 @dataclass(frozen=True)
 class McpCaller:
-    """携带 HTTP 层已验证的 OAuth 身份和内部会话标识，供分派器在业务事务中重新解析当前员工。"""
+    """Carry the OAuth identity verified at the HTTP layer and the internal session ID.
+
+    The dispatcher resolves the current employee again within the business transaction.
+    """
 
     identity: OAuthIdentity
     session_id: str
@@ -47,7 +54,10 @@ class McpCaller:
 
 @dataclass(frozen=True)
 class McpDispatchContext:
-    """保存由同一个 MCP 应用创建的目录、审批绑定和数据库句柄，让请求参数只携带当前工具和员工身份。"""
+    """Store the catalog, approval bindings, and database handle created by the same MCP app.
+
+    Request parameters then carry only the current tool and employee identity.
+    """
 
     tools: dict[str, Tool]
     approvals: dict[str, ApprovalBinding]
@@ -56,7 +66,10 @@ class McpDispatchContext:
 
 
 def _failure(request_id: str, code: str, message: str, retryable: bool = False) -> JsonObject:
-    """工具错误始终带请求标识、稳定错误码和可重试标记，消息由服务端提供以避免回显原始请求。"""
+    """Tool errors always carry a request ID, stable error code, and retryable flag.
+
+    Messages come from the server to avoid echoing the original request.
+    """
     return {
         "requestId": request_id,
         "error": {"code": code, "message": message, "retryable": retryable},
@@ -71,7 +84,10 @@ async def dispatch_tool(
     context: McpDispatchContext,
     request_id: str,
 ) -> JsonObject:
-    """在工具分派及业务事务结束后追加操作审计，以已核验员工和工作区归属关联原请求及结果状态。"""
+    """Append an operation audit after tool dispatch and the business transaction finish.
+
+    The verified employee and workspace ownership correlate the original request and result status.
+    """
     tool = context.tools.get(name)
     with audit_request():
         bind_authenticated_actor("USER", caller.identity.user_id)
@@ -104,7 +120,11 @@ async def _dispatch_tool(
     context: McpDispatchContext,
     request_id: str,
 ) -> tuple[JsonObject, int]:
-    """普通查询使用只读快照，审批查询等可能保存状态的操作使用安装锁保护的写事务并复核员工身份。"""
+    """Ordinary queries use a read-only snapshot.
+
+    Operations that may persist state, such as approval queries, use an installation-locked write
+    transaction and recheck employee identity.
+    """
     if tool is None:
         return _failure(request_id, "TOOL_NOT_FOUND", "Tool is not available"), 404
     if not Draft202012Validator(tool.input_schema).is_valid(args):
@@ -140,7 +160,10 @@ async def _orm_tool(
     context: McpDispatchContext,
     request_id: str,
 ) -> tuple[JsonObject, str]:
-    """在 Django 事务中同时复核员工授权、执行业务和验证工具响应，作业队列只在成功提交后发出唤醒。"""
+    """Recheck employee authorization, execute business logic, and validate the tool response in one transaction.
+
+    The job queue wakes only after a successful commit.
+    """
     alias = orm_alias(context.db.settings)
     from srv.accounts.oauth_orm import resolve_native_oauth
 
@@ -190,7 +213,11 @@ def _orm_approval(state: OrmApprovals, tool: Tool, args: JsonObject, public_url:
 
 
 def _project_response(tool: Tool, request_id: str, response: JsonObject) -> JsonObject:
-    """在提交事务前按照已发布工具清单裁剪响应，同时检验成功数据和审批未生效时返回的标准错误信封。"""
+    """Trim the response per the published tool manifest before committing.
+
+    Success data and the standard error envelope returned when approval is not yet effective are both
+    validated.
+    """
     result = {"requestId": request_id, "data": tool.project(response)}
     if tool.operation.operation_id == COMMIT_MCP_OPERATION:
         result = _commit_result(request_id, result, response)
@@ -208,7 +235,10 @@ def _preview_link(public_url: str, workspace_id: str, preview: JsonObject) -> Js
 
 
 def _commit_result(request_id: str, output: JsonObject, response: JsonObject) -> JsonObject:
-    """将等待审批、过期或基准失效转换成错误响应并正常返回，让事务能够持久化相应的审批状态。"""
+    """Convert pending approval, expiry, or stale baseline into an error response and return normally.
+
+    The transaction can then persist the corresponding approval state.
+    """
     status = response["status"]
     if status == "APPLIED":
         return output

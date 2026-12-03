@@ -1,4 +1,8 @@
-"""集合查询在当前授权范围和一致性快照中执行搜索、稳定排序、计数和页码定位，响应总量不会包含被排除的主体或条件。"""
+"""Collection queries perform search, stable sorting, counting.
+
+Page locating within the current authorization scope and a consistent snapshot; the response total never includes
+excluded subjects or conditions.
+"""
 
 import re
 from dataclasses import dataclass
@@ -10,13 +14,19 @@ from srv.core.problem import Problem
 
 
 class QueryArguments(Protocol):
-    """允许 Django 和旧传输按原样读取同一组重复和精确查询参数，业务校验共用。"""
+    """Allow Django and legacy transport to read the same repeated and exact query parameters as-is.
+
+    Shared by business validation.
+    """
 
     def get_query_arguments(self, name: str, strip: bool = True) -> list[str]: ...
 
 
 def argument(handler: QueryArguments, name: str) -> str | None:
-    """所有单值查询条件都拒绝重复参数，读取原始文本供业务校验，避免不同客户端或代理对相同请求产生不同解释。"""
+    """All single-value query conditions reject duplicate parameters and read raw text for business validation.
+
+    Avoiding different interpretations of the same request by different clients or proxies.
+    """
     values = handler.get_query_arguments(name, strip=False)
     if len(values) > 1:
         raise Problem(400, "INVALID_FILTER", f"{name} must appear only once")
@@ -24,7 +34,10 @@ def argument(handler: QueryArguments, name: str) -> str | None:
 
 
 def identifier_filter(handler: QueryArguments, name: str) -> str | None:
-    """可选 UUID 沿用持久化实体的 Id 契约；允许缺省，显式空值、重复或带空白的值统一拒绝。"""
+    """Optional UUIDs follow the Id contract of persistent entities; absence is allowed, while explicit empty.
+
+    Duplicate, or whitespace-containing values are uniformly rejected.
+    """
     value = argument(handler, name)
     if value is not None and validate_schema("Id", value):
         raise Problem(400, "INVALID_FILTER", f"Invalid {name}")
@@ -39,7 +52,10 @@ def text_filter(
     secret: bool = False,
     maximum: int = 160,
 ) -> str | None:
-    """精确文本条件保持原值并拒绝重复、空值和超长输入；资源键和密钥引用沿用各自写入语法。"""
+    """Exact text conditions preserve the original value and reject duplicate, empty, and overlong input; resource keys.
+
+    Secret references follow their respective write syntax.
+    """
     value = argument(handler, name)
     if value is not None and (
         not value
@@ -54,7 +70,11 @@ def text_filter(
 def enums(
     handler: QueryArguments, name: str, choices: set[str], *, multiple: bool = False
 ) -> list[str]:
-    """枚举条件在进入数据库前验证，逗号多选仅开放给明确声明支持多选的条件，非法字面量不能被静默忽略。"""
+    """Enum conditions are validated before entering the database.
+
+    Comma multi-select is only open to conditions that explicitly declare multi-select support, and invalid literals
+    cannot be silently ignored.
+    """
     raw = argument(handler, name)
     if raw is None:
         return []
@@ -66,7 +86,11 @@ def enums(
 
 @dataclass(frozen=True)
 class Page:
-    """保存已经校验的页码、容量和搜索条件，数据库计数与结果使用请求专用的可重复读事务，跨请求仍可观察新提交数据。"""
+    """Save validated page number, size, and search conditions; database counting.
+
+    Results use a request-specific repeatable-read transaction, and newly committed data remains observable across
+    requests.
+    """
 
     page: int = 1
     size: int = 25
@@ -74,7 +98,10 @@ class Page:
 
     @classmethod
     def read(cls, handler: QueryArguments) -> "Page":
-        """默认读取第一页二十五条，拒绝旧游标、重复参数和含符号空白或小数的页码，每页数量不得超过一百条。"""
+        """By default read page one with twenty-five items, rejecting legacy cursors, duplicate parameters.
+
+        Page numbers containing signs, whitespace, or decimals; the page size must not exceed one hundred.
+        """
         if any(
             handler.get_query_arguments(key, strip=False) for key in ("limit", "cursor", "after")
         ):
@@ -96,7 +123,11 @@ class Page:
 
 
     def result(self, items: list[Any], total: int) -> dict[str, Any]:
-        """组装当前条件下的分页元数据，越界请求保留原页码和真实匹配总数，空集合总页数为零而非虚构一个匹配页。"""
+        """Assemble pagination metadata for the current conditions.
+
+        Out-of-range requests preserve the original page number and true matching total, and an empty set has zero total
+        pages rather than a fictitious matching page.
+        """
         return {
             "items": items,
             "page": self.page,
@@ -107,7 +138,7 @@ class Page:
 
 
 def boolean_filter(handler: QueryArguments, name: str) -> bool | None:
-    """读取可选布尔查询参数；缺省为 None，遇到非法字面量时抛出 INVALID_FILTER。"""
+    """Read an optional boolean query parameter; absent means None, and an invalid literal raises INVALID_FILTER."""
     value = argument(handler, name)
     if value is None:
         return None

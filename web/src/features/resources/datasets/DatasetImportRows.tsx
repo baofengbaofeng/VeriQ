@@ -24,7 +24,8 @@ const formatOptions = ["CSV", "JSON", "EXCEL", "TEXT"] as const;
 const importSizeMiB = datasetImportLimit / (1024 * 1024);
 
 /**
- * 导入记录预览与数据集工作副本使用相同的后端查询协议，翻页和搜索只改变当前查询页，不应用导入或保存永久草稿。
+ * The import-row preview and the dataset working copy use the same backend query protocol; paging and search change
+ * only the current query page and neither apply imports nor save a permanent draft.
  */
 function ImportRowPreview({ rows, allowTableExport }: { rows: DataRowV2[]; allowTableExport: boolean }) {
     const indexed = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
@@ -74,7 +75,8 @@ function ImportRowPreview({ rows, allowTableExport }: { rows: DataRowV2[]; allow
 }
 
 /**
- * 列映射按新增或改名优先显示，分页限制同屏渲染数量，搜索与下载仍可处理预检得到的每一个字段映射。
+ * Column mappings show additions or renames first; pagination limits on-screen rendering while search and download
+ * still cover every field mapping obtained by preflight.
  */
 function ImportModelPreview({
     plan,
@@ -163,9 +165,11 @@ function ImportModelPreview({
 }
 
 /**
- * 预检结果绑定当前字段和草稿快照，输入、格式或原始草稿发生变化就使旧结果失效。文件读取完成前后的选择序号
- * 隔离较慢的异步读取，确保先选文件不能覆盖后来粘贴的文本或随后选择的文件。
- * 对应用操作一起交付预检的字段和行，结构化 JSON 仍使用当前草稿的字段声明。
+ * Preflight results are bound to the current fields and draft snapshot; changes to input, format, or the original
+ * draft invalidate old results. The selection sequence around file-read completion isolates slower async reads,
+ * ensuring an earlier file choice cannot overwrite text pasted later or a subsequently chosen file.
+ * Preflighted fields and rows are delivered together to the apply operation, and structured JSON still uses the
+ * current draft's field declarations.
  */
 export function ImportRows({
     dataset,
@@ -213,7 +217,8 @@ export function ImportRows({
         setError("");
         setPending(false);
     };
-    // 切换格式时取消已选文件及等待中的读取，独立页签的粘贴内容不会作为新格式的文件内容参与预检。
+    // Switching format cancels the selected file and any pending read; pasted content in the separate tab does not
+    // participate in preflight as file content for the new format.
     const changeFormat = (next: ImportFormat) => {
         clear();
         setSelectedFile(undefined);
@@ -221,7 +226,8 @@ export function ImportRows({
         if (standalone) setText("");
         setFormat(next);
     };
-    // 祖先字段组禁用时，文本和文件控件都拒绝预检或应用，拖放也不会绕过只读和保存中的控件限制。
+    // When the ancestor field group is disabled, both text and file controls refuse preflight or apply, and drag and
+    // drop cannot bypass the read-only and saving control restrictions.
     const isLocked = () => readOnly || inputRef.current?.matches(":disabled") || textarea.current?.matches(":disabled");
     async function acceptFiles(files: File[]) {
         const file = files[0];
@@ -243,7 +249,8 @@ export function ImportRows({
         }
         setSelectedFile(file);
         if (format === "EXCEL") return;
-        // 等待期间如果又选择文件、切换格式或开始输入文本，旧内容没有资格覆盖用户的当前选择。
+        // If the user selects another file, switches format, or starts typing while waiting, old content is not
+        // eligible to overwrite the user's current selection.
         const current = loading.current;
         try {
             const contents = await file.text();
@@ -253,7 +260,8 @@ export function ImportRows({
         }
     }
     const { getInputProps, getRootProps, inputRef, open, clearFiles } = useDropzone({
-        // 文件选择器和拖放操作把文件交给同一预检入口，格式和大小校验沿用现有判断并返回本地化错误。
+        // The file picker and drag-and-drop hand files to the same preflight entry, with format and size checks
+        // reusing existing judgments and returning localized errors.
         onDrop: (files) => {
             setDragging(false);
             void acceptFiles(files);
@@ -288,8 +296,9 @@ export function ImportRows({
                 const parser = format === "TEXT" ? (/^[[{]/u.test(text.trimStart()) ? "JSON" : "CSV") : format;
                 candidate = parseDatasetImport(parser, text, dataset);
             }
-            // 输入文件解码保留原始数字精度和换行，字段类型、全部行键及树父链由可信后端独立预检，
-            // 浏览器结果不能替代业务校验。
+            // Input file decoding preserves original numeric precision and newlines; field types, all row keys, and
+            // tree parent chains are preflighted independently by the trusted backend, and browser results cannot
+            // substitute for business validation.
             if (!candidate.issues.length) {
                 const decision = await transport.preflight(
                     {

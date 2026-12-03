@@ -1,4 +1,7 @@
-"""在当前安装事务中登记并消费一次性密钥，CLI 和 Web 入口以同一安装状态、管理员和审计为准。"""
+"""Register and consume the one-time secret in the current installation transaction, so CLI.
+
+Web entries share the same installation state, administrator, and audit.
+"""
 
 from hmac import compare_digest
 from typing import Any
@@ -11,7 +14,10 @@ from srv.operations.models import InstallationRow
 
 
 def require_uninitialized(alias: str) -> InstallationRow:
-    """在调用方取得安装锁后检查初始安装状态，只有尚未登记首位管理员时才允许发放新的安装密钥。"""
+    """Check initial installation state after the caller acquires the installation lock.
+
+    A new setup secret may be issued only while no first administrator is registered.
+    """
     installation = InstallationRow.objects.using(alias).get(singleton_key=1)
     if installation.initialized:
         raise Problem(409, "ALREADY_INITIALIZED", "Installation already initialized")
@@ -19,7 +25,10 @@ def require_uninitialized(alias: str) -> InstallationRow:
 
 
 def initialize_installation(alias: str, data: dict[str, Any], actor: str) -> EmployeePasswordRow:
-    """在同一安装事务验证并消费一次性密钥，登记管理员与安装状态，并保存该次安装的审计主体。"""
+    """Validate and consume the one-time secret in the same installation transaction, register the administrator.
+
+    Installation state, and save the audit subject for this installation.
+    """
     installation = require_uninitialized(alias)
     if not installation.has_setup_secret_hash or not compare_digest(
         installation.setup_secret_hash, digest(data["installationSecret"])

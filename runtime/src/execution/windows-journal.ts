@@ -1,7 +1,8 @@
 /**
- * Windows 在线 Claim 日志使用与离线宿主相同的 Node24 SQLite 技术，但原始认领与围栏另存专用私有数据库；提交权威来自
- * FULL/WAL 事务而非目录刷新，原生会话持续持有祖先链并核验数据库及辅助文件，
- * 缺少该能力不授予派生许可。
+ * The Windows online Claim journal uses the same Node24 SQLite technology as the offline host, but the raw claim and
+ * fencing are stored in a separate private database; commit authority comes from a FULL/WAL transaction rather than
+ * directory flush, the native session continuously holds the ancestor chain and verifies the database and auxiliary
+ * files, and a missing capability grants no derivation permission.
  */
 import { readdir } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -15,8 +16,9 @@ import { ProcessRecords, sameSettledAttempt } from "./records.ts";
 import { requireJournalSchema, upgradeJournal, windowsJournalVersion } from "./windows-journal-schema.ts";
 
 /**
- * 日志记录保存服务端原始 Claim 而不重建租约或增加有效期，work 只接受当前 Agent 根下同一 Attempt 的固定路径；
- * 状态与停止回执同一事务保存，恢复不得用丢失内存句柄推导没有产生过进程。
+ * The journal record saves the server's original Claim without rebuilding the lease or extending validity, and work
+ * accepts only the fixed path of the same Attempt under the current Agent root; state and stop receipt are saved in the
+ * same transaction, and recovery must not infer that no process was produced from a lost in-memory handle.
  */
 export interface WindowsAttemptRecord {
     allocation?: TaskAllocation;
@@ -35,8 +37,9 @@ const insertAttempt =
     "INSERT INTO veriq_online_attempts(attempt_id,claim,document,state,created_by,updated_by) VALUES(?,?,?,?,?,?)";
 
 /**
- * 这项有限能力只锁住 SQLite 所在真实祖先目录并核验四个固定数据库成员，不提供任意 NT 操作或伪造目录刷新；SQLite
- * 必须在会话关闭之前关闭，原生装载、权限和关闭错误均直接阻止开始执行。
+ * This bounded capability only locks the real ancestor directory containing SQLite and verifies the four fixed database
+ * members, providing no arbitrary NT operation or fabricated directory flush; SQLite must be closed before the session
+ * closes, and native load, permission, and close errors all directly block starting execution.
  */
 interface SqliteDirectory {
     validate(): void;
@@ -44,8 +47,11 @@ interface SqliteDirectory {
 }
 
 /**
- * 记录解析同时检查共享 Claim 契约、状态、请求幂等标识、停止范围与固定工作区路径；磁盘内容损坏或未知字段保持失败，
- * 尤其旧 JSON 的前置状态不能通过这个新数据库解析器取得未派生授权。
+ * Record parsing checks the shared Claim contract, state, request idempotency identifier, stop scope, and fixed
+ * workspace
+ * path together; corrupted disk content or unknown fields keep failing, and in particular a preceding state in an old
+ * JSON
+ * cannot obtain non-derived authorization through this new database parser.
  */
 function checked(root: string, value: unknown): WindowsAttemptRecord {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("WINDOWS_JOURNAL_CORRUPT");
@@ -95,8 +101,10 @@ function journalDirectory(root: string, archivePrefix?: string): string {
 }
 
 /**
- * SQLite 会话每次读写均保持原生私有父链，所有状态推进用 BEGIN IMMEDIATE 串行化且保留第一次 Claim 的确切字节；同名不同
- * fence 或请求标识拒绝覆盖，终态不能重新回到启动阶段。
+ * The SQLite session holds the native private parent chain on every read and write, all state advances are serialized
+ * with
+ * BEGIN IMMEDIATE and preserve the exact bytes of the first Claim; the same name with a different fence or request
+ * identifier is rejected from overwriting, and a terminal state cannot return to the startup stage.
  */
 export class WindowsAttemptJournal {
     private constructor(
@@ -106,8 +114,10 @@ export class WindowsAttemptJournal {
     ) {}
 
     /**
-     * 打开只发生在真实 Windows 上且必须取得已安装或源码固定原生模块的有限会话，数据库结构只在 FULL/WAL 验证后初始化；
-     * 异常先关闭 SQLite 再关闭原生链，不吞掉提交或关闭不确定性。
+     * Opening happens only on real Windows and must obtain a bounded session from an installed or source-fixed native
+     * module, and the database structure is initialized only after FULL/WAL verification; an exception closes SQLite
+     * first
+     * and then the native chain, without swallowing commit or close uncertainty.
      */
     static async open(root: string, archivePrefix?: string): Promise<WindowsAttemptJournal> {
         if (process.platform !== "win32") throw new Error("WINDOWS_NATIVE_PLATFORM_REQUIRED");
@@ -146,9 +156,11 @@ export class WindowsAttemptJournal {
     }
 
     /**
-     * 迁移与维护守卫只观察已经存在的数据库，原生不会创建目录或本体且拒绝孤立辅助文件，SQLite 使用 readOnly
-     * 连接并不执行建表或变更 PRAGMA；真实完全缺失才返回空值，格式、权限、版本与关闭不确定仍阻止维护
-     * 。
+     * Migration and maintenance guards only observe an already existing database; natively no directory or body is
+     * created and orphaned auxiliary files are rejected; SQLite uses a readOnly connection and does not execute table
+     * creation or change PRAGMA; only a real complete absence returns empty, while format, permission, version, and
+     * close
+     * uncertainty still block maintenance.
      */
     static async openExisting(root: string, archivePrefix?: string): Promise<WindowsAttemptJournal | undefined> {
         if (process.platform !== "win32") throw new Error("WINDOWS_NATIVE_PLATFORM_REQUIRED");
@@ -203,8 +215,10 @@ export class WindowsAttemptJournal {
         }
     }
     /**
-     * 恢复按 Attempt 标识分页读取，允许每页读完后归档，不因删除前一页成员而跳过剩余记录；SQL 中重复保存的 Claim
-     * 与状态必须匹配完整文档，防止局部损坏被解析成可释放容量的前置状态。
+     * Recovery reads by Attempt identifier in pages and allows archiving after each page, without skipping remaining
+     * records because the previous page member was deleted; the Claim and state duplicated in SQL must match the
+     * complete
+     * document, preventing local corruption from being parsed into a preceding state that releases capacity.
      */
     *records(): Generator<WindowsAttemptRecord> {
         this.directory.validate();
@@ -243,7 +257,8 @@ export class WindowsAttemptJournal {
         for (const entry of await readdir(path, { withFileTypes: true })) {
             if (!entry.isDirectory()) throw new Error("WINDOWS_ARCHIVE_INVALID");
             const bucket = await this.openExisting(root, entry.name);
-            // 首次归档可能在创建私有目录后、提交首条记录前中断，此时活动记录仍在，下一次恢复会继续复制。
+            // The first archive may be interrupted after creating the private directory but before committing the first
+            // record; the active record still exists then, and the next recovery continues copying.
             if (!bucket) continue;
             try {
                 for (const record of bucket.records()) {
@@ -257,7 +272,9 @@ export class WindowsAttemptJournal {
         }
     }
 
-    // 每个归档库最多容纳二百五十六条记录，已满时延长标识前缀选库，同一认领重试仍能找到先前的提交。
+    // Each archive database holds at most two hundred fifty-six records; when full, the identifier prefix is extended
+    // to
+    // select a database, and a retry of the same claim can still find the previous commit.
     async archive(record: WindowsAttemptRecord): Promise<void> {
         if (!record.stop?.processStopped) throw new Error("WINDOWS_JOURNAL_CONFLICT");
         const key = archiveKey(record);
@@ -307,7 +324,8 @@ export class WindowsAttemptJournal {
                 bucket.close();
             }
             if (!copied) continue;
-            // 归档库完整提交并关闭之后才删除活动行，因此中断后两份记录可能并存，恢复将重新核对并完成退休。
+            // Active rows are deleted only after the archive database is fully committed and closed, so after an
+            // interruption the two records may coexist, and recovery re-checks and completes retirement.
             const result = this.db
                 .prepare("DELETE FROM veriq_online_attempts WHERE attempt_id=? AND claim=? AND document=?")
                 .run(record.claim.attemptId, claim, document);
@@ -319,8 +337,10 @@ export class WindowsAttemptJournal {
     }
 
     /**
-     * 持久化在同一个事务内核对旧 Claim 与状态，只有原始认领的合法状态推进才提交；失败后的 ROLLBACK
-     * 也可能报错并保持不确定，调用方不得因为旧对象仍在内存而继续派生或发未派生成功回执。
+     * Persistence checks the old Claim and state within the same transaction, and commits only a legal state advance of
+     * the
+     * original claim; a ROLLBACK after failure may also error and stay uncertain, and the caller must not continue
+     * deriving or send a non-derived success receipt because the old object is still in memory.
      */
     save(value: WindowsAttemptRecord): void {
         const record = checked(this.root, value),
@@ -420,8 +440,10 @@ export class WindowsAttemptJournal {
     }
 
     /**
-     * 旧 JSON 与 staging 从未得到新的 SQLite 提交证明，所以恢复前只要有任何遗留成员便保持隔离；不导入看似 ALLOCATED
-     * 的旧正文、不删除未知成员，也不把缺失数据库当作旧进程从未产生。
+     * The old JSON and staging never obtained the new SQLite commit proof, so before recovery any leftover member keeps
+     * isolation; it does not import an apparently ALLOCATED old body, delete an unknown member, or treat a missing
+     * database
+     * as the old process never having been produced.
      */
     async requireNoLegacy(): Promise<void> {
         const legacy = await ProcessRecords.open(join(this.root, "attempts"));
@@ -435,8 +457,12 @@ export class WindowsAttemptJournal {
     }
 
     /**
-     * 关闭顺序使 SQLite 完成自身 WAL 生命周期之后才释放不共享删除的祖先句柄，任一关闭异常都向上传播；这里不会补做
-     * Windows 目录 fsync，也不会把文件可见性当作 Job 排空证明。
+     * The close order completes SQLite's own WAL lifecycle before releasing the non-shared-deletion ancestor handle,
+     * and
+     * any
+     * close exception propagates upward; this does not redo Windows directory fsync or treat file visibility as Job
+     * drain
+     * proof.
      */
     close(): void {
         try {

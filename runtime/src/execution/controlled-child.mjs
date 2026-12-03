@@ -3,12 +3,18 @@ import { readSync } from "node:fs";
 import { inspectJournalFd, validateBinding, validateJournal } from "./controlled-child-protocol.mjs";
 
 /**
- * VeriQ 的父侧观察器统一服务普通 Node 与 TypeScript 消费者，保留原始 ChildProcess 的 exit 和 error 事实；它借入日志 FD
- * 而不接管进程终止、描述符关闭或持久停止证明的所有权。
- * 调用方应在 spawn 返回后立即同步调用，任何异步等待都会造成错过 exit 的风险。仅有日志尾部 SEAL 或当前读取到 EOF
- * 均不能结束本次观察。正常业务码零和一保留原规则，一百三十额外要求本次取消已获授权。
- * 观察超时仅终结观察，不暗中向 CLI 发信号，也不声称对象已经退出。Worker 和 Chrome 的整体所有权接入留给后续切片，
- * 本模块只处理一个 CLI。
+ * VeriQ's parent-side observer serves ordinary Node and TypeScript consumers uniformly and preserves the original
+ * ChildProcess exit and error facts; it borrows the journal FD without taking ownership of process termination,
+ * descriptor
+ * closing, or persistent stop proof.
+ * The caller should call it synchronously right after spawn returns, since any asynchronous wait risks missing the
+ * exit.
+ * Only a journal-tail SEAL or the currently read EOF cannot end this observation. Normal business codes zero and one
+ * keep
+ * the original rule, and one hundred thirty additionally requires this cancellation to have been authorized.
+ * An observation timeout ends only the observation, does not silently signal the CLI, and does not claim the object has
+ * exited. Integration of overall Worker and Chrome ownership is left to a later slice, and this module handles only one
+ * CLI.
  * @param {import('node:child_process').ChildProcess} child
  * @param {import('./controlled-child.mjs').ObservedCliOptions} options
  * @returns {ReturnType<import('./controlled-child.mjs').trackObservedCli>}
@@ -24,12 +30,19 @@ export function trackObservedCli(child, options) {
     });
 
     /**
-     * 首次终结同步关闭取消窗口并固定退出观察，后续真实 exit 不能把先前超时或 error 改成成功；定时器只约束观察等待，
-     * 清除定时器不代替任何实际子进程清理。terminal 在 resolve 前置位，防止 promise
-     * 回调或其他 exit 监听补授权。exit、error 和 timeout 共享同一闸门，失败状态不能因事件顺序被覆盖。真实 error
-     * 另有粘滞标志，最终核验仍优先拒绝它。settle 只向调用者传递观察结果，
-     * 不操作借入文件。正常退出与超时几乎同时发生时，以先到达的观察事件为终结点。后到 exit 仍会由对象本身保存，
-     * 供持有者独立完成资源清理。
+     * The first termination synchronously closes the cancellation window and fixes the exit observation, and a later
+     * real
+     * exit cannot turn an earlier timeout or error into success; the timer only constrains the observation wait, and
+     * clearing it does not replace any actual child-process cleanup. terminal is set before resolve to prevent a
+     * promise
+     * callback or another exit listener from re-authorizing. exit, error, and timeout share the same gate, and a
+     * failure
+     * state cannot be overwritten by event order. A real error also has a sticky flag, and final verification still
+     * rejects it first. settle passes only the observation result to the caller and does not touch borrowed files.
+     * When a
+     * normal exit and a timeout occur almost simultaneously, the observation event that arrives first is the endpoint.
+     * A
+     * later exit is still saved by the object itself for the holder to complete resource cleanup independently.
      */
     const finish = (value) => {
         if (terminal) return;
@@ -45,13 +58,21 @@ export function trackObservedCli(child, options) {
     if (child.exitCode !== null || child.signalCode !== null) finish({ kind: "failure", reason: "CLI_ALREADY_EXITED" });
 
     /**
-     * 期望身份与启动时兼容授权都立即经过原协议验证器复制，之后只保留快照或匹配布尔值；对复制结果再次核验可拒绝 getter
-     * 在校验与取值之间改变身份的恶意输入。不在这里复制协议字段列表、UUID 规则或 nonce 规则，
-     * 避免产生第二套解析器。第一次验证读取调用者对象，第二次验证只读取普通快照数据。二次验证同时阻止 getter
-     * 返回错误类型却在首轮检查时暂时合法。后续修改 options、expectedBinding 或
-     * authorizedCancellation 均不会改变权限。兼容字段保持原先的语义：结构有效但身份不匹配仅表示没有授权。
-     * 相等比较依赖验证器返回的固定字段顺序，调用者键顺序不影响匹配。结构无效仍沿用注册阶段抛错，
-     * 只有新增方法统一转换取消拒绝码。最终核验只接触 binding 快照，不能被调用者替换 options 属性影响。
+     * The expected identity and the launch-time compatibility authorization are immediately copied by the original
+     * protocol validator, after which only the snapshot or a matching boolean is kept; re-verifying the copy can reject
+     * malicious input where a getter changes identity between validation and value retrieval. The protocol field list,
+     * UUID rule, or nonce rule is not copied here, avoiding a second parser. The first validation reads the caller's
+     * object, and the second validation reads only plain snapshot data. The second verification also blocks a getter
+     * that
+     * returns the wrong type but was temporarily valid in the first check. Later modifications to options,
+     * expectedBinding,
+     * or authorizedCancellation do not change permission. The compatibility field keeps its original semantics: a valid
+     * structure with a mismatched identity only means no authorization.
+     * Equality comparison relies on the fixed field order returned by the validator, and caller key order does not
+     * affect
+     * matching. An invalid structure still throws at registration, and only the new method uniformly converts the
+     * cancellation-rejection code. Final verification touches only the binding snapshot and cannot be affected by the
+     * caller replacing options properties.
      */
     const binding = validateBinding(validateBinding(options.expectedBinding));
     const fd = options.journalFd;
@@ -62,10 +83,16 @@ export function trackObservedCli(child, options) {
               JSON.stringify(binding);
 
     /**
-     * 超时仅在注册未发现终结状态时安排，已经错过退出的对象不能再挂起一个无意义定时器；期限回调走与真实事件相同的同步闸
-     * 门，不能使后续授权复活该观察。正安全整数沿用原公开选项合同，不引入额外等待策略。定时器不调用 kill，
-     * 调用者仍负责决定如何结束自己的子对象。未指定期限时不添加默认值，保持既有无限等待真实事件的语义。terminal
-     * 保证期限已触发后，真实退出也不能把已固定的 failure 换成 exit。
+     * The timeout is scheduled only when registration has not found a terminal state, and an object that already
+     * missed the
+     * exit cannot hang a meaningless timer; the deadline callback goes through the same synchronous gate as real events
+     * and
+     * cannot let later authorization revive the observation. A positive safe integer follows the original public option
+     * contract and introduces no extra waiting policy. The timer does not call kill, and the caller still decides how
+     * to
+     * end its own child object. When no deadline is specified, no default is added, keeping the existing semantics of
+     * waiting indefinitely for real events. terminal ensures that after the deadline has fired, a real exit cannot
+     * replace the fixed failure with exit.
      */
     if (options.timeoutMs !== undefined) {
         if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0)
@@ -77,16 +104,24 @@ export function trackObservedCli(child, options) {
         exited,
 
         /**
-         * 动态授权只接受仍存活且观察未终结的当前身份，检查真实对象的退出字段以覆盖 exit 分发前后的窗口；
-         * 所有无效输入都转换成固定英文拒绝，不泄漏 getter 原始异常。validateBinding
-         * 负责严格结构与快照复制，本接口不接受部分绑定或字段合并。比较全部身份字段后才写 authorized，
-         * 任何失败分支都没有权限副作用。再次核验普通快照，避免访问器在协议校验后返回不同代际或无效结构。
-         * 校验后重新检查窗口，
-         * 拒绝调用者 getter 重入导致的观察终结。child.exitCode 和 signalCode 在更早的 exit 回调中已可见，不能仅依赖
-         * terminal。相同有效授权可在窗口内重复成功，
-         * 退出后即便先前授权过也必须拒绝。一百三十仍须通过最终封存日志验证，本方法不会提前返回任何停止正结论。
-         * 一次错误调用不会清除早先有效授权，但也不会产生新的权限来源。错误消息不包含 attemptId、nonce、
-         * 字段内容或调用者异常信息。
+         * Dynamic authorization accepts only the current identity that is still alive and whose observation is not
+         * terminated, and checks the real object's exit field to cover the window before and after exit dispatch; all
+         * invalid input is converted into a fixed English rejection without leaking the getter's raw exception.
+         * validateBinding handles the strict structure and snapshot copy, and this interface does not accept a partial
+         * binding or field merging. authorized is written only after comparing all identity fields, and no failure
+         * branch
+         * has a permission side effect. The plain snapshot is re-verified, avoiding an accessor returning a different
+         * generation or invalid structure after protocol validation. The window is re-checked after validation,
+         * rejecting
+         * observation termination caused by the caller's getter reentry. child.exitCode and signalCode are already
+         * visible
+         * in an earlier exit callback, so terminal cannot be the only reliance. The same valid authorization may
+         * succeed
+         * repeatedly within the window, and after exit it must be rejected even if previously authorized. One hundred
+         * thirty must still pass final sealed-journal verification, and this method does not return any positive stop
+         * conclusion early.
+         * A wrong call does not clear an earlier valid authorization, but also creates no new permission source. Error
+         * messages contain no attemptId, nonce, field content, or caller exception information.
          */
         authorizeCancellation(value) {
             try {
@@ -107,12 +142,20 @@ export function trackObservedCli(child, options) {
         },
 
         /**
-         * 最终核验缓存同一个 promise 并先等待观察终结，保留原有业务退出和严格日志规则；授权只能在真实退出前发生，
-         * verifyFinal 的调用时机不会重新打开授权窗口。观察失败直接返回原英文原因，不把 timeout
-         * 映射为正常退出。signal、未知代码、专用故障码与未授权一百三十都拒绝进入正结果。合法退出码只是日志核验的前提，
-         * 不能单独证明对象 roster 闭合。借入 FD 始终用于定位读取，共享文件偏移不会改变最终快照。
-         * 成功范围只覆盖直接异步子对象，不涵盖任意游离后代。verifyFinal 可先于取消调用开始等待，
-         * 授权事实只在退出后消费。缓存 promise 让并行核验调用共享读取结果，不重复构造状态机。
+         * Final verification caches the same promise and first waits for the observation to terminate, preserving the
+         * original business exit and strict journal rules; authorization can occur only before the real exit, and the
+         * timing of verifyFinal does not reopen the authorization window. An observation failure returns the original
+         * English reason directly and does not map a timeout to a normal exit. signal, an unknown code, a dedicated
+         * fault
+         * code, and an unauthorized one hundred thirty are all rejected from the positive result. A legal exit code is
+         * only
+         * a prerequisite for journal verification and cannot alone prove the object roster is closed. The borrowed FD
+         * is
+         * always used for positioned reading, and the shared file offset does not change the final snapshot.
+         * The success scope covers only direct asynchronous child objects and not arbitrary detached descendants.
+         * verifyFinal
+         * may start waiting before cancellation is called, and the authorization fact is consumed only after exit. The
+         * cached promise lets parallel verification calls share the read result without rebuilding the state machine.
          */
         verifyFinal() {
             result ??= (async () => {
@@ -136,12 +179,21 @@ export function trackObservedCli(child, options) {
                     }
 
                     /**
-                     * 同一 FD 的设备、inode、长度与纳秒时间戳必须在定位读取前后保持一致，额外读取还须确认尾部没有增长；
-                     * 截断、重写或变化都不交给解析器猜测已封存。inspectJournalFd
-                     * 同时核实普通文件、所有者、精确权限和大小上限。本检查不按字符串路径重新打开文件，
-                     * 避免被替换路径引入不同对象。完整读取后依旧检查额外字节，暂时 EOF 不能越过真实退出前提。
-                     * 解析器继续要求唯一末尾 SEAL、连续 seq 及每个意图的实际退出。任一文件或协议异常都返回
-                     * JOURNAL_INVALID，不伪造部分对象成功。
+                     * The same FD's device, inode, length, and nanosecond timestamp must stay consistent before and
+                     * after
+                     * the
+                     * positioned read, and an extra read must confirm the tail did not grow; truncation, rewriting, or
+                     * changes are not handed to the parser to guess a seal. inspectJournalFd also verifies the regular
+                     * file,
+                     * owner, exact permissions, and size limit. This check does not reopen the file by string path,
+                     * avoiding
+                     * a replaced path introducing a different object. Extra bytes are still checked after the complete
+                     * read,
+                     * and a temporary EOF cannot bypass the real-exit prerequisite. The parser continues to require a
+                     * unique
+                     * trailing SEAL, consecutive seq, and the actual exit of each intent. Any file or protocol
+                     * exception
+                     * returns JOURNAL_INVALID and does not fabricate partial-object success.
                      */
                     const after = inspectJournalFd(fd);
                     if (

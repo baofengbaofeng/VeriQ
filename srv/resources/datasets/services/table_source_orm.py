@@ -1,4 +1,7 @@
-"""从现行 MySQL 静态数据集草稿复制工作副本，在资源和修订锁内检查源类型、行数与字节容量。"""
+"""Copy the working copy from the current MySQL static dataset draft.
+
+Source kind, row count, and byte capacity are checked under the resource and revision lock.
+"""
 
 from django.db import connections
 from django.db.models import CharField, F, Func, IntegerField, Value
@@ -12,7 +15,11 @@ _DRAFT_ROWS_PATH = "$.document.source.rows"
 def lock_static_dataset_draft(
     alias: str, workspace_id: str, resource_id: str, revision: int, capacity: int
 ) -> int:
-    """锁定同工作区的资源与草稿行，确认指定修订含静态 JSON 行数组，并返回与容量比较的字节数。"""
+    """Lock the resource and draft rows in the same workspace.
+
+    Confirm the given revision contains a static JSON row array and return the byte count for
+    capacity comparison.
+    """
     drafts = ResourceDraftRow.objects.using(alias)
     kind = (
         ResourceRow.objects.using(alias)
@@ -52,8 +59,12 @@ def lock_static_dataset_draft(
 def copy_static_dataset_draft(
     alias: str, actor: str, workspace_id: str, resource_id: str, revision: int, query_id: str
 ) -> None:
-    """把已锁定的精确草稿修订写入当前临时查询，行快照的选择与写入都在同一数据库连接内完成。"""
-    # ORM 不支持 INSERT SELECT。复用已锁定的修订并直接在同一连接内复制 JSON。
+    """Write the locked exact draft revision into the current temporary query.
+
+    Row snapshot selection and writing both complete on the same database connection.
+    """
+    # The ORM does not support INSERT SELECT. Reuse the locked revision and copy the JSON directly on
+    # the same connection.
     with connections[alias].cursor() as cursor:
         cursor.execute(
             """INSERT INTO veriq_table_query_rows

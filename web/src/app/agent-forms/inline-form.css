@@ -1,5 +1,6 @@
 /*
- * 领域页在会话上方独立滚动，窄抽屉和全页使用同一操作区；收起表单后，会话恢复原有空间。
+ * The domain page scrolls independently above the conversation, and the narrow drawer and the full page use the same
+ * action area; after collapsing the form, the conversation recovers its original space.
  */
 .vq-agent-inline-form {
     border: 1px solid var(--vq-border, #b8c4ce);

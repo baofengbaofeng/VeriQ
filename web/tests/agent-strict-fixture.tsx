@@ -1,6 +1,7 @@
 import "../src/app/register-locales";
 /**
- * 浏览器夹具通过真实员工会话和工作区接口挂载共享对话视图，复用桌面启用的 React 严格模式效果重放。
+ * The browser fixture mounts the shared conversation view through a real employee session and workspace
+ * interfaces, reusing the React strict-mode effect replay enabled by the desktop.
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,7 +16,8 @@ import { CloudReportAdapter } from "../src/features/reports/adapters";
 import { AppLocaleProvider } from "../src/i18n/locale-ui";
 
 /**
- * 挂载前由当前真实会话刷新内存中的防伪令牌；夹具只准备渲染环境，业务请求依然进入相同的 Cookie 传输。
+ * Before mounting, the current real session refreshes the in-memory anti-forgery token; the fixture prepares
+ * only the rendering environment, and business requests still enter the same Cookie transport.
  */
 async function mount() {
     const workspaceId = new URLSearchParams(location.search).get("workspaceId");

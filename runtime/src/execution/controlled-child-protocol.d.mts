@@ -1,8 +1,9 @@
 import type { BigIntStats } from "node:fs";
 
 /**
- * VeriQ 观察身份绑定不可复用的命令 slot 和代际，描述符槽位只在激活时出现而不参与持久身份；这些字段不代表任何停止回执，
- * 也不表达任意后代的内核清理范围。
+ * VeriQ observation identity binds a non-reusable command slot and generation, and descriptor slots appear only during
+ * activation and do not participate in persistent identity; these fields do not represent any stop receipt, nor do they
+ * express the kernel cleanup scope of arbitrary descendants.
  */
 export interface ObserverBinding {
     version: 1;
@@ -13,8 +14,9 @@ export interface ObserverBinding {
 }
 
 /**
- * 已结清对象保留按构造递增的 slot 与实际退出字段，PID 只提供诊断而不得作为补登记或发信号的依据；signal 与 exitCode
- * 的互斥由运行时协议检查保证。
+ * A settled object keeps a construction-incremented slot and the actual exit field, and the PID is only diagnostic and
+ * must not be the basis for re-registration or signaling; the mutual exclusion of signal and exitCode is guaranteed by
+ * the runtime protocol check.
  */
 export interface ObservedObject {
     slot: number;
@@ -24,31 +26,38 @@ export interface ObservedObject {
 }
 
 /**
- * 协议资源上限同时约束写者和最终读取者，限制包含换行符在内的单帧字节、完整文件、帧数和构造对象数，
- * 使损坏文件不能导致无界分配或无限等待。
+ * The protocol resource limits constrain both the writer and the final reader, bounding single-frame bytes including
+ * newlines, the complete file, frame count, and constructed object count, so a corrupted file cannot cause unbounded
+ * allocation or infinite waiting.
  */
 export const LIMITS: Readonly<{ frameBytes: number; fileBytes: number; records: number; objects: number }>;
 
 /**
- * 期望绑定通过精确字段与身份类型检查后复制成快照，调用者不得通过后续修改原对象改变观察身份；验证失败采用固定英文错误而
- * 不把原始字段拼进错误文本。
+ * The expected binding is copied into a snapshot after exact field and identity type checks, and the caller must not
+ * change the observed identity by later modifying the original object; a validation failure uses a fixed English error
+ * and
+ * does not concatenate raw fields into the error text.
  */
 export function validateBinding(value: unknown): ObserverBinding;
 
 /**
- * 激活解析只接受 compact stringify 往返一致的严格 JSON，并把子 CLI 的目标 stdio 槽号独立返回；格式错误必须由 preload
- * 转为专用退出而不能作为未激活处理。
+ * Activation parsing accepts only strict JSON that round-trips through compact stringify, and returns the child CLI's
+ * target stdio slot number independently; a format error must be turned into a dedicated exit by the preload and cannot
+ * be treated as not activated.
  */
 export function parseActivation(raw: string): { binding: ObserverBinding; fd: number };
 
 /**
- * 同一已开描述符的普通文件、精确权限及当前用户检查不替代父目录安全和发布持久性；Windows 或无法核实 Unix
- * 用户的系统必须显式失败而不假造 ACL 能力。
+ * The regular-file, exact-permission, and current-user checks on the same open descriptor do not replace
+ * parent-directory
+ * security and publication durability; Windows or a system that cannot verify the Unix user must fail explicitly rather
+ * than fabricate ACL capability.
  */
 export function inspectJournalFd(fd: number, requireEmpty?: boolean): BigIntStats;
 
 /**
- * 纯日志验证只提供结构化对象事实以便直接负例和父侧最终组合使用，调用者不能凭此函数或临时 EOF 宣称 CLI 退出；只有真实
- * ChildProcess 观察接口可以提供最终结果。
+ * Pure journal validation provides only structured object facts for direct negative cases and final parent-side
+ * composition, and the caller cannot use this function or a temporary EOF to claim the CLI exited; only the real
+ * ChildProcess observation interface can provide the final result.
  */
 export function validateJournal(bytes: Uint8Array, expectedBinding: ObserverBinding): { objects: ObservedObject[] };

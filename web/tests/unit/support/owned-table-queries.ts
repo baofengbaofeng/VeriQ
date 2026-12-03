@@ -1,5 +1,7 @@
 /**
- * 统一临时查询夹具的受控负例覆盖身份、迟到回执、总预算及错误脱敏；真实跨导航 HTTP 回归保留在同目录独立测试中。
+ * The controlled negative cases of the unified temporary query fixture cover identity, late receipts, overall
+ * budget, and error redaction; the real cross-navigation HTTP regression remains in a separate test in the
+ * same directory.
  */
 import { strict as assert } from "node:assert";
 import { test } from "node:test";

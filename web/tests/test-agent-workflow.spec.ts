@@ -1,5 +1,6 @@
 /**
- * 从真实浏览器使用附件、标题和资源确认，供应商只替换为本机协议服务，所有业务状态由控制服务保存。
+ * Use attachments, titles, and resource confirmations from a real browser; only the provider is replaced
+ * with a local protocol service, and all business state is saved by the control service.
  */
 import { createServer } from "node:http";
 import { expect, test } from "@playwright/test";
@@ -17,7 +18,8 @@ type ModelRequest = {
 };
 
 /**
- * 在官方兼容协议中使用真实工具增量；工具结果会由控制服务追加到下一次请求后再返回最终聊天文本。
+ * Use real tool deltas in the official compatible protocol; the control service appends tool results to the
+ * next request before returning the final chat text.
  */
 async function startModel(port: number) {
     const requests: ModelRequest[] = [];
@@ -181,7 +183,8 @@ test("Test Agent sends files, keeps manual titles, and applies a draft only afte
         await message.fill("Design billing retry tests");
         await send.click();
         await expect(page.getByText("Billing is a separate test topic.")).toBeVisible();
-        // 增量已显示时结算仍可能进行，使用对应轮次的持久化终态作为验证标题的依据，避免依赖浏览器结束长连接。
+        // Settlement may still be underway when the delta is shown; use the persisted terminal state of the
+        // corresponding turn to verify the title, avoiding reliance on the browser ending the long connection.
         await expect
             .poll(async () => {
                 const response = await page.request.get(`${session}/turns`);

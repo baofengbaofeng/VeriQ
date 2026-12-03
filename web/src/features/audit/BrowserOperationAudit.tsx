@@ -17,7 +17,8 @@ export function BrowserOperationAudit({ accountId, children }: { accountId: stri
         try {
             storage = window.localStorage;
         } catch {
-            // 浏览器禁止读取本地存储时使用当前账号的内存队列，只要窗口仍开着就可以继续提交审计事件。
+            // When the browser forbids reading local storage, use the current account's in-memory queue; audit
+            // events can keep being submitted as long as the window remains open.
         }
         return new UiAuditQueue(accountId, storage);
     }, [accountId]);

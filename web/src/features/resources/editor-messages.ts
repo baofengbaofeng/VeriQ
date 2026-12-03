@@ -1,6 +1,8 @@
 /**
- * 资源、环境、断言、报告及离线包的补充中英文文案用于替换原先固定双语文本，动态插值只包含已有展示值；业务 JSON、版本引
- * 用和原始编译内容保持不变，不能被语言转换写回。
+ * Supplemental Chinese/English strings for resources, environments, assertions, reports, and offline bundles replace
+ * the previously hardcoded bilingual text; dynamic interpolation contains only existing display values. Business
+ * JSON, version references, and raw compiled content remain unchanged and must not be written back by language
+ * conversion.
  */
 export const editorMessages: Record<string, readonly [string, string]> = {
     "HTTP 数据源实参 / HTTP source arguments": ["HTTP 数据源实参", "HTTP source arguments"],

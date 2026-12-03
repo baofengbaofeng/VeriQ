@@ -1,4 +1,5 @@
-// 待定请求在档案排他锁内发布，只有平台确认本机提交后才允许首次发起网络认领，重启继续使用原请求标识。
+// A pending request is published under the profile's exclusive lock; the first network claim may start only after the
+// platform confirms the local submission, and a restart continues with the original request identifier.
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { open, rename, unlink, writeFile } from "node:fs/promises";
@@ -68,7 +69,9 @@ export async function readPending(root: string, observeOnly = false): Promise<Cl
     if (process.platform !== "win32") {
         const saved = await readFileRequest(root);
         if (saved && !observeOnly) {
-            // 正式名可见时，前一次发布仍可能在目录刷新前中断；重放前先确认旧文件及父目录都已持久提交。
+            // When the formal name is visible, the previous publish may still have been interrupted before the
+            // directory was flushed; confirm that both the old file and the parent directory are durably committed
+            // before replaying.
             await syncPath(join(root, pendingName));
             await syncPath(root);
         }
@@ -80,7 +83,8 @@ export async function readPending(root: string, observeOnly = false): Promise<Cl
         const legacy = await readFileRequest(root);
         if (!legacy || observeOnly) return legacy;
         journal.publishRequest(legacy, true);
-        // 数据库同时提交原始请求和导入标记，确保旧文件名在掉电后重新出现时也不会重复发送已经结算的认领。
+        // The database commits the raw request and the import marker together, ensuring that a settled claim is not
+        // sent again when the legacy file name reappears after a power loss.
         await removePrivate(root, pendingName);
         return journal.pendingRequest();
     });

@@ -1,4 +1,7 @@
-"""使用原生事务接纳并结算 Agent 的普通及流式模型尝试，以同一个持久围栏协调实际调用和回复。"""
+"""Use native transactions to admit and settle Agent normal and streaming model attempts.
+
+One persistent fence coordinates the actual call and reply.
+"""
 
 import re
 from collections.abc import Callable
@@ -42,7 +45,11 @@ from srv.workspaces.services.access_orm import authorize_workspace_member
 
 @dataclass(frozen=True)
 class TurnReservation:
-    """冻结付费尝试和原始授权范围，跨外部网络阶段仅携带必要字段，并在调试表示中隐藏密钥及附件。"""
+    """Freeze the paid attempt and original authorization scope.
+
+    Only necessary fields cross external network stages, and keys and attachments are hidden from
+    debug representations.
+    """
 
     id: str
     session_id: str
@@ -61,7 +68,10 @@ class TurnReservation:
 def owned_session(
     alias: str, workspace_id: str, employee_id: str, session_id: str
 ) -> AgentSessionRow:
-    """只接受当前员工在已选工作区内的活动会话，跨工作区和跨员工查找返回与不存在相同的结果。"""
+    """Accept only the current employee's active session in the selected workspace.
+
+    Cross-workspace and cross-employee lookups return the same result as a missing session.
+    """
     owner = (
         AgentSessionRow.objects.using(alias)
         .filter(business_id=session_id.lower(), workspace_id=workspace_id, user_id=employee_id)
@@ -77,7 +87,11 @@ def owned_session(
 def visible_turn(
     alias: str, workspace: WorkspaceRow, owner: AgentSessionRow, turn: AgentHistoryTurnRow
 ) -> dict[str, Any]:
-    """公开轮次使用原持久正文，并按员工当前有效角色投影仍可打开的表单入口及历史操作回执。"""
+    """Public turns use the original persisted body.
+
+    Still-openable form entry points and historical operation receipts are projected by the
+    employee's currently effective role.
+    """
     return {**turn_data(turn), **visible_form_fields(alias, workspace, owner, turn)}
 
 
@@ -92,7 +106,10 @@ def admit(
     tools: list[dict[str, Any]] | None = None,
     max_rounds: int = 1,
 ) -> TurnReservation | dict[str, Any]:
-    """安装事务复核会话归属、幂等意图和供应商预算，先持久化唯一尝试及审计，再允许发出网络请求。"""
+    """The installation transaction rechecks session ownership, idempotent intent, and budget.
+
+    The unique attempt and audit are persisted before any network request is allowed.
+    """
     employee_id = employee.business_id
     workspace = authorize_workspace_member(
         alias, employee_id, scope.workspace_id, Permission.EDIT, write=True
@@ -251,7 +268,11 @@ def authorize_attempt(
     reserved: TurnReservation,
     employee: EmployeeRow,
 ) -> None:
-    """发送模型请求或任意流式增量前，在独立事务复核原身份、会话、尝试、模型修订及当前出口许可。"""
+    """Before sending the model request or any streaming delta, recheck the original identity.
+
+    Session, attempt, model revision, and current egress permission are also rechecked in an
+    independent transaction.
+    """
     if employee.business_id != reserved.employee_id:
         raise Problem(401, "AUTHENTICATION_REQUIRED", "Please sign in")
     authorize_workspace_member(alias, employee.business_id, scope.workspace_id, Permission.EDIT)
@@ -265,7 +286,10 @@ def require_active_attempt(
     scope: WorkspaceScope,
     reserved: TurnReservation,
 ) -> None:
-    """在已经复核会话和领域权限的工具事务内，比对已持久化的尝试编号、运行状态及当前供应商修订。"""
+    """Compare the persisted attempt ID, running state, and current provider revision.
+
+    This runs inside a tool transaction that already verified the session and domain permissions.
+    """
     if not _attempts(alias, reserved).filter(status="RUNNING").exists():
         raise Problem(409, "AGENT_ATTEMPT_CHANGED", "Conversation attempt is no longer active")
     _require_provider(alias, settings, scope, reserved)
@@ -321,7 +345,10 @@ def finish(
     thinking: str | None = None,
     stream: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], Problem | None]:
-    """在同一安装写锁内结算用量、轮次、标题、通知与审计，员工撤权后仍记录已知费用而不交付回复。"""
+    """Settle usage, turn, title, notification, and audit under the same installation write lock.
+
+    After employee deauthorization, known cost is still recorded without delivering the reply.
+    """
     turn = _attempts(alias, reserved).first()
     usage = (
         AiGenerationRow.objects.using(alias)

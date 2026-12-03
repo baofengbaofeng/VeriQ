@@ -1,5 +1,6 @@
 /**
- * 用户能够在文字和卡片中确认的动作受相同角色限制，具体短语不会把针对原提议的确认扩展到新的操作种类。
+ * Actions a user can confirm in text and cards are restricted by the same role; a specific phrase does not
+ * extend a confirmation aimed at the original proposal to a new kind of operation.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";

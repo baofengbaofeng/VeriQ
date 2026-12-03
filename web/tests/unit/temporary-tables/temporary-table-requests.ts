@@ -1,5 +1,6 @@
 /**
- * 在真实浏览器挂载消息表格，验证页码与搜索条件交给后端边界，前端只展示该次响应中的记录。
+ * Mount the message table in a real browser, verifying that the page number and search conditions are handed
+ * to the backend boundary and the frontend displays only the records from that response.
  */
 import assert from "node:assert/strict";
 import test from "node:test";

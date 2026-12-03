@@ -1,5 +1,7 @@
 /**
- * 顶栏提供成员空间菜单和居中的新建对话框。创建操作绑定当前登录身份，账户卸载后忽略旧结果，空间切换不打断请求。
+ * The top bar provides the member-space menu and a centered create dialog. Creation is bound to the current
+ * signed-in identity; after the account unmounts, stale results are ignored, and workspace switching does not
+ * interrupt the request.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
@@ -14,7 +16,8 @@ import { WorkspaceCombobox } from "./WorkspaceCombobox";
 import "./workspace-management.css";
 
 /**
- * 选择与创建都提交给同一个目录，创建失败仍保留当前表单；成功响应提供新实体，不依赖其出现在第一页。
+ * Selection and creation both submit to the same directory; a failed creation keeps the current form, and a
+ * successful response provides the new entity without relying on it appearing on the first page.
  */
 export function WorkspaceControls({ visible }: { visible: boolean }) {
     const { created } = useWorkspaceDirectory();

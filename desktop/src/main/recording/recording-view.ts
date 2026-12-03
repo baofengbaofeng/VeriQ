@@ -32,7 +32,8 @@ type ActiveRecording = {
 };
 
 /**
- * 已批准的跨源页面可显示地址，但录制的导航步骤只接受环境基准来源内的路径，防止回放改变目标来源。
+ * An approved cross-origin page may display its address, but recorded navigation steps accept only paths within the
+ * environment's base origin, preventing replay from changing the target origin.
  */
 function replayPath(url: URL, baseOrigin: string): string | undefined {
     if (url.origin !== baseOrigin || url.pathname.startsWith("//")) return;
@@ -44,7 +45,8 @@ function sameScope(left: RecordingScope, right: RecordingScope): boolean {
 }
 
 /**
- * 单窗口只持有一个视图。宿主自行绑定已认证用户、工作区和来源，并在任一绑定失效时撤销记录能力。
+ * A single window holds only one view. The host binds the authenticated user, workspace, and origin itself and revokes
+ * recording capability when any binding becomes invalid.
  */
 export class RecordingView {
     private active: ActiveRecording | undefined;
@@ -180,7 +182,8 @@ export class RecordingView {
             notice("VIEW_CLOSED");
             if (this.active === current) this.close();
         });
-        // 将启动交回事件循环，使可信工作区可以先接收会话标识，且关闭时无法启动过期的加载。
+        // Hand the launch back to the event loop so the trusted workspace can receive the session identifier first, and
+        // closing cannot start a stale load.
         setImmediate(() => {
             if (this.active === current) void contents.loadURL(url.href).catch(() => {});
         });
@@ -219,7 +222,8 @@ export class RecordingView {
         const targetWidth = Math.min(bounds.width, width - x);
         const targetHeight = Math.min(bounds.height, height - y);
         if (targetWidth > 0) {
-            // 给窄面板中的桌面站点保留约 1000 个 CSS 像素；缩放仅作用于独立录制会话。
+            // Reserve about 1000 CSS pixels for desktop sites in a narrow panel; zoom applies only to the isolated
+            // recording session.
             const zoom = Math.min(1, Math.max(0.25, targetWidth / 1000));
             if (Math.abs(view.webContents.getZoomFactor() - zoom) > 0.001) view.webContents.setZoomFactor(zoom);
         }
@@ -287,7 +291,8 @@ export class RecordingView {
     }
 
     /**
-     * 采集预览绑定当前窗口的录制会话和不可变采集标识。只有显式保存才将全量工作副本交给数据集编辑器。
+     * Capture preview binds the current window's recording session and the immutable capture identifier. Only an
+     * explicit save hands the full working copy to the dataset editor.
      */
     capture(scope: RecordingScope, sessionId: string, captureId: string, query?: PageQuery) {
         const value = this.owned(scope, sessionId).capture;
@@ -354,7 +359,8 @@ export class RecordingView {
         try {
             active.view.webContents.mainFrame.send("veriq:recording-arm", active.lifecycle.arm);
         } catch {
-            // frame 可能恰在下一次导航中失效，此次记录权限已撤销，下一文档在加载完成后重新获得代次。
+            // The frame may become invalid during the next navigation; recording permission is already revoked for
+            // this time, and the next document obtains a new generation after loading completes.
         }
     }
 }

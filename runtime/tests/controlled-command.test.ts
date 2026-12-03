@@ -22,8 +22,9 @@ const cliBinding: ObserverBinding = {
 };
 
 /**
- * 测试只借用两份本次私有普通文件并保留所有真实子对象，最终清理先等待实际退出再关闭描述符；动态加载让缺少实现的 RED 明
- * 确失败于公开能力而非静态解析。
+ * The test borrows only two private regular files created for this run and retains every real child
+ * object; final cleanup waits for the actual exit before closing descriptors. Dynamic loading lets a
+ * RED case with a missing implementation fail on the public capability rather than static resolution.
  */
 async function fixture(
     run: (f: {
@@ -83,8 +84,9 @@ async function fixture(
 }
 
 /**
- * 屏障使用普通本地 socket 而不为受控命令添加额外继承 FD，主体明确报告就绪后才发送取消或故障；测试结束总是关闭连接与监
- * 听器，不用睡眠猜测调度时机。
+ * The barrier uses an ordinary local socket instead of adding extra inherited FDs to controlled
+ * commands; cancellation or failure is sent only after the subject explicitly reports readiness. The
+ * test always closes connections and listeners at the end rather than guessing scheduling with sleeps.
  */
 async function barrier(run: (port: number, ready: Promise<Socket>) => Promise<void>) {
     let accept!: (socket: Socket) => void;
@@ -108,8 +110,9 @@ const waiting =
     `)=>socket.write('ready')); socket.on('data',()=>socket.end());`;
 
 /**
- * 两个直接命令的主体分别定位读取父日志以证明 INTENT 已经刷新，最终只接受固定顺序与原对象真实退出；命令失败码一仍是业务
- * 事实，不得被当成管理故障。
+ * Each direct-command subject reads its parent journal to prove INTENT has been flushed, and only
+ * the fixed order with the real exit of the original object is accepted at the end; a command failure
+ * code of one remains a business fact and must not be treated as a management fault.
  */
 test("durable intent precedes body and fixed completed prefix seals with real exit", async () => {
     await fixture(async ({ owner, start, root, commandFd }) => {
@@ -135,8 +138,9 @@ test("durable intent precedes body and fixed completed prefix seals with real ex
 });
 
 /**
- * 正常 CLI 业务码零和一必须穿过同一个真实 preload 与最终验证器，未授权一百三十和观察专用七十三不能封存；每个用例的 npm
- * 与编译器都是实际 Node 子对象。
+ * Normal CLI business codes zero and one must pass through the same real preload and final
+ * validator, while unauthorized one hundred thirty and observer-only seventy-three cannot be sealed;
+ * the npm and compiler in each case are actual Node child objects.
  */
 for (const code of [0, 1, 130, 73])
     test(`CLI ${code} retains business code only with valid management closure`, async () => {
@@ -156,8 +160,10 @@ for (const code of [0, 1, 130, 73])
     });
 
 /**
- * 取消只接受本代完整绑定，重复有效取消不重复发信号；实际 CLI 先装 SIGINT 处理再经 socket 表示就绪，父侧授权后正常退出
- * 一百三十仍须完整日志核验。
+ * Cancellation accepts only the complete binding of the current generation, and a repeated valid
+ * cancellation does not send another signal; the actual CLI installs its SIGINT handler before
+ * reporting readiness over the socket, and exiting with one hundred thirty after parent
+ * authorization still requires complete journal verification.
  */
 test("live CLI cancellation authorizes before SIGINT and rejects stale identities", async () => {
     await fixture(async ({ owner, start }) => {
@@ -199,8 +205,10 @@ test("live CLI cancellation authorizes before SIGINT and rejects stale identitie
 });
 
 /**
- * 超时只终结管理观察而不会伪造 exit，Promise 回调在真实 exit 事件前检查独立等待器仍挂起；随后实际退出仍保留粘滞故障且
- * 借入 FD 一直由测试拥有。超时覆盖启动期，因此不等待可能永远无法到达的主体屏障。
+ * A timeout ends only management observation and never fabricates an exit; the Promise callback
+ * checks before the real exit event that the independent waiter is still pending. A later actual exit
+ * still retains the sticky fault, and the borrowed FD stays owned by the test throughout. The timeout
+ * covers the startup phase, so it does not wait for a subject barrier that may never be reached.
  */
 test("timeout rejection is not actual exit and late exit cannot clear fault", async () => {
     await fixture(async ({ owner, start, commandFd, cliFd }) => {
@@ -220,8 +228,10 @@ test("timeout rejection is not actual exit and late exit cannot clear fault", as
 });
 
 /**
- * npm 与编译器只有本代主动取消才允许信号结清，提前取消关闭准入并可封存空前缀；未授权信号或真实 spawn error 都保持未知
- * ，不使用 ENOENT 猜测没有派生。
+ * For npm and the compiler, only an active cancellation of the current generation allows
+ * settlement by signal; an early cancellation closes admission and may seal an empty prefix. An
+ * unauthorized signal or a real spawn error both remain unknown, and ENOENT is not used to guess
+ * that no spawn occurred.
  */
 test("direct cancellation retains signal while unrequested signal and spawn error prevent seal", async () => {
     await fixture(async ({ owner, start }) => {
@@ -267,8 +277,9 @@ test("direct cancellation retains signal while unrequested signal and spawn erro
 });
 
 /**
- * 固定三角色顺序和 kind 限制在派生前拒绝违规请求，故障关闭同样不再允许新命令；这些测试直接观察私有日志内容，不以产品源
- * 码字符串替代行为。
+ * The fixed three-role order and kind restrictions reject invalid requests before spawn, and a
+ * fault shutdown likewise admits no new commands; these tests observe private journal contents
+ * directly rather than substituting product source strings for behavior.
  */
 test("role order, kind limits, pending object and owner faults fail closed", async () => {
     await fixture(async ({ owner, start }) => {
@@ -295,8 +306,9 @@ test("role order, kind limits, pending object and owner faults fail closed", asy
 });
 
 /**
- * npm 与编译器绝不继承激活标记或任一日志文件，检查 dev 与 inode 而非碰巧相同槽号；CLI 的普通 fork 被既有 preload 被动
- * 继承且不能获得日志描述符。
+ * npm and the compiler never inherit the activation marker or either journal file; the test checks
+ * device and inode instead of a coincidentally equal slot number. A normal fork of the CLI passively
+ * inherits the existing preload and cannot obtain the journal descriptors.
  */
 test("direct roles cannot inherit observer marker or either private journal", async () => {
     await fixture(async ({ owner, start, commandFd, cliFd }) => {
@@ -321,8 +333,10 @@ test("direct roles cannot inherit observer marker or either private journal", as
 });
 
 /**
- * 日志注入只替换测试进程的内建写入或刷新函数，真实文件和真实子对象仍由产品执行；短写可完成而零写入或刷新错误必须永久阻
- * 止封存，生产没有故障开关。
+ * Journal injection replaces only the built-in write or flush functions of the test process, while
+ * real files and real child objects are still executed by the product; a short write may complete,
+ * but zero progress or a flush error must permanently prevent sealing, and production has no fault
+ * switch.
  */
 test("partial write completes while zero progress and fsync failure remain sticky", async () => {
     for (const mode of ["partial", "zero", "fsync"] as const)
@@ -360,8 +374,9 @@ test("partial write completes while zero progress and fsync failure remain stick
 });
 
 /**
- * 真实固定 Playwright 公共 CLI 运行失败后更换 worker，全程不启动浏览器；新 owner 的三成员封存必须同时通过 CLI 的实际
- * fork 日志，业务失败码一不能吞成管理成功零。
+ * The real fixed Playwright public CLI replaces workers after a failure without launching a browser
+ * throughout; the new owner's three-member seal must also pass the CLI's actual fork journal, and
+ * business failure code one must not be swallowed into management success zero.
  */
 test("fixed Playwright CLI replacement workers close through new command owner", async () => {
     const require = createRequire(import.meta.url);
@@ -399,8 +414,9 @@ test("fixed Playwright CLI replacement workers close through new command owner",
 });
 
 /**
- * CLI 缺少封存、真实 signal 或已经退出后才收到取消都不能产生管理成功；prepend exit 回调只让外部监听更早运行，仍不能在
- * 真实退出字段已经可见时补授权一百三十。
+ * A missing seal, a real signal, or a cancellation received only after exit must never produce
+ * management success for the CLI; prepending an exit callback only runs external listeners earlier
+ * and still cannot authorize one hundred thirty once the real exit field is already visible.
  */
 test("CLI missing seal, signal and late cancellation cannot become management success", async () => {
     for (const source of [
@@ -421,8 +437,10 @@ test("CLI missing seal, signal and late cancellation cannot become management su
 });
 
 /**
- * 两份本代绑定必须结构精确且描述符对应不同空私有文件，调用方后续改写原配置不能移动身份；这些负例直接调用真实 FD 验证器
- * 而不伪造文件状态或复制协议解析规则。
+ * Both current-generation bindings must be structurally exact with descriptors pointing at
+ * different empty private files, and later mutation of the original configuration by the caller must
+ * not move the identity; these negative cases call the real FD validator directly rather than
+ * fabricating file state or copying protocol parsing rules.
  */
 test("configuration rejects reused files and mismatched generation before READY", async () => {
     const { createControlledCommandOwner } = await import("../src/execution/controlled-command.mjs");
@@ -465,8 +483,9 @@ test("configuration rejects reused files and mismatched generation before READY"
 });
 
 /**
- * CLI 显式映射到 fd4 后普通 fork 仍须保持自己的 fd3 IPC，继承 preload 只能处于被动模式；子进程逐个核对两份日志的设备与
- * inode，避免仅验证环境标记而漏掉可写 FD 继承。
+ * After the CLI is explicitly mapped to fd4, an ordinary fork must still keep its own fd3 IPC, and
+ * the inherited preload may only be passive; the child checks the device and inode of both journals
+ * one by one, so validating only environment markers cannot miss a writable inherited FD.
  */
 test("owner CLI preserves ordinary fork IPC without lending either journal", async () => {
     await fixture(async ({ owner, start, root, commandFd, cliFd }) => {
@@ -497,8 +516,9 @@ test("owner CLI preserves ordinary fork IPC without lending either journal", asy
 });
 
 /**
- * 派生已经返回之后的 SPAWNED 刷新失败不能遗失真实对象，管理失败立即拒绝但实际退出仍由原等待器结清；恢复测试刷新函数并
- * 不能恢复这一代所有者的封存资格。
+ * A SPAWNED flush failure after the spawn has already returned must not lose the real object; the
+ * management failure rejects immediately, but the actual exit is still settled by the original waiter.
+ * Restoring the test flush function does not restore the seal eligibility of this owner generation.
  */
 test("spawn-frame flush failure retains actual object and sticky management error", async () => {
     await fixture(async ({ owner, start }) => {
@@ -520,8 +540,10 @@ test("spawn-frame flush failure retains actual object and sticky management erro
 });
 
 /**
- * 同步构造异常已经留下 INTENT，所有者必须固定管理故障且只抛出公开稳定码，不能再拒绝调用方根本拿不到的隐藏 promise；此
- * 例用真实 Node 参数检查触发异常而不伪造事件。
+ * A synchronous construction exception has already left INTENT behind; the owner must fix the
+ * management fault and throw only the public stable code, never reject a hidden promise the caller
+ * cannot obtain. This case triggers the exception with real Node arguments rather than fabricating
+ * events.
  */
 test("synchronous spawn exception cannot leak an unobservable rejection or seal intent", async () => {
     await fixture(async ({ owner }) => {

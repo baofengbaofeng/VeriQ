@@ -8,8 +8,10 @@ const maxParts = 512;
 const maxMaterializedCells = 500_000;
 
 /**
- * 读取前限制压缩目录与展开预算，避免小文件声明过大的输出；检查 XML 中的实际坐标以约束解析器填充稀疏单元格的开销。
- * 预检仅提取 XML，展开预算包括同一归档的全部条目，以覆盖浏览器工作簿读取器的解压路径。
+ * Limit the compressed directory and expansion budget before reading, preventing a small file from declaring huge
+ * output; check the actual coordinates in the XML to bound the cost of the parser filling sparse cells.
+ * The preflight extracts XML only, and the expansion budget covers every entry in the same archive to account for
+ * the browser workbook reader's decompression path.
  */
 function checkArchive(bytes: Uint8Array) {
     if (bytes.length < 22) throw new Error("INVALID_EXCEL");
@@ -34,8 +36,10 @@ function checkArchive(bytes: Uint8Array) {
 }
 
 /**
- * Excel 读取器会把缺失位置补成空单元格，预算按坐标形成的矩形计算，格式模板无须依赖不可靠的 dimension 声明。
- * 在解析 XML 的节点及属性后校验，嵌在注释、CDATA 或属性实体中的文字不会被当作坐标边界。
+ * The Excel reader fills missing positions with empty cells, so the budget is computed from the rectangle formed by
+ * coordinates, and format templates need not rely on the unreliable dimension declaration.
+ * Validation runs after parsing XML nodes and attributes, so text embedded in comments, CDATA, or attribute entities
+ * is not treated as a coordinate boundary.
  */
 function checkSheetRange(xml: string) {
     const doc = new DOMParser().parseFromString(xml, "application/xml");
@@ -62,7 +66,8 @@ function checkSheetRange(xml: string) {
 }
 
 /**
- * 只读取第一张工作表，保留文本空格及换行，并把解析异常转换为独立预检诊断，防止破损文件覆盖当前数据行。
+ * Reads only the first worksheet, preserving spaces and newlines in text, and converts parse exceptions into
+ * separate preflight diagnostics so a corrupted file cannot overwrite the current data rows.
  */
 export async function readDatasetExcel(file: File, dataset: DatasetV2): Promise<DatasetImportResult> {
     try {

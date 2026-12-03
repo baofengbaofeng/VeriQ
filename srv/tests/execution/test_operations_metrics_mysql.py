@@ -1,5 +1,7 @@
-"""运维指标验收通过员工会话读取真实工作区聚合，以不等量合成数据给出八分组的独立字面预期和隔离反例。
-所有模型费用均为数据库记录，不调用模型提供方。
+"""Operations-metrics acceptance reads real workspace aggregates through employee sessions.
+
+Using unequal synthetic data to give independent literal expectations for eight groups and isolated counterexamples. All
+model costs are database records; no model provider is called.
 """
 
 import asyncio
@@ -28,8 +30,10 @@ Site = tuple[httpx.AsyncClient, Database]
 
 
 def route(workspace_id: str) -> str:
-    """工作区始终来自路径而不是任意查询条件，所有授权与数据断言都通过同一个真实路由入口执行以避免替代测试。
-    不直接调用生产聚合函数读取指标。
+    """The workspace always comes from the path rather than an arbitrary query condition, and all authorization.
+
+    Data assertions run through the same real route entry point to avoid substitute tests. Do not call the production
+    aggregate function directly to read metrics.
     """
     return f"/api/v1/workspaces/{workspace_id}/operations/metrics"
 
@@ -37,8 +41,10 @@ def route(workspace_id: str) -> str:
 def metrics(
     response: httpx.Response, workspace_id: str, database_time: datetime.datetime | None = None
 ) -> dict[str, Any]:
-    """先排除私有载荷和内部池标识再比较成功信封，随后校验契约、观测时间及所有数值为非负整数的共同约束。
-    字面业务预期由各测试独立给出。
+    """First exclude private payload and internal pool identifiers before comparing the success envelope.
+
+    Then validate the contract, observation time, and the common constraint that all numbers are non-negative integers.
+    Each test gives its literal business expectations independently.
     """
     if any(
         value in response.text
@@ -80,8 +86,10 @@ def metrics(
 
 
 async def assert_nonmember_system_admin(client: httpx.AsyncClient, workspace_id: str) -> None:
-    """独立系统管理员可以读取自己创建的工作区，却不能跨越已有工作区的成员边界，从而区分系统身份与当前空间角色。
-    用户创建、登录与空间创建均通过真实接口完成。
+    """An independent system administrator can read a workspace they created.
+
+    Cannot cross an existing workspace's membership boundary, distinguishing system identity from the current space
+    role. User creation, login, and space creation all go through real endpoints.
     """
     created = await client.post(
         "/api/v1/admin/users",
@@ -99,12 +107,16 @@ async def assert_nonmember_system_admin(client: httpx.AsyncClient, workspace_id:
         lifecycle.checked(await outsider.get(route(workspace_id)), 403, "WORKSPACE_FORBIDDEN")
 
 
-# 既有员工会话在连续角色及成员变化后请求同一路由，因此需要保留原身份与当前治理变量验证即时撤权。
+# An existing employee session requests the same route after consecutive role and membership changes, so
+# retain the original identity and current governance variables to verify immediate revocation.
 async def test_metrics_current_employee_roles_membership_and_workspace_isolation(
     site: Site,
 ) -> None:
-    """指标要求当前员工会话和目标工作区管理角色，系统管理员并非隐式成员，已有会话在降权或停用后立即失去读取权限。
-    同时覆盖另一工作区管理者、匿名请求及显式提交服务令牌的请求。
+    """Metrics require the current employee session and a management role in the target workspace.
+
+    A system administrator is not an implicit member, and an existing session immediately loses read
+    permission after demotion or deactivation. Also cover another workspace's manager, anonymous requests,
+    and requests explicitly submitting a service token.
     """
     client, database, workspace_id = await lifecycle.initialized(site)
     del database
@@ -150,7 +162,10 @@ async def test_metrics_current_employee_roles_membership_and_workspace_isolation
 
 
 def seed_costs(alias: str, workspace_id: str, actor: str, other: bool) -> None:
-    """为两个工作区构造有价、预留和未知账单，确保实际计费与预算占用分别按当前工作区汇总。"""
+    """Construct priced, reserved, and unknown billing for two workspaces.
+
+    Actual charges and budget occupancy are aggregated per current workspace.
+    """
     provider_id = str(uuid.uuid4())
     attributed = f"USER:{actor}"
     AiProviderRow.objects.using(alias).create(
@@ -194,7 +209,10 @@ def seed_costs(alias: str, workspace_id: str, actor: str, other: bool) -> None:
 def seed_execution_metrics(
     alias: str, workspace_id: str, other: str, actor: str
 ) -> tuple[AttemptRow, ...]:
-    """记录不等量的当前任务、尝试、报告子事件和清理回执，使各组范围和筛选口径可以在真实库中比较。"""
+    """Record unequal current jobs, attempts, report sub-events, and cleanup receipts.
+
+    Each group's scope and filter criteria can then be compared in the real database.
+    """
     first = lifecycle.seed_attempt(
         alias,
         workspace_id,
@@ -225,7 +243,10 @@ def seed_execution_metrics(
 
 
 def seed_heartbeat_metrics(alias: str, attempts: tuple[AttemptRow, ...], actor: str) -> None:
-    """根据有效绑定插入新鲜、陈旧、未知心跳和未绑定设备，验证跨工作区去重且不会统计失效绑定。"""
+    """Insert fresh, stale, unknown-heartbeat, and unbound devices according to valid bindings.
+
+    Verify cross-workspace deduplication without counting invalid bindings.
+    """
     first, finished = attempts[0], attempts[2]
     workspace_id, other = first.workspace_id, attempts[3].workspace_id
     old = clock.now() - datetime.timedelta(days=400)
@@ -281,7 +302,10 @@ def seed_heartbeat_metrics(alias: str, attempts: tuple[AttemptRow, ...], actor: 
 
 
 def seed_capacity_metrics(alias: str, attempts: tuple[AttemptRow, ...]) -> None:
-    """按路径范围登记工作区池、全局池与对照池，同时用每种资源租约状态验证真实聚合区分。"""
+    """Register workspace, global, and control pools by path scope.
+
+    Use each resource-lease state to verify real aggregation separation.
+    """
     first, second, finished, b_attempt = attempts
     workspace_id, other = first.workspace_id, b_attempt.workspace_id
     pools = CapacityPoolRow.objects.using(alias)
@@ -301,7 +325,10 @@ def seed_capacity_metrics(alias: str, attempts: tuple[AttemptRow, ...]) -> None:
 
 
 def seed_storage_metrics(alias: str, first: AttemptRow, b_attempt: AttemptRow) -> None:
-    """构造当前与过期制品、上传及发布删除状态，使用足以区分两个工作区的不同字节数和状态组合。"""
+    """Construct current and expired artifacts, uploads, and publication deletion states.
+
+    Use different byte counts and state combinations that distinguish the two workspaces.
+    """
     old = clock.now() - datetime.timedelta(days=400)
     identity = {"created_by": first.created_by, "updated_by": first.updated_by}
     for ws, digest, size, expired in (
@@ -364,12 +391,16 @@ def seed_storage_metrics(alias: str, first: AttemptRow, b_attempt: AttemptRow) -
         )
 
 
-# 八组指标共用不等量数据和筛选反例，单个事务明确列出持久化关系以防独立初始化掩盖工作区串扰。
+# The eight metric groups share unequal data and filter counterexamples; one transaction explicitly lists
+# persisted relations so independent initialization cannot mask workspace cross-talk.
 async def test_metrics_exact_eight_groups_and_unequal_workspace_counterexamples(
     site: Site,
 ) -> None:
-    """两工作区使用不同队列、租约、事件、存储和账单数值，逐组比较字面预期并放入完成、到期、禁用绑定等筛选反例。
-    预期不调用生产聚合函数，也不从返回结果复制业务数值。
+    """Two workspaces use different queue, lease, event, storage, and billing values.
+
+    Compare literal expectations group by group and include filter counterexamples such as finished, expired, and
+    disabled bindings. Expectations do not call the production aggregate function or copy business values from the
+    returned result.
     """
     client, database, workspace_id = await lifecycle.initialized(site)
     other = await lifecycle.create_workspace(client, "other")
@@ -439,8 +470,10 @@ async def test_metrics_exact_eight_groups_and_unequal_workspace_counterexamples(
 
 
 async def test_metrics_empty_workspace_defaults_and_zero_groups(site: Site) -> None:
-    """空工作区没有容量池时使用既定浏览器与编译清理默认值，其余分组明确为零或空状态映射而非未知账单伪值。
-    该独立样本也约束聚合不能读取安装全局数据。
+    """When an empty workspace has no capacity pool, use the agreed browser and compile/cleanup defaults.
+
+    Other groups are explicitly zero or empty-state mappings rather than unknown-billing pseudo values. This independent
+    sample also constrains aggregation from reading installation-global data.
     """
     client, database, workspace_id = await lifecycle.initialized(site)
     del database
@@ -475,7 +508,10 @@ async def test_metrics_empty_workspace_defaults_and_zero_groups(site: Site) -> N
 async def test_metrics_timeout_standard_503_and_actual_handler_deadline(
     site: Site, monkeypatch: pytest.MonkeyPatch, actual_deadline: bool
 ) -> None:
-    """聚合测试依赖的即时超时及 MySQL 请求超过真实十秒预算均返回结构化不可用错误。"""
+    """Both an immediate dependency timeout and a MySQL request exceeding the real ten-second budget return a.
+
+    Structured unavailable error.
+    """
     from django.db import connections
     from srv.operations import operations_drf
 

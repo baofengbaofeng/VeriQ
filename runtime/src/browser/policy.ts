@@ -9,7 +9,8 @@ const PINNED_CHROMIUM_VERSION = "158.0.8127.18";
 const [pinnedMajor, pinnedMinor, pinnedBuild, pinnedPatch] = PINNED_CHROMIUM_VERSION.split(".");
 
 /**
- * 源码宿主可使用同一 Chromium 构建上的当前或更新补丁，安装发行始终精确匹配钉选版本。
+ * A source host may use the current or a newer patch on the same Chromium build, while an installed release always
+ * matches the pinned version exactly.
  */
 export function chromiumVersionAllowed(version: string, policy: ChromiumVersionPolicy): boolean {
     if (policy !== "local-patch") return version === PINNED_CHROMIUM_VERSION;
@@ -28,7 +29,8 @@ export function chromiumVersionAllowed(version: string, policy: ChromiumVersionP
 }
 
 /**
- * 浏览器模式只由可信 Runtime 宿主设置且默认无头，显式配置必须精确匹配枚举；作业快照与资源内容不能覆盖本机显示策略。
+ * The browser mode is set only by the trusted Runtime host and defaults to headless, and an explicit configuration
+ * must exactly match the enum; a job snapshot and resource content cannot override the local display policy.
  */
 export function browserMode(value: unknown): BrowserMode {
     if (value === undefined) return "headless";
@@ -37,8 +39,9 @@ export function browserMode(value: unknown): BrowserMode {
 }
 
 /**
- * 分发形态复用桌面现有的窄名称规则，已知无头专用文件始终不具备有头资格；官方完整 Chrome 的 Mac 名称也属于支持的
- * 发行形态，名称只作类型筛选，真实发行仍须完成独立版本、库存与哈希校验。
+ * Distribution shape reuses the existing narrow desktop name rules, and a known headless-only file never has headed
+ * eligibility; the Mac name of official full Chrome is also a supported distribution shape, the name only filters the
+ * type, and the real distribution still requires independent version, inventory, and hash verification.
  */
 export function browserDistribution(executable: string): "headless-shell" | "headed" | "unknown" {
     const name = basename(executable).toLowerCase();
@@ -49,8 +52,10 @@ export function browserDistribution(executable: string): "headless-shell" | "hea
 }
 
 /**
- * 有头配置同时校验候选名称与解引用后的真实目标，拒绝普通 chrome 别名遮蔽无头专用文件；返回物理路径供实际启动复用，
- * 无头模式保持原候选范围，分发类型检查不能替代固定发行库存与内容哈希授权。
+ * Headed configuration validates both the candidate name and the dereferenced real target, rejecting a plain chrome
+ * alias that shadows a headless-only file; it returns the physical path for reuse by the actual launch, headless mode
+ * keeps the original candidate scope, and the distribution type check cannot replace fixed release inventory and
+ * content hash authorization.
  */
 export async function requireBrowserExecutableMode(
     executable: string,
@@ -64,7 +69,9 @@ export async function requireBrowserExecutableMode(
 }
 
 /**
- * 私有档案保存执行端的浏览器选择，只有显式新值才更新；缺少启动选项时重用已保存值，损坏配置或权限错误始终失败关闭。
+ * The private profile stores the execution side's browser choice, and only an explicit new value updates it; when the
+ * launch option is missing the saved value is reused, and a corrupt configuration or permission error always fails
+ * closed.
  */
 export async function runtimeBrowserMode(directory: string, explicit?: unknown): Promise<BrowserMode> {
     if (explicit !== undefined) {

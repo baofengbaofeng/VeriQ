@@ -1,4 +1,7 @@
-"""PowerShell 解析子进程以独立进程组或 Windows Job 管理生命周期，普通文件承接输出以消除继承管道等待 EOF 的风险。"""
+"""Manage the PowerShell parser subprocess with a dedicated process group or Windows Job and use files for output.
+
+Ordinary files eliminate the risk of waiting on inherited pipes for EOF.
+"""
 
 import ctypes
 from ctypes import wintypes
@@ -11,7 +14,10 @@ from typing import Any
 
 
 class ProcessBudgetError(ValueError):
-    """进程管理只提供固定错误类别，任何操作系统路径和进程输出都不得通过异常正文进入正式注释审计日志。"""
+    """Expose only fixed error categories so OS paths and process output cannot enter the audit log.
+
+    Such details must not pass through exception text into the formal comment-audit log.
+    """
 
     def __init__(self, category: str, cleanup_complete: bool = True) -> None:
         self.cleanup_complete = cleanup_complete
@@ -19,7 +25,10 @@ class ProcessBudgetError(ValueError):
 
 
 class WindowsJob:
-    """Windows 运行时先暂停启动，再加入禁止脱离且关闭即终止的 Job，恢复初始线程前不允许未知程序创建逃逸子进程。"""
+    """Start Windows suspended, join a kill-on-close Job, and resume the initial thread only after confinement.
+
+    The Job forbids breakaway and terminates on close, and the initial thread is not resumed before confinement.
+    """
 
     def __init__(self) -> None:
         self.api: Any = getattr(ctypes, "WinDLL")("kernel32", use_last_error=True)
@@ -74,7 +83,8 @@ class WindowsJob:
         if not self.handle:
             raise ProcessBudgetError("PowerShell process isolation failed")
 
-        # Windows Job 的完整扩展限制结构仅设置 KILL_ON_JOB_CLOSE，工作集等未指定限制须保持零值。
+        # The Windows Job extended-limit structure sets only KILL_ON_JOB_CLOSE; unspecified limits such as working sets
+        # must remain zero.
         BasicLimits = type(
             "BasicLimits",
             (ctypes.Structure,),
@@ -111,7 +121,10 @@ class WindowsJob:
             raise ProcessBudgetError("PowerShell process isolation failed")
 
     def attach(self, process: subprocess.Popen[bytes]) -> None:
-        """只对尚未恢复的进程分配 Job，分配失败时由调用者终止暂停的直接子进程，不能带着不完整的进程隔离继续解析。"""
+        """Assign the Job only to a suspended process and never continue with incomplete process isolation.
+
+        If assignment fails, the caller terminates the suspended direct child.
+        """
         handle = self.api.OpenProcess(0x1101, False, process.pid)
         if not handle:
             raise ProcessBudgetError("PowerShell process isolation failed")
@@ -123,7 +136,10 @@ class WindowsJob:
         self._resume(process.pid)
 
     def _resume(self, pid: int) -> None:
-        """通过官方线程快照与 ResumeThread 恢复初始线程，进程创建时已暂停，因此枚举期间不会出现创建子进程的竞争。"""
+        """Resume the initial thread through the official snapshot and ResumeThread while the process is suspended.
+
+        Because creation is suspended, enumeration cannot race with child creation.
+        """
 
         Entry = type(
             "Entry",
@@ -164,12 +180,19 @@ class WindowsJob:
         raise ProcessBudgetError("PowerShell process isolation failed")
 
     def terminate(self) -> None:
-        """终止 Job 覆盖父进程退出后仍存活的成员，保留句柄直到活动计数归零，避免把异步终止误认为已完成回收。"""
+        """Terminate surviving Job members and retain the handle until the active count reaches zero.
+
+        The members covered here survive after the parent exits; retaining the handle avoids mistaking asynchronous
+        termination for completed reaping.
+        """
         if self.handle and not self.api.TerminateJobObject(self.handle, 1):
             raise ProcessBudgetError("PowerShell process isolation failed")
 
     def active(self) -> int:
-        """官方 Job 基础记账结构提供活动成员数量，读取失败即拒绝清理成功结论，不能在后代仍持有文件时发布解析结果。"""
+        """Read the official Job accounting structure and reject cleanup success when the active count cannot be read.
+
+        Parsing results are not published while descendants still hold files.
+        """
         accounting = type(
             "Accounting",
             (ctypes.Structure,),
@@ -190,14 +213,20 @@ class WindowsJob:
         return int(accounting.active)
 
     def close(self) -> None:
-        """关闭带 KILL_ON_JOB_CLOSE 的句柄再次保证剩余成员不能存活，关闭不读取输出或等待任何继承文件句柄产生 EOF。"""
+        """Close the KILL_ON_JOB_CLOSE handle so remaining members cannot survive without waiting for EOF.
+
+        Closing reads no output and does not wait for any inherited file handle to produce EOF.
+        """
         if self.handle:
             self.api.CloseHandle(self.handle)
             self.handle = None
 
 
 def _posix_group_active(pgid: int, directory: Path, deadline: float) -> bool:
-    """POSIX 组信号之后区分存活成员与已无文件句柄的僵尸，系统进程清单只读入固定预算且查询也受同一个截止时间限制。"""
+    """Distinguish live POSIX group members from zombies that no longer hold file handles.
+
+    The system process list is read under a fixed budget, and the query shares the same deadline.
+    """
     try:
         os.killpg(pgid, 0)
     except ProcessLookupError:
@@ -229,7 +258,11 @@ def _stop(
     directory: Path,
     deadline: float,
 ) -> None:
-    """回收与解析共享期限；只有确认直接进程退出且组内无存活成员才允许删除输出文件，无法确认时保留临时目录并整份失败。"""
+    """Delete output files only after the direct process exits and no group member remains alive.
+
+    Reaping and parsing share one deadline. If completion cannot be confirmed, retain the temporary directory and fail
+    the whole operation.
+    """
     try:
         try:
             if job:
@@ -262,7 +295,10 @@ def _stop(
 def _launch(
     arguments: list[str], stdout: Any, stderr: Any, windows: bool
 ) -> subprocess.Popen[bytes]:
-    """直接移交显式管理的进程所有权，拒绝 Popen 上下文隐式无期限等待；Windows 的暂停标志须在任何程序代码执行前生效。"""
+    """Transfer process ownership explicitly and make the Windows suspended flag effective before code runs.
+
+    The Popen context must not perform an implicit unbounded wait.
+    """
     return subprocess.Popen(
         arguments,
         stdin=subprocess.DEVNULL,
@@ -274,7 +310,10 @@ def _launch(
 
 
 def run_parser(arguments: list[str], directory: Path, timeout: float, limit: int) -> bytes:
-    """进程启动、输出及回收共享单调时钟期限，输出落入普通文件后读取固定上限，消除管道线程和上下文退出的隐式等待。"""
+    """Share a monotonic deadline across launch, output, and reaping, with fixed caps for file output.
+
+    Reading from ordinary files eliminates pipe threads and implicit waits on context exit.
+    """
     deadline = time.monotonic() + timeout
     reserve = min(0.25, timeout / 10)
     job = WindowsJob() if os.name == "nt" else None

@@ -1,5 +1,6 @@
 /**
- * HTTP 数据集编辑器只处理声明、凭证引用和脱敏的预览结果；浏览器不参与出站签名、目标解析或原始响应读取。
+ * The HTTP dataset editor handles only declarations, credential references, and redacted preview results; the browser
+ * takes no part in outbound signing, target resolution, or raw response reading.
  */
 import { ResourceSelectField, ResourceSelectItem } from "../ResourceSelect";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -34,7 +35,8 @@ const defaults: Record<string, JsonValue> = {
 };
 
 /**
- * 预览回调由当前资源页绑定 Workspace、资源和取消信号，组件仅提交可公开的声明与本次输入。
+ * The preview callback is bound by the current resource page to the Workspace, resource, and cancellation signal;
+ * the component submits only public declarations and this input.
  */
 export type HttpPreview = (
     data: Api["HttpDatasetPreviewRequest"],
@@ -42,7 +44,8 @@ export type HttpPreview = (
 ) => Promise<Api["HttpDatasetPreviewResult"]>;
 
 /**
- * 新建 HTTP 草稿时保留明确的未绑定状态，编辑者可以先配置映射与请求，再选目标工作区的连接及身份。
+ * A new HTTP draft keeps an explicit unbound state, letting the editor configure mappings and requests first, then
+ * choose the target workspace's connection and identity.
  */
 export function newHttpDataset(shape: DatasetV2["shape"]): DatasetV2 {
     return {
@@ -71,7 +74,8 @@ export function newHttpDataset(shape: DatasetV2["shape"]): DatasetV2 {
 }
 
 /**
- * 参数行独立保存值或引用，重复名称保持插入顺序。签名验证和分页预览都调用当前资源所属的服务器接口。
+ * Parameter rows independently store a value or reference, and duplicate names keep insertion order. Signature
+ * verification and paged previews both call the server API belonging to the current resource.
  */
 export function HttpDatasetFields({
     dataset,
@@ -142,7 +146,8 @@ export function HttpDatasetFields({
             if (owner.context) void owner.transport?.close(owner.context.id).catch(() => {});
         };
     }, [owner]);
-    // 只有当前声明及预览参数可以更新反馈，切换草稿、移除表单或修改请求都使原来打开的等待状态失效。
+    // Only the current declaration and preview parameters may update feedback; switching drafts, removing the form,
+    // or changing the request invalidates the previously opened waiting state.
     useEffect(() => {
         if (active.current && active.current.baseline !== baseline) active.current.pending.dismiss();
     }, [baseline]);

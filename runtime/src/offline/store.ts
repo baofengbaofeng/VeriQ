@@ -1,10 +1,12 @@
 /**
- * 本文件是离线宿主的本机 SQLite 持久化层：渲染调用方永不接触 SQL 或数据库路径：仅暴露受控 Ownership API。
+ * This file is the offline host's local SQLite persistence layer; the rendering caller never touches SQL or database
+ * paths and is exposed only a controlled Ownership API.
  */
 
 /**
- * SQLite 连接仅由独立宿主创建并保存在受限档案中，渲染进程只能取得经过作用域筛选的状态投影；数据库路径、SQL
- * 与连接能力不通过桌面协议暴露，执行所有权变化必须使用下方事务接口。
+ * The SQLite connection is created only by the standalone host and kept in the restricted profile, and the renderer
+ * process can obtain only a scope-filtered status projection; database paths, SQL, and connection capability are not
+ * exposed through the desktop protocol, and execution ownership changes must use the transaction interface below.
  */
 import { DatabaseSync } from "node:sqlite";
 import { chmod, lstat } from "node:fs/promises";
@@ -19,8 +21,8 @@ import { upgradeLocalStore } from "./store-schema.ts";
 const storeActor = "SYSTEM:RUNTIME_LOCAL_STORE";
 
 /**
- * 公开类型 Ownership 表示一次离线占用的代际令牌：含工作区、Run/Attempt 与世代：
- * 防止陈旧恢复抢占（Ownership/UNSAFE_LOCAL_STORE）。
+ * The public type Ownership represents the generation token of one offline occupation with workspace, Run/Attempt, and
+ * generation; it prevents stale recovery from seizing control (Ownership/UNSAFE_LOCAL_STORE).
  */
 export type Ownership = {
     workspaceId: string;
@@ -30,7 +32,8 @@ export type Ownership = {
     generation: number;
 };
 /**
- * 公开类 LocalStore 管理本机 Run/事件/上传状态：所有写路径都校验 Ownership 代际：关闭后释放数据库锁。
+ * The public class LocalStore manages local Run/event/upload state; every write path validates the Ownership
+ * generation, and closing releases the database lock.
  */
 export class LocalStore {
     private constructor(
@@ -57,8 +60,9 @@ export class LocalStore {
             }
         }
         /**
-         * 首次读取版本和切换日志模式也可能遇到另一进程持有的真实数据库锁，因此在创建连接时就设置既有三秒忙等待预算；
-         * 后续所有权事务沿用同一预算，不增加重试或改变升级判断。
+         * The first read of the version and the switch of journal mode may also encounter a real database lock held by
+         * another process, so the existing three-second busy-wait budget is set when the connection is created; later
+         * ownership transactions reuse the same budget and do not add retries or change the upgrade decision.
          */
         let db: DatabaseSync;
         try {
@@ -82,8 +86,8 @@ export class LocalStore {
         }
     }
     /**
-     * 公开方法 close 关闭底层 SQLite 连接：之后任何查询都应失败：避免宿主退出后文件锁残留（
-     * close/LOCAL_OWNERSHIP_LOST）。
+     * The public method close closes the underlying SQLite connection, after which any query should fail; it avoids
+     * leaving a file lock behind after the host exits (close/LOCAL_OWNERSHIP_LOST).
      */
     close() {
         try {
@@ -106,7 +110,8 @@ export class LocalStore {
         }
     }
     /**
-     * 公开方法 active 返回当前占用中的 Ownership：若无活跃离线执行则得到 undefined（active/LOCAL_OWNERSHIP_LOST）。
+     * The public method active returns the Ownership currently occupied, or undefined when there is no active offline
+     * execution (active/LOCAL_OWNERSHIP_LOST).
      */
     active(): Ownership | undefined {
         const ownership = this.db
@@ -120,13 +125,17 @@ export class LocalStore {
             .get() as (Ownership & { valid: number }) | undefined;
         if (!ownership) return;
         const { valid, ...owner } = ownership;
-        // 占用记录找不到同一工作区的运行时明确拒绝启动和接管，只有查询不到占用记录才表示当前空闲。
+        // When the occupation record cannot find a run of the same workspace, explicitly refuse startup and takeover;
+        // only when no occupation record is found does it mean currently idle.
         if (valid !== 1) throw new Error("LOCAL_STORE_REFERENCE_INVALID");
         return owner;
     }
     /**
-     * 凭据迁移持有真实 SQLite 写事务期间必须没有任何持久执行占用，包含未知停止、准备与恢复状态；
-     * 同库其他连接或进程无法插入新所有权，调用方只在迁移完成或失败后释放，不能把一次只读检查当作持续空闲证明。
+     * While credential migration holds a real SQLite write transaction there must be no persistent execution
+     * occupation, including unknown stop, preparation, and recovery states; other connections or processes on the same
+     * database cannot insert new ownership, the caller releases only after migration completes or fails, and a
+     * read-only
+     * check cannot be treated as continuous idle proof.
      */
     holdIdle(): () => void {
         this.db.exec("BEGIN IMMEDIATE");
@@ -157,14 +166,15 @@ export class LocalStore {
         return current;
     }
     /**
-     * 公开方法 ensureOwner 校验调用方代际令牌仍拥有该 Run：防止陈旧代际写入新状态（ensureOwner/LOCAL_CAPACITY_HELD）。
+     * The public method ensureOwner verifies that the caller's generation token still owns that Run, preventing a stale
+     * generation from writing new state (ensureOwner/LOCAL_CAPACITY_HELD).
      */
     ensureOwner(owner: Ownership): void {
         this.requireOwner(owner);
     }
     /**
-     * 公开方法 reserve 为离线 Run 预留本机占用：写入初始结果骨架：冲突时拒绝抢占他人代际（
-     * reserve/LOCAL_CAPACITY_HELD）。
+     * The public method reserve reserves a local occupation for an offline Run and writes the initial result skeleton,
+     * rejecting takeover of another generation on conflict (reserve/LOCAL_CAPACITY_HELD).
      */
     reserve(workspaceId: string, runId: string, attemptId: string, initial?: OfflineResultV1): Ownership {
         return this.transaction(() => {
@@ -195,8 +205,8 @@ export class LocalStore {
         });
     }
     /**
-     * 公开方法 spawning 把占用状态推进到进程拉起中：供崩溃恢复区分尚未产生排空证明的阶段（
-     * spawning/LOCAL_OWNERSHIP_LOST）。
+     * The public method spawning advances the occupation state to process launching, for crash recovery to distinguish
+     * the stage that has not yet produced drain proof (spawning/LOCAL_OWNERSHIP_LOST).
      */
     spawning(runId: string, attemptId: string, owner: Ownership): Ownership {
         return this.transaction(() => {
@@ -210,9 +220,10 @@ export class LocalStore {
         });
     }
     /**
-     * 启动准入只接受当前 SQLite 已提交的 SPAWNING 所有权，事务提交后才返回 RUNNING 令牌；代际沿用实际 LAUNCH 而不递增，
-     * 旧状态与旧代际均失败关闭，调用方必须更新令牌后才能写事件、检查所有权或
-     * 保存停止回执。
+     * Startup admission accepts only the SPAWNING ownership committed by the current SQLite and returns the RUNNING
+     * token only after the transaction commits; the generation follows the actual LAUNCH without incrementing, an old
+     * state or old generation fails closed, and the caller must update the token before writing events, checking
+     * ownership, or saving the stop receipt.
      */
     running(runId: string, attemptId: string, owner: Ownership): Ownership {
         return this.transaction(() => {
@@ -230,8 +241,8 @@ export class LocalStore {
         });
     }
     /**
-     * 公开方法 claimRecovery 在恢复路径声明代际所有权：拒绝过期或旁路代际接管存活执行（
-     * claimRecovery/LOCAL_CAPACITY_HELD）。
+     * The public method claimRecovery declares generation ownership on the recovery path, rejecting an expired or
+     * bypassing generation from taking over a live execution (claimRecovery/LOCAL_CAPACITY_HELD).
      */
     claimRecovery(observed: Ownership): Ownership | undefined {
         return this.transaction(() => {
@@ -247,8 +258,8 @@ export class LocalStore {
         });
     }
     /**
-     * 公开方法 nextAttempt 在同一 Run 下登记新的 Attempt 代际：保留历史结果：
-     * 供显式重试使用（nextAttempt/LOCAL_CAPACITY_HELD）。
+     * The public method nextAttempt registers a new Attempt generation under the same Run and preserves historical
+     * results for explicit retries (nextAttempt/LOCAL_CAPACITY_HELD).
      */
     nextAttempt(runId: string, attemptId: string, owner: Ownership, initial: OfflineResultV1): Ownership {
         return this.transaction(() => {
@@ -271,8 +282,9 @@ export class LocalStore {
         });
     }
     /**
-     * 未派生回执必须在事务内重新核验持久所有权及代际，调用方修改对象中的状态不能改变数据库事实；
-     * 启动中与一般恢复状态均不具备此权限，缺少有效白名单时返回空值并要求调用真实停止。
+     * A non-derived receipt must re-verify the persistent ownership and generation within the transaction, and a state
+     * modified in the caller's object cannot change database facts; both launching and general recovery states lack
+     * this permission, and when no valid allowlist is present it returns empty and requires a real stop.
      */
     unspawnedStop(owner: Ownership): StopReceipt | undefined {
         return this.transaction(() => {
@@ -288,8 +300,8 @@ export class LocalStore {
         });
     }
     /**
-     * 公开方法 stopped 记录停机回执并释放或隔离占用：processStopped=false
-     * 时保留隔离语义（stopped/LOCAL_OWNERSHIP_LOST）。
+     * The public method stopped records the stop receipt and releases or isolates the occupation; processStopped=false
+     * keeps the isolation semantics (stopped/LOCAL_OWNERSHIP_LOST).
      */
     stopped(runId: string, receipt: StopReceipt, owner: Ownership): Ownership {
         return this.transaction(() => {
@@ -309,8 +321,10 @@ export class LocalStore {
                 )
                 .run(receipt.attemptId, runId, JSON.stringify(receipt), storeActor, storeActor);
             /**
-             * 停止回执和报告检查点同事务提交，避免宿主恰在停机后崩溃时只保存释放状态却丢失范围；
-             * 旧记录没有声明时不补值，本次失败回执也不沿用先前结果中的成功范围。
+             * The stop receipt and the report checkpoint are committed in the same transaction, avoiding the case where
+             * the host crashes right after stopping and only the release state is saved while the scope is lost; an old
+             * record without a declaration is not backfilled, and this failed receipt does not reuse the success scope
+             * from a previous result.
              */
             const row = this.authorize(current.workspaceId, runId);
             if (row.result) {
@@ -330,7 +344,8 @@ export class LocalStore {
         });
     }
     /**
-     * 公开方法 append 在归属校验后追加执行事件：供本机报告与后续上传使用（append/LOCAL_OWNERSHIP_LOST）。
+     * The public method append appends execution events after ownership validation, for local reports and later upload
+     * (append/LOCAL_OWNERSHIP_LOST).
      */
     append(runId: string, event: ExecutionEventV1, owner: Ownership) {
         this.transaction(() => {
@@ -376,8 +391,8 @@ export class LocalStore {
         });
     }
     /**
-     * 公开方法 events 按工作区授权分页读取已持久化的执行事件：after/limit
-     * 防止一次载入过量（events/INVALID_HISTORY_PAGE）。
+     * The public method events reads persisted execution events in pages under workspace authorization; after/limit
+     * prevent loading too much at once (events/INVALID_HISTORY_PAGE).
      */
     events(workspaceId: string, runId: string, attemptId: string, after = 0, limit = 100): ExecutionEventV1[] {
         this.authorize(workspaceId, runId);
@@ -392,7 +407,8 @@ export class LocalStore {
             .map((row) => JSON.parse(String(row.document)) as ExecutionEventV1);
     }
     /**
-     * 公开方法 checkpoint 持久化中间结果快照：崩溃后可继续投影报告：不表示正式完成（checkpoint/LOCAL_OWNERSHIP_LOST）。
+     * The public method checkpoint persists an intermediate result snapshot so a report can continue to be projected
+     * after a crash; it does not mean formal completion (checkpoint/LOCAL_OWNERSHIP_LOST).
      */
     checkpoint(result: OfflineResultV1, owner: Ownership) {
         this.authorize(result.workspaceId, result.localRunId);
@@ -404,7 +420,8 @@ export class LocalStore {
             .run(JSON.stringify(result), storeActor, result.localRunId);
     }
     /**
-     * 公开方法 finish 写入终态离线结果并结束占用：之后仅允许上传与只读投影（finish/LOCAL_OWNERSHIP_LOST）。
+     * The public method finish writes the terminal offline result and ends the occupation, after which only upload and
+     * read-only projection are allowed (finish/LOCAL_OWNERSHIP_LOST).
      */
     finish(result: OfflineResultV1, owner: Ownership) {
         this.transaction(() => {
@@ -429,7 +446,8 @@ export class LocalStore {
         return row;
     }
     /**
-     * 公开方法 result 在工作区授权下读取 OfflineResultV1：缺失则失败关闭（result/LOCAL_RUN_UNFINISHED）。
+     * The public method result reads OfflineResultV1 under workspace authorization, failing closed when missing
+     * (result/LOCAL_RUN_UNFINISHED).
      */
     result(workspaceId: string, runId: string): OfflineResultV1 {
         const row = this.authorize(workspaceId, runId);
@@ -439,7 +457,8 @@ export class LocalStore {
         return JSON.parse(String(row.result)) as OfflineResultV1;
     }
     /**
-     * 公开方法 history 列出工作区内最近的本机 Run 摘要：供宿主历史页展示（history/INVALID_HISTORY_PAGE）。
+     * The public method history lists recent local Run summaries in the workspace for the host history page
+     * (history/INVALID_HISTORY_PAGE).
      */
     history(workspaceId: string, limit = 100) {
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new Error("INVALID_HISTORY_PAGE");
@@ -453,7 +472,8 @@ export class LocalStore {
             .all(workspaceId, limit);
     }
     /**
-     * 通过工作区、运行和尝试标识从事件索引读取真实终止序号，摘要页无需载入任意数量的历史事件正文。
+     * Reads the real terminal sequence number from the event index by workspace, run, and attempt identifier, so the
+     * summary page need not load an arbitrary number of historical event bodies.
      */
     lastSequence(workspaceId: string, runId: string, attemptId: string) {
         return Number(
@@ -467,13 +487,15 @@ export class LocalStore {
         );
     }
     /**
-     * 按已授权的空间和运行标识直接定位持久状态，数年前的运行仍然可以读取，历史页长度不会改变它的状态。
+     * Locates persistent state directly by the authorized space and run identifier, so a run from years ago can still
+     * be read and the history page length does not change its state.
      */
     runState(workspaceId: string, runId: string) {
         return String(this.authorize(workspaceId, runId).state);
     }
     /**
-     * 已选工作区的历史与报告头共用 SQLite 读事务，未写入检查点的运行仍可在历史页中直接定位。
+     * The history of the selected workspace and the report header share a SQLite read transaction, and a run without a
+     * written checkpoint can still be located directly in the history page.
      */
     historyPage(
         workspaceId: string,
@@ -539,8 +561,8 @@ export class LocalStore {
         }
     }
     /**
-     * 公开方法 cancel 标记 Run 取消请求：执行循环必须在检查点读取该标志并停机（cancel），说明 cancel 在 store
-     * 中的专属行为。
+     * The public method cancel marks a Run cancellation request; the execution loop must read this flag at checkpoints
+     * and stop (cancel), describing cancel's dedicated behavior in store.
      */
     cancel(workspaceId: string, runId: string) {
         this.authorize(workspaceId, runId);
@@ -549,7 +571,8 @@ export class LocalStore {
             .run(storeActor, runId);
     }
     /**
-     * 公开方法 cancelled 查询 Run 是否已被标记取消：供执行循环在动作间隙轮询，标注导出符号 cancelled。
+     * The public method cancelled queries whether the Run has been marked cancelled, for the execution loop to poll
+     * between actions; the exported symbol cancelled is labeled.
      */
     cancelled(runId: string) {
         return (
@@ -558,8 +581,9 @@ export class LocalStore {
         );
     }
     /**
-     * 访问时间只由当前宿主实际读取记录时更新，历史首次观察绝不反推文件 mtime 或导入时间；已退休标志保持单调，
-     * 不因一次查询、重复上传或重启重新授予已删除原始证据的可用性。
+     * The access time is updated only when the current host actually reads the record, and historical first observation
+     * never infers from file mtime or import time; the retired flag stays monotonic and does not re-grant availability
+     * of deleted raw evidence because of a query, a repeated upload, or a restart.
      */
     private touch(workspaceId: string, runId: string): void {
         const now = Date.now();
@@ -574,8 +598,9 @@ export class LocalStore {
         if (changed.changes !== 1) throw new Error("LOCAL_RUN_NOT_FOUND");
     }
     /**
-     * 原始证据退休事实按 Run 保存于同一 SQLite 中，报告与读取都查询这个有界布尔投影；未知旧记录继续认为尚未退休，
-     * 不能因没有生命周期行而把磁盘文件缺失伪造为成功清理。
+     * The raw evidence retirement fact is stored per Run in the same SQLite, and both reporting and reading query this
+     * bounded boolean projection; an unknown old record is still considered not retired, and a missing disk file cannot
+     * be forged as successful cleanup just because there is no lifecycle row.
      */
     rawRetired(workspaceId: string, runId: string): boolean {
         this.authorize(workspaceId, runId);
@@ -585,8 +610,10 @@ export class LocalStore {
         );
     }
     /**
-     * 保留期事务持有真正 SQLite 写锁并拒绝任何离线所有权，直到调用方完成有限文件退休后才提交；
-     * 在线与桌面合作锁仍由外层保持，崩溃回滚只会留下下次可幂等重做的删除，不会释放未知执行占用。
+     * The retention transaction holds the real SQLite write lock and rejects any offline ownership until the caller
+     * completes the bounded file retirement and then commits; the online and desktop cooperation locks are still held
+     * by the outer layer, and a crash rollback only leaves a deletion that can be idempotently redone next time and
+     * does not release an unknown execution occupation.
      */
     beginRetention(): (commit: boolean) => void {
         this.db.exec("BEGIN IMMEDIATE");
@@ -612,8 +639,10 @@ export class LocalStore {
         };
     }
     /**
-     * 维护时钟使用持久最高水位拒绝回拨后的年龄推导，首次观察的旧结果从当前时间开始计龄；每次只登记有限旧记录，未完成、
-     * 待上传、未知停止或超大未核验文档始终保留，SQL 不用文件 mtime 猜测历史。
+     * The maintenance clock uses the persistent maximum watermark to reject age derivation after a rollback, and an old
+     * result of first observation starts aging from the current time; each run registers only bounded old records, and
+     * unfinished, pending-upload, unknown-stop, or oversized unverified documents are always retained, and SQL never
+     * guesses history from file mtime.
      */
     retentionRuns(workspaceId: string, now: number, batch: number) {
         if (
@@ -659,8 +688,10 @@ export class LocalStore {
         return rows;
     }
     /**
-     * 进程历史成员只有在同一库确有匹配 Run 的强范围停止回执时才可进入只读物理确认，未派生回执不能授权任何现存进程成
-     * 员；结果已退休仍保留这份最小事实，孤立、损坏或旧范围未知记录一律返回拒绝。
+     * Process history members may enter read-only physical confirmation only when the same database has a strongly
+     * scoped stop receipt matching the Run, and a non-derived receipt cannot authorize any existing process member; the
+     * result, once retired, still keeps this minimal fact, and an orphaned, corrupted, or old-scope-unknown record is
+     * always rejected.
      */
     knownStoppedAttempt(attemptId: string): boolean {
         const row = this.db
@@ -684,9 +715,10 @@ export class LocalStore {
         }
     }
     /**
-     * 报告必须同时拥有每个 Attempt 的原始停止回执且范围与当前平台一致，旧结果缺字段或回执缺失均保留；这里只验证本机
-     * SQL 事实，外层仍使用现有进程证明读取器核验真正停止，不能把结果 outcome 当作进程退出证
-     * 据。
+     * The report must own the raw stop receipt of every Attempt and the scope must match the current platform; an old
+     * result missing fields or a receipt is retained; this only verifies local SQL facts, the outer layer still uses
+     * the existing process-proof reader to verify a real stop, and the result outcome cannot be treated as process exit
+     * evidence.
      */
     retentionStops(result: OfflineResultV1): StopReceipt[] | undefined {
         const receipts: StopReceipt[] = [];
@@ -717,8 +749,10 @@ export class LocalStore {
         return receipts;
     }
     /**
-     * 大报告按有限证据批次前进，每份退休墓碑绑定 Run、Attempt、相对名称和原摘要及长度，下一次只重做尚未完成成员；
-     * 运行级原始证据标志只在全部清单完成时设置，不能因本次额度耗尽而把剩余文件标为已删除。
+     * A large report advances in bounded evidence batches, and each retirement tombstone binds the Run, Attempt,
+     * relative name, original digest, and length; the next run redoes only unfinished members; the run-level raw
+     * evidence flag is set only when the whole manifest is complete, and remaining files cannot be marked deleted
+     * because this run's quota was exhausted.
      */
     artifactRetired(
         workspaceId: string,
@@ -736,8 +770,10 @@ export class LocalStore {
         return !!row && row.sha256 === file.sha256 && row.size_bytes === file.sizeBytes;
     }
     /**
-     * 单项退休仅在持续空闲的 SQLite 写事务中登记，摘要冲突不得覆盖旧墓碑；崩溃前已经删除却未提交的文件下次通过真实缺失
-     * 幂等重做，成功登记不会改变业务 outcome、上传幂等键或停止证明。
+     * Single-item retirement is registered only in a continuously idle SQLite write transaction, and a digest conflict
+     * must not overwrite an old tombstone; a file already deleted but uncommitted before a crash is idempotently redone
+     * via true absence next time, and a successful registration does not change the business outcome, upload
+     * idempotency key, or stop proof.
      */
     retireArtifact(
         workspaceId: string,
@@ -764,9 +800,10 @@ export class LocalStore {
             .run(runId, attemptId, file.path, file.sha256, file.sizeBytes, storeActor, storeActor);
     }
     /**
-     * 只有同一维护事务里已经通过停止、上传及年龄核验的结果能够进入退休，事件正文与完整结果在元数据期限后移除；Run
-     * 标识、Workspace、上传幂等回执和每个 Attempt 停止证明继续保留，重复维护不会复用旧 Run
-     * 或 fence。
+     * Only results that have passed stop, upload, and age verification in the same maintenance transaction can enter
+     * retirement, and event bodies and complete results are removed after the metadata period; the Run identifier,
+     * Workspace, upload idempotency receipt, and each Attempt stop proof are kept, and repeated maintenance does not
+     * reuse an old Run or fence.
      */
     retireRun(workspaceId: string, runId: string, metadata: boolean): void {
         if (!this.db.isTransaction) throw new Error("LOCAL_RETENTION_GUARD_REQUIRED");
@@ -788,8 +825,10 @@ export class LocalStore {
         }
     }
     /**
-     * 缓存生命周期只登记受信任宿主列出的包标识，不接受目录路径或下载文件自报年龄；仍由任何未退休结果引用的包不可退休，
-     * 缺少历史生命周期的包本次只开始计龄，不根据包创建时间或磁盘修改时间补造到期事实。
+     * The cache lifecycle registers only bundle identifiers listed by the trusted host and does not accept directory
+     * paths or ages self-reported by downloaded files; a bundle still referenced by any unretired result cannot be
+     * retired, a bundle lacking a historical lifecycle only starts aging this run, and an expiry fact is not fabricated
+     * from bundle creation time or disk modification time.
      */
     observeCache(workspaceId: string, bundleId: string, now: number, access = false) {
         this.db
@@ -814,8 +853,10 @@ export class LocalStore {
             .get(bundleId, workspaceId);
     }
     /**
-     * 缓存引用检查在持有维护写锁时逐条使用已有共享结果契约，损坏或尚无结果的记录一律阻止删除；不会只依赖当前 GUI
-     * 选择，也不删除引擎、源码或凭据，已上传但仍保留的报告同样继续持有包引用。
+     * The cache reference check uses the existing shared result contract item by item while holding the maintenance
+     * write lock, and a corrupted record or a record with no result blocks deletion; it does not rely only on the
+     * current GUI selection, does not delete the engine, source, or credentials, and an uploaded but retained report
+     * also continues to hold the bundle reference.
      */
     cacheReferenced(bundleId: string): boolean {
         const rows = this.db
@@ -833,8 +874,9 @@ export class LocalStore {
         });
     }
     /**
-     * 每次访问受信任包时刷新本机 SQLite 的实际访问时间，而不是重写已签名只读清单；操作与维护共享数据库写锁，
-     * 因此正在读取包或准备执行的宿主应先持有现有桌面和 Agent 所有权门闩。
+     * Each access to a trusted bundle refreshes the actual access time in the local SQLite rather than rewriting the
+     * signed read-only manifest; operations and maintenance share the database write lock, so a host reading a bundle
+     * or preparing execution should first hold the existing desktop and Agent ownership latches.
      */
     touchCache(workspaceId: string, bundleId: string): void {
         if (validateSchema("Id", workspaceId).length || validateSchema("Id", bundleId).length)
@@ -854,8 +896,9 @@ export class LocalStore {
         else this.observeCache(workspaceId, bundleId, now, true);
     }
     /**
-     * 退休命名保存在 SQLite 中以支持中途崩溃后只重试同一个隔离目录，名字由包 UUID 确定且保持固定有限语法；
-     * 恢复不会按重试时的新目录路径重新选择对象，也不会把文件缺失当成已核验年龄。
+     * The retirement name is saved in SQLite to support retrying only the same isolation directory after a mid-way
+     * crash, and the name is determined by the bundle UUID and keeps a fixed bounded syntax; recovery does not
+     * re-select an object by a new directory path on retry and does not treat file absence as a verified age.
      */
     cacheRetirement(workspaceId: string, bundleId: string, inventory: string): void {
         if (!this.db.isTransaction || Buffer.byteLength(inventory) > 2 * 1024 * 1024)
@@ -867,8 +910,10 @@ export class LocalStore {
             .run(inventory, storeActor, bundleId, workspaceId);
     }
     /**
-     * 未完成的缓存退休意图即使目录已经隔离或界面索引已更新也继续可列举，下一次只重做原清单而不重新选择任意目录；
-     * 完成标志保留最小包幂等墓碑，调用方必须先成功退休实际有限库存再写入 COMPLETE。
+     * An unfinished cache retirement intent remains enumerable even when the directory has been isolated or the UI
+     * index has been updated, and the next run redoes only the original manifest without re-selecting an arbitrary
+     * directory; the completion flag keeps the minimal bundle idempotency tombstone, and the caller must successfully
+     * retire the actual bounded inventory before writing COMPLETE.
      */
     pendingCacheRetirements(workspaceId: string, batch: number) {
         return this.db
@@ -879,8 +924,10 @@ export class LocalStore {
             .all(workspaceId, batch);
     }
     /**
-     * 缓存完成只接受已经存在的退休意图，并在同一维护写锁内保存幂等完成墓碑；不删除历史 firstObserved
-     * 或允许将同包名自动复用成另一份清单，GUI 索引移除仍由外层私有配置原子更新完成。
+     * Cache completion accepts only an already existing retirement intent and saves the idempotent completion tombstone
+     * within the same maintenance write lock; it does not delete the historical firstObserved or allow the same bundle
+     * name to be automatically reused as another manifest, and GUI index removal is still completed by the outer atomic
+     * private configuration update.
      */
     completeCacheRetirement(workspaceId: string, bundleId: string): void {
         if (!this.db.isTransaction) throw new Error("LOCAL_RETENTION_GUARD_REQUIRED");
@@ -893,7 +940,7 @@ export class LocalStore {
             .run(Date.now(), storeActor, bundleId, workspaceId);
     }
     /**
-     * 公开方法 uploaded 记录上传成功回执并把 upload_state 标为 COMPLETE（uploaded）。
+     * The public method uploaded records the upload success receipt and sets upload_state to COMPLETE (uploaded).
      */
     uploaded(workspaceId: string, runId: string, receipt: unknown) {
         this.authorize(workspaceId, runId);
@@ -905,7 +952,8 @@ export class LocalStore {
             .run(JSON.stringify(receipt), storeActor, runId);
     }
     /**
-     * 公开方法 uploadFailed 记录上传错误码并保持 PENDING：便于显式重试上传（uploadFailed）。
+     * The public method uploadFailed records the upload error code and keeps PENDING for an explicit upload retry
+     * (uploadFailed).
      */
     uploadFailed(workspaceId: string, runId: string, code: string) {
         this.authorize(workspaceId, runId);

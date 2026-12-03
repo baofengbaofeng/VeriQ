@@ -1,4 +1,7 @@
-"""在隔离 MySQL 与回环 S3 上验证当前物理模式的备份恢复，保留行号、引用关系和外部制品对象。"""
+"""Verify backup restore of the current physical schema on isolated MySQL and loopback S3, preserving row numbers.
+
+References, and external artifact objects.
+"""
 
 import asyncio
 import json
@@ -62,14 +65,20 @@ _JSON_NULL_TURN = "59bace3e-1af2-44dc-96d3-9f269b14def0"
 
 @pytest.fixture(autouse=True)
 def use_isolated_database(site_environment, django_db_blocker):
-    """允许当前模块连接已由测试环境核验的专用库，函数返回后恢复 pytest-django 原有连接门禁。"""
+    """Allow the current module to connect to the dedicated database verified by the test environment.
+
+    Restore pytest-django's original connection gate after the function returns.
+    """
     with django_db_blocker.unblock():
         yield
 
 
 @pytest.fixture
 def recovery_storage(monkeypatch):
-    """在独立本地进程端口提供三个空桶，恢复来源与两个目标隔离，所有测试客户端均指向此显式回环端点。"""
+    """Provide three empty buckets on an independent local process port, isolating the restore source from two targets.
+
+    All test clients point at this explicit loopback endpoint.
+    """
     for key, value in {
         "AWS_ACCESS_KEY_ID": "synthetic-test",
         "AWS_SECRET_ACCESS_KEY": "synthetic-test",
@@ -91,7 +100,10 @@ def recovery_storage(monkeypatch):
 
 
 def _seed_snapshot(connection):
-    """填充具备高自增水位、精确微秒审计、派生所有权和物理 JSON 空值区别的可备份源数据库。"""
+    """Populate a backupable source database with high auto-increment watermarks, exact microsecond audit values.
+
+    Derived ownership, and a physical JSON-null distinction.
+    """
     with transaction.atomic(using=connection.alias), connection.cursor() as cursor:
         cursor.execute(
             "INSERT INTO veriq_users (id, business_id, email) VALUES (211, %s, %s)",
@@ -190,7 +202,10 @@ def _settings(site_environment, **overrides):
 
 
 def _archive_with_inconsistent_owner(source, target):
-    """产生一份字节完整但关系载荷与 Runtime 来源不一致的独立测试归档，物理摘要仍可在恢复前通过。"""
+    """Produce an independent test archive with complete bytes.
+
+    A relation payload inconsistent with the Runtime source; physical digests still pass before restore.
+    """
     shutil.copytree(source, target)
     manifest_path = target / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -208,7 +223,10 @@ def _archive_with_inconsistent_owner(source, target):
 async def test_restored_data_checks_physical_references_and_schema_drift(
     site_environment, relation
 ):
-    """验证恢复拒绝运行设备孤儿和新增临时查询孤儿，也拒绝多余物理表及已被拆除的正式外键。"""
+    """Verify restore rejects a runtime-device orphan and a newly added table-query orphan.
+
+    Also rejects an extra physical table and a formally removed foreign key.
+    """
     settings = _settings(site_environment)
     database = Database(settings)
     alias = orm_alias(settings)
@@ -329,7 +347,8 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
         assert [entry["key"] for entry in manifest["s3Objects"]] == [_LIVE_KEY]
         assert manifest["s3Tombstones"] == [_TOMBSTONE_KEY]
 
-        # 在同一个显式隔离数据库中重新创建干净目标，核对框架自身的迁移行只由 migrate 负责。
+        # Recreate a clean target in the same explicitly isolated database, verifying the framework's own
+        # migration rows are handled only by migrate.
         await reset_isolated_tables(database)
         await migrate(settings)
 
@@ -396,7 +415,10 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
         load_rows = recovery._load_restore_rows
 
         def pause_before_commit(*args, **kwargs):
-            """先完成真实 MySQL 行写入并暂缓提交，用原调用任务的取消触发同一物理事务回滚。"""
+            """First complete real MySQL row writes and pause before commit.
+
+            Cancel the original calling task to trigger rollback of the same physical transaction.
+            """
             load_rows(*args, **kwargs)
             loaded.set()
             assert release.wait(30)

@@ -1,4 +1,8 @@
-"""编译回执的来源证明由作业的最终状态与身份关联共同构成，读取和发布共享相同门禁，避免设备与服务端来源彼此替代。"""
+"""Compilation receipt provenance consists of the job's final state and identity association.
+
+Reads and publishing share the same gate, preventing device and server sources from substituting for
+each other.
+"""
 
 from __future__ import annotations
 
@@ -12,7 +16,7 @@ if TYPE_CHECKING:
 
 
 def validation_business_id(row: JobRow | ValidationReceiptRow) -> str:
-    """当前两种数据映射的公开作业和回执编号均取业务键。"""
+    """Both current data mappings use business keys for public job and receipt IDs."""
     identifier = row.business_id
     if not isinstance(identifier, str):
         raise ValueError("Missing validation business identifier")
@@ -22,7 +26,11 @@ def validation_business_id(row: JobRow | ValidationReceiptRow) -> str:
 def validation_origin_matches(
     job: JobRow, receipt: ValidationReceiptRow
 ) -> bool:
-    """按工作区、资源和作业核对完成回执，再用互斥字段区分服务端编译标识与历史设备尝试标识。"""
+    """Check the completion receipt by workspace, resource, and job.
+
+    Mutually exclusive fields distinguish the server compilation ID from the historical device attempt
+    ID.
+    """
     if (
         job.kind != "VALIDATE"
         or job.state != "FINISHED"
@@ -36,7 +44,8 @@ def validation_origin_matches(
         receipt.resource_id,
     ):
         return False
-    # 服务端回执只能引用该作业最后完成的编译标识，租约仍有效或设备仍占有作业时均无法提供发布证明。
+    # A server receipt may reference only the compilation ID the job last completed; while a lease
+    # is still valid or a device still holds the job, publish proof cannot be provided.
     if receipt.server_compilation_id is not None:
         return (
             job.outcome == "PASSED"
@@ -45,7 +54,8 @@ def validation_origin_matches(
             and receipt.runtime_id is None
             and receipt.attempt_id is None
         )
-    # 逻辑引用守护核对旧回执的设备与尝试归属，此处检查设备标识和作业活动尝试的一致性。
+    # The logical-reference guard checks the old receipt's device and attempt ownership; here we
+    # check consistency between the device ID and the job's active attempt.
     return (
         job.outcome in (None, "PASSED")
         and job.server_compilation_id is None
@@ -60,7 +70,11 @@ def validation_origin_matches(
 def compilation_identity_fields(
     receipt: ValidationReceiptRow,
 ) -> dict[str, Any]:
-    """公开实际编译来源的标识集合，旧设备回执保留原字段便于读取已有归档和已发布版本的溯源记录。"""
+    """Expose the set of IDs for the actual compilation source.
+
+    Old device receipts keep their original fields for reading existing archives and published
+    version provenance records.
+    """
     if receipt.server_compilation_id is not None:
         return {"serverCompilationId": receipt.server_compilation_id}
     return {"runtimeId": receipt.runtime_id, "attemptId": receipt.attempt_id}

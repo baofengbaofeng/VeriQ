@@ -1,26 +1,31 @@
 /**
- * 数据集详情链接同时携带资源和工作区标识，列表、导航和授权目录共用相同路径，刷新时仍能确认所属空间。
+ * The dataset detail link carries both the resource and workspace IDs; the list, navigation, and authorization
+ * directory share the same path, so the owning space can still be confirmed on refresh.
  */
 
 /**
- * 资源页、面包屑和切换工作区时的返回目标共用列表路径，统一当前侧栏选中项及真实导航链接。
+ * The resource page, breadcrumbs, and return targets when switching workspaces share the list path, unifying the
+ * current sidebar selection and the real navigation link.
  */
 export const datasetListPath = "/resources/datasets";
 
 /**
- * 详情路由由识别列表子路径的调用方共用，实际请求前仍需独立校验资源与工作区两个标识。
+ * The detail route is shared by callers that recognize list subpaths; before an actual request, both the resource and
+ * workspace IDs must still be validated independently.
  */
 export const datasetDetailRoute = `${datasetListPath}/:datasetId`;
 
 /**
- * 详情入口只接收服务返回的资源与工作区标识，显式编码后由目录在视图挂载前验证工作区成员身份。
+ * The detail entry accepts only the resource and workspace IDs returned by the server; after explicit encoding, the
+ * directory verifies workspace membership before mounting the view.
  */
 export function datasetDetailHref(workspaceId: string, datasetId: string) {
     return `${datasetListPath}/${encodeURIComponent(datasetId)}?workspaceId=${encodeURIComponent(workspaceId)}`;
 }
 
 /**
- * 列表返回位置属于当前工作区及本次导航，浏览器历史条目只携带页面视图参数，不参与数据读取授权。
+ * The list return position belongs to the current workspace and this navigation; browser history entries carry only
+ * page view parameters and take no part in data-read authorization.
  */
 export type DatasetListPosition = {
     workspaceId: string;
@@ -31,7 +36,8 @@ export type DatasetListPosition = {
 };
 
 /**
- * 从详情返回时恢复匹配工作区的列表位置。直接打开详情和切换到其它空间时仍使用该列表的默认参数。
+ * Restores the list position matching the workspace when returning from details; opening details directly or
+ * switching to another space still uses that list's default parameters.
  */
 export function restoreDatasetListPosition(state: unknown, workspaceId: string): DatasetListPosition | undefined {
     if (!state || typeof state !== "object") return;

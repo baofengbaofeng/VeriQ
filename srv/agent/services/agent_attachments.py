@@ -1,4 +1,7 @@
-"""校验对话上传，仅从当前轮次携带用户选中的材料，历史中保留元数据和重放指纹，不保存附件内容。"""
+"""Validate conversation uploads and carry user-selected materials only for the current turn.
+
+History keeps metadata and replay fingerprints, never attachment content.
+"""
 
 import base64
 import struct
@@ -37,7 +40,11 @@ _JPEG_FRAMES = frozenset({0xC0, 0xC1, 0xC2})
 
 @dataclass(frozen=True, repr=False)
 class AgentAttachments:
-    """当前请求的材料在模型调用结束时丢弃，元数据和顺序相关指纹进入轮次以支持历史展示和无副作用重放。"""
+    """Materials for the current request are discarded when the model call ends.
+
+    Metadata and an order-sensitive fingerprint enter the turn to support history display and
+    side-effect-free replay.
+    """
 
     metadata: list[dict[str, str | int]]
     materials: list[dict[str, str]]
@@ -45,14 +52,20 @@ class AgentAttachments:
     fingerprint: str | None
 
     def require_vision(self, config: dict[str, Any]) -> None:
-        """只向管理员明确启用视觉输入的模型投递图片，避免以普通文本请求静默丢弃用户本次选择的图片。"""
+        """Deliver images only to models explicitly enabled for vision by administrators.
+
+        This avoids a plain-text request silently discarding images the user selected for this turn.
+        """
         if self.images and config.get("supportsImages") is not True:
             raise Problem(
                 422, "AGENT_IMAGE_UNSUPPORTED", "Conversation model does not accept images"
             )
 
     def public_metadata(self, provider_key: str) -> list[dict[str, str | int]] | None:
-        """历史只保存受保护的名称、媒体类型与大小，供应商密钥即使出现在文件名里也不能进入已保存的会话历史。"""
+        """History only stores sanitized names, media types, and sizes.
+
+        A provider key cannot enter saved conversation history even if it appears in a filename.
+        """
         return [
             {**entry, "name": sanitize(str(entry["name"]), {provider_key})[:180]}
             for entry in self.metadata
@@ -60,17 +73,26 @@ class AgentAttachments:
 
 
 def _invalid() -> Problem:
-    """拒绝名称、字节编码或文件内容格式不合约的输入，只返回错误类别，避免响应或诊断日志回显文件正文。"""
+    """Reject input violating the contract in name, byte encoding, or file content format.
+
+    Only the error category is returned, so responses and diagnostic logs do not echo file content.
+    """
     return Problem(422, "AGENT_ATTACHMENT_INVALID", "Attachment name, type, or content is invalid")
 
 
 def _limit() -> Problem:
-    """统一报告单轮文件体积、文本长度或图像分辨率的准入失败，文件内容尚未被持久化或者发送给供应商。"""
+    """Report admission failure uniformly for per-turn file size, text length, or image resolution.
+
+    File content has not yet been persisted or sent to the provider.
+    """
     return Problem(413, "AGENT_ATTACHMENT_LIMIT", "Attachments exceed the conversation limits")
 
 
 def _png_size(data: bytes) -> tuple[int, int]:
-    """按块边界校验 PNG 签名、尺寸头、校验和及结束块，忽略压缩像素，避免在控制服务内解码用户提供的图像。"""
+    """Validate the PNG signature, size header, checksums, and end chunk at chunk boundaries.
+
+    Compressed pixels are ignored, avoiding decoding user-supplied images inside the control service.
+    """
     if len(data) < 45 or not data.startswith(_PNG_SIGNATURE) or data[8:16] != b"\x00\x00\x00\rIHDR":
         raise _invalid()
     dimensions = struct.unpack_from(">II", data, 16)
@@ -94,7 +116,10 @@ def _png_size(data: bytes) -> tuple[int, int]:
 
 
 def _jpeg_size(data: bytes) -> tuple[int, int]:
-    """从普通或渐进 JPEG 的扫描前帧头读取尺寸，使用段长度跳过元数据，并要求文件存在扫描与终止标记。"""
+    """Read dimensions from the pre-scan frame header of baseline or progressive JPEGs.
+
+    Metadata is skipped via segment lengths, and the file must contain scan and end markers.
+    """
     if not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
         raise _invalid()
     cursor = 2
@@ -122,7 +147,11 @@ def _jpeg_size(data: bytes) -> tuple[int, int]:
 
 
 def _text_content(data: bytes) -> str:
-    """读取无二进制控制字符的文本，容许常见 UTF-8 BOM 与表格换行，拒绝熵较低但实际为二进制的输入。"""
+    """Read text without binary control characters.
+
+    A common UTF-8 BOM and table line breaks are allowed, while low-entropy input that is actually
+    binary is rejected.
+    """
     try:
         content = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -135,7 +164,10 @@ def _text_content(data: bytes) -> str:
 
 
 def _image_content(media_type: Literal["image/png", "image/jpeg"], data: bytes) -> ModelImage:
-    """先用对应文件容器确认非零像素尺寸及单轮图片预算，再生成仅在当前供应商请求内使用的标准编码。"""
+    """Confirm non-zero pixel dimensions and the per-turn image budget in the file container.
+
+    Then produce the standard encoding used only within the current provider request.
+    """
     width, height = _png_size(data) if media_type == "image/png" else _jpeg_size(data)
     if not 0 < min(width, height) <= max(width, height) <= 4096 or width * height > 12_000_000:
         raise _limit()
@@ -143,7 +175,11 @@ def _image_content(media_type: Literal["image/png", "image/jpeg"], data: bytes) 
 
 
 def read_attachments(files: list[dict[str, str]] | None) -> AgentAttachments:
-    """在服务端会话归属已校验后读取有界文件，回执只携带名称与大小，正文仅进入本轮供应商的材料区域。"""
+    """After server-side session ownership is verified, read bounded files.
+
+    The receipt carries only names and sizes, and content enters only this turn's provider material
+    area.
+    """
     metadata: list[dict[str, str | int]] = []
     materials: list[dict[str, str]] = []
     images: list[ModelImage] = []
@@ -181,6 +217,7 @@ def read_attachments(files: list[dict[str, str]] | None) -> AgentAttachments:
         metadata.append({"name": name, "mediaType": media_type, "sizeBytes": len(data)})
         materials.append(material)
         hashes.append(sha256(data).hexdigest())
-    # 文件摘要只用于重放比较，不作为产品回执的一部分；名称、类型和顺序也必须与原始请求一致。
+    # File hashes are only for replay comparison, not part of the product receipt; names, types,
+    # and order must also match the original request.
     fingerprint = sha256(canonical_bytes([metadata, hashes])).hexdigest() if metadata else None
     return AgentAttachments(metadata, materials, tuple(images), fingerprint)

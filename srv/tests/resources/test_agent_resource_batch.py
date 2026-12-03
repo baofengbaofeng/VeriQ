@@ -1,4 +1,8 @@
-"""在真实数据库中检查一次确认多个草稿的提交边界，混合创建和更新时任何一项冲突都应保留确认前的全部资源事实。"""
+"""Verify in a real database the commit boundary for confirming multiple drafts at once.
+
+When creates and updates are mixed, any conflict must preserve all resource facts from before
+confirmation.
+"""
 
 import pytest
 from employee_fixture import login, setup, workspace
@@ -13,7 +17,11 @@ from srv.agent.services.agent_resource_batch import _items
 
 
 def _draft(key, rid=None):
-    """构造通过普通资源编辑器可表达的完整草稿，更新指向当前修订，创建则仅携带待审阅的资源身份和内容。"""
+    """Construct a complete draft expressible through the ordinary resource editor.
+
+    An update points to the current revision, while a create carries only the resource identity and
+    content to review.
+    """
     result = {
         "type": "SAVE_RESOURCE_DRAFT",
         "resource": {"key": key, "name": key, "kind": "ELEMENT_CATALOG", "content": CATALOG},
@@ -32,7 +40,11 @@ def _prepare(confirmation, action, context=None):
 
 
 async def test_stale_second_draft_rolls_back_first_and_its_audit(site):
-    """第二个草稿在审阅后被编辑，确认事务即使捕获冲突并继续提交，也不能保留第一项创建或它的审计记录。"""
+    """The second draft is edited after review.
+
+    Even if the confirmation transaction catches the conflict and continues committing, it must not
+    retain the first create or its audit record.
+    """
     client, db = site
     await setup(client)
     await login(client)
@@ -69,7 +81,10 @@ async def test_stale_second_draft_rolls_back_first_and_its_audit(site):
 
 
 async def test_duplicate_keys_and_ids_block_batch_before_writes(site):
-    """具有重复资源标识或重复类型与键的两项操作会让审阅对象含糊，因此应整组拒绝且数据库不产生草稿。"""
+    """Two operations with duplicate resource identifiers or duplicate kind-and-key pairs make the review object.
+
+    Ambiguous, so the whole group must be rejected and the database must produce no draft.
+    """
     client, db = site
     await setup(client)
     await login(client)
@@ -89,7 +104,11 @@ async def test_duplicate_keys_and_ids_block_batch_before_writes(site):
 
 @pytest.mark.parametrize("count", [1, 6])
 def test_group_size_rejected_before_database_access(count):
-    """在查数据库之前先执行整组形状与数量约束，单项仍可走原先的确认流程，超出五项则须由员工拆分。"""
+    """Enforce whole-group shape and count constraints before querying the database.
+
+    A single item can still use the original confirmation flow, while more than five items must be
+    split by the employee.
+    """
     with pytest.raises(Problem) as invalid:
         _items(
             {

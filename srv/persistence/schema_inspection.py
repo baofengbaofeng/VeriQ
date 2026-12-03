@@ -1,4 +1,7 @@
-"""批量读取当前 MySQL 库中的物理定义，计算排除运行状态的表签名，并保留派生关系触发器的定义和执行环境。"""
+"""Batch-read physical definitions from the current MySQL database, compute signatures excluding runtime state.
+
+Preserve derived-relation trigger definitions and execution environment.
+"""
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -6,7 +9,8 @@ from hashlib import sha256
 import json
 from typing import Any, Protocol
 
-# 查询仅选择影响物理定义的元数据，使实际行数、索引估算、当前自增序列和触发器创建时间不改变签名。
+# Queries select only metadata that affects physical definitions, so actual row counts, index estimates, current
+# auto-increment sequence, and trigger creation times do not change the signature.
 _SHAPE_QUERIES = {
     "tables": """SELECT table_name, 'definition', table_type, engine, row_format, table_collation,
         table_comment, create_options
@@ -39,20 +43,33 @@ _TRIGGERS = """SELECT trigger_name, event_object_table, action_timing, event_man
 
 
 class SchemaCursor(Protocol):
-    """为批量结构检查声明读取全部结果的最小游标接口，让检查始终沿用调用方已打开的数据库连接。"""
+    """Declare the minimal cursor interface for a batch structure check to read all results.
+
+    Letting the check reuse the database connection the caller already opened.
+    """
 
     def execute(self, query: str) -> Any:
-        """在调用方持有的数据库会话中提交元数据查询，使安装锁、当前数据库和会话检查项沿用相同连接。"""
+        """Submit metadata queries in the database session held by the caller, so installation locks.
+
+        The current database, and session checks reuse the same connection.
+        """
         ...
 
     def fetchall(self) -> Any:
-        """从当前结果集一次读取全部物理定义记录，交由上层按表和对象分组，再按稳定编码生成结构签名。"""
+        """Read all physical definition records from the current result set at once.
+
+        Leaving the upper layer to group by table and object and then generate the structure signature with a stable
+        encoding.
+        """
         ...
 
 
 @dataclass(frozen=True, order=True)
 class SchemaViolation:
-    """仅记录结构所在的表、规则号和字段或对象名，供诊断定位且避免采集业务值及登录信息。"""
+    """Record only the table, rule number, and field or object name where the structure lives.
+
+    For diagnostic location without collecting business values or login information.
+    """
 
     table: str
     rule: int
@@ -60,13 +77,19 @@ class SchemaViolation:
 
 
 def _fingerprint(definition: object) -> str:
-    """统一以稳定且紧凑的 ASCII JSON 编码表与触发器定义，使指纹与数据库连接身份无关。"""
+    """Encode table and trigger definitions uniformly as stable, compact ASCII JSON.
+
+    The fingerprint is independent of database connection identity.
+    """
     encoded = json.dumps(definition, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
     return sha256(encoded.encode("ascii")).hexdigest()
 
 
 def read_signatures(cursor: SchemaCursor) -> dict[str, str]:
-    """在当前数据库会话中批量读取表、列、索引及约束，对每个对象按名称归并并使用稳定的 JSON 编码签名。"""
+    """Batch-read tables, columns, indexes, and constraints in the current database session, group each object by name.
+
+    Sign it with a stable JSON encoding.
+    """
     shapes: dict[str, dict[str, dict[str, list[list[Any]]]]] = defaultdict(
         lambda: {kind: {} for kind in _SHAPE_QUERIES}
     )
@@ -78,7 +101,10 @@ def read_signatures(cursor: SchemaCursor) -> dict[str, str]:
 
 
 def read_trigger_signatures(cursor: SchemaCursor) -> dict[str, tuple[str, str]]:
-    """按触发器名返回所属表与定义签名，同时保留原语句、触发时点、相对执行次序、字符集与建表 SQL 模式。"""
+    """Return the owning table and definition signature by trigger name, preserving the original statement, timing.
+
+    Relative execution order, character set, and table-creation SQL mode.
+    """
     cursor.execute(_TRIGGERS)
     return {
         name: (definition[0], _fingerprint(definition)) for name, *definition in cursor.fetchall()

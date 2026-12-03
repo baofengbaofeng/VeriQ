@@ -1,7 +1,8 @@
-"""PublishService 在校验回执与草稿修订一致后发布不可变资源版本，并更新 latest_version_id，失败不留半发布状态。继承
-ResourceService 的授权与修订检查；发布必须 MANAGED
+"""PublishService publishes an immutable resource version once the validation receipt matches the draft revision.
 
-回执且源哈希匹配。receipt_dto 导出回执稳定字段供 API 展示。
+It updates latest_version_id and leaves no half-published state. It inherits ResourceService's
+authorization and revision checks; publishing requires a MANAGED receipt with a matching source hash.
+receipt_dto exports stable receipt fields for API display.
 """
 
 from __future__ import annotations
@@ -25,8 +26,11 @@ if TYPE_CHECKING:
 
 
 def receipt_dto(row: ValidationReceiptRow) -> dict[str, Any]:
-    """将 ValidationReceipt 转为 API DTO，包含引擎、源哈希与编译产物摘要等字段。
-    receipt_dto 属于发布/围栏相关逻辑：未满足设备、租约或引擎清单条件时不得把排队当成已验证发布。
+    """Convert a ValidationReceipt into an API DTO.
+
+    It includes the engine, source hash, and compilation artifact digest, among other fields.
+    receipt_dto belongs to publish/fence logic: queuing must not count as a verified publish when
+    device, lease, or engine manifest conditions are unmet.
     """
     return {
         "id": validation_business_id(row),
@@ -46,7 +50,7 @@ def receipt_dto(row: ValidationReceiptRow) -> dict[str, Any]:
 
 
 def invalid_publication_provenance() -> Problem:
-    """统一回执所引用编译信息缺失或不一致的外部反馈。"""
+    """Unify external feedback when compilation information referenced by the receipt is missing or inconsistent."""
     return Problem(
         409,
         "INVALID_RECEIPT",
@@ -60,7 +64,7 @@ async def verify_publication_provenance(
     snapshot: dict[str, Any],
     read_artifact: Callable[[str], Awaitable[InlineArtifact]],
 ) -> None:
-    """用同一条规则核对快照、清单、回执、入口及实际字节。"""
+    """Check the snapshot, manifest, receipt, entry, and actual bytes by one rule."""
     try:
         if not validation_origin_matches(job, receipt):
             raise ValueError("Invalid validation job")

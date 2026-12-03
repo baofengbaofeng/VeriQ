@@ -1,29 +1,34 @@
 /**
- * 系统密钥后端契约只允许访问本产品档案中指定版本的随机密钥，明确区分缺失、锁定、不可用和提交不确定状态；
- * 此文件不提供明文回退、系统调用入口或虚构的生产保险库实现。
+ * The system key backend contract allows access only to random keys of a specified version in this product's profile,
+ * explicitly distinguishing missing, locked, unavailable, and uncertain-commit states; this file offers no plaintext
+ * fallback, system call entry, or fabricated production vault implementation.
  */
 
 /**
- * 密钥定位使用稳定档案标识与不可变密钥版本，两项均为规范 UUID；后续系统适配必须验证该有限范围，
- * 不能把调用方输入扩展为任意系统属性或其他用户保险库的枚举能力。
+ * Key location uses a stable profile identifier and an immutable key version, both canonical UUIDs; a later system
+ * adapter must validate this bounded scope and cannot expand caller input into arbitrary system attributes or
+ * enumeration of another user's vault.
  */
 export type VaultKeyScope = { profileId: string; keyVersion: string };
 
 /**
- * 后端失败只返回不含秘密或原始系统错误的有限状态，缺失必须来自实际查找结果，锁定与服务不可用不能折叠为缺失；
- * 未知失败同样不能触发自动创建密钥或选择明文存储。
+ * A backend failure returns only a bounded status that contains no secret or raw system error; missing must come
+ * from an actual lookup result, and locked and service-unavailable cannot be folded into missing; an unknown failure
+ * likewise cannot trigger automatic key creation or selection of plaintext storage.
  */
 export type VaultBackendFailure = { status: "missing" | "locked" | "unavailable" | "failed" };
 
 /**
- * 系统修改操作若在服务接受后失去完成证据必须报告不确定，调用方不能假称回滚或盲目重试；后续恢复流程需要按同一档案和密钥
- * 版本核验实际状态，再决定继续提交或保留日志。
+ * If a system modification loses completion evidence after the service accepted it, it must report uncertainty, and the
+ * caller cannot falsely claim a rollback or retry blindly; the subsequent recovery flow must verify the actual state by
+ * the same profile and key version before deciding to continue the commit or keep the journal.
  */
 export type VaultMutationResult = { status: "ok" } | VaultBackendFailure | { status: "mutation-unconfirmed" };
 
 /**
- * 有限异步后端仅保存三十二字节随机密钥，读取交付独立拥有的字节副本且写入不得修改调用方缓冲区；每次调用接受取消信号并由
- * 适配器执行有界等待，不隐式解锁或打开交互提示。
+ * The bounded asynchronous backend stores only a thirty-two-byte random key, delivers an independently owned byte copy
+ * on read, and must not modify the caller's buffer on write; each call accepts a cancellation signal and the adapter
+ * performs a bounded wait without implicitly unlocking or opening an interactive prompt.
  */
 export interface VaultKeyBackend {
     get(scope: VaultKeyScope, signal: AbortSignal): Promise<{ status: "ok"; key: Buffer } | VaultBackendFailure>;

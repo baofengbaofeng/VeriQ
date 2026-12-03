@@ -1,5 +1,6 @@
 /**
- * 离线用例编辑器只提交原始工作副本，主进程按声明顺序登记选项并核对每一步可见的页面和网络来源。
+ * The offline case editor submits only the raw working copy, and the main process registers options in declared order
+ * and verifies the page and network origin visible at each step.
  */
 import { createHash } from "node:crypto";
 import { canonicalBytes } from "@veriq/contracts";

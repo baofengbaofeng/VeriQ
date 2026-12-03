@@ -1,5 +1,6 @@
 /**
- * 定位表单夹具在独立档案中启动隔离窗口，主进程仅接受该窗口主框架的请求并执行真实本地查询。
+ * The locator form fixture starts an isolated window in an independent profile, and the main process accepts
+ * requests only from the main frame of that window and performs real local queries.
  */
 import { app, BrowserWindow, ipcMain } from "electron";
 import { join } from "node:path";

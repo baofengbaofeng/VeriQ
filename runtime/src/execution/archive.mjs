@@ -3,14 +3,16 @@ import { lstat, readdir, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
 
 /**
- * 引擎归档只允许普通文件与目录，路径在 Windows 和 Linux 都采用同一相对成员规则；即使归档已有发行哈希，
- * 也不能把符号链接、硬链接或特殊设备变成编译器目录中的可执行输入。
+ * An engine archive allows only regular files and directories, and paths use the same relative member rule on Windows
+ * and
+ * Linux; even if the archive already has a release hash, symbolic links, hard links, or special devices must not become
+ * executable input in the compiler directory.
  */
 function member(entry) {
     const name = entry.path.replace(/\/$/, "");
     if (
         !name ||
-        // biome-ignore lint/suspicious/noControlCharactersInRegex: 有意拒绝路径控制字符与 DEL，属安全校验而非误写
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: reject path control chars and DEL; safety, not typo
         /[\\:\x00-\x1f]/.test(name) ||
         name.split("/").some((part) => !part || part === "." || part === "..") ||
         !["File", "Directory"].includes(entry.type)
@@ -20,8 +22,9 @@ function member(entry) {
 }
 
 /**
- * 解压先完整扫描大小、成员类型和重复路径，再使用同一已验证字节执行提取；文件内容来自宿主已核验的发行归档，
- * 禁止保留归档中的属主与危险权限，也不调用目标系统可能不存在的 tar 程序。
+ * Extraction first fully scans the size, member types, and duplicate paths, then uses the same verified bytes for
+ * extraction; file content comes from the host-verified release archive, and the archive's owner and dangerous
+ * permissions are not retained, nor is a tar program called that may not exist on the target system.
  */
 export async function extractCompiler(file, cwd) {
     const { readFile } = await import("node:fs/promises");
@@ -59,8 +62,10 @@ export async function extractCompiler(file, cwd) {
 }
 
 /**
- * 发行生产器按明确排序后的真实文件清单归档，固定时间并去掉平台属主元数据；递归过程拒绝源链接和特殊文件，
- * 确保同一输入不会由于宿主目录遍历顺序或用户名改变候选字节。
+ * The release producer archives the explicitly sorted list of real files, with fixed times and platform owner metadata
+ * removed; the recursion rejects source links and special files, ensuring the same input does not change candidate
+ * bytes
+ * because of host directory traversal order or user name.
  */
 export async function archive(directory, members, destination) {
     const paths = [];

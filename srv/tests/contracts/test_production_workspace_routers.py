@@ -1,4 +1,7 @@
-"""验证生产 DRF 路由与生成的 OpenAPI 子文档，共享已发布的路径、方法和操作定义。"""
+"""Verify production DRF routes and the generated OpenAPI sub-document against the published paths, methods.
+
+Operation definitions.
+"""
 
 from importlib import import_module
 from types import ModuleType
@@ -20,7 +23,10 @@ class _NestedIdentifiers(factory.DictFactory):
 
 @pytest.fixture(name="production_workspace_routes")
 def _production_workspace_routes(monkeypatch):
-    """以控制面 Django 设置装配生产路由，避免在测试发现时读取 DRF 配置。"""
+    """Assemble production routes with the control-plane Django settings.
+
+    This avoids reading DRF configuration during test discovery.
+    """
     if not settings.configured:
         monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "srv.config.django_settings")
         django.setup()
@@ -28,7 +34,10 @@ def _production_workspace_routes(monkeypatch):
 
 
 def test_production_workspace_router_matches_nested_callback(request, production_workspace_routes):
-    """检查嵌套路由的匹配参数和生产实际回调，公开 URL 保持无尾部斜杠。"""
+    """Check the matched parameters and actual production callback of nested routes.
+
+    Public URLs keep no trailing slash.
+    """
     urlconf = ModuleType("veriq_workspace_router_test")
     urlconf.urlpatterns = production_workspace_routes.workspace_router_patterns()
     request.getfixturevalue("settings").ROOT_URLCONF = urlconf
@@ -45,7 +54,10 @@ def test_production_workspace_router_matches_nested_callback(request, production
 
 
 def test_workspace_openapi_matches_published_operations(monkeypatch, production_workspace_routes):
-    """生成的原生工作区操作保持公开契约形状，调用过程无需访问数据库。"""
+    """The generated native workspace operations keep the public contract shape.
+
+    The call does not need database access.
+    """
     prefix = "/api/v1/workspaces"
     paths = {
         prefix,

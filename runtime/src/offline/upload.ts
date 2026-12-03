@@ -1,9 +1,11 @@
 /**
- * 本文件仅在显式操作下用已注册设备凭证上传离线结果：从不携带包路由元数据做自动回传（upload/LOCAL_RUN_UNFINISHED）。
+ * This file uploads offline results with the registered device credential only under an explicit operation, and never
+ * carries bundle routing metadata for automatic reporting (upload/LOCAL_RUN_UNFINISHED).
  */
 
 /**
- * 仅在宿主显式请求时上传离线结果，目标来源和设备令牌取自已登记配置，包内的路由元数据不参与发送。
+ * Offline results are uploaded only when the host explicitly requests it; the target source and device token come from
+ * the registered configuration, and routing metadata inside the bundle does not participate in sending.
  */
 import { diagnosticFetch } from "../diagnostics/log.ts";
 import { LocalStore } from "./store.ts";
@@ -12,7 +14,8 @@ import { controlOrigin, type DeviceConfig } from "../agent/enrollment.ts";
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
 type Receipt = PlatformComponents["schemas"]["ImportDTO"];
 /**
- * 公开函数 uploadOffline 读取本机结果并经设备令牌上传控制面：幂等键绑定工作区：失败写回 upload_error 而不清掉本地证据。
+ * The public function uploadOffline reads the local result and uploads it to the control plane with the device token;
+ * the idempotency key is bound to the workspace, and a failure writes upload_error without clearing the local evidence.
  */
 export async function uploadOffline(
     root: string,
@@ -60,7 +63,8 @@ export async function uploadOffline(
                     ).code;
                 } catch {
                     /*
-                     * 无法解析 422 响应的错误体时仍返回 UPLOAD_FAILED，只有识别到变体事实缺失码才单独报告。
+                     * When the 422 response error body cannot be parsed, UPLOAD_FAILED is still returned; only a
+                     * recognized variant-fact-missing code is reported separately.
                      */
                 }
                 if (code === "OFFLINE_VARIANT_FACTS_REQUIRED") throw new Error(code);
@@ -136,7 +140,8 @@ export async function uploadOffline(
     } catch (error) {
         const failure =
             error instanceof Error && /^[A-Z_]{1,80}$/.test(error.message) ? error.message : "UPLOAD_FAILED";
-        // 当前工作区查不到该运行时直接返回同一失败码，跳过失败历史写入，避免披露或改动其他工作区的记录。
+        // When the current workspace cannot find that run, return the same failure code directly and skip writing
+        // failure history, avoiding disclosing or modifying records of other workspaces.
         if (failure !== "LOCAL_RUN_NOT_FOUND") store.uploadFailed(config.workspaceId, runId, failure);
         throw new Error(failure);
     } finally {

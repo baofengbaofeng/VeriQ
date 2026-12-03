@@ -1,6 +1,7 @@
 /**
- * 测试编译体只在真实 START 已被读取后暂停下一次控制 ReadFile，保持生产 guardian 的原始循环算法并调用真实 Win32 API；它
- * 与生产二进制不同，正式目标不会包含这些包装器或测试事件。
+ * The test compilation unit pauses the next control ReadFile only after the real START has been read, retaining the
+ * production guardian's original loop algorithm and calling real Win32 APIs; it differs from the production binary,
+ * and the formal target will not include these wrappers or test events.
  */
 #include "windows-schedule.h"
 #include <atomic>
@@ -10,8 +11,10 @@
 
 namespace veriq_test {
 /**
- * 调度状态只属于一个独立测试 guardian，控制线程单独记录已读命令且主线程只读取原子线程身份；三个私有事件分别证明读前到达
- * 、真实取消未命中和显式放行，不把延迟或超时当作已经经过目标窗口。
+ * Scheduling state belongs only to one independent test guardian, the control thread separately records read commands,
+ * and the main thread reads only the atomic thread identity; the three private events respectively prove arrival before
+ * the read, a real cancel miss, and explicit release, and a delay or timeout is not treated as having passed the target
+ * window.
  */
 struct Schedule {
     std::string token, line;
@@ -19,8 +22,9 @@ struct Schedule {
     std::atomic<DWORD> controlId{0};
     bool armed = false, gated = false;
     /**
-     * 三个阶段句柄在进入原生产入口之前即以私有 ACL 创建，nonce 来自该次正式启动参数并保持不变；状态对象在生产入口返回前
-     * 一直存活，控制线程与取消观察不会引用已经销毁的测试事件。
+     * The three stage handles are created with a private ACL before entering the original production entry, and the
+     * nonce comes from that formal startup argument and stays constant; the state object lives until the production
+     * entry returns, so the control thread and cancellation observation never reference a destroyed test event.
      */
     explicit Schedule(const std::wstring& nonce) : token(veriq::utf8(nonce)), ready(scheduleEvent(nonce,
         L"read-ready")),
@@ -28,8 +32,9 @@ struct Schedule {
 };
 static Schedule* schedule = nullptr;
 /**
- * 包装器在原始 while 的 closed 检查之后才执行，只有完整 START 命令确实读取完才阻塞下一次真实控制读取；有界测试门释放后
- * 仍调用原生 ReadFile，不能返回伪造字节或跳过真实 EOF 与排空行为。
+ * The wrapper runs only after the original while loop's closed check, and blocks the next real control read only after
+ * the complete START command has actually been read; after the bounded test gate releases it still calls the native
+ * ReadFile, and it must not return forged bytes or skip real EOF and drain behavior.
  */
 static BOOL readFile(HANDLE handle, LPVOID buffer, DWORD size, LPDWORD count, LPOVERLAPPED overlap) {
     if (handle != GetStdHandle(STD_INPUT_HANDLE)) return ::ReadFile(handle, buffer, size, count, overlap);
@@ -56,8 +61,10 @@ static BOOL readFile(HANDLE handle, LPVOID buffer, DWORD size, LPDWORD count, LP
     return result;
 }
 /**
- * 取消包装器只观察真实 API 对已记录控制线程返回的 ERROR_NOT_FOUND，其他线程或成功取消都不能满足测试握手；额外事件操作后
- * 恢复原始线程错误码，让生产算法看见原本的系统返回而非测试伪造结果。
+ * The cancel wrapper observes only ERROR_NOT_FOUND returned by the real API for the recorded control thread, and
+ * another thread or a successful cancel cannot satisfy the test handshake; after the extra event operation it restores
+ * the original thread error code so the production algorithm sees the genuine system return rather than a forged test
+ * result.
  */
 static BOOL cancelSynchronousIo(HANDLE thread) {
     const BOOL result = ::CancelSynchronousIo(thread);
@@ -78,8 +85,10 @@ static BOOL cancelSynchronousIo(HANDLE thread) {
 #undef ReadFile
 
 /**
- * 测试入口只从正式启动协议已有的 nonce 参数创建本次调度状态，再调用同一 guardian 源码生成的入口；不读取环境授权开关，所
- * 有测试事件随该进程的真实线程结束而关闭，异常仍以失败退出码暴露。
+ * The test entry creates this run's scheduling state only from the nonce argument already present in the formal startup
+ * protocol, then calls the entry generated from the same guardian source; it reads no environment authorization switch,
+ * all test events close with that process's real thread end, and an exception still surfaces through a failure exit
+ * code.
  */
 int wmain(int argc, wchar_t** argv) {
     try {

@@ -1,12 +1,15 @@
 /**
- * 设置页的横向导航与认证分区的纵向导航共用手动激活规则，方向键移动焦点，回车、空格和点击才显示对应面板。
+ * The settings page's horizontal navigation and the authentication section's vertical navigation share manual
+ * activation rules: arrow keys move focus, and only Enter, Space, or a click shows the corresponding panel.
  */
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import icons from "../styles/admin-icons.svg?no-inline";
 
 /**
- * 标签列表保留单个 Tab 停靠点，离开列表后回到当前选中的标签；方向键只处理本列表排列方向上的移动。
- * 同一套前缀将每个按钮关联到调用方渲染的面板，内外两级列表可以独立导航。
+ * The tab list keeps a single Tab stop; after leaving the list, focus returns to the currently selected tab; arrow
+ * keys only handle movement along this list's orientation.
+ * The same prefix associates each button with a panel rendered by the caller, so the outer and inner lists can be
+ * navigated independently.
  */
 export function SettingsTabList<T extends string>({
     tabs,
@@ -78,7 +81,8 @@ export function SettingsTabList<T extends string>({
 }
 
 /**
- * 每个标签都关联一个稳定的面板节点；只读成员看到的面板可能没有按钮，仍可用 Tab 进入面板阅读首行内容。
+ * Each tab is associated with a stable panel node; a panel seen by a read-only member may have no buttons, but it can
+ * still be entered with Tab to read the first line of content.
  */
 export function SettingsPanel({
     tab,
@@ -94,7 +98,7 @@ export function SettingsPanel({
     return (
         <div
             role="tabpanel"
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: 无可操作控件的只读标签面板也须能通过 Tab 进入。
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: Read-only panels without controls must be Tab-reachable.
             tabIndex={0}
             hidden={tab !== selected}
             id={`${prefix}-${tab}-panel`}

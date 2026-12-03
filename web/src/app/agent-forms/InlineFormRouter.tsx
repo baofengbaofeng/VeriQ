@@ -1,6 +1,7 @@
 import { resourcePages } from "../../features/resources/resource-routes";
 /**
- * 在现有浏览器路由内部为工作区表单提供独立的位置和历史。领域页的导航钩子只操作本地记录，外层路由和聊天组件均保持挂载。
+ * Provide an independent location and history for workspace forms inside the existing browser route. The domain
+ * page's navigation hooks operate only on local records, and the outer route and chat components stay mounted.
  */
 import { useContext, useId, useMemo, useState } from "react";
 import {
@@ -34,7 +35,8 @@ type PageEntry = { href: string; state: unknown; key: string };
 const rootRoute = { outlet: null, matches: [], isDataRoute: false };
 
 /**
- * 外层面包屑始终反映真实浏览器地址；内嵌详情按原资源列表的位置返回，筛选和分页保持在本地历史中。
+ * The outer breadcrumb always reflects the real browser address; embedded details return to the original resource
+ * list position, and filters and pagination stay in the local history.
  */
 function DatasetFormDetail() {
     const location = useLocation();

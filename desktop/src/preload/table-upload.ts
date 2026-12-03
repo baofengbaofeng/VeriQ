@@ -3,7 +3,8 @@ import type { TableCommand } from "../shared/local-query";
 import { tableFrameBytes, tableUploadChannel } from "../shared/table-transfer";
 
 /**
- * 端口只服务一次创建或替换，按主进程确认逐块发送。复制当前切片以免序列化子视图时连带整个底层缓冲区。
+ * The port serves a single create or replace and sends chunks according to main-process confirmation. The current
+ * slice is copied so serializing a subview does not drag along the entire underlying buffer.
  */
 export function sendLocalTable(input: TableCommand): Promise<unknown> {
     if (

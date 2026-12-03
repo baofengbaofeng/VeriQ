@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { CollectionControls, TemporaryTableStatus, useTemporaryTable } from "@veriq/web/desktop";
 
 /**
- * 编辑器提交本地工作副本的标识、可选状态与显示列，主进程按同一版本确定搜索命中、稳定行序与页边界。
+ * The editor submits identifiers, selectable state, and display columns of the local working copy, and the main process
+ * determines search hits, stable row order, and page boundaries under the same version.
  */
 const itemId = (item: { id: string }) => item.id;
 export function useWorkingChoices(items: readonly { id: string; label: string; disabled?: boolean }[], enabled = true) {

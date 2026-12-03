@@ -7,8 +7,9 @@ import { createHash } from "node:crypto";
 import { loadRuntimeDistribution, assertRuntimeRole } from "../src/distribution/runtime.ts";
 
 /**
- * 安装路径测试只创建几字节的合成发行文件来检查宿主解析边界，既不伪造 Node 或浏览器验收，也不下载实际载荷；真实发动执行
- * 前仍须独立校验角色版本与完整引擎库存。
+ * Installation path tests create only a few bytes of synthetic distribution files to check host resolution boundaries,
+ * neither forging Node or browser acceptance nor downloading actual payloads; real launch execution still requires
+ * independent verification of role versions and the complete engine inventory.
  */
 async function fixture() {
     const root = await mkdtemp(join(tmpdir(), "veriq distribution 中文 "));
@@ -57,8 +58,9 @@ async function fixture() {
 }
 
 /**
- * 真实文件库存必须先验证再派生执行路径，组件版本不能偷换成产品版本；缺失或被修改的角色文件应立即拒绝，不能等到设备已注
- * 册后才发现实际执行程序不可用。
+ * Real file inventory must be verified before deriving an execution path, and a component version must not be
+ * substituted for the product version; a missing or modified role file should be rejected immediately, rather than
+ * discovering after device enrollment that the actual executable is unavailable.
  */
 test("distribution resolves physical role paths and refuses changed members", async () => {
     const { root } = await fixture();
@@ -76,8 +78,9 @@ test("distribution resolves physical role paths and refuses changed members", as
 });
 
 /**
- * 文件哈希列表必须构成完整物理闭包，额外 JavaScript 即使没有被清单引用也可能改变 Node 的模块解析结果；该检查禁止攻击者
- * 在已核验目录内插入未登记的依赖入口后继续使用原发行身份。
+ * The file hash list must form a complete physical closure, because extra JavaScript may change Node's module
+ * resolution even without being referenced by the manifest; this check forbids an attacker from inserting an
+ * unregistered dependency entry into a verified directory and continuing to use the original distribution identity.
  */
 test("distribution refuses an unlisted executable dependency", async () => {
     const { root } = await fixture();
@@ -90,8 +93,9 @@ test("distribution refuses an unlisted executable dependency", async () => {
 });
 
 /**
- * 清单相对路径和中间目录都属于安装信任边界，外部文件即使内容哈希正确也不可通过符号链接进入发行；该断言专门覆盖只校验字
- * 节却没有验证物理依赖闭包的错误实现。
+ * Manifest-relative paths and intermediate directories are part of the installation trust boundary, and an external
+ * file must not enter the distribution through a symlink even with a correct content hash; this assertion specifically
+ * covers an erroneous implementation that verifies bytes but not the physical dependency closure.
  */
 test("distribution rejects linked members and unsafe manifest paths", async () => {
     const { root, manifest } = await fixture();
@@ -111,8 +115,9 @@ test("distribution rejects linked members and unsafe manifest paths", async () =
 });
 
 /**
- * 同一完整库存可明确声明不同稳定 Node24 候选，版本值必须规范且不能接受其它主版本或预发布；逐项重写真实清单再调用正式加
- * 载器，原有二十四点二十二点一历史样本仍保留而不是批量改写旧事实。
+ * The same complete inventory may explicitly declare different stable Node24 candidates, and version values must be
+ * canonical and must not accept another major version or a prerelease; each real manifest is rewritten and passed to
+ * the formal loader, and the existing 24.22.1 historical sample remains rather than being bulk-rewritten.
  */
 test("distribution validates stable Node24 manifest versions", async () => {
     const cases = JSON.parse(await readFile(new URL("./fixtures/node24-versions.json", import.meta.url), "utf8")) as {
@@ -135,8 +140,10 @@ test("distribution validates stable Node24 manifest versions", async () => {
 });
 
 /**
- * 角色执行必须同时满足原始发行能力、真实路径和该库存声明的具体版本，同为稳定 Node24 不能替代精确发行身份；进程属性替换
- * 只是边界注入，不声称真实二十四点二十执行验收，也不复制或安装另一份 Node 二进制。
+ * Role execution must simultaneously satisfy the original distribution capability, the real path, and the exact version
+ * declared by that inventory, and sharing stable Node24 does not replace a precise distribution identity; process
+ * attribute substitution is only boundary injection, not real 24.20 execution acceptance, and it does not copy or
+ * install another Node binary.
  */
 test("installed role binds exact verified Node identity and rejects copied capabilities", async () => {
     const { root, manifest } = await fixture();
@@ -179,8 +186,9 @@ test("installed role binds exact verified Node identity and rejects copied capab
 });
 
 /**
- * Worker 的普通 Node 相对导入必须全部属于发行物理库存，逐个删除新闭包成员及其清单项后仍应拒绝；旧合成发行不能靠把必需
- * 成员标成可选继续获得执行路径能力。
+ * The Worker's ordinary Node relative imports must all belong to the distribution's physical inventory, and removing
+ * each new closure member and its manifest entry must still reject; an old synthetic distribution cannot keep
+ * execution-path capability by marking a required member optional.
  */
 test("distribution requires the complete controlled command runtime closure", async () => {
     for (const name of [

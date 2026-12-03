@@ -1,4 +1,7 @@
-"""凭据管理与解析测试复用认证站点的数据库及 HTTP 客户端，沿用站点夹具对测试库名和建表范围的检查。"""
+"""Credential management and resolution tests reuse the authentication site's database and HTTP client.
+
+They follow the site fixture's checks on the test database name and table scope.
+"""
 
 import sys
 from pathlib import Path

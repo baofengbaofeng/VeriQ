@@ -1,5 +1,7 @@
-"""生命周期验收通过独立维护身份访问真实数据库，检查游标推进和当前撤权，同时保留物理停止与清理结果。
-测试只写合成行，不启动执行器，也不把逻辑过期解释为设备停止。
+"""Lifecycle acceptance uses an independent maintenance identity to access the real database.
+
+Checking cursor advancement and current revocation while retaining physical stop and cleanup results. Tests write only
+synthetic rows, start no executor, and do not interpret logical expiry as device stop.
 """
 
 import datetime
@@ -38,7 +40,8 @@ Site = tuple[httpx.AsyncClient, Database]
 PATH = "/internal/v1/maintenance/lifecycle/expire"
 PRIVATE = "synthetic-private-lifecycle-payload"
 
-# 既有夹具助手缺少类型标注，此处只声明已核对的调用签名，运行仍使用原函数以保留真实身份治理和数据库守护。
+# Existing fixture helpers lack type annotations; declare only verified call signatures here, while execution
+# still uses the original functions to retain real identity governance and database guards.
 create_workspace = cast(
     Callable[[httpx.AsyncClient, str], Awaitable[str]], test_workspace.workspace
 )
@@ -50,8 +53,10 @@ login_admin = cast(Callable[[httpx.AsyncClient], Awaitable[httpx.Response]], tes
 
 
 def checked(response: httpx.Response, status: int, code: str | None = None) -> dict[str, Any]:
-    """任何响应比较或模式校验之前先拒绝私有合成标记，防止断言差异把维护期间保留的原始载荷写入日志。
-    错误信息固定，不把响应正文附加到失败输出。
+    """Reject private synthetic markers before any response comparison or schema validation.
+
+    Preventing assertion differences from writing retained raw payloads to logs. The error message is fixed and does not
+    append the response body to failure output.
     """
     authorization = response.request.headers.get("authorization", "")
     sensitive = [PRIVATE, "a" * 64, "b" * 64]
@@ -77,8 +82,10 @@ def checked(response: httpx.Response, status: int, code: str | None = None) -> d
 
 
 async def initialized(site: Site) -> tuple[httpx.AsyncClient, Database, str]:
-    """沿用已有守护夹具建立真实管理员及工作区，移除先行校验钩子以确保私有标记总在业务断言之前检查。
-    数据库名称与表白名单仍完全由既有夹具守护。
+    """Use the existing guard fixture to create a real administrator and workspace, and remove the pre-validation hook.
+
+    Private markers are always checked before business assertions. The database name and table allowlist remain fully
+    guarded by the existing fixture.
     """
     client, database = site
     client.event_hooks["response"].clear()
@@ -94,8 +101,11 @@ async def maintenance_token(
     operations: list[str] | None = None,
     purpose: str = "MAINTENANCE",
 ) -> tuple[str, dict[str, Any]]:
-    """身份治理必须经过真实员工管理接口，签发响应中的一次性令牌只供请求头使用，禁止附加到断言诊断中。
-    参数允许构造其他用途或缺少精确操作的独立身份。
+    """Identity governance must go through the real employee management endpoints.
+
+    The one-time token in the issuance response is only for the request header and must not be appended to assertion
+    diagnostics. Parameters allow constructing an independent identity with another purpose or without the exact
+    operation.
     """
     account = await client.post(
         f"/api/v1/workspaces/{workspace_id}/service-accounts", json={"name": "Lifecycle observer"}
@@ -112,7 +122,8 @@ async def maintenance_token(
     return account_id, issued.json()["data"]
 
 
-# 请求助手逐项暴露幂等键和批量游标，保留关键字参数以便负例清晰区分同键变参而不隐藏请求字段。
+# The request helper explicitly exposes the idempotency key and batch cursor, retaining keyword arguments
+# so negative cases can clearly distinguish same-key variants without hiding request fields.
 # pylint: disable-next=too-many-arguments
 async def expire(
     client: httpx.AsyncClient,
@@ -123,8 +134,10 @@ async def expire(
     limit: int = 1,
     cursor: str = "",
 ) -> httpx.Response:
-    """每次推进默认使用新幂等键，而显式传键用于回执重放与冲突验收；调用始终指向公开登记的维护路由。
-    空游标仍按实际在线阶段语义发送。
+    """Each advance uses a new idempotency key by default, while an explicit key is used for receipt replay.
+
+    Conflict acceptance; calls always target the publicly registered maintenance route. An empty cursor is still sent
+    according to the actual online-phase semantics.
     """
     return await client.post(
         PATH,
@@ -138,8 +151,10 @@ async def expire(
 
 @dataclasses.dataclass(frozen=True)
 class AttemptSpec:
-    """尝试夹具把可独立变化的保留与容量事实集中为显式记录，默认值对应已完成且可清理的合成验证任务。
-    每个测试只覆盖需要偏离默认状态的字段，不影响真实服务配置。
+    """The attempt fixture groups independently variable retention and capacity facts into an explicit record.
+
+    Defaults correspond to a completed, cleanable synthetic validation job. Each test overrides only fields that need to
+    diverge from the default state without affecting real service configuration.
     """
 
     phase: str = "FINISHED"
@@ -151,7 +166,8 @@ class AttemptSpec:
     run_state: str | None = None
 
 
-# 同一尝试的外键及保护条件需要共同构造，显式关键字用于精确区分每个筛选反例而不压入隐式配置。
+# The same attempt's foreign keys and protection conditions must be constructed together; explicit keywords
+# precisely distinguish each filter counterexample without packing in implicit configuration.
 def seed_attempt(
     alias: str,
     workspace_id: str,
@@ -159,7 +175,10 @@ def seed_attempt(
     spec: AttemptSpec | None = None,
     identity: tuple[str | None, str | None] = (None, None),
 ) -> AttemptRow:
-    """在当前事务内构造可验证保留时间、设备所有权和租约状态的尝试，并写入全部必需的原生外键。"""
+    """Construct an attempt with verifiable retention, ownership, and lease state.
+
+    Write the record in the current transaction with all required native foreign keys.
+    """
     spec = spec or AttemptSpec()
     runtime_id, attempt_id = identity
     old = clock.now() - datetime.timedelta(days=400)
@@ -284,7 +303,11 @@ def seed_attempt(
 
 
 def seed_event(alias: str, attempt: AttemptRow, sequence: int) -> None:
-    """写入带固定标记的尝试事件，帮助接口验收区分子事件删除、元数据墓碑和结果继续可读。"""
+    """Write an attempt event with a fixed marker.
+
+    Endpoint acceptance uses it to distinguish sub-event deletion, metadata tombstones, and continued result
+    readability.
+    """
     AttemptEventRow.objects.using(alias).create(
         attempt_id=attempt.business_id,
         workspace_id=attempt.workspace_id,
@@ -299,7 +322,10 @@ def seed_event(alias: str, attempt: AttemptRow, sequence: int) -> None:
 def seed_upload(
     alias: str, attempt: AttemptRow, *, complete=False, expired_at=None
 ) -> AttemptUploadRow:
-    """写入已绑定到尝试的合成上传，完成与过期标志独立设置以检查生命周期筛选和原始字节清除。"""
+    """Write a synthetic upload bound to the attempt.
+
+    Set completion and expiry flags independently to check lifecycle filtering and raw-byte clearing.
+    """
     return AttemptUploadRow.objects.using(alias).create(
         business_id=str(uuid.uuid4()),
         attempt_id=attempt.business_id,
@@ -319,7 +345,10 @@ def seed_upload(
 def seed_cleanup(
     alias: str, attempt: AttemptRow, actor: str, state: tuple[str, str | None]
 ) -> None:
-    """将清理任务与独立维护回执和原尝试绑定，以当前原生外键约束构造未完成和已结束两类状态。"""
+    """Bind the cleanup job to an independent maintenance receipt and the original attempt.
+
+    Construct incomplete and finished states under the current native foreign keys.
+    """
     receipt = MaintenanceReceiptRow.objects.using(alias).create(
         business_id=str(uuid.uuid4()),
         workspace_id=attempt.workspace_id,
@@ -354,8 +383,10 @@ def seed_cleanup(
 async def scoped_execution_token(
     client: httpx.AsyncClient, database: Database, workspace_id: str, valid_account: str
 ) -> dict[str, Any]:
-    """另用真实令牌管理接口签发只读执行身份，计划持久化仅供合法范围校验，不启动执行流程或修改维护权限。
-    该身份作为错误用途反例而不会用于维护成功请求。
+    """Separately issue a read-only execution identity through the real token management endpoint.
+
+    The persisted plan is only for legal-scope validation and does not start execution or change maintenance permission.
+    This identity serves as a wrong-purpose counterexample and is not used for a successful maintenance request.
     """
     actor = (await client.get("/api/v1/account")).json()["data"]["id"]
     plan_id = str(uuid.uuid4())
@@ -385,8 +416,11 @@ async def scoped_execution_token(
 async def assert_wrong_maintenance_scopes(
     client: httpx.AsyncClient, workspace_id: str, other: str
 ) -> None:
-    """缺少目标操作、使用登记用途和绑定另一工作区的身份分别通过管理接口建立，随后逐项访问相同维护路由确认拒绝。
-    每个账号独立，避免某个错误范围被其他令牌权限掩盖。
+    """Create identities missing the target operation, using the enrollment purpose.
+
+    Bound to another workspace respectively through management endpoints, then access the same maintenance route item by
+    item to confirm rejection. Each account is independent, preventing one wrong scope from being masked by another
+    token's permissions.
     """
     for ws, operations, purpose in (
         (other, None, "MAINTENANCE"),
@@ -398,10 +432,13 @@ async def assert_wrong_maintenance_scopes(
         checked(await expire(client, workspace_id, wrong), 403, "MAINTENANCE_FORBIDDEN")
 
 
-# 各种身份在同一工作区与同一路由中对照，保留独立账号和令牌变量以便证明成功来源与拒绝边界。
+# Various identities are compared on the same workspace and route, retaining independent accounts and
+# token variables to prove the success origin and rejection boundaries.
 async def test_lifecycle_independent_identity_and_exact_workspace_operation(site: Site) -> None:
-    """管理员会话、登记用途和设备身份均不能代替维护身份，缺少精确操作与跨空间令牌也必须在任何清理前拒绝。
-    成功请求随后使用无员工会话的独立客户端证明授权来源。
+    """Administrator sessions, enrollment purposes, and device identities cannot substitute for a maintenance identity.
+
+    Missing exact operations and cross-space tokens must also be rejected before any cleanup. A successful request then
+    uses an independent client without an employee session to prove the authorization origin.
     """
     client, database, workspace_id = await initialized(site)
     other = await create_workspace(client, "other")
@@ -443,8 +480,10 @@ async def test_lifecycle_independent_identity_and_exact_workspace_operation(site
 async def test_lifecycle_current_revocation_precedes_receipt_replay(
     site: Site, change: str
 ) -> None:
-    """相同键已经生成成功回执后仍重新检查当前令牌、账号和工作区状态，防止通过幂等重放绕过随后发生的撤权。
-    除时间到期外，状态变化均经过真实治理接口。
+    """After a successful receipt has been generated for the same key, recheck the current token, account.
+
+    Workspace state, preventing idempotent replay from bypassing later revocation. Except for time expiry, state changes
+    go through real governance endpoints.
     """
     client, database, workspace_id = await initialized(site)
     account, token = await maintenance_token(client, workspace_id)
@@ -475,8 +514,10 @@ async def test_lifecycle_current_revocation_precedes_receipt_replay(
 
 
 async def test_lifecycle_validation_and_idempotent_payload_conflicts(site: Site) -> None:
-    """实际维护处理器要求工作区、有限批量、合法阶段游标与有限幂等键，同键改变操作或任一请求参数都不能重用旧回执。
-    负例之后再次重放原始请求确认回执没有被覆盖。
+    """The actual maintenance handler requires a workspace, bounded batch, legal phase cursor.
+
+    Bounded idempotency key; changing the operation or any request parameter under the same key cannot reuse the old
+    receipt. After the negative cases, replay the original request again to confirm the receipt was not overwritten.
     """
 
     client, database, workspace_id = await initialized(site)
@@ -527,8 +568,10 @@ async def test_lifecycle_validation_and_idempotent_payload_conflicts(site: Site)
 
 @dataclasses.dataclass(frozen=True)
 class LifecycleGraph:
-    """分页夹具只暴露用于核对持久化效果的稳定标识，在线子记录和另一空间数据保持独立以防无意扩大清理范围。
-    身份凭据始终由真实管理接口另外签发。
+    """The pagination fixture exposes only stable identifiers for verifying persistence effects; online sub-records.
+
+    Another-space data stay independent to prevent accidentally widening the cleanup scope. Identity credentials are
+    always issued separately by real management endpoints.
     """
 
     attempt_id: str
@@ -541,8 +584,10 @@ class LifecycleGraph:
 async def seed_lifecycle_graph(
     database: Database, workspace_id: str, other: str, actor: str
 ) -> LifecycleGraph:
-    """在线图包含两条有序终态记录，首条带两个事件与两个上传，另一工作区保留相同种类的原始载荷作隔离对照。
-    标识排序固定，确保单项预算的每页效果具有独立预期。
+    """The online graph contains two ordered terminal records; the first has two events and two uploads.
+
+    Another workspace keeps raw payloads of the same kinds as isolation controls. Identifier ordering is fixed, ensuring
+    each page's effect under a one-item budget has an independent expectation.
     """
     alias = orm_alias(database.settings)
 
@@ -582,8 +627,10 @@ async def seed_lifecycle_graph(
 async def online_snapshot(
     database: Database, graph: LifecycleGraph
 ) -> tuple[list[int], list[tuple[datetime.datetime | None, bytes]]]:
-    """每页读取元数据墓碑、围栏完成事实及剩余子记录，返回可比较的载荷快照以证明相同回执重放没有额外副作用。
-    完成标记先于所有子载荷删除，因此每页都检查保留事实。
+    """Each page reads metadata tombstones, fence completion facts, and remaining sub-records.
+
+    Returning comparable payload snapshots to prove replaying the same receipt has no extra side effects. The completion
+    marker is deleted before all sub-payloads, so retention facts are checked on every page.
     """
     alias = orm_alias(database.settings)
 
@@ -610,8 +657,10 @@ async def online_snapshot(
 
 
 async def assert_lifecycle_graph_retired(database: Database, graph: LifecycleGraph) -> None:
-    """最终核对两条目标记录已过期且上传载荷清空，另一空间的事实、事件和上传仍完整，避免只依赖处理数量作结论。
-    保留时间到期不改变已存在的物理停止范围。
+    """Finally verify both target records are expired and upload payloads cleared, while another space's facts, events.
+
+    Uploads remain intact, avoiding a conclusion based only on processed count. Retention expiration does not change an
+    existing physical stop scope.
     """
     alias = orm_alias(database.settings)
 
@@ -633,10 +682,14 @@ async def assert_lifecycle_graph_retired(database: Database, graph: LifecycleGra
     await run_orm_connection(alias, inspect_retired)
 
 
-# 分页前后数据库事实与回执必须在同一连续场景中比较，拆分测试会丢失原键重放及跨页推进的因果关系。
+# Database facts and receipts before and after pagination must be compared in one continuous scenario;
+# splitting the test would lose the causal relation between same-key replay and cross-page advancement.
 async def test_lifecycle_one_item_effects_replay_and_bounded_phase_termination(site: Site) -> None:
-    """单项预算分多次清除事件与未完成上传，每次重放保持同回执且不重复副作用，后续新键沿游标进入最终阶段。
-    元数据先作墓碑，完成结果与围栏保留，另一个工作区载荷不变。
+    """A one-item budget clears events and incomplete uploads over multiple calls.
+
+    Each replay keeps the same receipt without repeated side effects, and later new keys advance the cursor to the final
+    phase. Metadata is tombstoned first, completion results and the fence are retained, and another workspace's payload
+    stays unchanged.
     """
     client, database, workspace_id = await initialized(site)
     other = await create_workspace(client, "other")
@@ -683,8 +736,10 @@ async def test_lifecycle_one_item_effects_replay_and_bounded_phase_termination(s
 
 
 def seed_protected_graph(alias: str, workspace_id: str, actor: str) -> tuple[list[str], str, str]:
-    """保护图把占用未释放、所有者未完成、清理失败和依赖未完成分别持久化，并放入一条可过期记录作执行对照。
-    所有记录共用一次维护页，以便检查逐项保护和实际推进。
+    """The protection graph persists unreleased occupancy, incomplete owners, failed cleanup.
+
+    Incomplete dependencies separately, and includes one eligible record as an execution control. All records share one
+    maintenance page so item-by-item protection and actual progress can be checked.
     """
     protected = []
     for values in (
@@ -725,8 +780,10 @@ def seed_protected_graph(alias: str, workspace_id: str, actor: str) -> tuple[lis
 
 
 async def assert_protected_graph(database: Database, graph: tuple[list[str], str, str]) -> None:
-    """保护后的尝试必须保留私有事实与原始事件，同时可清理对照已作墓碑，资源租约及池占用保持原状。
-    该检查不通过逻辑终态推导物理停止或释放成功。
+    """Protected attempts must retain private facts and raw events, while the cleanable control is tombstoned.
+
+    Resource leases and pool occupancy stay unchanged. This check does not infer physical stop or successful release
+    from the logical terminal state.
     """
     alias = orm_alias(database.settings)
 
@@ -749,10 +806,13 @@ async def assert_protected_graph(database: Database, graph: tuple[list[str], str
     await run_orm_connection(alias, verify_preserved)
 
 
-# 同页保护反例与可清理对照共享一次维护请求，保留各行标识用于逐项检查围栏和事件未被误删。
+# Same-page protection counterexamples and the cleanable control share one maintenance request; keep each
+# row's identifier to check item by item that fences and events were not mistakenly deleted.
 async def test_lifecycle_protects_capacity_owner_and_unsuccessful_cleanup(site: Site) -> None:
-    """已到保留期限的尝试仍须满足释放容量、所有者完成和依赖清理成功，隔离占用不得被逻辑过期伪装成停止。
-    同页包含可清理对照，确认拒绝不是整个维护入口未执行。
+    """An attempt at its retention deadline must still have released capacity, a finished owner.
+
+    Successful dependent cleanup; quarantined occupancy must not be disguised as a stop by logical expiry. The same page
+    includes a cleanable control, confirming the rejection is not the entire maintenance entrance being unexecuted.
     """
     client, database, workspace_id = await initialized(site)
     token = (await maintenance_token(client, workspace_id))[1]

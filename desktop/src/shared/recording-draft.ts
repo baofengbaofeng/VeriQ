@@ -3,7 +3,8 @@ import type { CaseDslV1, LocatorV1, StepV1 } from "@veriq/contracts";
 import type { RecordingCandidate } from "./recording.js";
 
 /**
- * 草稿阶段和清理结果同时用于编辑界面和本机查询协议，查询按相同的阶段名称读取当前修订下的录制候选。
+ * Draft phases and cleanup outcomes are used by both the editing interface and the local query protocol, and queries
+ * read recording candidates under the current revision by the same phase names.
  */
 export const cleanupOutcomes = ["SUCCESS", "FAILURE", "CANCELLED"] as const;
 export const stepPhases = ["prepare", "steps", ...cleanupOutcomes] as const;
@@ -114,7 +115,8 @@ type Structure = {
 const contracts: Record<string, Structure> = definitions.$defs as Record<string, Structure>;
 const discriminators = new Set(["id", "action", "type", "kind", "by", "op", "mode", "on", "schemaVersion"]);
 /**
- * 编辑中的 DSL 沿用契约的字段、容器类型和变体标识，用户尚未填完的业务值与未绑定引用可在原位恢复。
+ * Edited DSLs follow the contract's fields, container types, and variant identifiers, so unfinished business values
+ * and unbound references can be restored in place.
  */
 function editingValue(spec: Structure, value: unknown, frozen: boolean): boolean {
     if (spec.$ref) return editingValue(contracts[spec.$ref.split("/").at(-1)!]!, value, frozen);
@@ -164,7 +166,8 @@ const contract =
     (v) =>
         editingValue(contracts[name]!, v, frozen);
 const currentLocator = contract("LocatorV1", true);
-// 读取旧草稿时保留已停用的角色名称，用户可以在编辑器中改为有效角色，发布时仍按当前公开契约验证。
+// Old draft reads preserve retired role names; users can change them to a valid role in the editor, and publishing
+// still validates against the current public contract.
 const historicalRole = shape({ by: oneOf("role"), role: text }, { name: text, exact: bool });
 const locator: Check = (v) => currentLocator(v) || historicalRole(v);
 const candidates = arrayOf(shape({ locator, matches: (v) => integer(v) && Number(v) >= 0 }));
@@ -224,7 +227,8 @@ const optional = {
 const draft = shape(required, optional);
 
 /**
- * 写入、旧档导入与精确读取共用同一持久边界，表中的标识须与正文一致，损坏的单条记录可独立报告。
+ * Writes, old-archive imports, and exact reads share the same persistence boundary; identifiers in the table must
+ * match the payload, and a single damaged record can be reported independently.
  */
 export function recordingDraft(value: unknown, expectedId?: string): RecordingDraft {
     try {

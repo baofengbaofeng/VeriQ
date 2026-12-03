@@ -1,5 +1,7 @@
-"""已发布编译源码读取核对回执、VALIDATE Job 与 CompiledAssetBundle 后仅暴露白名单 TS
-路径。回执须匹配修订/源哈希/引擎/MANAGED；size 不一致拒绝，防清单漂移。
+"""Published compiled source reads verify the receipt, VALIDATE Job, and CompiledAssetBundle.
+
+Only allowlisted TS paths are exposed. The receipt must match revision/source hash/engine/MANAGED; a
+size mismatch is rejected to prevent manifest drift.
 """
 
 import json
@@ -23,7 +25,7 @@ def compilation_descriptor(
     frozen: dict[str, Any],
     connected: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """验证发布文件描述符并投影许可的源码路径。"""
+    """Validate the publish file descriptor and project permitted source paths."""
     try:
         bundle = json.loads(descriptor)
     except (ValueError, UnicodeDecodeError):
@@ -52,7 +54,7 @@ def compilation_descriptor(
 
 
 def generated_member(metadata: dict[str, Any], path: str) -> dict[str, Any]:
-    """仅从已验证的公开文件清单选择精确路径。"""
+    """Select exact paths only from the verified public file manifest."""
     for member in metadata["files"]:
         if member["path"] == path:
             return dict(member)

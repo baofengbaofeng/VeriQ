@@ -1,6 +1,9 @@
 /**
- * 私有文件适配只在已持有的目录句柄下逐组件打开或创建对象，验证后继续使用同一句柄读写；路径中的重解析点不能变成跳转权限
- * ，临时文件由创建者持有到原子提交和刷新结束，不向 JavaScript 暴露通用 NT 调用或原始句柄。
+ * Private-file adaptation opens or creates objects component by component under an already-held
+ * directory handle and continues using the same handle for reads and writes after verification. A
+ * reparse point in the path cannot become redirect permission; temporary files are held by their
+ * creator until atomic commit and flush finish, and generic NT calls or raw handles are not exposed
+ * to JavaScript.
  */
 #pragma once
 #include "windows-common.h"
@@ -9,17 +12,19 @@
 #include <cstring>
 
 /**
- * 用户态 SDK 的 winternl.h 未声明这个公开系统入口，因此这里只补齐官方固定签名；调用点仅允许已持有文件的相对名称提交，不
- * 向 JavaScript 导出信息类别、原始句柄或任意 NT 操作能力。
+ * The user-mode SDK's winternl.h does not declare this public system entry, so only the official fixed
+ * signature is supplied here. Call sites may submit only a relative name under an already-held file
+ * and do not export information classes, raw handles, or arbitrary NT operation capability to
+ * JavaScript.
  */
 extern "C" NTSYSAPI NTSTATUS NTAPI NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoStatusBlock,
     PVOID FileInformation, ULONG Length, FILE_INFORMATION_CLASS FileInformationClass);
 
 namespace veriq {
 /**
- * FileRenameInformation 使用官方 FILE_RENAME_INFORMATION 的 BOOLEAN 与计数 UTF16 布局，用户态 SDK 没有提供该结构时在内
- * 部精确定义；不混用 Win32 FILE_REN
- * AME_INFO 的路径解释或扩展标志。
+ * FileRenameInformation uses the official FILE_RENAME_INFORMATION BOOLEAN and counted UTF16 layout,
+ * and is defined precisely here when the user-mode SDK does not provide the structure. It does not
+ * mix in Win32 FILE_RENAME_INFO path interpretation or extended flags.
  */
 struct NativeFileRenameInformation {
     BOOLEAN ReplaceIfExists;
@@ -30,8 +35,10 @@ struct NativeFileRenameInformation {
 static_assert(offsetof(NativeFileRenameInformation, RootDirectory) == sizeof(HANDLE));
 static_assert(offsetof(NativeFileRenameInformation, FileName) == 2 * sizeof(HANDLE) + sizeof(ULONG));
 /**
- * 单个成员名不能包含路径分隔、备用数据流或 Windows 会裁剪的尾随字符，所有层级都由已持有的父目录选择；临时名与正式名经过
- * 相同校验，避免相对打开重新引入目录穿越或隐含的设备命名解释。
+ * A single member name cannot contain a path separator, alternate data stream, or trailing character
+ * that Windows trims, and every level is chosen by the already-held parent directory. Temporary and
+ * official names pass the same validation, preventing relative opening from reintroducing directory
+ * traversal or implicit device-name interpretation.
  */
 inline void fileComponent(const std::wstring& name) {
     require(!name.empty() && name.size() <= 255 && name != L"." && name != L".." &&
@@ -40,8 +47,10 @@ inline void fileComponent(const std::wstring& name) {
     for (wchar_t character : name) require(character >= 32, "NATIVE_PATH_INVALID");
 }
 /**
- * 这里只把本机 DOS 路径规范成卷根与独立成员，目录解析随后逐级通过真实句柄完成；不接受 UNC、设备命名空间或映射网络盘，避
- * 免把远程文件系统的身份与持久化承诺冒充本机配置存储。
+ * This only canonicalizes a local DOS path into a volume root and independent members, and directory
+ * resolution then proceeds level by level through real handles. UNC, device namespaces, or mapped
+ * network drives are not accepted, avoiding passing off a remote filesystem's identity and
+ * persistence promises as local configuration storage.
  */
 struct FilePath {
     std::wstring root;
@@ -73,8 +82,9 @@ struct FilePath {
     }
 };
 /**
- * 文件属性通过当前持有对象读取，目录与普通文件均拒绝重解析标签；这项检查不会再以字符串路径重新打开对象，因此之后的有界
- * 读取使用的仍是刚才验证的同一内核文件实体。
+ * File attributes are read through the currently held object, and reparse tags are rejected for both
+ * directories and regular files. The check never reopens the object by string path, so a subsequent
+ * bounded read still uses the same kernel file entity just verified.
  */
 inline DWORD plainFile(HANDLE file) {
     FILE_ATTRIBUTE_TAG_INFO attributes{};
@@ -85,8 +95,10 @@ inline DWORD plainFile(HANDLE file) {
     return attributes.FileAttributes;
 }
 /**
- * NtCreateFile 仅用于已持有父句柄下的一个成员，禁止任何重解析并只接受同步成功状态；明确的不存在错误保留 Win32 映射供配
- * 置首次创建判断，其余状态不能当空文件或权限成功处理。
+ * NtCreateFile is used only for one member under an already-held parent handle, forbids any reparse,
+ * and accepts only a synchronous success status. An explicit not-found error preserves the Win32
+ * mapping for the configuration first-creation decision; other statuses cannot be treated as an empty
+ * file or permission success.
  */
 inline Handle relativeFile(HANDLE parent, const std::wstring& name, ACCESS_MASK access, ULONG disposition,
     ULONG options, ULONG sharing, PSECURITY_DESCRIPTOR security = nullptr) {
@@ -100,9 +112,10 @@ inline Handle relativeFile(HANDLE parent, const std::wstring& name, ACCESS_MASK 
     attributes.RootDirectory = parent;
     attributes.ObjectName = &objectName;
     /**
-     * OBJ_DONT_REPARSE 与 STATUS_REPARSE_POINT_ENCOUNTERED 是公开 NT 对象属性合同中的固定值，部分用户态 SDK 未定义对应
-     * 宏；这里只保留这两个语义常量，不接受调用者指定任意对
-     * 象属性或状态覆盖。
+     * OBJ_DONT_REPARSE and STATUS_REPARSE_POINT_ENCOUNTERED are fixed values in the public NT object
+     * attribute contract, and some user-mode SDKs do not define the corresponding macros. Only these
+     * two semantic constants are kept here; an arbitrary object attribute or status override from the
+     * caller is not accepted.
      */
     constexpr ULONG noReparse = 0x00001000;
     constexpr NTSTATUS encounteredReparse = static_cast<NTSTATUS>(0xC000050BUL);
@@ -121,15 +134,19 @@ inline Handle relativeFile(HANDLE parent, const std::wstring& name, ACCESS_MASK 
     return result;
 }
 /**
- * 卷根只负责启动本机对象遍历，之后每一级都是相对上一真实句柄打开；目录句柄保留到操作结束且不共享删除，重解析属性再次验
- * 证，稳定父对象而不依赖反复解释完整路径或仅禁止一次 rename。
+ * The volume root only starts local object traversal, and every later level is opened relative to the
+ * previous real handle. Directory handles are retained until the operation ends and do not share
+ * delete; reparse attributes are verified again, stabilizing the parent object instead of repeatedly
+ * interpreting a full path or merely forbidding one rename.
  */
 class DirectoryChain {
     std::vector<Handle> directories;
 public:
     /**
-     * 创建模式只给缺失目录安装当前 SID 可继承的保护 DACL，已有目录权限绝不自动修复；遍历中的公共系统祖先可以存在，但调
-     * 用方选定的最终配置目录仍必须独立通过严格私有 ACL 校验。
+     * Creation mode installs a protected DACL inheritable by the current SID only for a missing
+     * directory, and never automatically repairs an existing directory's permissions. A public system
+     * ancestor may exist during traversal, but the caller-selected final configuration directory must
+     * still independently pass strict private ACL validation.
      */
     DirectoryChain(const FilePath& path, size_t count, bool create = false, ACCESS_MASK finalAccess = 0,
         bool sharedDelete = false) {
@@ -153,13 +170,17 @@ public:
         validate();
     }
     /**
-     * 返回值只供本编译单元内部的相对文件操作使用，链对象保留实际句柄所有权直到操作完成；JavaScript 层只能选择有限文件操
-     * 作，不能取得该句柄或把它用于其它任意系统调用。
+     * The return value is only for relative file operations inside this compilation unit, and the chain
+     * object retains real handle ownership until the operation ends. The JavaScript layer can choose
+     * only limited file operations and cannot obtain this handle or use it for another arbitrary system
+     * call.
      */
     HANDLE handle() const { return directories.back().value; }
     /**
-     * 长期 SQLite 会话需要在数据库关闭后显式释放整条祖先链，所有句柄先撤销再逐个关闭并保留首个错误；原有短生命周期调用
-     * 仍由析构兜底，这个入口不增加目录刷新或持久化成功声明。
+     * A long-lived SQLite session needs explicit release of the whole ancestor chain after the database
+     * closes; all handles are revoked first and then closed one by one with the first error preserved.
+     * Existing short-lived calls are still covered by destruction, and this entry adds no directory
+     * flush or persistence-success claim.
      */
     void close() {
         DWORD failure = ERROR_SUCCESS;
@@ -172,8 +193,10 @@ public:
         if (failure != ERROR_SUCCESS) throw NativeFailure("NATIVE_SQLITE_CLOSE_UNCONFIRMED", failure);
     }
     /**
-     * 从最终父目录向上寻找最近的受保护私有锚点，中间每个继承目录仍必须只有当前 SID；公共系统祖先位于锚点之外可以存在，
-     * 但不能用一个未验证父目录替继承对象授予权限。
+     * Find the nearest protected private anchor upward from the final parent directory, and each
+     * intermediate inherited directory must still contain only the current SID. A public system ancestor
+     * may exist outside the anchor, but an unverified parent cannot grant permissions on behalf of
+     * inherited objects.
      */
     void verifyPrivateDirectory() const {
         for (size_t index = directories.size(); index > 0; --index) {
@@ -186,8 +209,10 @@ public:
         throw NativeFailure("NATIVE_ACL_NOT_PRIVATE");
     }
     /**
-     * 重查所有已持有祖先的重解析属性可以发现持续的目录变更，但安全性同时来自相对父对象而非检查后再走路径；即使名称在外
-     * 部被尝试改动，读取与提交也不会重新解析到另一个目录树。
+     * Rechecking reparse attributes on all held ancestors can reveal sustained directory changes, but
+     * security also comes from the relative parent object rather than following a path after the check.
+     * Even if the name is externally modified, reads and commits do not re-resolve into another
+     * directory tree.
      */
     void validate() const {
         for (const auto& directory : directories)
@@ -195,8 +220,10 @@ public:
     }
 };
 /**
- * 保护文件保持原有严格授权，继承文件则必须同时证明已持有父链的私有锚点及自己的唯一当前 SID；同一文件句柄继续参与读取或
- * 提交，不能检查完继承来源后按路径重新打开另一个对象。
+ * A protected file keeps its original strict authorization, while an inherited file must prove both
+ * the private anchor of the held parent chain and its own unique current SID. The same file handle
+ * continues into read or commit; after checking the inheritance source it never reopens another object
+ * by path.
  */
 inline void verifyPrivateChild(HANDLE file, const DirectoryChain& parent) {
     try { verifyPrivate(file); }
@@ -207,8 +234,10 @@ inline void verifyPrivateChild(HANDLE file, const DirectoryChain& parent) {
     }
 }
 /**
- * 私有路径入口保留旧有检查接口，同时把目录创建和最终对象获取都接入稳定祖先链；已有公共目录或文件只会失败，创建新目录时
- * 的继承标志不会被用于给历史不可信对象悄悄收紧权限。
+ * The private-path entry keeps the legacy check interface while connecting directory creation and
+ * final object acquisition to the stable ancestor chain. An existing public directory or file only
+ * fails; when creating a new directory the inheritance flags are not used to quietly tighten
+ * permissions on a historically untrusted object.
  */
 inline void ensurePrivatePath(const std::wstring& input, bool create) {
     const FilePath path(input);
@@ -224,8 +253,10 @@ inline void ensurePrivatePath(const std::wstring& input, bool create) {
     }
 }
 /**
- * 配置读取在同一已验证句柄上完成大小检查与全部字节读取，不经过 Node 路径重开；读句柄拒绝并发原位写入但允许已验证写入者
- * 原子替换名称，因此本次读取仍获得旧文件的一份完整内容。
+ * Configuration reading performs size checking and full byte reading on the same verified handle,
+ * without reopening through a Node path. The read handle refuses concurrent in-place writes but allows
+ * a verified writer to replace the name atomically, so this read still obtains one complete content
+ * copy of the old file.
  */
 inline std::vector<char> readPrivateBytes(const std::wstring& input, size_t limit, size_t maximum = 1024 * 1024) {
     const FilePath path(input);
@@ -251,8 +282,10 @@ inline std::vector<char> readPrivateBytes(const std::wstring& input, size_t limi
     return bytes;
 }
 /**
- * 新私有文件由 CREATE 独占取得并在任何字节写入前核验 ACL，所有失败都仍持有自有文件句柄；该函数只保留既有不覆盖写入语义
- * ，配置替换另走明确的临时文件和原子提交路径。
+ * A new private file is obtained exclusively by CREATE and its ACL is verified before any byte is
+ * written; every failure still holds the self-owned file handle. This function keeps only the existing
+ * non-overwriting write semantics, and configuration replacement uses the explicit temporary-file and
+ * atomic-commit path instead.
  */
 inline void createPrivateFile(const std::wstring& input, const std::string& bytes) {
     const FilePath path(input);
@@ -268,8 +301,10 @@ inline void createPrivateFile(const std::wstring& input, const std::string& byte
     requireWin32(FlushFileBuffers(file.value) != 0, "NATIVE_PRIVATE_FLUSH_FAILED");
 }
 /**
- * 原子发布始终使用同一临时文件句柄与已持有目标目录，首次注册可明确禁止覆盖而普通更新保留替换语义；提交前异常删除自有临
- * 时对象，提交后的刷新失败保留不确定性，不回滚或重跑上层更新函数。
+ * Atomic publication always uses the same temporary-file handle and already-held target directory;
+ * the first registration may explicitly forbid overwrite while an ordinary update keeps replacement
+ * semantics. An exception before commit deletes the owned temporary object, and a flush failure after
+ * commit retains uncertainty without rolling back or re-running the upper update function.
  */
 inline void replacePrivateFile(const std::wstring& directory, const std::wstring& name,
     const std::wstring& temporary, const std::string& bytes, bool createOnly = false, size_t maximum = 1024 * 1024) {
@@ -307,9 +342,10 @@ inline void replacePrivateFile(const std::wstring& directory, const std::wstring
         std::memcpy(rename->FileName, name.data(), rename->FileNameLength);
         parent.validate();
         /**
-         * 同步文件句柄按官方 FileRenameInformation 类别提交计数名称，实际 NTSTATUS 和 IO_STATUS_BLOCK 都必须成功；异常
-         * 的非失败状态不能假称未提交或删除临时对象，避免把未知结果当
-         * 成可以重放的回滚。
+         * The synchronous file handle submits a counted name under the official FileRenameInformation
+         * class, and both the actual NTSTATUS and IO_STATUS_BLOCK must succeed. An unusual non-failure
+         * status cannot falsely claim non-commit or delete the temporary object, avoiding treating an
+         * unknown result as a replayable rollback.
          */
         IO_STATUS_BLOCK statusBlock{};
         statusBlock.Status = static_cast<NTSTATUS>(0xC0000001UL);
@@ -334,8 +370,9 @@ inline void replacePrivateFile(const std::wstring& directory, const std::wstring
     }
 }
 /**
- * 私有成员退休只打开已验证父目录中的一个普通文件，并通过实际文件句柄设置删除状态；缺失与拒绝保留原始错误，不能把路径
- * unlink 用作 ACL 检查之后的第二次名称解析。
+ * Private member retirement opens only one regular file in a verified parent directory and sets the
+ * delete state through the actual file handle. Absence and rejection preserve the original error;
+ * path unlink is never used as a second name resolution after the ACL check.
  */
 inline void removePrivateFile(const std::wstring& input, size_t maximum = 1024 * 1024) {
     const FilePath path(input);

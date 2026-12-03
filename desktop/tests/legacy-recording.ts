@@ -1,7 +1,8 @@
 import type { RecordingDraft } from "../src/renderer/features/recording/draft-model";
 
 /**
- * 测试构造过去版本真实使用的浏览器存储正文键，使迁移路径可以在不写入生产浏览器的新目录代码下复核。
+ * The test constructs the browser storage body key really used by past versions, so the migration path can be
+ * verified without the new directory code writing into the production browser.
  */
 export function storeRecordingDraft(storage: Storage, scope: string, draft: RecordingDraft) {
     storage.setItem(`veriq:recording:1:${scope}:${draft.id}`, JSON.stringify(draft));

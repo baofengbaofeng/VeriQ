@@ -16,8 +16,10 @@ import { scanTar } from "./runtime-payload-tar.ts";
 import { scanZip } from "./runtime-payload-zip.ts";
 
 /**
- * 拒绝事实只描述当前成熟解析器已读到的有限字段，不提供额外解析器或可配置准入能力；类型限定原有十二个拒绝点，普通正文和
- * 任意异常消息不属于这个内部观察合同。
+ * Rejection facts describe only the finite fields the current mature parser has already read and
+ * offer no extra parser or configurable admission capability. The type limits the original twelve
+ * rejection points, and ordinary bodies and arbitrary exception messages are outside this internal
+ * observation contract.
  */
 export type ArchiveRejectionFacts = Readonly<{
     archive: "node" | "chrome";
@@ -49,16 +51,19 @@ export type ArchiveRejectionFacts = Readonly<{
 }>;
 
 /**
- * 私有弱表只保存已经序列化的自有字符串，冻结异常无需新增字段也不会持有调用方可变缓冲；首个错误身份与首个已捕获事件保持
- * 一一对应，另一次扫描不能污染本次归一化结果。
+ * The private weak table stores only serialized self-owned strings; a frozen exception needs no new
+ * field and does not hold a caller's mutable buffer. The first error identity corresponds one-to-one
+ * with the first captured event, and another scan cannot pollute this normalization result.
  */
 const rejectionLines = new WeakMap<RuntimePayloadError, string>();
 const rejectionLineLimit = 96 * 1024;
 const rejectionContexts = new WeakMap<ArchiveScan, Omit<ArchiveRejectionFacts, "reason">>();
 
 /**
- * 每个扫描对象的原头上下文只在这个私有弱表存活，适配器交付当前成员前写入已观察字段；它不成为构造参数或公开结果，跨扫描
- * 没有共享当前条目，捕获失败也不能打断正常解析。
+ * Each scan object's raw-header context lives only in this private weak table, and the adapter writes
+ * observed fields before delivering the current member. It never becomes a constructor argument or
+ * public result, no current entry is shared across scans, and a capture failure cannot interrupt
+ * normal parsing.
  */
 export function setArchiveRejectionContext(scan: ArchiveScan, context: Omit<ArchiveRejectionFacts, "reason">): void {
     try {
@@ -69,8 +74,10 @@ export function setArchiveRejectionContext(scan: ArchiveScan, context: Omit<Arch
 }
 
 /**
- * 数字观察区分不存在、非有限值与超出安全整数的有限值，不让 JSON 把 NaN 或 Infinity 静默编码成普通空值；原数字在安全时保
- * 留原值，分类仅供定位拒绝原因而不参与准入。
+ * Numeric observation distinguishes absence, non-finite values, and finite values beyond safe
+ * integers, preventing JSON from silently encoding NaN or Infinity as an ordinary null. The original
+ * number is preserved when safe; the classification only locates the rejection reason and does not
+ * participate in admission.
  */
 function observedNumber(value: number | undefined) {
     return {
@@ -91,8 +98,10 @@ function observedNumber(value: number | undefined) {
 }
 
 /**
- * 捕获入口在复制与散列之前核每个输入的硬界限，再把完整 JSON 连同换行按真实 UTF8 字节计费；捕获失败只丢弃诊断，始终保留
- * 调用方原异常，禁止把截断样本冒充完整成员元数据。
+ * The capture entry checks each input's hard bound before copying and hashing, then charges the
+ * complete JSON plus newline by real UTF8 bytes. A capture failure discards only diagnostics and
+ * always preserves the caller's original exception; a truncated sample must never impersonate
+ * complete member metadata.
  */
 export function attachArchiveRejection(error: unknown, facts: ArchiveRejectionFacts): void {
     try {
@@ -157,22 +166,28 @@ export function attachArchiveRejection(error: unknown, facts: ArchiveRejectionFa
             }) + "\n";
         if (Buffer.byteLength(line) <= rejectionLineLimit) rejectionLines.set(error, line);
     } catch {
-        // 捕获本身没有文件或流所有权，散列、分配或序列化失败时仅放弃这份可选事实；调用点仍抛出已经选定的原异常，不借诊
-        // 断失败改变其分类、阶段、清理状态或首错顺序。
+        // Capture itself owns no file or stream, so a hash, allocation, or serialization failure only
+        // abandons this optional fact. The call site still throws the already selected original
+        // exception, and a diagnostic failure never changes its classification, phase, cleanup state,
+        // or first-error order.
     }
 }
 
 /**
- * 归档拒绝诊断读取只按真实异常身份寻找私有事实，不改变已冻结异常的字段与公开分类；没有实际捕获时返回空值，调用方不得把
- * 缺失记录推断成扫描成功或已观察任何成员。
+ * Archive rejection diagnostic reading locates private facts only by real exception identity and
+ * changes no field or public classification of the frozen exception. It returns null when nothing
+ * was actually captured, and the caller must not infer a missing record as scan success or observed
+ * members.
  */
 export function archiveRejectionLine(error: unknown): string | null {
     return error instanceof RuntimePayloadError ? (rejectionLines.get(error) ?? null) : null;
 }
 
 /**
- * 事务清理完成后的异常归一化只迁移被选中首错的私有字符串，不覆盖目标已有事件或复制其它异常事实；返回对象仍是调用方刚构
- * 造的正式错误，公开字段与原构造参数完全一致。
+ * Exception normalization after transaction cleanup completes migrates only the private string of
+ * the selected first error and does not overwrite the target's existing event or copy other
+ * exception facts. The returned object is still the official error just constructed by the caller,
+ * with public fields identical to the original constructor arguments.
  */
 export function transferArchiveRejection(source: unknown, target: RuntimePayloadError): RuntimePayloadError {
     try {
@@ -180,15 +195,19 @@ export function transferArchiveRejection(source: unknown, target: RuntimePayload
         if (line && target.code === "PAYLOAD_ARCHIVE_UNSUPPORTED" && !rejectionLines.has(target))
             rejectionLines.set(target, line);
     } catch {
-        // 迁移是异常报告的附属操作且不持有任何资源，弱表读取或写入失败时保留目标异常原样；不得用迁移异常覆盖实际扫描首
-        // 错，也不得从其它扫描借用一个貌似完整的事件。
+        // Migration is an auxiliary operation of exception reporting and holds no resource; a
+        // weak-table read or write failure leaves the target exception as-is. A migration exception
+        // must never override the actual scan's first error, nor borrow a seemingly complete event
+        // from another scan.
     }
     return target;
 }
 
 /**
- * CLI 在真实清理返回后调用这个有限输出入口，先设置原退出码再写原公共分类和最多一条私有诊断；输出管道失败不改变业务首错
- * ，异步错误监听只属于 CLI 报告阶段而不进入扫描生命周期。
+ * The CLI calls this bounded output entry after real cleanup returns, setting the original exit code
+ * first and then writing the original public classification and at most one private diagnostic. An
+ * output-pipe failure does not change the business first error; the asynchronous error listener
+ * belongs only to the CLI reporting stage and never enters the scan lifecycle.
  */
 export function emitArchiveFailure(error: RuntimePayloadError, exitCode: number): void {
     process.exitCode = exitCode;
@@ -198,23 +217,28 @@ export function emitArchiveFailure(error: RuntimePayloadError, exitCode: number)
         const line = archiveRejectionLine(error);
         if (line) process.stderr.write(line);
     } catch {
-        // 诊断输出只是已完成失败的报告尝试，关闭的管道或同步写入异常不会重启扫描也不应升级成不同业务错误；原退出码已经
-        // 设置，标准输出仍为空且不会伪造任何成功结果。
+        // Diagnostic output is only a reporting attempt for an already completed failure; a closed pipe
+        // or synchronous write exception neither restarts the scan nor should escalate into a different
+        // business error. The original exit code is already set, stdout stays empty, and no successful
+        // result is forged.
     }
 }
 
 /**
- * 归档条目保留真实原路径、权限与文件摘要或原始链接目标，推导父目录不会伪造成原归档成员；所有嵌套字段均为只读事实，逻辑
- * 链接不会因此获得物理创建或执行能力，后续组装必须重新核原始来源。
+ * An archive entry keeps the real original path, permissions, and file digest or original link
+ * target, and a derived parent directory never impersonates an original archive member. Every nested
+ * field is a read-only fact, a logical link gains no physical creation or execution ability from it,
+ * and later assembly must re-verify the raw source.
  */
 export type ArchiveMember =
     | Readonly<{ path: string; kind: "file"; sizeBytes: number; sha256: string; mode: number }>
     | Readonly<{ path: string; kind: "directory"; mode: number }>
     | Readonly<{ path: string; kind: "link"; target: string; mode: number }>;
 /**
- * intake 回执明确区分 gzip 完整流 CRC 与 ZIP 各成员 CRC，只声明公开 API 能证明的 local header 和 data 范围；展开字节含
- * 逻辑目标，streamBytes 在 tar 表示真实解压
- * 流而 ZIP 表示完整原快照长度。
+ * The intake receipt clearly distinguishes the gzip complete-stream CRC from per-member ZIP CRCs and
+ * declares only the local header and data ranges the public API can prove. Expanded bytes include
+ * logical targets; streamBytes means the real decompressed stream for tar and the complete original
+ * snapshot length for ZIP.
  */
 export type IntakeReceipt = Readonly<{
     schemaVersion: 1;
@@ -233,8 +257,10 @@ export type IntakeReceipt = Readonly<{
     }>[];
 }>;
 /**
- * 成功结果只说明归档普通文件树已经提交并复核，不是 Runtime 候选或执行许可；锁和事务元数据收尾未完成时仍诚实保留
- * committed，同时 cleanup 明确为 INCOMPLETE，不能删除最终目录假装回滚。
+ * A success result only means the archive regular-file tree committed and was rechecked; it is not a
+ * Runtime candidate or execution permission. When lock and transaction metadata finalization is
+ * incomplete, committed is still reported honestly while cleanup is explicitly INCOMPLETE, and the
+ * final directory must not be deleted to fake a rollback.
  */
 export type IntakeResult = Readonly<{
     directory: string;
@@ -244,8 +270,10 @@ export type IntakeResult = Readonly<{
     cleanup: Cleanup;
 }>;
 /**
- * 阶段选项只接收显式真实输入根、受控输出父目录与单个可移植候选名，不能通过选项放宽任何资源预算；取消信号只固定引用，库
- * 入口不注册全局进程事件，也不接收调用者文件系统或提取回调。
+ * Stage options accept only an explicit real input root, a controlled output parent, and a single
+ * portable candidate name, and no resource budget can be relaxed through options. The cancellation
+ * signal is held by fixed reference; the library entry registers no global process event and accepts
+ * no caller filesystem or extraction callback.
  */
 export type StageOptions = Readonly<{
     inputRoot: string;
@@ -255,8 +283,10 @@ export type StageOptions = Readonly<{
 }>;
 
 /**
- * 固定共享预算同时累计五棵已核树与两份归档的有效物理路径、链接和内容，缺省父目录只计一次；声明级准入用于在读取巨大正文
- * 前拒绝不可能计划，实际逐块长度还必须与同一声明精确相等，不能由调用者覆写上限。
+ * The fixed shared budget accumulates the effective physical paths, links, and content of the five
+ * verified trees and two archives together, counting an implicit parent directory once. Declaration
+ * admission rejects an impossible plan before reading a huge body, and actual per-chunk length must
+ * still equal the same declaration exactly; the caller cannot override the cap.
  */
 export class ArchiveBudget {
     private entries = 0;
@@ -264,8 +294,10 @@ export class ArchiveBudget {
     private bytes = 0;
     private receiptBytes = 0;
     /**
-     * 预算种子来自本次真实 verify 报告，不接受旧报告当作 intake 能力；树的 fileBytes 仍只代表普通文件，逻辑链接目标
-     * UTF8 字节在此单独加入，避免遗漏或重复收费改变字段原本含义。
+     * The budget seed comes from this run's real verify report; an old report is not accepted as
+     * intake capability. The tree's fileBytes still represents only regular files, and logical link
+     * target UTF8 bytes are added separately here, avoiding omission or double charging that would
+     * change the field's original meaning.
      */
     constructor(report?: InputInspection) {
         if (report)
@@ -277,8 +309,10 @@ export class ArchiveBudget {
                 );
     }
     /**
-     * 每一次有效路径和实际声明正文进入同一个累计计数器，两份归档之间不会重置额度；整型和负值也拒绝，测试可以只用小声明
-     * 验证跨边界关系而不分配数 GiB 文件或公开生产预算旋钮。
+     * Every effective path and actual declared body enters the same cumulative counter, and the
+     * allowance is not reset between the two archives. Integers and negative values are also rejected;
+     * tests can verify cross-boundary relations with small declarations without allocating multi-GiB
+     * files or exposing a production budget knob.
      */
     add(entries: number, links: number, bytes: number) {
         if (
@@ -293,8 +327,10 @@ export class ArchiveBudget {
         this.bytes += bytes;
     }
     /**
-     * 回执成员按实际序列化字节消费独立四 MiB 上限，正文尚未提取即可拒绝过长事实集合；这里只计成员部分，最终完整规范回执
-     * 仍另核总长度，临时序列化永远只包含单个受路径和目标上限约束的小条目。
+     * Receipt members consume an independent four MiB cap by actual serialized bytes, so an overlong
+     * fact set is rejected before any body is extracted. This counts only the member portion; the
+     * final complete canonical receipt still checks its total length separately, and temporary
+     * serialization always contains only a single small entry bounded by path and target caps.
      */
     member(value: ArchiveMember) {
         this.receiptBytes += Buffer.byteLength(JSON.stringify(value)) + 1;
@@ -303,8 +339,10 @@ export class ArchiveBudget {
 }
 
 /**
- * 内部扫描条目只包含成熟解析器已经解释的有效路径和真实类型，尚未读取正文时不声称有内容摘要；两个成熟归档适配器使用同一
- * collector 消费有界流，调用者无法注入自定义提取函数或选择任意输出路径。
+ * An internal scan entry contains only the effective path and real type already interpreted by the
+ * mature parser and claims no content digest before the body is read. Both mature archive adapters
+ * use the same collector to consume the bounded stream; the caller cannot inject a custom extraction
+ * function or choose an arbitrary output path.
  */
 export type ScanEntry = Readonly<{
     path: string;
@@ -314,8 +352,10 @@ export type ScanEntry = Readonly<{
     target?: string;
 }>;
 /**
- * 单份扫描表合并实际成员与推导父目录，先完整扫描再从同一快照对照提取；成员顺序、原模式、类型、长度、摘要及原始目标均必
- * 须逐项相同，第二遍不会通过重新扫描外部来源偷偷替换第一遍的事实。
+ * A single scan table merges actual members with derived parent directories, first scanning
+ * completely and then extracting against the same snapshot. Member order, raw mode, type, length,
+ * digest, and original target must all match item by item; the second pass never secretly replaces
+ * first-pass facts by rescanning an external source.
  */
 export class ArchiveScan {
     readonly members: ArchiveMember[] = [];
@@ -325,8 +365,10 @@ export class ArchiveScan {
     private rejectionIndex = 0;
     private readonly cases = new Map<string, string>();
     /**
-     * 扫描与提取共用固定顶层目录和当前事务，只在第二遍获得已扫描成员列表；第一遍不写普通正文，第二遍不会重新收费共享逻
-     * 辑预算，但仍按实际流长度与原摘要比较以发现损坏或替换。
+     * Scan and extraction share the fixed top-level directory and current transaction, and only the
+     * second pass obtains the scanned member list. The first pass writes no regular body, the second
+     * pass does not re-charge the shared logical budget, but it still compares actual stream length
+     * and original digest to detect damage or replacement.
      */
     constructor(
         readonly kind: "node" | "chrome",
@@ -336,8 +378,10 @@ export class ArchiveScan {
         private readonly previous?: ArchiveScan,
     ) {}
     /**
-     * 每个路径先核原始可移植拼写，再按全部父组件登记大小写和类型身份；允许一次显式目录补上先前推导父目录，重复显式条目
-     * 、链接下真实孩子和目录文件冲突都在任何正文写入前拒绝。
+     * Every path first checks its raw portable spelling, then registers case and type identity across
+     * all parent components. One explicit directory may fill in a previously derived parent; a
+     * duplicate explicit entry, a real child under a link, or a directory-file collision is rejected
+     * before any body write.
      */
     private register(path: string, kind: ArchiveMember["kind"], explicit: boolean) {
         relative(path);
@@ -362,8 +406,11 @@ export class ArchiveScan {
         }
     }
     /**
-     * 正文消费执行单文件两 GiB、目录零字节与链接一千零二十四 ASCII 字节的固定限制；第一遍仅存小链接正文和摘要，第二遍直
-     * 接背压写入私有普通文件，任何流超声明、权限特殊位或摘要差异都会终止整个事务。
+     * Body consumption enforces fixed limits of two GiB per file, zero bytes for a directory, and one
+     * thousand twenty-four ASCII bytes for a link. The first pass stores only small link bodies and
+     * digests; the second pass writes directly with backpressure into a private regular file, and any
+     * stream exceeding the declaration, special permission bit, or digest difference terminates the
+     * whole transaction.
      */
     async entry(entry: ScanEntry, chunks: AsyncIterable<Uint8Array>) {
         this.tx.check();
@@ -440,8 +487,11 @@ export class ArchiveScan {
         else
             for await (const _chunk of consume(this)) {
                 /*
-                 * 扫描阶段只消费并摘要当前块，正文不在内存或临时文件中累计，只有受限链接目标会保留到逻辑核验阶段以便精
-                 * 确比较原始目标，避免把巨大普通文件无意缓存而绕过流式内存边界。
+                 * The scan stage only consumes and digests the current chunk; the body is not
+                 * accumulated in memory or a temporary file, and only a bounded link target is retained
+                 * for the logical-verification stage to compare the original target exactly, avoiding
+                 * accidentally caching a huge regular file and bypassing the streaming memory
+                 * boundary.
                  */
             }
         let member: ArchiveMember;
@@ -469,8 +519,10 @@ export class ArchiveScan {
         this.tx.check();
     }
     /**
-     * 完整流结束后确认第二遍条目没有遗漏，再建立推导目录供零正文目录和逻辑解析使用；显式成员列表仍只包含实际归档条目，
-     * 不能凭落地需要发明原目录模式或把没有扫描过的成员写进回执。
+     * After the complete stream ends, the second pass confirms no entry is missing, then derived
+     * directories are created for zero-body directories and logical resolution. The explicit member
+     * list still contains only actual archive entries; landing needs must not invent an original
+     * directory mode or write an unscanned member into the receipt.
      */
     async finish() {
         if (!this.members.length || (this.previous && this.cursor !== this.previous.members.length))
@@ -480,8 +532,10 @@ export class ArchiveScan {
                 if (value.kind === "directory") await this.tx.mkdir(`trees/${this.kind}/${path}`);
     }
     /**
-     * 链接先逐字符组件在明确根内解析，每次跟随别名都消费固定跳数且必须终止于存在成员；物理目录边与目录别名边组成有界图
-     * 后再做迭代环检，合法重复别名共享终点而不展开可能无限的虚拟目录树。
+     * Links are first resolved component by component inside an explicit root, and each alias
+     * following consumes a fixed hop and must end at an existing member. Physical directory edges and
+     * directory-alias edges form a bounded graph before iterative cycle checking; a legal repeated
+     * alias shares an endpoint without expanding a potentially infinite virtual directory tree.
      */
     links(allowed: readonly Readonly<{ path: string; target: string }>[], frameworkRoots: readonly string[] = []) {
         const links = this.members.filter((m): m is Extract<ArchiveMember, { kind: "link" }> => m.kind === "link");
@@ -556,8 +610,10 @@ export class ArchiveScan {
 }
 
 /**
- * 唯一 intake 入口同步取得私有配方字节、独立政策与选项标量后再开始真实验证，完整扫描两份独立快照后才执行第二遍私有普通
- * 提取；没有安装、执行输入、签名或 Runtime 角色晋升，成功仅交可重新验证的归档封存事实。
+ * The single intake entry synchronously obtains private recipe bytes, independent policy, and option
+ * scalars before starting real verification, and runs the second private regular extraction only
+ * after fully scanning both independent snapshots. There is no install, input execution, signing,
+ * or Runtime role promotion; success delivers only re-verifiable archive-seal facts.
  */
 export async function intakeRuntimeArchives(
     bytes: Uint8Array,
@@ -599,8 +655,10 @@ export async function intakeRuntimeArchives(
         await scanZip(join(tx.scratch, "snapshots/chrome.zip"), scans[1], report.recipe.chrome.file.sizeBytes);
         scans[0].links(report.nodeReceipt.inputLinks);
         /**
-         * 每个声明 Framework 根都先核独立布局的明确前缀和非空名称，准入不能依赖该根是否恰好含有链接；逐跳物理根与目录图
-         * 检查仍由原链接流程执行，空链接集合不会再绕过本片新增的命名政策。
+         * Each declared Framework root first checks the independent layout's explicit prefix and
+         * non-empty name, and admission cannot depend on whether that root happens to contain a link.
+         * Per-hop physical root and directory graph checks are still performed by the original link
+         * flow; an empty link set no longer bypasses the naming policy added here.
          */
         const frameworkPrefix = `${report.chromeLayout.layout.bundlePath}/Contents/Frameworks/`;
         for (const root of report.chromeLayout.layout.frameworkRoots) {
@@ -692,8 +750,10 @@ export async function intakeRuntimeArchives(
     }
 }
 /**
- * 小型规范回执使用同一个流写入和 fsync 路径，而非额外宽松文件写入捷径；单块来源已受四 MiB 限制，不用于归档正文缓存，所
- * 有普通文件仍由事务独占权限和最终复核共同约束。
+ * Small canonical receipts use the same streaming write and fsync path rather than an extra lenient
+ * file-write shortcut. A single-block source is already bounded by four MiB and is not used to cache
+ * archive bodies; all regular files are still bound by transaction-exclusive permission and final
+ * re-verification.
  */
 async function* once(bytes: Uint8Array) {
     yield bytes;

@@ -63,8 +63,10 @@ const macStartupEnvironment = () => ({
     EXPECTED_ARCH: "arm64",
 });
 
-// 这些真实小目录只用于控制器的元数据和失败边界测试，外层授权包装器提供独占内存临时根；每个测试拥有自己的目录并在已等待
-// 直接子进程关闭后移除，不能据此声称原生项目构建或全局后代已通过验收。
+// These real small directories are used only for the controller's metadata and failure-boundary
+// tests, and the outer authorization wrapper provides an exclusive in-memory temporary root; each
+// test owns its own directory and removes it after the awaited direct child process closes, so this
+// cannot claim native project builds or global descendants passed acceptance.
 async function fixture(consume) {
     const root = await mkdtemp(join(tmpdir(), "veriq-entry-ci-test-"));
     try {
@@ -75,8 +77,10 @@ async function fixture(consume) {
 }
 
 /**
- * 私有安装产生的真实可执行文件必须按原权限和原字节绑定，测试逐项改变同一文件的模式并核实拒绝边界，避免用权限归一化掩盖
- * 工具身份门禁与私有安装策略之间的不一致。
+ * A real executable produced by a private installation must be bound by its original permissions
+ * and original bytes, and the test changes the mode of the same file item by item and verifies
+ * rejection boundaries, preventing permission normalization from masking inconsistency between the
+ * tool identity gate and private installation policy.
  */
 test("qualified tool preserves private executable mode and rejects unsafe modes", async () =>
     fixture(async (root) => {
@@ -121,8 +125,12 @@ test("inert import starts no command and creates no file", async () =>
     }));
 
 /**
- * 每个冷启动子进程先以真实 tsx API 注册并导入指定根，六项顺序照录入口控制器，避免父测试已加载模块掩盖初始化环路。
- * 成功后才补载公共入口并核错误身份；子进程不调用构建入口，临时当前目录必须保持为空，诊断也不回显继承环境的原值。
+ * Each cold-start subprocess first registers with the real tsx API and imports the specified
+ * roots in the six-item order recorded by the entry controller, preventing modules already loaded by
+ * the parent test from masking an initialization cycle. Only after success does it load the public
+ * entry and check the error identity; the subprocess does not call the build entry, the temporary
+ * current directory must remain empty, and diagnostics do not echo the original inherited
+ * environment value.
  */
 test("cold payload imports preserve inert loading and public error compatibility", async (t) => {
     const sourceRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -279,8 +287,10 @@ test("Git selection preserves regular sources and the original three executable 
         assert.throws(() => selectGitInventory(Buffer.from(bad)), /ENTRY_GIT/);
 });
 
-// 六个固定脚本只保留提交元数据而不进入来源正文，尤其新增安装钩子不得扩大到邻近路径；独立列出期望路径，避免测试跟随实现
-// 的允许集合一起漂移，也不执行任何脚本正文或改写提交模式。
+// The six fixed scripts retain only commit metadata and do not enter the source body, and in
+// particular a newly added install hook must not expand to neighboring paths; the expected paths are
+// listed independently so the test does not drift with the implementation's allowed set, and no
+// script body is executed nor commit mode rewritten.
 test("Git selection excludes exactly the six approved scripts while retaining their identities", () => {
     const paths = [
         "build.sh",
@@ -310,8 +320,10 @@ test("Git selection excludes exactly the six approved scripts while retaining th
         assert.throws(() => selectGitInventory(Buffer.concat([raw, Buffer.from(row)])), /ENTRY_GIT/);
 });
 
-// 真实 HEAD 提交树覆盖安装钩子集成后的阻塞，只读取有界 Git 元数据；不接受脏工作区正文、不触发入口构建，也不能
-// 用可通过的微型清单替代当前来源树仍会被拒绝的事实。
+// The real HEAD commit tree covers the blocking behavior after install-hook integration and reads
+// only bounded Git metadata; it does not accept dirty working-tree bodies, does not trigger an entry
+// build, and cannot replace the fact that the current source tree is still rejected with a passing
+// miniature inventory.
 test("actual HEAD Git inventory admits all six approved executable exclusions", () => {
     const raw = execFileSync("/usr/bin/git", ["ls-tree", "-r", "-z", "HEAD"], {
         cwd: fileURLToPath(new URL("../../", import.meta.url)),
@@ -547,8 +559,10 @@ test("successful real direct child settles before final verification and owned c
         assert.ok(journal.commands[0].started <= journal.commands[0].finished);
     }));
 
-// 配置扩展由已安装的 TypeScript 正式解析器处理，测试只提供微小真实配置并检查外部或遗漏绑定被拒绝；不复制解析器、exports
-// 算法或生产器夹具，也不把这些 Linux 控制器断言作为 Mac 构建证据。
+// Configuration extends are handled by the installed official TypeScript parser, and the test
+// provides only tiny real configurations and checks that external or missing bindings are rejected;
+// it does not copy the parser, exports algorithm, or producer fixture, nor treat these Linux controller
+// assertions as Mac build evidence.
 test("real TypeScript config tooling rejects unbound or external extends", async () =>
     fixture(async (root) => {
         const { qualifyTypeScriptConfigs } = await import("../../.github/scripts/runtime-entries.mjs");
@@ -586,8 +600,10 @@ test("clean launch rejects ambient injection and pins production mode before loa
         assert.throws(() => checkCleanEnvironment({ ...env, ...patch }), /ENTRY_ENVIRONMENT/);
 });
 
-// 受控启动只丢弃批准的精确自有键，访问器故意抛出以证明该值既未读取也未复制；重复调用只能报告当前是否丢弃，
-// 不把模拟宿主事实描述为本机 Darwin 运行，更不推断底层框架或子进程状态。
+// Controlled startup discards only the approved exact own key, and the accessor deliberately
+// throws to prove the value is neither read nor copied; a repeated call can report only whether it is
+// currently discarded, without describing simulated host facts as a local Darwin run or inferring
+// underlying framework or subprocess state.
 test("eligible Mac startup discards the exact own key without reading its value and is idempotent", async () => {
     const { qualifyEntryStartup, checkCleanEnvironment } = await import("../../.github/scripts/runtime-entries.mjs");
     const env = macStartupEnvironment();
@@ -701,8 +717,10 @@ test("ineligible startup keeps original environment diagnostics before admission
     }
 });
 
-// 不可删除、删除异常和同步重新注入分别使用属性描述符与代理呈现真实 JavaScript 失败语义；固定诊断不得传播异常正文，
-// 每个样本只允许一次删除尝试，避免循环清洗掩盖持续变化的环境。
+// Non-deletable, throw-on-delete, and synchronous reinjection use property descriptors and proxies
+// to present real JavaScript failure semantics; fixed diagnostics must not propagate exception text,
+// and each sample allows only one delete attempt so repeated cleaning cannot mask a persistently
+// changing environment.
 test("metadata deletion failure and observed reinjection fail closed with value-free diagnostics", async () => {
     const { qualifyEntryStartup } = await import("../../.github/scripts/runtime-entries.mjs");
     for (const mode of ["locked", "throw", "reinject"]) {
@@ -755,8 +773,10 @@ test("cleanup leaves inherited metadata untouched and the strict predicate itsel
     );
 });
 
-// 独立进程在模拟资格清洗自己的真实环境后，经现有命令管理器启动真实直接子进程；非 ASCII 字节必须完整保留，
-// Linux 另核键未继承，Darwin 只记录子进程事实，因为操作系统可能在子进程独立重建该键。
+// After the independent process sanitizes its real environment for simulated eligibility, it starts
+// a real direct child process through the existing command manager; non-ASCII bytes must be fully
+// preserved, Linux separately checks the key was not inherited, and Darwin records only child-process
+// facts because the OS may independently recreate the key in the child.
 test("sanitized process environment reaches the real child manager while preserving UTF-8 bytes", async () =>
     fixture(async (root) => {
         const helper = new URL("../../.github/scripts/runtime-entries.mjs", import.meta.url).href;
@@ -817,8 +837,10 @@ test("sanitized process environment reaches the real child manager while preserv
         assert.deepEqual(await readdir(root), []);
     }));
 
-// 此例让生产回调故意忽略真实非零退出，控制器仍须从已持有观察拒绝升级最终成功；回归保护的是阶段组合边界，不允许一个已失
-// 败的直接子进程被后续普通回调返回值覆盖。
+// This case makes the production callback deliberately ignore a real nonzero exit, and the
+// controller must still reject the final success from the observation it already holds; the regression
+// protects the phase composition boundary, and a failed direct child process must not be overwritten
+// by a later ordinary callback return value.
 test("ignored real child failure cannot reach final verification or PASS", async () =>
     fixture(async (root) => {
         let final = false,
@@ -845,8 +867,10 @@ test("ignored real child failure cannot reach final verification or PASS", async
         assert.equal(cleaned, true);
     }));
 
-// 真实 CLI 入口在 Linux 上必须于创建独占根或触发安装前停止，测试通过一个清空环境的真实子进程观察退出与目录；这验证原生
-// 门禁确实接入主函数，但不声称具有任何 Mac 项目构建成功证据。
+// The real CLI entry must stop on Linux before creating an exclusive root or triggering
+// installation, and the test observes exit and directory through a real subprocess with a cleared
+// environment; this verifies the native gate is actually wired into the main function but claims no
+// Mac project build success evidence.
 test("actual CLI refuses Linux before any source access installation or scratch creation", async () =>
     fixture(async (root) => {
         if (process.platform === "darwin") return;
@@ -876,8 +900,10 @@ test("actual CLI refuses Linux before any source access installation or scratch 
         assert.deepEqual(await readdir(root), []);
     }));
 
-// 初始环境拒绝必须只说明失败谓词与有限键名，不能把来源不明的值夹带进错误或日志；这些样本直接经过当前真实门禁，缺失诊断
-// 时应保持原有拒绝并让断言失败，而不是虚构 Darwin 进程的实际环境。
+// Initial environment rejection must state only the failing predicate and finite key names, and must
+// not smuggle values of unknown origin into errors or logs; these samples pass directly through the
+// current real gate, and when diagnostics are missing it should retain the original rejection and let
+// the assertion fail rather than inventing the actual environment of a Darwin process.
 test("initial environment diagnostic separates unknown names and both fixed flags", async () => {
     const { checkCleanEnvironment } = await import("../../.github/scripts/runtime-entries.mjs");
     const valid = { NODE_ENV: "production", NODE_DISABLE_COMPILE_CACHE: "1" };
@@ -983,8 +1009,10 @@ test("environment diagnostic limits output to sixteen sorted names and four KiB"
     );
 });
 
-// 后置门禁的期望映射来自同一个固定独占根，每个键逐一改错都必须继续拒绝且仅暴露固定标签；测试还检查合法样本无返回噪声，
-// 避免通过放宽比较或输出路径来掩盖这次原生首拒缺乏定位事实的问题。
+// The expected mapping for the post-admission gate comes from the same fixed exclusive root, and
+// changing each key wrongly must still be rejected while exposing only a fixed label; the test also
+// checks that a valid sample produces no return noise, avoiding relaxed comparison or output paths
+// that mask the missing location facts of this first native rejection.
 test("owned environment diagnostic identifies each original finite invariant only", async () => {
     const { checkOwnedEnvironment } = await import("../../.github/scripts/runtime-entries.mjs");
     assert.equal(typeof checkOwnedEnvironment, "function");
@@ -1016,8 +1044,10 @@ test("owned environment diagnostic identifies each original finite invariant onl
         );
 });
 
-// 失败输出由真实 Node 子进程捕获而不替换全局控制台，未知键的值只存在于合成启动参数中；入口必须在任何原生准入与目录操作
-// 之前返回既有退出一，并输出可解析、有界且不含该值的英文诊断。
+// Failure output is captured from a real Node subprocess rather than replacing the global console,
+// and an unknown key's value exists only in synthetic startup arguments; the entry must return the
+// existing exit code one before any native admission or directory operation and emit a parseable,
+// bounded English diagnostic that does not contain the value.
 test("actual CLI environment diagnostic preserves exit one and never prints the synthetic value", async () =>
     fixture(async (root) => {
         const helper = fileURLToPath(new URL("../../.github/scripts/runtime-entries.mjs", import.meta.url)),

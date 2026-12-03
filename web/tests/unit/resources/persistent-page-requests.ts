@@ -1,5 +1,6 @@
 /**
- * 测试通过真实适配器记录发出的路径和查询参数，核对直接指定页码、特殊字符搜索以及范围筛选的传递。
+ * The test records paths and query parameters sent by the real adapters, verifying pass-through of a directly
+ * specified page, special-character search, and range filtering.
  */
 import assert from "node:assert/strict";
 import test from "node:test";

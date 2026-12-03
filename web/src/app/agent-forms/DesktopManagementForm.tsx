@@ -1,5 +1,6 @@
 /**
- * 桌面窗口使用本地内存路由挂载同一组管理表单。员工资料与成员详情分别通过现有宿主操作核验，每次打开独立持有查询缓存。
+ * The desktop window uses a local in-memory router to mount the same set of management forms. Employee profile and
+ * member details are each verified through existing host operations, and every open holds its own query cache.
  */
 import { useQuery } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -34,7 +35,9 @@ export function DesktopManagementForm(props: Props) {
 }
 
 /**
- * 宿主登录摘要只用于比对当前员工身份；角色和账号状态均取自当前员工资料。身份失效或响应不匹配时不挂载领域页。
+ * The host login summary is used only to compare the current employee identity; role and account state both come from
+ * the current employee profile. When the identity is invalid or the response does not match, the domain page is not
+ * mounted.
  */
 function DesktopFormIdentity({ employeeId, href, reference, signal, reports }: Props) {
     const { language } = useAppLocale();

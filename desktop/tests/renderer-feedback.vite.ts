@@ -2,7 +2,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 /**
- * 本地夹具将桌面共享入口定向到生产源码，固定独立端口并拒绝复用已有服务，防止组件验收误连真实业务平台。
+ * The local fixture points the desktop shared entry at production source, pins an independent port and refuses to
+ * reuse an existing service, so component acceptance does not connect to the real business platform by mistake.
  */
 export default defineConfig({
     plugins: [react()],

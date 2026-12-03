@@ -1,4 +1,5 @@
-"""将可信路由、认证上下文和完成状态投影为不含原始请求的操作事件。"""
+"""Project the trusted route, authentication context, and completion status into operation events without raw requests.
+"""
 
 import re
 from dataclasses import dataclass
@@ -6,7 +7,7 @@ from enum import StrEnum
 
 
 class OperationSource(StrEnum):
-    """按有效凭据标明调用来源，来源不影响审计覆盖。"""
+    """Mark the call source by the effective credential; the source does not affect audit coverage."""
 
     ANONYMOUS = "anonymous"
     COOKIE = "cookie"
@@ -19,7 +20,7 @@ class OperationSource(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class OperationAuditEvent:
-    """保存由服务端分配的关联号，以及经认证和授权的事件范围。"""
+    """Save the correlation ID assigned by the server and the authenticated and authorized event scope."""
 
     request_id: str
     actor_id: str | None
@@ -31,7 +32,10 @@ class OperationAuditEvent:
 
     @property
     def action(self) -> str:
-        """按稳定前缀编码结果，兼容已有审计列表并可按来源、状态搜索。"""
+        """Encode the outcome with a stable prefix, compatible with existing audit lists and searchable by source.
+
+        Status.
+        """
         prefix = (
             str(self.source)
             if self.source in {OperationSource.MCP, OperationSource.CLI}
@@ -41,7 +45,7 @@ class OperationAuditEvent:
 
 
 def cli_operation_event(request_id: str, command: str, status: int) -> OperationAuditEvent:
-    """审计服务端命令名和结果，排除命令参数及本地文件路径。"""
+    """Audit the server-side command name and result, excluding command arguments and local file paths."""
     if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", command):
         raise ValueError("Invalid registered CLI operation")
     return OperationAuditEvent(request_id, None, None, command, "run", status, OperationSource.CLI)
@@ -57,7 +61,8 @@ def http_operation_event(
     workspace_id: str | None,
     oauth: bool,
 ) -> OperationAuditEvent:
-    """输入取自服务端注册路由、已验证审计上下文及最终状态，排除请求数据。"""
+    """Input comes from the server-registered route, verified audit context, and final status, excluding request data.
+    """
     kind, _, identifier = actor.partition(":")
     sources = {
         "USER": OperationSource.OAUTH if oauth else OperationSource.COOKIE,
@@ -91,7 +96,10 @@ def mcp_operation_event(
     status: int,
     workspace_id: str | None,
 ) -> OperationAuditEvent:
-    """记录已公开的操作标识，未登记名称由分派器转换成固定的 unknown。"""
+    """Record the published operation identifier.
+
+    Unregistered names are converted by the dispatcher into a fixed unknown.
+    """
     kind, _, identifier = actor.partition(":")
     actor_id = identifier if kind == "USER" else None
     operation = operation.lower()
@@ -117,7 +125,10 @@ def _with_outcome(
     status: int,
     source: OperationSource,
 ) -> OperationAuditEvent:
-    """认证失败不带工作区，权限拒绝仅使用调用方已验证的工作区成员范围。"""
+    """Authentication failures carry no workspace.
+
+    Permission denials use only the caller's verified workspace membership scope.
+    """
     return OperationAuditEvent(
         request_id,
         actor_id,

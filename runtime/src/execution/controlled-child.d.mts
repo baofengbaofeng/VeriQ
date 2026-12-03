@@ -2,81 +2,115 @@ import type { ChildProcess } from "node:child_process";
 import type { ObservedObject, ObserverBinding } from "./controlled-child-protocol.mjs";
 
 /**
- * VeriQ 的父侧接口只承认本次实际 ChildProcess 的退出观察，借入 FD 不转移所有权；超时、error 和迟到注册都保持失败，
- * 调用者仍必须清理并等待真实退出后关闭描述符。
+ * VeriQ's parent-side interface recognizes only the exit observation of this actual ChildProcess, and a borrowed FD
+ * does
+ * not transfer ownership; a timeout, error, and late registration all keep failing, and the caller must still clean up
+ * and wait for the real exit before closing the descriptor.
  */
 export interface ObservedCliOptions {
     /**
-     * 日志描述符由父所有者安全预开并借入观察器，最终定位读取必须仍指向同一私有普通文件；观察超时或核验失败不会关闭它，
-     * 调用方须等实际写者退出再清理。日志只允许所属 CLI 写入，父侧不与它并发追加内容。本接口不重新按路径打开文件，
-     * 也不接管父目录的持久发布。
+     * The journal descriptor is safely pre-opened by the parent owner and lent to the observer, and the final
+     * positioned
+     * read must still point to the same private regular file; an observation timeout or verification failure does not
+     * close it, and the caller must wait for the actual writer to exit before cleanup. Only the owning CLI may write
+     * the
+     * journal, and the parent does not append concurrently. This interface does not reopen the file by path or take
+     * over
+     * durable publication of the parent directory.
      */
     journalFd: number;
     /**
-     * 期望身份在同步注册时经协议验证器复制成快照，后续所有取消匹配与日志解析都使用该快照；输入对象被调用方改写不能移动
-     * 本次观察的 Attempt 或代际边界。绑定包含命令 slot 和 nonce，不使用可复用的裸 PID
-     * 表示身份。无效结构在注册时抛出协议错误，不开始一次无身份核验。
+     * The expected identity is copied into a snapshot through the protocol validator at synchronous registration, and
+     * all
+     * later cancellation matching and journal parsing use that snapshot; the caller rewriting the input object cannot
+     * move
+     * this observation's Attempt or generation boundary. The binding contains a command slot and nonce and does not
+     * use a
+     * reusable bare PID as identity. An invalid structure throws a protocol error at registration and does not start an
+     * identity-unverified observation.
      */
     expectedBinding: ObserverBinding;
     /**
-     * 兼容字段在注册时立即复制并与期望快照比较，只在完全相等时允许正常取消码进入最终核验；过时代际不能靠后续改写该对象
-     * 或 options 使权限从无变有。调用方可继续使用此字段表达启动时已有的取消授权。
-     * 启动后才发生的取消应使用返回接口的 authorizeCancellation。
+     * The compatibility field is copied immediately at registration and compared with the expected snapshot, and the
+     * normal cancellation code enters final verification only when they are exactly equal; a stale generation cannot
+     * turn
+     * permission from absent to present by later rewriting that object or options. The caller may continue to use this
+     * field for the cancellation authorization that already existed at launch.
+     * A cancellation occurring after launch should use the returned interface's authorizeCancellation.
      */
     authorizedCancellation?: ObserverBinding;
     /**
-     * 可选观察截止时间只接受正安全整数，超时返回 CLI_TIMEOUT 并永久关闭新授权窗口；实际子进程可能仍然存活，
-     * 调用方必须自行持有对象并等待真实退出事实。不指定时，观察等待真实 exit 或 error，不额外安排期限。
-     * 此选项不发终止信号，不承诺整棵后代树已排空。
+     * The optional observation deadline accepts only a positive safe integer; a timeout returns CLI_TIMEOUT and
+     * permanently
+     * closes the new-authorization window; the actual child process may still be alive, and the caller must hold the
+     * object
+     * itself and wait for the real exit fact. When unspecified, the observation waits for the real exit or error
+     * without
+     * scheduling an extra deadline.
+     * This option sends no termination signal and does not promise the whole descendant tree has drained.
      */
     timeoutMs?: number;
 }
 
 /**
- * 退出事实与观察失败显式区分，超时不会被伪造成退出也不会暗中发信号；同一对象的真实 signal 可供诊断，但 CLI
- * 自身信号终止永远不能生成完整链的成功结果。exit 分支来自被注册对象的实际事件，包含正常码或 signal。
- * failure 分支是观察不能完成，不能解释为 CLI 已经结束。CLI_ALREADY_EXITED 表示注册已经错过事实，
- * 现存退出字段不能补登记。
+ * The exit fact and observation failure are explicitly distinguished, and a timeout is not forged as an exit nor
+ * silently
+ * signals; the real signal of the same object is available for diagnosis, but the CLI's own signal termination can
+ * never
+ * produce a successful result for the complete chain. The exit branch comes from the registered object's actual event,
+ * containing a normal code or signal.
+ * The failure branch means observation could not complete and cannot be interpreted as the CLI having ended.
+ * CLI_ALREADY_EXITED means registration has missed the fact, and the existing exit field cannot be backfilled.
  */
 export type CliExitObservation =
     | { kind: "exit"; code: number | null; signal: NodeJS.Signals | null }
     | { kind: "failure"; reason: "CLI_ERROR" | "CLI_TIMEOUT" | "CLI_ALREADY_EXITED" };
 
 /**
- * 成功仅表示受信 CLI 正常退出和其直接异步子对象日志闭合，业务失败码一仍保留；本类型不覆盖 spawnSync、
- * 任意后代或恶意同进程脚本，也不生成停止回执或释放容量。一百三十表示正常取消退出且已经授权，仍须完成同一套日志核验。
- * objects 只列出严格封存协议中已经结清的直接异步子对象。coverage 固定表达本接口范围，不替代后续受控 Worker 和 Chrome
- * 证明。
+ * Success only means the trusted CLI exited normally and its direct asynchronous child-object journal closed, and
+ * business failure code one is still preserved; this type does not cover spawnSync, arbitrary descendants, or a
+ * malicious
+ * same-process script, nor does it generate a stop receipt or release capacity. One hundred thirty means a normal
+ * cancellation exit and is already authorized, and the same journal verification must still complete.
+ * objects lists only direct asynchronous child objects already settled in the strict sealing protocol. coverage fixedly
+ * expresses this interface's scope and does not replace later controlled Worker and Chrome proof.
  */
 export type ControlledChildResult =
     | { ok: true; exitCode: 0 | 1 | 130; objects: ObservedObject[]; coverage: "DIRECT_ASYNC_CHILDREN" }
     | { ok: false; reason: string };
 
 /**
- * 必须在 spawn 返回后立刻同步注册真实对象的 exit 与 error，再进入任何异步读取；FD 全程借入且定位读取，
- * 退出事实与授权窗口由同一个原始对象共同约束。运行实现位于同目录 MJS，使普通 Node 和
- * TypeScript 消费者共享同一观察状态机。返回的 exited 可能是观察失败，调用方仍必须等待原始 ChildProcess 的实际退出。
- * verifyFinal 只结清 CLI 的直接异步子对象，不发布持久停止证明。
- * authorizeCancellation 只在本次观察尚未终结且对象仍存活时接受相同绑定。无效结构、代际不符或关闭窗口均抛出
- * CONTROLLED_CHILD_CANCELLATION_REJECTED。
+ * After spawn returns, the real object's exit and error must be registered synchronously before any asynchronous read;
+ * the
+ * FD is borrowed throughout and read by position, and the exit fact and authorization window are jointly constrained by
+ * the same original object. The runtime implementation lives in the MJS in the same directory, so ordinary Node and
+ * TypeScript consumers share the same observation state machine. The returned exited may be an observation failure, and
+ * the caller must still wait for the actual exit of the original ChildProcess.
+ * verifyFinal settles only the CLI's direct asynchronous child objects and publishes no persistent stop proof.
+ * authorizeCancellation accepts the same binding only while this observation is not terminated and the object is still
+ * alive. An invalid structure, generation mismatch, or closed window throws CONTROLLED_CHILD_CANCELLATION_REJECTED.
  */
 export function trackObservedCli(
     child: ChildProcess,
     options: ObservedCliOptions,
 ): {
     /**
-     * 退出观察区分真实 exit 与超时或 error 等失败，借入描述符仍由调用方在实际退出后关闭；消费者不得把 promise
-     * 已完成直接解释为可释放进程容量的证明。
+     * Exit observation distinguishes a real exit from timeout or error failures, and the borrowed descriptor is still
+     * closed by the caller after the actual exit; the consumer must not directly interpret a completed promise as proof
+     * that process capacity can be released.
      */
     exited: Promise<CliExitObservation>;
     /**
-     * 最终核验等待本次观察结果后定位读取同一普通文件并检查完整封存，缓存的结果不会因重复调用或输入对象后续改变而重新赋
-     * 予取消权限或改写绑定身份。
+     * Final verification waits for this observation result, then reads the same regular file by position and checks the
+     * complete seal; a cached result is not granted cancellation permission again or rewritten binding identity by
+     * repeated calls or later input changes.
      */
     verifyFinal(): Promise<ControlledChildResult>;
     /**
-     * 启动后的取消授权只接受当前快照身份并在真实 exit 监听中同步关闭，尚存活时相同有效绑定可幂等调用；
-     * 失败调用不增加权限，也不发送终止信号或关闭借入描述符。
+     * Post-launch cancellation authorization accepts only the current snapshot identity and is synchronously closed in
+     * the
+     * real exit listener; while still alive, the same valid binding can be called idempotently; a failed call adds no
+     * permission, sends no termination signal, and closes no borrowed descriptor.
      */
     authorizeCancellation(binding: ObserverBinding): void;
 };

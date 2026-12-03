@@ -1,4 +1,8 @@
-"""以部署清单派生 MCP 工具契约，加载时逐项检查操作来源、参数选择、作用类型和允许公开的字段。"""
+"""Derive MCP tool contracts from the deployment manifest.
+
+At load time each item's operation source, parameter selection, side-effect kind, and public fields
+are checked.
+"""
 
 import json
 from collections.abc import Iterable
@@ -33,7 +37,11 @@ _ERROR = {
 
 
 class ToolManifest(BaseModel):
-    """一个清单项只能选择已经登记的业务操作，并通过契约版本和副作用类别确认部署配置与实现兼容。"""
+    """A manifest item may select only a registered business operation.
+
+    The contract version and side-effect category confirm deployment configuration and implementation
+    compatibility.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,128}$")
@@ -47,7 +55,10 @@ class ToolManifest(BaseModel):
 
 
 def _envelope(key: str, schema: JsonObject) -> JsonObject:
-    """成功数据和错误详情分别使用封闭对象结构，两类响应均保留请求标识供调用方关联诊断记录。"""
+    """Success data and error details use closed object shapes.
+
+    Both responses keep the request ID so callers can correlate diagnostic records.
+    """
     return {
         "type": "object",
         "properties": {"requestId": {"type": "string"}, key: schema},
@@ -57,13 +68,20 @@ def _envelope(key: str, schema: JsonObject) -> JsonObject:
 
 
 def _selection(fields: list[str], permitted: Iterable[str], kind: str) -> None:
-    """清单只允许选择领域契约已公开的字段，重复字段与超范围字段都会在目录加载时使校验失败。"""
+    """The manifest may select only fields exposed by the domain contract.
+
+    Duplicate and out-of-range fields fail validation when the catalog loads.
+    """
     if len(set(fields)) != len(fields) or not set(fields) <= set(permitted):
         raise ValueError(f"Invalid MCP {kind} field selection")
 
 
 def _select_schema(schema: JsonObject, fields: list[str]) -> JsonObject:
-    """从原有定义复制保留字段及其默认值，并同步收紧必填列表和额外属性约束，避免修改共享定义。"""
+    """Copy retained fields and their defaults from the original definition.
+
+    Required lists and additional-property constraints are tightened in sync, avoiding changes to the
+    shared definition.
+    """
     return {
         **deepcopy(schema),
         "properties": {key: deepcopy(schema["properties"][key]) for key in fields},
@@ -74,7 +92,11 @@ def _select_schema(schema: JsonObject, fields: list[str]) -> JsonObject:
 
 @dataclass(frozen=True)
 class Tool:
-    """保存经验证的清单和业务绑定，使工具发现所公布的输入输出结构与分派时使用的投影规则一致。"""
+    """Store the validated manifest and business bindings.
+
+    Tool discovery publishes input/output shapes consistent with the projection rules used at
+    dispatch.
+    """
 
     manifest: ToolManifest
     operation: RegisteredOperation
@@ -82,7 +104,11 @@ class Tool:
     output_schema: JsonObject
 
     def project(self, data: JsonObject) -> JsonObject:
-        """按清单筛选每次响应的顶层字段，集合返回时再逐行应用字段白名单，并保留领域响应中的缺省字段行为。"""
+        """Filter each response's top-level fields by the manifest.
+
+        For collections, the field allowlist applies per row, preserving the domain response's
+        default-field behavior.
+        """
         result = {key: data[key] for key in self.manifest.outputFields if key in data}
         if self.manifest.itemFields and "items" in result:
             result["items"] = [
@@ -93,7 +119,11 @@ class Tool:
 
 
 def _bind(manifest: ToolManifest, operation: RegisteredOperation) -> Tool:
-    """绑定前检查契约版本与副作用，确认清单未隐藏必填输入，也未扩大单项结果或集合行的公开范围。"""
+    """Before binding, check the contract version and side effects.
+
+    The manifest must not hide required input or widen the public scope of a single result or
+    collection row.
+    """
     if manifest.mode != operation.effect:
         raise ValueError("MCP tool effect must match its registered operation")
     if manifest.contractVersion != operation.contract_version:
@@ -144,7 +174,10 @@ def _bind(manifest: ToolManifest, operation: RegisteredOperation) -> Tool:
 def load_catalog(
     manifests: Iterable[JsonObject], operations: Iterable[RegisteredOperation]
 ) -> dict[str, Tool]:
-    """将清单与受支持的 OpenAPI 操作核对，任何未登记操作、不可公开绑定或重名都会拒绝整个目录。"""
+    """Check the manifest against supported OpenAPI operations.
+
+    Any unregistered operation, non-public binding, or duplicate name rejects the entire catalog.
+    """
     index: dict[str, RegisteredOperation] = {}
     for operation in operations:
         if operation.operation_id in index:
@@ -173,7 +206,10 @@ def load_catalog(
 
 
 def manifest_entries(directory: Path | None = None) -> Iterable[JsonObject]:
-    """按文件名顺序读取内置清单或部署目录中的 JSON，逐个限制文件大小并要求顶层为工具条目数组。"""
+    """Read JSON from the built-in manifest or deployment directory in filename order.
+
+    Each file's size is limited, and its top level must be an array of tool entries.
+    """
     root = directory if directory is not None else files("srv").joinpath("mcp_api/tools")
     for entry in sorted(root.iterdir(), key=lambda path: path.name):
         if entry.name.endswith(".json") and entry.is_file():

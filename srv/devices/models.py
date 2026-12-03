@@ -1,4 +1,7 @@
-"""映射现行设备、工作区绑定、显式授权及凭据物理表，设备和工作区关系使用现有业务编号。"""
+"""Map the current device, workspace binding, explicit grant, and credential physical tables; device.
+
+Workspace relations use existing business IDs.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +13,10 @@ from srv.persistence.optional_values import ABSENT_TIME
 
 
 class RuntimeRow(AttributedRow):
-    """设备目录保留位置、信任与能力，员工和服务账号所有权分别以存在标志表示，便于授权查询。"""
+    """The device directory preserves location, trust, and capabilities; employee.
+
+    Service account ownership are represented by presence flags for authorization queries.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     name: models.CharField[str, str] = models.CharField(max_length=160)
@@ -28,13 +34,19 @@ class RuntimeRow(AttributedRow):
     has_last_seen_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
     class Meta(AttributedRow.Meta):
-        """设备的唯一业务编号是工作区绑定、凭据和注册结果的共享标识，数据库保留独立自增主键。"""
+        """The device's unique business ID is the shared identifier for workspace bindings, credentials.
+
+        Enrollment results; the database keeps an independent auto-increment primary key.
+        """
 
         db_table = "veriq_runtimes"
 
 
 class RuntimeBindingRow(AttributedRow):
-    """以设备和工作区业务编号存储授权绑定，区分共享、管理、密钥投递以及当前绑定是否有效。"""
+    """Store authorization bindings by device and workspace business IDs, distinguishing sharing, management.
+
+    Credential delivery, and whether the current binding is active.
+    """
 
     runtime: models.ForeignKey[RuntimeRow, RuntimeRow] = models.ForeignKey(
         RuntimeRow,
@@ -52,26 +64,39 @@ class RuntimeBindingRow(AttributedRow):
     has_grant: bool
 
     class Meta(AttributedRow.Meta):
-        """绑定行将设备业务编号关联到设备目录，显式投递许可沿用原列且与一般共享许可分别保存。"""
+        """The binding row associates the device business ID with the device directory.
+
+        The explicit delivery permission reuses the original column and is stored separately from general sharing
+        permission.
+        """
 
         db_table = "veriq_runtime_bindings"
 
 
 class RuntimeGrantRow(AttributedRow):
-    """保存员工对工作区内设备的明确授权，设备目录按工作区、设备及员工三项标识确认授权是否匹配。"""
+    """Save the employee's explicit grant for a device within a workspace.
+
+    The device directory confirms whether the grant matches by workspace, device, and employee identifiers.
+    """
 
     runtime_id: models.CharField[str, str] = models.CharField(max_length=36)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
     user_id: models.CharField[str, str] = models.CharField(max_length=36)
 
     class Meta(AttributedRow.Meta):
-        """设备授权物理行使用设备、工作区和员工三个业务标识，与一般工作区成员角色分别映射。"""
+        """Device grant physical rows use the device, workspace, and employee business identifiers.
+
+        Map separately from general workspace member roles.
+        """
 
         db_table = "veriq_runtime_grants"
 
 
 class RuntimeEnrollmentRow(AttributedRow):
-    """设备登记行分别保存审批码和轮询凭据摘要，以存在标志记录已批准设备及最近轮询的可选时刻。"""
+    """Device enrollment rows store the approval code and polling credential digests separately.
+
+    Use presence flags to record approved devices and the optional last-poll time.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     user_code_hash: models.CharField[str, str] = models.CharField(max_length=64)
@@ -90,13 +115,19 @@ class RuntimeEnrollmentRow(AttributedRow):
     consumed: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
     class Meta(AttributedRow.Meta):
-        """登记物理表区分审批码摘要与机器轮询摘要，批准后关联设备编号，最终保留消费与到期状态。"""
+        """The enrollment physical table distinguishes the approval code digest from the machine polling digest.
+
+        Associates the device ID after approval, and finally preserves consumption and expiration state.
+        """
 
         db_table = "veriq_runtime_enrollments"
 
 
 class RuntimeTokenRow(AttributedRow):
-    """设备令牌绑定工作区和设备，存储摘要、到期时间及撤销状态，并以轮换请求和后继摘要支持重放。"""
+    """Device tokens bind a workspace and device, storing the digest, expiration, and revocation state.
+
+    Support replay via rotation requests and successor digests.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     runtime_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -111,6 +142,10 @@ class RuntimeTokenRow(AttributedRow):
     has_successor_hash: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
     class Meta(AttributedRow.Meta):
-        """令牌代际沿用现行凭据物理表，轮换后保留前代记录以复核相同请求及防止撤销凭据继续访问。"""
+        """Token generations reuse the current credential physical table.
+
+        After rotation the previous generation is kept to verify the same request and prevent a revoked credential from
+        continuing to access.
+        """
 
         db_table = "veriq_runtime_tokens"

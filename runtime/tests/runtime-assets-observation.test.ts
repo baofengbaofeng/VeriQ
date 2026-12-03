@@ -14,8 +14,10 @@ import { assetsFixture, tinyAssets, fact, syntheticCollectorEvidence } from "./f
 import { runZipCloseChild } from "./support/zip-close-child.ts";
 
 /**
- * 这些正例只调用顶层实际使用的扫描段并输入独立摘要的微型快照，因此检验真实 CRC、布局和原模式而不会声称官方准入通过；默
- * 认事务中的普通成员目录必须为空，证明扫描没有隐式提取或创建链接。
+ * These positive cases call only the scan segment actually used by the top level and feed it tiny
+ * snapshots with independent digests, so they exercise real CRC, layout, and original modes without
+ * claiming official admission passed. The ordinary member directory in the default transaction
+ * must remain empty, proving the scan performs no implicit extraction or link creation.
  */
 async function* once(bytes: Uint8Array) {
     yield bytes;
@@ -83,8 +85,10 @@ for (const args of [
     });
 
 /**
- * 元数据回归使用真实六百权限输入和独立 Ref 摘要，初次读取后再原子替换文件时旧 reader 必须保留早期身份并拒绝；快照仍通
- * 过实际事务复制，不能通过重新打开新路径后得到同字节就覆盖来源变化证据。
+ * The metadata regression uses a real six-hundred-mode input and an independent Ref digest; when
+ * the file is atomically replaced after the initial read, the old reader must retain the earlier
+ * identity and reject. The snapshot is still copied through the actual transaction, so reopening the
+ * new path and getting the same bytes cannot override the evidence of source change.
  */
 test("private metadata binds independent Ref then snapshots and detects replacement", async () =>
     assetsFixture(async (f) => {
@@ -112,8 +116,11 @@ test("private metadata binds independent Ref then snapshots and detects replacem
     }));
 
 /**
- * 初读和事务登记之间的替换不能让后来的新身份被默认为最早来源，reader 的原观察必须与事务新登记一起收尾；即便新文件具有
- * 完全相同字节、长度与摘要，也须因原 inode 及父目录变化拒绝来源一致性。
+ * A replacement between the initial read and transaction registration must not let the later new
+ * identity be treated by default as the earliest source; the reader's original observation must
+ * close out together with the new transaction registration. Even if the new file has exactly the
+ * same bytes, length, and digest, source consistency must be rejected because the original inode and
+ * parent directory changed.
  */
 test("metadata replacement between initial read and registration remains rejected", async () =>
     assetsFixture(async (f) => {
@@ -136,9 +143,10 @@ test("metadata replacement between initial read and registration remains rejecte
     }));
 
 /**
- * DOS 与缺失类型字段必须保留其原始公开数值而不能记录为默认 Unix 权限，损坏 CRC 则应当在真实成员读取中拒绝；此处仅修改
- * 微型 ZIP 的公开测试头部以构造拒绝及 fallback 事实，不在产品里新造 ZIP par
- * ser。
+ * DOS and missing type fields must retain their original public numeric values rather than being
+ * recorded as default Unix permissions, and a corrupt CRC should be rejected during real member
+ * reading; this only modifies the public test header of the tiny ZIP to construct rejection and
+ * fallback facts, without inventing a ZIP parser in the product.
  */
 for (const scenario of ["dos", "missing", "crc", "path", "outside"] as const)
     test(`snapshot scanner concrete ${scenario} observation`, async () =>
@@ -186,8 +194,10 @@ for (const scenario of ["dos", "missing", "crc", "path", "outside"] as const)
         }));
 
 /**
- * 固定官方输入的纯解析正例仅检验声明合同与深冻结，不读或伪造任何官方归档正文；每个负例只改变一个声明以证明未知字段、旧
- * 版本、错误路径和摘要在进入异步文件读取之前已经被明确拒绝。
+ * The pure-parse positive case for fixed official input checks only the declared contract and deep
+ * freezing, without reading or fabricating any official archive body; each negative case changes just
+ * one declaration to prove unknown fields, old versions, wrong paths, and digests are explicitly
+ * rejected before asynchronous file reading begins.
  */
 test("official input declaration strictly parses and freezes without archive success claim", async () => {
     const { OFFICIAL_ASSETS } = await import("../scripts/runtime-assets-observation.ts");
@@ -229,9 +239,11 @@ test("official input declaration strictly parses and freezes without archive suc
 });
 
 /**
- * 发布回归在真实扫描段之后直接消费原事务发布边界，注入最终路径 audit 失败和已提交锁收尾不确定两种事实；测试不调用顶层
- * 官方成功入口，仍要求完整保留已提交内容并明确区分 COMMIT_UNCONFIRMED 与 commit
- * ted 加 INCOMPLETE。
+ * After the real scan segment, the publication regression directly consumes the original
+ * transaction publication boundary, injecting two facts: a final-path audit failure and an uncertain
+ * cleanup of the committed lock. The test does not call the top-level official success entry, and
+ * still requires committed content to be fully retained while clearly distinguishing
+ * COMMIT_UNCONFIRMED from committed plus INCOMPLETE.
  */
 for (const scenario of ["final-audit", "cleanup"] as const)
     test(`observed tiny snapshots retain uncertain publication ${scenario}`, async () =>
@@ -269,9 +281,11 @@ for (const scenario of ["final-audit", "cleanup"] as const)
         }));
 
 /**
- * 回归直接执行成熟 YAML 解析器提取出的生产 inline Node 收集段，检查真实 GITHUB_OUTPUT、最终文件集合和摘要而不模拟上传
- * 服务；稀疏上限夹具一次只在本测试拥有的目录中创建，实际分配先核预算且所有资源关
- * 闭之后才 finally 删除。
+ * The regression directly executes the production inline Node collector segment extracted by the
+ * mature YAML parser, checking the real GITHUB_OUTPUT, final file set, and digests without simulating
+ * an upload service. The sparse-limit fixture creates files only within a directory owned by this
+ * test, one at a time; actual allocation first checks the budget, and the fixture is finally removed
+ * only after all resources are closed.
  */
 for (const scenario of [
     "normal",
@@ -462,7 +476,8 @@ for (const scenario of [
             }
             if (scenario === "manifest-limit") {
                 await rm(join(meta, "status.json"));
-                // 配额算术先绑定全部输入与固定生成字节，各填充文件单独准入后，只有加入清单本身才超过总元数据预算。
+                // Quota arithmetic first binds all inputs and fixed generated bytes; after each filler file is
+                // admitted separately, only adding the manifest itself exceeds the total metadata budget.
                 const generated = Buffer.from(
                     JSON.stringify({
                         unit: { outcome: "success", conclusion: "success" },
@@ -535,7 +550,8 @@ for (const scenario of [
             assert.equal(typeof collector?.run, "string");
             const code = (collector!.run as string).match(/node --input-type=module <<'JS'\n([\s\S]*?)\nJS/)?.[1];
             assert.ok(code);
-            // 阶段探针观察末尾证据关闭后的源目录复核，所有调用仍委托真实文件系统而不替换校验结果。
+            // The phase probe observes the source-directory recheck after the trailing evidence is closed;
+            // all calls still delegate to the real file system without replacing verification results.
             const prefix =
                 `import fixIO from "node:fs"; import { syncBuiltinESMExports as fixSync } from "node:module";
 const fixOpen = fixIO.promises.open; let fixUsed = false; const fixSourceOpens = []; const fixSourceReads = {};
@@ -785,8 +801,11 @@ fixIO.promises.open = async (path, ...args) => {
     });
 
 /**
- * 新场景执行实际工作流中的同一收集器，分别模拟安装失败、空证据根、已开始但缺步骤与已有正式步骤；只有真实工作流明确证明
- * 编排未运行时才允许合成 NOT_RUN，所有新字节均须在最终集合、清单摘要和固定预算中可独立观察。
+ * The new scenarios execute the same collector used by the actual workflow, simulating setup
+ * failure, an empty evidence root, started-but-missing steps, and existing formal steps.
+ * Synthesizing NOT_RUN is allowed only when the real workflow clearly proves orchestration did not
+ * run, and every new byte must be independently observable in the final set, manifest digest, and
+ * fixed budget.
  */
 for (const scenario of [
     "setup-logs-only",
@@ -1023,8 +1042,11 @@ for (const scenario of [
     });
 
 /**
- * 归一化回归先让真实快照扫描产生带头事实的拒绝，再交正式失败出口清理事务并更换异常对象；仅被选中的首错诊断可随新对象保
- * 留，公开双参数入口和原错误字段不能因诊断扩展而改变。
+ * The normalization regression first makes a real snapshot scan produce a rejection with head-side
+ * facts, then hands it to the formal failure exit to clean up the transaction and replace the
+ * exception object. Only the selected first-error diagnostic may be retained with the new object;
+ * the public two-argument entry and original error fields cannot change because of the diagnostic
+ * extension.
  */
 test("archive rejection normalization follows real cleanup without public API changes", async () => {
     const { mkdtemp, mkdir, rm, statfs } = await import("node:fs/promises"),
@@ -1082,8 +1104,11 @@ test("archive rejection normalization follows real cleanup without public API ch
 });
 
 /**
- * 输出回归在独立宿主 Node 子进程调用 CLI 实际使用的有限报告函数，并以关闭管道和异步写错误验证首错退出码；子进程没有官
- * 方来源伪装或目标程序，观察仅限原公共行顺序、单事件与空标准输出。
+ * The output regression invokes the finite reporting function actually used by the CLI in an
+ * independent host Node subprocess, and verifies the primary-error exit code with closed pipes and
+ * asynchronous write errors. The subprocess has no official-source disguise or target program, and
+ * observation is limited to the original public line order, a single event, and empty standard
+ * output.
  */
 for (const failure of ["none", "sync", "async"] as const) {
     test(`archive rejection CLI emitter preserves primary outcome on ${failure} output`, () => {
@@ -1114,8 +1139,10 @@ emitArchiveFailure(error, 17);
 }
 
 /**
- * 实际观察助手先完成 Node 快照再读取带原始选项位的 Stored Chrome 成员，正文摘要与原模式必须来自成熟扫描结果；微型布局
- * 只得到原有待审状态，不能借兼容修正宣称官方来源或完整 Runtime 已通过验收。
+ * The actual observation helper completes the Node snapshot before reading the Stored Chrome member
+ * with original option bits, and the body digest and original mode must come from the mature scan
+ * result. The tiny layout only yields the existing pending-review state and cannot use a
+ * compatibility fix to claim the official source or a complete Runtime passed acceptance.
  */
 test("production snapshot helper observes stored options without rewriting flags", async () =>
     assetsFixture(async (f) => {
@@ -1186,8 +1213,10 @@ test("production snapshot helper observes stored options without rewriting flags
     }));
 
 /**
- * 真实子进程只包装精确 owned 快照的单次关闭回调，实际系统关闭成功后才注入 EIO；父进程等待自然终止并记录保留目录之后才
- * 删除自己的夹具，十秒看门狗只能判失败，不能替生产结算。
+ * The real subprocess wraps only the single close callback of the exact owned snapshot and injects
+ * EIO only after the actual system close succeeds; the parent waits for natural termination and
+ * records the retained directory before removing its own fixture. The ten-second watchdog may only
+ * declare failure and cannot settle on behalf of production.
  */
 for (const scenario of ["normal", "close-eio"])
     test(`finite ZIP close observer ${scenario}`, async (t) => {

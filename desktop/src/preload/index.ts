@@ -3,8 +3,9 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopBridge } from "../shared/bridge";
 
 /**
- * preload 仅把逐项列举的业务方法放入隔离世界，Electron 原始 IPC 与 Node 模块不暴露给页面；宿主仍会对每个请求重新验证来
- * 源和正文，不能把类型声明当成授权证明。
+ * preload exposes only the individually enumerated business methods into the isolated world; Electron's raw IPC and
+ * Node modules are not exposed to the page. The host still re-validates the source and payload of every request, and
+ * a type declaration cannot be treated as proof of authorization.
  */
 const bridge: DesktopBridge = {
     recordingOpen: (input) => ipcRenderer.invoke("veriq:desktop", "recordingOpen", input),

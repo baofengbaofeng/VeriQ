@@ -1,4 +1,7 @@
-"""定义模型可提交的资源草稿提议、资源类型和体积界限，实际资源文档仍由领域契约校验。"""
+"""Define model-submittable resource draft proposals, resource kinds, and size bounds.
+
+Actual resource documents are still validated by domain contracts.
+"""
 
 from typing import Any
 
@@ -9,7 +12,11 @@ MAX_RESOURCE_PROPOSAL_BYTES = 32768
 
 
 def resource_model_schema() -> dict[str, Any]:
-    """模型侧只描述跨资源共用的提议结构，精确 DSL 由领域契约校验，避免每次规划把全部编译 Schema 传给供应商。"""
+    """Describe only the cross-resource proposal structure on the model side.
+
+    The exact DSL is validated by domain contracts, avoiding sending the full compiled schema to the
+    provider on every planning call.
+    """
     model = _schema()["$defs"]["AgentResourceDraftProposal"]
     resource = model["properties"]["resource"]
     document = {

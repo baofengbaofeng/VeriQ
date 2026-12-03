@@ -1,4 +1,7 @@
-"""给浏览器复制用例准备一个历史发布回执，只在专用测试数据库中复用发布测试已有的作业完成夹具。"""
+"""Prepare a historical publish receipt for the browser copy case.
+
+Reuse the publish test's existing job-completion fixture only in the dedicated test database.
+"""
 
 import asyncio
 import json
@@ -12,7 +15,11 @@ from srv.config.settings import Settings
 
 
 async def main(job_id: str) -> None:
-    """浏览器已通过正式接口提交来源校验，测试仅补齐历史回执，发布和后续复制均经真实服务端授权。"""
+    """The browser has already submitted source validation through the formal endpoint.
+
+    The test only completes the historical receipt, and publishing and later copying both go through
+    real server authorization.
+    """
     tests = Path(__file__).resolve().parents[1]
     sys.path[:0] = [str(tests), str(tests / "auth")]
     from database_safety import assert_isolated_database

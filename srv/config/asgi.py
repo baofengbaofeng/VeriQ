@@ -1,4 +1,4 @@
-"""Django ASGI 接收控制面请求并分派原生 DRF 视图。"""
+"""Django ASGI receives control-plane requests and dispatches native DRF views."""
 
 import asyncio
 import re
@@ -35,17 +35,17 @@ _limit: ContextVar[int] = ContextVar("control_body_limit", default=MAX_HTTP_BODY
 
 
 class BodyTooLarge(Exception):
-    """请求正文超过登记方法的传输上限。"""
+    """The request body exceeds the transport limit of the registered method."""
 
 
 def _wire_path(scope: Mapping[str, Any]) -> str:
-    """绕过 ASGI 的提前解码，避免已登记和未知 URL 在迁移期间发生歧义。"""
+    """Bypass ASGI's early decoding to avoid ambiguity between registered and unknown URLs during migration."""
     raw = scope.get("raw_path")
     return bytes(raw).decode("latin-1") if raw is not None else cast(str, scope["path"])
 
 
 class ControlASGI(ASGIHandler):
-    """Django 唯一 ASGI 入口保留独立应用上下文与操作绑定的流量限制。"""
+    """The sole Django ASGI entry preserves a separate application context and operation-bound traffic limits."""
 
     def __init__(
         self,
@@ -68,7 +68,11 @@ class ControlASGI(ASGIHandler):
         return request, error
 
     async def read_body(self, receive: Callable[..., Any]) -> Any:
-        """按已登记路由的请求体上限缓冲输入，在正文完整接收后移交临时文件，超限或断开时立即关闭当前文件。"""
+        """Buffer input according to the request body limit of the registered route.
+
+        Hand over a temporary file after the body is fully received, and close the current file immediately on overflow
+        or disconnect.
+        """
         with ExitStack() as resources:
             body = resources.enter_context(
                 tempfile.SpooledTemporaryFile(max_size=1 << 20, mode="w+b")
@@ -160,7 +164,10 @@ class ControlASGI(ASGIHandler):
         await super().send_response(response, send)
 
     async def close(self) -> None:
-        """先在有限时间内等待已经开始的响应和审计收尾，再按照应用依赖顺序关闭持有数据库引用的后台服务。"""
+        """First wait a bounded time for already-started responses and audit finishing.
+
+        Then close background services holding database references in application dependency order.
+        """
         if self.active_tasks:
             try:
                 async with asyncio.timeout(10):
@@ -183,12 +190,13 @@ class ControlASGI(ASGIHandler):
 def make_asgi_app(
     settings: Settings, db: Database, delivery: Delivery | None = None
 ) -> ControlASGI:
-    """从同一份注册表装配所有现行路径，并运行真正的 Django ASGI 请求生命周期。"""
+    """Assemble all current paths from the same registry and run the real Django ASGI request lifecycle."""
     setup_django()
     components = application_components(settings, db, delivery)
     urlconf = ModuleType("veriq_control_routes")
     active_tasks: set[asyncio.Task[Any]] = set()
-    # Django 模型模块只能在应用注册完成后载入，生产启动和多节点测试都在当前实例装配时执行这一顺序。
+    # Django model modules can only be loaded after application registration completes; production startup and
+    # multi-node tests both perform this order when assembling the current instance.
     # pylint: disable-next=import-outside-toplevel
     from srv.config.native_views import build_native_views
 
@@ -227,7 +235,10 @@ def make_asgi_app(
 
 
 class ControlServer(Server):
-    """使用调用进程的信号管理，保证同一停止路径回收其他工作进程。"""
+    """Use signal management of the calling process to ensure other worker processes are reclaimed on the same stop.
+
+    Path.
+    """
 
     def capture_signals(self) -> Any:
         return nullcontext()
@@ -239,7 +250,7 @@ class ControlServer(Server):
 
 
 def control_server(app: ControlASGI, host: str, port: int) -> ControlServer:
-    """构造 Django 控制面的 ASGI 监听器。"""
+    """Construct the ASGI listener for the Django control plane."""
     return ControlServer(
         Config(
             app,

@@ -1,4 +1,7 @@
-"""在真实资源与设备管理接口上核对私有表单来源，只有提交成功的业务变化才能作为当前员工对话中的回执。"""
+"""Verify private form origin on real resource and device management endpoints.
+
+Only business changes that succeed in submission can count as receipts in the current employee's conversation.
+"""
 
 import json
 from pathlib import Path
@@ -18,7 +21,10 @@ from srv.agent.services.agent_form_receipts import FORM_ORIGIN_HEADER
 
 
 def _example(name):
-    """按公开契约的夹具目录取现有的普通编辑器示例，资源类型和输入值在发出领域请求之前已独立确定。"""
+    """Take an existing ordinary editor example from the fixture catalog of the public contract.
+
+    The resource kind and input value are independently fixed before sending the domain request.
+    """
     catalog = Path("packages/contracts/fixtures/compatibility.json")
     return next(
         item["value"]
@@ -28,7 +34,11 @@ def _example(name):
 
 
 async def _form(client, turns, provider, capability):
-    """通过供应商协议在真实员工会话中交付目标能力的表单卡，以持久化轮次标识作为后续领域操作的私有来源。"""
+    """Deliver a form card for the target capability in the real employee conversation.
+
+    Use the provider protocol and the persisted turn identifier as the private origin for subsequent domain
+    operations.
+    """
     provider.output = {
         "reply": "Review the workspace form.",
         "workspaceForm": {"capability": capability},
@@ -37,7 +47,10 @@ async def _form(client, turns, provider, capability):
 
 
 async def _receipts(db, turn):
-    """直接按已持久化的员工轮次读取事务结果，检查数据库保存的目标、动作与修订，排除页面渲染造成的假象。"""
+    """Read the transaction result directly by the persisted employee turn.
+
+    Check the target, action, and revision saved in the database rather than relying on page rendering.
+    """
     from srv.agent.models import FormReceiptRow
 
     alias = orm_alias(db.settings)
@@ -56,7 +69,11 @@ async def _receipts(db, turn):
 
 
 async def test_fixture_form_records_writes_with_committed_revision(site):
-    """表单创建和保存只登记实际草稿修订，失效的旧保存与无关目录不产生回执，同一校验作业的重放也保持唯一。"""
+    """Form creation and saving record only actual draft revisions.
+
+    An invalidated old save and an unrelated catalog produce no receipts, and replay of the same validation
+    job stays unique.
+    """
     client, db = site
     await setup(client)
     await login(client)
@@ -95,7 +112,8 @@ async def test_fixture_form_records_writes_with_committed_revision(site):
         ("resource.validation_queued", rid, 2),
     ]
 
-    # 恢复历史安装时草稿计数可能超过三十二位，真实的新保存和对话回执都必须保留同一精确修订。
+    # On a restored historical installation the draft count may exceed 32 bits; real new saves and
+    # conversation receipts must preserve the same exact revision.
     high = 2**32 + 15
     from srv.resources.models import ResourceDraftRow
 
@@ -119,7 +137,11 @@ async def test_fixture_form_records_writes_with_committed_revision(site):
 
 
 async def test_device_form_mismatch_rolls_back_and_delivery_has_distinct_card(site):
-    """设备授权和凭据投递必须来自各自能力卡，错误卡不能留下批准或共享变更，正确回执仅含真实设备身份。"""
+    """Device authorization and credential delivery must come from their respective capability cards.
+
+    A wrong card leaves no approval or sharing change, and correct receipts contain only the real device
+    identity.
+    """
     client, db = site
     await setup(client)
     await login(client)
@@ -208,12 +230,18 @@ async def test_device_form_mismatch_rolls_back_and_delivery_has_distinct_card(si
 
 @pytest.fixture(name="dataset_deployment")
 def _deployment():
-    """使用当前测试站点独享的数据集部署注册表，在真实用户和工作区创建后只授权本次受控读取配置。"""
+    """Use the dataset deployment registry exclusive to the current test site.
+
+    Authorize only this controlled read configuration after real users and workspaces are created.
+    """
     return {}
 
 
 async def test_http_dataset_form_records_real_publication_and_copy(dataset_deployment, site):
-    """通过正式受管编译器取得连接数据集的发布回执，重复发布不再追加记录，跨资源复制只记录目标草稿标识。"""
+    """Obtain the publication receipt of a connected dataset through the formal managed compiler.
+
+    Repeated publication appends no record, and cross-resource copies record only the target draft identifier.
+    """
     client, db = site
     await setup(client)
     await login(client)
@@ -304,7 +332,11 @@ async def test_http_dataset_form_records_real_publication_and_copy(dataset_deplo
 
 
 async def test_environment_form_uses_actual_resource_kind_and_private_owner(site):
-    """同一环境写入必须匹配环境卡以及当前用户，即使另一个表单来自同一会话，错误来源也不能提交资源或其回执。"""
+    """The same environment write must match the environment card and the current user.
+
+    Even if another form comes from the same conversation, a wrong origin cannot submit the resource or its
+    receipt.
+    """
     client, db = site
     await setup(client)
     await login(client)

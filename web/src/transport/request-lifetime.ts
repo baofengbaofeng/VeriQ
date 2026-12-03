@@ -1,5 +1,6 @@
 /**
- * 用真实挂载效果管理会话请求所有权，React 严格模式重放后使用同一界面的新控制器，旧回调仍保留自己的取消信号。
+ * Real mount effects manage session request ownership; after React Strict Mode replay the same
+ * screen uses a new controller while old callbacks keep their own cancellation signal.
  */
 import { useEffect, useState } from "react";
 import { inheritAgentFormSignal } from "./agent-form-origin";
@@ -7,7 +8,8 @@ import { inheritAgentFormSignal } from "./agent-form-origin";
 type Lifetime = { parent?: AbortSignal; signal: AbortSignal; generation: number };
 
 /**
- * 返回已提交的存活信号，调用方在父级切换或首次效果设置前不挂载查询。代次可用于重建持有旧信号的查询视图。
+ * Returns the committed lifetime signal; callers do not mount queries until the first effect
+ * sets it or the parent changes. The generation can rebuild a query view holding an old signal.
  */
 export function useRequestLifetime(parent?: AbortSignal): Lifetime | undefined {
     const [lifetime, setLifetime] = useState<Lifetime>();

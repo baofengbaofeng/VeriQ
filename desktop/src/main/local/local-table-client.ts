@@ -1,17 +1,20 @@
 import { Worker } from "node:worker_threads";
 
 /**
- * 请求序号只用于同一宿主进程中配对工作线程回包，持有者由宿主从窗口及当前授权构造并随操作传递。
+ * The request sequence number is used only to pair worker replies within the same host process, and the holder is
+ * constructed by the host from the window and current authorization and passed with the operation.
  */
 export type LocalTableRequest = { id: number; owner: string; input: unknown };
 /**
- * 回包只包含当前操作的结果或稳定错误码，宿主在发布前核对请求序号与所属线程，避免旧结果跨范围返回。
+ * A reply contains only the current operation's result or a stable error code, and the host verifies the request
+ * sequence number and owning thread before publishing, preventing an old result from crossing scopes.
  */
 export type LocalTableReply = { id: number; data: unknown } | { id: number; error: string };
 type Pending = { resolve(value: unknown): void; reject(error: Error): void };
 
 /**
- * 仅转移请求独占的完整缓冲区，宿主无需重组行对象，带偏移的兼容输入不会使其它视图失效。
+ * Only the complete buffer exclusively owned by the request is transferred, so the host need not reassemble row objects
+ * and a compatible input with an offset does not invalidate other views.
  */
 function rowTransfer(input: unknown): ArrayBuffer[] {
     const rows = input && typeof input === "object" && "rows" in input ? input.rows : undefined;
@@ -24,7 +27,8 @@ function rowTransfer(input: unknown): ArrayBuffer[] {
 }
 
 /**
- * 主进程只传递已校验的作用域身份，工作线程独占临时表和查询运算，旧作用域的未完成结果不得返回窗口。
+ * The main process passes only the verified scope identity, the worker exclusively owns temporary tables and query
+ * operations, and unfinished results from an old scope must not return to the window.
  */
 export class LocalTableClient {
     private worker: Worker | undefined;
@@ -52,7 +56,8 @@ export class LocalTableClient {
     }
 
     /**
-     * 新作用域等待旧工作线程退出后才启动，切换前已排队但尚未发送的请求同样失去对结果的发布权。
+     * A new scope starts only after the old worker exits, and requests already queued but not yet sent before the
+     * switch likewise lose the right to publish results.
      */
     async dispatch(owner: string, input: unknown): Promise<unknown> {
         const scope = this.scope;
@@ -72,7 +77,8 @@ export class LocalTableClient {
     }
 
     /**
-     * 工作区、登录状态及窗口失效时终止旧表的工作线程，回到原范围也必须重新创建上下文和修订号。
+     * When the workspace, sign-in state, or window becomes invalid, terminate the old table's worker; returning to the
+     * original scope must recreate the context and revision number.
      */
     clear(): void {
         this.scope++;

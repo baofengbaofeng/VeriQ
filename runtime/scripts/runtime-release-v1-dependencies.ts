@@ -26,10 +26,13 @@ import { observeRuntimeCommand } from "./runtime-release-builds.ts";
 import type { RuntimeV1Material } from "./runtime-release-v1.ts";
 
 /**
- * 原生 v1 依赖准备使用原 pnpm 锁和独立固定工具包，在本轮独占目录真正执行离线冻结生产安装；只输出普通物理布局和实际解析
- * 证据，不制造 Darwin 的 DependenciesReceipt 或借本机平台改写 Mac Expe
- * cted。pnpmPackage 完整绑定工具包，compilerImplementation 绑定 C04 发射器真实加载的 TypeScript 实现及清单，store 只提
- * 供原锁 integrity 允许的离线包体。
+ * Native v1 dependency preparation uses the original pnpm lock and the independent fixed tool package
+ * to genuinely perform the offline frozen production install in this run's exclusive directory. It
+ * outputs only the regular physical layout and real resolution evidence, neither fabricating a
+ * Darwin DependenciesReceipt nor rewriting Mac Expected from the local platform. pnpmPackage fully
+ * binds the tool package, compilerImplementation binds the TypeScript implementation and manifest
+ * actually loaded by the C04 emitter, and store provides only offline package bodies allowed by the
+ * original lock integrity.
  */
 export type RuntimeV1DependencyPreparation = Readonly<{
     pnpmCli: string;
@@ -39,9 +42,13 @@ export type RuntimeV1DependencyPreparation = Readonly<{
 }>;
 
 /**
- * 依赖准备结果只描述本次真实生成并完整枚举的生产包树以及独立证据引用，不能作为外部材料来源批准；生成树由调用者继续拥有
- * ，最终 v1 manifest 和外层审核仍分别处理完整性与发行身份。
- * 文件路径相对 node_modules 根，source/lock/tool 事实和解析结果留在候选外层 evidence，工具缓存与安装临时树不进入产品。
+ * The dependency-preparation result describes only this run's genuinely generated and fully
+ * enumerated production package tree plus independent evidence references and cannot serve as
+ * external-material source approval. The caller continues to own the generated tree, and the final
+ * v1 manifest and outer review still handle integrity and release identity separately.
+ * File paths are relative to the node_modules root, source/lock/tool facts and resolution results
+ * remain in the candidate's outer evidence, and tool caches and installation scratch trees never
+ * enter the product.
  */
 export type RuntimeV1DependencyResult = Readonly<{
     material: RuntimeV1Material;
@@ -50,9 +57,12 @@ export type RuntimeV1DependencyResult = Readonly<{
 }>;
 
 /**
- * 构建输入观察在 Windows 不套用没有 Unix 意义的 mode 写位，但仍持有无链接普通文件并核设备、inode、链接数、时间、长度和
- * 原始摘要；这项适配只供本轮源码、工具和包体，不进入私有凭据或运行时 ACL 路径。
- * Linux 完整沿用 C04 原观察器，Windows 的原生私有文件政策没有被放宽或替代。
+ * Windows build-input observation does not apply a mode write bit that has no Unix meaning, but
+ * still holds a link-free regular file and checks device, inode, link count, time, length, and raw
+ * digest. This adaptation serves only this run's source, tools, and package bodies and does not
+ * enter private credential or runtime ACL paths.
+ * Linux fully reuses the original C04 observer, and the Windows native private-file policy is
+ * neither relaxed nor replaced.
  */
 class NativeBuildFiles extends DependencyFiles {
     private readonly nativeObserved = new Map<string, { identity: BigIntStats; digest?: string }>();
@@ -119,9 +129,12 @@ class NativeBuildFiles extends DependencyFiles {
 }
 
 /**
- * 两次持有观察比较完整文件身份，不能只因摘要相同就接受已经替换的源码或安装材料；本轮工作根由调用者独占，这个检测不宣称
- * 同用户恶意并发修改下的原子整树隔离能力。目录变动只在安装和工作区投影完成后开始记录，正常生产动作不会被误认成外部篡改
- * 。
+ * Two held observations compare complete file identity, and a replaced source or installation
+ * material is not accepted merely because the digest matches. This run's work root is exclusively
+ * owned by the caller, and this check claims no atomic whole-tree isolation against malicious
+ * same-user concurrent modification. Directory changes start being recorded only after install and
+ * workspace projection complete, so normal production actions are not mistaken for external
+ * tampering.
  */
 function same(a: BigIntStats, b: BigIntStats): boolean {
     return ["dev", "ino", "mode", "nlink", "size", "mtimeNs", "ctimeNs"].every(
@@ -130,9 +143,11 @@ function same(a: BigIntStats, b: BigIntStats): boolean {
 }
 
 /**
- * 原生路径包含关系使用宿主 relative 后转成可移植组件，Windows 盘符、大小写或分隔符不会被固定斜线前缀误判；真实包查找和
- * observer 归属随后仍要命中实际普通目录与已观察清单。
- * 返回值只服务同一独占根内的路径映射，不成为读取外部文件的能力。
+ * Native path containment uses host relative and then converts to portable components, so a Windows
+ * drive letter, case, or separator is not misjudged by a fixed slash prefix. Real package lookup and
+ * observer ownership must still hit actual regular directories and observed manifests afterward.
+ * The return value serves only path mapping inside the same exclusive root and does not become an
+ * ability to read external files.
  */
 function inside(root: string, path: string): string | null {
     const result = nativeRelative(root, path).replaceAll("\\", "/");
@@ -140,10 +155,12 @@ function inside(root: string, path: string): string | null {
 }
 
 /**
- * 外部工具库存核对全量文件和原始摘要，不能只固定一个转发 CLI 而允许 pnpm dist 实现被替换；完整工具包由独立任务准备，生
- * 产步骤只读取且在实际命令结束后再次验证同一事实集合。
- * Unix 执行位不作为 Windows 可信身份，跨平台共同绑定路径、长度与 SHA256，实际 loader 的版本输出也要逐字匹配固定 pnpm 版
- * 本。
+ * External tool inventory checks the full file set and raw digests; fixing only a forwarding CLI
+ * while allowing the pnpm dist implementation to be replaced is not allowed. The complete tool
+ * package is prepared by an independent job, and production steps only read it and re-verify the
+ * same fact set after the actual command finishes.
+ * A Unix execute bit is not a Windows trusted identity; the platforms jointly bind path, length,
+ * and SHA256, and the actual loader's version output must match the fixed pnpm version verbatim.
  */
 async function pinnedTool(material: RuntimeV1Material): Promise<void> {
     await admitReleaseRoot(material.root);
@@ -157,9 +174,12 @@ async function pinnedTool(material: RuntimeV1Material): Promise<void> {
 }
 
 /**
- * 空缺可选包必须由原锁中该精确包版本的 os/cpu 声明证明不适用当前真实目标，不能把安装缺失解释成任意 optional 成功；
- * optional peer 只记录实际物理查找缺失，普通依赖与 required peer
- * 永远不能省略。这里只复用 C04 的固定锁块解析，不实现另一个 YAML 或 exports 解释器，遇到不支持的标量结构保持失败。
+ * A missing optional package must be proven inapplicable to the current real target by the os/cpu
+ * declaration of that exact package version in the original lock; installation absence cannot be
+ * interpreted as arbitrary optional success. An optional peer only records a real physical lookup
+ * miss, and regular dependencies and required peers can never be omitted. This only reuses C04's
+ * fixed lock-block parsing, implements no other YAML or exports interpreter, and remains a failure
+ * on an unsupported scalar structure.
  */
 function excludedOptional(lock: ReturnType<typeof lockSections>, alias: string, requested: string): unknown {
     const key = `${alias}@${requested}`,
@@ -192,9 +212,13 @@ function excludedOptional(lock: ReturnType<typeof lockSections>, alias: string, 
 }
 
 /**
- * v1 输出沿用原 hoisted 安装域映射，嵌套 node_modules 保留物理位置与 peer 上下文，源码工作区别名已在受控安装投影阶段替
- * 换为普通生成包；不同原域映射同一目的根时明确拒绝而不按名字或版本去重。
- * 只允许 Runtime 及合同和 SDK 的依赖安装域，其它工作区不能成为独立执行根的隐式依赖来源。
+ * v1 output follows the original hoisted installation-domain mapping; nested node_modules keep their
+ * physical location and peer context, and source-workspace aliases were already replaced with
+ * regular generated packages during the controlled installation projection. Different original
+ * domains mapping to the same destination root are rejected explicitly rather than deduplicated by
+ * name or version.
+ * Only the dependency installation domains of the Runtime, contracts, and SDK are allowed; another
+ * workspace cannot become an implicit dependency source for an independent execution root.
  */
 function outputRoot(physical: string): string {
     if (physical.startsWith("node_modules/")) return physical;
@@ -206,10 +230,14 @@ function outputRoot(physical: string): string {
 }
 
 /**
- * 依赖准备只在真实 Linux/Windows x64 宿主运行，源码、工具与原锁均由外层独立身份固定；安装成功后才生成工作区 JS、采集物
- * 理观察、选择可达闭包并在最终无链接布局中实际调用目标 Node 的两种解析器。任何关闭未知、
- * 超时、截断或失败立即停止后续安装树观察，保留本轮自有根，不生成成功收据或把候选包正文执行当作解析证明。调用者已经构建
- * entry/execution，因此根导入取真实输出 AST，额外固定根 tsx 与原 C04 一致。
+ * Dependency preparation runs only on a real Linux/Windows x64 host, with source, tools, and the
+ * original lock fixed by outer independent identities. Only after a successful install does it
+ * generate workspace JS, collect physical observations, select the reachable closure, and actually
+ * invoke both target Node resolvers in the final link-free layout. Any unknown close, timeout,
+ * truncation, or failure immediately stops later installation-tree observation, retains this run's
+ * self-owned root, and neither generates a success receipt nor treats candidate package-body
+ * execution as resolution proof. The caller has already built entry/execution, so root import uses
+ * the real output AST, with the extra fixed root tsx consistent with the original C04.
  */
 export async function prepareRuntimeV1Dependencies(
     options: Readonly<{
@@ -278,8 +306,10 @@ export async function prepareRuntimeV1Dependencies(
     for (const path of [installation, generatedRoot, layoutRoot]) await mkdir(path, { mode: 0o700 });
     for (const ref of source.files)
         await copyReleaseFile(join(options.sourceRoot, ref.path), installation, ref.path, ref, 0o644);
-    // 当前实际宿主实现也必须匹配独立源码绑定，不能只复制一份伪造同形实现到 installation；导入工具及发射器随后继续用
-    // held 输入记录真实执行源码和 TypeScript 文件身份。
+    // The current actual host implementation must also match the independent source binding; copying
+    // only a forged same-shape implementation into installation is not allowed. The import tool and
+    // emitter then continue to record the real execution source and TypeScript file identity through
+    // held input.
     for (const path of source.files.filter((file) =>
         /^runtime\/scripts\/runtime-(?:release-(?:v1|files|builds)|workspace-packages|dependency-)/.test(file.path),
     )) {
@@ -350,8 +380,10 @@ export async function prepareRuntimeV1Dependencies(
         throw new Error("RUNTIME_V1_TYPESCRIPT_IMPLEMENTATION_MISMATCH");
     const workspaceOrigins = new Map<string, string>(),
         linkEvidence: unknown[] = [];
-    // pnpm 在 Windows 使用绝对 junction，旧 observer 只接受可移植链接文本；这里只在已关闭安装的自有投影中移除确指原始绑
-    // 定工作区的链接并复制普通生成包，原始源码、锁和工具目录从不修改。
+    // pnpm uses absolute junctions on Windows, while the old observer accepts only portable link
+    // text. This removes, only inside the self-owned projection of the closed installation, links
+    // that specifically point at the original bound workspace and copies regular generated packages;
+    // original source, lock, and tool directories are never modified.
     let projectionMembers = 0;
     const normalize = async (path: string, stack: readonly string[] = []): Promise<void> => {
         if (++projectionMembers > 40000 || path.split("/").length > 64) throw new Error("RUNTIME_V1_DEPENDENCY_LIMIT");
@@ -399,8 +431,10 @@ export async function prepareRuntimeV1Dependencies(
                     })
                 )?.isDirectory()
             ) {
-                // 工作区自身安装域的嵌套依赖不能因替换 alias 丢失；逐节点复制该有限子树，已知工作区链接递归投影，循环或
-                // 未知目录链接明确拒绝而不跟随到外部。
+                // Nested dependencies of the workspace's own installation domain must not be lost
+                // when replacing an alias; this finite subtree is copied node by node, known workspace
+                // links are recursively projected, and a cycle or unknown directory link is rejected
+                // explicitly instead of followed outside.
                 const cloneBase = `${endpoint}/node_modules`,
                     projectedBase = `${path}/node_modules`;
                 const clone = async (
@@ -799,7 +833,7 @@ export async function prepareRuntimeV1Dependencies(
                 const base = posix.dirname(path),
                     runner = posix.relative(base, "roles/runner/veriq_runner.exe").replaceAll("/", "\\"),
                     target = posix.relative(base, bin.targetPath).replaceAll("/", "\\");
-                // biome-ignore lint/suspicious/noControlCharactersInRegex: 有意拒绝控制字符与 DEL 路径输入的安全校验
+                // biome-ignore lint/suspicious/noControlCharactersInRegex: reject control characters and DEL path input
                 if (/[\x00-\x1f%!^&()]/.test(runner + target)) throw new Error("RUNTIME_V1_BIN_CMD_PATH_UNSUPPORTED");
                 await writeReleaseBytes(
                     layoutRoot,
@@ -813,8 +847,10 @@ export async function prepareRuntimeV1Dependencies(
             } else await chmod(join(layoutRoot, path), 0o755);
         }
     }
-    // 两种实际 Node 解析都作用于最终普通布局，入口和执行文件只复制原始已构建字节；边 witness 可以尝试真实
-    // bin/package.json 子路径，但所有失败保留，不猜测被 exports 阻止的路径已经成功。
+    // Both actual Node resolutions operate on the final regular layout, and entry and execution files
+    // copy only the original build bytes. An edge witness may try the real bin/package.json
+    // subpath, but all failures are retained; a path blocked by exports is not guessed to have
+    // succeeded.
     for (const kind of ["entry", "execution"] as const) {
         const inventory = await inventoryReleaseTree(
             join(options.runtimeRoot, kind),

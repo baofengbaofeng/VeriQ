@@ -1,4 +1,8 @@
-"""让员工一次审阅同一空间内相互独立的资源草稿，依赖仍引用已发布版本，各项写入和确认回执共用原有事务。"""
+"""Let employees review independent resource drafts in one workspace at once.
+
+Dependencies still reference published versions, and each write and confirmation receipt share the
+original transaction.
+"""
 
 from typing import Any
 
@@ -15,7 +19,10 @@ RESOURCE_BATCH_ACTION = "SAVE_RESOURCE_DRAFTS"
 
 
 def _items(value: object) -> list[dict[str, Any]]:
-    """按整组序列化字节、数量和公开契约限制全文；同一资源标识或同一类型的键只能出现一次，消除执行顺序歧义。"""
+    """Limit the whole payload by serialized bytes, count, and the public contract.
+
+    A resource ID or same-kind key may appear only once, eliminating execution-order ambiguity.
+    """
     try:
         if not isinstance(value, dict) or len(canonical_bytes(value)) > MAX_RESOURCE_PROPOSAL_BYTES:
             raise ValueError
@@ -36,7 +43,10 @@ def _items(value: object) -> list[dict[str, Any]]:
 
 
 def resource_batch_tool(handler: ToolHandler) -> AgentTool:
-    """沿用单项模型草稿的有界文档描述和公用标识约束，工具只能产生审阅卡，模型调用本身不修改任何草稿。"""
+    """Reuse the bounded document description and shared ID constraints of single model drafts.
+
+    The tool only produces review cards; the model call itself does not modify any draft.
+    """
     defs = _schema()["$defs"]
     definitions = {
         key: defs[key]

@@ -1,1 +1,4 @@
-"""VeriQ 员工 MCP 协议入口从已校验清单构建工具目录，并以当前员工身份调用对应业务操作。"""
+"""The VeriQ employee MCP protocol entry builds the tool catalog from the validated manifest.
+
+It calls the corresponding business operations under the current employee identity.
+"""

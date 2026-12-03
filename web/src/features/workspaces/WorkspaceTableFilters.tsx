@@ -1,5 +1,6 @@
 /**
- * 成员与邀请表将筛选归入同一个键盘菜单，业务页继续拥有已选条件、查询范围和分页重置行为。
+ * The member and invitation tables group filters into one keyboard menu, while the business page still owns the
+ * selected conditions, query scope, and page-reset behavior.
  */
 import { useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -8,7 +9,8 @@ import { Button } from "../../components";
 import { tx } from "../../i18n/locale";
 
 /**
- * 单选和多选分别保存条件，业务页提供当前语言的标签和真实查询使用的选项值，菜单只负责展示与选取。
+ * Single-select and multi-select store conditions separately; the business page provides current-language labels
+ * and the option values used by real queries, while the menu only presents and selects them.
  */
 type WorkspaceFilter = {
     label: string;
@@ -19,7 +21,8 @@ type WorkspaceFilter = {
 );
 
 /**
- * 一张表只显示一组筛选与查看全部入口，下载仍由共享表格按当前可见范围及权限控制，不受弹出菜单影响。
+ * One table shows only one filter group and one see-all entry; downloads are still controlled by the shared table
+ * according to the current visible range and permissions, unaffected by the popup menu.
  */
 export function WorkspaceTableFilters({
     filters,
@@ -44,7 +47,8 @@ export function WorkspaceTableFilters({
         const view = button?.ownerDocument.defaultView;
         if (!open || !view) return;
         /**
-         * 在 Radix 的文档监听之前处理本菜单树的退出键，关闭一层并还原焦点。其它窗格的按键保持原有行为。
+         * Handle the Escape key for this menu tree before Radix's document listener, closing one level and
+         * restoring focus. Keys from other panes keep their existing behavior.
          */
         function closeLevel(event: KeyboardEvent) {
             const { target } = event;
@@ -116,7 +120,8 @@ export function WorkspaceTableFilters({
 }
 
 /**
- * 分类的标签、已选摘要和子菜单共用同一份筛选状态，角色选项和单选选项继续使用对应的菜单语义。
+ * The category label, selected summary, and submenu share one filter state; role options and single-select options
+ * continue to use their corresponding menu semantics.
  */
 function FilterSection({
     filter,
@@ -169,7 +174,8 @@ function FilterSection({
 }
 
 /**
- * 选项选中后保留弹层，便于相继组合多项条件。角色可以独立开关，单选组则互斥并允许回到全部。
+ * Selecting an option keeps the popup open so multiple conditions can be combined in succession. Roles can be
+ * toggled independently, while single-select groups are mutually exclusive and allow returning to all.
  */
 function FilterOptions({ filter }: { filter: WorkspaceFilter }) {
     const check = (

@@ -1,7 +1,7 @@
-"""操作员批准引擎清单读取器校验 ApprovedEngineInventoryV1，要求 engineVersion 唯一完整发行。必备
-package/lock/dependencies/compiler.tgz；
+"""The operator-approved engine inventory reader validates ApprovedEngineInventoryV1.
 
-生成源码路径不得标为批准发行。
+It requires a unique complete release per engineVersion with package/lock/dependencies/compiler.tgz.
+Generated source paths must not be marked as approved releases.
 """
 
 import json
@@ -22,16 +22,24 @@ _HTTP_COMPONENTS = (("compilerHttpDatasets", "1.0"), ("runnerSdkHttpDatasets", "
 
 
 class ApprovedEngines:
-    """加载批准清单，require 返回引擎描述与规范哈希，ApprovedEngines 路径必须遵守 Workspace 作用域。"""
+    """Load the approved inventory; require returns the engine description and canonical hash.
+
+    ApprovedEngines paths must obey Workspace scope.
+    """
 
     def __init__(self, settings: Settings, raw: bytes | None = None):
-        """记录路径或预载 raw，便于测试注入而不读盘，ApprovedEngines.__init__ 路径必须遵守 Workspace 作用域。"""
+        """Record the path or preloaded raw bytes for test injection without disk reads.
+
+        The ApprovedEngines.__init__ path must obey Workspace scope.
+        """
         self.path = settings.approved_engine_inventory_path
         self.raw = raw
 
     def require(self, version: str) -> tuple[dict[str, Any], str]:
-        """匹配唯一引擎版本并检查文件白名单，错误归一 ENGINE_NOT_APPROVED，ApprovedEngines.require 路径必须遵守
-        Workspace 作用域。
+        """Match the unique engine version and check the file allowlist.
+
+        Errors normalize to ENGINE_NOT_APPROVED; the ApprovedEngines.require path must obey Workspace
+        scope.
         """
         try:
             if not self.path:
@@ -81,10 +89,12 @@ class ApprovedEngines:
         *,
         inventory_hash: str | None = None,
     ) -> dict[str, Any]:
-        """校验受管编译的批准发行是否覆盖冻结任务的联网要求，完成时先核对所提交的库存散列再判定组件能力。
+        """Check whether the managed compilation's approved release covers the frozen task's connected requirements.
 
-        静态数据要求编译器和 SDK 同时支持联网格式，HTTP 在此基础上还要求两个组件的实时读取协议。
-        无数据任务仍可使用缺少这些可选声明的旧发行。
+        On completion, first verify the submitted inventory hash before deciding component
+        capabilities. Static data requires both compiler and SDK to support the connected format; HTTP
+        additionally requires both components' live-read protocol. Tasks without data may still use
+        an old release lacking these optional declarations.
         """
         engine, approved_hash = self.require(version)
         if inventory_hash is not None and inventory_hash != approved_hash:
@@ -99,7 +109,10 @@ class ApprovedEngines:
 def supports_validation(
     engine: Mapping[str, object], required_capabilities: Mapping[str, object]
 ) -> bool:
-    """按任务冻结的数据协议检查批准库存中的编译器和 SDK 声明，两个组件都具备所需能力才能接单。"""
+    """Check compiler and SDK declarations in the approved inventory against the task's frozen data protocol.
+
+    A job is accepted only when both components have the required capabilities.
+    """
     components: tuple[tuple[str, str], ...] = ()
     if required_capabilities.get("httpDatasets"):
         components = _CONNECTED_COMPONENTS + _HTTP_COMPONENTS

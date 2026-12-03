@@ -1,4 +1,8 @@
-"""在现行数据库读取和编写工作区执行计划，配置先核对冻结选择，修订写入及归档复用安装事务。"""
+"""Read and write workspace execution plans in the current database.
+
+Configuration first checks the frozen selection; revision writes and archiving reuse the
+installation transaction.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -27,7 +31,10 @@ from srv.workspaces.native_access import authorize_workspace
 
 
 class PlanWrite(RequestSerializer[Any]):
-    """计划正文包含冻结资源选择、运行设备、矩阵与重叠策略，更新时按现行修订判断是否可以覆盖。"""
+    """The plan body contains frozen resource selection, run devices, matrix, and overlap policy.
+
+    Updates use the current revision to decide whether overwriting is allowed.
+    """
 
     name = serializers.CharField(trim_whitespace=False)
     suiteVersionId = serializers.CharField(trim_whitespace=False)
@@ -42,7 +49,11 @@ class PlanWrite(RequestSerializer[Any]):
 
 
 class PlanArchive(RequestSerializer[Any]):
-    """计划归档只接收员工观察到的修订，领域层验证匹配后推进修订并保留历史计划业务编号。"""
+    """Plan archive accepts only the revision the employee observed.
+
+    After the domain layer confirms a match, advance the revision and keep the historical plan
+    business ID.
+    """
 
     revision = serializers.IntegerField()
 
@@ -53,10 +64,16 @@ def _current_plan(request: Request, workspace_id: str, plan_id: str) -> Executio
 
 
 class PlanCollection(NativeAPIView):
-    """工作区授权后的计划目录在数据库搜索名称、修订、重叠策略和状态，创建使用相同配置校验。"""
+    """The authorized workspace plan catalog searches names, revisions, overlap policy, and state in the database.
+
+    Creation uses the same configuration validation.
+    """
 
     def get(self, request: Request, workspace_id: str) -> Response:
-        """核对工作区查看权限，按名称、归档及搜索条件筛选计划，返回按业务编号排序的页和匹配总数。"""
+        """Check workspace view permission and filter plans by name, archive, and search.
+
+        Return the page ordered by business ID and the match total.
+        """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
@@ -70,37 +87,61 @@ class PlanCollection(NativeAPIView):
         return Response(page.result([plan_representation(plan) for plan in rows], count))
 
     def post(self, request: Request, workspace_id: str) -> Response:
-        """从公开计划正文解析执行选择，经当前工作区编辑权限和领域引用校验后创建新的持久计划。"""
+        """Parse the execution selection from the public plan body.
+
+        After checking current workspace edit permission and domain references, create the new
+        persistent plan.
+        """
         return _save_plan(
             request, self.body(request, "ExecutionPlanWrite", PlanWrite), workspace_id
         )
 
 
 class ResolvePlan(NativeAPIView):
-    """对指定工作区预先验证计划的资源版本和设备选择，让编辑入口在提交前获得可用的解析结果。"""
+    """Prevalidate the plan's resource versions and device selection for the given workspace.
+
+    The edit entry receives a usable resolution result before submission.
+    """
 
     def post(self, request: Request, workspace_id: str) -> Response:
-        """按实际计划写入规则检查员工权限与选择项，返回解析状态以供提交，保留现有计划和序号。"""
+        """Check employee permission and selection items using the actual plan write rules.
+
+        Return the resolution state for submission, preserving the existing plan and sequence number.
+        """
         return _save_plan(
             request, self.body(request, "ExecutionPlanWrite", PlanWrite), workspace_id, resolve=True
         )
 
 
 class PlanDetail(NativeAPIView):
-    """按已授权工作区处理精确计划读取、并发修订写入及逻辑归档，共用现行计划及审计边界。"""
+    """Handle exact plan reads, concurrent revision writes, and logical archiving by authorized workspace.
+
+    Current plan and audit boundaries are shared.
+    """
 
     def get(self, request: Request, workspace_id: str, plan_id: str) -> Response:
-        """核对计划与工作区的对应关系及员工查看权，再输出当前修订、归档状态和已保存的执行选择。"""
+        """Check the plan-workspace correspondence and employee view permission.
+
+        Emit the current revision, archive state, and saved execution selection.
+        """
         return Response(plan_representation(_current_plan(request, workspace_id, plan_id)))
 
     def put(self, request: Request, workspace_id: str, plan_id: str) -> Response:
-        """以当前工作区计划编号绑定保存正文，复核要求的修订、冻结资源选择及请求内的设备资格。"""
+        """Bind the save body to the current workspace plan ID.
+
+        Recheck the required revision, frozen resource selection, and device eligibility in the
+        request.
+        """
         return _save_plan(
             request, self.body(request, "ExecutionPlanWrite", PlanWrite), workspace_id, plan_id
         )
 
     def delete(self, request: Request, workspace_id: str, plan_id: str) -> Response:
-        """要求当前计划修订及工作区编辑权限，登记逻辑归档、推进修订并在同一事务记录业务审计。"""
+        """Require the current plan revision and workspace edit permission.
+
+        Register the logical archive, advance the revision, and record the business audit in the same
+        transaction.
+        """
         data = self.body(request, "ExecutionPlanArchive", PlanArchive)
         authorize_workspace(request, workspace_id, Permission.EDIT, write=True)
         plan = _current_plan(request, workspace_id, plan_id)
@@ -135,7 +176,10 @@ def _save_plan(
 
 
 def execution_plan_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将计划目录、创建、解析与选择详情的读取写入装配为公布的方法，各路由沿用同一工作区边界。"""
+    """Assemble plan catalog, creation, resolution, and detail read/write as published methods.
+
+    Each route reuses the same workspace boundary.
+    """
     collection, detail = PlanCollection.as_view(), PlanDetail.as_view()
     return {
         ("execution-plans", "GET"): collection,

@@ -1,4 +1,7 @@
-"""冻结执行角色到可用的认证适配器和凭据版本。浏览器单点登录还需校验目标环境的来源，以防把身份交给另一站点。"""
+"""Freeze the mapping from execution roles to usable auth adapters and credential versions.
+
+Browser single sign-on must also verify the target environment's origin to avoid handing identity to another site.
+"""
 
 from typing import Any
 from urllib.parse import urlsplit
@@ -8,7 +11,11 @@ from srv.core.problem import Problem
 
 
 def uses_browser_sso(role: dict[str, Any], adapters: list[dict[str, Any]]) -> bool:
-    """按角色固定的适配器版本确定认证模式，同一环境内未选中的其他角色不参与当前证据和浏览器能力判断。"""
+    """Determine the authentication mode from the adapter version fixed to the role.
+
+    Other unselected roles in the same environment do not participate in current evidence or browser capability
+    decisions.
+    """
     return any(
         item["versionId"] == role["authAdapterVersionId"]
         and item["configuration"]["kind"] == "BROWSER_SSO"
@@ -17,7 +24,10 @@ def uses_browser_sso(role: dict[str, Any], adapters: list[dict[str, Any]]) -> bo
 
 
 def _base_origin(url: str) -> str | None:
-    """把业务页面和身份验证接口的基址还原为来源，保留非默认端口并拒绝包含用户信息的无效或不完整地址。"""
+    """Reduce business page and identity verification endpoint base URLs to origins, preserving non-default ports.
+
+    Rejecting invalid or incomplete addresses containing user info.
+    """
     try:
         parts = urlsplit(url)
         port = parts.port
@@ -33,7 +43,11 @@ def _base_origin(url: str) -> str | None:
 
 
 def validate_browser_sso_scope(environment: dict[str, Any], adapters: list[dict[str, Any]]) -> None:
-    """环境冻结和派单均复查浏览器身份站点，区分可获得账号密码的登录端与只接收回跳或会话的业务来源。"""
+    """Re-check browser identity sites at both environment freezing and dispatch.
+
+    Distinguishing login endpoints that can obtain account passwords from business origins that only receive redirects
+    or sessions.
+    """
     fixture = environment.get("fixtureIdentity")
     if fixture and uses_browser_sso(fixture, adapters):
         raise Problem(422, "SSO_FIXTURE_UNSUPPORTED", "Fixture identity requires an HTTP adapter")

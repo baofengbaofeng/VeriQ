@@ -1,4 +1,8 @@
-"""桌面安装验收使用独立回环授权服务签发真实 JWT 并校验 PKCE，合成员工只在夹具中选择，生产资源鉴权不被替换。"""
+"""Desktop installation acceptance uses an independent loopback authorization service.
+
+It issues real JWTs and verifies PKCE; synthetic employees are selected only in the fixture, and production
+resource authorization is not replaced.
+"""
 
 import asyncio
 import base64
@@ -23,11 +27,17 @@ from srv.persistence.django_orm import run_orm_transaction
 
 
 class MissingArgument(ValueError):
-    """将缺少必填参数的客户端错误和夹具内部缺少授权记录的异常分开，保持两类错误原有响应状态。"""
+    """Separate client errors for missing required parameters from fixture-internal missing-grant exceptions.
+
+    Keep the original response status for both error classes.
+    """
 
 
 def argument(parameters: dict[str, list[str]], name: str) -> str:
-    """保留重复参数取末值及去除首尾空格的行为，缺少必填字段时向上报告明确的请求参数错误。"""
+    """Keep taking the last value for duplicate parameters and trimming surrounding whitespace.
+
+    When a required field is missing, report a clear request-parameter error upward.
+    """
     values = parameters.get(name)
     if values is None:
         raise MissingArgument(name)
@@ -35,7 +45,10 @@ def argument(parameters: dict[str, list[str]], name: str) -> str:
 
 
 class DesktopOAuth:
-    """验收授权服务独立监听固定测试端口，授权家族、原始交互时间与上游撤销状态均由服务端夹具持有。"""
+    """The acceptance authorization service listens independently on a fixed test port.
+
+    Grant families, original interaction times, and upstream revocation state are held by the server fixture.
+    """
 
     def __init__(self, port=18892, *, probe_key: str | None = None):
         self.probe_key = probe_key
@@ -61,7 +74,10 @@ class DesktopOAuth:
         )
 
     async def probe_session(self, request: Request) -> Response:
-        """将真实请求摘要匹配到签发令牌并固定，用该原令牌请求真实平台，再分别核对同一授权的两个撤销位置。"""
+        """Match the real request digest to an issued token and pin it, then request the real platform with that token.
+
+        Verify the two revocation locations for the same grant separately.
+        """
         supplied = request.header("X-VeriQ-OAuth-Probe")
         if not self.probe_key or not compare_digest(supplied.encode(), self.probe_key.encode()):
             return Response(status=404)
@@ -117,13 +133,20 @@ class DesktopOAuth:
         )
 
     async def start(self, alias: str, platform_origin: str) -> None:
-        """仅夹具授权端点查询既有验收账号并映射 UUID，平台仍通过正式签名、实时 introspection 与共享会话校验请求。"""
+        """Only the fixture authorization endpoint queries the existing acceptance account and maps its UUID.
+
+        The platform still validates requests through official signatures, live introspection, and shared sessions.
+        """
         self.alias = alias
         self.platform_origin = platform_origin
         await self.server.start()
 
     async def respond(self, request: Request) -> Response:
-        """按 HTTP 方法分派授权夹具请求，在读取参数失败时返回客户端错误，未预期的验收断言仍交给监听器报告。"""
+        """Dispatch authorization fixture requests by HTTP method.
+
+        A parameter-read failure returns a client error, while unexpected acceptance assertions are still
+        reported by the listener.
+        """
         try:
             if request.method == "GET":
                 return await self.get(request)
@@ -134,7 +157,10 @@ class DesktopOAuth:
         return Response(status=405)
 
     async def get(self, request: Request) -> Response:
-        """提供发行者发现、验签公钥和浏览器授权跳转，并校验回调与 PKCE 参数后向夹具账号签发单次授权码。"""
+        """Provide issuer discovery, verification keys, and the browser authorization redirect.
+
+        After validating callback and PKCE parameters, issue a single-use authorization code to the fixture account.
+        """
         if request.path == "/.well-known/openid-configuration":
             return Response(
                 {
@@ -186,7 +212,8 @@ class DesktopOAuth:
         uid = await run_orm_transaction(self.alias, employee_id)
         assert uid
         self.settings.subjects["desktop-admin"] = uid
-        # 资源侧撤销屏障使用微秒，新的交互跨越当前秒后签发，不能把刷新时间伪装成重新登录时间。
+        # The resource-side revocation barrier uses microseconds; issue after the new interaction crosses the current
+        # second, so refresh time cannot masquerade as re-login time.
         await asyncio.sleep(1.05)
         code = str(uuid4())
         self.codes[code] = {
@@ -198,7 +225,10 @@ class DesktopOAuth:
         return Response(status=302, location=location)
 
     async def post(self, request: Request) -> Response:
-        """解析授权表单和探测请求，校验客户端及 PKCE 后交换令牌，并记录轮换与上游撤销的同一授权家族。"""
+        """Parse authorization forms and probe requests, exchanging tokens after validating the client and PKCE.
+
+        Record the same grant family for rotation and upstream revocation.
+        """
         if request.path == "/__probe/session":
             return await self.probe_session(request)
         form = {}
@@ -280,5 +310,8 @@ class DesktopOAuth:
         )
 
     async def close(self) -> None:
-        """停止夹具时只关闭本服务拥有的监听和连接，避免验收结束后遗留授权进程或影响其他开发任务的服务。"""
+        """When stopping the fixture, close only the listeners and connections owned by this service.
+
+        This avoids leaving authorization processes after acceptance or affecting other development tasks' services.
+        """
         await self.server.close()

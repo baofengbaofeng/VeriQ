@@ -79,7 +79,11 @@ async def test_s3_real_loopback_http_exact_bytes_conditional_replay_and_delete(m
 
 
 async def test_registered_volume_is_shared_and_independent_root_cannot_retire(site, tmp_path):
-    """共享数据库中的第二个节点只有挂载原卷才能下载与退役同代证据，错挂空卷必须在物理写入前失败。"""
+    """The second node sharing the database can download.
+
+    Retire same-generation evidence only by mounting the original volume; mounting an empty volume must fail before
+    physical writes.
+    """
     _, db = site
     alias = orm_alias(db.settings)
     from srv.reports.artifact_orm import bind_native_volume
@@ -115,7 +119,10 @@ async def test_registered_volume_is_shared_and_independent_root_cannot_retire(si
 async def test_adoption_verifies_existing_bytes_and_retired_generation_before_binding(
     site, tmp_path
 ):
-    """用原键下的活动制品与已退役的存储代际验证卷接管，真实字节和空屏障都通过核验后才允许写入绑定标记。"""
+    """Verify volume adoption with a live artifact under the original key and a retired storage generation.
+
+    The binding marker may be written only after both real bytes and the empty barrier pass.
+    """
     client, db = site
     alias = orm_alias(db.settings)
     from srv.reports.artifact_orm import bind_native_volume

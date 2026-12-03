@@ -1,8 +1,10 @@
 import { dirname, join, isAbsolute, win32, delimiter } from "node:path";
 
 /**
- * 业务执行 worker 环境由可信 Node 宿主构造，只携带固定执行目录、provider 模块和明确选择的显示连接；
- * 页面不能传入环境变量集合，设备 token 与业务凭证不会因为可见模式而继承到子进程环境。
+ * The business execution worker environment is constructed by the trusted Node host and carries only fixed execution
+ * directories, the provider module, and an explicitly selected display connection; the page cannot pass an environment
+ * variable set, and the device token and business credentials are not inherited into the child process environment
+ * because of visible mode.
  */
 export function workerEnvironment(
     tmp: string,
@@ -14,12 +16,14 @@ export function workerEnvironment(
     const platform = execution.platform ?? process.platform;
     const executable = execution.runnerExecutable ?? process.execPath;
     /**
-     * Windows 的系统目录只从可信宿主读取并校验为本地盘符绝对路径，浏览器启动所需的系统变量显式列举；禁止沿用整个宿主
-     * PATH 或把设备凭证、加载器选项带入业务 worker。
+     * The Windows system directory is read only from the trusted host and validated as an absolute local drive path,
+     * and
+     * the system variables required by browser launch are listed explicitly; it must not reuse the entire host PATH or
+     * bring device credentials and loader options into the business worker.
      */
     if (platform === "win32") {
         const system = trustedHost.SystemRoot ?? trustedHost.SYSTEMROOT;
-        // biome-ignore lint/suspicious/noControlCharactersInRegex: 有意拒绝路径控制字符与 DEL，属安全校验而非误写
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: reject path control chars and DEL; safety, not typo
         if (!system || !/^[A-Za-z]:\\/.test(system) || system.length > 260 || /[\x00-\x1f\x7f;]/.test(system))
             throw new Error("WINDOWS_SYSTEM_ROOT_INVALID");
         return {

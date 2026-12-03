@@ -1,89 +1,96 @@
 # Commit Standard
 
-规范 Git 提交的内容边界、消息格式与代理协作约束，保证历史可审阅、可回滚、可追溯。
+Define the content boundaries, message format and agent collaboration constraints for Git commits, so that history
+stays reviewable, revertible and traceable.
 
-## 1. 何时可以提交
+## 1. When Commits Are Allowed
 
-- 行为变更须已有可观察测试证据（优先 RED → GREEN）。
-- 相关聚焦测试已通过；移交集成前应跑与变更相关的更完整套件。
-- 契约/类型/样例/文档在触及范围内已同步。
-- 编码规范（注释、缩进、日志）已满足；不得把「稍后补注释」当作已知债默认带进主线，除非任务简报明确允许并记录跟踪项。
-- 实现者默认**不 push**；由协调者决定何时推送与开 PR。
+- A behavior change must already have observable test evidence (prefer RED → GREEN).
+- The relevant focused tests pass; before handing off to integration, run the broader suite related to the change.
+- Contracts, types, samples and documentation are synchronized within the touched scope.
+- The coding standard (comments, indentation, logs) is satisfied; do not treat "add comments later" as known debt carried
+  into main by default unless the task brief explicitly allows it and a tracking item is recorded.
+- Implementers do **not push** by default; the coordinator decides when to push and open a PR.
 
-## 2. 提交内容边界
+## 2. Commit Content Boundaries
 
-**允许：**
+**Allowed:**
 
-- 本任务归属的源码、测试、契约生成结果、必要文档与 ADR
-- 与行为变更直接相关的锁文件更新（须说明原因）
+- Source code, tests, generated contract outputs, necessary documentation and ADRs owned by this task
+- Lockfile updates directly related to the behavior change (with a stated reason)
 
-**禁止提交：**
+**Must not be committed:**
 
-- 密钥、`.env`、凭证文件、设备 token、私钥、Cookie 库明文
-- 本机状态：`.venv`、`node_modules`、本地 `build/` 产物、IDE 私有缓存、OS 垃圾文件
-- 无关的格式化全库重排、与任务无关的驱动式重构
-- 二进制发行包、浏览器下载缓存、未审批的大文件
+- Secrets, `.env`, credential files, device tokens, private keys, plaintext Cookie stores
+- Local machine state: `.venv`, `node_modules`, local `build/` outputs, IDE private caches, OS junk files
+- Unrelated whole-repository reformatting or refactoring driven by something other than this task
+- Binary distribution packages, browser download caches, unapproved large files
 
-共享工作区中其他任务的文件不得一并 stage。
+Files belonging to other tasks in a shared workspace must not be staged together.
 
-## 3. 提交消息
+## 3. Commit Messages
 
-### 3.1 结构
+### 3.1 Structure
 
-采用简短主题行 + 可选正文（与仓库既有风格保持一致；若仓库后续引入 Conventional Commits，以仓库配置为准）：
+Use a short subject line plus an optional body (consistent with the repository's existing style; if the repository later
+adopts Conventional Commits, follow the repository configuration):
 
 ```text
-<类型>(可选范围): <一句话说明为什么>
+<type>(optional scope): <one sentence explaining why>
 
-<可选正文：动机、风险、验证方式、关联任务/规格>
+<optional body: motivation, risks, verification approach, related task/spec>
 ```
 
-推荐类型：
+Recommended types:
 
-| 类型 | 含义 |
+| Type | Meaning |
 | --- | --- |
-| `feat` | 新能力 |
-| `fix` | 缺陷修复 |
-| `refactor` | 无行为意图变化的结构整理 |
-| `test` | 仅测试 |
-| `docs` | 仅文档 |
-| `chore` | 构建/工具/杂项 |
-| `perf` | 性能 |
-| `revert` | 回滚 |
+| `feat` | New capability |
+| `fix` | Defect fix |
+| `refactor` | Structural cleanup with no intended behavior change |
+| `test` | Tests only |
+| `docs` | Documentation only |
+| `chore` | Build/tooling/miscellaneous |
+| `perf` | Performance |
+| `revert` | Rollback |
 
-### 3.2 写作要求
+### 3.2 Writing Requirements
 
-- 主题行聚焦**为什么**，避免纯文件清单。
-- 使用祈使语气或简洁陈述均可，但同一仓库内保持一致。
-- 正文可写：失败关闭点、平台影响（如仅 Darwin）、验证命令摘要、未覆盖风险。
-- 禁止在提交消息中粘贴密钥或完整用户数据。
-- 一个逻辑变更一个提交；不要把无关修复塞进同一提交。
+- The subject line focuses on **why**; avoid a bare file list.
+- Imperative mood or a concise statement are both acceptable, but stay consistent within the repository.
+- The body may cover: fail-closed points, platform impact (for example Darwin only), a summary of verification commands,
+  and uncovered risks.
+- Never paste secrets or complete user data into a commit message.
+- One logical change per commit; do not pack unrelated fixes into the same commit.
 
-### 3.3 示例
+### 3.3 Example
 
 ```text
-fix(runtime): 在租约过期时隔离未知 Worker 而非释放容量
+fix(runtime): isolate unknown Workers on lease expiry instead of releasing capacity
 
-过期 Attempt 若停止证明不确定，须保持隔离占用。
-验证：pnpm --filter @veriq/runtime test 中相关 lease 用例。
+If the stop proof for an expired Attempt is uncertain, keep the isolated occupancy.
+Verification: the related lease cases in pnpm --filter @veriq/runtime test.
 ```
 
-## 4. Amend、钩子、签名与强制推送
+## 4. Amend, Hooks, Signing and Force Push
 
-- 未经用户/协调者明确要求，不得 `--amend` 已推送提交，不得 `--force` 推送到主分支。
-- `--no-verify` 会跳过 `pre-commit` 与 `commit-msg` 钩子，`--no-gpg-sign` 会禁用本次提交签名。使用任一选项均须用户明确批准。
-- `pre-commit` 钩子失败会中止本次提交。修复失败原因后重新提交，禁止以 `--amend` 掩盖失败。
+- Without an explicit request from the user/coordinator, do not `--amend` pushed commits and do not `--force` push to the
+  main branch.
+- `--no-verify` skips the `pre-commit` and `commit-msg` hooks, and `--no-gpg-sign` disables signing for this commit.
+  Using either option requires explicit user approval.
+- A failing `pre-commit` hook aborts the commit. Fix the cause and commit again; do not hide the failure with `--amend`.
 
-## 5. 分支与集成（代理）
+## 5. Branches and Integration (Agents)
 
-- 实现子代理不创建远程分支策略、不 push、不合并。
-- 协调者负责集成顺序、冲突裁决与 PR 描述中的测试计划。
-- PR 描述须包含：变更摘要、测试计划勾选、已知限制；不得声称未跑过的验收已通过。
+- Implementer subagents do not set remote branch policy, push, or merge.
+- The coordinator owns integration order, conflict resolution, and the test plan in the PR description.
+- The PR description must include: a change summary, test-plan checkboxes, and known limitations; never claim that
+  acceptance you did not run has passed.
 
-## 6. 检查清单
+## 6. Checklist
 
-- [ ] 仅包含本任务文件；无密钥与机器状态
-- [ ] 消息说明动机；必要时注明平台/规格影响
-- [ ] 测试与契约同步已完成或在正文声明未覆盖项
-- [ ] 跳过钩子或禁用提交签名均已获用户明确批准（如适用）
-- [ ] 未对主分支强制推送
+- [ ] Only files from this task are included; no secrets or machine state
+- [ ] The message explains the motivation; platform/spec impact is noted when necessary
+- [ ] Tests and contracts are synchronized, or uncovered items are declared in the body
+- [ ] Skipping hooks or disabling commit signing has explicit user approval (if applicable)
+- [ ] No force push to the main branch

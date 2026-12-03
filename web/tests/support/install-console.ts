@@ -1,7 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 
 /**
- * 空白测试库先经真实安装接口配置初始管理员，已安装时保留其它场景创建的用户、会话和工作空间。
+ * An empty test database is first configured with an initial administrator through the real installation
+ * interface; when already installed, users, sessions, and workspaces created by other scenarios are preserved.
  */
 export async function installed(page: Page, baseURL?: string): Promise<void> {
     const response = await page.request.get("/api/v1/setup");

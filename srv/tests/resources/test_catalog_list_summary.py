@@ -1,4 +1,7 @@
-"""在独立 MySQL 上验证元素目录的草稿摘要与跨版本引用数，再用生产 HTTP 证明分页保留当前工作区范围。"""
+"""Verify element-catalog draft summaries and cross-version reference counts on an independent MySQL.
+
+Then use production HTTP to prove pagination preserves the current workspace scope.
+"""
 
 from datetime import datetime, timedelta
 from uuid import uuid4
@@ -25,7 +28,10 @@ from employee_fixture import login, setup
 
 
 def _seed_catalog_versions(alias):
-    """建立两工作区的目录及重复跨版本引用，标注原草稿编辑员工与时间以核对报告统计的真实来源。"""
+    """Create catalogs in two workspaces and duplicate cross-version references.
+
+    Mark the original draft editor and time to verify the true source of report statistics.
+    """
     owner, editor, workspace, outside = [str(uuid4()) for _ in range(4)]
     catalog, empty, foreign_catalog, first, second, foreign_case = [str(uuid4()) for _ in range(6)]
     saved_at = datetime(2026, 12, 1, 2, 30)

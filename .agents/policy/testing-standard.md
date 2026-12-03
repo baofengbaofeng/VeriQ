@@ -1,120 +1,163 @@
 # Testing Standard
 
-规定测试分层、TDD 流程、断言诚实性、覆盖率与平台相关验证要求。
+Define test layers, the TDD process, assertion honesty, coverage and platform-related verification requirements.
 
-## 1. 原则
+## 1. Principles
 
-- 测**可观察行为**与对外契约，不测实现源码字符串、注释文案或私有结构偶然形状。
-- 行为变更优先 TDD：先写失败测试（RED），再实现至通过（GREEN）。
-- 失败与阻塞必须如实报告；禁止用技巧把红测变绿。
-- 自动化套件必须在**无模型凭证**时仍可运行；AI 相关用例不得依赖真实付费 Provider，除非任务明确授权并隔离配置。
+- Test **observable behavior** and external contracts, not implementation source strings, comment wording or accidental
+  shapes of private structures.
+- Prefer TDD for behavior changes: first write a failing test (RED), then implement until it passes (GREEN).
+- Failures and blockers must be reported truthfully; never use tricks to turn red tests green.
+- Automated suites must still run with **no model credentials**; AI-related cases must not depend on a real paid Provider
+  unless the task explicitly authorizes it and isolates the configuration.
 
-## 2. 分层
+## 2. Layers
 
-| 层级 | 典型位置 | 要求 |
+| Layer | Typical Location | Requirements |
 | --- | --- | --- |
-| 契约/单测 | `srv/tests`、`packages/*/tests`、各包 `*.test.ts` | 快速、稳定；覆盖纯逻辑、校验、归约、授权判定 |
-| 组件/集成 | 服务 + MySQL、Runtime 与 native 夹具 | 使用真实协议与失败关闭路径；避免过度 mock 掉安全边界 |
-| E2E / GUI | `tests/e2e`、`web` / `desktop` Playwright | 关键用户路径；禁止 flaky 重试掩盖产品缺陷 |
-| 验收 / 平台 | `tests/acceptance`、目标 OS CI | 安装、进程名、停止范围、保险库等须在真实目标上证明 |
+| Contract/unit | `srv/tests`, `packages/*/tests`, each package's `*.test.ts` | Fast and stable; covers pure logic, validation, reduction and authorization decisions |
+| Component/integration | Services + MySQL, Runtime and native fixtures | Uses real protocols and fail-closed paths; avoid over-mocking security boundaries |
+| E2E/GUI | `tests/e2e`, `web`/`desktop` Playwright | Critical user paths; no flaky retries hiding product defects |
+| Acceptance/platform | `tests/acceptance`, target OS CI | Installation, process names, stop scope, vaults and similar must be proven on the real target |
 
-不要用更低层的「绿」推导更高层已验收。
+Do not infer higher-level acceptance from lower-level "green".
 
-## 3. Playwright 与产品重试语义
+## 3. Playwright and Product Retry Semantics
 
-- 产品执行路径使用 Playwright `retries = 0`。整用例重试由 VeriQ 编排，至多 1 次，须满足[重试准入与清理条件](./coding-standard.md#126-重试)。重试通过时仅在 Job、CaseExecution 和 Run 的结果归约中计入 `UNSTABLE`，各次 Attempt 均保留真实结果。
-- 工程测试配置不得擅自打开宽泛重试来吞 flaky；确需重试须有书面理由，且不得改变产品语义断言。
-- 禁止 `waitForTimeout` 类固定 sleep 作为同步手段；使用条件等待与确定性事件。
-- 禁止「强制点击 / 强制可见」掩盖定位或权限问题。
+- Product execution paths use Playwright `retries = 0`. Whole-case retries are orchestrated by VeriQ, at most once, and
+  must meet the [retry admission and cleanup conditions](./coding-standard.md#126-retry). When a retry passes, `UNSTABLE`
+  is counted only in the Job, CaseExecution and Run result reduction, while each Attempt keeps its true result.
+- Engineering test configurations must not open broad retries to swallow flakiness; if retries are truly needed, provide a
+  written rationale and do not change product-semantic assertions.
+- Do not use fixed sleeps such as `waitForTimeout` for synchronization; use conditional waits and deterministic events.
+- Do not use "force click/force visible" to hide locator or permission problems.
 
-## 4. 禁止的假绿手段
+## 4. Prohibited Fake-Green Practices
 
-- 宽泛吞异常后断言成功
-- 弱化断言（删掉关键字段校验、把 equals 改成 exists）
-- Mock 掉本应测的 UI/报告后仍声称端到端通过
-- 伪造报告、伪造停止回执、伪造签名验证成功
-- 缺 MySQL / 浏览器 / 原生工具链时静默 skip 却声称门禁通过
-- 用 Linux VM 浏览器代替 macOS 宿主原生 Chrome 来「通过」Mac 测试要求
+- Broadly swallowing exceptions and then asserting success
+- Weakening assertions (removing key field checks, changing equals to exists)
+- Mocking away the UI/report that should be tested and still claiming end-to-end passing
+- Forging reports, stop receipts or successful signature verification
+- Silently skipping when MySQL/browsers/native toolchains are missing while claiming the gate passed
+- Using a Linux VM browser instead of the macOS host's native Chrome to "pass" Mac test requirements
 
-## 5. 必须覆盖的负例类别（按变更触及）
+## 5. Negative-Case Categories That Must Be Covered (By Change Surface)
 
-- 跨 Workspace 访问拒绝
-- 租约过期、fencing 冲突、迟到回报
-- 停止证明缺失/范围错误 → 不释放容量
-- 签名失败、撤销状态
-- 触及历史离线结果导入协议或兼容性夹具时，覆盖重复导入幂等。离线结果导入已退出 MVP，范围见[生产路由范围](../../docs/公共契约.md#联网任务的证据与恢复)。
-- 无认证触发/维护接口
-- Electron 非白名单 IPC / 错误 sender
+- Cross-Workspace access rejection
+- Lease expiry, fencing conflicts, late reports
+- Missing/incorrect-scope stop proof → capacity is not released
+- Signature failure, revocation state
+- When touching the historical offline result import protocol or compatibility fixtures, cover duplicate-import
+  idempotency. Offline result import has left the MVP; for scope see
+  [Production Route Scope](../../docs/公共契约.md#联网任务的证据与恢复).
+- Unauthenticated trigger/maintenance interfaces
+- Electron non-allowlisted IPC/wrong sender
 
-### 5.1 分页、搜索与筛选行为
+### 5.1 Pagination, Search and Filtering Behavior
 
-列表与表格改造须按受影响的真实 HTTP、IPC 和临时查询入口覆盖以下行为，遵循编码规范第 15.6 节：
+List and table changes must cover the following behavior through the affected real HTTP, IPC and temporary-query entry
+points, following Section 15.6 of the Coding Standard:
 
-- 请求使用 `page`、`size`，缺省值分别为 `1`、`25`，`size` 最大 `100`；直接访问后续指定页不要求前端先读取此前各页，响应记录数受 `size` 限制。
-- 覆盖非法整数、零、负数、每页上限、页码和偏移溢出、空集合、末页以及超出末页的契约行为。
-- 搜索可命中原首屏之外的记录；组合筛选先于分页执行，稳定排序含唯一标识；总数只计算同一授权和过滤范围，计数与取页使用一致的读取视图。
-- 覆盖搜索字段、空白、大小写、特殊字符、枚举文字和非法筛选值，不以全量返回后前端隐藏结果代替后端查询。
-- 真实交互验证翻页、搜索、筛选和每页数量会发送对应参数；条件变化回到第一页，取消或迟到响应不污染当前结果。
-- 覆盖身份或 Workspace 切换、权限撤销、非法 IPC sender，以及跨用户、跨空间和跨临时上下文访问拒绝。
-- 临时查询覆盖稳定记录标识、版本冲突、过期、取消和清理；翻页不触发草稿保存或发布，桌面本地查询不上传云端或违规持久化正文。
-- 慢请求下连续编辑验证待发副本有界、最新版本与修订正确；延迟创建回执在取消后清理，范围 A→B→A 后旧上下文仍失效。录制动态选项与历史草稿目录也须通过真实后端查询入口验收。
-- 选择器、消息表格、导入预览、采集预览和桌面本地历史按其实际入口验收，静态源码扫描不能替代行为测试。
+- Requests use `page`, `size`, defaulting to `1` and `25`, with a maximum `size` of `100`; accessing a later specific page
+  directly does not require the frontend to read the preceding pages first, and the response record count is limited by
+  `size`.
+- Cover the contract behavior for invalid integers, zero, negative numbers, the per-page cap, page-number and offset
+  overflow, empty collections, the last page, and pages beyond the last page.
+- Search can hit records outside the original first screen; combined filtering runs before pagination, stable sorting
+  includes a unique identifier; the total counts only the same authorization and filter scope, and counting and page
+  fetching use a consistent read view.
+- Cover search fields, whitespace, case, special characters, enum text and invalid filter values; do not substitute
+  backend queries with a full return whose results the frontend then hides.
+- Real interaction verifies that paging, search, filtering and page size send the corresponding parameters; condition
+  changes return to the first page, and canceled or late responses do not contaminate current results.
+- Cover identity or Workspace switches, permission revocation, invalid IPC senders, and rejection of cross-user,
+  cross-space and cross-temporary-context access.
+- Temporary queries cover stable record identifiers, version conflicts, expiry, cancellation and cleanup; paging does not
+  trigger draft saving or publishing, and desktop local queries do not upload to the cloud or persist bodies improperly.
+- Under slow requests, consecutive edits verify that pending copies are bounded and the latest version and revision are
+  correct; a delayed creation receipt is cleaned up after cancellation, and after scope A→B→A the old context remains
+  invalid. Recording dynamic options and historical draft directories must also be accepted through real backend query
+  entries.
+- Selectors, message tables, import previews, capture previews and desktop local history are accepted through their actual
+  entry points; static source scanning cannot replace behavior tests.
 
-### 5.1 分页、搜索与筛选行为
+### 5.1 Pagination, Search and Filtering Behavior
 
-列表与表格改造须按受影响的真实 HTTP、IPC 和临时查询入口覆盖以下行为，遵循编码规范第 15.6 节：
+List and table changes must cover the following behavior through the affected real HTTP, IPC and temporary-query entry
+points, following Section 15.6 of the Coding Standard:
 
-- 请求使用 `page`、`size`；直接访问后续指定页不要求前端先读取此前各页，响应记录数受 `size` 限制。
-- 覆盖非法整数、零、负数、每页上限、页码和偏移溢出、空集合、末页以及超出末页的契约行为。
-- 搜索可命中原首屏之外的记录；组合筛选先于分页执行，稳定排序含唯一标识；总数只计算同一授权和过滤范围，计数与取页使用一致的读取视图。
-- 覆盖搜索字段、空白、大小写、特殊字符、枚举文字和非法筛选值，不以全量返回后前端隐藏结果代替后端查询。
-- 真实交互验证翻页、搜索、筛选和每页数量会发送对应参数；条件变化回到第一页，取消或迟到响应不污染当前结果。
-- 覆盖身份或 Workspace 切换、权限撤销、非法 IPC sender，以及跨用户、跨空间和跨临时上下文访问拒绝。
-- 临时查询覆盖稳定记录标识、版本冲突、过期、取消和清理；翻页不触发草稿保存或发布，桌面本地查询不上传云端或违规持久化正文。
-- 选择器、消息表格、导入预览、采集预览和桌面本地历史按其实际入口验收，静态源码扫描不能替代行为测试。
+- Requests use `page`, `size`; accessing a later specific page directly does not require the frontend to read the
+  preceding pages first, and the response record count is limited by `size`.
+- Cover the contract behavior for invalid integers, zero, negative numbers, the per-page cap, page-number and offset
+  overflow, empty collections, the last page, and pages beyond the last page.
+- Search can hit records outside the original first screen; combined filtering runs before pagination, stable sorting
+  includes a unique identifier; the total counts only the same authorization and filter scope, and counting and page
+  fetching use a consistent read view.
+- Cover search fields, whitespace, case, special characters, enum text and invalid filter values; do not substitute
+  backend queries with a full return whose results the frontend then hides.
+- Real interaction verifies that paging, search, filtering and page size send the corresponding parameters; condition
+  changes return to the first page, and canceled or late responses do not contaminate current results.
+- Cover identity or Workspace switches, permission revocation, invalid IPC senders, and rejection of cross-user,
+  cross-space and cross-temporary-context access.
+- Temporary queries cover stable record identifiers, version conflicts, expiry, cancellation and cleanup; paging does not
+  trigger draft saving or publishing, and desktop local queries do not upload to the cloud or persist bodies improperly.
+- Selectors, message tables, import previews, capture previews and desktop local history are accepted through their actual
+  entry points; static source scanning cannot replace behavior tests.
 
-## 6. 覆盖率与质量门禁
+## 6. Coverage and Quality Gates
 
-- 除非任务明确收窄范围，Python 与核心 TypeScript 包行覆盖率目标 **≥ 75%**。
-- `scripts/comment_audit.py` 检查全仓注释覆盖率机械门禁 **> 40%**（见编码规范），与测试行覆盖率分别统计。根目录 `pnpm lint` 含列宽、块注释排版与 Biome lint 检查，注释覆盖率须单独运行审计。
-- 关键路径（认证、授权、租约、停止、签名、凭证）即使行覆盖达标，仍须有专项行为测试。
-- 默认发行门禁应跑完整相关测试；`--skip-tests` 类出口必须带原因且不得伪装成已验证发行。
+- Unless the task explicitly narrows the scope, the line coverage target for Python and core TypeScript packages is
+  **≥ 75%**.
+- `scripts/comment_audit.py` enforces the repository-wide comment coverage mechanical gate of **> 40%** (see the Coding
+  Standard), counted separately from test line coverage. The root `pnpm lint` includes column width, block-comment layout
+  and Biome lint checks; comment coverage must be audited separately.
+- Critical paths (authentication, authorization, leases, stop proof, signing, credentials) still require dedicated behavior
+  tests even when line coverage meets the target.
+- The default release gate should run the full relevant tests; exits such as `--skip-tests` must carry a reason and must
+  not pretend to be a verified release.
 
-## 7. 平台与夹具
+## 7. Platforms and Fixtures
 
-- macOS：最低 15；测试使用宿主原生 Chrome；双架构分别证明，禁止仅用 Rosetta 代替 arm64/x64 结论。
-- Linux/Windows：全后代停止证明与 Job/进程组等按规格验证；不得用 Mac 受控范围冒充。
-- 夹具数据可重复、可清理；崩溃补偿与幂等清理须有测试。
-- 原生模块测试失败不得靠「本机跳过」合入。
+- macOS: minimum 15; tests use the host's native Chrome; prove each architecture separately and never use Rosetta
+  alone in place of an arm64/x64 conclusion.
+- Linux/Windows: full-descendant stop proof and Job/process-group semantics are verified per the specification; do not
+  impersonate them with the Mac controlled scope.
+- Fixture data is repeatable and cleanable; crash compensation and idempotent cleanup must have tests.
+- A failing native-module test must not be merged by "skipping it locally".
 
-## 8. 本地常用命令（以仓库脚本为准）
+## 8. Common Local Commands (Follow the Repository Scripts)
 
 ```sh
-# 根目录工作区包测试与检查
+# Workspace package tests and checks from the repo root
 pnpm test
 pnpm check
 
-# 服务端测试（示例）
+# Server tests (example)
 uv run --project srv python -m pytest -c srv/pyproject.toml srv/tests -q
 
-# 注释覆盖率门禁（先完成冻结的全组 Python 依赖同步）
+# Comment coverage gate (finish the frozen full-set Python dependency sync first)
 uv run --project srv --frozen --no-sync python scripts/comment_audit.py --output /tmp/veriq-comment-audit.json
 ```
 
-根目录 `pnpm test` 运行契约、编译器、Runner SDK 与 Runtime 测试。根目录 `pnpm check` 执行上述包及桌面的 TypeScript 检查，并校验契约生成文件是否同步。服务端测试、Web 独立检查及 Web 和桌面端到端测试须分别运行对应命令。
+The root `pnpm test` runs contract, compiler, Runner SDK and Runtime tests. The root `pnpm check` runs TypeScript checks
+for those packages and the desktop, and verifies that generated contract files are synchronized. Server tests, standalone
+Web checks, and Web and desktop end-to-end tests must be run with their respective commands.
 
-依赖同步、过滤参数、包 filter 与 CI 任务名见[仓库 README](../../README.md)和[开发指南](../../docs/开发指南.md)。
+Dependency synchronization, filter arguments, package filters and CI task names are described in the
+[repository README](../../README.md) and the [Development Guide](../../docs/开发指南.md).
 
-## 9. 检查清单
+## 9. Checklist
 
-- [ ] 新行为有 RED→GREEN 证据
-- [ ] 断言针对可观察结果；含必要负例
-- [ ] 无固定 sleep 用于同步或掩盖问题，无假报告或擅自重试吞 flaky
-- [ ] 无模型密钥依赖；缺夹具未静默假绿
-- [ ] 覆盖率与关键路径专项测试满足要求
+- [ ] New behavior has RED→GREEN evidence
+- [ ] Assertions target observable results and include necessary negative cases
+- [ ] No fixed sleep is used for synchronization or hiding problems, and there are no fake reports or unauthorized retries
+  swallowing flakiness
+- [ ] No model key dependency; missing fixtures do not produce silent fake green
+- [ ] Coverage and critical-path dedicated tests meet the requirements
 
-## 10. 源码显示列宽检查
+## 10. Source Display-Column Width Check
 
-运行 `python3 scripts/line_width.py` 或 `pnpm lint:width`，覆盖测试、夹具与生成源码。
-显示列宽工具的边界验收位于 `tests/acceptance/test_line_width.py`。
-按[显示列宽的统一计算](./coding-standard.md#11-显示列宽的统一计算)检查实际物理行。
+Run `python3 scripts/line_width.py` or `pnpm lint:width`, covering tests, fixtures and generated source.
+The boundary acceptance for the display-column-width tool lives in `tests/acceptance/test_line_width.py`.
+Check actual physical lines according to
+[Unified Display-Column Width Calculation](./coding-standard.md#11-unified-display-column-width-calculation).

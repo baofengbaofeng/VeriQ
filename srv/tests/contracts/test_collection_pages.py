@@ -1,10 +1,16 @@
-"""从正式操作及响应组件定位集合，防止非 list 前缀的公开接口遗漏相同的分页契约。"""
+"""Locate collections from formal operations and response components.
+
+This prevents public interfaces without a list prefix from omitting the same pagination contract.
+"""
 
 from srv.core.validation import api_document
 
 
 def test_all_persisted_collections_declare_page_size_search_and_totals():
-    """逐项检查列表默认值、最大页容量、可检索字段和末页总数，独立核对运行制品与审计集合。"""
+    """Check list defaults, maximum page size, searchable fields, and final-page totals item by item.
+
+    Independently verify run artifacts and audit collections.
+    """
     document = api_document()
     schemas = document["components"]["schemas"]
     checked = set()

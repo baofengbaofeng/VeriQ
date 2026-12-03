@@ -1,4 +1,7 @@
-"""在 MySQL 事务内根据设备凭据摘要核对当前代令牌、设备及工作区绑定，并复核现行所有者资格。"""
+"""Verify the current-generation token, device.
+
+Workspace binding by device credential digest within a MySQL transaction, and re-check current owner eligibility.
+"""
 
 from srv.core.clock import now
 from srv.core.problem import Problem
@@ -17,7 +20,10 @@ def _bearer_value(authorization: str) -> str:
 def verify_device_token(
     alias: str, authorization: str
 ) -> tuple[RuntimeBindingRow, RuntimeTokenRow]:
-    """锁定未过期且未撤销的设备令牌行，按其设备及工作区查找绑定，再复核员工或服务账号当前资格。"""
+    """Lock the unexpired, unrevoked device token row, find the binding by its device and workspace.
+
+    Then re-check the current eligibility of the employee or service account.
+    """
     secret = _bearer_value(authorization)
     token = (
         RuntimeTokenRow.objects.using(alias)

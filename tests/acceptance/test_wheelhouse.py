@@ -1,4 +1,7 @@
-"""验证离线依赖闭包仅从受锁源码构建指定驱动，并将下载、目标 ABI 和最终安装输入的摘要绑定到发行证据。"""
+"""Verify the offline dependency closure builds only the specified driver from locked source.
+
+Downloads, target ABI, and digests of final installation inputs are bound to release evidence.
+"""
 
 from hashlib import sha256
 from io import BytesIO
@@ -12,7 +15,10 @@ from scripts import wheelhouse
 
 
 def _wheelhouse_inputs(tmp_path, monkeypatch, *, package_name="mysqlclient", source=b"source"):
-    """在独立目录构造固定锁和下载字节，替换外部网络和宿主标签，为离线命令、闭包与失败回收提供稳定输入。"""
+    """Build a fixed lock and download bytes in an independent directory, replacing external network and host tags.
+
+    This provides stable inputs for the offline command, closure, and failure recovery.
+    """
     locked_source = b"source"
     tool = b"tool"
     project = tmp_path / "srv"
@@ -55,7 +61,10 @@ def _wheelhouse_inputs(tmp_path, monkeypatch, *, package_name="mysqlclient", sou
 
 
 def test_only_mysqlclient_source_is_built_in_the_verified_wheelhouse(tmp_path, monkeypatch):
-    """验证容器输入使用已核验的源码和工具，构建输出满足目标 ABI 后，离线闭包记录最终 wheel 的实际摘要。"""
+    """Verify the container input uses verified source and tools.
+
+    Once the build output meets the target ABI, the offline closure records the final wheel's actual digest.
+    """
     source = _wheelhouse_inputs(tmp_path, monkeypatch)
     destination = tmp_path / "release/wheelhouse"
     driver = "mysqlclient-2.3.2-cp312-cp312-manylinux_2_36_x86_64.whl"
@@ -108,7 +117,10 @@ def test_only_mysqlclient_source_is_built_in_the_verified_wheelhouse(tmp_path, m
 def test_unknown_or_unverified_sources_cannot_be_built(
     tmp_path, monkeypatch, package, source, error
 ):
-    """锁定源码被修改或依赖没有兼容 wheel 时，验证两种情况都拒绝开始源码回退并保持安装闭包未发布。"""
+    """When locked source is modified or a dependency has no compatible wheel, both cases refuse a source fallback.
+
+    The installation closure stays unpublished.
+    """
     _wheelhouse_inputs(tmp_path, monkeypatch, package_name=package, source=source)
     destination = tmp_path / "release" / "wheelhouse"
 
@@ -132,7 +144,10 @@ def test_unknown_or_unverified_sources_cannot_be_built(
     ],
 )
 def test_nonportable_or_wrong_version_driver_is_rejected(tmp_path, monkeypatch, filename):
-    """即使驱动源码通过摘要检查，构建输出版本漂移、平台标签不合格或 ABI 不兼容也必须拒绝进入安装目录。"""
+    """Even when driver source passes the digest check, a build output must be rejected.
+
+    Version drift, an unqualified platform tag, or an incompatible ABI must not enter the installation directory.
+    """
     _wheelhouse_inputs(tmp_path, monkeypatch)
     destination = tmp_path / "release/wheelhouse"
 

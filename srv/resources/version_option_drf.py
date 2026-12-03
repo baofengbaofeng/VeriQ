@@ -1,4 +1,7 @@
-"""仅在同时核对版本和父资源工作区后读取版本选项，集合返回摘要，精确版本查询才读取正文。"""
+"""Read version options only after checking both the version and parent resource workspace.
+
+Collections return summaries; only exact version queries read bodies.
+"""
 
 from collections.abc import Callable
 
@@ -20,7 +23,11 @@ from srv.workspaces.native_access import authorize_workspace
 
 class _VersionOptions(NativeAPIView):
     def get(self, request: Request, workspace_id: str) -> Response:
-        """按已授权工作区、资源类型和状态筛选版本，搜索并稳定分页，指定父资源时附带其版本摘要。"""
+        """Filter versions by authorized workspace, resource kind, and state.
+
+        Search and stable paging apply; when a parent resource is specified, its version summaries
+        are included.
+        """
         scope = workspace_id.lower()
         authorize_workspace(request, scope, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
@@ -38,7 +45,10 @@ class _VersionOptions(NativeAPIView):
 
 class _VersionOptionDetail(NativeAPIView):
     def get(self, request: Request, workspace_id: str, version_id: str) -> Response:
-        """在同一已授权工作区按精确版本编号读取当时发布正文，并由父资源补足类型、键和显示名。"""
+        """Read the published body at an exact version ID in the same authorized workspace.
+
+        The parent resource supplies kind, key, and display name.
+        """
         scope = workspace_id.lower()
         authorize_workspace(request, scope, Permission.VIEW)
         version = (
@@ -65,7 +75,10 @@ class _VersionOptionDetail(NativeAPIView):
 
 
 def version_option_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将版本条件目录和指定版本读取分派到独立路径，向选择器提供同一工作区授权边界和精确定位。"""
+    """Dispatch the conditional version catalog and exact version reads to separate paths.
+
+    The selector receives the same workspace authorization boundary and precise locating.
+    """
     return {
         ("version-options", "GET"): _VersionOptions.as_view(),
         ("version-option", "GET"): _VersionOptionDetail.as_view(),

@@ -1,7 +1,9 @@
 """
-通过真实审计入口验证 Python 固定类型注释的计量资格，另以 mypy 静态检查证明两种精确标记的实际消费。
+Verify counting eligibility for Python pinned type comments through the real audit entry.
 
-合成表达式提供明确的词元和宿主边界，合成模块只被审计或类型检查。
+Prove actual consumption of two exact markers with mypy static checks.
+
+Synthetic expressions provide clear token and host boundaries, and synthetic modules are only audited or type-checked.
 """
 
 import ast
@@ -21,8 +23,8 @@ from tests.acceptance import comment_audit_support
 repository_fixture = comment_audit_support.repository_fixture
 
 _MARKERS = ("# type: ignore[no-any-return]", "# type: ignore[arg-type]")
-_BODY = "调用方在解析前保留输入的原始路径，加载时再依据当前工作目录定位资源并向调用方报告实际读取失败的原因。"
-_BODY_ISSUE = "Chinese comment first line must contain at least 40 characters"
+_BODY = "The caller keeps the input path and reports read failures."
+_BODY_ISSUE = "English comment first line must contain 40 to 120 characters"
 
 
 def _assert_counts(
@@ -32,7 +34,9 @@ def _assert_counts(
     issue_lines: tuple[int, ...] = (),
 ) -> None:
     """
-    使用逐物理行推导的预期核对文件计数与首正文诊断，并确认完整报告按严格比例和独立正文问题共同判定。
+    Check file counts and first-body diagnostics against expectations derived per physical line.
+
+    Confirm the complete report is decided jointly by the strict ratio and independent body issues.
     """
     ratio = comments / (comments + code)
     assert report["method"] == "syntax-comments-v1"
@@ -51,7 +55,9 @@ def test_inline_tool_marker_keeps_code(
     repository: pathlib.Path, tmp_path: pathlib.Path, marker: str
 ) -> None:
     """
-    一条赋值上的精确标记不贡献说明也不叠加代码行，只有该行的仓库仍因零注释比例被真实命令行拒绝。
+    An exact marker on an assignment contributes no explanation and adds no code line.
+
+    A repository containing only that line is still rejected by the real command due to a zero comment ratio.
     """
     comment_audit_support.write_source(repository, "sample.py", f"value = call(1)  {marker}\n")
     output = tmp_path / "audit.json"
@@ -81,7 +87,9 @@ def test_known_marker_on_argument_line(
     repository: pathlib.Path, marker: str, argument: str
 ) -> None:
     """
-    数字、名称和字符串词元分别独占多行调用的实参行，标记识别与该行代码保留同时适用于三种实际宿主。
+    Number, name, and string tokens each occupy an argument line of a multi-line call.
+
+    Marker recognition and code retention on that line apply to all three actual hosts.
     """
     source = f"value = call(\n    {argument},  {marker}\n)\n"
     comment_audit_support.write_source(repository, "sample.py", source)
@@ -93,10 +101,13 @@ def test_known_marker_on_argument_line(
 def test_marker_preserves_physical_lines_after_unicode(
     repository: pathlib.Path, marker: str, newline: str
 ) -> None:
+    """Write one standalone code line, then place the marker after a second code line with Chinese.
+
+    Supplementary characters.
+
+    Under all three newline styles, the following short explanation must belong to the third line.
     """
-    先写一条独立代码，再在含中文和补充字符的第二条代码后放标记，三种换行均应让后续短说明归属第三行。
-    """
-    source = newline.join(["first = 1", f'名称 = "中😀"  {marker}', "# 短说明", ""])
+    source = newline.join(["first = 1", f'名称 = "中😀"  {marker}', "# short note", ""])
     sample = repository / "sample.py"
     comment_audit_support.write_source(repository, "sample.py", source)
     assert sample.read_bytes() == source.encode("utf-8")
@@ -106,7 +117,9 @@ def test_marker_preserves_physical_lines_after_unicode(
 @pytest.mark.parametrize("marker", _MARKERS)
 def test_closing_delimiter_is_not_tool_host(repository: pathlib.Path, marker: str) -> None:
     """
-    多行调用的闭括号仍是一条非空代码行，但该行只有分隔符，末尾完整工具拼写必须继续作为普通说明验收。
+    A multi-line call's closing bracket is still a non-empty code line, but contains only a delimiter.
+
+    A complete tool spelling at its end must still be accepted as an ordinary explanation.
     """
     source = f"value = call(\n    1,\n)  {marker}\n"
     comment_audit_support.write_source(repository, "sample.py", source)
@@ -116,9 +129,12 @@ def test_closing_delimiter_is_not_tool_host(repository: pathlib.Path, marker: st
 @pytest.mark.parametrize("marker", _MARKERS)
 def test_multiline_string_end_is_not_tool_host(repository: pathlib.Path, marker: str) -> None:
     """
-    普通三引号字符串的首尾都占代码行，收尾行上的标记不能借用上一行开始的字符串词元获取同行工具资格。
+    Both ends of an ordinary triple-quoted string occupy code lines.
+
+    A marker on the closing line must not borrow the string token started on the previous line for same-line
+    tool status.
     """
-    source = f'value = """开头\n收尾"""  {marker}\n'
+    source = f'value = """start\nend"""  {marker}\n'
     comment_audit_support.write_source(repository, "sample.py", source)
     _assert_counts(comment_audit_support.audit(repository), 1, 2, (2,))
 
@@ -126,7 +142,9 @@ def test_multiline_string_end_is_not_tool_host(repository: pathlib.Path, marker:
 @pytest.mark.parametrize("marker", _MARKERS)
 def test_standalone_marker_stays_ordinary(repository: pathlib.Path, marker: str) -> None:
     """
-    上一行有可用代码时也不能把工具资格传给下一行的独立说明，逐行计数并在标记实际所在行报告正文问题。
+    Even when the previous line has usable code, tool status must not pass to a standalone explanation on the next line.
+
+    Counting is per line, and body issues are reported on the line where the marker actually appears.
     """
     comment_audit_support.write_source(repository, "sample.py", f"value = call(1)\n{marker}")
     _assert_counts(comment_audit_support.audit(repository), 1, 1, (2,))
@@ -140,15 +158,15 @@ def test_standalone_marker_stays_ordinary(repository: pathlib.Path, marker: str)
         pytest.param("# type: ignore", (1,), id="bare-ignore"),
         pytest.param("# type: ignroe[arg-type]", (1,), id="misspelling"),
         pytest.param("# type: Ignore[arg-type]", (1,), id="wrong-case"),
-        pytest.param("# 前缀 type: ignore[arg-type]", (1,), id="body-prefix"),
+        pytest.param("# prefix type: ignore[arg-type]", (1,), id="body-prefix"),
         pytest.param("#type:ignore[arg-type]", (1,), id="changed-spacing"),
         pytest.param(f"{_MARKERS[1]} ", (1,), id="trailing-space"),
         pytest.param(f"{_MARKERS[1]}  # note", (1,), id="extra-short-body"),
-        pytest.param(f"{_MARKERS[1]}  # {_BODY}", (), id="extra-valid-chinese-body"),
+        pytest.param(f"{_MARKERS[1]}  # {_BODY}", (), id="extra-valid-english-body"),
         pytest.param(
-            f"{_MARKERS[1]}  # " + "ordinary prose without any Chinese characters",
-            (1,),
-            id="long-without-chinese",
+            f"{_MARKERS[1]}  # " + "ordinary prose without any non-English characters",
+            (),
+            id="long-english-body",
         ),
     ],
 )
@@ -156,7 +174,9 @@ def test_unknown_or_augmented_marker_stays_ordinary(
     repository: pathlib.Path, spelling: str, issue_lines: tuple[int, ...]
 ) -> None:
     """
-    拼写变化和附加正文均保留整个普通注释的计量，足长的有效中文无正文问题，短说明或非中文确实被拒绝。
+    Spelling changes and appended bodies both keep the whole ordinary comment counted.
+
+    A sufficiently long valid English body has no issue, while short notes are rejected.
     """
     source = f"value = call(1)  {spelling}\n"
     comment_audit_support.write_source(repository, "sample.py", source)
@@ -166,7 +186,9 @@ def test_unknown_or_augmented_marker_stays_ordinary(
 @pytest.mark.parametrize("marker", _MARKERS)
 def test_literal_tool_spelling_has_no_comment_role(repository: pathlib.Path, marker: str) -> None:
     """
-    字符串字面量内的井号及工具拼写仍是普通代码字符，赋值贡献一个代码行且没有独立注释或正文诊断。
+    Hash signs and tool spellings inside string literals remain ordinary code characters.
+
+    The assignment contributes one code line and has no standalone comment or body diagnostic.
     """
     comment_audit_support.write_source(repository, "sample.py", f'value = "{marker}"\n')
     _assert_counts(comment_audit_support.audit(repository), 0, 1)
@@ -175,7 +197,10 @@ def test_literal_tool_spelling_has_no_comment_role(repository: pathlib.Path, mar
 @pytest.mark.parametrize("marker", _MARKERS)
 def test_docstring_tool_spelling_keeps_documentation(repository: pathlib.Path, marker: str) -> None:
     """
-    文档串中的工具拼写属于文档原文，首行说明和工具拼写所在行均计入正文，文档之后一条赋值独立计入代码。
+    Tool spellings inside a docstring are part of the document text.
+
+    The first-line explanation and the line containing the tool spelling both count as body, while an assignment after
+    the docstring counts separately as code.
     """
     source = f'"""{_BODY}\n{marker}\n"""\nvalue = 1\n'
     comment_audit_support.write_source(repository, "sample.py", source)
@@ -199,7 +224,10 @@ def test_docstring_boundary_keeps_only_real_code_hosts(
     issue_lines: tuple[int, ...],
 ) -> None:
     """
-    同行文档仍独立计数，只有文档区间以外的实际语句让工具标记获资格，分号和区间中的字符串都不够。
+    A same-line docstring is still counted independently.
+
+    Only actual statements outside the docstring range qualify a tool marker; semicolons and strings inside
+    the range are insufficient.
     """
     source = template.format(body=_BODY, marker=marker)
     comment_audit_support.write_source(repository, "sample.py", source)
@@ -211,7 +239,9 @@ def test_auxiliary_type_comment_failure_keeps_default_parser(
     repository: pathlib.Path, marker: str
 ) -> None:
     """
-    普通 AST 接受的调用附有助手语法拒绝的类型说明，空行隔开下一处标记以验证两个正文块仍分别被报告。
+    A call accepted by the ordinary AST carries a type comment rejected by the auxiliary grammar.
+
+    A blank line separates the next marker so both body blocks are still reported separately.
     """
     source = f"print(1)  # type: int\n\nvalue = call(1)  {marker}\n"
     ast.parse(source)
@@ -225,7 +255,9 @@ def test_invalid_default_python_syntax_writes_no_partial_report(
     repository: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
     """
-    在可计数文件之后安排真实的 Python 语法错误，函数仍传播解析失败，命令行则拒绝写出任何部分报告。
+    Place a real Python syntax error after a countable file.
+
+    The function still propagates the parse failure, and the command refuses to write any partial report.
     """
     comment_audit_support.write_source(repository, "earlier.py", f"# {_BODY}\nvalue = 1\n")
     comment_audit_support.write_source(repository, "sample.py", "if True print(1)\n")
@@ -241,13 +273,16 @@ def test_invalid_default_python_syntax_writes_no_partial_report(
 
 @pytest.mark.parametrize("marker", _MARKERS)
 @pytest.mark.parametrize(
-    ("body", "issue_lines"), [("短说明", (2,)), (_BODY, ())], ids=["short", "valid"]
+    ("body", "issue_lines"), [("short note", (2,)), (_BODY, ())], ids=["short", "valid"]
 )
 def test_adjacent_ordinary_comment_keeps_own_first_body(
     repository: pathlib.Path, marker: str, body: str, issue_lines: tuple[int, ...]
 ) -> None:
     """
-    合格行尾工具词元后紧接普通中文说明，第二行须独立成为正文首行，短文报错而完整正文能独立通过门禁。
+    A qualified end-of-line tool token is followed by an ordinary English explanation.
+
+    The second line must independently become the first body line; a short note reports an issue while a
+    complete body passes the gate independently.
     """
     source = f"value = call(1)  {marker}\n# {body}\n"
     comment_audit_support.write_source(repository, "sample.py", source)
@@ -286,7 +321,9 @@ _MYPY_CASES = (
 
 def _mypy_environment(directory: pathlib.Path) -> dict[str, str]:
     """
-    给静态检查进程保留可执行搜索路径和系统目录，把临时路径限制在夹具，避免继承项目插件或凭据变量。
+    Preserve the executable search path and system directories for the static-check process.
+
+    Confine temporary paths to the fixture and avoid inheriting project plugins or credential variables.
     """
     return {
         "PATH": os.environ.get("PATH", os.defpath),
@@ -299,7 +336,9 @@ def _mypy_environment(directory: pathlib.Path) -> dict[str, str]:
 
 def _mypy_command(config: pathlib.Path, sample: pathlib.Path) -> list[str]:
     """
-    所有合成变体使用相同的严格配置和目标版本，隔离已安装的类型包及增量缓存以便比较实际消费产生的诊断。
+    All synthetic variants use the same strict configuration and target version.
+
+    Isolate installed type packages and incremental caches to compare diagnostics produced by actual consumption.
     """
     return [
         sys.executable,
@@ -331,8 +370,11 @@ def _mypy_command(config: pathlib.Path, sample: pathlib.Path) -> list[str]:
 def test_real_mypy_consumes_exact_markers(
     tmp_path: pathlib.Path, source: str, exit_code: int, codes: tuple[str, ...]
 ) -> None:
-    """
-    真实 mypy 对精确标记、移除标记、未使用标记与关键字错拼产生不同诊断，始终只静态读取合成源码。
+    """Real mypy produces different diagnostics for exact markers, removed markers, unused markers.
+
+    Keyword misspellings.
+
+    It always only statically reads synthetic source.
     """
     assert metadata.version("mypy") == "1.19.1"
     config = tmp_path / "mypy.ini"

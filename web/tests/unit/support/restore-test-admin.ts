@@ -1,6 +1,9 @@
 /**
- * 管理员恢复回归只在独立环回服务上核对测试清理协议，真实请求由锁定单源客户端与 Cookie 容器发出，不启动浏览器或数据库。
- * 该服务验证请求目标、Cookie 隔离、CSRF 和 Origin 的传递，实际 Django 认证和管理员审批由独立浏览器验收覆盖。
+ * The administrator recovery regression checks the test cleanup protocol only against an isolated loopback
+ * service; real requests are sent by a single-origin-locked client and cookie container, and no browser or
+ * database is started. The service verifies the request target, cookie isolation, and CSRF and Origin
+ * pass-through; actual Django authentication and administrator approval are covered by the independent browser
+ * acceptance.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -18,8 +21,11 @@ import { restoreTestAdmin } from "../../support/restore-test-admin.js";
 import { withCleanup } from "../../support/case-profile-cleanup.js";
 
 /**
- * 成功响应按仓库现有接口契约校验后才能进入恢复夹具，普通登录用户不得附加管理员字段，避免合成数据掩盖真实差异。
- * 校验器复用契约包已锁定的依赖与原始定义，不创建第二套用户字段表；诊断只报告校验结果，不输出认证内容。
+ * Successful responses must pass the repository's existing interface contract before entering the recovery
+ * fixture; an ordinary signed-in user must not carry administrator fields, preventing synthetic data from
+ * masking real differences. The validator reuses the dependencies and original definitions already locked by
+ * the contracts package and does not create a second user-field table; diagnostics report only the validation
+ * result and never output authentication content.
  */
 const contractRequire = createRequire(import.meta.resolve("@veriq/contracts"));
 const { Ajv2020 } = contractRequire("ajv/dist/2020.js");
@@ -54,8 +60,10 @@ assert.equal(validator.getSchema(`${apiId}#/$defs/AdminUserDTO`)(accountUser), t
 assert.equal(validator.getSchema(`${apiId}#/$defs/UserDTO`)({ ...backupUser, systemAdmin: true }), false);
 
 /**
- * 每个场景拥有单独端口及角色状态，拒绝登录、错误身份和写入失败均由受控 HTTP 响应表达，不替换请求客户端或伪造通过结果。
- * 所有凭据、Cookie 和 CSRF 均为该服务内部合成值；断言只输出布尔事实，不能在失败诊断中转储认证字节。
+ * Each scenario has its own port and role state; rejected logins, wrong identities, and write failures are all
+ * expressed by controlled HTTP responses, without replacing the request client or forging a passing result.
+ * All credentials, cookies, and CSRF values are synthetic values internal to that service; assertions output
+ * only boolean facts and must not dump authentication bytes into failure diagnostics.
  */
 async function fixture(
     mode:
@@ -135,7 +143,9 @@ async function fixture(
             return void outgoing.end("{}");
         }
         if (path === "/api/v1/setup" && incoming.method === "GET") {
-            // 新上下文必须先取得自己的匿名令牌；遗留浏览器会话或跳过握手都应让后续认证检查失败，而非默认允许补丁。
+            // A new context must first obtain its own anonymous token; a leftover browser session or a skipped
+            // handshake should make the subsequent authentication check fail rather than allowing the patch by
+            // default.
             if (incoming.headers.cookie) violations.push("shared-session");
             outgoing.setHeader("Set-Cookie", "fixture=anonymous; Path=/; HttpOnly");
             if (mode === "invalid-json") return void outgoing.end("private-invalid-response");
@@ -148,7 +158,8 @@ async function fixture(
         }
         if (incoming.headers.origin !== origin) violations.push("origin");
         if (path === "/api/v1/auth/login" && incoming.method === "POST") {
-            // 登录必须携带匿名握手的 Cookie 与令牌，并使用既有备用账号；响应另发认证会话和令牌，二者不能混用。
+            // Login must carry the anonymous handshake's Cookie and token and use the existing backup account;
+            // the response issues a separate authenticated session and token, and the two must not be mixed.
             if (incoming.headers.cookie !== "fixture=anonymous") violations.push("login-cookie");
             if (incoming.headers["x-csrf-token"] !== "anonymous-csrf") violations.push("login-csrf");
             if (data.email !== "backup@example.test" || data.password !== "fixture-only")
@@ -187,7 +198,8 @@ async function fixture(
             );
         }
         if (path === `/api/v1/admin/users/${targetId}` && incoming.method === "PATCH") {
-            // 只有固定目标和明确 true 写入才算恢复；认证 Cookie、令牌及 Origin 都在服务器侧核对，不能仅比较调用次数。
+            // Only a fixed target and an explicit true write count as restoration; authenticated cookies, tokens,
+            // and Origin are all verified on the server side, and comparing invocation counts alone is not enough.
             if (incoming.headers.cookie !== "fixture=authenticated") violations.push("patch-cookie");
             if (incoming.headers["x-csrf-token"] !== "authenticated-csrf") violations.push("patch-csrf");
             if (JSON.stringify(data) !== JSON.stringify({ systemAdmin: true })) violations.push("patch-body");
@@ -232,7 +244,9 @@ async function fixture(
                 const send = client.request.bind(client);
                 const destroy = client.destroy.bind(client);
                 const shutdown = () => new Promise<void>((resolve) => destroy(null, resolve));
-                // 包装只记录真实响应流，不替换网络结果；释放断言读取公开状态并实际尝试关闭后请求，避免把存在当作释放。
+                // The wrapper records only real response streams and does not replace network results; the release
+                // assertion reads public state and actually tries a request after close, avoiding treating mere
+                // existence as release.
                 client.request = (async (options: Dispatcher.RequestOptions) => {
                     const response = await send(options);
                     bodies.push(response.body);
@@ -261,7 +275,8 @@ async function fixture(
         promoted: () => promoted,
         foreignRequests: () => foreignRequests,
         async close() {
-            // 所有进入过网络阶段的成功和失败分支都必须释放独立上下文；关闭后再次请求应被客户端拒绝，不会触达服务。
+            // Every success and failure branch that entered a network phase must release the independent context;
+            // a request after close should be rejected by the client and never reach the service.
             try {
                 for (const { client, jar, bodies } of resources) {
                     assert.equal(client.destroyed, true);
@@ -287,8 +302,10 @@ async function fixture(
 }
 
 /**
- * 成功场景从已降权状态开始，独立恢复真实经过握手和登录后仅更新指定账号；最后角色事实与协议记录必须同时满足预期。
- * 服务器验证固定预期，不从响应复制权限真值；上下文关闭也由后续请求实际被拒绝来证明。
+ * The success scenario starts from a demoted state; the independent recovery really goes through handshake and
+ * login and then updates only the specified account; the final role facts and protocol records must both meet
+ * expectations. The server verifies fixed expectations and does not copy the permission truth value from a
+ * response; context closure is also proven by subsequent requests actually being rejected.
  */
 test("restores only the owned target through an independent authenticated context", async () => {
     const current = await fixture("ok");
@@ -306,8 +323,10 @@ test("restores only the owned target through an independent authenticated contex
 });
 
 /**
- * 登录拒绝、非管理员身份和未知 JSON 都不能进入权限写入，分别覆盖 HTTP、身份与数据边界，而非一律把异常吞掉当作成功。
- * 每轮仍检查上下文已关闭；账户负例必须真实到达同一会话的读取阶段，目标账号的已降权状态必须保持。
+ * Login rejection, a non-administrator identity, and unknown JSON must all fail before the permission write,
+ * covering the HTTP, identity, and data boundaries separately rather than swallowing every exception as
+ * success. Each round still checks that the context is closed; an account negative case must actually reach the
+ * same session's read phase, and the target account's demoted state must remain.
  */
 for (const mode of [
     "login-denied",
@@ -354,8 +373,10 @@ for (const mode of [
 }
 
 /**
- * 服务端拒绝权限补丁时必须保留明确失败，即使拒绝响应故意含有看似成功的 data；恢复不能只看正文而忽略 HTTP 状态。
- * 诊断仅断言公开阶段与状态，不打印请求头、Cookie、密码或令牌，同时验证独立上下文仍会释放。
+ * When the service rejects the permission patch, an explicit failure must be preserved even if the rejection
+ * response deliberately contains data that looks successful; recovery must not look only at the body while
+ * ignoring the HTTP status. Diagnostics assert only public phases and statuses, printing no request headers,
+ * cookies, passwords, or tokens, while also verifying that the independent context is still released.
  */
 test("a denied role patch remains a cleanup failure", async () => {
     const current = await fixture("patch-denied");
@@ -367,8 +388,11 @@ test("a denied role patch remains a cleanup failure", async () => {
 });
 
 /**
- * 带认证信息的请求在网络阶段失败时，只能输出固定阶段诊断；底层客户端的调用日志可能含请求头，不能随错误传给测试报告。
- * 服务故意断开补丁连接，角色保持原值，实际上下文仍须释放；这里不重试请求，也不把断连误报成恢复成功。
+ * When a request carrying authentication information fails in the network phase, only fixed-phase diagnostics
+ * may be output; the lower-level client's call log may contain request headers, which must not travel with the
+ * error into the test report. The service deliberately drops the patch connection and the role keeps its
+ * original value; the actual context must still be released; here the request is not retried and the
+ * disconnect is not misreported as successful recovery.
  */
 test("network failures expose only a fixed recovery diagnostic", async () => {
     const current = await fixture("network-failure");
@@ -384,8 +408,10 @@ test("network failures expose only a fixed recovery diagnostic", async () => {
 });
 
 /**
- * 正文断言与恢复补丁同时失败时，既有清理结算器必须保留原始正文对象作为首因，并保留实际 HTTP 恢复错误而非替换其结论。
- * 这只证明失败清理的错误组合，不声称本地协议服务已经验收真实自降权、退出意图或 Runtime 信任审批。
+ * When the body assertion and the recovery patch fail together, the existing cleanup settler must preserve the
+ * original body object as the primary cause and preserve the actual HTTP recovery error instead of replacing
+ * its conclusion. This only proves the error combination of a failed cleanup and does not claim that the local
+ * protocol service has accepted real self-demotion, exit intent, or Runtime trust approval.
  */
 test("body and recovery failures retain both causes", async () => {
     const current = await fixture("patch-denied");
@@ -407,8 +433,10 @@ test("body and recovery failures retain both causes", async () => {
 });
 
 /**
- * 四个恢复阶段都用第二个真实环回源提供看似正确的成功正文，跳转不得转送认证数据，也不得成为权限恢复成功的依据。
- * 初始握手覆盖普通跳转，登录和补丁分别覆盖保留方法与正文的跳转；外源必须始终没有收到请求。
+ * All four recovery phases use a second real loopback origin that provides a seemingly correct success body; a
+ * redirect must not forward authentication data or become grounds for successful permission recovery. The
+ * initial handshake covers an ordinary redirect, while login and patch cover redirects that preserve method and
+ * body respectively; the foreign origin must never receive a request.
  */
 for (const mode of ["setup-redirect", "login-redirect", "account-redirect", "patch-redirect"] as const) {
     test(`${mode} rejects foreign replies without contacting the destination`, async () => {
@@ -429,8 +457,10 @@ for (const mode of ["setup-redirect", "login-redirect", "account-redirect", "pat
 }
 
 /**
- * 两次恢复必须拥有不同客户端和内存 Cookie 容器，第二次握手不能继承上次会话；每轮完成后都检查清空与关闭事实。
- * 服务继续验证两个阶段的真实 Cookie 和令牌，连接、响应流及 Cookie 条目最终都不能供后续请求复用。
+ * Two recoveries must have different clients and in-memory cookie containers, and the second handshake must not
+ * inherit the previous session; after each round, the clearing and closing facts are checked. The service
+ * continues to verify the real cookies and tokens of both phases; connections, response streams, and cookie
+ * entries must ultimately be unusable by later requests.
  */
 test("successive recoveries own separate cleared jars and closed clients", async () => {
     const current = await fixture("ok");
@@ -445,8 +475,10 @@ test("successive recoveries own separate cleared jars and closed clients", async
 });
 
 /**
- * 补丁正文即使含有 true，也必须绑定原本已知目标；错误标识不能被当作已经恢复，实际资源仍须进入统一释放路径。
- * 清理故障在真实销毁与清空之后注入秘密诊断，验证两个清理动作都结算，向外只保留固定错误与错误顺序。
+ * Even if the patch body contains true, it must bind to the originally known target; a wrong identifier must
+ * not count as restored, and the actual resources must still enter the unified release path. Cleanup faults
+ * inject secret diagnostics after real destruction and clearing, verifying that both cleanup actions settle
+ * and only fixed errors and error order are exposed externally.
  */
 for (const mode of ["wrong-target", "cleanup-failure"] as const) {
     test(`${mode} fails closed with settled resources and sanitized diagnostics`, async () => {
@@ -478,8 +510,10 @@ for (const mode of ["wrong-target", "cleanup-failure"] as const) {
 }
 
 /**
- * 服务发送响应头后故意不结束正文，真实请求必须仍在五秒总预算内中止；只检查失败、无补丁及已释放资源的事实。
- * 这个挂起由客户端中止事件结束，不使用固定等待来模拟成功，也不把仅有响应头误认为恢复已经完成。
+ * After sending response headers the service deliberately does not end the body; the real request must still
+ * abort within the five-second total budget, checking only the facts of failure, no patch, and released
+ * resources. The hang is ended by the client's abort event, with no fixed wait used to simulate success, and
+ * mere response headers are not mistaken for completed recovery.
  */
 test("the request deadline includes a stalled response body", { timeout: 10_000 }, async () => {
     const current = await fixture("slow-body");
@@ -492,8 +526,10 @@ test("the request deadline includes a stalled response body", { timeout: 10_000 
 });
 
 /**
- * 恢复参数只允许完整的可信源和单个固定用户标识，路径、凭据或查询拼接在创建客户端之前被拒绝，不能改写目标端点。
- * 工厂探针只记录是否被调用，不制造网络结果；所有拒绝都必须停在尚未拥有任何网络资源的入口边界。
+ * Recovery parameters allow only a complete trusted origin and a single fixed user identifier; paths,
+ * credentials, or query concatenation are rejected before creating the client and cannot rewrite the target
+ * endpoint. The factory probe records only whether it was invoked and produces no network result; every
+ * rejection must stop at the entry boundary before any network resource is owned.
  */
 test("invalid origins and target paths are rejected before client creation", async () => {
     for (const [origin, targetId] of [
@@ -523,8 +559,10 @@ test("invalid origins and target paths are rejected before client creation", asy
 });
 
 /**
- * 此回归启动真正的无浏览器运行器并保留两个受控失败的追踪，逐个解压全部成员检查动态哨兵，而非只检查最终错误消息。
- * 私有侧车不加入追踪；Python 标准 ZIP 实现同时检查原文、JSON 转义和编码正文，输出仅含布尔事实。
+ * This regression starts the real browserless runner and retains traces of two controlled failures, inflating
+ * every member one by one to check dynamic sentinels rather than only the final error message. The private
+ * sidecar is not added to the trace; the Python standard ZIP implementation checks the source, JSON escaping,
+ * and encoded body, outputting only boolean facts.
  */
 test("retained Playwright traces exclude recovery credentials after cleanup", { timeout: 40_000 }, async (context) => {
     const evidenceRoot = process.env.VERIQ_RECOVERY_AUDIT_DIR;

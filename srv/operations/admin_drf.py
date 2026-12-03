@@ -1,4 +1,7 @@
-"""系统管理员通过原生 DRF 查询用户及管理账号，写操作共用安装锁与领域审计事务。"""
+"""A system administrator queries users and manages accounts through native DRF; writes share the installation lock.
+
+Domain audit transaction.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -54,7 +57,7 @@ class _UpdateEmployee(RequestSerializer[Any]):
 
 
 class _Empty(RequestSerializer[Any]):
-    """空对象字段由共享 HTTP 契约校验。"""
+    """Empty object fields are validated by the shared HTTP contract."""
 
 
 def _admin_payload(employee: EmployeeRow | EmployeePasswordRow) -> dict[str, str | bool]:
@@ -71,7 +74,7 @@ def _target(request: Request, user_id: str) -> EmployeeRow:
 
 
 def _protect_owned_workspaces(alias: str, user_id: str) -> None:
-    """禁用前阻止非归档工作区失去最后一位启用的活跃所有者。"""
+    """Prevent a non-archived workspace from losing its last enabled active owner before disabling."""
     owners = MemberRow.objects.using(alias).filter(
         workspace_id=OuterRef("business_id"), role="OWNER", status="ACTIVE"
     )

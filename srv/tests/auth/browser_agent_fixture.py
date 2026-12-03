@@ -1,7 +1,10 @@
-"""为正在运行的浏览器服务准备已发布测试资源，仅复用 MySQL 测试的编译回执夹具与真实发布接口。
+"""Prepare published test resources for the running browser service.
 
-该脚本不挂载 HTTP 路由。目标库和控制源固定到现有可销毁测试环境。只有已发布资源和排队设备充当预置条件，
-计划创建、Agent 操作和运行状态均留待浏览器经过生产接口观察。
+Reusing only the MySQL test's compilation-receipt fixture and real publish endpoints.
+
+This script mounts no HTTP routes. The target database and control source are fixed to the existing disposable test
+environment. Only published resources and queued devices serve as preconditions; plan creation, Agent actions, and run
+status are left for the browser to observe through production endpoints.
 """
 
 import asyncio
@@ -18,8 +21,12 @@ from srv.config.settings import Settings
 
 
 async def seed(workspace_id: str):
-    """单独登录测试工作区并生成准备所需的资产，输出严格限定为测试用例可以公开引用的标识，不包括令牌。"""
-    # 复用 pytest 中按测试目录导入的准备函数，入口自身不启动第二组数据库迁移或创建另一套服务端。
+    """Log in to the test workspace separately and generate the assets needed for preparation.
+
+    Output is strictly limited to identifiers the test case can reference publicly, excluding tokens.
+    """
+    # Reuse the preparation functions imported by test directory in pytest; the entry point itself starts no
+    # second set of database migrations or another server.
     tests = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(tests))
     for name in ("execution", "resources"):

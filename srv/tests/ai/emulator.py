@@ -1,4 +1,7 @@
-"""通过回环服务向两种供应商协议的客户端交付可控响应，记录出站请求和并发顺序供生成与会话测试核对。"""
+"""Deliver controllable responses for both provider protocols over loopback.
+
+Record outbound requests and concurrency order for generation and session tests.
+"""
 
 import asyncio
 import json
@@ -26,7 +29,10 @@ CASE = {
 
 @asynccontextmanager
 async def emulator(port=None):
-    """每次创建独立的请求记录和等待事件，允许用例挂起供应商响应，退出时先释放等待者再关闭监听。"""
+    """Create independent request records and wait events for each call.
+
+    Allow tests to suspend provider responses, and release waiters before closing the listener on exit.
+    """
     state = SimpleNamespace(
         calls=[],
         output=CASE,
@@ -45,7 +51,11 @@ async def emulator(port=None):
     state.release.set()
 
     async def provider(request):
-        """记录 SDK 的实际请求，再按请求路径选择对应供应商协议的错误、流事件或含可核对用量的完整正文。"""
+        """Record the SDK's actual provider request.
+
+        Then choose between provider-protocol errors, stream events, or a complete body with verifiable usage
+        by request path.
+        """
         path = request.url.path
         if request.method != "POST" or not path.startswith("/v1/"):
             return httpx.Response(404)

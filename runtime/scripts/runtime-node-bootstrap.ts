@@ -21,8 +21,10 @@ import {
 } from "./runtime-assets-observation.ts";
 
 /**
- * 包实例只指向本 artifact 中真正提取的物理目录及原始 manifest 字节，重复名称和版本仍保存不同根；这里不生成依赖图、不猜
- * 测解析结果，也不把静态来源材料变成可执行 Node 布局或批准收据。
+ * Package instances point only at the physical directories truly extracted in this artifact and
+ * the original manifest bytes, and duplicate names and versions still keep different roots. This
+ * generates no dependency graph, guesses no resolution result, and never turns static source
+ * material into an executable Node layout or approval receipt.
  */
 export type NpmPackageSource = Readonly<{ root: string; packageJson: Ref }>;
 const pending = [
@@ -33,8 +35,10 @@ const pending = [
     "FULL_RUNTIME_STAGE",
 ] as const;
 /**
- * 回执只绑定 Node 原归档、原成员和完整物理包实例材料，来源未审与后续待办始终保留；Chrome 字段不在本入口消费，后续提取及
- * 集成仍待完成，已有独立布局观察不会被本回执重新声称验证。
+ * The receipt binds only the original Node archive, original members, and complete physical
+ * package-instance material, and the unreviewed-source and pending states always remain. Chrome
+ * fields are not consumed at this entry; later extraction and integration remain outstanding, and
+ * this receipt never re-claims verification of existing independent layout observations.
  */
 export type NodeBootstrapReceipt = Readonly<{
     schemaVersion: 1;
@@ -53,9 +57,10 @@ export type NodeBootstrapReceipt = Readonly<{
     pending: typeof pending;
 }>;
 /**
- * 结果只有在事务完成最终路径 audit 后才返回 committed，cleanup 直接沿用真实事务关闭和锁收尾事实；回执摘要放在外层 Ref
- * 而不写自摘要，成功不代表 Node 可执行、来源已审或完整 Runtime 已交
- * 付。
+ * The result returns committed only after the transaction completes the final-path audit, and
+ * cleanup directly reuses the real transaction close and lock-finalization facts. The receipt digest
+ * lives in an outer Ref rather than a self-digest, and success does not mean Node is executable,
+ * the source is reviewed, or a complete Runtime has been delivered.
  */
 export type NodeBootstrapResult = Readonly<{
     kind: "NODE_NPM_SOURCE_TREE_RESULT";
@@ -68,8 +73,10 @@ const extractedReaders = new WeakMap<ArchiveTransaction, { finish: () => Promise
 const metadataReserve = 2 * limits.json + 2 * limits.json;
 
 /**
- * 身份比较覆盖设备、inode、长度、模式、链接数和纳秒时间，读取与收尾都保持第一次观察而不重试；此处只检测已观察变化，不承
- * 诺抵抗恶意同 UID 对父路径并发替换的原子整树能力。
+ * Identity comparison covers device, inode, length, mode, link count, and nanosecond time, and both
+ * reading and finalization keep the first observation without retrying. This only detects observed
+ * change and does not promise atomic whole-tree capability against a malicious same-UID concurrent
+ * replacement of a parent path.
  */
 function same(a: BigIntStats, b: BigIntStats) {
     return (
@@ -84,8 +91,10 @@ function same(a: BigIntStats, b: BigIntStats) {
 }
 
 /**
- * 位置读取把 FD 的生命周期留在本模块唯一拥有者内，每块六十四 KiB 且显式偏移从零开始；不会积累完整大包或让重复创建的
- * ReadStream 隐式参与 close，producer 复制也复用相同有界读取。
+ * Positional reading keeps the FD's lifetime inside this module's sole owner, with sixty-four KiB
+ * blocks and an explicit offset starting at zero. It never accumulates a whole large package or
+ * lets repeatedly created ReadStreams implicitly participate in close, and producer copying reuses
+ * the same bounded read.
  */
 async function* fileChunks(tx: ArchiveTransaction, handle: FileHandle): AsyncGenerator<Buffer> {
     const buffer = Buffer.alloc(65536);
@@ -101,8 +110,10 @@ async function* fileChunks(tx: ArchiveTransaction, handle: FileHandle): AsyncGen
 }
 
 /**
- * 大快照通过独立 held FD 以六十四 KiB 块核原始长度和摘要，拒绝 whole-buffer 读取及单独路径断言；close 只尝试一次，无法
- * 确认时通知事务保留 scratch，绝不重试可能已经复用的数字 FD。
+ * Large snapshots use an independent held FD with sixty-four KiB blocks to verify raw length and
+ * digest, rejecting whole-buffer reads and path-only assertions. close is attempted exactly once;
+ * when it cannot be confirmed the transaction is told to retain scratch, and a numeric FD that may
+ * already be reused is never retried.
  */
 async function holdFile(tx: ArchiveTransaction, path: string, expected?: Ref, maximum = limits.file) {
     tx.check();
@@ -176,9 +187,11 @@ async function holdFile(tx: ArchiveTransaction, path: string, expected?: Ref, ma
 }
 
 /**
- * 提取 manifest 的读取由当前事务唯一拥有 FD 及关闭状态，根准入仍复用 InputReader 而不调用其无法转交 close 状态的 input
- * ；每个父目录与文件保留初始身份，完整有界正文独立核原成员摘要，发布前
- * finish 继续核相同观察。
+ * Reading the extraction manifest is owned solely by the current transaction together with the
+ * close state, and root admission still reuses InputReader without calling its input that cannot
+ * hand over close state. Every parent directory and file keeps its initial identity, the complete
+ * bounded body independently verifies the original member digest, and finish rechecks the same
+ * observation before publication.
  */
 async function extractedManifestReader(tx: ArchiveTransaction) {
     const root = join(tx.scratch, "trees/node"),
@@ -239,8 +252,10 @@ async function extractedManifestReader(tx: ArchiveTransaction) {
             held = undefined;
             return bytes;
         } finally {
-            // 只有确认关闭才从成功路径返回；失败路径保留最早的读取、身份或摘要拒绝，次要关闭不确定由唯一拥有者先通知事
-            // 务，防止 assetFailure 在未知 FD 尚存时递归删除 scratch 或锁。
+            // Only a confirmed close returns from the success path; the failure path preserves the
+            // earliest read, identity, or digest rejection, and a secondary close uncertainty is
+            // reported to the transaction by the sole owner first, preventing assetFailure from
+            // recursively deleting scratch or a lock while an unknown FD still exists.
             if (held) {
                 try {
                     await held.close();
@@ -254,9 +269,10 @@ async function extractedManifestReader(tx: ArchiveTransaction) {
 }
 
 /**
- * 包根发现只沿实例自身的 node_modules 和可选 scope 两级边界推进，目录名允许 npm alias 而不要求等于 manifest.name；空目
- * 录、非目录包根及影响发现的链接都失败关闭，普通文件链接仍仅保留在
- * 成员事实。
+ * Package-root discovery advances only along the instance's own node_modules and the optional
+ * two-level scope boundary, and the directory name may be an npm alias without needing to equal
+ * manifest.name. An empty directory, a non-directory package root, or a link affecting discovery
+ * fails closed, while regular-file links remain only as member facts.
  */
 function packageRoots(scan: ArchiveScan, npm: string): string[] {
     const children = new Map<string, string[]>();
@@ -303,8 +319,10 @@ function packageRoots(scan: ArchiveScan, npm: string): string[] {
 }
 
 /**
- * 内部接缝消费真实事务拥有的固定 Node 快照，两遍仍使用同一成熟扫描器和活的第一遍成员表；返回原始成员及物理包 manifest
- * 引用，不允许覆盖官方入口描述或伪造依赖图及目标解析证明。
+ * The internal seam consumes the fixed Node snapshot owned by the real transaction, and both
+ * passes still use the same mature scanner and the live first-pass member table. It returns
+ * original members and physical package manifest references and never overwrites the official
+ * entry descriptions or forges a dependency graph or target resolution proof.
  */
 export async function extractNodeSourceSnapshot(
     tx: ArchiveTransaction,
@@ -346,8 +364,10 @@ export async function extractNodeSourceSnapshot(
         }
         await held.check();
         await tx.finishSources();
-        // plan 会重置剩余量，所以必须包含全部尚未写入正文、有效条目及成员与回执和两个 producer 的有界上限；快照已经落盘
-        // 不再计费，第二遍也不再次消费 ArchiveBudget 的逻辑成员费用。
+        // plan resets the remaining amount, so it must include every not-yet-written body, valid
+        // entry, member and receipt, and the bounded caps of both producers. An already-persisted
+        // snapshot is no longer charged, and the second pass does not consume ArchiveBudget's logical
+        // member cost again.
         await tx.plan(
             [...files.values()].reduce((n, f) => n + f.sizeBytes, 0) + metadataReserve,
             first.effective.size + 12,
@@ -397,8 +417,10 @@ export async function extractNodeSourceSnapshot(
         held = undefined;
         return result;
     } finally {
-        // 成功路径必须先确认 close 才能返回，进入这里时只可能已有首错或 close 本身已失败；次要关闭异常由 close 标记事务
-        // 保留，不能覆盖原始扫描拒绝，也不会重试已经尝试的系统 FD。
+        // The success path must confirm close before returning, so on entry here there can only be a
+        // first error or a failed close itself. A secondary close exception is retained by the close
+        // marker transaction; it never overrides the original scan rejection and never retries an
+        // already-attempted system FD.
         if (held) {
             try {
                 await held.close();
@@ -410,8 +432,10 @@ export async function extractNodeSourceSnapshot(
 }
 
 /**
- * 生产入口在首次等待之前独占输入原字节及选项，只消费声明中的 Node 与来源字段并固定未审标签；源码十九项保持原绑定，两份
- * 新 producer 另行 held FD 保存，最终来源与树收尾成功后才允许事务发布。
+ * Before the first wait, the production entry exclusively owns the input raw bytes and options,
+ * consumes only the declared Node and source fields, and fixes the unreviewed label. The nineteen
+ * source items keep their original binding, the two new producers are saved through separate held
+ * FDs, and the transaction may publish only after final source and tree finalization succeed.
  */
 export async function prepareMacNodeBootstrap(
     bytes: Uint8Array,

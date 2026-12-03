@@ -1,6 +1,7 @@
 /**
- * 资源草稿/版本/校验/发布适配：Cloud 绑定 Workspace HTTP，Local 消费宿主已验签快照。发布后版本不可变。
- * 生成的 TS 源码按 sha256/size 校验；视图只依赖 ResourceAdapter 接口。
+ * Resource draft/version/validation/publish adapters: Cloud binds Workspace HTTP, while Local consumes the host's
+ * already-verified snapshot. Versions are immutable after publication.
+ * Generated TS source is verified by sha256/size; views depend only on the ResourceAdapter interface.
  */
 
 import type { FileEntry, PlatformComponents, ResourceKind } from "@veriq/contracts";
@@ -9,48 +10,52 @@ import { pageQueryString, type Page, type CollectionQuery, type PageQuery } from
 import { request, ApiError, binaryRequest } from "../../transport/api";
 type S = PlatformComponents["schemas"];
 /**
- * ResourceDTO：空间内资源元数据（kind/key/归档状态），列表与依赖图节点共用。key 在空间内唯一；resource key 在同一
- * Workspace 内必须唯一。
- * workspaceId 必须与适配器一致；归档后只读除非 restore。
+ * ResourceDTO: resource metadata within a space (kind/key/archive status), shared by the list and dependency-graph
+ * nodes. The resource key must be unique within the same Workspace.
+ * workspaceId must match the adapter; after archiving it is read-only unless restored.
  */
 export type Resource = S["ResourceDTO"];
 /**
- * DraftDTO：可编辑 DSL 文档与 revision；保存冲突时保留本地内容并提示采用远端修订号。revision 用于乐观并发控制。校验/发
- * 布前必须已保存；JSON 模式未 apply 时禁止提交。
+ * DraftDTO: editable DSL document plus revision; on a save conflict, keep local content and prompt to adopt the
+ * remote revision. revision provides optimistic concurrency control. It must be saved before validation/publishing;
+ * in JSON mode, submission is forbidden until applied.
  */
 export type Draft = S["DraftDTO"];
 /**
- * ResourceVersionDTO：不可变已发布版本，含内容摘要与编译产物描述符。content 摘要供差异预览；content 摘要只用于版本差异
- * 预览不写回。
- * sourceFiles/source 只读打开生成 TS；不可在此接口回写。
+ * ResourceVersionDTO: an immutable published version containing a content digest and compiled-artifact descriptors.
+ * The content digest is used only for version difference previews and is never written back.
+ * sourceFiles/source open generated TS read-only; they cannot be written back through this interface.
  */
 export type Version = S["ResourceVersionDTO"];
 /**
- * JobDTO 记录服务端编译作业状态，编辑器负责轮询，需等到成功的验证回执返回后才能发布当前草稿。
+ * JobDTO records the server-side compilation job status; the editor polls it and may publish the current draft only
+ * after a successful validation receipt is returned.
  */
 export type Job = S["JobDTO"];
 /**
- * ValidationReceiptDTO：校验通过/失败的结构化回执，驱动编辑器诊断列表。诊断列表按严重级别排序展示；诊断条目按严重级别
- * 排序后呈现给编辑者。发布围栏依赖成功回执；失败不得 publish。
+ * ValidationReceiptDTO: a structured receipt of validation success/failure that drives the editor's diagnostics
+ * list. Diagnostics are ordered by severity before being shown to the editor. The publish fence depends on a
+ * successful receipt; publishing must not proceed after failure.
  */
 export type Receipt = S["ValidationReceiptDTO"];
 /**
- * 资源、版本和引用集合统一消费后端返回的页码、每页数量及匹配总数，适配器不能用本地快照推算筛选和分页结果。
+ * Resource, version, and reference collections uniformly consume the page number, page size, and total matches
+ * returned by the backend; adapters must not infer filtering or pagination results from a local snapshot.
  */
 export type { Page } from "../../lib/page-query";
 type ResourceQuery = CollectionQuery<"/api/v1/workspaces/{workspaceId}/resources">;
 export type ResourceVersionOption = S["ResourceVersionOptionDTO"];
 export type ResourceVersionDetail = S["ResourceVersionSelectionDTO"];
 /**
- * CompiledSourceDTO：已发布版本的生成文件清单（path/size/sha256），供 Monaco 只读打开。实际字节经 source() 下载并校验
- * 摘要。
+ * CompiledSourceDTO: the generated file list (path/size/sha256) of a published version, opened read-only in Monaco.
+ * Actual bytes are downloaded via source() and verified against the digest.
  */
 export type SourceFiles = S["CompiledSourceDTO"];
 type SourcePage = Page<FileEntry> & { descriptorSha256: string };
 /**
- * 编辑器可依赖的唯一资源接口；传输、凭证与签名快照信任由宿主实现。readOnly 由实现类固定；readOnly 标志由 Cloud/Local
- * 实现类写死。readOnly=true 时禁止
- * create/save/validate/publish。
+ * The only resource interface the editor may depend on; transport, credentials, and signed-snapshot trust are
+ * implemented by the host. The readOnly flag is fixed by the Cloud/Local implementation class. When
+ * readOnly=true, create/save/validate/publish are forbidden.
  */
 export interface ResourceAdapter {
     readonly readOnly: boolean;
@@ -100,8 +105,8 @@ const query = (values: Record<string, string | undefined>) => {
     return p.size ? "?" + p.toString() : "";
 };
 /**
- * 路径 /workspaces/{id}/resources* 与 jobs；source 下载后做 SHA-256 与大小核对。构造固定 workspaceId，杜绝跨空间草稿读
- * 写。
+ * Paths /workspaces/{id}/resources* and jobs; source downloads are checked against SHA-256 and size. Construction
+ * fixes workspaceId, preventing cross-space draft reads and writes.
  */
 export class CloudResourceAdapter implements ResourceAdapter {
     readonly readOnly = false;
@@ -112,7 +117,8 @@ export class CloudResourceAdapter implements ResourceAdapter {
     list = (options?: ResourceQuery, signal?: AbortSignal) =>
         request<Page<Resource>>(this.base() + pageQueryString(options), "GET", undefined, signal);
     /**
-     * 独立详情按固定工作区读取指定资源头，不依赖列表页内存或分页结果，归属仍由服务端按成员身份核对。
+     * The standalone detail reads the specified resource header in the fixed workspace, independent of list-page
+     * memory or pagination results, while ownership is still checked by the server against member identity.
      */
     resource = (id: string, signal?: AbortSignal) => request<Resource>(this.base(id), "GET", undefined, signal);
     versionOptions = (
@@ -207,22 +213,25 @@ export class CloudResourceAdapter implements ResourceAdapter {
         request<Version>(this.base(id) + "/publish", "POST", data, signal);
 }
 /**
- * 桌面离线快照：resources/versions/可选 drafts 与 sourceFiles，外加宿主 readSource 回调。
- * drafts 的 updatedAt 表示冻结时间；宿主须先验签再构造适配器。
+ * Desktop offline snapshot: resources/versions/optional drafts and sourceFiles, plus the host's readSource
+ * callback.
+ * A draft's updatedAt represents the freeze time; the host must verify signatures before constructing the adapter.
  */
 export type LocalResourceSnapshot = {
     workspaceId: string;
     resources: Resource[];
     versions: Version[];
     /**
-     * 仅包含宿主完成验证的纯 DSL 草稿候选，草稿记录的 updatedAt 表示快照冻结时间，供离线界面展示。
+     * Contains only pure DSL draft candidates that the host has verified; each draft's updatedAt represents the
+     * snapshot freeze time for offline UI display.
      */
     drafts?: Draft[];
     sourceFiles: Record<string, SourceFiles>;
     readSource: (versionId: string, file: FileEntry, signal?: AbortSignal) => Promise<string>;
 };
 /**
- * 本地查询桥缺失时返回明确错误，共享编辑器不得通过默认的云端临时传输发送离线资源或草稿正文。
+ * Returns an explicit error when the local query bridge is missing; the shared editor must not send offline
+ * resource or draft bodies through the default cloud temporary transport.
  */
 async function unavailableLocalTable(): Promise<never> {
     throw new Error("LOCAL_QUERY_UNAVAILABLE");
@@ -235,8 +244,9 @@ const unavailableLocalTables: TemporaryTableTransport = {
     close: unavailableLocalTable,
 };
 /**
- * 只读 ResourceAdapter：校验快照内 workspaceId 一致，写方法抛错或空操作。sourceFiles 键为 versionId。
- * source 委托 snapshot.readSource；不可变版本列表供差异视图使用。
+ * Read-only ResourceAdapter: validates workspaceId consistency within the snapshot, and write methods throw or are
+ * no-ops. sourceFiles keys are versionId.
+ * source delegates to snapshot.readSource; the immutable version list is used by the difference view.
  */
 export class LocalResourceAdapter implements ResourceAdapter {
     readonly readOnly = true;

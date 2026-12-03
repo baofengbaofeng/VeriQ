@@ -1,5 +1,6 @@
 /*
- * 设备列表和登记区保留原有分组，工具栏用独立布局对齐标题和刷新入口，长设备名称不改变控件宽度。
+ * The device list and enrollment area keep their existing grouping; the toolbar uses its own layout
+ * to align the title with the refresh entry, and long device names do not change control widths.
  */
 .vq-runtime-toolbar {
     display: flex;

@@ -1,5 +1,6 @@
 /**
- * Web 入口验证链接指定的工作区，并提供与桌面共享的在线会话视图。页面加载链接不会自动创建会话或请求模型。
+ * The Web entry verifies the workspace specified by the link and provides an online conversation view shared with the
+ * desktop. Loading the page link does not automatically create a session or request the model.
  */
 import { useContext, useMemo } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
@@ -18,7 +19,8 @@ import { acknowledgeAgentReply } from "../../features/notifications/transport";
 const isId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * 只在确定目标空间的员工成员权限后打开对话。手动切换会清空链接中的计划标识，并取消先前空间所有对话请求。
+ * Open the conversation only after confirming the employee's membership in the target workspace. A manual switch
+ * clears the plan identifier in the link and cancels all conversation requests of the previous workspace.
  */
 export function AgentPage() {
     useAppLocale();

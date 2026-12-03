@@ -1,4 +1,7 @@
-"""通过真实员工接口核对对话标题、供应商摘要和流式期限，验证并发结算始终保留员工明确保存的标题。"""
+"""Verify conversation titles, provider summaries, and streaming deadlines through the real employee endpoint.
+
+Confirm that concurrent settlement always preserves the title the employee explicitly saved.
+"""
 
 import asyncio
 import json
@@ -20,7 +23,11 @@ oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 
 async def test_automatic_title_tracks_topics_but_preserves_followup_context(site):
-    """新会话随两次独立主题更新，简短的认可不会挤掉已有主题，且所有自动命名都复用正常模型调用。"""
+    """A new conversation updates with two independent topics.
+
+    A brief acknowledgment does not displace the existing topic, and every automatic naming reuses normal
+    model calls.
+    """
     client, _ = site
     workspace = await _scope(client)
     collection = _agent(workspace) + "/sessions"
@@ -42,7 +49,10 @@ async def test_automatic_title_tracks_topics_but_preserves_followup_context(site
 
 
 async def test_manual_title_wins_an_inflight_model_call(site):
-    """等待本地模型协议请求进入受控阻塞点再命名，证明稍后成功结算不能覆盖已提交的手动标题。"""
+    """Wait for the local model protocol request to reach a controlled blocking point before renaming.
+
+    Prove that a later successful settlement cannot overwrite the committed manual title.
+    """
     client, _ = site
     workspace = await _scope(client)
     collection = _agent(workspace) + "/sessions"
@@ -69,7 +79,11 @@ async def test_manual_title_wins_an_inflight_model_call(site):
 
 
 async def test_stream_persists_only_the_redacted_provider_summary(site):
-    """供应商把已知密钥拆在两个增量时，员工流式事件和重新加载的历史都只能读到整块脱敏后的推理摘要。"""
+    """Split a known secret across two provider deltas.
+
+    Both the employee streaming events and the reloaded history can read only the whole redacted reasoning
+    summary.
+    """
     client, _ = site
     workspace = await _scope(client)
     async with emulator() as model:
@@ -113,7 +127,10 @@ async def test_stream_persists_only_the_redacted_provider_summary(site):
 
 
 async def test_reading_history_does_not_expire_a_live_stream_at_sixty_seconds(site, monkeypatch):
-    """流式调用的真实等待时间长于非流式补全，历史轮询不得在允许的等待预算内将同一个进行中轮次提前封存。"""
+    """A streaming call really waits longer than a non-streaming completion.
+
+    History polling must not seal the same in-progress turn early within the allowed wait budget.
+    """
     from srv.agent.services import agent_model_turn_orm
 
     client, database = site
@@ -162,7 +179,10 @@ async def test_reading_history_does_not_expire_a_live_stream_at_sixty_seconds(si
 
 
 async def test_disconnected_stream_still_settles_started_turn(site, monkeypatch):
-    """浏览器断开后停止写流，已启动的真实供应商响应仍须完成结算，并允许原员工从历史恢复。"""
+    """After the browser disconnects and stream writing stops, the started real provider response must settle.
+
+    The original employee can recover the result from history.
+    """
     client, _ = site
     workspace = await _scope(client)
     disconnected = asyncio.Event()
@@ -218,7 +238,10 @@ async def test_disconnected_stream_still_settles_started_turn(site, monkeypatch)
 
 
 async def test_agent_stream_rechecks_idle_employee_oauth_and_settles(oauth_deployment, site):
-    """在等待真实模型期间实际撤销 OAuth，停止推送私有数据，同时记录已经发起调用的费用和轮次结果。"""
+    """Revoke OAuth while waiting for the real model and stop pushing private data.
+
+    Record the cost and turn result of the call already initiated.
+    """
     client, database = site
     token, employee = await test_employee_oauth_http.authorize(client, oauth_deployment)
     workspace = (

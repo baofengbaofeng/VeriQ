@@ -1,14 +1,18 @@
 /**
- * 此辅助函数只恢复认证回归自己创建的原管理员，调用方必须先结束所拥有的屏障；正常 GUI 流程不通过此入口操作账户。
- * 恢复借用测试已创建的备用管理员和独立 Cookie 容器，不创建特权主体，不共享或覆盖被测页面的当前登录会话。
+ * This helper restores only the original administrator created by the authentication regression itself; the
+ * caller must first end the barriers it owns. Normal GUI flows do not operate accounts through this entry.
+ * Restoration uses a backup administrator already created by the test and an independent Cookie container; it
+ * creates no privileged principal and does not share or overwrite the signed-in session of the page under test.
  */
 import { Client, type Dispatcher } from "undici";
 import { CookieJar } from "tough-cookie";
 import { withCleanup } from "./case-profile-cleanup";
 
 /**
- * 恢复参数来自固定测试前置条件和本测试创建账号的标识，目标初始权限已知为 true，不接受现场读取的角色作为预期真值。
- * 密码仅在独立登录请求正文中使用，不写入诊断；origin 与身份均由拥有该测试的调用方显式提供。
+ * Restoration parameters come from fixed test preconditions and identifiers of accounts created by this test;
+ * the target's initial permission is known to be true, and a role read on the spot is not accepted as the
+ * expected ground truth. The password is used only in the independent login request body and is never written
+ * to diagnostics; the origin and identity are explicitly supplied by the caller owning the test.
  */
 export interface TestAdminRecovery {
     origin: string;
@@ -19,8 +23,10 @@ export interface TestAdminRecovery {
 }
 
 /**
- * 每次请求只由绑定单一源的客户端发送固定路径，不安装跳转或重试拦截器；总超时覆盖响应正文而非仅等待响应头。
- * Cookie 交给成熟内存容器处理，HTTP 状态先于正文核验，底层解析与网络错误不会带着认证内容进入报告。
+ * Each request sends only a fixed path through a client bound to a single origin, with no redirect or retry
+ * interceptors installed; the total timeout covers the response body, not just waiting for headers. Cookies
+ * are handled by a mature in-memory container, the HTTP status is verified before the body, and low-level
+ * parsing and network errors never enter reports carrying authentication content.
  */
 async function responseData(
     client: Client,
@@ -70,7 +76,8 @@ async function responseData(
             }
         },
         async () => {
-            // 非成功状态也必须关闭未读取的响应流，等待关闭事件后才结算客户端，防止重定向正文或中断连接残留。
+            // Even a non-success status must close the unread response stream, settling the client only after
+            // the close event to prevent leftover redirect bodies or interrupted connections.
             try {
                 await response.body.dump({ limit: 64 * 1024 });
             } catch {
@@ -87,9 +94,12 @@ async function responseData(
 }
 
 /**
- * 独立会话先握手并使用匿名 CSRF 登录既有备用管理员，再向固定目标恢复已知初始角色；任何阶段异常都失败关闭。
- * 公开 Node 客户端不会创建 Playwright 请求上下文，因此原生运行器不采集恢复凭据；正常 GUI 追踪不受影响。
- * 工厂仅供回归观察真实客户端与内存容器的释放，所有底层清理诊断在进入既有错误结算器前统一脱敏。
+ * The independent session first handshakes and signs in the existing backup administrator with anonymous CSRF,
+ * then restores the known initial role to the fixed target; any phase error fails closed.
+ * The public Node client does not create a Playwright request context, so the native runner collects no
+ * recovery credentials; normal GUI tracing is unaffected.
+ * The factory exists only so the regression can observe release of the real client and in-memory container;
+ * all low-level cleanup diagnostics are redacted uniformly before entering the existing error settler.
  */
 export async function restoreTestAdmin(
     options: TestAdminRecovery,
@@ -122,7 +132,8 @@ export async function restoreTestAdmin(
             const setup = await responseData(client, jar, options.origin, "/api/v1/setup", "GET", "setup");
             const setupCsrf = setup.csrfToken;
             if (typeof setupCsrf !== "string" || !setupCsrf) throw new Error("Test admin recovery setup: missing CSRF");
-            // 匿名握手的令牌只用于登录，认证后使用响应中的新令牌；两次请求的 Cookie 均由这个独立上下文实际维护。
+            // The anonymous handshake token is used only for login; after authentication use the new token in
+            // the response. Cookies for both requests are actually maintained by this independent context.
             const login = await responseData(
                 client,
                 jar,
@@ -152,7 +163,8 @@ export async function restoreTestAdmin(
                 throw new Error("Test admin recovery login: unexpected principal");
             const loginCsrf = login.csrfToken;
             if (typeof loginCsrf !== "string" || !loginCsrf) throw new Error("Test admin recovery login: missing CSRF");
-            // 登录只返回普通用户字段，必须在同一独立会话读取账户权限，并与已知备用邮箱及刚登录的主体标识严格绑定。
+            // Login returns only ordinary user fields, so read account permissions in the same independent
+            // session and bind them strictly to the known backup email and the principal just signed in.
             const account = await responseData(
                 client,
                 jar,
@@ -171,7 +183,8 @@ export async function restoreTestAdmin(
                 account.systemAdmin !== true
             )
                 throw new Error("Test admin recovery account: unexpected principal");
-            // 只恢复本测试已知账号初始角色，补丁响应也须确认相同标识和邮箱，不能误把其它用户的成功正文当作恢复完成。
+            // Restore only this test's known account's initial role; the patch response must also confirm the
+            // same identifier and email, never mistaking another user's success body for completed restoration.
             const restored = await responseData(
                 client,
                 jar,

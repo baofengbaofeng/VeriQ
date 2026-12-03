@@ -11,7 +11,9 @@ import { electronFixture } from "../support/electron-fixture.ts";
 let preparedDirectory: string;
 
 /**
- * 夹具编译使用文件级预算，准备失败也清理产物。窗口测试复制已编译的文件到独立档案，由该用例负责取消和收回窗口。
+ * The fixture compilation uses a file-level budget and cleans up artifacts even if preparation fails. Window tests
+ * copy the compiled files into an independent profile, and each case is responsible for cancelling and reclaiming
+ * its window.
  */
 before(
     async (t) => {
@@ -60,7 +62,8 @@ before(
 );
 
 /**
- * 真实 Electron 与生产隔离 preload 只传输当前页，跨空间、失效修订和未经授权的云调用均在主进程被拒绝。
+ * Real Electron and the production isolated preload transfer only the current page, and cross-space, stale-revision
+ * and unauthorized cloud calls are all rejected in the main process.
  */
 test("Electron local-table IPC pages a preview without cloud transport", { timeout: 90000 }, async (t) => {
     const fixture = electronFixture(t, "/tmp/vq-tables-");

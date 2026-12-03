@@ -1,4 +1,7 @@
-"""Runtime 完成上报与事件批次共享租约证明和领域事务，按作业类型校验证据并保留运行汇总。"""
+"""Runtime completion reports and event batches share lease proof and domain transactions.
+
+Evidence is checked by job type and run summaries are retained.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -35,7 +38,11 @@ class _Events(_AttemptProof):
 
 
 class AttemptCompletion(NativeMachineAPIView):
-    """按事件或完成请求选择领域结算路径，设备身份、原围栏、证据检查与变更仍在共享事务内处理。"""
+    """Choose the domain settlement path by event or completion request.
+
+        Device identity, original fence, evidence checks, and changes are still handled in the shared
+        transaction.
+    """
 
     body_limit = CHUNK_BYTES
     audit_aborted_request = True
@@ -43,7 +50,10 @@ class AttemptCompletion(NativeMachineAPIView):
     accept_events = False
 
     def post(self, request: Request, attempt_id: str) -> Response:
-        """依据公开正文契约解析完成报告或事件批次，组装租约证明后交给领域服务处理持久化与收尾。"""
+        """Parse the completion report or event batch per the public body contract.
+
+        Assemble lease proof and hand it to the domain service for persistence and finalization.
+        """
         settings = self.configuration
         assert settings is not None
         if self.accept_events:
@@ -67,7 +77,10 @@ class AttemptCompletion(NativeMachineAPIView):
 def runtime_completion_views(
     settings: Settings,
 ) -> dict[tuple[str, str], Callable[..., Response]]:
-    """将尝试完成和事件批次注册为各自的生产方法，配置两者复用相同的请求校验和结算服务。"""
+    """Register attempt completion and event batches as separate production methods.
+
+    Both reuse the same request validation and settlement service.
+    """
     return {
         ("finish", "POST"): AttemptCompletion.as_view(configuration=settings),
         ("events", "POST"): AttemptCompletion.as_view(configuration=settings, accept_events=True),

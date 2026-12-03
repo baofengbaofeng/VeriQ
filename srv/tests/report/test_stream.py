@@ -86,8 +86,9 @@ async def test_sse_replays_once_and_closes_after_membership_revocation(site, mon
         {"workspaceId": ws, "runId": run_id, "userId": actor},
         {str(uuid4()): 9007199254740991 for _ in range(2000)},
     )
-    # 用实际 POST 发送达到接口容量上限的签名游标，验证其中不属于此运行的执行尝试位置仍触发重新同步。
-    # 后续另发超长游标正文，验证传输大小限制返回 413。
+    # Send a signed cursor at the interface capacity limit with an actual POST, verifying that execution
+    # attempt positions not belonging to this run still trigger resynchronization.
+    # Then send an oversized cursor body to verify the transport size limit returns 413.
     invalid = await c.post(path, json={"cursor": maximum})
     assert invalid.status_code == 400 and invalid.json()["code"] == "REPORT_RESYNC_REQUIRED"
     oversized = await c.post(path, json={"cursor": "x" * (256 * 1024)})
@@ -127,7 +128,8 @@ async def test_sse_replays_once_and_closes_after_membership_revocation(site, mon
             lines = response.aiter_lines()
             replay = await event(lines)
             assert replay["data"]["events"] == []
-            # 空闲轮次仍校验成员和设备；窄列探测不能读取完整 Attempt（特别是围栏/租约）或锁安装行。
+            # Idle rounds still validate membership and device; narrow-column probes must not read the full
+            # Attempt (especially fencing/lease) or lock the installation row.
             statements = []
             acquired = asyncio.Event()
             release = Event()

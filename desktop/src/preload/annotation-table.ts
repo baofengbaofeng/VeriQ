@@ -51,8 +51,9 @@ export function findDataElement(element: Element): DataElement | undefined {
 }
 
 /**
- * 提取范围只限当前单元格或列表项，主动排除表单控件值、不可见文本与内层列表，避免混入相邻或敏感内容；
- * 遇到不规则或超长的数据时拒绝整次提取，避免把截断内容交给数据集编辑器。
+ * Extraction is limited to the current cell or list item, actively excluding form control values, invisible text, and
+ * inner lists so adjacent or sensitive content is not mixed in; irregular or oversized data causes the whole extraction
+ * to be rejected so truncated content is not handed to the dataset editor.
  */
 function visibleText(root: HTMLElement): string | null {
     if (root.closest(editable)) return "";

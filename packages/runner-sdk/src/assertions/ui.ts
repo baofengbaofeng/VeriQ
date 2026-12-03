@@ -1,6 +1,7 @@
 /**
- * 本文件实现 UI 断言：在定位器上取值并比对期望：失败时保留可安全投影的实际值摘要，供调用方理解 ui 路径上的输入与失败语
- * 义。
+ * This file implements UI assertions: reads values from locators and compares them with expectations: on failure
+ * retains a safely projectable digest of the actual value, so callers can understand the inputs and failure
+ * semantics of the ui path.
  */
 
 import { expect } from "@playwright/test";
@@ -8,7 +9,8 @@ import type { AssertionV1, JsonValue, Presence } from "@veriq/contracts";
 import { budget, locator, type StepContext } from "../context.js";
 type UIAssertion = Extract<AssertionV1, { type: "ui" | "url" }>;
 /**
- * 公开函数 assertUI 按 UI 断言类型读取定位器实际值并比对期望：超时与取消映射为失败结果（assertUI）。
+ * Public function assertUI reads the actual locator value according to the UI assertion type and compares it with
+ * the expectation: timeout and cancellation map to a failed result (assertUI).
  */
 export async function assertUI(a: UIAssertion, expected: JsonValue, ctx: StepContext): Promise<Presence> {
     const timeout = budget(ctx, a.timeoutMs ?? 5000);
@@ -57,7 +59,8 @@ export async function assertUI(a: UIAssertion, expected: JsonValue, ctx: StepCon
     return uiActual(a, ctx);
 }
 /**
- * 公开函数 uiActual 提取用于断言比较的 UI 实际值摘要：避免把过大 DOM 文本写入报告（uiActual）。
+ * Public function uiActual extracts a UI actual value digest used for assertion comparison: avoids writing
+ * oversized DOM text into reports (uiActual).
  */
 export async function uiActual(a: UIAssertion, ctx: StepContext): Promise<Presence> {
     if (a.type === "url") return { present: true, value: ctx.page.url() };

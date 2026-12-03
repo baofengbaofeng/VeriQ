@@ -4,7 +4,8 @@ import { probeCookieProvider, type CookieSafeStorage } from "./cookie-provider";
 import type { OAuthStore } from "./oauth";
 
 /**
- * 员工刷新凭据复用已锁 Electron 的异步系统保护提供者，只共享加密能力，不能取得浏览器 Cookie 或后台设备令牌。
+ * Employee refresh credentials reuse the locked Electron asynchronous system protection provider and share only
+ * encryption capability; they cannot obtain browser Cookies or the background device token.
  */
 export type CredentialProtection = CookieSafeStorage;
 type RecordStore = {
@@ -14,7 +15,8 @@ type RecordStore = {
 };
 
 /**
- * 加密与配置绑定对持久和内存记录使用同一实现，提供者不可用时明确失败，任何调用者都不能选择明文存储后备。
+ * Encryption and configuration binding use the same implementation for persistent and in-memory records; when the
+ * provider is unavailable the operation fails explicitly, and no caller can choose a plaintext storage fallback.
  */
 function encryptedStore(records: RecordStore, origin: string, protection: CredentialProtection): OAuthStore {
     const ensure = async () => {
@@ -54,7 +56,8 @@ function encryptedStore(records: RecordStore, origin: string, protection: Creden
 }
 
 /**
- * 正式安装的每个平台来源拥有独立加密记录，私有目录访问和原子替换复用 Runtime 已验证的原生文件能力。
+ * Each platform origin in a formal installation has an independent encrypted record, and private directory access and
+ * atomic replacement reuse the Runtime's already verified native file capabilities.
  */
 export function protectedOAuthStore(root: string, origin: string, protection: CredentialProtection): OAuthStore {
     const name = `employee-oauth-${createHash("sha256").update(origin).digest("hex")}.json`;
@@ -83,7 +86,8 @@ export function protectedOAuthStore(root: string, origin: string, protection: Cr
 }
 
 /**
- * 源码工作台没有已安装原生文件能力，只保留经同一系统提供者加密的内存记录，退出后要求重新登录且绝不写入磁盘。
+ * The source workbench has no installed native file capability, so it keeps only an in-memory record encrypted by the
+ * same system provider; after exit a new sign-in is required and it never writes to disk.
  */
 export function transientOAuthStore(origin: string, protection: CredentialProtection): OAuthStore {
     let record: { encrypted: string } | undefined;

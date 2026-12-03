@@ -10,8 +10,9 @@ import { updatePrivate } from "../src/host/private-files.ts";
 import { doctor } from "../src/diagnostics/doctor.ts";
 
 /**
- * 诊断实际启动一个记录 argv 的受信测试可执行文件，验证 Playwright 最终生成参数没有禁用沙箱；它本身启动失败，所以不能
- * 申报浏览器可用，真实操作系统沙箱仍由各平台完整业务测试负责验收。
+ * Diagnostics actually start a trusted test executable that records argv, verifying that Playwright's final
+ * generated arguments do not disable the sandbox; the executable itself fails to start, so it cannot report the
+ * browser as available, and the real OS sandbox is still accepted by full business tests on each platform.
  */
 for (const browserMode of ["headless", "headed"] as const) {
     test(`doctor ${browserMode} preserves sandbox and does not inherit host secrets`, async () => {
@@ -58,7 +59,9 @@ for (const browserMode of ["headless", "headed"] as const) {
 }
 
 /**
- * 实际私有配置读写覆盖首次默认、显式选择和省略选项的重启读取，非法已存档案不得被误读为无头默认或被启动过程静默覆盖。
+ * Real private configuration read/write covers first-time default, explicit selection, and restart readback with
+ * the option omitted; an invalid stored profile must not be misread as the headless default or silently overwritten
+ * by the startup process.
  */
 test("private Runtime browser mode persists explicit choices across restarts", async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), "veriq-browser-config-"));
@@ -80,8 +83,9 @@ test("private Runtime browser mode persists explicit choices across restarts", a
 });
 
 /**
- * 真实 CLI 子进程覆盖选项解析、持久化及重启读取的完整链路，Doctor 的失败探针仍记录最终参数；省略选项必须保留有头，
- * 非法显式选项必须在浏览器启动之前拒绝并保留上一代有效配置。
+ * A real CLI child process covers the full chain of option parsing, persistence, and restart readback, and
+ * Doctor's failing probe still records the final arguments; omitting the option must preserve headed mode, and an
+ * invalid explicit option must be rejected before browser startup while retaining the previous valid configuration.
  */
 test("CLI browser-mode persists explicit mode and reuses it when the option is omitted", async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), "veriq-browser-cli-"));
@@ -142,8 +146,10 @@ test("CLI browser-mode persists explicit mode and reuses it when the option is o
 });
 
 /**
- * 无头专用可执行文件即使存在且可运行，也不能在选择有头模式时被 Doctor 启动；相同文件的无头路径仍保持既有诊断行为，
- * 真实启动标记确保拒绝发生在派生之前，而不是渲染失败后的分类或静默回退。
+ * A headless-only executable must not be started by Doctor when headed mode is selected, even if it exists and is
+ * runnable; the headless path with the same file still keeps the existing diagnostic behavior, and a real startup
+ * marker ensures rejection happens before derivation rather than through post-render failure classification or a
+ * silent fallback.
  */
 test("doctor rejects a known headless shell in headed mode before spawning it", async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), "veriq-headed-shell-"));
@@ -163,8 +169,10 @@ test("doctor rejects a known headless shell in headed mode before spawning it", 
 });
 
 /**
- * 浏览器模式只是启动配置意图，凭据模式及无头服务兼容性尚未通过时不能提交到私有档案；真实 CLI 拒绝后逐字节核对上一代
- * 配置，防止失败启动永久改变后续 Runtime 的执行模式。
+ * Browser mode is only a startup configuration intent and must not be committed to the private profile before
+ * credential mode and headless-service compatibility have passed; after a real CLI rejection, the previous
+ * generation configuration is checked byte by byte to prevent a failed startup from permanently changing the
+ * execution mode of subsequent Runtime runs.
  */
 test("rejected CLI credential configuration preserves the previous private browser mode bytes", async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), "veriq-mode-reject-"));
@@ -212,8 +220,9 @@ test("rejected CLI credential configuration preserves the previous private brows
 });
 
 /**
- * 工具目录中的普通 chrome 别名不能遮蔽实际无头专用目标，Doctor 必须在真实派生前拒绝；指向完整 Chrome 形态的正常别名
- * 仍被解析为同一实际目标，不能通过全面禁止软链接来掩盖有头准入错误。
+ * An ordinary chrome alias in a tools directory must not mask the actual headless-only target, and Doctor must
+ * reject it before real derivation; a normal alias pointing to the full Chrome form is still resolved as the same
+ * actual target, so headed-admission errors must not be hidden by banning symlinks wholesale.
  */
 test("headed admission resolves browser aliases and rejects a headless-only target before doctor spawn", async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), "veriq-browser-alias-"));

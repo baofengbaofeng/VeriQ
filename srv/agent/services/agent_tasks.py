@@ -1,4 +1,8 @@
-"""后台跟踪器持久化私有任务，用短事务读取授权执行状态，等待期间不占用对话或模型调用预算。"""
+"""The background tracker persists private tasks.
+
+It reads authorized execution states in short transactions, and waiting does not consume conversation
+or model-call budget.
+"""
 
 from __future__ import annotations
 
@@ -31,7 +35,10 @@ _log = logging.getLogger("veriq.agent_tasks")
 def task_representation(
     task_id: str, run_id: str, task: AgentTaskRow, outcome: str | None
 ) -> dict[str, Any]:
-    """按状态投影跟踪任务的标识和固定失败码，进入分析或完成后才附加关联运行已有的结论。"""
+    """Project the follow task identity and fixed failure code by state.
+
+    The related run's outcome is attached only once analysis or completion begins.
+    """
     result = {"id": task_id, "runId": run_id, "mode": task.mode, "state": task.state}
     if task.state in {"ANALYZING", "COMPLETED"} and outcome:
         result["outcome"] = outcome
@@ -41,9 +48,13 @@ def task_representation(
 
 
 async def _take_due(db: Database, analysis_slots: int) -> tuple[int, list[tuple[str, datetime]]]:
-    """在独立 Django 事务中读取到期任务，通过行锁跳过其他进程正在处理的批次，领取和审计一并提交。"""
+    """Read due tasks in an independent Django transaction.
+
+    Row locks skip batches other processes are handling, and the claim and audit commit together.
+    """
     alias = orm_alias(db.settings)
-    # 独立 CLI 已初始化 Django 注册表，再加载只映射现行物理表的领域实现。
+    # The standalone CLI has already initialized the Django registry, then loads the domain
+    # implementation mapping only current physical tables.
     from srv.agent.services.agent_task_worker import take_due
 
     return await run_orm_transaction(
@@ -52,7 +63,11 @@ async def _take_due(db: Database, analysis_slots: int) -> tuple[int, list[tuple[
 
 
 async def advance_tasks(db: Database, settings: Settings | None = None) -> int:
-    """进行一批可重放的事实读取。付费分析需要部署配置，只在持久化领取提交后调用模型网关。"""
+    """Perform one batch of replayable fact reads.
+
+    Paid analysis needs deployment configuration; the model gateway is called only after the
+    persisted claim commits.
+    """
     with use_audit_actor("SYSTEM:AGENT_TASK_WORKER"):
         count, claimed = await _take_due(db, _ANALYSIS_SLOTS if settings is not None else 0)
         if claimed and settings is not None:
@@ -65,10 +80,17 @@ async def advance_tasks(db: Database, settings: Settings | None = None) -> int:
 
 
 async def serve_agent_tasks(db: Database, settings: Settings) -> None:
-    """重复处理已到期的有界批次，连接异常时按同一间隔重试，未提交的任务仍由数据库保留供其它进程接管。"""
+    """Repeatedly process bounded due task batches on a fixed interval.
+
+    Connection errors retry at the same interval, while uncommitted tasks remain in the database for
+    another process to take over.
+    """
 
     async def analyze_one(task_id: str, deadline: datetime) -> None:
-        """分析事务失败时保留到期围栏，其他任务与运行跟踪仍可继续，日志不记录模型上下文或数据库输入。"""
+        """Preserve the deadline fence when an analysis transaction fails.
+
+        Other tasks and run tracking continue, and logs record no model context or database input.
+        """
         try:
             await analyze_task(db, settings, task_id, expected_deadline=deadline)
         except Exception as error:

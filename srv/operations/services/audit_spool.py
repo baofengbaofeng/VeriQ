@@ -1,4 +1,4 @@
-"""本机持久化故障期的审计元数据，并按目标数据库及安装密钥隔离重放。"""
+"""Audit metadata during local persistence failures, isolated by target database and installation key for replay."""
 
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -31,12 +31,12 @@ class AuditRecord:
     occurred_at: datetime
 
     def metadata(self) -> tuple[str, str | None, str | None, str, str]:
-        """固定写入字段用于去重，重复送达不替换首次保存的时间。"""
+        """Fixed write fields are used for deduplication; repeated delivery does not replace the first saved time."""
         return (self.request_id, self.actor_id, self.workspace_id, self.action, self.principal)
 
 
 class AuditReplayConflict(ValueError):
-    """同一事件编号已对应不同内容，保留已有数据并将冲突留待核对。"""
+    """The same event ID already maps to different content; keep the existing data and leave the conflict for review."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +71,10 @@ def _private(path: Path, *, directory: bool) -> None:
 
 
 class OperationAuditSpool:
-    """使用 SQLite 原子提交事件、送达回执和拒绝状态，进程重启后仍可读取。"""
+    """Atomically commit events, delivery receipts, and rejection state with SQLite.
+
+    Still readable after process restart.
+    """
 
     def __init__(self, settings: Settings) -> None:
         target = parse_mysql_url(settings.database_url.get_secret_value())
@@ -106,7 +109,7 @@ class OperationAuditSpool:
             except FileExistsError:
                 pass
         _private(path, directory=False)
-        # mode=rw 禁止在路径被清理的竞态中重新创建权限宽松的空文件。
+        # mode=rw prevents recreating a permissive empty file in the race where the path is cleaned up.
         with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=1)) as store:
             store.execute("PRAGMA synchronous = FULL")
             with store:
@@ -142,7 +145,7 @@ class OperationAuditSpool:
                     raise AuditReplayConflict("Conflicting local audit event")
 
     def pending(self) -> list[PendingAudit]:
-        """按密钥及写入顺序读取健康队列，单个文件故障留作后续检查。"""
+        """Read healthy queues by key and write order; a single file failure is left for later inspection."""
         records: list[PendingAudit] = []
         for path, key in self._stores.items():
             try:
@@ -167,7 +170,10 @@ class OperationAuditSpool:
         return records
 
     def settle(self, pending: PendingAudit, *, reject: bool = False) -> None:
-        """只确认本批读取的同一份事件，避免并发进程清掉另一条记录。"""
+        """Confirm only the same event read in this batch.
+
+        Preventing a concurrent process from clearing another record.
+        """
         try:
             with self._open(pending.path) as store:
                 command = "UPDATE pending SET rejected = 1" if reject else "DELETE FROM pending"

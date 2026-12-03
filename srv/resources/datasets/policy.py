@@ -1,4 +1,7 @@
-"""将可编辑的 HTTP 数据集与部署方登记的固定路由配对，凭证和传输只接收完成授权后的配置。"""
+"""Pair editable HTTP datasets with deployment-registered fixed routes.
+
+Credentials and transport receive only configuration after authorization completes.
+"""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -10,7 +13,10 @@ from srv.core.problem import Problem
 
 
 def unavailable() -> Problem:
-    """统一隐藏未登记目标、无权使用目标和凭证已撤销之间的区别，错误正文不会包含内部地址或凭证引用。"""
+    """Uniformly hide the difference between unregistered targets, unauthorized targets, and revoked credentials.
+
+    Error bodies never contain internal addresses or credential references.
+    """
     return Problem(
         422, "DATASET_CONNECTION_UNAVAILABLE", "Dataset connection or binding is unavailable"
     )
@@ -18,7 +24,10 @@ def unavailable() -> Problem:
 
 @dataclass(frozen=True)
 class BoundDataset:
-    """授权结果携带已检查的数据定义和部署连接，调用者无需从请求字段重新推断地址、身份或密钥。"""
+    """The authorization result carries the checked data definition and deployment connection.
+
+    Callers need not infer address, identity, or key again from request fields.
+    """
 
     document: dict[str, Any]
     connection: DatasetConnection
@@ -37,7 +46,10 @@ def scoped_connection(
     *,
     service_account: bool = False,
 ) -> DatasetConnection:
-    """先按不可变连接版本定位，再核对工作区、用户与环境；普通草稿和读取路径都不会披露其它部署信息。"""
+    """Locate by immutable connection version, then check workspace, user, and environment.
+
+    Ordinary drafts and read paths never disclose other deployment information.
+    """
     target = registry.get(ref)
     if (
         target is None
@@ -58,11 +70,17 @@ def bind_connection(
     *,
     service_account: bool = False,
 ) -> BoundDataset:
-    """独立核对调用环境及用户授权，然后核实方法、路径、映射和认证；任何失败均发生在密钥解析前。"""
+    """Independently check the calling environment and user authorization.
+
+    Then verify method, path, mapping, and authentication; every failure occurs before key
+    resolution.
+    """
     if validate_schema("DatasetV2", document) or document["source"]["kind"] != "HTTP":
         raise unavailable()
     source = document["source"]
-    # 声明中的 UUID 只是索引，当前用户和运行环境都来自调用方的独立授权上下文，不能以一个工作区内的其它连接替代。
+    # The UUID in the declaration is only an index; the current user and runtime environment come
+    # from the caller's independent authorization context and cannot be substituted with another
+    # connection in the same workspace.
     target = scoped_connection(
         registry,
         workspace_id,
@@ -77,7 +95,8 @@ def bind_connection(
         or (source["method"] == "GET" and source["body"] is not None)
     ):
         raise unavailable()
-    # 比较时头名不区分大小写；重复的大小写拼写可能使签名和服务端解释不同，故在生成实际字节前拒绝。
+    # Header names compare case-insensitively; duplicate case spellings could make the signature and
+    # server interpretation differ, so they are rejected before actual bytes are generated.
     headers = {h.lower() for h in source["headers"]}
     if (
         len(headers) != len(source["headers"])
@@ -90,7 +109,8 @@ def bind_connection(
     if auth.get("algorithm", auth["kind"]) not in target.auth_kinds:
         raise unavailable()
     if auth["kind"] != "NONE":
-        # 连接批准的操作与该单一版本批准的用途必须同时满足；同主机其它凭证的授权不能扩大本次密钥用途。
+        # The connection-approved operations and this single version's approved purpose must both
+        # hold; authorization from other credentials on the same host cannot widen this key's use.
         grant = target.credentials.get(auth["secretRef"])
         if (
             not grant
@@ -104,7 +124,8 @@ def bind_connection(
     ):
         raise unavailable()
     if auth["kind"] == "SIGNED":
-        # 用显式栈先限制节点总数和嵌套深度，之后才在固定上下文求值，表达式没有通用函数调用或密钥读取节点。
+        # Use an explicit stack to limit total nodes and nesting depth before evaluating in a fixed
+        # context; expressions have no general function calls or key-reading nodes.
         pending = [(auth["input"], 1)]
         count = 0
         while pending:
@@ -119,7 +140,8 @@ def bind_connection(
             pending.extend((child, depth + 1) for child in node.get("parts", []))
             if "input" in node:
                 pending.append((node["input"], depth + 1))
-    # 所有声明字段都有唯一映射；行上的字段仍可以不存在，因为是否必填由字段声明决定，而不是由映射路径决定。
+    # Every declared field has a unique mapping; a row field may still be absent because the field
+    # declaration, not the mapping path, determines whether it is required.
     mapping = source["mapping"]
     if set(mapping["values"]) != set(document["fields"]) or (
         {"order", "parentKey"} & mapping.keys()

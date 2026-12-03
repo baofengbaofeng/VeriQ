@@ -1,4 +1,7 @@
-"""工作区有界维护使用受限服务令牌和安装事务，按操作、参数与原请求键保存批次结果及审计。"""
+"""Workspace bounded maintenance uses a restricted service token and installation transaction.
+
+Batch results and audit are saved by operation, parameters, and original request key.
+"""
 
 from collections.abc import Callable
 from hashlib import sha256
@@ -42,7 +45,10 @@ from srv.workspaces.models import ServiceAccountRow, ServiceTokenRow, WorkspaceR
 
 
 class MaintenanceRequest(RequestSerializer[dict[str, Any]]):
-    """维护正文声明指定工作区和批次游标与上限，机器处理器仍独立检查令牌用途和操作权限。"""
+    """The maintenance body declares the target workspace plus batch cursor and limit.
+
+    The machine handler still independently checks token purpose and operation permission.
+    """
 
     limit = serializers.IntegerField()
     workspaceId = serializers.CharField(required=False, trim_whitespace=False)
@@ -54,7 +60,11 @@ class MaintenanceRequest(RequestSerializer[dict[str, Any]]):
 def authorize_native_maintenance(
     request: Request, workspace_id: str, operation: str
 ) -> ServiceTokenRow:
-    """校验当前启用账号的维护令牌并要求显式工作区与操作范围匹配，记录已核验的机器审计归属。"""
+    """Validate the maintenance token of the current enabled account.
+
+    The explicit workspace and operation scope must match, and verified machine audit attribution is
+    recorded.
+    """
     authorization = request.headers.get("Authorization", "")
     if not authorization.startswith("Bearer "):
         raise Problem(401, "SERVICE_TOKEN_INVALID", "Scoped maintenance token required")
@@ -134,12 +144,19 @@ def _capacity(alias: str, workspace_id: str, limit: int, cursor: str) -> tuple[i
 
 
 class CapacityReconciliation(NativeMachineAPIView):
-    """只读核对工作区租约与池账本事实，保存有界批次回执并按原操作及参数内容重复交付结果。"""
+    """Read-only check of workspace lease and pool ledger facts.
+
+    Save a bounded batch receipt and redeliver results for the same operation and parameter content.
+    """
 
     body_limit = CHUNK_BYTES
 
     def post(self, request: Request) -> Response:
-        """复核维护权限与原幂等请求，再分页核对工作区容量事实，保存当前批次进度和可选后续游标。"""
+        """Recheck maintenance permission and the original idempotent request.
+
+        Page workspace capacity facts, saving current batch progress and an optional continuation
+        cursor.
+        """
         data = self.body(request, "MaintenanceRequest", MaintenanceRequest)
         workspace_id = data.get("workspaceId")
         if not workspace_id:
@@ -239,14 +256,14 @@ async def _retire_artifacts(
 
 
 class NativeMaintenanceBatch(NativeMachineAPIView):
-    """在受限维护授权下调和夹具清理及已终结数据的保留期。"""
+    """Reconcile fixture cleanup and terminal data retention under restricted maintenance authorization."""
 
     body_limit = CHUNK_BYTES
     scope_operation = ""
     configuration: Settings | None = None
 
     def post(self, request: Request) -> Response:
-        """在当前工作区复核权限，并提交批次效果及同键重放回执。"""
+        """Recheck permission in the current workspace and commit the batch effect and same-key replay receipt."""
         operation = self.scope_operation
         data = self.body(request, "MaintenanceRequest", MaintenanceRequest)
         workspace_id = data.get("workspaceId")
@@ -269,7 +286,10 @@ class NativeMaintenanceBatch(NativeMachineAPIView):
             assert settings is not None
 
             async def retire() -> None:
-                """维护事务提交后处理外置删除，重复请求也可以恢复未确认的实例。"""
+                """Handle external deletions after the maintenance transaction commits.
+
+                A repeated request can also recover unconfirmed instances.
+                """
                 await _retire_artifacts(request, settings, workspace_id, limit)
 
             state.after_commit = retire
@@ -293,7 +313,10 @@ class NativeMaintenanceBatch(NativeMachineAPIView):
 
 
 def maintenance_views(settings: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
-    """装配容量核对、夹具清理、生命周期和制品过期方法，使每个入口绑定固定操作名和作用域规则。"""
+    """Assemble capacity reconciliation, fixture cleanup, lifecycle, and artifact expiry methods.
+
+    Each entry binds a fixed operation name and scope rules.
+    """
     return {
         ("capacity/reconcile", "POST"): CapacityReconciliation.as_view(),
         ("fixture-cleanups/reconcile", "POST"): NativeMaintenanceBatch.as_view(

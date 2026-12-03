@@ -1,5 +1,6 @@
 /**
- * 本文件实现 Agent 认领循环：本地持久化 claim 请求、恢复后隔离未排空进程，并按租约预算串行执行每次 Attempt。
+ * This file implements the Agent claim loop: persist the claim request locally, quarantine undrained processes after
+ * recovery, and run each Attempt serially within the lease budget.
  */
 import { RuntimeError } from "./enrollment.ts";
 import { withDiagnosticContext } from "../diagnostics/log.ts";
@@ -19,7 +20,8 @@ const pollIntervalMs = 10_000;
 const maxClaimBackoffMs = 60_000;
 
 /**
- * 领取状态只反映当前磁盘暂停和本机已知的暂存核对事项，供现有控制界面读取；不传递任务标识、路径或原生错误。
+ * The claim state reflects only the current disk pause and the locally known scratch verification items for the
+ * existing control UI to read; it carries no task identifier, path, or native error.
  */
 export interface ClaimLoopState {
     pausedReason?: StoragePauseReason;
@@ -27,14 +29,16 @@ export interface ClaimLoopState {
 }
 
 /**
- * 只投影未核对的所有权或停止事实，特意保留的私有报告仍有自己的处置类别，不作为要求回收报告的依据。
+ * Projects only unverified ownership or stop facts; a deliberately retained private report still has its own
+ * disposition class and is not grounds for requiring report reclamation.
  */
 function cleanupPending(value: DataCleanup | undefined): boolean {
     return value === "OWNERSHIP_UNCONFIRMED" || value === "STOP_UNCONFIRMED";
 }
 
 /**
- * 只取消领取对只读容量探针的等待，底层文件系统查询可以稍后返回；监听按次释放，迟到结果没有状态发布入口。
+ * Cancels only the claim's wait on the read-only capacity probe, so the underlying filesystem query may return later;
+ * every listener is released per call, and a late result has no state-publishing entry point.
  */
 async function waitForStorageAdmission(supervisor: ExecutionSupervisor, signal: AbortSignal) {
     let notifyStop!: () => void;
@@ -50,8 +54,9 @@ async function waitForStorageAdmission(supervisor: ExecutionSupervisor, signal: 
 }
 
 /**
- * 公开函数 claimLoop 在租约预算内幂等认领平台任务，崩溃恢复时先隔离未知进程，再串行跑完一整次 Attempt。平台独占重试
- * Attempt 的创建；停机证明失败则抛出 PROCESS_QUARANTINED，禁止继续认领。
+ * The public function claimLoop idempotently claims platform tasks within the lease budget; on crash recovery it first
+ * quarantines unknown processes and then runs a whole Attempt serially. The platform exclusively creates retries of an
+ * Attempt; if the stop proof fails it throws PROCESS_QUARANTINED and forbids further claims.
  */
 export async function claimLoop(options: {
     client: AgentClient;
@@ -86,7 +91,8 @@ export async function claimLoop(options: {
             if (cleanupPending(value)) publish(undefined, true);
         }, options.runnerId),
     );
-    // 恢复收据仍报告未停止进程时隔离本机容量，拒绝继续认领，以免未知执行与新任务同时占用设备。
+    // When the recovery receipt still reports a non-stopped process, isolate local capacity and refuse further claims,
+    // so unknown execution and a new task do not occupy the device at the same time.
     if (recovered.some((r) => !r.processStopped)) throw new Error("PROCESS_QUARANTINED");
     let checkRecoveredRequest = true;
     let claimBackoffMs = pollIntervalMs;
@@ -131,7 +137,8 @@ export async function claimLoop(options: {
                         signal,
                     );
                 } catch (error) {
-                    // 空回执达到上限时尚未分配任务，常驻领取退避后重放持久请求，单次执行向调用方返回错误。
+                    // When empty receipts reach the limit no task has been assigned yet; the resident claim backs off
+                    // and replays the persistent request, while a single run returns the error to the caller.
                     if (
                         !options.once &&
                         error instanceof RuntimeError &&
@@ -177,7 +184,8 @@ export async function claimLoop(options: {
             claimBackoffMs = pollIntervalMs;
             if (result === "closed") continue;
             if (options.once) return;
-            // 循环在空认领后先等十秒，纯空轮询每二十四小时最多产生八千六百四十条空回执，低于一万条上限。
+            // After an empty claim the loop first waits ten seconds; pure empty polling produces at most eight thousand
+            // six hundred forty empty receipts every twenty-four hours, below the ten-thousand limit.
             if (result === "empty") await waitForPoll();
         }
     } finally {

@@ -1,4 +1,7 @@
-"""通过 Django 的版本图核对发行基线和公共版本标识，并让发布审计验证实际迁移源码。"""
+"""Check the release baseline and public version identity through Django's version graph.
+
+The release audit then verifies the actual migration source.
+"""
 
 from pathlib import Path
 
@@ -14,7 +17,10 @@ repository_fixture = comment_audit_support.repository_fixture
 
 
 def test_django_baseline_is_the_packaged_head_without_database_access() -> None:
-    """使用实际应用注册加载离线版本图，确保唯一安装基线也是就绪和迁移读取的正式版本。"""
+    """Load the offline version graph through actual app registration.
+
+    This ensures the sole installation baseline is also the official version read by readiness and migrations.
+    """
     setup_django()
     from srv.persistence.schema_integrity import packaged_heads
 
@@ -30,7 +36,10 @@ def test_django_baseline_is_the_packaged_head_without_database_access() -> None:
 
 
 def test_migration_source_passes_prose_audit(repository: Path) -> None:
-    """只将实际发行的基线源码送入发布审计，确认它被纳入统计且没有不受支持的注释或说明违规。"""
+    """Send only the actually released baseline source into the release audit.
+
+    Confirm it is counted and has no unsupported comment or explanation violations.
+    """
     name = _MIGRATION_PATH.as_posix()
     migration_source = (_ROOT / _MIGRATION_PATH).read_text(encoding="utf-8")
     comment_audit_support.write_source(repository, name, migration_source)

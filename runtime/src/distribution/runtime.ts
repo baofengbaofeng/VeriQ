@@ -8,8 +8,10 @@ import { isNode24Version, isIndependentNode24 } from "./node-version.ts";
 import { verifyMacRuntimeManifestV2, type MacChromeLayout, type MacRuntimeArch } from "./manifest-v2.ts";
 
 /**
- * 安装发行描述只保存经过物理库存校验后的路径和独立版本，签名来源认证由安装器负责而不是由自报清单代替；
- * 运行前仍须载入所选引擎库存并验证真实 Node 与浏览器能力。
+ * The installation release description stores only paths and independent versions after physical inventory
+ * verification; signature source authentication is the installer's responsibility and is not replaced by a
+ * self-reported manifest; before running, the selected engine inventory must still be loaded and the real Node and
+ * browser capabilities verified.
  */
 export interface RuntimeDistribution {
     root: string;
@@ -28,8 +30,9 @@ export interface RuntimeDistribution {
 const nodeIdentities = new WeakMap<RuntimeDistribution, string>();
 const vaultCapabilities = new WeakMap<RuntimeDistribution, string>();
 /**
- * 保险库辅助程序只能从已完整核验的固定发行成员获得执行能力，旧库存仍可只读解析但请求此能力必须明确失败；
- * 复制发行对象字段、档案路径或环境变量均不能授权源码与全局程序作为替代入口。
+ * The vault helper can obtain execution capability only from a fully verified fixed release member, and an old
+ * inventory can still be parsed read-only but requesting this capability must fail explicitly; copying release object
+ * fields, a profile path, or environment variables cannot authorize source or global programs as substitute entries.
  */
 export function verifiedVaultHelper(distribution: RuntimeDistribution): string {
     const path = vaultCapabilities.get(distribution);
@@ -37,9 +40,12 @@ export function verifiedVaultHelper(distribution: RuntimeDistribution): string {
     return path;
 }
 /**
- * Mac 安装入口必须由宿主提供独立取得的完整身份与链接布局，不能从待核清单自行推导期望值；摘要只绑定库存字节，
- * 安装器仍需在调用前完成发行来源、签名和目标架构的授权。
- * 本类型不包含可跳过核验的选项，也不允许依赖 Electron 自带 Node 推断执行引擎版本。
+ * The Mac installation entry must be provided by the host with an independently obtained complete identity and link
+ * layout and cannot derive expected values from the manifest awaiting verification; the digest only binds the inventory
+ * bytes, and the installer still needs to complete authorization of the release source, signature, and target
+ * architecture before the call.
+ * This type has no option to skip verification, and does not allow inferring the execution engine version from
+ * Electron's bundled Node.
  */
 export type TrustedMacRuntime = Readonly<{
     arch: MacRuntimeArch;
@@ -51,10 +57,13 @@ export type TrustedMacRuntime = Readonly<{
 }>;
 
 /**
- * Mac 正式路径复用第二版库存对 Framework 有限链接的完整核验，再严格匹配宿主交付的独立身份；只有原始返回对象持有原生与保
- * 险库能力，字段副本和静态观察结果不能用来装载 addon。普通独立角色必须同时匹配真实执行路径及精确
- * Node 版本，Electron 主进程则在自己的签名和身份核验后显式绑定原生能力。guardian 字段沿用执行路径合同，但 Darwin
- * 停止实现使用受控进程证据而不启动 Linux guardian。
+ * The Mac formal path reuses the second-version inventory's complete verification of the Framework's bounded links,
+ * then strictly matches the independent identity delivered by the host; only the original returned object holds
+ * native and vault capabilities, and field copies and static observations cannot be used to load the addon. An
+ * ordinary standalone role must simultaneously match the real execution path and exact Node version, while the
+ * Electron main process explicitly binds native capability after its own signature and identity verification. The
+ * guardian field follows the execution path contract, but the Darwin stop implementation uses controlled process
+ * evidence and does not start the Linux guardian.
  */
 export async function loadMacRuntimeDistribution(
     directory: string,
@@ -127,9 +136,12 @@ export async function loadMacRuntimeDistribution(
 }
 
 /**
- * 安装命令行从 Runtime 之外的固定桌面发行描述读取独立 Mac 策略，不能从待核 runtime-manifest 推导链接许可或期望摘要；
- * 描述本身的来源认证仍由安装、签名和可信启动路径负责。
- * 非 Mac 保留已有第一版加载合同，缺少桌面描述的 Mac 包明确失败，不退回源码 Node、全局 Chrome 或自报清单。
+ * The installed command line reads the independent Mac policy from the fixed desktop release description outside
+ * Runtime and cannot derive link permission or expected digests from the runtime-manifest awaiting verification; source
+ * authentication of the description itself is still the responsibility of installation, signing, and the trusted
+ * startup path.
+ * Non-Mac keeps the existing first-version loading contract, and a Mac package missing the desktop description fails
+ * explicitly without falling back to source Node, global Chrome, or a self-reported manifest.
  */
 export async function loadInstalledRuntimeDistribution(directory: string): Promise<RuntimeDistribution> {
     if (process.platform !== "darwin") return loadRuntimeDistribution(directory);
@@ -171,23 +183,25 @@ export async function loadInstalledRuntimeDistribution(directory: string): Promi
 }
 
 /**
- * 清单内所有成员必须是可移植的普通相对路径，不能引用父目录、盘符或 NTFS 备用数据流；这条检查在任何宿主上使用同一规则，
- * 避免 Linux 生产器认可 Windows 会另行解释的路径。
+ * All members in the manifest must be portable regular relative paths and cannot reference a parent directory, drive
+ * letter, or NTFS alternate data stream; this check uses the same rule on any host, preventing a Linux producer from
+ * accepting a path Windows would interpret differently.
  */
 function portable(value: unknown): value is string {
     return (
         typeof value === "string" &&
         value.length > 0 &&
         value.length <= 1024 &&
-        // biome-ignore lint/suspicious/noControlCharactersInRegex: 有意拒绝路径控制字符与 DEL，属安全校验而非误写
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: reject path control chars and DEL; safety, not typo
         !/[\\:\x00-\x1f\x7f]/.test(value) &&
         value.split("/").every((part) => !!part && part !== "." && part !== ".." && !/[. ]$/.test(part))
     );
 }
 
 /**
- * 物理成员逐级拒绝链接并确认中间节点是目录，独立 Node 无法读取 Electron ASAR 内的虚拟资源；
- * 最终文件哈希用流计算以避免浏览器和角色二进制把整个内存一次性占满。
+ * Physical members reject links at every level and confirm intermediate nodes are directories, because the standalone
+ * Node cannot read virtual resources inside an Electron ASAR; the final file hash is computed with a stream to avoid
+ * the browser and role binaries occupying all memory at once.
  */
 async function member(root: string, name: string) {
     let path = root;
@@ -202,8 +216,9 @@ async function member(root: string, name: string) {
 }
 
 /**
- * 运行发行必须完整核对清单中列出的真实文件，所有执行角色及引擎库存也必须属于该列表；未知或缺失目标不能退回开发工作区，
- * 校验结果只是完整性事实而不冒充正式发布签名。
+ * A running release must completely verify the real files listed in the manifest, and all execution roles and engine
+ * inventory must also belong to that list; an unknown or missing target cannot fall back to the development workspace,
+ * and the verification result is only an integrity fact and does not impersonate a formal release signature.
  */
 export async function loadRuntimeDistribution(directory: string): Promise<RuntimeDistribution> {
     const root = resolve(directory);
@@ -248,8 +263,9 @@ export async function loadRuntimeDistribution(directory: string): Promise<Runtim
         paths.set(entry.path, path);
     }
     /**
-     * 目录中多出的代码可能通过 Node 的依赖查找改变执行结果，所以完整性检查不仅验证已列成员，还必须递归拒绝未登记文件；
-     * 清单本身是唯一例外，目录链接在展开之前立即拒绝。
+     * Extra code in the directory may change execution results through Node's dependency lookup, so the integrity check
+     * not only verifies listed members but also recursively rejects unregistered files; the manifest itself is the only
+     * exception, and a directory link is rejected immediately before expansion.
      */
     async function inventory(directory: string, prefix = "") {
         for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -271,8 +287,9 @@ export async function loadRuntimeDistribution(directory: string): Promise<Runtim
     take(`engines/${manifest.engineVersion}/inventory.json`);
     take("execution/archive.mjs");
     /**
-     * Worker 用普通 Node 相对加载同一受审命令闭包，全部运行成员必须先核库存；声明文件只服务类型检查而不属于安装执行依
-     * 赖，缺失任何 MJS 均不能退回源码目录。
+     * The Worker loads the same reviewed command closure relatively with ordinary Node, and all running members must
+     * first pass inventory; declaration files serve only type checking and are not installation execution dependencies,
+     * and a missing MJS cannot fall back to the source directory.
      */
     for (const name of [
         "controlled-command.mjs",
@@ -305,13 +322,16 @@ export async function loadRuntimeDistribution(directory: string): Promise<Runtim
         },
     };
     /**
-     * 具体 Node 身份仅在完整物理库存通过后绑定到原始返回对象，公开版本只供诊断展示；浅复制或手工修改字段不能继承这个能
-     * 力，后续角色检查仍要求真实进程与该私有版本完全一致。
+     * The specific Node identity is bound to the original returned object only after the complete physical inventory
+     * passes, and the public version is only for diagnostic display; a shallow copy or manual field modification cannot
+     * inherit this capability, and subsequent role checks still require the real process to exactly match this private
+     * version.
      */
     nodeIdentities.set(distribution, manifest.nodeVersion);
     /**
-     * Windows 原生成员必须属于完整库存，真实安装角色还须先匹配物理执行路径才绑定；普通 Node 的只读解析不会装载自报目录
-     * 中的代码，Electron 则由可信资源入口显式绑定后才读取档案。
+     * Windows native members must belong to the complete inventory, and a real installation role must first match the
+     * physical execution path before binding; ordinary Node read-only resolution does not load code in a self-reported
+     * directory, and Electron reads the profile only after explicit binding by the trusted resource entry.
      */
     if (process.platform === "win32") {
         registerNativeAddon(distribution, take("native/veriq_native.node"));
@@ -342,8 +362,9 @@ export async function loadRuntimeDistribution(directory: string): Promise<Runtim
 }
 
 /**
- * 已安装的独立入口必须由对应物理角色 Node 执行，不能以 Electron 内置 Node 或另一个同版本系统 Node 冒充；
- * 路径校验配合此前库存摘要，失败时不注册设备也不进入工作领取循环。
+ * The installed standalone entry must be executed by the corresponding physical role Node and cannot be impersonated by
+ * Electron's built-in Node or another system Node of the same version; the path check combined with the earlier
+ * inventory digest means that on failure no device is enrolled and the work claim loop is not entered.
  */
 export function assertRuntimeRole(distribution: RuntimeDistribution, role: "agent" | "cli") {
     const wanted = role === "agent" ? distribution.agentExecutable : distribution.cliExecutable;

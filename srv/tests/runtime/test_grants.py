@@ -60,7 +60,8 @@ async def test_private_owner_consent_current_grants_and_real_token_revocation(si
         credential = await enroll(owner, ws)
         rid = credential["runnerId"]
         base = f"/api/v1/workspaces/{ws}/runtimes/{rid}"
-        # 系统管理员或 Workspace 所有者也不能读取他人的私人设备，设备归属检查不得因请求者具有管理身份而隐式绕过。
+        # Neither a system administrator nor a Workspace owner can read another person's private device;
+        # device-ownership checks must not be implicitly bypassed because the requester has an admin identity.
         assert (await c.get(base)).status_code == 403
         assert (
             await c.put(
@@ -354,7 +355,8 @@ async def test_inspection_csrf_token_scope_and_unsupported_methods(site):
         "/api/v1/runtime/enrollments/inspect", json={"userCode": d["userCode"]}, headers=headers
     )
     assert mixed.status_code == 401 and mixed.json()["code"] == "EMPLOYEE_SESSION_REQUIRED"
-    # 用同一设备令牌访问 Web 管理接口和内部 Runtime 接口，验证设备身份只能认证后者，登出后该令牌随即失效。
+    # Use the same device token to access the Web management interface and internal Runtime interface,
+    # verifying that device identity authenticates only the latter and that logout invalidates the token.
     import httpx
 
     async with httpx.AsyncClient(base_url=c.base_url, headers=headers) as native:
@@ -370,7 +372,8 @@ async def test_inspection_csrf_token_scope_and_unsupported_methods(site):
         assert (await native.get("/api/v1/runtime/token/rotate")).status_code == 405
         assert (await native.post("/api/v1/runtime/logout", json={})).status_code == 200
         assert (await native.get("/api/v1/runtime/self")).status_code == 401
-    # 前面用夹具默认的同源 Origin 发起设备注册，这里显式传入异源 Origin，验证同一入口返回 403。
+    # Earlier device enrollment used the fixture's default same-origin Origin; here pass a foreign Origin
+    # explicitly to verify the same entry point returns 403.
     assert (
         await c.post(
             "/api/v1/runtime/enrollments",
@@ -440,7 +443,8 @@ async def test_hardware_trust_and_workspace_secret_delivery_need_distinct_author
         )
         assert approved.status_code == 200, approved.text
         assert approved.json()["data"]["allowCredentialDelivery"] is True
-        # 安全人员降低设备信任时清除凭据下发授权，所有者撤去共享及用户授权后，所有者和工作区管理员均无法重新开启。
+        # Lowering device trust by security staff clears credential-delivery authorization; after the owner
+        # removes sharing and user grants, neither the owner nor a workspace administrator can re-enable it.
         assert (
             await security.put(
                 base + "/trust",

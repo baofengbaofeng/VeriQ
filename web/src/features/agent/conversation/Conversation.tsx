@@ -2,7 +2,8 @@ import { hasWorkspacePermission } from "../../workspaces/workspace-access";
 import { useConversationHistory } from "./useConversationHistory";
 import { createPortal } from "react-dom";
 /**
- * 单条会话拥有自己的读写和报告取消边界。先显示服务器记录的轮次顺序，重新读取后以权威状态补齐正在处理的试验。
+ * A single conversation has its own read/write and report cancellation boundary. It shows the server-recorded turn
+ * order first, then fills in in-progress attempts from authoritative state after a re-read.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,7 +44,8 @@ import {
 
 type Turn = AgentSchemas["AgentTurnDTO"];
 
-// 流式期间的步骤带临时 id 用于按序更新，落库后的 steps 无 id；二者共享工具名、状态、摘要与错误码。
+// Steps during streaming carry temporary IDs for ordered updates, while persisted steps have no ID; both share tool
+// name, status, summary, and error code.
 type Step = {
     id?: string;
     name: string;
@@ -55,10 +57,12 @@ type Step = {
 const stepStatus = { RUNNING: "Running", SUCCEEDED: "Succeeded", FAILED: "Failed" };
 const paperclipPath = "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3 3 0 0 1 4 4l-8.5 8.5a1 1 0 0 1-1.5-1.5L16 7";
 
-// 同页重开会话时查询缓存可能仍显示旧提议，待审阅的拒绝随重试作用域保留到新提议真正显示。
+// When the same page reopens a session, the query cache may still show an old proposal; the pending-review denial
+// stays in the retry scope until the new proposal actually displays.
 const supersededTargets = new Map<string, string>();
 
-// 刷新将服务端记录与刚完成的请求合并：较早的读取不覆盖已确认回执或刚取得的最终轮次。
+// Refresh merges server records with just-completed requests: an earlier read does not overwrite a confirmed receipt
+// or a just-obtained final turn.
 function mergeTurns(loaded: Turn[], updates: Map<string, Turn>): Turn[] {
     const result = new Map<string, Turn>();
     for (const turn of loaded) {
@@ -70,7 +74,8 @@ function mergeTurns(loaded: Turn[], updates: Map<string, Turn>): Turn[] {
     return [...result.values()];
 }
 
-// 正常确认与聊天确认可以引用相同运行，各轮保留自己的业务回执，报告查询按真正的运行标识去重。
+// Normal confirmation and chat confirmation can reference the same run; each turn keeps its own business receipt,
+// and report queries deduplicate by the actual run ID.
 function runReferences(turns: Turn[]): RunReference[] {
     const result = new Map<string, RunReference>();
     for (const turn of turns) {
@@ -85,7 +90,8 @@ function runReferences(turns: Turn[]): RunReference[] {
 }
 
 /**
- * 当前会话只在独立效果为其建立新的存活信号后挂载，任何已卸载会话都只能通过服务端历史恢复结果。
+ * The current conversation mounts only after a separate effect establishes a fresh lifetime signal for it; any
+ * unmounted conversation can recover results only through server history.
  */
 export function Conversation({ parentSignal, ...props }: ConversationProps) {
     const signal = useRequestLifetime(parentSignal)?.signal;
@@ -93,7 +99,8 @@ export function Conversation({ parentSignal, ...props }: ConversationProps) {
 }
 
 /**
- * 线程输入由授权工作区和选定会话共同限定，时间线、临时输入以及报告属于同一有效渲染代次。
+ * Thread input is bounded jointly by the authorized workspace and selected session; the timeline, temporary input,
+ * and reports belong to the same valid render generation.
  */
 interface ConversationProps {
     workspace: Workspace;
@@ -116,7 +123,8 @@ interface ConversationProps {
     actionsHost?: HTMLElement | null;
 }
 
-// 本组件只接收当前挂载拥有的有效信号，角色和归档状态控制入口，服务器负责再次校验全部业务授权。
+// This component receives only the valid signal owned by the current mount; roles and archive state control entries,
+// and the server re-verifies all business authorization.
 function Thread({
     workspace,
     owner,
@@ -190,7 +198,8 @@ function Thread({
             return observeAgentRead(adapter.turns(id, pageParam, active), active, onReadDenied);
         },
         refetchInterval: (query) => {
-            // 关闭表单面板可能中止浏览器等待，但服务端事务仍可能稍后提交，因此在回执对账窗口内继续短间隔读取历史。
+            // Closing the form panel may abort the browser wait, but the server transaction may still commit
+            // later, so keep reading history at short intervals during the receipt reconciliation window.
             const remaining = reconcileFormUntil.current - Date.now();
             if (remaining > 0) return Math.max(250, Math.min(1500, remaining));
             const loaded = query.state.data?.items ?? [];
@@ -222,7 +231,8 @@ function Thread({
             : currentTurns,
         updates,
     );
-    // 单页仍按原 DOM 渲染。多页只挂载可见轮次，保留已聚焦轮次及通知定位使用的轮次。
+    // A single page still renders with the original DOM. Multiple pages mount only visible turns, keeping the
+    // focused turn and the turn used for notification positioning.
     const virtualHistory = turns.length > 100;
     const historyWindow = useVirtualizer({
         count: turns.length,
@@ -265,7 +275,8 @@ function Thread({
         acknowledge: onReplyVisible,
     });
 
-    // 授权历史装入后只对当前定位目标滚动一次；同步聚焦回复，后续重渲染与其它流式轮次不会抢走焦点。
+    // After authorized history loads, scroll to the current positioning target only once and synchronously focus the
+    // reply; later re-renders and other streaming turns do not steal focus.
     useEffect(() => {
         const reply = requestedReply.current;
         if (!focusTurnId || !focusedReply || revealed.current?.id === focusTurnId || !reply || signal.aborted) return;
@@ -283,7 +294,8 @@ function Thread({
             if (recovered.status === "COMPLETED") refreshTitles();
         }
     }, [recovered, refreshTitles, retryKey, signal]);
-    // 最新一条消息新增或状态变化时仅滚动消息区域，让用户看到返回内容且保留输入框与所在页面的位置。
+    // When the latest message is added or changes state, scroll only the message area so the user sees the returned
+    // content while the input and page position are preserved.
     useEffect(() => {
         const messages = messagesRef.current;
         if (!sessionId || !lastTurnKey || !messages || !history.atLatest) return;
@@ -306,7 +318,8 @@ function Thread({
     const focused = references.filter((run) => !completedRuns.has(run.id)).at(-1)?.id;
     const phrase = agentConfirmation(text);
     const isConfirmation = !!phrase;
-    // 明确拒绝后的确认入口等权威读取显示可审阅的新提议，重挂时缓存在本次读取完成前不能解除门禁。
+    // Authoritative reads, such as the confirmation entry after an explicit denial, show the reviewable new proposal;
+    // on remount, the cache cannot lift the gate before this read completes.
     const reviewable =
         !!latest &&
         latest.id !== supersededTarget &&
@@ -336,7 +349,8 @@ function Thread({
         : plan && (!!text.trim() || !!attachments.length);
     const busy = !!operation || running;
 
-    // 从快照得知运行终态后重新分配实时订阅名额，不把报告读取成功或已排队的工作误作运行结束。
+    // After learning the run's terminal state from the snapshot, reallocate the live subscription slot; do not mistake
+    // a successful report read or queued work for run completion.
     const reportTerminal = useCallback((runId: string, finished: boolean) => {
         setCompletedRuns((known) => {
             if (known.has(runId) === finished) return known;
@@ -349,7 +363,8 @@ function Thread({
 
     const refresh = () => Promise.all([current.refetch(), history.refetch()]);
 
-    // 写入前同步占用本会话请求位置，发送和确认共用。切换会话后旧回执只会从恢复的历史读取。
+    // Synchronously occupy this session's request slot before writing, shared by send and confirm. After a session
+    // switch, old receipts are read only from restored history.
     async function act(kind: NonNullable<typeof operation>, action: () => Promise<void>) {
         if (mutation.current || signal.aborted) return;
         mutation.current = true;
@@ -358,7 +373,8 @@ function Thread({
             await action();
         } catch (failure) {
             if (!signal.aborted) {
-                // 写操作可能只失去编辑或执行能力，除明确的账户失效外仍以新的读取结果决定对话是否可见。
+                // A write may lose only edit or execute capability; except for explicit account invalidation, the new
+                // read result still decides whether the conversation is visible.
                 if (agentErrorCode(failure) === "AUTHENTICATION_REQUIRED") {
                     onWorkspaceReadDenied(failure);
                 } else {
@@ -376,11 +392,13 @@ function Thread({
         signal.throwIfAborted();
         setUpdates((previous) => new Map(previous).set(turn.id, turn));
         if (turn.status === "COMPLETED") refreshTitles();
-        // 收到轮次后重新请求服务端最新的历史页，已通过上滚加载的旧轮次继续留在当前消息区中。
+        // After receiving a turn, request the server's latest history page again; older turns loaded by scrolling up
+        // remain in the current message area.
         void history.refetch();
     };
 
-    // 网络结果未知时，同一文本重试沿用同一个请求编号；收到已存轮次后清空编号，后续输入才是新的请求。
+    // When the network outcome is unknown, a retry of the same text reuses the same request ID; after receiving the
+    // persisted turn, clear the ID so later input starts a new request.
     function submitText(
         messageText: string,
         opts: { confirmation: boolean; expectedProposalId?: string },
@@ -399,7 +417,8 @@ function Thread({
                 },
                 signal,
             );
-            // 确认提案使用普通提交以便处理提案已被替换的响应，普通消息使用 SSE 逐段展示本轮回复。
+            // Confirming a proposal uses ordinary submission to handle a superseded-proposal response, while ordinary
+            // messages use SSE to display this turn's reply incrementally.
             if (opts.confirmation) {
                 const reviewed = turns.find((turn) => turn.id === data.expectedProposalId)?.proposal?.type;
                 if (!reviewed || !allowed(reviewed) || !agentConfirmation(messageText)?.(reviewed))
@@ -412,7 +431,8 @@ function Thread({
                     ) {
                         throw failure;
                     }
-                    // 只结清当前代次获明确拒绝的提交编号。保留输入并等待正常刷新，后续确认仍由用户主动发送。
+                    // Settle only the submission ID explicitly denied for the current generation. Keep the input and
+                    // wait for a normal refresh; later confirmation is still sent by the user explicitly.
                     clearAgentSubmission(retryKey, data.requestId);
                     supersededTargets.set(retryKey, data.expectedProposalId);
                     showFailure(agentOperationError(failure));
@@ -430,7 +450,8 @@ function Thread({
         });
     }
 
-    // 消费 SSE 流：start 挂载运行中的轮次，delta 逐段追加到生成中气泡，done 用权威轮次兜底，error 抛业务代号。
+    // Consume the SSE stream: start mounts the running turn, delta appends to the generating bubble segment by
+    // segment, done falls back to the authoritative turn, and error throws a business code.
     async function streamTurn(data: AgentSchemas["AgentTurnSubmit"]) {
         const response = await adapter.submitStream(id, data, signal);
         if (!response.body) throw new Error("Agent stream is unavailable.");
@@ -522,7 +543,8 @@ function Thread({
         submitText(text.trim() ? text : "", { confirmation: isConfirmation, expectedProposalId }, attachments);
     }
 
-    // 编辑仅恢复已保存正文，历史文件不留副本；重新生成涉及附件的轮次也要求先选回对应文件。
+    // Editing restores only the saved body and keeps no copy of historical files; regenerating a turn that involved
+    // attachments also requires selecting the corresponding files again.
     function editMessage(turn: Turn) {
         if (signal.aborted) return;
         setText(turn.text);
@@ -566,11 +588,13 @@ function Thread({
             setCopiedKey(key);
             setTimeout(() => setCopiedKey(""), 1500);
         } catch {
-            // 只有写入剪贴板成功才显示短暂的复制提示，浏览器拒绝访问时保留当前会话内容并允许用户继续操作。
+            // Show the brief copy notice only after the clipboard write succeeds; when the browser denies access, keep
+            // the current conversation content and let the user continue.
         }
     }
 
-    // 来自授权列表的标题不能代替详情读取；新会话只有在详情与历史都已到达后才挂载私有正文及操作。
+    // A title from the authorized list cannot substitute for the detail read; a new session mounts private body and
+    // actions only after both details and history have arrived.
     if (!session || !history.data) {
         return (
             <article className="vq-agent-thread">
@@ -1054,7 +1078,8 @@ function Thread({
                         historyGesture.current = false;
                 }}
                 onWheel={(event) => {
-                    // 向上滚轮可请求更早的历史，即使当前消息不足一屏，切页和自动滚动也不会触发这类手势请求。
+                    // An upward wheel gesture can request earlier history; even when current messages do not fill the
+                    // screen, paging and automatic scrolling do not trigger this gesture request.
                     historyGesture.current = event.deltaY < 0 && !history.loadEarlier(event.currentTarget);
                 }}
             >

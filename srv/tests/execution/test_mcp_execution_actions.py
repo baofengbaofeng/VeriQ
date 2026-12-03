@@ -1,4 +1,7 @@
-"""用真实审批流程和现有执行准入执行计划变更、发起运行和取消，再核对 REST 中的业务结果。"""
+"""Use the real approval flow and execution admission to change plans, start runs, and cancel.
+
+Verify business results in REST.
+"""
 
 from uuid import uuid4
 
@@ -19,7 +22,10 @@ mcp_review_fixture = test_mcp_asset_changes.mcp_review_fixture
 
 @pytest.mark.usefixtures("enable_mcp_review")
 async def test_reviewed_plan_and_run_actions(oauth_deployment, site):
-    """经浏览器批准后提交执行操作，核对旧修订冲突、变量可见性、重复回执及计划触发和取消结果。"""
+    """After browser approval, commit execution operations, verifying old-revision conflict, variable visibility.
+
+    Duplicate receipts, and plan trigger and cancellation results.
+    """
     web, db = site
     _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     ws = await workspace(web, "mcp-execute")

@@ -1,6 +1,9 @@
-"""通过匿名就绪路由验证三种对象存储策略，以真实 SDK 的 Stubber 隔离网络并记录调用与资源关闭。
+"""Verify three object-storage strategies through the anonymous readiness route.
 
-Django ASGI、专用 MySQL 和安装库存继续走生产检查。SDK 使用合成配置、明确的假凭据和拒绝发送的传输边界。
+Using the real SDK's Stubber to isolate the network and recording calls and resource closure.
+
+Django ASGI, the dedicated MySQL, and the installed inventory still go through production checks. The SDK uses synthetic
+configuration, explicit fake credentials, and a transport boundary that refuses to send.
 """
 
 import asyncio
@@ -32,7 +35,8 @@ from srv.operations import readiness
 
 from srv.tests.operations import readiness_support
 
-# 显式绑定两项公共夹具，让 pytest 在本模块发现同一守卫和启动器并正常解析它们的依赖关系。
+# Bind the two shared fixtures explicitly so pytest discovers the same guard and launcher here and resolves
+# their dependencies normally.
 create_readiness_server = readiness_support.create_readiness_server
 site = readiness_support.site_fixture
 
@@ -67,15 +71,22 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _unexpected_sdk_call(*args: object, **kwargs: object) -> Never:
-    """工厂未获用例授权或 SDK 触及底层发送时立刻失败，避免替身失效后回退到网络或默认凭据会话。"""
-    # 拒绝边界不读取请求或工厂参数，调用代理记录尝试后直接报告固定错误，避免诊断展开请求对象。
+    """Fail immediately when the factory is not authorized by the test or the SDK reaches the underlying send.
+
+    Preventing a broken stand-in from falling back to the network or a default-credential session.
+    """
+    # The refusal boundary reads no request or factory arguments; after the call proxy records the attempt,
+    # it reports a fixed error directly, avoiding diagnostics expanding the request object.
     del args, kwargs
     raise AssertionError("Unexpected S3 factory or transport call")
 
 
 @dataclasses.dataclass
 class _S3Probe:
-    """在实际客户端上安装调用账本、Stubber 与关闭代理，使成功和降级都能核对完整的 SDK 活动。"""
+    """Install a call ledger, Stubber, and close proxy on the actual client.
+
+    Both success and degradation can then verify complete SDK activity.
+    """
 
     patches: pytest.MonkeyPatch
     resources: contextlib.ExitStack
@@ -94,10 +105,14 @@ class _S3Probe:
         config: sdk_config.Config,
         queue: abc.Callable[[stub.Stubber], None] | None = None,
     ) -> "mypy_boto3_s3.S3Client":
-        """重用工厂收到的区域和超时创建隔离客户端，在返回之前装好公开观察者、响应队列及真实关闭代理。"""
+        """Reuse the region and timeout received by the factory to create an isolated client.
+
+        Before returning, install the public observer, response queue, and real close proxy.
+        """
         assert self.stubber is None
         assert (service, endpoint_url, region_name) == ("s3", _ENDPOINT, _REGION)
-        # SDK 初始化会就地补齐重试模式；复制工厂配置保留原始入参用于随后断言，同时禁用代理。
+        # SDK initialization fills in the retry mode in place; copy the factory configuration to preserve the
+        # original arguments for later assertions while disabling proxies.
         isolated_config = copy.deepcopy(config).merge(sdk_config.Config(proxies={}))
         client = session.Session(profile_name="default").client(
             service,
@@ -108,7 +123,8 @@ class _S3Probe:
             aws_secret_access_key=_SECRET,
         )
 
-        # 保留真实关闭并先记录生产调用，夹具兜底只在零次关闭时执行，不能替遗漏清理的业务代码补绿。
+        # Keep the real close and record production calls first; the fixture fallback runs only on zero closes and
+        # must not turn business code with missed cleanup green.
         self.close.side_effect = client.close
         self.patches.setattr(client, "close", self.close)
         self.resources.callback(self._close_if_needed)
@@ -120,20 +136,31 @@ class _S3Probe:
         return client
 
     def _close_if_needed(self) -> None:
-        """如果断言或初始化提前失败且客户端未由调用方关闭，退出夹具时仍调用真实关闭回收本地连接池。"""
+        """If an assertion or initialization fails early and the client was not closed by the caller.
+
+        Still call the real close on fixture exit to reclaim the local connection pool.
+        """
         if not self.close.call_count:
             self.close()
 
     def _record_operation(
         self, *, params: abc.Mapping[str, object], model: sdk_model.OperationModel, **kwargs: object
     ) -> None:
-        """在 Stubber 的参数验证前复制操作参数，即使后续立即拒绝额外操作也保留尝试且不改变 SDK 参数。"""
-        # 事件可能附带上下文和事件名，账本只复制真实操作参数，忽略附加信息以免影响后续替身匹配。
+        """Copy operation parameters before the Stubber validates them.
+
+        Even a subsequent immediate rejection of an extra operation then retains the attempt without
+        changing SDK parameters.
+        """
+        # Events may carry context and event names; the ledger copies only real operation parameters and ignores
+        # attached information so later stand-in matching is unaffected.
         del kwargs
         self.operations.append((model.name, dict(params)))
 
     def assert_factory_call(self) -> None:
-        """核对工厂收到的位置参数与严格的关键字集合，并验证生产传入的半秒超时和单次尝试预算。"""
+        """Verify the positional arguments and exact keyword set received by the factory.
+
+        Also verify the half-second timeouts and single-attempt budget production passes in.
+        """
         self.factory.assert_called_once()
         args, kwargs = self.factory.call_args
         assert args == ("s3",)
@@ -147,7 +174,10 @@ class _S3Probe:
         assert options["retries"] == {"total_max_attempts": 1}
 
     def assert_operation(self, name: str, params: dict[str, str]) -> None:
-        """确认唯一工厂调用仅消耗一个精确 SDK 请求，生产关闭恰好一次，且 SDK 从未尝试将请求送上网络。"""
+        """Confirm the single factory call consumes exactly one precise SDK request, production closes exactly once.
+
+        The SDK never attempts to send the request over the network.
+        """
         self.assert_factory_call()
         assert self.operations == [(name, params)]
         assert self.stubber is not None
@@ -156,7 +186,10 @@ class _S3Probe:
         self.transport.assert_not_called()
 
     def assert_no_client_activity(self) -> None:
-        """确认尚未构造 SDK 客户端，没有操作、关闭或运输记录；工厂调用由不同策略的用例独立断言。"""
+        """Confirm no SDK client was constructed and no operation, close, or transport was recorded.
+
+        Strategy-specific tests assert factory calls independently.
+        """
         assert self.stubber is None
         assert not self.operations
         self.close.assert_not_called()
@@ -165,7 +198,10 @@ class _S3Probe:
 
 @pytest.fixture(name="s3_probe")
 def _s3_probe(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> abc.Iterator[_S3Probe]:
-    """在应用和客户端构造前拦住工厂及 SDK 运输，退出时须先回收应用中的工作再恢复隔离配置。"""
+    """Intercept the factory and SDK transport before constructing the application and client.
+
+    On exit, first reclaim application work, then restore the isolated configuration.
+    """
     config = tmp_path / "aws-config"
     credentials = tmp_path / "aws-credentials"
     config.write_text("[default]\n", encoding="utf-8")
@@ -175,7 +211,8 @@ def _s3_probe(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> abc.It
         factory = mock.Mock(side_effect=_unexpected_sdk_call)
         patches.setattr(httpsession.URLLib3Session, "send", transport)
         patches.setattr(boto3, "client", factory)
-        # 清除继承的 SDK 配置选择，合成配置仅含默认 profile，客户端始终传入显式假凭据。
+        # Clear inherited SDK configuration selection; the synthetic configuration contains only the default
+        # profile, and the client always passes explicit fake credentials.
         for name in tuple(os.environ):
             if name.startswith("AWS_"):
                 patches.delenv(name)
@@ -186,7 +223,10 @@ def _s3_probe(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> abc.It
 
 
 class _TrackedStream(io.BytesIO):
-    """在真实 StreamingBody 下记录底层读长及关闭，也能模拟 SDK 读取超时而不构造任何实际连接。"""
+    """Record underlying read sizes and closes under the real StreamingBody.
+
+    Simulate an SDK read timeout without constructing any actual connection.
+    """
 
     def __init__(self, payload: bytes, *, fail_read: bool = False) -> None:
         super().__init__(payload)
@@ -195,21 +235,32 @@ class _TrackedStream(io.BytesIO):
         self.fail_read = fail_read
 
     def read(self, size: int | None = -1, /) -> bytes:
-        """逐次记下实际读取上限；指定超时时从底层流抛出 SDK 错误，成功路径仍返回真实内存字节。"""
+        """Record the actual size limit of every read.
+
+        When a timeout is requested, raise the SDK error from the underlying stream, while the success
+        path still returns real in-memory bytes.
+        """
         self.read_sizes.append(size)
         if self.fail_read:
             raise exceptions.ReadTimeoutError(endpoint_url=_READ_MARKER)
         return super().read(size)
 
     def close(self) -> None:
-        """统计底层关闭次数后释放内存流，测试通过 StreamingBody 的真实委派观察读完和异常收尾。"""
+        """Count underlying closes and then release the in-memory stream.
+
+        Tests observe full reads and exceptional teardown through StreamingBody's real delegation.
+        """
         self.close_count += 1
         super().close()
 
 
 @contextlib.contextmanager
 def _tracked_body(stream: _TrackedStream, length: int) -> abc.Iterator[sdk_response.StreamingBody]:
-    """保留实际流包装器的读取语义；只有生产未关闭底层流时才由夹具兜底，以便断言捕获遗漏。"""
+    """Preserve the actual stream wrapper's read semantics.
+
+    The fixture falls back only when production did not close the underlying stream, letting assertions
+    catch the omission.
+    """
     body = sdk_response.StreamingBody(stream, length)
     try:
         yield body
@@ -221,7 +272,10 @@ def _tracked_body(stream: _TrackedStream, length: int) -> abc.Iterator[sdk_respo
 def _s3_settings(
     **options: Unpack[readiness_support.ReadinessStorageOptions],
 ) -> readiness_support.ReadinessStorageOptions:
-    """提供非空合成桶、惰性端点和显式区域；未覆盖的策略选项仍由生产 Settings 构造时填充。"""
+    """Provide a non-empty synthetic bucket, lazy endpoint, and explicit region.
+
+    Production Settings construction still fills uncovered strategy options.
+    """
     return {
         "artifact_backend": "S3",
         "artifact_s3_bucket": _BUCKET,
@@ -232,7 +286,10 @@ def _s3_settings(
 
 
 def _read_settings(digest_source: bytes) -> readiness_support.ReadinessStorageOptions:
-    """固定配置长度为五字节，摘要由用例指定的独立字节样本生成，便于让长度和散列故障各自单独生效。"""
+    """Fix the configured length at five bytes, with the digest generated from a separate byte sample chosen by the.
+
+    Test, so length and hash faults can each take effect independently.
+    """
     return _s3_settings(
         readiness_s3_strategy="read-object",
         readiness_s3_object_key=_KEY,
@@ -242,7 +299,10 @@ def _read_settings(digest_source: bytes) -> readiness_support.ReadinessStorageOp
 
 
 def _queue_body(stubber: stub.Stubber, body: sdk_response.StreamingBody, length: int) -> None:
-    """队列元数据跟随真实替身字节而非期望长度，短流和长流都由应用自己的长度检查判为就绪降级。"""
+    """Queue metadata follows the real stand-in bytes rather than the expected length.
+
+    Short and long streams are both degraded by the application's own length check.
+    """
     stubber.add_response(
         "get_object", {"Body": body, "ContentLength": length}, expected_params=_OBJECT_PARAMS
     )
@@ -251,7 +311,10 @@ def _queue_body(stubber: stub.Stubber, body: sdk_response.StreamingBody, length:
 async def test_default_disabled_s3_creates_no_sdk_client(
     readiness_server: readiness_support.ReadinessServer, s3_probe: _S3Probe
 ) -> None:
-    """给默认禁用策略设置有效桶，要求公开和历史就绪降级、两个存活入口仍成功以及零次 SDK 活动。"""
+    """Give the default-disabled strategy a valid bucket, requiring public and legacy readiness to degrade.
+
+    Both liveness entry points to remain successful, and zero SDK activity.
+    """
     async with readiness_server(_s3_settings()) as context:
         assert context["config"].readiness_s3_strategy == "disabled"
         assert "readiness_s3_strategy" not in context["config"].model_fields_set
@@ -279,7 +342,10 @@ async def test_s3_read_object_checks_length_and_digest(
     digest_source: bytes,
     failed: Literal["storage"] | None,
 ) -> None:
-    """仅允许一次精确 GetObject，成功须同时满足独立配置的长度和摘要；超出的探针读取只多一字节。"""
+    """Allow exactly one precise GetObject; success must satisfy the independently configured length and digest.
+
+    The probe reads only one extra byte.
+    """
     stream = _TrackedStream(actual)
     with _tracked_body(stream, len(actual)) as body:
         s3_probe.factory.side_effect = functools.partial(
@@ -296,7 +362,10 @@ async def test_s3_read_object_checks_length_and_digest(
 async def test_s3_explicit_head_bucket_does_not_read_objects(
     readiness_server: readiness_support.ReadinessServer, s3_probe: _S3Probe
 ) -> None:
-    """显式查桶策略仅允许 HeadBucket 且无需对象键，成功时其余四项实际依赖也必须同时就绪。"""
+    """An explicit head-bucket strategy allows only HeadBucket and needs no object key.
+
+    On success the other four real dependencies must also be ready.
+    """
     bucket_params = {"Bucket": _BUCKET}
     s3_probe.factory.side_effect = functools.partial(
         s3_probe.open_client,
@@ -314,7 +383,10 @@ async def test_s3_explicit_head_bucket_does_not_read_objects(
 async def test_s3_service_error_degrades_and_closes_client(
     readiness_server: readiness_support.ReadinessServer, s3_probe: _S3Probe
 ) -> None:
-    """对象服务拒绝访问时不提供 Body，公开路由仅降级存储并对外隐藏服务诊断，仍按约关闭客户端。"""
+    """When the object service denies access it provides no Body.
+
+    The public route degrades only storage and hides service diagnostics, still closing the client as agreed.
+    """
     s3_probe.factory.side_effect = functools.partial(
         s3_probe.open_client,
         queue=lambda stubber: stubber.add_client_error(
@@ -334,7 +406,10 @@ async def test_s3_service_error_degrades_and_closes_client(
 async def test_s3_stream_read_error_degrades_and_closes_body_and_client(
     readiness_server: readiness_support.ReadinessServer, s3_probe: _S3Probe
 ) -> None:
-    """真实流包装器将合成读取超时交给存储探针处理，公开结果须脱敏降级且流和客户端分别关闭一次。"""
+    """The real stream wrapper passes a synthetic read timeout to the storage probe.
+
+    The public result must degrade with redaction, and the stream and client each close once.
+    """
     stream = _TrackedStream(b"probe", fail_read=True)
     with _tracked_body(stream, 5) as body:
         s3_probe.factory.side_effect = functools.partial(
@@ -355,7 +430,10 @@ async def test_s3_factory_stall_degrades_before_worker_release(
     s3_probe: _S3Probe,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """用线程门闩占住工厂，验证实际两秒存储超时先于三秒外层截止，且过期请求不会重启仍拥有的工作。"""
+    """Hold the factory with a thread latch to verify the actual two-second storage timeout precedes the three-second.
+
+    Outer deadline, and an expired request does not restart work still owned.
+    """
     loop = asyncio.get_running_loop()
     entered = asyncio.Event()
     release = threading.Event()
@@ -364,8 +442,12 @@ async def test_s3_factory_stall_degrades_before_worker_release(
     monkeypatch.setattr(readiness, "monotonic", lambda: cached_time)
 
     def stalled_factory(*args: object, **kwargs: object) -> Never:
-        """向请求协程报告工厂已经进入后停在有界门闩，释放时返回合成 SDK 错误且不启用任何凭据提供器。"""
-        # 工厂代理已保留精确调用参数供外层断言，门闩分支只控制进入和释放顺序，无需查看配置内容。
+        """Report that the factory has entered to the request coroutine, then wait at a bounded latch.
+
+        On release, return a synthetic SDK error without enabling any credential provider.
+        """
+        # The factory proxy already retains exact call arguments for the outer assertion; the latch branch only
+        # controls entry and release order and needs no view of configuration content.
         del args, kwargs
         loop.call_soon_threadsafe(entered.set)
         try:
@@ -390,7 +472,8 @@ async def test_s3_factory_stall_degrades_before_worker_release(
             assert 1.9 <= elapsed < 2.8
             assert not release.is_set() and not finished.is_set()
 
-            # 只使缓存过期，探针实际计时器继续工作；若旧线程的所有权丢失，工厂会再次收到调用。
+            # Only expire the cache; the probe's actual timer keeps running; if the old thread loses ownership,
+            # the factory receives another call.
             cached_time += 1
             response = await context["client"].get("/health/ready", timeout=10)
             readiness_support.assert_public_response(
@@ -408,7 +491,10 @@ async def test_s3_factory_stall_degrades_before_worker_release(
 
 
 def test_sdk_ledger_records_delete_attempt_before_stubber_rejects(s3_probe: _S3Probe) -> None:
-    """在无数据库的真实 SDK 客户端上证明提前观察能记录未排队删除，并验证注销后原账本保持不变。"""
+    """Prove on a real SDK client without a database that early observation records an unqueued delete.
+
+    Verify the original ledger stays unchanged after unregistering.
+    """
     client = s3_probe.open_client(
         "s3",
         endpoint_url=_ENDPOINT,

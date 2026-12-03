@@ -1,6 +1,7 @@
 /**
- * 全站导航、共同反馈与基础操作使用同一组明确中英文文案，资源键保留源码语义以便调用方定位；这些条目仅用于展示，不会翻译
- * 请求参数、技术标识或用户创建的业务名称。
+ * Site-wide navigation, shared feedback, and basic operations use the same set of explicit Chinese and English copy,
+ * and resource keys preserve source semantics for callers to locate; these entries are for display only and do not
+ * translate request parameters, technical identifiers, or user-created business names.
  */
 export const commonMessages: Record<string, readonly [string, string]> = {
     "Dataset field name format": [

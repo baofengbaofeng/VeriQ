@@ -3,12 +3,16 @@ import { desktopErrorMessage } from "../shared/desktop-errors";
 import { app, dialog, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from "electron";
 
 /**
- * 生命周期菜单使用 Electron 系统 API 为 Dock、菜单栏与支持的托盘提供同一组明确动作，退出 UI 和停止后台分别调用宿主已有
- * 确认流程；不把窗口关闭或开机启动设置暗中转成取消测试、执行命令或注册系统服务。Mac 保持
- * Dock 激活恢复窗口，同时提供可见菜单栏图标，Windows 与 KDE 使用系统托盘。不支持托盘的 Linux 环境继续最小化窗口，避免
- * 隐藏后失去可恢复入口。登录项只在真实安装的 Mac/Windows 提供，开启的是本地
- * GUI，Agent 沿既有独立生命周期启动。系统菜单中的 Quit、Cmd+Q 与 renderer 按钮必须共享同一确认边界。图标是随源码保存的
- * 本地 PNG，不依赖网络、系统主题路径或单像素占位图片。
+ * The lifecycle menu uses Electron system APIs to provide the same explicit actions for the Dock, menu bar, and
+ * supported trays, with quitting the UI and stopping the Agent each calling an existing host confirmation flow; closing
+ * a window or a login-startup setting is never secretly turned into cancelling tests, executing commands, or
+ * registering a system service. Mac keeps the
+ * Dock activation restoring the window while also providing a visible menu bar icon, and Windows and KDE use the system
+ * tray. Linux environments without tray support continue to minimize the window, avoiding losing the recovery entry
+ * point after hiding. Login items are provided only on real Mac/Windows installations, and what is opened is the local
+ * GUI, with the Agent starting along its existing independent lifecycle. Quit, Cmd+Q, and renderer buttons in the
+ * system menu must share the same confirmation boundary. The icon is a local PNG stored with the source, not dependent
+ * on the network, a system theme path, or a single-pixel placeholder.
  */
 export function installLifecycleMenu(actions: {
     show: () => void;
@@ -99,9 +103,12 @@ export function installLifecycleMenu(actions: {
 }
 
 /**
- * 原生菜单失败通过有限错误码提示用户，日志只保留英文分类而不回显私有目录、证书正文或系统异常堆栈；异步菜单 Promise 总
- * 有明确拒绝处理，不能因一次签名或停止失败造成静默无响应。UI 错误提示不声称未知操作已经回滚，
- * 用户可继续打开诊断和执行恢复。对话框使用系统窗口，因此 renderer 不参与构造确认结果或读取宿主错误对象。
+ * Native menu failures show a limited error code to the user, and the log keeps only an English classification without
+ * echoing private directories, certificate bodies, or system exception stacks; every asynchronous menu Promise has an
+ * explicit rejection handler, so a signing or stop failure cannot cause a silent hang. The UI error message does not
+ * claim an unknown operation was rolled back, and the user can continue opening diagnostics and performing recovery.
+ * Dialogs use system windows, so the renderer does not participate in constructing confirmation results or reading
+ * host error objects.
  */
 export function reportLifecycleError(error: unknown): void {
     const code =

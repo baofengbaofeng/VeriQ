@@ -1,7 +1,8 @@
 /**
- * Cookie 验收仅修改本次工作区新建的独立 Electron 副本，绝不原位修改 pnpm 硬链接或下载缓存；成熟 fuse 工具逐字节读回后
- * 记录原始与修改后的身份，目标策略与测试随后必须使用这个固定副本，不能把源包默认值当
- * 作产品保护。
+ * Cookie acceptance modifies only the independent Electron copy newly created in this workspace, and never modifies
+ * pnpm hard links or the download cache in place; after the established fuse tool reads back byte by byte, it
+ * records the original and modified identities, and the target policy and tests must subsequently use this fixed copy
+ * rather than treating the source package defaults as product protection.
  */
 import { cp, lstat, mkdir, readFile, realpath, statfs, writeFile } from "node:fs/promises";
 import { createReadStream } from "node:fs";
@@ -30,8 +31,10 @@ try {
 const disk = await statfs(root, { bigint: true });
 if (disk.bavail * disk.bsize < 2147483648n) throw new Error("COOKIE_COPY_DISK_RESERVE_REQUIRED");
 /**
- * 官方归档使用已锁 Electron 包附带的校验和与成熟下载器核验，缓存命中也需读回真实摘要；固定官方 URL 不继承镜像重定向配
- * 置，只有目标 CI 会执行此处，记录实际载荷大小而非把压缩估计当作磁盘预算。
+ * The official archive is verified with the checksums shipped in the locked Electron package and the established
+ * downloader; a cache hit also requires reading back the real digest. The fixed official URL does not inherit mirror
+ * redirect settings, only the target CI executes this, and the actual payload size is recorded instead of treating a
+ * compressed estimate as disk budget.
  */
 const electronRequire = createRequire(join(packageRoot, "package.json"));
 const { downloadArtifact } = electronRequire("@electron/get");

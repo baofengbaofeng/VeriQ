@@ -1,5 +1,6 @@
 /**
- * 资源选值控件复用管理台下拉样式和键盘交互，清空时仍向草稿或表单传回原有空值，不改变契约字段的取值范围。
+ * The resource value control reuses the admin dropdown styling and keyboard interaction; clearing still returns the
+ * original empty value to the draft or form, without changing the contract field's value range.
  */
 
 import { useId, type ComponentProps, type ReactNode } from "react";
@@ -8,7 +9,8 @@ import { Field, Select, SelectItem } from "../../components";
 const optionPrefix = "value:";
 
 /**
- * 所有选项编码在同一命名空间内，空选项也有可选择的内部值，避免与用户输入的任意资源标识发生冲突。
+ * All options are encoded in one namespace, and even the empty option has a selectable internal value, avoiding
+ * collisions with arbitrary resource identifiers entered by users.
  */
 export function ResourceSelect({
     value,
@@ -29,14 +31,16 @@ export function ResourceSelect({
 }
 
 /**
- * 选项只把内部前缀传给 Radix，原有展示标签和禁用语义分别保留，因此缺失引用仍可以按旧值回显。
+ * Options pass only the internal prefix to Radix, preserving the original display label and disabled semantics
+ * separately, so missing references can still echo by their old value.
  */
 export function ResourceSelectItem({ value, ...props }: ComponentProps<typeof SelectItem>) {
     return <SelectItem {...props} value={optionPrefix + value} />;
 }
 
 /**
- * 可编辑资源表单使用明确的标签和菜单触发器关联，独立重复项有自己的标识并共享必填和提示的展示方式。
+ * Editable resource forms explicitly associate labels with menu triggers; independent repeated items have their own
+ * IDs while sharing the required and hint presentation.
  */
 export function ResourceSelectField({
     label,

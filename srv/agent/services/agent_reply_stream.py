@@ -1,4 +1,8 @@
-"""限制供应商对话增量的秘密回显，并在每次写出前复核当前登录员工是否还有权接收本会话事件。"""
+"""Limit secret echo in provider conversation deltas.
+
+Before every write, recheck whether the current logged-in employee may still receive this session's
+events.
+"""
 
 import re
 from collections.abc import Awaitable, Callable
@@ -11,10 +15,18 @@ _REFERENCE_MARKERS = ("secretRef", "{{secret")
 
 
 class ReplyStreamRedactor:
-    """只保留可能拼成秘密或凭据引用标记的短尾部，普通回复仍可立即显示，而跨任意增量边界的模式不会泄露。"""
+    """Retain only short tails that could complete a secret or credential reference marker.
+
+    Ordinary replies still display immediately, while patterns spanning arbitrary delta boundaries
+    do not leak.
+    """
 
     def __init__(self, secrets: set[str]):
-        """沿用报告脱敏的编码集合，完整模式替换和不完整尾部判断共享同一来源，避免两个写出渠道各自漏掉编码。"""
+        """Reuse the report redaction encoding set.
+
+        Complete-pattern replacement and incomplete-tail detection share one source, so neither
+        write path misses an encoding.
+        """
         variants = protected_string_variants(secrets)
         self._match = (
             re.compile("|".join(re.escape(item) for item in variants)) if variants else None
@@ -24,7 +36,10 @@ class ReplyStreamRedactor:
         self._withheld_reference = False
 
     def _stable_end(self, text: str) -> int:
-        """返回第一个仍可能与将来增量拼成受保护模式的位置，只有尾部且以模式首字符开头的子串需要检查。"""
+        """Return the first position that could still combine with future deltas into a protected pattern.
+
+        Only tail substrings starting with a pattern's first character need checking.
+        """
         end = len(text)
         for pattern in self._patterns:
             start = max(0, len(text) - len(pattern) + 1)
@@ -36,7 +51,11 @@ class ReplyStreamRedactor:
         return end
 
     def _emit(self, text: str, end: int) -> str:
-        """在安全边界前遇到的完整秘密整段消耗，即使它穿过候选尾部，也不会把它后半段作为普通增量重新释放。"""
+        """Consume a complete secret before the safe boundary as a whole.
+
+        Even when it crosses the candidate tail, its second half is never released as an ordinary
+        delta.
+        """
         pieces: list[str] = []
         last = 0
         if self._match is not None:
@@ -50,7 +69,11 @@ class ReplyStreamRedactor:
         return "".join((*pieces, text[last:end]))
 
     def feed(self, fragment: str) -> str:
-        """拼接可能拆分的尾部再检查本批内容；凭据引用标记出现后抑制当批和后续文本，直到完成事件替换回复。"""
+        """Join the possibly split tail before checking this batch.
+
+        Once a credential reference marker appears, suppress the current batch and later text until
+        the completion event replaces the reply.
+        """
         if self._withheld_reference:
             return ""
         text = self._pending + fragment
@@ -61,12 +84,19 @@ class ReplyStreamRedactor:
         return self._emit(text, self._stable_end(text))
 
     def finish(self) -> str:
-        """模型成功完成后不存在可继续拼接的增量，使曾暂留但缺少完整匹配的尾部按普通文字或完整秘密处理。"""
+        """After the model completes successfully, no further deltas can join.
+
+        A retained tail lacking a complete match is handled as ordinary text or a complete secret.
+        """
         return self._emit(self._pending, len(self._pending))
 
 
 def sanitize_stream_reply(value: Any, protected: set[str]) -> Any:
-    """结算前再次检查完整领域回复，引用标记必须在替换已知秘密之前识别，避免重叠时遗漏后面的引用值。"""
+    """Check the complete domain reply again before settlement.
+
+    Reference markers are detected before replacing known secrets, so overlapping references are not
+    missed.
+    """
     if isinstance(value, str) and any(marker in value for marker in _REFERENCE_MARKERS):
         return "[WITHHELD_REFERENCE]"
     return redact(value, protected)
@@ -76,11 +106,19 @@ def guard_agent_stream(
     authorize: Callable[[], Awaitable[str | None]],
     emit: Callable[[str, dict[str, Any]], Awaitable[None]],
 ) -> Callable[[str, dict[str, Any]], Awaitable[bool]]:
-    """组合独立授权事务与网络发送，已知会话归档或员工权利撤销时关闭本轮实时写出，持续完成费用结算。"""
+    """Combine an independent authorization transaction with network sending.
+
+    When the session is archived or employee rights are revoked, live writes for this turn close
+    while cost settlement continues.
+    """
     revoked = False
 
     async def publish(event: str, data: dict[str, Any]) -> bool:
-        """送出本帧之前重新读取授权，明确的访问丢失只关闭输出；配置错误等非授权问题由调用方按通常方式处理。"""
+        """Re-read authorization before emitting this frame.
+
+        An explicit loss of access only closes output; non-authorization problems such as
+        configuration errors are handled normally by the caller.
+        """
         nonlocal revoked
         if revoked:
             return False

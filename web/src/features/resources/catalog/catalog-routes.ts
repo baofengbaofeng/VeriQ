@@ -1,5 +1,6 @@
 /**
- * 元素目录列表与独立详情共用路径定义，详情链接显式携带所属工作区，刷新后仍由目录按当前成员身份确认资源读取范围。
+ * The element catalog list and standalone detail share path definitions; the detail link explicitly carries its
+ * workspace, and after a refresh the directory still confirms resource read scope by current member identity.
  */
 export const catalogListPath = "/resources/element-catalogs";
 export const catalogDetailRoute = `${catalogListPath}/:catalogId`;

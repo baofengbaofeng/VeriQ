@@ -1,4 +1,8 @@
-"""经真实员工会话与独立数据库检查测试跟踪的重放、隔离及后台停止边界，并核对运行结论始终由测试执行服务提供。"""
+"""Check replay, isolation, and background stop boundaries of test tracking.
+
+Use real employee sessions and an independent database, and verify that run conclusions always come from the
+test execution service.
+"""
 
 import asyncio
 import json
@@ -23,7 +27,11 @@ def _root(turns):
 
 @pytest.mark.parametrize("mode", ["AUTO", "MAIN", "SUBAGENT"])
 async def test_turn_confirmation_delegates_without_holding_the_conversation(site, mode):
-    """一次确认后可以继续发送新轮次，重复确认不会创建额外运行或后台任务，后台偏好仍由首次审阅的请求决定。"""
+    """After one confirmation new turns can still be sent.
+
+    Repeated confirmation creates no extra run or background task, and the background preference still
+    follows the first reviewed request.
+    """
     c, _, ws, _, plan = await plan_fixture(site)
     async with emulator() as model:
         turns, _, _ = await conversation(c, ws, model)
@@ -77,7 +85,10 @@ async def test_turn_confirmation_delegates_without_holding_the_conversation(site
 
 
 async def test_manual_follow_replays_and_stop_leaves_run_intact(site, monkeypatch):
-    """重放同一请求只创建一个跟踪任务，其他会话和工作区不能读取，停止跟踪也不取消真实运行。"""
+    """Replaying the same request creates only one tracking task.
+
+    Other sessions and workspaces cannot read it, and stopping tracking does not cancel the real run.
+    """
     from srv.agent import agent_task_drf
     from srv.agent.models import AgentTaskRow
     from srv.operations.models import AuditRow
@@ -164,7 +175,11 @@ async def test_manual_follow_replays_and_stop_leaves_run_intact(site, monkeypatc
 
 
 async def test_background_worker_reads_real_cancelled_outcome_after_restart(site):
-    """真正的取消从运行服务进入数据库，重新领取的后台跟踪只能由该持久状态完成，既有运行回执和任务标识始终保持一致。"""
+    """A real cancellation travels from the run service into the database.
+
+    A reacquired background tracking task can complete only from that persisted state, and the existing run
+    receipt and task identifier stay consistent.
+    """
     from srv.agent.models import AgentTaskRow
     from srv.core.clock import now
     from srv.agent.services.agent_tasks import advance_tasks
@@ -237,7 +252,11 @@ async def test_background_worker_reads_real_cancelled_outcome_after_restart(site
 
 
 async def test_cli_and_delegated_worker_are_queryable_after_process_restart(site, tmp_path):
-    """用独立 CLI 进程读取后台代办并复验运行结算与审计补传，只能以相应主体和已核验的查询范围读取。"""
+    """Read background tasks with an independent CLI process.
+
+    Recheck run settlement and audit replay, readable only under the corresponding subject and verified query
+    scope.
+    """
     from srv.config.cli import secure_write
     from srv.operations.services.operation_audit import replay_operation_audit_batch
     from srv.agent.models import AgentSessionRow, AgentTaskRow
@@ -323,7 +342,8 @@ async def test_cli_and_delegated_worker_are_queryable_after_process_restart(site
         {**task, "state": "COMPLETED", "outcome": "CANCELLED"},
     ]
 
-    # 生产 serve 启动本地队列回放；这个夹具直接启动 ASGI，显式执行一次相同的持久化批次。
+    # Production serve starts local queue replay; this fixture starts ASGI directly and runs the same
+    # persistence batch explicitly.
     assert await replay_operation_audit_batch(db) == 2
     assert await replay_operation_audit_batch(db) == 0
     operations = await c.get("/api/v1/admin/audit", params={"source": "cli"})
@@ -371,7 +391,11 @@ async def test_cli_and_delegated_worker_are_queryable_after_process_restart(site
 
 @pytest.mark.parametrize(("mode", "expected"), [("AUTO", []), ("SUBAGENT", ["MANUAL"])])
 async def test_explicit_mode_can_override_the_model_delegate_decision(site, mode, expected):
-    """模型选择仅作用于自动模式，员工明确指定后台任务时仍保留真实运行的跟踪回执，并按该任务归属继续展示结果。"""
+    """The model choice applies only to automatic mode.
+
+    When the employee explicitly selects a background task, the real run tracking receipt is still kept, and
+    results continue under that task's ownership.
+    """
     c, _, ws, _, plan = await plan_fixture(site)
     async with emulator() as model:
         turns, _, _ = await conversation(c, ws, model)
@@ -401,7 +425,11 @@ async def test_explicit_mode_can_override_the_model_delegate_decision(site, mode
 
 
 async def test_reviewed_proposal_without_delegation_choice_does_not_acquire_followup(site):
-    """存储提议缺少已审阅的委派选择时，继续确认仍创建该业务运行，同时不会修改已经审阅的审批内容。"""
+    """A stored proposal lacks the reviewed delegation choice.
+
+    Continuing to confirm still creates the business run without changing the already reviewed approval
+    content.
+    """
     from srv.agent.models import AgentHistoryTurnRow
 
     c, db, ws, _, plan = await plan_fixture(site)
@@ -432,7 +460,10 @@ async def test_reviewed_proposal_without_delegation_choice_does_not_acquire_foll
 
 
 async def test_revoked_viewer_cannot_continue_following_running_test(site):
-    """停用查看者的成员关系后，下一次领取应停止该私有跟踪，原运行继续由仍具权限的员工读取和管理。"""
+    """After a viewer's membership is disabled, the next claim stops that private tracking.
+
+    The original run continues to be read and managed by employees who still hold permission.
+    """
     from srv.agent.models import AgentTaskRow
     from srv.agent.services.agent_tasks import advance_tasks
 

@@ -1,6 +1,7 @@
 /**
- * 桌面共享入口以同一个模块提供业务视图、宿主适配器和基础控件。加载时登记中英文词典、引入公共 CSS
- * 和字体，并安装菜单焦点处理。调用方从本入口消费独立声明和构建产物。
+ * The desktop shared entry provides business views, host adapters, and base controls from a single module. On load it
+ * registers the Chinese and English dictionaries, imports the shared CSS and fonts, and installs menu focus handling.
+ * Callers consume the standalone declarations and build output from this entry.
  */
 import "./app/register-locales";
 
@@ -47,8 +48,9 @@ import "./styles/style.css";
 import "./components/menu-focus";
 
 /**
- * 桌面可把共享语言 Provider 与原生语言控件放进自身窗口壳，继续使用同一持久化偏好和受控实例桥接；此导出不引入
- * BrowserRouter，也不会要求宿主加载远程 Web 页面。
+ * A desktop host can place the shared locale Provider and native language controls inside its own window shell and
+ * keep using the same persisted preference and controlled instance bridge; this export does not introduce a
+ * BrowserRouter and does not require the host to load a remote Web page.
  */
 export { AppLocaleProvider, LanguageControl } from "./i18n/locale-ui";
 export { appI18n, setAppLanguage, tx, useAppLocale } from "./i18n/locale";

@@ -1,4 +1,7 @@
-"""通过任务本地上下文在入站请求、业务日志及下游调用之间传递链路与跨度标识，避免并发请求互相污染。"""
+"""Propagate trace and span identifiers between inbound requests, business logs.
+
+Downstream calls via task-local context so concurrent requests do not pollute each other.
+"""
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -13,7 +16,10 @@ _SPAN_HEADER = "x-cspanid"
 
 @dataclass(frozen=True, slots=True)
 class TraceContext:
-    """不可变上下文携带链路和当前跨度标识，入站请求还保存公开请求编号，使后续子调用能够继续关联原请求。"""
+    """Immutable context carrying trace and current span identifiers; inbound requests also store a public request ID.
+
+    Later child calls can continue correlating with the original request.
+    """
 
     trace_id: str
     span_id: str
@@ -33,17 +39,26 @@ def _identifier(value: str, width: int) -> str:
 
 
 def current_trace() -> TraceContext | None:
-    """读取当前异步任务已绑定的请求或后台关联上下文，未进入绑定作用域时返回空值，交由调用方决定是否新建。"""
+    """Read the request or background correlation context bound to the current async task.
+
+    Return nothing outside a binding scope, leaving the caller to decide whether to create one.
+    """
     return _current_trace.get()
 
 
 def new_trace() -> TraceContext:
-    """为独立后台工作新建非零的十六进制链路和跨度标识，不附加公开请求编号，供没有入站请求的调用使用。"""
+    """Create non-zero hexadecimal trace and span identifiers for an independent background job without a public.
+
+    Request ID, for calls that have no inbound request.
+    """
     return TraceContext(_identifier("", 32), _identifier("", 16))
 
 
 def inbound_trace(headers: Mapping[str, str], request_id: str) -> TraceContext:
-    """分别验证入站链路和跨度的长度及非零十六进制格式，无效字段独立重新生成，并附加服务端公开请求编号。"""
+    """Validate the length and non-zero hexadecimal format of the inbound trace and span separately.
+
+    Regenerate invalid fields independently, and attach the server-side public request ID.
+    """
     return TraceContext(
         _identifier(headers.get(_TRACE_HEADER, ""), 32),
         _identifier(headers.get(_SPAN_HEADER, ""), 16),
@@ -53,7 +68,10 @@ def inbound_trace(headers: Mapping[str, str], request_id: str) -> TraceContext:
 
 @contextmanager
 def use_trace(trace: TraceContext) -> Iterator[None]:
-    """进入作用域时将链路上下文绑定到当前异步任务，使用令牌在正常结束或异常退出时恢复调用者原有上下文。"""
+    """Bind the trace context to the current async task on entering the scope.
+
+    Restore the caller's original context via the token on normal completion or exceptional exit.
+    """
     token = _current_trace.set(trace)
     try:
         yield
@@ -62,7 +80,10 @@ def use_trace(trace: TraceContext) -> Iterator[None]:
 
 
 def child_span() -> TraceContext:
-    """为下游调用创建独立跨度并继承现有链路和公开请求编号；没有父上下文时建立新的后台链路上下文。"""
+    """Create an independent span for a downstream call and inherit the existing trace and public request ID.
+
+    Establish a new background trace context when there is no parent.
+    """
     trace = current_trace()
     if trace is None:
         return new_trace()
@@ -70,5 +91,8 @@ def child_span() -> TraceContext:
 
 
 def trace_headers(trace: TraceContext) -> dict[str, str]:
-    """将已确认的链路和跨度标识映射成固定的请求头字段，供入站响应和下游请求复用，不输出公开请求编号。"""
+    """Map the confirmed trace and span identifiers to fixed header fields for reuse by inbound responses.
+
+    Downstream requests, without outputting the public request ID.
+    """
     return {_TRACE_HEADER: trace.trace_id, _SPAN_HEADER: trace.span_id}

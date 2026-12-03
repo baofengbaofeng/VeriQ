@@ -1,4 +1,7 @@
-"""发布对当前草稿、编译回执与制品字节一并复核，版本、依赖边、最新指针和审计同事务提交。"""
+"""Publish jointly rechecks the current draft, compilation receipt, and artifact bytes.
+
+Version, dependency edges, latest pointer, and audit commit in the same transaction.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -29,12 +32,19 @@ class _Publish(RequestSerializer[dict[str, Any]]):
 
 
 class PublishResource(NativeAPIView):
-    """按当前工作区发布权限复验资源、草稿和不可变制品，通过后登记固定版本及工作区业务审计。"""
+    """Reverify the resource, draft, and immutable artifact under current workspace publish permission.
+
+    After passing, register the fixed version and workspace business audit.
+    """
 
     configuration: Settings | None = None
 
     def post(self, request: Request, workspace_id: str, resource_id: str) -> Response:
-        """比对草稿修订、回执来源和编译制品内容，在同一事务建立发布版本、依赖关系和资源版本指针。"""
+        """Compare the draft revision, receipt source, and compilation artifact content.
+
+        The same transaction establishes the published version, dependency relations, and resource
+        version pointer.
+        """
         assert self.configuration is not None
         data = self.body(request, "PublishRequest", _Publish)
         _, resource = editable_resource(request, workspace_id, resource_id, Permission.PUBLISH)
@@ -59,5 +69,8 @@ class PublishResource(NativeAPIView):
 
 
 def resource_publish_views(settings: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
-    """将发布请求注册为原生工作区资源方法，注入部署引擎设定以复用校验时对应的快照与回执规则。"""
+    """Register the publish request as a native workspace resource method.
+
+    Deployment engine settings are injected to reuse the snapshot and receipt rules from validation.
+    """
     return {("publish", "POST"): PublishResource.as_view(configuration=settings)}

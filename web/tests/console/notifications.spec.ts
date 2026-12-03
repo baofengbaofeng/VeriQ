@@ -1,5 +1,6 @@
 /**
- * 经由真实账户与工作区邀请验证顶栏通知的阅读和处理流程，隔离浏览器账户以便观察收件人身份边界。
+ * Verify the top-bar notification read and handling flow through real accounts and workspace invitations,
+ * isolating browser accounts to observe recipient identity boundaries.
  */
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
@@ -7,11 +8,13 @@ import { editorScope } from "../editor-fixture";
 import { installed } from "../support/install-console";
 import { chooseLanguage } from "../support/console-controls";
 
-// 邀请签发响应携带短期凭证，验收只观察通知内容和成员关系，不记录凭证所在的浏览器流量或图像。
+// Invitation issuance responses carry short-lived credentials; acceptance observes only notification content
+// and membership, recording neither browser traffic nor images that contain credentials.
 test.use({ screenshot: "off", trace: "off", video: "off", viewport: { width: 1280, height: 800 } });
 
 /**
- * 在浏览器开关和分页用例中隔离会话建立，只虚拟 API、使用实际应用壳层，避免引入真实模型配置或站点依赖。
+ * Isolate session establishment in browser toggle and paging cases, virtualizing only the API while using
+ * the actual application shell, avoiding real model configuration or site dependencies.
  */
 async function shellFixture(page: Page, workspaces: unknown[]) {
     const user = { id: randomUUID(), displayName: "Inbox owner", email: "owner@example.test", createdAt: stamp };
@@ -42,7 +45,8 @@ async function shellFixture(page: Page, workspaces: unknown[]) {
 const stamp = "2026-11-24T13:00:00Z";
 
 /**
- * 同一条通知的查看和快捷操作共享右边界，切换语言后从顶栏进入通知列表仍能用中文找到原操作。
+ * Viewing and quick actions of the same notification share the right boundary; after switching language,
+ * entering the notification list from the top bar can still find the original action in Chinese.
  */
 test("notification actions appear in Chinese and align to the right", async ({ page }) => {
     await shellFixture(page, []);
@@ -115,7 +119,8 @@ test("notification actions appear in Chinese and align to the right", async ({ p
 });
 
 /**
- * 报告编号改变时仍在同一路由，浮层关闭后须保留可用键盘焦点；通知列表内重复打开列表也遵循相同返回行为。
+ * When the report ID changes the route stays the same, and closing the overlay must keep usable keyboard
+ * focus; reopening the list within the notification list follows the same return behavior.
  */
 test("same-page notification navigation restores focus to the bell", async ({ page }) => {
     const workspace = { id: randomUUID(), name: "Notification workspace", key: "reports", role: "VIEWER" };
@@ -168,7 +173,8 @@ test("same-page notification navigation restores focus to the bell", async ({ pa
 });
 
 /**
- * 模拟一个没有新事件的邀请自然到期，只有浮层实际打开且仍包含等待中的邀请时才按慢速间隔重新读取状态。
+ * Simulate an invitation expiring naturally with no new events; state is re-read at the slow interval only
+ * when the overlay is actually open and still contains a pending invitation.
  */
 test("open inbox refreshes elapsed invitation expiry without background polling", async ({ page }) => {
     await shellFixture(page, []);
@@ -280,7 +286,8 @@ test("marking all as read keeps notices arriving behind the inbox watermark unre
 });
 
 /**
- * 通过真实壳层打开另一工作区中不在会话列表的回复，验证查询续页、焦点定位和可见后的展示确认。
+ * Through the real shell, open a reply in another workspace that is not in the conversation list, verifying
+ * paged query continuation, focus positioning, and display confirmation once visible.
  */
 test("an Agent notification opens and acknowledges the exact reply on an older page", async ({ page }) => {
     const initial = { id: randomUUID(), key: "initial", name: "Initial workspace", role: "VIEWER", createdAt: stamp };
@@ -365,7 +372,8 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
         (request) =>
             request.url().endsWith("/notifications/agent-seen") && request.postDataJSON()?.turnId === row.turnId,
     );
-    // 保持文档和回复的真实渲染，只模拟宿主窗口暂未聚焦，验证相交结果也不能在这种状态下发送已展示回执。
+    // Keep document and reply rendering real, simulating only that the host window is not yet focused;
+    // verify intersection results cannot send a displayed receipt in that state either.
     await page.evaluate(() => Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false }));
     await popover.getByRole("button", { name: "Agent reply", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Test Agent", exact: true });
@@ -430,7 +438,8 @@ test("workspace invitations support separate read and accept actions in the inbo
         await inbox.keyboard.press("Escape");
         await expect(bell).toBeFocused();
 
-        // 查看只读取当前消息及其已读状态，邀请快捷操作仍须由账户明确触发后才能取得工作区成员权限。
+        // Viewing only reads the current message and its read state; an invitation quick action still requires
+        // an explicit account trigger before it can obtain workspace member permissions.
         await bell.click();
         await popover.getByRole("button", { name: "View", exact: true }).click();
         await expect(inbox).toHaveURL(/\/notifications\?notificationId=/u);
@@ -454,7 +463,8 @@ test("workspace invitations support separate read and accept actions in the inbo
         const localized = inbox.getByRole("region", { name: "通知详情", exact: true });
         await expect(localized.getByText("已接受", { exact: true })).toBeVisible();
 
-        // 真实账户在另一工作区收到邀请，批量已读后再次请求工作区详情，确认阅读操作不会授予成员访问权限。
+        // A real account receives an invitation in another workspace; after marking all read, request the
+        // workspace detail again, confirming that the read operation grants no member access.
         const second = await page.request.post("/api/v1/workspaces", {
             headers,
             data: { key: `${name}-other`, name: `${name}-other` },

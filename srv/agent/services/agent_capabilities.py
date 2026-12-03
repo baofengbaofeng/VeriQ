@@ -1,11 +1,16 @@
-"""把模型可推荐的表单限制在已实现的产品界面；当前空间授权只决定是否交付入口，真正写入仍由领域表单确认。"""
+"""Restrict model-recommendable forms to implemented product interfaces.
+
+Current workspace authorization only decides whether to deliver the entry point; actual writes are
+still confirmed by the domain form.
+"""
 
 
 from srv.accounts.auth.authorization import Permission
 from srv.agent.services.tool_contract import AgentTool, ToolHandler
 from srv.core.problem import Problem
 
-# 写入类表单必须在可写空间内打开；只读报告、个人收件箱及本机保留期另有各自的数据范围和最终检查。
+# Write forms must open in a writable workspace; read-only reports, personal inboxes, and local
+# retention each have their own data scope and final checks.
 _FORMS = {
     "ENVIRONMENT": (Permission.MANAGE_ENVIRONMENT, True),
     "FIXTURE": (Permission.EDIT, True),
@@ -26,7 +31,10 @@ CAPABILITY_IDS = tuple(_FORMS)
 
 
 def workspace_form_rule(capability: str, *, opening: bool) -> tuple[Permission, bool]:
-    """按登记的表单能力解析必需工作区权限，打开会写入的表单时还要求工作区处于可写状态。"""
+    """Resolve the required workspace permission from the registered form capability.
+
+    Opening a form that writes also requires the workspace to be writable.
+    """
     if not isinstance(capability, str) or capability not in _FORMS:
         raise Problem(422, "AGENT_CAPABILITY_INVALID", "Select a supported workspace form")
     permission, writable = _FORMS[capability]
@@ -34,7 +42,10 @@ def workspace_form_rule(capability: str, *, opening: bool) -> tuple[Permission, 
 
 
 def workspace_form_payload(workspace_id: str, capability: str) -> dict[str, str]:
-    """根据已校验的工作区与能力生成统一表单入口数据，供新建轮次和已授权的历史表单重新打开。"""
+    """Generate unified form entry data from the validated workspace and capability.
+
+    It serves new turns and the reopening of authorized historical forms.
+    """
     return {
         "type": "OPEN_WORKSPACE_FORM",
         "workspaceId": workspace_id,
@@ -45,7 +56,11 @@ def workspace_form_payload(workspace_id: str, capability: str) -> dict[str, str]
 
 
 def workspace_form_tool(handler: ToolHandler) -> AgentTool:
-    """向两个模型协议注册同一只读操作，敏感输入只在原生领域表单中填写，签发令牌和下载均须另外授权。"""
+    """Register the same read-only operation with both model protocols.
+
+    Sensitive input is only entered in native domain forms, and token issuance and downloads require
+    separate authorization.
+    """
     return AgentTool(
         name="open_workspace_form_v1",
         description=(

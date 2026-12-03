@@ -1,4 +1,8 @@
-"""工作区内完整冻结源仅供服务端保存，联网任务采用剔除静态行的独立投影，编译回执仍以原始版本摘要为准。"""
+"""The complete frozen source is stored only server-side within the workspace.
+
+Connected tasks use an independent projection with static rows removed, while compilation receipts
+still use the original version digest.
+"""
 
 import json
 import re
@@ -20,7 +24,10 @@ if TYPE_CHECKING:
 
 
 def _browser_sso_subject(subject: dict[str, Any]) -> bool:
-    """从冻结的角色键和适配器版本对确定浏览器认证要求，其他角色的认证配置不得改变本次证据通道。"""
+    """Determine browser authentication requirements from frozen role keys and adapter version pairs.
+
+    Authentication configuration of other roles must not change this evidence channel.
+    """
     role = next(
         (
             r
@@ -35,7 +42,10 @@ def _browser_sso_subject(subject: dict[str, Any]) -> bool:
 
 
 def protected_subject(subject: dict[str, Any]) -> bool:
-    """从冻结用例识别数据集版本、命名查询和浏览器单点登录，任一存在即要求结构化脱敏证据。"""
+    """Identify dataset versions, named queries, and browser SSO from the frozen case.
+
+    The presence of any requires structured redacted evidence.
+    """
     return bool(
         subject.get("datasetVersionId")
         or subject.get("datasetBindings")
@@ -53,7 +63,10 @@ def project_protected_event_context(
     workspace_id: str | None = None,
     case_version_id: str | None = None,
 ) -> dict[str, Any]:
-    """以已绑定的冻结用例及来源生成受保护事件的步骤和断言范围，没有验证通过的来源时保留空的允许范围。"""
+    """Generate step and assertion scopes for protected events from the bound frozen case and source.
+
+    When no source passed validation, keep an empty allowed scope.
+    """
     ctx: dict[str, Any] = {
         "subject": subject,
         "manifest": manifest,
@@ -64,7 +77,8 @@ def project_protected_event_context(
     }
     if source is None or case_version_id is None:
         return ctx
-    # 只从服务器保留的 CASE 及其明确引用的资产生成出现位置；上传的展示元数据不能提供任何可写标识。
+    # Generate occurrence positions only from the server-retained CASE and the assets it explicitly
+    # references; uploaded display metadata cannot supply any writable identifier.
     try:
         if (
             source["workspaceId"] == workspace_id
@@ -85,7 +99,8 @@ def project_protected_event_context(
                 source, case_version_id, subject, http_assertions=ctx["httpAssertions"]
             )
     except (TypeError, KeyError, ValueError, IndexError, AttributeError, RecursionError):
-        # 无效或不完整的冻结关联只留下封闭的协议状态，任何步骤、断言或观察器事实均会在落库前被拒绝。
+        # An invalid or incomplete frozen association leaves only a closed protocol state; any step,
+        # assertion, or observer fact is rejected before persistence.
         pass
     return ctx
 
@@ -97,7 +112,10 @@ def protected_occurrences(
     *,
     http_assertions: dict[tuple[str, str], str] | None = None,
 ) -> tuple[dict[str, set[str]], dict[tuple[str, str], tuple[str, str]]]:
-    """以编译器相同的展开路径和预算遍历单个真实 CASE；逐层校验引用种类并继承模板的 WARN。"""
+    """Traverse one real CASE with the same expansion paths and budgets as the compiler.
+
+    Validate reference kinds layer by layer and inherit the template's WARN.
+    """
     versions = {asset["versionId"]: (index, asset) for index, asset in enumerate(source["assets"])}
     if len(versions) != len(source["assets"]):
         raise ValueError("DUPLICATE_VERSION")
@@ -196,7 +214,10 @@ def protected_occurrences(
 
 
 def protected_event(ctx: dict[str, Any], event: dict[str, Any]) -> bool:
-    """受保护事件只接收固定字段和已编译的出现位置，错误码同 SDK 写前归约保持封闭。"""
+    """Protected events accept only fixed fields and compiled occurrence positions.
+
+    Error codes stay closed through the same pre-write reduction as the SDK.
+    """
     payload: dict[str, Any] = event["payload"]
     kind = event["type"]
     step_id, assertion_id = event.get("stepId"), event.get("assertionId")
@@ -237,7 +258,8 @@ def protected_event(ctx: dict[str, Any], event: dict[str, Any]) -> bool:
     if kind == "OBSERVER_RESULT":
         return not payload["requests"] and payload["observerId"] in ctx["steps"][step_id]
     if kind == "ATTEMPT_STARTED":
-        # 调用方已验证 ExecutionEventV1。启动版本是有界版本号，不参与冻结引擎与素材身份的核验。
+        # The caller already validated ExecutionEventV1. The startup version is a bounded version
+        # number and does not participate in frozen-engine or material-identity verification.
         return {key: value for key, value in payload.items() if key != "browserVersion"} == {
             "engineVersion": ctx["manifest"].get("engineVersion"),
             "sourceHash": ctx["subject"].get("assetSourceHash"),
@@ -252,12 +274,20 @@ def protected_event(ctx: dict[str, Any], event: dict[str, Any]) -> bool:
 
 
 def checksum(value: Any) -> str:
-    """对约定传递的对象使用跨语言规范编码计算摘要，树行在此之前已按矩阵语义去掉与执行无关的排序字段。"""
+    """Compute a digest over agreed objects using cross-language canonical encoding.
+
+    Before this, tree rows have already dropped execution-irrelevant ordering fields per matrix
+    semantics.
+    """
     return sha256(canonical_bytes(value)).hexdigest()
 
 
 def http_capabilities(source: dict[str, Any]) -> dict[str, Any]:
-    """编译必须重建整个不可变闭包，因而包含 HTTP 定义的套件在验证及各执行变体均要求新版引擎的双组件能力。"""
+    """Compilation must rebuild the entire immutable closure.
+
+    A suite containing HTTP definitions therefore requires the new engine's two-component capability
+    in validation and in every execution variant.
+    """
     if not isinstance(source.get("assets"), list) or not all(
         isinstance(a, dict) and (a.get("kind") != "DATASET" or isinstance(a.get("document"), dict))
         for a in source["assets"]
@@ -276,7 +306,11 @@ def http_capabilities(source: dict[str, Any]) -> dict[str, Any]:
 
 
 def project_source(source: dict[str, Any]) -> dict[str, Any]:
-    """数据资产保留版本、声明与双重摘要，顺序沿用冻结快照以便还原；没有数据集的旧任务可以继续按原契约读取。"""
+    """Data assets keep version, declaration, and dual digests.
+
+    Order follows the frozen snapshot for restoration; old tasks without datasets can still read
+    under the original contract.
+    """
     if not any(a["kind"] == "DATASET" for a in source["assets"]):
         return source
     assets = []
@@ -297,7 +331,11 @@ def project_source(source: dict[str, Any]) -> dict[str, Any]:
 
 
 def project_execution(execution: dict[str, Any], source: dict[str, Any]) -> dict[str, Any]:
-    """矩阵只给执行目录保留行键与行摘要，别名独立锁定版本；源中包含其它套件变体的数据时也启用联网格式。"""
+    """The matrix keeps only row keys and row digests for the execution catalog.
+
+    Aliases lock their versions independently; connected format is also enabled when the source
+    contains data from other suite variants.
+    """
     if not any(a["kind"] == "DATASET" for a in source["assets"]):
         return execution
     projected = {**execution, "schemaVersion": "2.0"}
@@ -317,7 +355,11 @@ def project_execution(execution: dict[str, Any], source: dict[str, Any]) -> dict
 def revalidation_group(
     original_id: str, requester: str, token: str | None, plan: str | None, features: dict[str, Any]
 ) -> str:
-    """验证任务的同组键同时绑定原发布验证、实际触发者和计划；功能升级会生成独立键，重试代次则属于原组。"""
+    """The validation job's group key binds the original publish validation, actual trigger, and plan.
+
+    A capability upgrade generates an independent key, while a retry generation belongs to the
+    original group.
+    """
     return checksum(
         {
             "connectedDatasets": "2.0",
@@ -331,14 +373,21 @@ def revalidation_group(
 
 
 def revalidation_key(group: str, generation: int) -> str:
-    """首代直接使用组键，之后每次失败重试都有自己的持久键，创建与历史溯源核查必须采用相同规则。"""
+    """The first generation uses the group key directly; each later failed retry has its own persistent key.
+
+    Creation and historical traceability checks must use the same rule.
+    """
     return checksum({"group": group, "generation": generation}) if generation else group
 
 
 def required_revalidation(
     source: dict[str, Any], bundle: dict[str, Any], capabilities: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """比对原始与投影源摘要及已批准协议能力，来源一致但旧制品仍需联网重校验时返回所需能力。"""
+    """Compare original and projected source digests and approved protocol capability.
+
+    When sources agree but an old artifact still needs connected revalidation, return the required
+    capability.
+    """
     retained = {k: v for k, v in source.items() if k != "validationTarget"}
     expected = project_source(retained)
     if expected is retained:
@@ -360,7 +409,11 @@ def required_revalidation(
 
 
 def _frozen_execution_root(source: dict[str, Any], owner: dict[str, Any]) -> dict[str, Any] | None:
-    """按原始源的验证目标确定编译根，旧源省略目标时只接受唯一套件根或当前用例作为独立编译根。"""
+    """Determine the compilation root from the original source's validation target.
+
+    When an old source omits the target, accept only the unique suite root or the current case as an
+    independent compilation root.
+    """
     assets: list[dict[str, Any]] = source["assets"]
     if "validationTarget" in source:
         target = source["validationTarget"]
@@ -384,7 +437,11 @@ def _frozen_execution_root(source: dict[str, Any], owner: dict[str, Any]) -> dic
 def _matrix_variant_matches(
     source: dict[str, Any], subject: dict[str, Any], case_version_id: str
 ) -> bool:
-    """以数据库用例版本为锚从原数组取冻结条目，先核对用例和执行轴，再核对条目覆盖或用例默认矩阵版本。"""
+    """Use the database case version as an anchor to fetch the frozen entry from the original array.
+
+    First check the case and execution axis, then the entry coverage or the case's default matrix
+    version.
+    """
     index = subject["suiteEntryIndex"]
     if not isinstance(index, int) or isinstance(index, bool) or index < 0:
         return False
@@ -407,7 +464,8 @@ def _matrix_variant_matches(
     role, browser = subject.get("roleKey"), subject.get("browser")
     document = owner["document"]
     if root["kind"] == "CASE":
-        # 独立用例沿用默认矩阵和角色，历史多用例执行记录中的非零序号无须映射到单条根的局部位置。
+        # An independent case reuses the default matrix and roles; non-zero sequence numbers in
+        # historical multi-case execution records need not map to a single root's local position.
         return bool(
             root["versionId"] == case_version_id
             and role == document["roleKey"]
@@ -430,7 +488,10 @@ def _matrix_variant_matches(
 
 @dataclass(frozen=True)
 class FrozenDatasetCase:
-    """携带冻结数据通道所需的用例身份，连接工作区、运行、用例版本与服务端保留的原始快照。"""
+    """Carry the case identity needed by the frozen data channel.
+
+    It links workspace, run, case version, and the server-retained original snapshot.
+    """
 
     id: str
     workspace_id: str
@@ -448,7 +509,10 @@ async def assigned_http_dataset(
     subject: dict[str, Any],
     load_source: Callable[[str], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
-    """从当前冻结用例的命名绑定恢复 HTTP 数据集定义，核对工作区、运行、原始闭包摘要及环境版本。"""
+    """Recover the HTTP dataset definition from the current frozen case's named binding.
+
+    Check workspace, run, original closure digest, and environment version.
+    """
     denied = Problem(403, "DATASET_NOT_ASSIGNED", "Dataset is not assigned to this Attempt")
     if (
         not case
@@ -493,7 +557,11 @@ async def static_dataset_content(
     load_artifact: Callable[[str], Awaitable[bytes]],
     load_case: Callable[[], Awaitable[FrozenDatasetCase | None]],
 ) -> bytes:
-    """核对冻结工作区与源摘要，依验证源、数据版本或矩阵行选择返回经过独立摘要校验的规范字节。"""
+    """Check the frozen workspace and source digest.
+
+    Return canonical bytes verified by an independent digest, chosen by validation source, data
+    version, or matrix row.
+    """
     denied = Problem(403, "DATASET_NOT_ASSIGNED", "Dataset selection is not assigned to Attempt")
     subject = json.loads(await load_artifact(snapshot_hash))
     if subject.get("workspaceId") != workspace_id:
@@ -554,7 +622,11 @@ async def static_dataset_content(
 
 
 def historical_dataset_source(source: dict[str, Any]) -> dict[str, Any] | None:
-    """识别历史快照中的完整数据集，发现数据集时校验源结构和摘要，交由联网再验证决定是否下载。"""
+    """Identify complete datasets in historical snapshots.
+
+    When datasets are found, validate source structure and digest, and let connected revalidation
+    decide whether to download.
+    """
     assets = source.get("assets", [])
     if not isinstance(assets, list) or any(
         not isinstance(asset, dict) or not asset.get("kind") for asset in assets
@@ -571,7 +643,11 @@ def historical_dataset_source(source: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def pending_validation(job: "JobRow") -> str | None:
-    """只有未携带属性才表示没有依赖；显式空值或不合法标识说明分配记录损坏，不能据此直接领取测试任务。"""
+    """Only an absent attribute means no dependency.
+
+    An explicit null or invalid ID indicates a corrupted assignment record and cannot be used to
+    claim the test task directly.
+    """
     if "validationJobId" not in job.required_capabilities:
         return None
     pending = job.required_capabilities["validationJobId"]

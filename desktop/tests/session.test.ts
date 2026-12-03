@@ -16,8 +16,9 @@ const operation = {
 };
 
 /**
- * 宿主网络边界在单测中只替换 Electron 的 fetch 与清理方法，返回标准 Response 和真实 ReadableStream；延迟响应由测试显式
- * 释放，以确定覆盖并发请求与会话切换发生的准确先后顺序。
+ * The host network boundary in unit tests replaces only Electron's fetch and cleanup methods and returns standard
+ * Response objects and a real ReadableStream; delayed responses are released explicitly by the test to pin down
+ * the exact order in which concurrent requests and session switches occur.
  */
 function fixture() {
     const pending: ((response: Response | Error) => void)[] = [];
@@ -34,8 +35,9 @@ function fixture() {
 }
 
 /**
- * 尚未返回响应头的订阅同样占用四条流的预算，第五条必须在发出网络请求前拒绝；释放任一实际 reader 后允许新订阅，避免仅统
- * 计已建立连接而放大并发资源占用。
+ * A subscription that has not yet returned response headers also consumes the four-stream budget, and the fifth
+ * must be rejected before it sends a network request; once any actual reader is released a new subscription is
+ * allowed, so concurrency resources are not inflated by counting only established connections.
  */
 test("pending report streams reserve the same four-slot budget", async () => {
     const { host, pending } = fixture();
@@ -55,8 +57,9 @@ test("pending report streams reserve the same four-slot budget", async () => {
 });
 
 /**
- * 网络层可能已经完成响应头而取消信号尚未传播到 reader，会话失效必须再次检查订阅所属代次；旧响应体需要被实际取消，不能
- * 重新登记为新会话可读取的报告流。
+ * The network layer may already have completed the response headers while the cancellation signal has not reached
+ * the reader, so session invalidation must recheck the subscription's generation; the old response body must be
+ * actually cancelled and cannot be re-registered as a report stream readable by the new session.
  */
 test("a late stream response cannot survive session invalidation", async () => {
     const { host, pending } = fixture();
@@ -297,8 +300,9 @@ test("replacing the control origin drains old authentication and refuses new req
 });
 
 /**
- * 设备码无效并不能撤销员工的普通 Cookie 会话，只有普通鉴权失效才清除宿主用户与工作区；这里把两种真实 HTTP 状态相同而领
- * 域错误不同的响应分别送入统一 JSON 处理路径。
+ * An invalid device code cannot revoke an employee's ordinary Cookie session, and only an ordinary authentication
+ * failure clears the host user and workspace; here two responses with the same real HTTP status but different
+ * domain errors are each sent through the unified JSON handling path.
  */
 test("enrollment rejection preserves ordinary authentication but session rejection clears it", async () => {
     const { host, pending } = fixture();
@@ -329,8 +333,9 @@ test("enrollment rejection preserves ordinary authentication but session rejecti
 });
 
 /**
- * 普通登出必须实际发送共享契约要求的空 JSON 对象，成功后才完成服务器撤销路径；不允许仅清空本地用户摘要就当作退出成功，
- * 同时网络失败也必须无条件清理宿主 Cookie 与旧作用域。
+ * Ordinary logout must actually send the empty JSON object required by the shared contract and complete the server
+ * revocation path only after success; clearing only the local user summary must not count as a successful sign-out,
+ * and a network failure must likewise clear the host Cookie and old scope unconditionally.
  */
 test("logout sends canonical empty JSON and always clears the ordinary session", async () => {
     let requests = 0;
@@ -363,7 +368,9 @@ test("logout sends canonical empty JSON and always clears the ordinary session",
 });
 
 /**
- * 历史路由经真实宿主及策略绑定当前所选工作区，另一工作区的同形请求必须在触碰网络前被拒绝，响应仍使用原有数据封套。
+ * Historical routes are bound to the currently selected workspace through the real host and policy; a same-shaped
+ * request for another workspace must be rejected before touching the network while the response still uses the
+ * original data envelope.
  */
 test("employee cloud transport reads conversation history only through the selected workspace", async () => {
     const { host, pending } = fixture();
@@ -381,13 +388,15 @@ test("employee cloud transport reads conversation history only through the selec
         assert.deepEqual(await read, { items: [], page: 1, size: 25, total: 0, totalPages: 0 });
         await rejected;
     } finally {
-        // 在白名单尚未接入的 RED 路径上消费对原始请求的拒绝，保持测试失败归因于预期的宿主策略。
+        // Consume the rejection of the raw request on the RED path where the allowlist is not yet wired in, keeping
+        // the test failure attributable to the expected host policy.
         await Promise.allSettled([read, rejected]);
     }
 });
 
 /**
- * 报告 HTTP 尚未切换为事件流时仍可拒绝访问，宿主仅向报告卡传递稳定代号并释放失败响应和订阅名额。
+ * While report HTTP has not yet switched to an event stream it can still deny access, and the host passes only a
+ * stable code to the report card and releases the failed response and subscription slot.
  */
 test("opening reports preserves access-loss status without exposing response content", async () => {
     for (const [status, code] of [
@@ -501,8 +510,9 @@ const createTable = {
 const tableParams = (queryId: string) => ({ workspaceId, queryId });
 
 /**
- * 夹具仅接管 Electron 传输，按发送顺序发放标准响应，因此可以分别控制签发和选区回执的到达次序。
- * 关闭请求默认返回无正文的 204，特殊状态和未决响应由具体测试单独指定。
+ * The fixture takes over only Electron transport and hands out standard responses in send order, so it can
+ * separately control the arrival order of issuance and selection receipts. A close request returns a 204 with no
+ * body by default, and special statuses and pending responses are specified individually by each test.
  */
 function tableFixture() {
     const requests: { url: string; init: RequestInit }[] = [];

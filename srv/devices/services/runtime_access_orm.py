@@ -1,4 +1,7 @@
-"""校验现行设备绑定及其当前所有者的资格，分别核对员工的工作区执行权和服务账号的有效状态。"""
+"""Verify the current device binding and its current owner's eligibility.
+
+Checking the employee's workspace execution permission and the service account's active state separately.
+"""
 
 from django.db.models import QuerySet
 
@@ -10,7 +13,10 @@ from srv.workspaces.models import MemberRow, ServiceAccountRow, WorkspaceRow
 
 
 def runtime_active_members(alias: str, workspace_id: str) -> QuerySet[MemberRow]:
-    """查询指定工作区状态为有效且员工未停用的成员，供登记共享和设备所有者资格检查共同使用。"""
+    """Query members in the specified workspace who are in an active state and whose employee is not disabled.
+
+    Shared by enrollment grants and device owner eligibility checks.
+    """
     return MemberRow.objects.using(alias).filter(
         workspace_id=workspace_id, status="ACTIVE", user__disabled=False
     )
@@ -19,7 +25,10 @@ def runtime_active_members(alias: str, workspace_id: str) -> QuerySet[MemberRow]
 def require_current_runtime_owner(
     alias: str, workspace: WorkspaceRow, binding: RuntimeBindingRow
 ) -> None:
-    """拒绝已撤销设备和无效绑定，并按员工或服务账号身份复核工作区状态及所有者当前执行资格。"""
+    """Reject revoked devices and invalid bindings, and re-check workspace state.
+
+    The owner's current execution eligibility by employee or service account identity.
+    """
     runtime = binding.runtime
     if runtime.trust_status == "REVOKED" or not binding.active:
         raise Problem(401, "DEVICE_REVOKED", "Runtime authorization is revoked")

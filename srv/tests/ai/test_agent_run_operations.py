@@ -1,4 +1,7 @@
-"""测试会话重复运行、取消与报告诊断的授权边界，覆盖真实领域事务以及报告事实进入模型之前的范围限制。"""
+"""Test authorization boundaries for session repeat runs, cancellation, and report diagnosis.
+
+Cover real domain transactions and scope limits applied before report facts reach the model.
+"""
 
 import asyncio
 import json
@@ -18,7 +21,11 @@ from agent_fixture import native_agent_action
 
 
 def test_diagnosis_limits_samples_but_counts_all_case_and_attempt_evidence():
-    """构造超过模型输出上限的报告，验证全部异常仍进入汇总，未受控文本和无关敏感内容不进入任何输出字段。"""
+    """Build a report exceeding the model output limit.
+
+    Verify that all anomalies still enter the summary while uncontrolled text and unrelated sensitive
+    content enter no output field.
+    """
 
     def case(index):
         return {
@@ -83,7 +90,11 @@ def test_diagnosis_limits_samples_but_counts_all_case_and_attempt_evidence():
 
 
 async def test_reviewed_run_repeats_frozen_published_selection_and_rechecks_authority(site):
-    """用真实发布用例和设备生成首个运行，确认取消与重复执行的独立幂等性，并在归档资源和撤销权限后拒绝旧提议。"""
+    """Use real published cases and devices to create the first run.
+
+    Confirm independent idempotency of cancellation and repeated execution, and reject stale proposals
+    after resources are archived and permissions revoked.
+    """
     c, db, workspace_id, _, plan = await plan_fixture(site)
     user_id = (await c.get("/api/v1/account")).json()["data"]["id"]
     selection = {
@@ -203,7 +214,10 @@ async def test_reviewed_run_repeats_frozen_published_selection_and_rechecks_auth
 
 
 async def test_streamed_diagnosis_cancel_and_repeat_require_review_and_share_replay_receipts(site):
-    """经真实供应商协议和流式 HTTP 路径查看授权证据、取消并重跑，双重确认共享回执，源变量不进入模型。"""
+    """View authorized evidence, cancel, and rerun through the real provider protocol and streaming HTTP path.
+
+    The double confirmation shares receipts, and source variables never reach the model.
+    """
     c, db, workspace_id, _, plan = await plan_fixture(site)
     selection = {
         k: plan[k]
@@ -299,7 +313,11 @@ async def test_streamed_diagnosis_cancel_and_repeat_require_review_and_share_rep
 
 
 async def test_plan_run_preserves_trigger_admission_and_foreign_scope_hides_target(site):
-    """通过真实计划触发器落库并完成运行，跨空间读取消均拒绝，同空间也不能把计划运行变成绕开准入规则的手动请求。"""
+    """Persist a run through the real plan trigger and complete it.
+
+    Cross-workspace reads and cancellations are rejected, and the same workspace cannot turn a plan run
+    into a manual request that bypasses admission rules.
+    """
     c, db, workspace_id, _, plan = await plan_fixture(site)
     other = await workspace(c, "other-run-scope")
     result = await c.post(

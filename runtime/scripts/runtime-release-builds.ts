@@ -24,9 +24,12 @@ import {
 } from "./runtime-release-files.ts";
 
 /**
- * 构建上下文明确区分源码根、独占证据根和实际宿主 Node，真实命令统一交给已有有界管理器；没有可注入成功收据或预制二进制的
- * 字段，关闭未知时本轮根始终保留供后续人工处理。
- * target 的 Darwin 类型仅用于旧 Mac 配方，跨平台构建使用单独命令入口，不能改写平台字符串冒充相同收据。
+ * The build context explicitly separates the source root, the exclusive evidence root, and the
+ * actual host Node, and real commands go through the existing bounded manager. There is no field
+ * for injecting a success receipt or prefabricated binary, and on an unknown close this run's root
+ * is always retained for later manual handling.
+ * target's Darwin type is used only by the legacy Mac recipe; cross-platform builds use a separate
+ * command entry, and a platform string cannot be rewritten to impersonate the same receipt.
  */
 export type RuntimeBuildContext = Readonly<{
     sourceRoot: string;
@@ -40,10 +43,12 @@ export type RuntimeBuildContext = Readonly<{
     timeoutMs: number;
     run: (invocation: HostBuildInvocation) => Promise<HostBuildObservation>;
     /**
-     * 可选签名只作用于本次新构建的两项正式 native 输出，操作员明确选择身份、受源码绑定的 entitlements 和时间戳策略；签
-     * 名发生在最终库存及 receipt 摘要之前，原 Node/Chrome
-     * 归档绝不重签或改写。实际 signer 工具身份和每条命令单独进入不透明 commandEvidence，既有公共 Tool 枚举保持原构建工
-     * 具语义，签名不自动晋升候选状态。
+     * Optional signing applies only to this run's two newly built official native outputs, with the
+     * operator explicitly choosing the identity, source-bound entitlements, and timestamp policy.
+     * Signing happens before the final inventory and receipt digest, and the original Node/Chrome
+     * archives are never re-signed or rewritten. The actual signer tool identity and each command
+     * enter the opaque commandEvidence separately; the existing public Tool enum keeps its original
+     * build-tool meaning, and signing does not automatically promote candidate status.
      */
     nativeSigning?: Readonly<{
         identity: string;
@@ -53,9 +58,12 @@ export type RuntimeBuildContext = Readonly<{
 }>;
 
 /**
- * 命令结算在实际调用边界记录开始结束、宿主身份和全部原始有限输出，所有不完整关闭、信号、超时或截断都拒绝；本函数仅证明
- * 直接子进程的观察，不声称任意编译后代均已清理。
- * stdout 与 stderr 单独形成证据引用，JSON 不会把 Buffer 转成失去语义的数字数组，也不把命令日志解释成发行通过结论。
+ * Command settlement records start and end, host identity, and all original bounded output at the
+ * real call boundary, rejecting every incomplete close, signal, timeout, or truncation. This
+ * function proves only observation of the direct child process and does not claim that arbitrary
+ * compilation descendants were cleaned up.
+ * stdout and stderr form separate evidence references; JSON never turns a Buffer into a
+ * semantically lost number array and never interprets a command log as a release-pass conclusion.
  */
 export async function observeRuntimeCommand(
     context: Pick<RuntimeBuildContext, "inputRoot" | "run" | "timeoutMs">,
@@ -81,8 +89,9 @@ export async function observeRuntimeCommand(
         Buffer.isBuffer(result.stderr) &&
         result.stdout.length <= 65536 &&
         result.stderr.length <= limits.json;
-    // 失败观察也必须留下事实而不是生成成功的领域收据；在关闭未知时只写到独立证据根，绝不遍历仍可能由子进程写入的构建根
-    // 。
+    // Failed observation must also leave facts instead of generating a successful domain receipt;
+    // on an unknown close it writes only to the independent evidence root and never walks a build
+    // root that the child may still be writing.
     const stdout = bounded
         ? await writeReleaseBytes(context.inputRoot, `release-evidence/${name}.stdout`, result.stdout)
         : null;
@@ -103,9 +112,12 @@ export async function observeRuntimeCommand(
 }
 
 /**
- * Build 头只引用独立来源绑定中已有的真实 producer 与配置文件，锁摘要同样来自原始绑定；找不到任何必须文件立即拒绝，不自
- * 动补写来源文档以适应本轮产物。
- * commandEvidence 在真实动作完成后单独加入，避免把尚未执行的计划伪装成已运行收据。
+ * The Build header references only the real producers and configuration files already present in
+ * the independent source binding, and the lock digest likewise comes from the original binding. If
+ * any required file is missing it rejects immediately and never auto-writes a source document to
+ * suit this run's artifacts.
+ * commandEvidence is added separately after the real action completes, preventing an unexecuted
+ * plan from impersonating a run receipt.
  */
 export function runtimeBuildHeader(
     context: RuntimeBuildContext,
@@ -130,10 +142,15 @@ export function runtimeBuildHeader(
 }
 
 /**
- * Mac 正式原生产物复用已有两个构建脚本，随后用系统 lipo 与 otool 检查本轮真实文件的架构及最低系统声明；SDK 路径和版本来
- * 自真实 xcrun，测试开关、故障宏和测试二进制从未进入命令参数。
- * node-gyp 使用调用者明确提供的缓存，生产脚本自身的工具及头文件准备仍属于后续受控构建环境责任。
- * 本函数不执行 addon、Keychain helper 或任何真实凭据操作，静态构建证据不代表业务能力验收。
+ * The Mac official native artifacts reuse the existing two build scripts, then use system lipo and
+ * otool to check this run's real file architectures and minimum-system declarations; the SDK path
+ * and version come from real xcrun, and test switches, fault macros, and test binaries never enter
+ * the command arguments.
+ * node-gyp uses the cache explicitly provided by the caller, while preparing the production
+ * script's own tools and headers remains the responsibility of the later controlled build
+ * environment.
+ * This function executes no addon, Keychain helper, or any real credential operation; static build
+ * evidence does not represent business-capability acceptance.
  */
 export async function produceMacNativeTree(context: RuntimeBuildContext): Promise<BoundTree> {
     if (process.platform !== "darwin" || process.arch !== context.target.arch)
@@ -146,7 +163,7 @@ export async function produceMacNativeTree(context: RuntimeBuildContext): Promis
         (typeof signing.identity !== "string" ||
             !signing.identity.trim() ||
             signing.identity.length > 1024 ||
-            // biome-ignore lint/suspicious/noControlCharactersInRegex: 有意拒绝控制字符与 DEL 路径输入的安全校验
+            // biome-ignore lint/suspicious/noControlCharactersInRegex: reject control characters and DEL path input
             /[\x00-\x1f\x7f]/.test(signing.identity) ||
             (signing.timestamp !== undefined && !["secure", "none"].includes(signing.timestamp)))
     )
@@ -333,10 +350,15 @@ export async function produceMacNativeTree(context: RuntimeBuildContext): Promis
 }
 
 /**
- * 引擎材料必须由既有生产编译器真实生成，而不是接收外部填充的 ENGINE_PAYLOAD 收据；已存在输出路径拒绝覆盖，原 inventory
- * 使用现有 Schema 并单独核唯一目标条目和所有真实文件。
- * 编译器包含原始 TS 源、SDK 与合同编译后的 JS、离线 vendor 包及冻结 npm 锁，版本和完整性由原 producer 决定。
- * candidate 没有签发者或晋升入口，ApprovedEngineInventoryV1 是现有文档格式名而非本次获得的批准结论。
+ * Engine material must be genuinely generated by the existing production compiler rather than
+ * accepting an externally filled ENGINE_PAYLOAD receipt; an existing output path refuses
+ * overwriting, and the original inventory uses the existing Schema and separately verifies the
+ * unique target entry and all real files.
+ * The compiler includes the original TS source, JS compiled from the SDK and contracts, offline
+ * vendor packages, and the frozen npm lock, with version and integrity decided by the original
+ * producer.
+ * candidate has no issuer or promotion entry; ApprovedEngineInventoryV1 is an existing document
+ * format name, not an approval conclusion obtained this run.
  */
 export async function produceMacEngineTree(context: RuntimeBuildContext): Promise<BoundTree> {
     const existing = await lstat(context.engineOutput).catch((error: NodeJS.ErrnoException) => {

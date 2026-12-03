@@ -3,7 +3,9 @@ import type { useOperationFeedback } from "@veriq/web/desktop";
 const bridge = window.veriq;
 
 /**
- * 员工登录由宿主启动系统浏览器，成功后读取共享业务接口的成员工作区；关闭等待弹窗会取消授权，设备登记仍保持独立。
+ * Employee sign-in is started by the host in the system browser, and after success reads the member workspaces from the
+ * shared business interface; closing the waiting dialog cancels authorization, while device enrollment remains
+ * independent.
  */
 export async function signIn(
     trigger: HTMLElement,

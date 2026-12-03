@@ -1,6 +1,8 @@
 /**
- * 夹具搬运测试使用小型真实 ESM 包树验证可搬迁性、复制后的权限隔离与链接边界，不创建账户或挂载；源目录删除后仍须从自有
- * 副本解析依赖，因此通过只说明装载闭包成立，不能代替目标专用 UID 的凭据与卷验收。
+ * Fixture relocation tests use a small real ESM package tree to verify relocatability, post-copy permission
+ * isolation, and link boundaries without creating accounts or mounts; after the source directory is deleted,
+ * dependencies must still resolve from the owned copy, so passing only shows the loading closure holds and does
+ * not replace credential and volume acceptance for the target dedicated UID.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -23,9 +25,10 @@ import { join, relative, dirname } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash } from "node:crypto";
-// @ts-expect-error 夹具准备工具由 Node 直接执行而不属于 Runtime 应用的声明接口，测试通过其真实文件与执行边界观察行为；
-// 这里保留单行命名空间导入，使 TypeScript 的预期声明缺失标记准确绑定导入位置
-// ，不为测试维护第二套生产类型定义。
+// @ts-expect-error The fixture preparation tool is executed directly by Node and is not part of the Runtime
+// application's declared interface; the test observes behavior through its real file and execution boundary.
+// A single-line namespace import is kept here so TypeScript's expected missing-declaration marker binds exactly
+// to the import position, without maintaining a second production type definition for the test.
 import * as fixtureStage from "../scripts/restricted-fixture-stage.mjs";
 const {
     stageOwnedFixture,
@@ -99,8 +102,10 @@ test("owned fixture copy rejects external package links before creating destinat
 });
 
 /**
- * 副本拥有者不能从源文件继承而须由实际复制调用者确定，测试逐项读取普通文件、目录与内部链接的真实属性；源包含硬链接和不
- * 同执行权限，确保权限规范化不会通过任何共享 inode 改变源树，也不会把身份摘要混入原有字节库存哈希。
+ * The copy owner cannot be inherited from the source files and must be determined by the actual copying caller;
+ * the test reads real attributes of regular files, directories, and internal links one by one. The source
+ * contains hard links and differing execute permissions, ensuring permission normalization neither changes the
+ * source tree through any shared inode nor mixes identity digests into the original byte inventory hash.
  */
 test(
     "owned fixture copy verifies caller ownership separa" + "tely from bytes and preserves every source attribute",
@@ -208,8 +213,10 @@ test("owned fixture copy refuses a linked target parent before creating or norma
 });
 
 /**
- * 小仓库使用完整但微型的真实 manifest、三份锁和可搬迁安装树模拟官方部署的文件接口；故意保留同版本的 peer 后缀与平台可
- * 选边，使单纯比较包名版本或只看派生锁的实现无法通过这些行为断言。
+ * The small repository uses a complete but miniature real manifest, three lockfiles, and a relocatable install
+ * tree to simulate the official deployment's file interface; peer suffixes and platform optional edges at the
+ * same version are deliberately retained, so an implementation that only compares package name versions or looks
+ * only at derived locks cannot pass these behavioral assertions.
  */
 async function graphFixture() {
     const root = await mkdtemp(join(tmpdir(), "veriq-frozen-graph-"));
@@ -374,8 +381,10 @@ test("three frozen locks accept only the exact production graph and installed in
 });
 
 /**
- * 每个错误输入都落在同一套真实文件边界上，失败来自生产验证器读取并拒绝篡改后的图或库存；特别将 current 锁单独改坏，防
- * 止只验证部署导出锁而遗漏实际已安装包的生产引用和完整性来源。
+ * Every erroneous input lands on the same real file boundary, and the failure comes from the production validator
+ * reading and rejecting a tampered graph or inventory; the current lock is specifically corrupted on its own to
+ * prevent verifying only the deployment export lock while missing the production references and integrity source
+ * of the actually installed packages.
  */
 const graphMutations: Record<string, (f: Awaited<ReturnType<typeof graphFixture>>) => Promise<void> | void> = {
     integrity: (f) => {
@@ -628,8 +637,10 @@ for (const policy of ["registry", "minimumReleaseAge"])
     });
 
 /**
- * 清理只通过真实 CLI 读取先落盘的拥有状态，因此错误 nonce、UID、父路径、符号链接和部分失败目录都能观察到保留或删除结果
- * ；受保护的外部标记始终保持原内容，测试不凭内部函数调用次数推断安全边界。
+ * Cleanup reads the ownership state first written to disk only through the real CLI, so an incorrect nonce, UID,
+ * parent path, symlink, and partially failed directory all yield observable keep-or-delete results; a protected
+ * external marker always keeps its original content, and the test does not infer the safety boundary from internal
+ * function call counts.
  */
 async function runStageCleanup(evidence: string, temporary: string) {
     return promisify(execFile)(

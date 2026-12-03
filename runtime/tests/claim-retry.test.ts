@@ -1,5 +1,6 @@
 /**
- * 本组用例通过本机控制服务和真实 Runtime 领取循环验证回执配额耗尽后的重试、请求持久化与退出边界。
+ * This group uses the local control service and the real Runtime claim loop to verify retry after receipt quota
+ * exhaustion, request persistence, and exit boundaries.
  */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -26,7 +27,8 @@ const limited = { status: 429, code: "CLAIM_RECEIPT_LIMIT" };
 const empty = { status: 204 };
 
 /**
- * 服务器记录到达时磁盘中已经持久的领取请求，凭证边界只提供固定夹具令牌，HTTP 解析与监管器走生产入口。
+ * The server records claim requests already persisted to disk at arrival; the credential boundary provides only
+ * a fixed fixture token, and HTTP parsing and the supervisor go through production entry points.
  */
 async function fixture(t: TestContext, replies: { status: number; code?: string }[]) {
     const root = await mkdtemp(join(tmpdir(), "vq-claim-retry-"));
@@ -78,7 +80,8 @@ async function fixture(t: TestContext, replies: { status: number; code?: string 
 }
 
 /**
- * 在每个 Node 定时器真正登记后交付同步点，测试可以推进边界两侧并通过原生 AbortSignal 取消未到期等待。
+ * Delivers the synchronization point only after each Node timer is actually registered, so the test can advance
+ * on both sides of the boundary and cancel an unexpired wait through the native AbortSignal.
  */
 function observeWaits(t: TestContext, count: number) {
     t.mock.timers.enable({ apis: ["setTimeout"] });

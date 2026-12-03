@@ -279,7 +279,8 @@ const currentSchema = [
     "CREATE UNIQUE INDEX unq_veriq_local_runs_run_workspace ON veriq_local_runs(run_id,workspace_id)",
 ];
 const expectedSql = new Set(currentSchema);
-// 第三版和第四版共用表列和索引，第三版的校验定义要为五张引用表恢复各自指向运行主表的内联外键。
+// The third and fourth versions share table columns and indexes; the third-version validation definition restores each
+// of the five reference tables' inline foreign keys to the run main table.
 const versionThreeSql = new Set(
     versionFourSchema.map((sql) =>
         runReferenceTables.some((table) => sql.startsWith(`CREATE TABLE ${table} (`))
@@ -297,7 +298,8 @@ function requireLegacyLocalSchema(db: DatabaseSync) {
     const tables = new Set(actual.filter(({ type }) => type === "table").map(({ name }) => name));
     const owner = actual.find(({ name }) => name === "veriq_local_owner");
     const hasGeneration = JSON.stringify(owner?.sql) !== JSON.stringify(legacyOwnerWithoutGeneration);
-    // 旧初始化可能停在中间，只接受已发布表的子集，以及旧 owner 缺少 generation 的布局。
+    // Old initialization may have stopped midway; accept only a subset of published tables and the layout where the old
+    // owner lacks generation.
     const expected = releasedLocalSchema
         .filter(({ table }) => tables.has(table))
         .map((object) =>
@@ -332,7 +334,8 @@ function requireRunReferences(db: DatabaseSync): void {
 }
 
 /**
- * 核对第三版结构和运行引用后只重建包含旧外键的表，复制原有行号、审计字段及已有自增水位。
+ * Verify the third-version structure and run references, then rebuild only the tables containing old foreign keys,
+ * copying the original row numbers, audit fields, and existing autoincrement watermark.
  */
 function upgradeVersionThree(db: DatabaseSync): void {
     requireLocalSchema(db, versionThreeSql);
@@ -363,7 +366,8 @@ function upgradeVersionThree(db: DatabaseSync): void {
 }
 
 /**
- * 在写事务中重读版本并按旧版布局迁移已有数据，提交前核验业务引用、目标表结构及可用的原生目录。
+ * In the write transaction, re-read the version and migrate existing data according to the old layout, and verify
+ * business references, the target table structure, and an available native directory before commit.
  */
 export function upgradeLocalStore(db: DatabaseSync, nativeDirectory?: { validate(): void }): void {
     const versionQuery = db.prepare("PRAGMA user_version");

@@ -1,4 +1,7 @@
-"""持久状态机把可信 Web 作出的审批决定与原 MCP 授权的实际提交分开，保留幂等状态和应用回执。"""
+"""The persistent state machine separates trusted Web approval decisions from MCP submission.
+
+Idempotent state and application receipts are retained.
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -19,19 +22,29 @@ AWAITING_APPROVAL = {"PENDING_APPROVAL", "APPROVED"}
 
 @dataclass(frozen=True)
 class ApprovalBinding:
-    """保留已发布工具名和领域操作，绑定可收紧的输入契约，供旧请求在审批与提交时对照当前目录。"""
+    """Keep the published tool name and domain operation, binding a tighten-only input contract.
+
+    Old requests compare against the current catalog during approval and submission.
+    """
 
     name: str
     operation: OrmApprovalOperation
     input_schema: JsonObject | None = None
 
     def accepts(self, args: JsonObject) -> bool:
-        """按当前清单筛过的输入契约验证冻结参数，使节点只能处理能按原审批版本和现有约束解析的操作。"""
+        """Validate frozen parameters against the input contract filtered by the current manifest.
+
+        Nodes can then process only operations resolvable under the original approval version and
+        current constraints.
+        """
         return Draft202012Validator(self.input_schema or self.operation.input_schema).is_valid(args)
 
 
 def approval_fingerprint(data: JsonObject) -> str:
-    """对审批载荷的规范 JSON 字节计算摘要，使字段顺序变化时审批端仍能比对同一冻结载荷。"""
+    """Compute a digest over canonical JSON bytes of the approval payload.
+
+    The approval side can still compare the same frozen payload when field order changes.
+    """
     return sha256(canonical_bytes(data)).hexdigest()
 
 
@@ -44,7 +57,10 @@ def _binding_unavailable() -> Problem:
 def approval_status(
     status: str, expires_at: datetime, applied_at: datetime | None, clock: datetime
 ) -> str:
-    """待定或已批准的请求以预览到期时间为准，已应用操作则从实际提交时间单独计算回执保留期。"""
+    """Pending or approved requests use the preview expiry time.
+
+    Applied operations compute receipt retention separately from the actual submission time.
+    """
     if status == "APPLIED":
         if applied_at is None or applied_at + _RECEIPT_TTL <= clock:
             raise Problem(410, "OPERATION_EXPIRED", "Operation receipt has expired")
@@ -56,7 +72,10 @@ def approval_status(
 def approval_view(
     operation_id: str, expires_at: datetime, payload: JsonObject, status: str
 ) -> JsonObject:
-    """从已冻结记录投影操作编号、动作、当前状态及预览有效期，供网页和协议共享同一公开状态。"""
+    """Project the operation ID, action, current state, and preview validity from the frozen record.
+
+    Web and protocol share the same public state.
+    """
     return {
         "operationId": operation_id,
         "action": payload["action"],
@@ -66,7 +85,10 @@ def approval_view(
 
 
 def _safe_diff(changes: list[JsonObject]) -> list[JsonObject]:
-    """差异记录只允许固定字段，标记遮蔽时丢弃变更前后的值，使冻结记录和两端预览均只保留安全字段。"""
+    """Diff records allow only fixed fields; when marked redacted, before/after values are dropped.
+
+    This keeps both the frozen record and previews on either side to safe fields only.
+    """
     result = []
     for change in changes:
         if change.keys() - {"path", "changeType", "redacted", "before", "after"}:
@@ -82,7 +104,10 @@ def _safe_diff(changes: list[JsonObject]) -> list[JsonObject]:
 
 
 def approval_preview_fields(payload: JsonObject) -> JsonObject:
-    """读取冻结载荷中的摘要及公开引用，按差异契约过滤已标记脱敏的变更，供操作审阅界面使用。"""
+    """Read the digest and public references from the frozen payload.
+
+    Changes marked redacted are filtered per the diff contract for the operation review UI.
+    """
     return {
         "summary": payload["summary"],
         "diff": _safe_diff(payload["diff"]),
@@ -91,7 +116,10 @@ def approval_preview_fields(payload: JsonObject) -> JsonObject:
 
 
 def approval_payload(args: JsonObject, preview: ApprovalPreview) -> JsonObject:
-    """冻结已经校验的参数、领域基准和脱敏差异，网页决定及应用都从这个载荷恢复原审阅内容。"""
+    """Freeze verified parameters, the domain baseline, and redacted diffs.
+
+    Both the Web decision and application restore the original review from this payload.
+    """
     return {
         "args": args,
         "baseRevisions": preview.base_revisions,
@@ -109,7 +137,10 @@ def require_approval_binding(
     contract_version: int,
     args: JsonObject,
 ) -> ApprovalBinding:
-    """将已冻结的工具、操作版本与参数对照当前批准目录，请求仅在适用绑定和输入契约仍有效时继续。"""
+    """Compare the frozen tool, operation version, and parameters with the current approved catalog.
+
+    Requests continue only when the applicable binding and input contract remain valid.
+    """
     binding = bindings.get(tool_name)
     if binding is None:
         raise _binding_unavailable()
@@ -124,7 +155,11 @@ def require_approval_binding(
 
 
 def decision_status(status: str, decision: str) -> str:
-    """把有效决定映射为批准或拒绝状态，重复批准保留原状态，已批准操作改为拒绝时报告冲突。"""
+    """Map a valid decision to approved or rejected state.
+
+    Repeated approval keeps the original state; changing an approved operation to rejected reports a
+    conflict.
+    """
     if status == "APPROVED" and decision != "APPROVE":
         raise Problem(409, "OPERATION_ALREADY_DECIDED", "Operation was already approved")
     return "APPROVED" if decision == "APPROVE" else "REJECTED"

@@ -3,25 +3,37 @@ import { join } from "node:path";
 import { readPrivate } from "@veriq/runtime/private-files";
 
 /**
- * 桌面与后台之间每次请求使用独立短连接，连接建立、认证信封、响应上限与断连失败必须在同一个 Promise 中收敛，否则主窗口
- * 可能永久等待已退出进程而无法显示真实状态。root 是主进程选定的私有档案目录，并不是 renderer
- * 参数。desktop-agent.json 由持锁后台写入，包含本次后台实例的随机 nonce。描述文件中的 socket 仍须匹配该档案的固定文件
- * 名，不能借配置选择任意端点。nonce 检查只接受六十四位十六进制串，
- * 错误描述文件不触发自动进程重启。每次 call 都重新读取描述文件，因此后台重启后的新 nonce 不会被旧连接缓存覆盖。客户端
- * 不共享 socket，可避免一次长下载阻塞独立的状态查询。请求按 UTF-8 字节计数，中文正文不能用
- * JavaScript 字符长度绕过传输上限。请求正文不得超过 broker 的六十四 KiB 单行边界。返回最多三十二 MiB，覆盖有界报告与签
- * 名资源描述而不成为无界文件通道。服务端空关闭不是成功响应，必须转成明确的
- * AGENT_CONNECTION_CLOSED。completed 同时防止 end 和 close 两个事件重复决定请求结果。接收完整换行帧后立即销毁本次连接
- * ，不保留可被后续数据污染的状态。外层 ok 属于 nonce
- * broker，内层 ok 属于桌面业务派发，两层都成功才返回值。六十五秒是控制请求等待预算，略大于桌面 broker 的六十秒预算。等
- * 待超时不能说明后台已取消操作，调用方需要查询实际持久状态。客户端不自动重发带副作用的命令，
- * 避免丢回执之后重复下载或创建执行。连接错误只返回稳定错误码，避免将私有路径或操作系统错误细节带到页面。这里不实现
- * TCP 控制端口，也不转发浏览器 Cookie 或设备令牌。
+ * Every request between the desktop and the Agent uses an independent short connection; connection establishment,
+ * authentication envelope, response limit, and disconnection failure must converge in the same Promise, otherwise the
+ * main window might wait forever for an exited process and fail to show the real state. root is the private profile
+ * directory selected by the main process, not a renderer
+ * parameter. desktop-agent.json is written by the lock-holding Agent and contains the random nonce of this Agent
+ * instance. The socket in the descriptor must still match the profile's fixed file name, and configuration cannot
+ * select an arbitrary endpoint. The nonce check accepts only a sixty-four-character hexadecimal string,
+ * and an invalid descriptor does not trigger automatic process restart. Each call re-reads the descriptor, so the new
+ * nonce after an Agent restart is not overwritten by a cached old connection. The client
+ * does not share a socket, avoiding a long download blocking an independent status query. Requests are counted in
+ * UTF-8 bytes, so a Chinese payload cannot use
+ * JavaScript character length to bypass the transfer limit. The request body must not exceed the broker's sixty-four
+ * KiB single-line boundary. The response is at most thirty-two MiB, covering bounded reports and signed
+ * resource descriptions without becoming an unbounded file channel. An empty close by the server is not a successful
+ * response and must become the explicit
+ * AGENT_CONNECTION_CLOSED. completed also prevents the end and close events from deciding the request result twice.
+ * The connection is destroyed immediately after a complete newline frame, without retaining state that later data
+ * could contaminate. The outer ok belongs to the nonce
+ * broker, and the inner ok belongs to desktop business dispatch; only when both succeed is a value returned.
+ * Sixty-five seconds is the control request wait budget, slightly larger than the desktop broker's sixty-second
+ * budget. A timeout does not mean the Agent cancelled the operation, and the caller must query the actual persistent
+ * state. The client does not automatically resend commands with side effects,
+ * avoiding duplicate downloads or execution creation after a lost receipt. Connection errors return only stable error
+ * codes, avoiding private paths or OS error details reaching the page. This does not implement a
+ * TCP control port and does not forward browser Cookies or device tokens.
  */
 export class DesktopAgentClient {
     /**
-     * 客户端只保存主进程已选定的私有档案根，实际 socket 与 nonce 在每次调用时重新读取；重新打开 GUI 可以连接原后台，而
-     * renderer 不会得到可自行复用的认证描述。
+     * The client stores only the private profile root already selected by the main process, and the actual socket and
+     * nonce are re-read on every call; reopening the GUI can connect to the original Agent, while the renderer never
+     * receives an authentication descriptor it can reuse on its own.
      */
     constructor(
         readonly root: string,
@@ -29,8 +41,9 @@ export class DesktopAgentClient {
     ) {}
 
     /**
-     * 每次调用单独建立有界连接并读取一条完整响应，超时、错误或未知格式立即销毁连接；不开放监听 TCP 端口，也不允许调用
-     * 者传入 socket 路径或认证 nonce。
+     * Each call establishes a separate bounded connection and reads one complete response; on timeout, error, or
+     * unknown format the connection is destroyed immediately. No TCP port is opened for listening, and callers cannot
+     * pass a socket path or authentication nonce.
      */
     async call(input: unknown): Promise<unknown> {
         if (!this.available) throw new Error("INSTALLED_RUNTIME_REQUIRED");
@@ -63,8 +76,9 @@ export class DesktopAgentClient {
             socket.setTimeout(65000, () => fail(new Error("AGENT_REQUEST_TIMEOUT")));
             socket.on("connect", () => socket.write(outgoing + "\n"));
             /**
-             * socket 分块不是 Unicode 字符边界，因此先按原始字节累计到换行帧，再一次性严格解码；预算也按原始字节检查，
-             * 非法 UTF-8 直接失败而不会把替换字符写入业务数据。
+             * Socket chunks do not align to Unicode character boundaries, so raw bytes are accumulated to the newline
+             * frame first and then strictly decoded at once; the budget is also checked in raw bytes, and invalid UTF-8
+             * fails directly instead of writing replacement characters into business data.
              */
             socket.on("data", (chunk) => {
                 if (completed) return;

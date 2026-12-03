@@ -1,25 +1,30 @@
 import { pageQueryString, type Page, type CollectionQuery } from "../../lib/page-query";
 /**
- * 离线 Bundle 传输适配：Cloud 走 Workspace 作用域 HTTP，Local 委托桌面宿主窄桥。幂等键由页面每次导出新生成。
- * 下载禁止跟随跨源 redirect；超过 64MiB 拒绝以保护渲染进程内存。
+ * Offline Bundle transport adapters: Cloud uses Workspace-scoped HTTP, while Local delegates to the desktop
+ * host's narrow bridge. The page generates a new idempotency key for each export.
+ * Downloads must not follow cross-origin redirects; anything over 64MiB is rejected to protect renderer memory.
  */
 
 import type { PlatformComponents } from "@veriq/contracts";
 import { request, ApiError, binaryRequest } from "../../transport/api";
 type S = PlatformComponents["schemas"];
 /**
- * BundleDTO 别名：描述已签发离线包的元数据与下载句柄，不含明文凭证。下载前需确认用户有该空间权限；下载前必须确认当前用
- * 户具备该空间权限。列表与导出结果均返回此类型；实际字节流由 download 单独获取。
+ * BundleDTO alias: describes the metadata and download handle of an issued offline bundle, without plaintext
+ * credentials. Before downloading, confirm the user has permission for that space; before downloading, the current
+ * user must be confirmed to hold that space permission. Both list and export results return this type; the actual
+ * byte stream is fetched separately by download.
  */
 export type Bundle = S["BundleDTO"];
 /**
- * 视图可依赖的 Bundle 读写接口：list/export/download；凭证与验签留在宿主或服务端。Local 与 Cloud 必须保持方法签名一致
- * 。export 必须传入幂等键，防止网络重试产生重复包。
+ * Bundle read/write interface that views can rely on: list/export/download; credentials and signature verification
+ * stay in the host or on the server. Local and Cloud must keep identical method signatures. export must take an
+ * idempotency key to prevent duplicate bundles from network retries.
  */
 export interface BundleAdapter {
     /**
-     * 桌面安装操作把已发布包直接交给宿主下载与验签，不向渲染进程交付任意路径或归档字节；浏览器未提供此入口时仍沿用原有
-     * 的显式文件下载流程。
+     * The desktop install operation hands the published bundle directly to the host for download and signature
+     * verification, delivering no arbitrary paths or archive bytes to the renderer; when the browser does not
+     * provide this entry point, the existing explicit file-download flow still applies.
      */
     install?(id: string, signal?: AbortSignal): Promise<void>;
     list(
@@ -30,8 +35,8 @@ export interface BundleAdapter {
     download(id: string, signal?: AbortSignal): Promise<Blob>;
 }
 /**
- * 构造时固定 workspaceId，路径 /workspaces/{id}/bundles；download 用 fetch+blob。401 时广播会话过期；过大 blob 抛
- * BUNDLE_TOO_LARGE。
+ * Fixes workspaceId at construction with path /workspaces/{id}/bundles; download uses fetch+blob. A 401 broadcasts
+ * session expiry; an oversized blob throws BUNDLE_TOO_LARGE.
  */
 export class CloudBundleAdapter implements BundleAdapter {
     constructor(readonly workspaceId: string) {}
@@ -57,8 +62,9 @@ export class CloudBundleAdapter implements BundleAdapter {
     }
 }
 /**
- * 桌面宿主提供的窄桥包装：渲染进程不直接读密钥或任意 IPC，仅转发 BundleAdapter 方法。不在此层做大小二次截断。
- * 验签与凭证保留在 main；本类不做额外缓存。
+ * Wrapper around the narrow bridge provided by the desktop host: the renderer does not read keys or arbitrary IPC
+ * directly, only forwarding BundleAdapter methods. No second size truncation happens at this layer.
+ * Signature verification and credentials stay in main; this class performs no extra caching.
  */
 export class LocalBundleAdapter implements BundleAdapter {
     constructor(private host: BundleAdapter) {}

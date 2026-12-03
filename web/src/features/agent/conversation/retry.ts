@@ -1,11 +1,13 @@
 /**
- * 对话响应丢失时跨重载只恢复请求身份和已审阅的标识。存储没有消息正文、模型配置或员工凭证。
+ * When a conversation response is lost, only the request identity and reviewed identifiers are restored across
+ * reloads. Storage holds no message body, model configuration, or employee credentials.
  */
 import type { AgentSchemas } from "../adapters";
 
 type Submission = AgentSchemas["AgentTurnSubmit"];
 
-// 页面内记录记住最近一次写入或结清。持久操作失败时，以页面内结果遮住仍可读取的旧存储值。
+// The in-page record remembers the latest write or settlement. When a persistent operation fails, the in-page result
+// masks the still-readable old storage value.
 interface PageRetry {
     value?: string;
     overridesStorage: boolean;
@@ -15,7 +17,8 @@ const fallback = new Map<string, PageRetry>();
 const retryDigest = /^[0-9a-f]{64}(?::(?:SUBAGENT|MAIN))?$/;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-// 三段记录分别保存正文摘要、请求和原始目标，旧版两段记录不具备足够信息来推断唯一确认目标。
+// The three-segment record stores the body digest, request, and original target respectively; the old two-segment
+// record does not have enough information to infer a unique confirmation target.
 function retryRecord(raw?: string) {
     const parts = raw?.split("/");
     const [digest, requestId, target] = parts ?? [];
@@ -25,7 +28,8 @@ function retryRecord(raw?: string) {
     return { digest, requestId, target: target || undefined };
 }
 
-// 持久操作失败后的页面记录有优先权，包括没有值的结清记录。正常存储继续提供标签页重载时的身份。
+// After a persistent operation fails, the page record takes precedence, including a valueless settlement record;
+// normal storage continues to provide identity on tab reload.
 function read(key: string): string | undefined {
     const page = fallback.get(key);
     if (page?.overridesStorage) {
@@ -38,7 +42,8 @@ function read(key: string): string | undefined {
     }
 }
 
-// 保留当前页面最近一次写入供读取失败时使用。持久删除成功后释放对应页面记录，失败则记住结清结果。
+// Keep the current page's latest write for use when reading fails. After a successful persistent delete, release the
+// corresponding page record; on failure, remember the settlement result.
 function write(key: string, value?: string) {
     try {
         if (value) {
@@ -58,7 +63,8 @@ function write(key: string, value?: string) {
 }
 
 /**
- * 即使线程已出现不同动作，保存的原始确认仍可尝试重放；发送逻辑会再次核对精确正文摘要和作用域。
+ * Even if the thread has since seen a different action, the saved original confirmation can still be replayed; the
+ * send logic rechecks the exact body digest and scope.
  */
 export function hasPendingAgentConfirmation(key: string): boolean {
     return !!pendingAgentConfirmationTarget(key);
@@ -69,7 +75,8 @@ export function pendingAgentConfirmationTarget(key: string): string | undefined 
 }
 
 /**
- * 同一未结算正文复用已登记的目标和请求编号，刷新出来的新提议只适用于新意图，不能替换原确认目标。
+ * The same unsettled body reuses the registered target and request ID; a newly refreshed proposal applies only to the
+ * new intent and cannot replace the original confirmation target.
  */
 export async function agentSubmission(
     key: string,
@@ -82,7 +89,8 @@ export async function agentSubmission(
     },
     signal: AbortSignal,
 ): Promise<Submission> {
-    // 旧版无附件请求的摘要保持可重放；附件按提交顺序参与散列，浏览器存储继续只记录不可逆摘要及绑定的编号。
+    // Digests of old attachment-free requests remain replayable; attachments participate in the hash in submission
+    // order, and browser storage continues to record only irreversible digests and bound IDs.
     const attachments = intent.attachments?.length ? intent.attachments : undefined;
     const materials = attachments?.map(({ name, mediaType, dataBase64 }) => [name, mediaType, dataBase64]);
     const encoded = new TextEncoder().encode(materials ? JSON.stringify([text, materials]) : text);
@@ -108,7 +116,8 @@ export async function agentSubmission(
 }
 
 /**
- * 清除已知结算的请求，迟到结果须匹配现存编号，手工重试已失败轮次时则明确要求下一次重新生成编号。
+ * Clear a request known to be settled; a late result must match the existing ID, and manually retrying a failed turn
+ * explicitly requires generating a fresh ID next time.
  */
 export function clearAgentSubmission(key: string, requestId?: string) {
     if (!requestId || retryRecord(read(key))?.requestId === requestId) write(key);

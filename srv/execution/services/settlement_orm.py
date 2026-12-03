@@ -1,4 +1,7 @@
-"""设备执行结算以当前尝试与原作业围栏为界，统一写入容量、用例结论、运行汇总及计划通知。"""
+"""Device execution settlement is bounded by the current attempt and the original job fence.
+
+It writes capacity, case outcomes, run summary, and plan notification uniformly.
+"""
 
 from datetime import datetime
 
@@ -15,7 +18,10 @@ from srv.workspaces.models import WorkspaceRow
 
 
 def has_execution_record(attempt: AttemptRow) -> bool:
-    """已写入激活时刻、执行来源、事件或完成回执的尝试有实际活动证据，回收时必须避免误判为从未启动。"""
+    """Attempts with an activation time, execution source, event, or completion receipt have real activity evidence.
+
+    Reclamation must not misjudge them as never started.
+    """
     return (
         attempt.has_activated_at
         or attempt.execution_provenance is not None
@@ -26,7 +32,11 @@ def has_execution_record(attempt: AttemptRow) -> bool:
 
 
 def unactivated_lease(job: JobRow, attempt: AttemptRow) -> bool:
-    """只在相同围栏的活动尝试仍占有容量且缺少任何执行及完成证据时，才允许认定该领取还未激活。"""
+    """Treat the claim as unactivated only under two conditions.
+
+    An active attempt with the same fence must still hold capacity and lack any execution or
+    completion evidence.
+    """
     return (
         job.active_attempt_id == attempt.business_id
         and job.fence == attempt.fencing_token
@@ -41,7 +51,11 @@ def unactivated_lease(job: JobRow, attempt: AttemptRow) -> bool:
 
 
 def aggregate_run(alias: str, actor: str, workspace: WorkspaceRow, run: RunRow) -> None:
-    """当前运行所有用例终结后统一归约结果，状态及当时符合权限的通知受众在原结算事务中一次落账。"""
+    """Reduce results uniformly after all cases of the current run finish.
+
+    State and the notification audience matching permissions at that time settle in one original
+    settlement transaction.
+    """
     cases = list(
         CaseExecutionRow.objects.using(alias).filter(
             workspace_id=workspace.business_id, run_id=run.business_id
@@ -62,7 +76,10 @@ def aggregate_run(alias: str, actor: str, workspace: WorkspaceRow, run: RunRow) 
 def aggregate_job(
     alias: str, actor: str, workspace: WorkspaceRow, job: JobRow, attempt: AttemptRow
 ) -> None:
-    """使用该作业和工作区的尝试历史归约用例，只有重试通过时才将曾有非通过结果的用例标记为不稳定。"""
+    """Reduce the case using the job and workspace attempt history.
+
+    A case that once had a non-passing result is marked unstable only when a retry passes.
+    """
     if job.has_case_execution_id:
         execution = CaseExecutionRow.objects.using(alias).get(
             workspace_id=workspace.business_id, business_id=job.case_execution_id
@@ -107,7 +124,10 @@ def expire_lease(
     attempt: AttemptRow,
     current: datetime,
 ) -> bool:
-    """已过期尝试只在未激活且容量账本一致时释放，其他情形保留物理隔离并结束当前围栏的逻辑作业。"""
+    """Release an expired attempt only when it is unactivated and the capacity ledger is consistent.
+
+    Otherwise keep physical isolation and end the current fence's logical job.
+    """
     unactivated = unactivated_lease(job, attempt) and reservations_match(
         alias, settings, job, attempt, "HELD"
     )

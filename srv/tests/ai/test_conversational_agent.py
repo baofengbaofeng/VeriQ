@@ -1,4 +1,7 @@
-"""以真实员工 HTTP、MySQL 事务和本机模型协议端点验证多轮计划、确认副作用以及共享预算的私有记账。"""
+"""Verify multi-turn planning, confirmation side effects, and shared budget accounting.
+
+Use real employee HTTP, MySQL transactions, and the local model protocol endpoint.
+"""
 
 import asyncio
 import json
@@ -21,7 +24,11 @@ from srv.persistence.django_orm import database_utc, orm_alias, run_orm_transact
 
 
 async def conversation(c, ws, provider_endpoint, **options):
-    """为已登录员工选择本机协议端点并创建独立会话，每个用例观察生产入口产生的数据与模拟器实际收到的请求。"""
+    """Select the local protocol endpoint for the logged-in employee and create an independent session.
+
+    Each test observes data produced by the production entry point and requests the emulator actually
+    received.
+    """
     base = f"/api/v1/workspaces/{ws}"
     config = provider_config(provider_endpoint.base_url, **options)
     response = await c.post(base + "/ai/providers", json=config)
@@ -37,7 +44,10 @@ async def conversation(c, ws, provider_endpoint, **options):
 
 
 async def submit(c, path, text, request_id=None, expected_proposal=None):
-    """通过正常的轮次提交拿到持久化状态，模型内容校验失败仍需有可供跨客户端恢复的明确失败记录。"""
+    """Obtain the persisted state through a normal turn submission.
+
+    A model content validation failure still needs an explicit failure record recoverable across clients.
+    """
     payload = {"requestId": request_id or str(uuid4()), "text": text}
     if expected_proposal is not None:
         payload["expectedProposalId"] = expected_proposal
@@ -47,12 +57,19 @@ async def submit(c, path, text, request_id=None, expected_proposal=None):
 
 
 def plan_input(plan):
-    """计划写入只接收编辑字段和乐观锁修订，详情中的资源标识与状态由服务端保存，不能原样传给更新接口。"""
+    """Plan writes accept only editable fields and the optimistic lock revision.
+
+    Resource identifiers and state in the detail are saved by the server and must not be passed to the
+    update endpoint unchanged.
+    """
     return {k: v for k, v in plan.items() if k not in {"id", "archived", "workspaceId"}}
 
 
 async def test_agent_plans_and_revises_in_two_turns(site):
-    """从真实发布套件拟定新计划，再用第二轮明确要求调整名称，通过持久化历史与两份确认回执检查完整行为。"""
+    """Draft a new plan from the real published suite, then adjust the name with an explicit second-round request.
+
+    Check the complete behavior through persisted history and two confirmation receipts.
+    """
     c, _, ws, _, plan = await plan_fixture(site)
     safe = {k: v for k, v in plan_input(plan).items() if k not in {"variables", "revision"}}
     async with emulator() as model:
@@ -66,7 +83,8 @@ async def test_agent_plans_and_revises_in_two_turns(site):
         confirmation = (await c.post(f"{path}/{first['id']}/confirm")).json()["data"]
         receipt = confirmation["receipt"]
         assert receipt["planRevision"] == 1
-        # 把变量写入真实的已有计划。后续预览与模型输入不能携带变量，实际更新必须保留其原值。
+        # Write variables into the real existing plan. Later previews and model input must not carry
+        # variables, and the actual update must preserve their original values.
         target = f"/api/v1/workspaces/{ws}/execution-plans/{receipt['planId']}"
         existing = (await c.get(target)).json()["data"]
         updated = await c.put(
@@ -103,7 +121,11 @@ async def test_agent_plans_and_revises_in_two_turns(site):
 
 
 async def test_agent_confirmation_checks_revision_and_is_idempotent(site):
-    """触发前更新计划应使旧预览失效；新预览并发确认只能产生同一运行，确认后的重放也不依赖后来的修订。"""
+    """Updating the plan before triggering should invalidate the old preview.
+
+    Concurrent confirmation of a new preview can produce only one run, and post-confirmation replay does
+    not depend on the later revision.
+    """
     c, db, ws, _, plan = await plan_fixture(site)
     assert not hasattr(db, "sessions")
     target = f"/api/v1/workspaces/{ws}/execution-plans/{plan['id']}"
@@ -137,7 +159,11 @@ async def test_agent_confirmation_checks_revision_and_is_idempotent(site):
 
 
 async def test_agent_one_off_keeps_saved_plan(site):
-    """一次性切换重试设置后，只创建普通运行；已有计划对象和修订完整保留，重复提交不触发第二次模型调用。"""
+    """After a one-off switch of the retry setting, only an ordinary run is created.
+
+    The existing plan object and revision stay complete, and repeated submission triggers no second model
+    call.
+    """
     c, db, ws, _, plan = await plan_fixture(site)
     base = f"/api/v1/workspaces/{ws}"
     updated = await c.put(
@@ -181,7 +207,10 @@ async def test_agent_one_off_keeps_saved_plan(site):
 
 
 async def test_agent_rejects_unoffered_and_foreign_references(site):
-    """另一工作区的发布资源与凭空构造的 UUID 都不在本次提供的候选集内，即使符合提议结构也不得写入预览。"""
+    """Published resources from another workspace and invented UUIDs are not in this turn's candidate set.
+
+    Even if they fit the proposal shape, they must not enter the preview.
+    """
     c, _, _, _, plan = await plan_fixture(site)
     other = await workspace(c, "other")
     async with emulator() as model:
@@ -207,7 +236,10 @@ async def test_agent_rejects_unoffered_and_foreign_references(site):
 
 
 async def test_agent_provider_call_is_private_and_charged(site):
-    """供应商调用记入普通预算但不进入共享历史；即使得到记账标识也无法通过普通详情、取消或审核访问对话。"""
+    """Provider calls count against the ordinary budget but do not enter shared history.
+
+    Even with the accounting identifier, ordinary detail, cancel, or review cannot access the conversation.
+    """
     c, db = site
     ws = await _scope(c)
     async with emulator() as model:
@@ -243,7 +275,10 @@ async def test_agent_provider_call_is_private_and_charged(site):
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_agent_running_replay_expiry_and_late_result_fencing(site, monkeypatch, stream):
-    """供应商阻塞期间重放可看到真实运行中轮次，超过调用期限后读取恢复失败，原调用迟到也不能写入提议。"""
+    """While the provider blocks, replay can see the real running turn.
+
+    After the call deadline, reading recovers a failure, and the late original call cannot write a proposal.
+    """
     from srv.agent.services import agent_turn_queries_orm as history
 
     expired = history.turn_has_expired
@@ -258,7 +293,10 @@ async def test_agent_running_replay_expiry_and_late_result_fencing(site, monkeyp
         host_offset = timedelta(minutes=-15)
 
         class SkewedClock(datetime):
-            """模拟发起、轮询和回调节点方向相反的主机时钟偏差，数据库时间保持真实，用于检验期限与迟到回写围栏。"""
+            """Simulate host clock skew in opposite directions at the initiator, polling, and callback nodes.
+
+            Database time stays real, which checks the deadline and late-write fencing.
+            """
 
             @classmethod
             def now(cls, tz=None):
@@ -318,7 +356,10 @@ async def test_agent_running_replay_expiry_and_late_result_fencing(site, monkeyp
 
 
 async def test_model_patch_schema_matches_accepted_output(site):
-    """直接验证实际线缆上的输出契约能够接受已有计划增量并排除服务端原值，保证模型指令与可接受响应一致。"""
+    """Verify that the wire output contract accepts existing plan deltas and excludes server originals.
+
+    This ensures model instructions match acceptable responses.
+    """
 
     c, _, ws, _, plan = await plan_fixture(site)
     async with emulator() as model:
@@ -355,7 +396,11 @@ async def test_model_patch_schema_matches_accepted_output(site):
 
 
 async def test_confirmation_phrase_matches_action_and_current_permissions(site):
-    """操作特定的确认文本不能误触另一类提议，已降为执行者的员工仍可确认运行，但不得付费向供应商提交新要求。"""
+    """Action-specific confirmation text cannot trigger another kind of proposal.
+
+    An employee downgraded to executor can still confirm a run but must not pay to submit a new request to
+    the provider.
+    """
 
     c, _, ws, runtime, plan = await plan_fixture(site)
     base = f"/api/v1/workspaces/{ws}"
@@ -399,7 +444,11 @@ async def test_confirmation_phrase_matches_action_and_current_permissions(site):
 
 
 async def test_agent_direct_case_run_and_authoritative_summary(site):
-    """直接运行已发布单用例无需创建套件或计划，随后按明确编号查询的结果陈述来自当前报告，即使供应商猜错也能纠正。"""
+    """Running a published single case directly requires no suite or plan.
+
+    The result stated by an explicit identifier query comes from the current report, correcting even a
+    wrong provider guess.
+    """
     c, _, ws, _, plan = await plan_fixture(site)
     async with emulator() as model:
         path, _, _ = await conversation(c, ws, model)
@@ -430,7 +479,10 @@ async def test_agent_direct_case_run_and_authoritative_summary(site):
 
 
 async def test_agent_model_output_withheld_after_provider_revocation(site):
-    """上游等待期间允许管理员实际停用供应商，调用结束后记录已发生的费用并扣留结果，保留可恢复的失败轮次。"""
+    """The administrator may actually disable the provider while upstream waits.
+
+    After the call, record the incurred cost and withhold the result, keeping a recoverable failed turn.
+    """
     c, _ = site
     ws = await _scope(c)
     async with emulator() as model:
@@ -453,7 +505,10 @@ async def test_agent_model_output_withheld_after_provider_revocation(site):
 
 
 async def test_explicit_report_without_model_reference_uses_authoritative_state(site):
-    """显式请求运行状态无需供应商正确回传标识，详细元数据已经到期时仍可读取范围内运行的真实摘要。"""
+    """An explicit run status request needs no correct identifier from the provider.
+
+    Even when detailed metadata has expired, the real summary of the in-scope run can still be read.
+    """
 
     c, db, ws, _, plan = await plan_fixture(site)
     base = f"/api/v1/workspaces/{ws}"
@@ -516,7 +571,11 @@ async def test_explicit_report_without_model_reference_uses_authoritative_state(
 
 
 async def test_redacted_plan_name_remains_intact_on_unrelated_update(site):
-    """模拟器实际收到的是引用脱敏占位符，而已有计划的非目标名称必须保持原有字面值，不能把占位符写回。"""
+    """The emulator actually receives the masked reference placeholder.
+
+    The non-target name of the existing plan must keep its original literal, and the placeholder must not be
+    written back.
+    """
     c, _, ws, _, plan = await plan_fixture(site)
     target = f"/api/v1/workspaces/{ws}/execution-plans/{plan['id']}"
     title = "Verify secretRef error handling"
@@ -547,7 +606,10 @@ async def test_redacted_plan_name_remains_intact_on_unrelated_update(site):
 
 
 async def test_role_and_browser_must_match_a_concrete_variant(site):
-    """角色虽然属于所选环境，仍须匹配同一用例的角色和浏览器；套件覆盖角色生效且不能忽略套件的浏览器过滤。"""
+    """Although the role belongs to the selected environment, it must match the same case's role and browser.
+
+    Suite role overrides take effect and cannot ignore the suite's browser filter.
+    """
 
     c, db, ws, _, plan = await plan_fixture(site)
     from srv.resources.models import ResourceVersionRow
@@ -601,7 +663,8 @@ async def test_role_and_browser_must_match_a_concrete_variant(site):
             assert turn["status"] == "COMPLETED" and "proposal" not in turn
             assert "role" in turn["reply"] and "browser" in turn["reply"]
             assert (await c.post(f"{path}/{turn['id']}/confirm")).status_code == 409
-        # 直接持久化无可运行变体的预览，核对确认重新检查实际选择，不能单凭已保存的内容派发空矩阵。
+        # Persist a preview with no runnable variant directly, verifying confirmation rechecks the actual
+        # selection instead of dispatching an empty matrix from the saved content alone.
         from django.db import connections
 
         old_id = str(uuid4())
@@ -633,7 +696,11 @@ async def test_role_and_browser_must_match_a_concrete_variant(site):
 
 
 async def test_history_withholds_revoked_previous_plan_and_archived_selection(site):
-    """已保存计划改用第二台设备后撤销旧设备，再归档另一个待确认提议所选的套件，两处历史引用都不能返回模型。"""
+    """Switch the saved plan to a second device and revoke the old one.
+
+    Then archive the suite selected by another pending proposal; neither historical reference may return to
+    the model.
+    """
 
     c, db, ws, original, plan = await plan_fixture(site)
     replacement = await device(c, ws)
@@ -691,7 +758,10 @@ async def test_history_withholds_revoked_previous_plan_and_archived_selection(si
 
 
 async def test_typed_confirmation_is_pinned_to_the_proposal_the_user_reviewed(site):
-    """另一个客户端可先产生新的同类操作，已显示的旧提议不能把确认传递给尚未审阅的新对象。"""
+    """Another client can produce a new operation of the same kind first.
+
+    The displayed old proposal cannot pass confirmation to a new object not yet reviewed.
+    """
     c, _, ws, _, plan = await plan_fixture(site)
     async with emulator() as model:
         path, _, _ = await conversation(c, ws, model)
@@ -730,7 +800,10 @@ async def test_typed_confirmation_is_pinned_to_the_proposal_the_user_reviewed(si
 
 
 async def test_report_request_without_context_never_invents_results(site):
-    """没有会话报告依据时只提示选择运行，即使供应商声称全部用例通过也不构造结果或链接。"""
+    """Without a session report basis, only prompt for a run selection.
+
+    Even if the provider claims all cases passed, construct no result or link.
+    """
     c, _ = site
     ws = await _scope(c)
     async with emulator() as model:
@@ -742,7 +815,10 @@ async def test_report_request_without_context_never_invents_results(site):
 
 
 async def test_report_request_never_substitutes_another_run_or_invents_results(site):
-    """确切的运行标识与无候选的状态问题都必须失败关闭，真实历史不能替换指定的运行，也不能补出模型声称的结果。"""
+    """An exact run identifier and status questions without candidates must both fail closed.
+
+    Real history cannot replace the specified run or fill in a result the model claims.
+    """
     c, _, ws, _, plan = await plan_fixture(site)
     base = f"/api/v1/workspaces/{ws}"
     started = await c.post(

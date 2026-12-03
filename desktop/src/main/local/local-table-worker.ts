@@ -3,7 +3,8 @@ import { LocalTables } from "./local-tables";
 import type { LocalTableReply, LocalTableRequest } from "./local-table-client";
 
 /**
- * 工作线程只从宿主接收有界表操作并在本线程核对持有者与修订，闲置表按原期限回收，正文不写入磁盘。
+ * The worker receives only bounded table operations from the host and verifies the holder and revision on its own
+ * thread; idle tables are reclaimed at the original deadline, and payloads are never written to disk.
  */
 const port = parentPort;
 if (!port) throw new Error("TABLE_QUERY_WORKER_PORT_REQUIRED");

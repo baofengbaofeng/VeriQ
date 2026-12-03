@@ -1,4 +1,7 @@
-"""统一解析 MySQL 连接地址，使应用驱动、维护工具和审计补传使用相同的数据库身份及连接参数。"""
+"""Parse MySQL connection URLs uniformly so the application driver, maintenance tools.
+
+Audit replay use the same database identity and connection parameters.
+"""
 
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, unquote, urlsplit
@@ -6,7 +9,10 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 @dataclass(frozen=True, slots=True)
 class MySQLAddress:
-    """分开保存已解码的数据库标识、凭据和驱动参数，诊断对象显示时隐藏密码及可能敏感的选项。"""
+    """Store the decoded database identifier, credentials, and driver parameters separately, hiding the password.
+
+    Possibly sensitive options when the diagnostic object is displayed.
+    """
 
     host: str
     port: int
@@ -17,12 +23,19 @@ class MySQLAddress:
 
 
 def _has_control_character(value: str) -> bool:
-    """识别地址中的 ASCII 控制字符，避免标准 URL 分割器清理原始字符后误接受歧义连接目标。"""
+    """Detect ASCII control characters in the address.
+
+    Preventing the standard URL splitter from stripping raw characters and wrongly accepting an ambiguous connection
+    target.
+    """
     return any(ord(char) < 32 or ord(char) == 127 for char in value)
 
 
 def parse_mysql_url(value: str) -> MySQLAddress:
-    """校验标准 MySQL URL 的库名、端口和单值选项，错误只描述格式以保护连接凭据及证书路径。"""
+    """Validate the database name, port, and single-value options of a standard MySQL URL.
+
+    Errors describe only the format to protect connection credentials and certificate paths.
+    """
     if not value.startswith("mysql://") or _has_control_character(value):
         raise ValueError("Invalid MySQL connection URL")
     try:
@@ -49,7 +62,10 @@ def parse_mysql_url(value: str) -> MySQLAddress:
 
 
 def mysql_option_flag(value: str) -> bool:
-    """把连接地址的布尔选项解释为明确值，拒绝未知拼写以避免 TLS 或 Unicode 意外采用其他含义。"""
+    """Interpret the connection URL's boolean option as an explicit value, rejecting unknown spellings.
+
+    TLS or Unicode does not unexpectedly take another meaning.
+    """
     normalized = value.strip().lower()
     if normalized in {"true", "yes", "y", "on", "1"}:
         return True

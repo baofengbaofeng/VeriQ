@@ -1,4 +1,8 @@
-"""定义模型工具登记与输入校验，目录和领域回调共享已授权员工、短事务及契约规定的参数结构。"""
+"""Define model tool registration and input validation.
+
+The catalog and domain callbacks share the authorized employee, short transaction, and
+contract-defined parameter shapes.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +25,10 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class ToolExecution:
-    """绑定本次工具调用所在的短事务、当前授权身份与获准候选，避免模型为业务执行提供任何额外权限或秘密。"""
+    """Bind the short transaction, authorized identity, and approved candidates for this tool call.
+
+    This prevents the model from supplying any extra permission or secret for business execution.
+    """
 
     alias: str
     workspace: WorkspaceRow
@@ -36,7 +43,10 @@ type ToolHandler = Callable[[ToolExecution, dict[str, Any]], dict[str, Any]]
 
 @dataclass(frozen=True)
 class AgentTool:
-    """集中绑定模型可见的稳定操作定义到唯一的服务端处理函数，并在启动事务前拒绝不符合版本契约的输入。"""
+    """Centrally bind model-visible operation definitions to a single server handler.
+
+    Input that violates the version contract is rejected before a transaction starts.
+    """
 
     name: str
     description: str
@@ -46,11 +56,18 @@ class AgentTool:
     result_kind: str
 
     def advertised(self) -> dict[str, Any]:
-        """供应商只看到版本化函数名称、说明和参数形状，控制面用的权限、实现和结果分类保留在进程内。"""
+        """Providers only see the versioned function name, description, and parameter shape.
+
+        Control-plane permissions, implementation, and result classification stay inside the process.
+        """
         return {"name": self.name, "description": self.description, "parameters": self.parameters}
 
     def validate_arguments(self, arguments: dict[str, Any]) -> None:
-        """先限制参数的真实序列化字节，再校验结构与 UUID 格式，错误消息省略模型提供的原始数据和值。"""
+        """First limit the actual serialized bytes of the arguments.
+
+        Structure and UUID formats are then validated, and error messages omit model-supplied raw
+        data and values.
+        """
         try:
             if len(canonical_bytes(arguments)) > MAX_RESOURCE_PROPOSAL_BYTES + 256:
                 raise ValueError("Tool arguments exceed limit")

@@ -1,7 +1,8 @@
 import type { APIResponse, Page, Route } from "@playwright/test";
 
 /**
- * 对有限的真实文本响应保留状态和正文，再将同一上游回包交给浏览器，避免导航或取消后调试协议回收正文。
+ * Retain the status and body of a bounded real text response, then hand the same upstream response back to
+ * the browser, avoiding the debug protocol reclaiming the body after navigation or cancellation.
  */
 export async function captureTextResponse(
     page: Page,

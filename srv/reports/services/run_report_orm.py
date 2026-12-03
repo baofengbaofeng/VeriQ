@@ -1,4 +1,8 @@
-"""在已授权的工作区和运行范围内查询报告，分别投影在线尝试与离线导入事实，并保留当前授权门禁。"""
+"""Query reports within the authorized workspace and run scope.
+
+Online attempts and offline import facts are projected separately, preserving current authorization
+gates.
+"""
 
 from typing import Any
 
@@ -67,7 +71,8 @@ def _runtime_authorities(
 
 
 def _retention_expired(rows: QuerySet[Any], field: str) -> bool:
-    # 按 MySQL 解包后的字符比较空值，使字符串条件保留原有报告筛选与权限语义。
+    # Compare empty values by MySQL's unpacked characters, preserving the original report filter and
+    # permission semantics for string conditions.
     marker = Collate(Cast(KeyTextTransform("metadataExpiredAt", field), CharField()), "utf8mb4_bin")
     return (
         rows.alias(retention=marker)
@@ -80,7 +85,10 @@ def _retention_expired(rows: QuerySet[Any], field: str) -> bool:
 def _strict_report_bounds(
     cases: QuerySet[CaseExecutionRow], attempts: QuerySet[AttemptRow] | QuerySet[OfflineAttemptRow]
 ) -> None:
-    """在读取报告头或分页前检查整次运行的保留期与记录上限，避免单页筛选跳过已过期的尝试或用例。"""
+    """Check the whole run's retention and record limit before reading the header or paging.
+
+    This prevents a single-page filter from skipping expired attempts or cases.
+    """
     for rows, field, maximum in ((cases, "provenance", 1000), (attempts, "facts", 2000)):
         if _retention_expired(rows, field):
             raise Problem(410, "REPORT_EXPIRED", "Report metadata retention has expired")
@@ -89,7 +97,10 @@ def _strict_report_bounds(
 
 
 class RunReport:
-    """以调用方确认的工作区和运行作为查询范围，仅对当前报告请求涉及的用例装载相应详细事实。"""
+    """Use the caller-confirmed workspace and run as the query scope.
+
+    Load corresponding detailed facts only for cases involved in the current report request.
+    """
 
     def __init__(self, alias: str, workspace: WorkspaceRow, run: RunRow) -> None:
         self.workspace = workspace
@@ -107,20 +118,30 @@ class RunReport:
         )
 
     def online_attempts(self, jobs: QuerySet[JobRow]) -> QuerySet[AttemptRow]:
-        """通过当前工作区与已选择作业的业务编号查询尝试，使报告尝试受本次运行和用例范围共同约束。"""
+        """Query attempts by the current workspace and selected job business ID.
+
+        Report attempts are bounded by both this run and the case scope.
+        """
         return AttemptRow.objects.using(self.alias).filter(
             workspace_id=self.workspace.business_id, job_id__in=jobs.values("business_id")
         )
 
     def offline_attempts(self) -> QuerySet[OfflineAttemptRow]:
-        """以当前运行关联的离线导入编号筛选尝试，并保留工作区条件，隔离其他导入产生的历史证据。"""
+        """Filter attempts by the offline import ID linked to the current run.
+
+        The workspace condition remains, isolating historical evidence produced by other imports.
+        """
         return OfflineAttemptRow.objects.using(self.alias).filter(
             workspace_id=self.workspace.business_id,
             import_id__in=self.imports.values("business_id"),
         )
 
     def metadata_expired(self) -> bool:
-        """根据运行来源读取相应尝试事实，任一用例溯源或尝试带有保留期过期标记时即将报告视为过期。"""
+        """Read corresponding attempt facts by run source.
+
+        If any case provenance or attempt carries a retention-expired marker, the report counts as
+        expired.
+        """
         attempts = (
             self.offline_attempts()
             if self.run.source == "OFFLINE_IMPORT"
@@ -129,7 +150,10 @@ class RunReport:
         return _retention_expired(self.cases, "provenance") or _retention_expired(attempts, "facts")
 
     def check_bounds(self) -> None:
-        """校验整次运行的报告保留期和准入规模，防止局部诊断跳过同一运行的过期事实。"""
+        """Validate the whole run's report retention and admitted size.
+
+        Partial diagnostics must not skip expired facts of the same run.
+        """
         attempts = (
             self.offline_attempts()
             if self.run.source == "OFFLINE_IMPORT"
@@ -138,7 +162,11 @@ class RunReport:
         _strict_report_bounds(self.cases, attempts)
 
     def header(self) -> dict[str, Any]:
-        """读取整次运行的摘要与用例统计，在线报告同时根据历史执行事实和当前 Runtime 授权计算门禁。"""
+        """Read the whole run's summary and case statistics.
+
+        Online reports also compute gates from historical execution facts and current Runtime
+        authorization.
+        """
         offline = self.run.source == "OFFLINE_IMPORT"
         attempts: QuerySet[AttemptRow] | QuerySet[OfflineAttemptRow]
         attempts = self.offline_attempts() if offline else self.online_attempts(self.jobs)
@@ -185,7 +213,10 @@ class RunReport:
         }
 
     def attempt_jobs(self, job_ids: set[str]) -> dict[str, JobRow]:
-        """按尝试实际引用的作业编号装载归属用例、发起人及服务令牌，供门禁校验和报告分组共用。"""
+        """Load owning cases, initiators, and service tokens by the job IDs attempts actually reference.
+
+        Gate checks and report grouping share them.
+        """
         return {
             job.business_id: job
             for job in self.jobs.filter(business_id__in=job_ids).only(
@@ -199,7 +230,10 @@ class RunReport:
         }
 
     def observe_authorities(self, attempts: list[tuple[str, str]]) -> ReportAuthorities:
-        """为此报告读取批次复核尝试对应的当前设备绑定和发起人权限，使连续投影复用同一份授权观察。"""
+        """For this report read batch, recheck current device binding and initiator permission per attempt.
+
+        Continuous projection reuses the same authorization observation.
+        """
         self.authorities = _runtime_authorities(
             self.alias,
             self.workspace,
@@ -254,7 +288,10 @@ class RunReport:
         return cases, attempts, self.attempt_jobs({row.job_id for row in attempts})
 
     def safe_summary(self) -> dict[str, Any]:
-        """输出机器接口允许的运行与用例标识、状态、门禁和统计，排除完整报告中的尝试事实与制品详情。"""
+        """Emit run and case IDs, states, gates, and statistics allowed for machine endpoints.
+
+        Attempt facts and artifact details from the full report are excluded.
+        """
         facts: list[tuple[str, int, str | None]]
         if self.run.source == "OFFLINE_IMPORT":
             cases, offline, _ = self._load_offline(None)
@@ -284,7 +321,10 @@ class RunReport:
         }
 
     def full(self, case_ids: list[str] | None = None) -> dict[str, Any]:
-        """对指定用例装载其真实在线或离线尝试，在线证据同时关联对应的清理结果及当前与历史门禁。"""
+        """Load the case's real online or offline attempts.
+
+        Online evidence also links the corresponding cleanup result and current and historical gates.
+        """
         if self.run.source == "OFFLINE_IMPORT":
             cases, offline, imported = self._load_offline(case_ids)
             projected: dict[str, list[dict[str, Any]]] = {case.business_id: [] for case in cases}
@@ -344,7 +384,10 @@ class RunReport:
         }
 
     def case_page(self, page: Page, outcome: str | None) -> dict[str, Any]:
-        """先在限定运行内检查保留和规模，再按条件筛选并稳定分页，采用同一匹配集计算总数与本页详情。"""
+        """First check retention and size within the bounded run, then filter and page stably.
+
+        The same match set computes the total and this page's details.
+        """
         self.check_bounds()
         query = self.cases
         if outcome is not None:

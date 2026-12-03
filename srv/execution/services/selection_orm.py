@@ -1,4 +1,7 @@
-"""按当前工作区发布事实与设备许可校验已选计划和运行的可执行组合。"""
+"""Validate the executable combination of selected plans and runs.
+
+It checks workspace publish facts and device permission.
+"""
 
 from __future__ import annotations
 
@@ -17,7 +20,10 @@ if TYPE_CHECKING:
 def check_published_selection(
     alias: str, employee: str, workspace: WorkspaceRow, selection: dict[str, Any]
 ) -> dict[str, ResourceVersionRow]:
-    """复核选择的活动版本及当前设备许可，仅在确有可运行的用例、角色和浏览器组合时返回发布记录。"""
+    """Recheck the selected active versions and current device permission.
+
+    Return the publish record only when a runnable case, role, and browser combination exists.
+    """
     from srv.execution.services.dispatch_orm import check_runtime_dispatch
 
     versions = workspace_versions(alias, workspace.business_id)

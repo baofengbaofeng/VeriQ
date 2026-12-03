@@ -110,7 +110,8 @@ const agentReads = new Set([
 ]);
 
 /**
- * 录制、查询和本地 Agent 请求只投影固定动作名，参数内容和任意错误信息均不能进入审计。
+ * Recording, query, and local Agent requests project only fixed action names; parameter content and arbitrary error
+ * information can never enter the audit.
  */
 export function auditAction(operation: unknown, input: unknown): Action | undefined {
     if (direct.has(operation as Action)) return operation as Action;
@@ -169,7 +170,8 @@ function initialize(db: DatabaseSync) {
 }
 
 /**
- * 主进程按可信平台与账号存储审计结果，只有同一作用域可以查询和确认送达，断开网络仍保留待补传记录。
+ * The main process stores audit results under the trusted platform and account, and only the same scope can query and
+ * confirm delivery; pending backfill records are retained even when the network disconnects.
  */
 export class AuditOutbox {
     private readonly db: DatabaseSync;
@@ -191,7 +193,8 @@ export class AuditOutbox {
     }
 
     /**
-     * 在执行前持久化尝试。连接私有标记随宿主退出消失，未结算的尝试会在重启后以 aborted 补传。
+     * Persist the attempt before execution. The private connection marker disappears when the host exits, and an
+     * unsettled attempt is backfilled as aborted after restart.
      */
     begin(scope: AuditScope | undefined, action: Action): string {
         const id = randomUUID();

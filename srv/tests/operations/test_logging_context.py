@@ -1,4 +1,7 @@
-"""核对并发请求的链路隔离、下游跨度继承和响应头，并验证依赖日志及异常响应不会泄漏敏感请求内容。"""
+"""Verify trace isolation for concurrent requests, downstream span inheritance, and response headers.
+
+Check that dependency logs and error responses do not leak sensitive request content.
+"""
 
 import asyncio
 from io import StringIO
@@ -18,7 +21,10 @@ from srv.config.settings import Settings
 
 
 async def test_request_lifecycle(monkeypatch, tmp_path):
-    """在真实 Django 回环入口交错完成两个请求并核对日志、响应头及异常脱敏。"""
+    """Interleave two requests at the real Django loopback entry point.
+
+    Verify logs, response headers, and exception redaction.
+    """
     sockets = bind_loopback_sockets(0, "127.0.0.1")
     origin = f"http://127.0.0.1:{sockets[0].getsockname()[1]}"
     settings = Settings(

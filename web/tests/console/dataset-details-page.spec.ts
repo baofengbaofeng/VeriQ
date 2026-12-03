@@ -1,6 +1,7 @@
 import { test } from "../editor-fixture";
 /**
- * 真正的列表链接应进入能独立刷新和打开的详情页，共用管理台导航并继续按 URL 中的工作区校验数据集身份。
+ * A real list link should enter a detail page that can be refreshed and opened independently, shares the
+ * admin console navigation, and keeps verifying dataset identity by the workspace in the URL.
  */
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type Route } from "@playwright/test";
@@ -14,7 +15,8 @@ const datasetKey = "dataset_page";
 const datasetName = "Page details dataset";
 
 /**
- * 通过真实 API 创建数据集和用于测试类型不匹配的夹具，两类资源都留给控制服务正常分配稳定标识。
+ * Create a dataset and a fixture for testing type mismatches through the real API; both resource types are
+ * left for the control service to allocate stable identifiers normally.
  */
 async function seedResource(
     page: Page,
@@ -72,7 +74,8 @@ test("dataset details use a dedicated page with breadcrumbs, refresh and draft e
     await title.fill(updated);
     expect((await title.boundingBox())?.height).toBe(initialHeight);
     await saveDraft(page);
-    // 工作区授权延迟期间打开切换菜单，详情稍后挂载时应保留员工已经选择的焦点。
+    // Open the switching menu while workspace authorization is delayed; when the detail mounts later it
+    // should preserve the focus the employee already selected.
     const workspacePath = `/api/v1/workspaces/${scope.workspaceId}`;
     const routePattern = `**${workspacePath}`;
     let releaseWorkspace!: () => void;
@@ -113,7 +116,8 @@ test("dataset details use a dedicated page with breadcrumbs, refresh and draft e
 });
 
 /**
- * 工作区切换回到列表，拼接错误工作区或其它资源的链接时仍不能打开草稿，缺失空间也不回退到当前目录。
+ * Switch workspace back to the list; links concatenating a wrong workspace or other resources still cannot
+ * open a draft, and a missing space does not fall back to the current directory.
  */
 test("dataset detail links never read a mismatched resource draft", async ({ page }) => {
     await installed(page);

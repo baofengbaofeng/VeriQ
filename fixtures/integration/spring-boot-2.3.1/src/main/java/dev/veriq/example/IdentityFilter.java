@@ -14,11 +14,15 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * 该过滤器把普通业务、夹具服务和维护三种身份分开，并为每个实际请求生成独立 requestId 与配置的 build SHA；
- * 任何令牌只用于常量时间比较，禁止写入日志或响应正文。
- * 这是受控示例的正常 Bearer 认证，不提供跳过业务权限的测试后门。
- * 明确身份后仍由控制器根据操作要求校验角色，UI 隐藏不能替代服务授权。
- * 只读静态资源和构建信息允许未登录访问，所有数据端点仍必须认证。
+ * This filter separates the ordinary business, fixture-service, and maintenance identities, and generates a fresh
+ * requestId and the configured build SHA for every actual request.
+ * Any token is used only for constant-time comparison and is never written to logs or response bodies.
+ * This is the controlled example's normal Bearer authentication and provides no test backdoor that skips business
+ * permissions.
+ * After the identity is established, the controller still validates the role against the operation requirements; UI
+ * hiding cannot replace service authorization.
+ * Read-only static resources and build information may be accessed without authentication, but all data endpoints
+ * still require authentication.
  */
 @Component
 public class IdentityFilter extends OncePerRequestFilter {
@@ -26,8 +30,9 @@ public class IdentityFilter extends OncePerRequestFilter {
     private final String buildSha;
 
     /**
-     * 启动时要求三份足够长且互不相同的外部令牌，缺失或重复均拒绝启动，不生成硬编码演示密码；构建版本由被测应用部署方显
-     * 式注入并限制为安全响应头字符。
+     * At startup, requires three sufficiently long and mutually distinct external tokens; missing or duplicate tokens
+     * refuse startup, and no hard-coded demo password is generated. The build version is explicitly injected by the
+     * deployer of the tested application and restricted to safe response-header characters.
      */
     public IdentityFilter() {
         tokens.put("editor", required("VERIQ_DEMO_BUSINESS_TOKEN"));
@@ -48,8 +53,9 @@ public class IdentityFilter extends OncePerRequestFilter {
     }
 
     /**
-     * 所有路径都带有固定无缓存响应头，认证失败仅输出稳定错误码；重定向、表单参数和 Cookie 不参与 Bearer 判断，
-     * 避免把夹具身份错误地回退为其它已有业务会话。
+     * All paths carry fixed no-cache response headers, and authentication failures emit only a stable error code;
+     * redirects, form parameters, and cookies do not participate in the Bearer decision, preventing a fixture identity
+     * from being incorrectly downgraded to another existing business session.
      */
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

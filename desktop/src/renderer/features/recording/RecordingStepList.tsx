@@ -242,7 +242,8 @@ export function RecordingStepList({
 }
 
 /**
- * 展开的步骤只提交当前阶段和稳定标识来查询页面、绑定及定位器，折叠的步骤不创建查询或显示整份候选。
+ * An expanded step submits only the current phase and stable identifier to query pages, bindings, and locators; a
+ * collapsed step creates no query and shows no full candidate set.
  */
 function StepOptions({
     phase,

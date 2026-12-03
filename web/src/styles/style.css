@@ -1,6 +1,8 @@
 /*
- * 全局样式：定义品牌青色主题变量、三段式应用外壳（顶部横幅 + 左侧菜单 + 右侧内容）、组件库样式，以及被各功能页与桌面共
- * 用视图复用的基础控件样式。布局类统一使用 vq- 前缀，避免与原生元素选择器或既有 @veriq/ui 样式冲突。
+ * Global styles: define the brand teal theme variables, the three-part app shell (top banner + left
+ * menu + right content), component-library styles, and base control styles reused by feature pages
+ * and desktop shared views. Layout classes uniformly use the vq- prefix to avoid conflicts with
+ * native element selectors or existing @veriq/ui styles.
  */
 
 @import "../components/table-view.css";
@@ -41,10 +43,13 @@ a {
 }
 
 /*
- * * 应用外壳分为横幅、导航和主内容三个区域，横幅高度与导航宽度分别引用根节点变量，为各区域提供统一的尺寸入口。
+ * * The app shell is divided into banner, navigation and main content regions; the banner height and
+ * navigation width reference root-node variables, providing a unified sizing entry for each region.
  */
 /*
- * * 外层壳按纵向排列横幅和主体，最小高度取一个视口，使内容较少的页面也保留整页背景，内容增多时壳仍可伸展。
+ * * The outer shell stacks the banner and body vertically with a minimum height of one viewport, so
+ * pages with little content still keep a full-page background while the shell can grow when content
+ * increases.
  */
 .vq-shell {
     display: flex;
@@ -54,7 +59,8 @@ a {
 }
 
 /*
- * * 顶部横幅引用 --vq-topbar-height 设定高度，边框在横幅底缘划分主体，左右两端放置品牌和操作区。
+ * * The top banner uses --vq-topbar-height for its height; a border at the banner's bottom edge
+ * separates the body, with the brand and action area at the two ends.
  */
 .vq-topbar {
     background: #ffffff;
@@ -68,7 +74,8 @@ a {
 }
 
 /*
- * * 品牌链接把方形标记和名称在同一行居中对齐，链接去掉通用下划线并沿用品牌深青色，让名称和标记组成一个视觉整体。
+ * * The brand link aligns the square mark and the name on one centered row; the link removes the
+ * generic underline and keeps the brand dark teal, making the name and mark a single visual whole.
  */
 .vq-brand {
     display: flex;
@@ -81,7 +88,8 @@ a {
 }
 
 /*
- * * 字母标记使用固定大小的青色方块，方块内用网格把白色字符双向居中，使单个字符在标记区域内有稳定的对齐位置。
+ * * The letter mark uses a fixed-size teal square; inside the square, a grid centers the white
+ * character in both directions, giving a single character a stable alignment position in the mark area.
  */
 .vq-brand-mark {
     width: 30px;
@@ -100,7 +108,8 @@ a {
 }
 
 /*
- * * 横幅右侧的操作区把语言控件、用户菜单触发器与退出按钮放在同一行，并用同一组间距对齐实际渲染的控件。
+ * * The action area on the right of the banner places the language control, user menu trigger and
+ * sign-out button on the same row, aligning the actually rendered controls with one shared gap.
  */
 .vq-topbar-actions {
     display: flex;
@@ -109,7 +118,8 @@ a {
 }
 
 /*
- * * 用户菜单触发器以胶囊形区域围合头像和姓名，透明边框保留边缘空间，指针悬停只为触发器附加品牌浅色背景。
+ * * The user menu trigger encloses the avatar and name in a pill-shaped area; a transparent border
+ * reserves edge space, and pointer hover adds only a brand-tinted background to the trigger.
  */
 .vq-user-trigger {
     display: flex;
@@ -133,7 +143,9 @@ a {
 }
 
 /*
- * * 头像的直径和字号由组件设置，样式在横向布局中保留头像的尺寸，把字符水平和垂直居中于品牌浅色圆底。
+ * * The avatar's diameter and font size are set by the component; the styles preserve the avatar's
+ * size in the horizontal layout and center the character both horizontally and vertically on the
+ * brand-tinted circular background.
  */
 .vq-avatar {
     border-radius: 50%;
@@ -148,7 +160,8 @@ a {
 }
 
 /*
- * * 用户菜单面板设有最小宽度和独立浮层层级，给邮箱标签与操作项留出空间，操作项在悬停和可见焦点时使用同一组高亮。
+ * * The user menu panel has a minimum width and its own overlay level, leaving room for the email
+ * label and action items; action items use the same highlight on hover and visible focus.
  */
 .vq-menu {
     min-width: 200px;
@@ -176,7 +189,8 @@ a {
 }
 
 /*
- * * 横幅下方的主体占用外壳剩余空间，在同一行容纳侧边栏与主内容，最小高度设为零以允许纵向布局压缩主体。
+ * * The body below the banner takes the remaining shell space, holding the sidebar and main content
+ * on the same row; its minimum height is zero so the vertical layout can compress the body.
  */
 .vq-shell-body {
     display: flex;
@@ -185,7 +199,8 @@ a {
 }
 
 /*
- * * 侧边栏将宽度和弹性基准锁定到 --vq-sidebar-width，右侧边框划分主内容，超出栏高的导航可在栏内滚动。
+ * * The sidebar locks its width and flex basis to --vq-sidebar-width; a right border separates the
+ * main content, and navigation that exceeds the rail height can scroll inside the rail.
  */
 .vq-sidebar {
     width: var(--vq-sidebar-width);
@@ -204,7 +219,9 @@ a {
 }
 
 /*
- * * 独立导航项与二级项共享整行链接的点击区域，悬停和选中使用同一浅色背景，选中项额外用深青文字和较粗字重标识。
+ * * Top-level and second-level navigation items share the full-row link click area; hover and
+ * selection use the same light background, while the selected item is additionally marked by dark
+ * teal text and a heavier font weight.
  */
 .vq-nav-item,
 .vq-nav-sub {
@@ -228,14 +245,16 @@ a {
 }
 
 /*
- * * 二级导航项只覆盖共用链接的左侧内边距，让子项文字相对独立项右移，同时保留整行链接的交互区域。
+ * * Second-level navigation items override only the shared link's left padding, shifting the child
+ * text right relative to top-level items while preserving the full-row link interaction area.
  */
 .vq-nav-sub {
     padding-left: 26px;
 }
 
 /*
- * * 导航分组在组前留出额外间距，标签使用小号灰色文字和拉开的字距，拉丁字母转为大写以区分组名与链接。
+ * * Navigation groups add extra spacing before the group; labels use small gray text with widened
+ * letter spacing, and Latin letters are uppercased to distinguish group names from links.
  */
 .vq-nav-group {
     margin-top: 10px;
@@ -250,7 +269,9 @@ a {
 }
 
 /*
- * * 右侧内容区：自适应剩余宽度、可滚动，实际内容由内部容器居中约束到固定最大宽度，避免超宽屏上元素被拉伸。
+ * * Right content area: fills the remaining width and scrolls; the actual content is centered and
+ * constrained to a fixed maximum width by an inner container, preventing elements from stretching on
+ * ultra-wide screens.
  */
 .vq-content {
     flex: 1;
@@ -259,7 +280,8 @@ a {
 }
 
 /*
- * * 内容内部容器：最大 1280px 居中，两侧留出舒适留白；操作区在此宽度内按自适应多列排布。
+ * * Inner content container: centered with a maximum of 1280px and comfortable padding on both
+ * sides; the action area is arranged in adaptive columns within this width.
  */
 .vq-content-inner {
     max-width: 1280px;
@@ -268,7 +290,9 @@ a {
 }
 
 /*
- * * 独立页在应用外壳之外使用受限宽度和自动左右外边距居中，登录或初始化一类页面在较窄窗口仍有横向留白。
+ * * Standalone pages outside the app shell use a constrained width and automatic horizontal margins
+ * to center; pages such as sign-in or initialization still keep horizontal padding in narrower
+ * windows.
  */
 .vq-standalone {
     max-width: 1080px;
@@ -277,10 +301,12 @@ a {
 }
 
 /*
- * * 这一组样式为带 vq- 前缀的表单控件和浮层定义视觉规则，其中字段编排、可见焦点和浮层尺寸由各自的类控制。
+ * * This group of styles defines visual rules for form controls and overlays with the vq- prefix;
+ * field arrangement, visible focus and overlay sizing are controlled by their respective classes.
  */
 /*
- * * 按钮基类预留透明边框，使有边框和无边框的外观变体使用相同的尺寸基准，禁用状态通过降低不透明度和等待光标提示。
+ * * The button base reserves a transparent border so bordered and borderless variants share the same
+ * sizing baseline; the disabled state is indicated by reduced opacity and a wait cursor.
  */
 .vq-btn {
     font: inherit;
@@ -291,7 +317,8 @@ a {
 }
 
 /*
- * * 两种显式尺寸保留稳定的点击下限和单行字高，遇到放大文字仍可增高；既有无尺寸按钮继续使用自己的内边距。
+ * * The two explicit sizes keep a stable minimum tap target and single-line text height and can grow
+ * with enlarged text; existing unsized buttons continue to use their own padding.
  */
 .vq-btn-compact,
 .vq-btn-regular {
@@ -347,7 +374,9 @@ a {
 }
 
 /*
- * * 输入基类将控件铺到可用宽度，焦点时同时调整边框与外轮廓，多行文本类规定最小高度并将手动缩放限制在纵向。
+ * * The input base stretches the control to the available width and adjusts both border and outline
+ * on focus; the multiline text class sets a minimum height and restricts manual resizing to the
+ * vertical axis.
  */
 .vq-input {
     font: inherit;
@@ -365,7 +394,8 @@ a {
 }
 
 /*
- * * 字段用窄网格分隔标签、帮助与控件。原生隐式标签保留控件关联，排版时让帮助和标签参与同一个网格。
+ * * Fields use a narrow grid to separate label, help and control. Native implicit labels keep their
+ * control association, and layout lets help and label participate in the same grid.
  */
 .vq-field {
     display: grid;
@@ -399,7 +429,8 @@ a {
 }
 
 /*
- * * 问号帮助按钮占据输入控件下方的独立网格位置，并向左对齐，使提示的视觉顺序与键盘访问顺序一致。
+ * * The question-mark help button occupies its own grid position below the input control and aligns
+ * left, keeping the tooltip's visual order consistent with keyboard access order.
  */
 .vq-hint-icon {
     width: 18px;
@@ -419,7 +450,9 @@ a {
 }
 
 /*
- * * 提示气泡使用深色底和白字，箭头沿用面板底色。宽度上限限制长提示的行长，浮层层级可覆盖右侧抽屉。
+ * * The tooltip uses a dark background with white text, and the arrow follows the panel background.
+ * A width limit constrains the line length of long tips, and the overlay level can cover the right
+ * drawer.
  */
 .vq-tooltip {
     background: #193038;
@@ -437,7 +470,9 @@ a {
 }
 
 /*
- * * 字段帮助按钮保留可读名称但不挤占标签布局；文字仍参与无障碍名称，完整建议由聚焦后出现的气泡描述。
+ * * The field help button keeps a readable name without crowding the label layout; the text still
+ * contributes to the accessible name, and the full suggestion is described by the tooltip shown
+ * after focus.
  */
 .vq-visually-hidden {
     position: absolute;
@@ -452,7 +487,8 @@ a {
 }
 
 /*
- * * Select 触发器展开和聚焦时保持字段底色，仅改变边框；弹层使用单独的表面色，并保留鼠标与键盘反馈。
+ * * The Select trigger keeps the field background when expanded and focused, changing only the
+ * border; the popover uses a separate surface color and preserves mouse and keyboard feedback.
  */
 .vq-select-trigger {
     display: inline-flex;
@@ -480,7 +516,8 @@ a {
 }
 
 /*
- * Select 的 Portal 必须高于弹窗，Default Dropdown 外观不能把其层级降至遮罩。
+ * Select's Portal must sit above the dialog, and the Default Dropdown appearance must not lower its
+ * level beneath the scrim.
  */
 .vq-select-content.vq-dropdown {
     z-index: 3000;
@@ -495,8 +532,10 @@ a {
 }
 
 /*
- * 展开菜单复用 Radix 测得的触发器高度，使单行选项与触发器等高，同时让较长的选项保留自然换行空间。
- * 宽度由触发器与选项内容共同确定，并受弹层可用空间约束，避免统一表宽或长选项撑出视口。
+ * The expanded menu reuses the trigger height measured by Radix so single-line options match the
+ * trigger height, while longer options retain room for natural wrapping.
+ * Its width is determined jointly by the trigger and option content and constrained by the available
+ * popover space, preventing a uniform table width or long options from overflowing the viewport.
  */
 .vq-dropdown,
 .vq-select-content {
@@ -541,7 +580,9 @@ a {
 }
 
 /*
- * * 紧凑下拉统一分页和导入的收起尺寸，并给挂载在独立弹层中的选项使用相同正文大小，避免字号受根节点影响。
+ * * The compact dropdown unifies the collapsed size for pagination and import, and applies the same
+ * body size to options mounted in a separate popover, preventing font size from being affected by
+ * the root node.
  */
 .vq-select-trigger[data-appearance="default-dropdown"][data-size="compact"] {
     min-inline-size: 0;
@@ -570,7 +611,8 @@ a {
 }
 
 /*
- * * 工作区列表筛选的标签与按钮同行，挂在文档主体上的菜单显式复用相同正文字号，独立视图也可沿用该尺寸。
+ * * The workspace list filter's label and button share a row; menus attached to the document body
+ * explicitly reuse the same body font size, and standalone views can also adopt that size.
  */
 .vq-workspace-filter,
 .vq-workspace-filter-menu .vq-dropdown-item {
@@ -593,7 +635,9 @@ a {
 }
 
 /*
- * * 普通选项与已选项共享鼠标悬停色，用对勾区分选择；方向键导航时，静止指针不会盖住当前项的焦点色。
+ * * Regular and selected options share the mouse hover color, with a checkmark distinguishing
+ * selection; during arrow-key navigation, a stationary pointer does not cover the current item's
+ * focus color.
  */
 :root[data-vq-pointer-menu]
     :is(.vq-dropdown-item, .vq-select-item):hover:where(:not([data-disabled], [aria-disabled="true"])) {
@@ -610,7 +654,9 @@ a {
 }
 
 /*
- * * 右推窗保留右侧大空间编辑交互，遮罩与内容必须低于共享确认框；提示气泡继续高于抽屉以展示完整建议。
+ * * The right-side sheet preserves the large-space editing interaction on the right; the scrim and
+ * content must sit below the shared confirm dialog, while tooltips remain above the drawer to show
+ * complete suggestions.
  */
 .vq-sheet-overlay {
     position: fixed;
@@ -637,8 +683,9 @@ a {
 }
 
 /*
- * 宽抽屉档位：承载资源/用例编辑器等含 Monaco 的大空间编辑，默认宽度随视口自适应并限制为 1000px，
- * 同时遵守全局三分之一视口的最小宽度。
+ * Wide drawer tier: hosts large-space editing such as the resource/case editor that includes Monaco;
+ * the default width adapts to the viewport and is capped at 1000px, while also respecting the global
+ * minimum width of one third of the viewport.
  */
 .vq-sheet-wide {
     width: min(1000px, 88vw);
@@ -668,7 +715,8 @@ a {
 }
 
 /*
- * * 标题和切换按钮在窄档位允许分行，控件保持固定交互尺寸；同一套基础样式也供桌面资源编辑抽屉使用。
+ * * The title and toggle button may wrap onto separate lines in the narrow tier, and controls keep
+ * fixed interaction sizes; the same base styles are also used by the desktop resource editing drawer.
  */
 .vq-sheet-heading {
     display: flex;
@@ -746,7 +794,8 @@ a {
 }
 
 /*
- * 弹窗统一使用等宽左右内边距，纵向滚动条在两侧预留等宽空间，使正文在可滚动时仍保持视觉居中。
+ * The dialog uniformly uses equal left and right padding, and reserves equal space on both sides for
+ * the vertical scrollbar so the body remains visually centered while scrollable.
  */
 :root :is(.vq-dialog, .vq-ai-dialog) {
     padding-inline: clamp(16px, 4vw, 24px);
@@ -754,7 +803,8 @@ a {
 }
 
 /*
- * 页面中的字段宽度上限不能带进弹窗；多列字段继续由所在网格分列，各列内部占满可用宽度。
+ * Field width caps used on pages must not carry into dialogs; multi-column fields continue to be
+ * divided by their grid, and each column fills its available width internally.
  */
 :root :is(.vq-dialog, .vq-ai-dialog) :is(form, .vq-field) {
     min-inline-size: 0;
@@ -763,7 +813,9 @@ a {
 }
 
 /*
- * * 以下通用规则为面板及 HTML 基础控件提供默认外观，表单网格按可用宽度分列，窄屏规则把表单切换为单列。
+ * * The following general rules provide default appearance for panels and basic HTML controls; the
+ * form grid divides columns by available width, and narrow-screen rules switch the form to a single
+ * column.
  */
 .panel {
     background: #ffffff;
@@ -797,7 +849,9 @@ form {
 }
 
 /*
- * * 提交按钮从表单网格首条列线跨到末条列线，并在跨列区域居中，让多列表单中的按钮保留由自身内容决定的宽度。
+ * * The submit button spans from the first to the last grid line of the form grid and is centered in
+ * the spanned area, letting a button in a multi-column form keep the width determined by its own
+ * content.
  */
 form button[type="submit"] {
     grid-column: 1 / -1;
@@ -891,7 +945,9 @@ td > small {
 }
 
 /*
- * * 表格宽度由单行内容决定，外层滚动区约束在父容器内，长值和末列操作随表格横向滚动而保持可见。
+ * * The table width is determined by a single row of content; the outer scroll area is constrained
+ * within the parent container, and long values and the last-column actions stay visible as the
+ * table scrolls horizontally.
  */
 .table-scroll {
     min-inline-size: 0;
@@ -900,7 +956,8 @@ td > small {
 }
 
 /*
- * * 表格没有数据时保留原表格区域，提示文字与该区域的水平中心对齐，加载与错误提示沿用各自的排版。
+ * * When the table has no data, the original table area is preserved, the message aligns with the
+ * horizontal center of that area, and loading and error messages follow their own layouts.
  */
 .vq-table-empty,
 .vq-table-loading,
@@ -915,7 +972,8 @@ td > small {
 }
 
 /*
- * * 分页字号跟随宿主正文，按钮高度由文字行高和内边距撑开，较长页码也有空间完整显示当前状态。
+ * * The pagination font size follows the host body, button height is set by the text line height and
+ * padding, and longer page numbers have room to fully display the current state.
  */
 .vq-pagination {
     display: flex;
@@ -1015,7 +1073,8 @@ dd {
 }
 
 /*
- * * 跳转链接平时移到视口上方，获得焦点时回到视口左上角并以较高层级显示，给键盘用户提供可见的跳转入口。
+ * * The skip link is normally moved above the viewport; when focused it returns to the top-left of
+ * the viewport and displays at a higher level, giving keyboard users a visible skip entry.
  */
 .veriq-skip-link {
     position: fixed;
@@ -1034,8 +1093,10 @@ dd {
 }
 
 /*
- * 操作与选项使用可区分的焦点填色；文本输入与自定义选择器沿用 TailAdmin 底色，控件聚焦时以品牌边框提示。
- * 强制配色使用系统高亮色，原生输入校验和禁用反馈由控件自身保留。
+ * Actions and options use distinguishable focus fill colors; text inputs and custom selectors follow
+ * the TailAdmin base color, with a brand border indicating focus on the control.
+ * Forced colors use the system highlight color, and native input validation and disabled feedback are
+ * preserved by the controls themselves.
  */
 :root:where([data-theme="dark"]) {
     --vq-focus-background: #9ab5f0;
@@ -1087,7 +1148,8 @@ dd {
     forced-color-adjust: var(--vq-focus-forced-color-adjust, auto);
 }
 /*
- * 程序化聚焦的页面和区域标题用于读屏导航，焦点样式只去掉额外轮廓，标题颜色仍由自身样式决定。
+ * Programmatically focused page and region headings are used for screen-reader navigation; the focus
+ * style only removes the extra outline, while heading color is still determined by its own styles.
  */
 :root :is(h1, h2)[tabindex="-1"]:focus-visible {
     outline: none;

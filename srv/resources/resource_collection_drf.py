@@ -1,4 +1,8 @@
-"""对已授权的资源头执行搜索及筛选，仅为当前页的指定资源类型计算脱敏草稿摘要并投影公开元数据。"""
+"""Search and filter authorized resource headers.
+
+Compute redacted draft summaries only for the current page's specified resource kinds and project
+public metadata.
+"""
 
 from collections.abc import Callable
 from rest_framework.request import Request
@@ -18,10 +22,18 @@ _STATUSES = {"DRAFT", "PUBLISHED", "ARCHIVED"}
 
 
 class ResourceCollection(NativeAPIView):
-    """目录在同一授权视图筛选及计数，以工作区和目标页限定资源，数据集与元素目录只计算摘要字段。"""
+    """The catalog filters and counts in the same authorized view.
+
+    Workspace and target page bound resources; dataset and element catalogs compute only summary
+    fields.
+    """
 
     def get(self, request: Request, workspace_id: str) -> Response:
-        """先确认工作区查看权，按键、类型、状态和搜索筛选数据库结果，取页后补充适用的草稿摘要。"""
+        """First confirm workspace view permission.
+
+        Filter database results by key, kind, state, and search, then add applicable draft summaries
+        after fetching the page.
+        """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
@@ -38,5 +50,8 @@ class ResourceCollection(NativeAPIView):
 
 
 def resource_collection_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将工作区资源集合的读取方法装配到生产控制面，由目录视图统一负责编排权限、搜索和数据库分页。"""
+    """Assemble workspace resource collection read methods into the production control plane.
+
+    The catalog view coordinates permission, search, and database paging uniformly.
+    """
     return {("resources", "GET"): ResourceCollection.as_view()}

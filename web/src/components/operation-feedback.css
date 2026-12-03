@@ -1,5 +1,6 @@
 /*
- * 结果框置于普通抽屉与确认框上方；外观只使用该组件自己的类，使网页管理台和桌面共用时不受容器表单规则影响。
+ * The result dialog sits above ordinary drawers and confirmation dialogs; its appearance uses only this component's
+ * own classes, so shared use by the web console and desktop is not affected by container form rules.
  */
 .vq-operation-overlay {
     position: fixed;
@@ -122,7 +123,8 @@
     background: var(--vq-hover, #f2f4f7);
 }
 /*
- * 网页结果框用管理台字号，确认按钮保持原有点击区；桌面单独加载此文件时仍由共享样式提供原有显示尺寸。
+ * The web result dialog uses the console font size, and the confirmation button keeps its original click area; when
+ * the desktop loads this file alone, the shared styles still provide the original display size.
  */
 :root[data-veriq-web] .vq-operation-result h2 {
     font-size: var(--vq-console-title-size);

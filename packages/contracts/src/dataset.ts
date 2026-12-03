@@ -1,27 +1,34 @@
 /**
- * 在结构门禁之后校验数据集值与树关系，保留旧版数据列诊断，并让独立资源和闭包中的同一版本共用语义入口。
- * 这里只检查静态数据及其元数据，不改变冻结行的顺序，不转换值，也不加载任何数据来源。
+ * Validates dataset values and tree relationships after the structural gate, preserving legacy data column
+ * diagnostics and letting standalone resources and the same version in a closure share one semantic entry.
+ * Only static data and its metadata are checked here; frozen row order is not changed, values are not converted,
+ * and no data source is loaded.
  */
 
 import type { DataFieldV2, DatasetDocument, TreeDataRowV2, ValueType } from "./types.generated.js";
 import { accepts, pointerKey, valueType } from "./bindings.js";
 
 /**
- * 沿用资源依赖闭包的百层深度预算，根节点占一层，因此根到最深子节点最多经过九十九条父子链接。
- * 树遍历缓存已完成节点的深度；无效分支用零标记，后续子节点不会重复发送相同祖先的错误。
+ * Reuses the one-hundred-level depth budget of the resource dependency closure; the root node occupies one
+ * level, so the root to the deepest child passes through at most ninety-nine parent-child links.
+ * The tree traversal caches the depth of completed nodes; invalid branches are marked with zero so later
+ * children do not repeatedly emit errors for the same ancestor.
  */
 const MAX_TREE_DEPTH = 100;
 
 /**
- * 编译器与执行端共用字段可接受的类型集合，旧版直接使用列类型，新版仅按显式声明加入空值类型。
+ * The compiler and execution side share the set of types accepted by a field; the legacy version uses the column
+ * type directly, while the new version adds the null type only according to explicit declarations.
  */
 export function datasetFieldTypes(field: ValueType | DataFieldV2): ValueType[] {
     return typeof field === "string" ? [field] : field.nullable ? [field.type, "null"] : [field.type];
 }
 
 /**
- * 把验证过结构的数据集投影为带位置的编译诊断。可选字段允许缺失而保留显式空值的独立语义，行键以冻结版本为范围。
- * path 是外层快照中的文档指针；单独调用时默认返回相对数据集文档的指针。
+ * Projects a structurally validated dataset into located compile diagnostics. Optional fields may be missing and
+ * retain the independent semantics of explicit null, and row keys are scoped to the frozen version.
+ * path is the document pointer within the outer snapshot; when called standalone it returns pointers relative to
+ * the dataset document by default.
  */
 export function validateDataset(document: DatasetDocument, path = "", issueLimit = Infinity) {
     if (!(issueLimit >= 1)) throw new RangeError("Expected a positive diagnostic limit");
@@ -31,8 +38,10 @@ export function validateDataset(document: DatasetDocument, path = "", issueLimit
     };
 
     /**
-     * 已发布旧数据集继续执行原有全部列必填与类型规则，保留旧校验代码和重复键的数组级问题位置。
-     * 新版字段的缺省和空值规则只从新版声明读取，不从旧版列推导。
+     * Published legacy datasets continue to apply all original column-required and type rules, preserving legacy
+     * validation codes and array-level issue locations for duplicate keys.
+     * Default and null rules for new fields are read only from new declarations and are not inferred from
+     * legacy columns.
      */
     if (document.schemaVersion === "1.0") {
         const seen = new Set<string>();
@@ -52,8 +61,10 @@ export function validateDataset(document: DatasetDocument, path = "", issueLimit
     }
 
     /**
-     * 按自有属性匹配字段和值，避免把对象原型上的名字当成真实字段。行键索引同时检测重复键并供树父链接查询。
-     * 对于无效的重复行，保留首个键位置作为诊断依据；树关系不能在键有歧义时求值。
+     * Matches fields and values by own properties, avoiding treating names on the object prototype as real fields.
+     * The row key index both detects duplicate keys and serves tree parent link lookup.
+     * For invalid duplicate rows, the first key location is kept as the diagnostic basis; tree relationships cannot
+     * be evaluated when keys are ambiguous.
      */
     if (document.source.kind === "HTTP") {
         const { mapping, auth, environmentVersionId, connectionRef } = document.source;
@@ -82,8 +93,11 @@ export function validateDataset(document: DatasetDocument, path = "", issueLimit
         else indexes.set(row.key, index);
 
         /**
-         * 按实际值计数，仅在必填字段不足时定位首个缺失字段。稀疏表无需逐行扫描整份声明，也不会为空行产生大量诊断。
-         * 显式 null 仍计为已提供字段，是否接受它由 nullable 单独决定，且数字和字符串从不相互转换。
+         * Counts by actual values and locates the first missing field only when required fields are insufficient.
+         * Sparse tables need not scan the entire declaration row by row and do not produce many diagnostics for
+         * empty rows.
+         * An explicit null still counts as a provided field; whether to accept it is decided separately by
+         * nullable, and numbers and strings are never converted to each other.
          */
         let presentRequired = 0;
         for (const [key, value] of Object.entries(row.values)) {
@@ -111,8 +125,10 @@ export function validateDataset(document: DatasetDocument, path = "", issueLimit
 }
 
 /**
- * 用迭代路径检查父链接，以便深树和循环不消耗调用栈。每条链访问已缓存的祖先或首次发现终点后，再沿相反方向回填深度。
- * 本地访问集合识别当前链的环，深度缓存则让其它分支访问同一祖先时只读取一次结果。
+ * Uses an iterative path to check parent links, so deep trees and cycles do not consume the call stack. After each
+ * chain visits a cached ancestor or first discovers an endpoint, it backfills depth in the reverse direction.
+ * A local visited set identifies cycles in the current chain, while the depth cache lets other branches read the
+ * result only once when visiting the same ancestor.
  */
 function validateTreeLinks(
     rows: TreeDataRowV2[],
@@ -123,8 +139,10 @@ function validateTreeLinks(
     const parentPath = (index: number) => `/source/rows/${index}/parentKey`;
 
     /**
-     * 冻结数组顺序只决定遇见问题的先后。父节点可以排在子节点之后，平级 order 相同也不会使父链接变得含糊。
-     * 命中已知的无效祖先就结束该链；循环或孤立节点的定位始终指向实际需要修正的父链接。
+     * Frozen array order only determines the order in which problems are encountered. A parent node may come after
+     * its child, and equal sibling order does not make parent links ambiguous.
+     * The chain ends when a known invalid ancestor is hit; locating a cycle or orphan always points to the parent
+     * link that actually needs correction.
      */
     for (const start of indexes.values()) {
         if (depths.has(start)) continue;
@@ -151,8 +169,10 @@ function validateTreeLinks(
         let depth = depths.get(current) ?? 0;
 
         /**
-         * 对成功链接的父链逐层累加；首次超限的节点报告错误并标记无效，后代不重复报告该链的同一种深度错误。
-         * 遇到孤立或循环的链一律缓存为无效，避免再次遍历其共享的出错分支。
+         * Accumulates level by level for successfully linked parent chains; the first node that exceeds the limit
+         * reports an error and is marked invalid, and descendants do not repeat the same depth error for that chain.
+         * Orphaned or cyclic chains are always cached as invalid to avoid traversing their shared failing
+         * branches again.
          */
         for (const index of [...chain].reverse()) {
             if (depth > 0 && ++depth > MAX_TREE_DEPTH) {

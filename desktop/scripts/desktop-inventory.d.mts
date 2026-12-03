@@ -1,6 +1,8 @@
 /**
- * GUI 清单类型只表达普通文件的精确字节事实与整个规范序列化摘要，不包含批准状态或任意读取接口；运行版本由同名 MJS 实际
- * 扫描生成，TypeScript 消费者不能凭此声明把自报对象提升成受信输入。
+ * The GUI inventory type expresses only exact byte facts for regular files and the digest of the entire canonical
+ * serialization; it contains no approval state or arbitrary read interface. The runtime version is produced by an
+ * actual scan in the same-named MJS, and TypeScript consumers cannot promote a self-reported object into trusted
+ * input via this declaration.
  */
 export interface DesktopGuiInventory {
     bytes: Buffer;
@@ -8,7 +10,9 @@ export interface DesktopGuiInventory {
     files: { path: string; sizeBytes: number; sha256: string }[];
 }
 /**
- * 扫描范围固定为调用者选定的真实 GUI 输出根，入口存在、全资源覆盖及链接拒绝均由运行实现执行；返回摘要只供独立期望比较
- * ，签名与来源审批必须由外层明确完成，不能从类型推断已验证。
+ * The scan scope is fixed to the real GUI output root chosen by the caller; entry existence, full resource coverage,
+ * and link rejection are all enforced by the runtime implementation. The returned digest is only for independent
+ * expected-value comparison, and signing and provenance approval must be explicitly completed by the outer layer;
+ * verification cannot be inferred from the type.
  */
 export function desktopInventory(directory: string): Promise<DesktopGuiInventory>;

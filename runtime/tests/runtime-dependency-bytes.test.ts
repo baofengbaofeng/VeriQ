@@ -14,7 +14,8 @@ import { ArchiveTransaction } from "../scripts/runtime-payload-transaction.ts";
 import { fixture, hash } from "./fixtures/runtime-payload.ts";
 
 /**
- * 三种真实字节输入分别约束规范编码、非零偏移视图和原有缓冲区兼容性，期望正文独立列出以发现重新编码或越界写入。
+ * Three real byte inputs respectively constrain canonical encoding, non-zero-offset views, and existing buffer
+ * compatibility, with expected bodies listed independently to reveal re-encoding or out-of-bounds writes.
  */
 const canonicalValue = { z: "中文 café 🧪", a: [1, true] };
 const canonicalExpected = Buffer.from('{"a":[1,true],"z":"中文 café 🧪"}');
@@ -60,7 +61,9 @@ for (const { name, bytes, expected } of cases) {
 }
 
 /**
- * 源目录排他写入在目标已存在时必须保留首次正文，失败后的独立读取可发现错误覆盖且临时目录由测试自身完整回收。
+ * Exclusive writing from the source directory must preserve the first body when the destination already exists;
+ * an independent read after failure can reveal an erroneous overwrite, and the temporary directory is fully
+ * reclaimed by the test itself.
  */
 test("dependency source rejects an existing destination without changing its bytes", async () => {
     const root = await mkdtemp(join(tmpdir(), "veriq-dependency-exclusive-"));
@@ -76,7 +79,9 @@ test("dependency source rejects an existing destination without changing its byt
 });
 
 /**
- * 事务排他失败后继续核对原文件和登记摘要，随后真实清理锁与暂存目录，避免把关闭结果或错误分类替换成预制回执。
+ * After an exclusive transaction failure, continue checking the original file and registered digest, then really
+ * clean up the lock and staging directory, avoiding replacement of the close result or error classification with
+ * a prefabricated receipt.
  */
 test("dependency view rejects an existing destination and remains cleanable", async () => {
     await dependencyWork(async (tx) => {
@@ -101,7 +106,9 @@ test("dependency JSON view binds the canonical non-ASCII bytes without re-encodi
 });
 
 /**
- * 复用既有来源夹具并创建真实工作事务，每次运行都断言清理确认与输出父目录为空，成功和排他拒绝共同使用相同收尾。
+ * Reuses the existing source fixture and creates a real work transaction; every run asserts a cleanup
+ * confirmation and an empty output parent directory, and success and exclusive rejection share the same
+ * finalization.
  */
 async function dependencyWork(run: (tx: ArchiveTransaction) => Promise<void>) {
     await fixture(async (f) => {

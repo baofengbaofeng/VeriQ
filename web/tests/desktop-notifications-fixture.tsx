@@ -1,6 +1,7 @@
 import "../src/app/register-locales";
 /**
- * 在收件箱表单的真实路由内挂载可观察的宿主传输与独立报表适配器，验证表单归属、私有详情和报表跳转。
+ * Mount an observable host transport and a standalone report adapter within the inbox form's real route,
+ * verifying form ownership, private details, and report navigation.
  */
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";

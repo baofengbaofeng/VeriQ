@@ -1,6 +1,7 @@
 /**
- * 全站语言以独立 i18next 实例拥有展示状态，偏好只允许中文或英文并回退浏览器语言；生命周期桥接复用既有资源和 AI 实例，
- * 语言切换不会重建 Workspace、表单、Monaco 或请求控制器。
+ * The site-wide language owns its display state through an independent i18next instance; the preference allows only
+ * Chinese or English and falls back to the browser language; the lifecycle bridge reuses the existing resources and AI
+ * instances, and switching languages does not remount Workspace, forms, Monaco, or request controllers.
  */
 import i18next, { type i18n } from "i18next";
 import { useEffect } from "react";
@@ -15,8 +16,9 @@ const aliases = new Map<string, string>();
 let languageInstances: readonly i18n[];
 
 /**
- * 独立应用词条实例不依赖最后初始化的全局 react-i18next 单例，所有共享页面明确引用它；源码文本键禁用点号和冒号分隔，避
- * 免URL、提示句或技术名称被当作嵌套路径解析。
+ * The standalone app message instance does not depend on the last-initialized global react-i18next singleton, and all
+ * shared pages explicitly reference it; source text keys forbid dot and colon separators so URLs, hint sentences, or
+ * technical names are not parsed as nested paths.
  */
 export const appI18n: i18n = i18next.createInstance();
 void appI18n.init({
@@ -33,7 +35,8 @@ void appI18n.init({
 languageInstances = [appI18n];
 
 /**
- * 页面装配在首次渲染前登记中英文词条及其别名，同时登记需要随应用语言同步的各命名空间实例。
+ * Page assembly registers the Chinese and English entries and their aliases before the first render, and also
+ * registers the namespace instances that need to sync with the app language.
  */
 export function registerAppLocale(
     messages: Readonly<Record<string, readonly [string, string]>>,
@@ -63,8 +66,9 @@ function synchronize(next: AppLanguage): void {
     if (synchronizing) return;
     synchronizing = true;
     try {
-        // 三个实例只同步语言代码，各自命名空间、词条和组件订阅保持独立；同值不再 changeLanguage，事件反馈也被同步锁阻止
-        // ，因此不会出现两个实例相互覆盖或无限循环。
+        // The three instances only synchronize the language code; each one's namespace, entries, and component
+        // subscriptions stay independent; the same value does not call changeLanguage again, and event feedback is
+        // blocked by the synchronization lock, so two instances cannot overwrite each other or loop infinitely.
         for (const instance of languageInstances) {
             if (instance.language !== next) void instance.changeLanguage(next);
         }
@@ -73,8 +77,9 @@ function synchronize(next: AppLanguage): void {
             try {
                 window.localStorage.setItem(preferenceKey, next);
             } catch {
-                // 用户主动选择仍立即生效，即使宿主没有可写 localStorage；不使用 Cookie 或服务端账户字段代替语言偏好，也
-                // 不把存储失败变成登录或业务页面错误。
+                // A user's explicit choice still takes effect immediately, even if the host has no writable
+                // localStorage; cookies and server-side account fields are not used in place of the language
+                // preference, and a storage failure is not turned into a login or business page error.
             }
         }
     } finally {
@@ -110,16 +115,18 @@ function acquireBridge(): () => void {
 }
 
 /**
- * 用户切换语言只接受支持的值，并把新值同步给现有命名空间及受限持久化偏好；该入口不重新加载网页、不更改组件 key、不清空
- * 表单和查询，因此未提交字段及报告订阅保持原有归属。
+ * User language switching accepts only supported values and synchronizes the new value to the existing namespaces and
+ * the restricted persisted preference; this entry does not reload the page, change component keys, or clear forms and
+ * queries, so unsubmitted fields and report subscriptions keep their original ownership.
  */
 export function setAppLanguage(next: string): void {
     if (next === "zh" || next === "en") synchronize(next);
 }
 
 /**
- * 每个实际翻译组件订阅应用实例，并按引用计数拥有语言桥接；桌面单独嵌入共享页面同样获得完整初始化和卸载清理，不需要导入
- * Web 路由入口，也不会永久保留模块级事件监听器。
+ * Each actual translation component subscribes to the app instance and owns the language bridge by reference count; a
+ * desktop embedding shared pages on its own likewise gets full initialization and unmount cleanup, without importing
+ * the Web route entry or retaining module-level event listeners permanently.
  */
 export function useAppLocale() {
     const translation = useTranslation("app", { i18n: appI18n });
@@ -128,8 +135,10 @@ export function useAppLocale() {
 }
 
 /**
- * 文案转换只查询明确登记的展示词条，并保留 JSX 文本两端有意义的空格与动态插值；未知内容原样返回，已有反馈消息可经中英
- * 文别名再次转换，而用户资源标识和请求正文不经过此函数。
+ * Text conversion queries only explicitly registered display entries and preserves meaningful spaces at both ends of
+ * JSX text and dynamic interpolation; unknown content is returned as-is, existing feedback messages can be converted
+ * again via the Chinese or English alias, and user resource identifiers and request bodies do not pass through this
+ * function.
  */
 export function tx(source: string, values?: Record<string, unknown>): string {
     const key = source.trim();

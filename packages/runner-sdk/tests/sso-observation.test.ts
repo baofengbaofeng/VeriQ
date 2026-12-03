@@ -1,6 +1,8 @@
 /**
- * 使用原生 Promise 与监听器验证观测全过程，显式检查返回身份、原接收者及异常保持一致。
- * 注入浏览器协议之外的字段并制造容量溢出，确保失败报告只包含本轮允许输出的固定枚举。
+ * Verifies the entire observation process with native Promises and listeners, explicitly checking that the returned
+ * identity, original receiver, and exceptions remain consistent.
+ * Injects fields outside the browser protocol and creates capacity overflow, ensuring the failure report contains only
+ * the fixed enums allowed for this round.
  */
 import { EventEmitter } from "node:events";
 import { Buffer } from "node:buffer";
@@ -51,7 +53,8 @@ test("forwards the same receiver, arguments, Promise and rejection and restores 
     expect(session.calls).toHaveLength(1);
     expect(session.calls[0]?.receiver).toBe(session);
     expect(session.calls[0]?.args[1]).toBe(params);
-    // 观测读取异常结果时故意让属性抛错，调用者仍应完整获得同一个对象且没有额外协议请求。
+    // Observation intentionally makes the property throw when reading an exceptional result; the caller should still
+    // receive the same object intact and make no extra protocol request.
     const bad = Object.defineProperty({}, "frameTree", {
         get() {
             throw new Error(privateText);
@@ -110,7 +113,8 @@ test("bounds request IDs and records the first denial and stream byte counts", a
     session.emit("Page.frameNavigated", {
         frame: { id: privateText, url: "https://idp.test/login?query=" + privateText },
     });
-    // 主框架、一个文档和六个流先占八个槽位，后续请求仅前一百二十个取得序号，下一项记录零值以证明共享上限。
+    // The main frame, one document, and six streams occupy eight slots first; subsequent requests only get ordinals
+    // for the first one hundred twenty, and the next item records zero to prove the shared limit.
     for (const i of [119, 120]) session.emit("Fetch.requestPaused", { requestId: privateText + i });
     const boundaryEvents = JSON.parse(trace.report()).events.slice(-2);
     expect(boundaryEvents.map((item: { request: number }) => item.request)).toEqual([121, 0]);

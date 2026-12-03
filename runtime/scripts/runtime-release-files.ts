@@ -7,9 +7,12 @@ import { InputReader, limits, relative, sha } from "./runtime-payload-tree.ts";
 import type { Ref, FileFact, TreeInventory, TreeKind } from "./runtime-payload-inputs.ts";
 
 /**
- * 文件复制在已持有描述符上比较完整身份，任何观察到的长度、权限或时间变化都会拒绝；此处复用发行预算而不宣称普通 Node 能
- * 抵抗同用户在两个观察边界之间替换父目录的竞态。
- * 目录必须由调用者独占拥有，调用者负责保留关闭未知时的现场，本模块不执行递归删除。
+ * File copy compares complete identity on already-held descriptors, rejecting any observed change
+ * in length, permissions, or time. This reuses the release budget without claiming that ordinary
+ * Node can resist a same-user race replacing the parent directory between two observation
+ * boundaries.
+ * Directories must be exclusively owned by the caller, the caller is responsible for preserving the
+ * scene when close is unknown, and this module performs no recursive deletion.
  */
 function same(a: BigIntStats, b: BigIntStats): boolean {
     return ["dev", "ino", "mode", "nlink", "size", "mtimeNs", "ctimeNs"].every(
@@ -18,9 +21,12 @@ function same(a: BigIntStats, b: BigIntStats): boolean {
 }
 
 /**
- * 独立输入根和输出根都先经过既有 reader 的逐级无链接检查，目录创建仅发生在已由本轮拥有的根内；允许已存在父目录是为了合
- * 并同一来源副本，不允许已有非目录或链接充当路径组件。
- * 此入口不接受相对宿主路径，也不创建根本身，以免把错误配置静默变成新的发行目录。
+ * Both the independent input root and output root first pass the existing reader's step-by-step
+ * link-free check, and directory creation happens only inside roots already owned by this run.
+ * Allowing an existing parent directory is for merging the same source copy; an existing non-
+ * directory or link may not serve as a path component.
+ * This entry accepts no relative host path and does not create the root itself, preventing a bad
+ * configuration from silently becoming a new release directory.
  */
 export async function admitReleaseRoot(root: string): Promise<void> {
     if (process.platform === "win32") {
@@ -40,8 +46,12 @@ export async function admitReleaseRoot(root: string): Promise<void> {
 }
 
 /**
- * 路径创建逐级确认已有目录身份且保持明确可移植组件，最终权限只设置在本轮新建目录；不会改变既有输入目录权限，源树与输出
- * 树的权限语义在复制时明确区分。文件生成必须先调用此函数建立受控父目录，根目录由上层先行准入。
+ * Path creation confirms the identity of existing directories segment by segment and keeps
+ * explicitly portable components, and final permissions are set only on directories newly created
+ * this run. Existing input directory permissions are never changed, and source-tree and
+ * output-tree permission semantics are explicitly distinguished during copying. File generation
+ * must call this function first to establish the controlled parent directory, while the root
+ * directory is admitted by the upper layer beforehand.
  */
 export async function releaseDirectory(root: string, name: string): Promise<void> {
     if (!name || name === ".") return;
@@ -63,9 +73,12 @@ export async function releaseDirectory(root: string, name: string): Promise<void
 }
 
 /**
- * 原始文件始终通过 O_NOFOLLOW 描述符分块读取并核对结束身份，单链接与大小预算在分配正文前拒绝；调用者提供的期望值独立匹
- * 配原始字节，不能由复制后的文件反向推导可信输入。
- * 摘要和字节数同时返回供库存使用，输出创建独占并刷新，任何 close 错误继续上抛而不伪称已安全删除。
+ * Raw files are always read in chunks through an O_NOFOLLOW descriptor and their end identity is
+ * checked, with single-link and size budgets rejected before allocating a body. The expected value
+ * supplied by the caller independently matches the raw bytes; trusted input can never be derived
+ * backward from a copied file.
+ * The digest and byte count are returned together for inventory use, output is created exclusively
+ * and flushed, and any close error still propagates instead of falsely claiming safe deletion.
  */
 export async function copyReleaseFile(
     source: string,
@@ -125,8 +138,10 @@ export async function copyReleaseFile(
         primary = error;
         throw error;
     } finally {
-        // 两个拥有者分别只尝试一次关闭，次要关闭错误不覆盖正文复制的首错；上层失败始终保留自有目录，因此不会在未知关闭
-        // 后扫描或递归删除仍可能持有的材料。
+        // The two owners each attempt close exactly once, and a secondary close error never overrides
+        // the first body-copy error. An upper-layer failure always retains its own directory, so
+        // material that may still be held is never scanned or recursively deleted after an unknown
+        // close.
         try {
             await input.close();
         } catch (error) {
@@ -143,9 +158,13 @@ export async function copyReleaseFile(
 }
 
 /**
- * 合并视图时只允许完全相同的重复普通文件，先核对已有目标的原始字节再跳过；依赖树链接可显式保留但必须为留在原根内的相对
- * 链接，最终配方核验仍逐项核链接清单和归属。此函数只复制到第三方自有 intake 根，绝不写入仍由 entry 或
- * dependency producer 持有 reader 的视图。输入目录身份在枚举后复验，数量、深度和总字节沿用现有 Runtime 固定预算。
+ * When merging views, only exactly identical duplicate regular files are allowed; the existing
+ * target's raw bytes are checked first and then skipped. Dependency-tree links may be retained
+ * explicitly but must be relative links staying inside the original root, and final recipe
+ * verification still checks the link list and ownership item by item. This function copies only
+ * into a third-party self-owned intake root and never writes into a view whose reader is still held
+ * by the entry or dependency producer. Input directory identity is re-verified after enumeration,
+ * and count, depth, and total bytes follow the existing fixed Runtime budgets.
  */
 export async function mergeReleaseView(source: string, destination: string, allowLinks = false): Promise<void> {
     await admitReleaseRoot(source);
@@ -198,9 +217,11 @@ export async function mergeReleaseView(source: string, destination: string, allo
 }
 
 /**
- * 新文档使用独占文件创建和规范 JSON 字节，引用只绑定原始内容且位于所有 BoundTree 外；此辅助函数不授予 Expected、来源批
- * 准或已通过验证的发行身份。
- * 路径重复即失败，避免覆盖此前产生的证据或以新数据掩盖失败记录。
+ * New documents use exclusive file creation and canonical JSON bytes, and references bind only
+ * raw content and lie outside all BoundTrees. This helper grants no Expected, source approval, or
+ * verified release identity.
+ * A duplicate path fails immediately, avoiding overwriting earlier evidence or masking a failure
+ * record with new data.
  */
 export async function writeReleaseJson(root: string, name: string, value: unknown): Promise<Ref> {
     relative(name);
@@ -218,9 +239,12 @@ export async function writeReleaseJson(root: string, name: string, value: unknow
 }
 
 /**
- * 有界命令日志以原始字节独立保存，不转成 Base64 填入 JSON 造成四 MiB 上限被编码膨胀击穿；返回的 Ref 与正式收据使用同一
- * 原始摘要语义，内容可能包含工具诊断因此仍位于调用者自有证据根。
- * 文件只独占创建、刷新和关闭一次，未知异常不覆盖既有日志或伪造成功的命令观察。
+ * Bounded command logs are stored independently as raw bytes, never converted to Base64 inside
+ * JSON where encoding expansion would breach the four MiB cap. The returned Ref uses the same raw
+ * digest semantics as the official receipt, and because the content may contain tool diagnostics it
+ * stays in the caller's self-owned evidence root.
+ * The file is exclusively created, flushed, and closed exactly once, and an unknown exception never
+ * overwrites an existing log or forges a successful command observation.
  */
 export async function writeReleaseBytes(root: string, name: string, bytes: Uint8Array): Promise<Ref> {
     relative(name);
@@ -237,9 +261,13 @@ export async function writeReleaseBytes(root: string, name: string, bytes: Uint8
 }
 
 /**
- * 签名工具身份只流式记录真实普通文件的原始摘要与长度，不把整个系统工具目录当来源库存或把工具本体打入产品；同一描述符和
- * 路径结束身份必须与开始相同，错误或未知关闭都不能生成成功的签名证据。
- * 本函数没有执行能力，实际 signer 路径由正式 native producer 固定，摘要仅描述本轮真实观察而非自动认证签名者信任。
+ * Tool identity for signing streams and records only the raw digest and length of the real regular
+ * file; the whole system tool directory is never treated as a source inventory, and the tool body is
+ * never packed into the product. The same descriptor and path end identity must match the start,
+ * and neither an error nor an unknown close can produce successful signing evidence.
+ * This function has no execution capability; the actual signer path is fixed by the official native
+ * producer, and the digest describes only this run's real observation rather than automatically
+ * certifying signer trust.
  */
 export async function releaseFileIdentity(path: string): Promise<Ref> {
     const before = await lstat(path, { bigint: true });
@@ -283,9 +311,12 @@ export async function releaseFileIdentity(path: string): Promise<Ref> {
 }
 
 /**
- * 新树库存枚举全部目录与普通文件并以 held reader 核原始字节，生成阶段拒绝链接和特殊类型；依赖链接由 C04 自身库存负责，
- * 这里只服务本轮正式 native、engine 与非 Mac 完整库存。
- * 总字节和成员数在遍历中递增核验，任何超限都会留下失败现场而不是输出不完整的成功清单。
+ * The new-tree inventory enumerates every directory and regular file and verifies raw bytes with a
+ * held reader, rejecting links and special types in the generation stage. Dependency links are
+ * owned by C04's own inventory; this serves only this run's official native, engine, and non-Mac
+ * complete inventory.
+ * Total bytes and member count are checked incrementally during traversal, and any overrun leaves a
+ * failure scene instead of emitting an incomplete success list.
  */
 export async function inventoryReleaseTree(root: string, treeKind: TreeKind): Promise<TreeInventory> {
     await admitReleaseRoot(root);
@@ -305,8 +336,9 @@ export async function inventoryReleaseTree(root: string, treeKind: TreeKind): Pr
             } else {
                 if (!item.isFile() || item.nlink !== 1 || item.size > limits.file)
                     throw new Error("RELEASE_FILE_INVALID");
-                // 二进制也通过流式 Ref 路径核验，摘要计算单独使用 held 文件复制相同的固定块大小，避免把 Chrome 主文件或
-                // 动态库整块装入内存。
+                // Binaries are also verified through the streaming Ref path, and digest calculation
+                // separately uses the same fixed block size through a held file copy, avoiding loading
+                // the main Chrome file or a dynamic library into memory as one block.
                 const handle = await open(join(root, path), constants.O_RDONLY | constants.O_NOFOLLOW);
                 const before = await handle.stat({ bigint: true });
                 const digest = createHash("sha256"),

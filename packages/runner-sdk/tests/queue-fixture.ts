@@ -1,5 +1,6 @@
 /**
- * 测试队列夹具调用真实编译器，按文件字节封装产物、依赖和引擎库存，供测试验证内容寻址协议。
+ * The test queue fixture calls the real compiler, packaging artifacts, dependencies, and engine inventory by file
+ * bytes for tests to verify the content-addressed protocol.
  */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +28,8 @@ const files: Record<string, Uint8Array> = output?.files ?? {
     "dependencies.json": canonicalBytes(distribution.dependencies),
 };
 const compiler = join(root, "compiler.tgz");
-// 测试归档只封装真实编译器文件，禁止 BSD tar 自动加入宿主 AppleDouble 元数据，以保留服务端严格成员校验。
+// The test archive packages only real compiler files, forbidding BSD tar from automatically adding host AppleDouble
+// metadata, to preserve strict server-side member validation.
 execFileSync("tar", ["-czf", compiler, "-C", "../compiler", "src", "package.json"], {
     env: { ...process.env, COPYFILE_DISABLE: "1" },
 });

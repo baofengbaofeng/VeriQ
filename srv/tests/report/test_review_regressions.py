@@ -1,4 +1,7 @@
-"""验证证据发布、退役、凭据遮蔽和重试汇总的生产入口，复现这些路径之间的竞态与恢复边界。"""
+"""Verify the production entry points for evidence publication, retirement, credential masking, and retry summaries.
+
+Reproducing races and recovery boundaries among these paths.
+"""
 
 import asyncio
 import json
@@ -357,7 +360,8 @@ async def test_r1_persisted_interrupted_publication_recovers_without_request_cle
 
     def expire_lease():
         assert publications.get().state == "PENDING"
-        # 先让租约在库中失效，再由维护任务退役发布，随后重放仅创建写入并验证两种存储后端的空内容屏障。
+        # First let the lease expire in the database, then retire the publication with the maintenance task,
+        # and finally replay only the create write and verify the empty-content barrier for both storage backends.
         AttemptRow.objects.using(alias).filter(
             workspace_id=ws, business_id=claim["attemptId"]
         ).update(lease_expires_at=now() - timedelta(seconds=1))

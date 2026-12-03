@@ -1,6 +1,8 @@
 /**
- * 整理模型回复的 Markdown 文本结构，只保留用户可主动打开的链接，阻止消息渲染替用户请求远程资源。
- * 已完成消息通过 memo 复用解析结果，避免每次流式更新都重新解释历史内容。
+ * Organizes the model reply's Markdown text structure, keeping only links the user can actively open and preventing
+ * message rendering from requesting remote resources on the user's behalf.
+ * Completed messages reuse parsed results via memo, avoiding re-interpreting historical content on every streaming
+ * update.
  */
 import { createElement, memo, useMemo, type ReactNode } from "react";
 import { marked } from "marked";
@@ -9,7 +11,8 @@ import { tx, useAppLocale } from "../../../i18n/locale";
 import { DataTable } from "../../../components/table-view";
 import { useTemporaryTable, TemporaryTableStatus } from "../../temporary-tables/temporary-table";
 
-// 会话可显示文档常用格式，元素和属性都按允许范围保留，图片、媒体以及内联样式没有自行加载资源的入口。
+// Conversations may display common document formatting; elements and attributes are kept within the allowed set, and
+// images, media, and inline styles have no entry for loading resources on their own.
 const TEXT_TAGS = [
     "a",
     "blockquote",
@@ -39,11 +42,13 @@ const TEXT_TAGS = [
     "ul",
 ];
 
-// 允许网页、邮件及相对链接；正则只放行没有协议前缀的相对地址，拒绝其余有冒号的自定义协议。
+// Allow web, email, and relative links; the regex permits only relative addresses without a protocol prefix and
+// rejects other custom protocols that contain a colon.
 const LINK_URI = /^(?:(?:https?|mailto):|[^a-z]|[a-z0-9+.-]+(?:[^a-z0-9+.:-]|$))/i;
 
 /**
- * 清理后的节点仅转移许可范围内的文字和属性，消息中的链接保留主动点击路径，表格统一走可筛选的界面。
+ * Sanitized nodes transfer only text and attributes within the permitted scope; links in messages keep their
+ * active-click path, and tables uniformly use the filterable UI.
  */
 function renderNode(
     node: Node,
@@ -72,7 +77,8 @@ function renderNode(
 }
 
 /**
- * 以消息里的原生表头和单元格取出展示值，按原记录次序分页。没有表头的旧消息仍保留全部行与原有内容。
+ * Take display values from the message's native headers and cells, paginating in original record order. Old messages
+ * without headers still keep all rows and their original content.
  */
 const messageRowId = (row: { rowId: string }) => row.rowId;
 
@@ -185,7 +191,8 @@ function MarkdownTable({
 }
 
 /**
- * 最终消息先转成已清理的文档片段再渲染，原有段落和行内文字顺序保持不变，页码变化不会重新解析消息。
+ * Final messages are first converted to a sanitized document fragment before rendering; original paragraph and
+ * inline text order is preserved, and page changes do not re-parse the message.
  */
 export const Markdown = memo(function Markdown({
     children,

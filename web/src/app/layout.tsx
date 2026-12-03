@@ -1,7 +1,9 @@
 import { resourcePageAt } from "../features/resources/resource-routes";
 /**
- * 应用外壳：登录后左列为全高侧栏，右列 sticky 头部集中工作区、主题、通知与账户操作，内容区独立滚动。访客没有侧栏，
- * 改由头部横向品牌标识承担入口；所有文案经 tx 单语展示，跟随当前语言切换而重渲染。
+ * App shell: after sign-in the left column is a full-height sidebar, and the right column's sticky header groups
+ * workspace, theme, notifications, and account actions while the content area scrolls independently. Guests have no
+ * sidebar; the header's horizontal brand mark serves as the entry instead, and all copy is displayed monolingually
+ * through tx, re-rendering when the current language changes.
  */
 
 import {
@@ -34,7 +36,8 @@ import logoDark from "../../../assets/branding/verifyquality-logo-dark.svg";
 import logoIcon from "../../../assets/branding/veriq-logo.svg";
 
 /**
- * 菜单图标沿用 TailAdmin 的轮廓和当前文字颜色；链接或按钮的可读名称始终来自其文本。
+ * Menu icons reuse TailAdmin's outlines and the current text color; the readable name of a link or button always comes
+ * from its text.
  */
 function Icon({ name }: { name: string }) {
     return (
@@ -45,7 +48,8 @@ function Icon({ name }: { name: string }) {
 }
 
 /**
- * 沿用 TailAdmin 的单链接及子菜单数据结构，以稳定标识保存展开偏好；翻译只在渲染时解析。
+ * Reuse TailAdmin's single-link and submenu data structure, saving expansion preferences under stable identifiers;
+ * translation is resolved only at render time.
  */
 type MenuGroup = { icon: string; label: string; items: { path: string; label: string; breadcrumbLabel?: string }[] };
 const authoring: MenuGroup = {
@@ -81,7 +85,8 @@ const administration: MenuGroup = {
 };
 
 /**
- * 路径说明复用侧栏项目的文案，侧栏分组没有独立页面所以仅展示文字；独立入口和可返回的上级使用已有路由。
+ * Path descriptions reuse the sidebar items' copy; sidebar groups have no standalone page so they show text only,
+ * while standalone entries and returnable parents use existing routes.
  */
 type BreadcrumbItem = { label: string; to?: string };
 const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
@@ -104,8 +109,10 @@ const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
 ]);
 
 /**
- * 控制台和访客页共用图标路径。只读取路由路径，邀请或重置的令牌和页面筛选条件不进入链接与显示文本。
- * 独立的加载和故障页显式覆盖当前项，首页重定向期间只展示一个首页项。
+ * The console and guest pages share icon paths. Only the route path is read; invitation or reset tokens and page filter
+ * conditions do not enter links or displayed text.
+ * Independent loading and failure pages explicitly override the current item, and the home redirect shows only one home
+ * item.
  */
 export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
     useAppLocale();
@@ -165,7 +172,8 @@ export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
 }
 
 /**
- * 直接打开深层链接或浏览器前进后退时，目标所在分组随路由展开；手动折叠只影响当前分组。
+ * When a deep link is opened directly or the browser navigates forward and back, the group containing the target
+ * expands with the route; a manual collapse affects only the current group.
  */
 function SidebarGroup({
     group,
@@ -205,14 +213,17 @@ function SidebarGroup({
 }
 
 /**
- * 导航和重开菜单都按路由自身的匹配规则展开当前路径所属分组，保留用户对其他分组的折叠选择。
+ * Both navigation and reopening the menu expand the group containing the current path according to the route's own
+ * matching rules, preserving the user's collapse choices for other groups.
  */
 function revealCurrentGroup(groups: MenuGroup[], pathname: string) {
     return groups.filter((group) => !group.items.some((item) => matchPath({ path: item.path, end: false }, pathname)));
 }
 /*
- * 侧栏在登录后占据左列全高，顶部品牌区随折叠在横版标识与方形图标之间切换；窄屏按钮连同导航在关闭后退出键盘顺序，
- * 桌面保留各分组的独立展开状态，手风琴逻辑继续按当前路由展开所属分支。
+ * After sign-in the sidebar occupies the full height of the left column, and the top brand area switches between the
+ * horizontal logo and the square icon as it collapses; on narrow screens the button, together with the navigation,
+ * leaves the keyboard order after closing, while the desktop keeps each group's independent expansion state and the
+ * accordion logic continues to expand the branch under the current route.
  */
 function Sidebar({ collapsed }: { collapsed: boolean }) {
     useAppLocale();
@@ -226,7 +237,8 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
         setOpenedAt((path) => (path === pathname ? path : null));
         setCollapsedGroups((groups) => revealCurrentGroup(groups, pathname));
     }, [pathname]);
-    // 同一路径不会触发标题聚焦，窄屏关闭导航时把焦点交给仍在布局中的菜单按钮，桌面链接保持原焦点。
+    // The same path does not trigger heading focus, so when closing navigation on a narrow screen, hand focus to the
+    // menu button that is still in the layout; desktop links keep their original focus.
     const close = (event: MouseEvent<HTMLAnchorElement>) => {
         setOpenedAt(null);
         const trigger = menuTrigger.current;
@@ -289,7 +301,8 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
     );
 }
 /**
- * 语言子菜单沿用当前页面的翻译实例，选择后由根菜单自然关闭；按 Escape 只退回上一级，让键盘焦点停在语言入口。
+ * The language submenu reuses the current page's translation instance and closes naturally via the root menu after a
+ * selection; pressing Escape only goes back one level, leaving keyboard focus on the language entry.
  */
 function LanguageMenu() {
     const { language, setLanguage } = useAppLocale();
@@ -353,7 +366,8 @@ function LanguageMenu() {
 }
 
 /**
- * 登录菜单在 Portal 中提供语言单选项和账户操作，键盘上下文与焦点恢复由 Radix 的菜单原语持有。
+ * The login menu provides language radio items and account actions in a Portal; the keyboard context and focus
+ * restoration are owned by Radix's menu primitives.
  */
 function UserMenu({ onLogout }: { onLogout: () => void }) {
     useAppLocale();
@@ -368,7 +382,8 @@ function UserMenu({ onLogout }: { onLogout: () => void }) {
         <DropdownMenu.Root
             open={open}
             onOpenChange={(next) => {
-                // 后来的导航意图必须覆盖所有旧菜单回焦，只有再次打开菜单才能重置，不能由旧回调消费标识。
+                // A later navigation intent must override all old menu refocusing; only reopening the menu can reset
+                // it, and a stale callback must not consume the marker.
                 if (next) leaving.current = false;
                 setOpen(next);
             }}
@@ -385,7 +400,8 @@ function UserMenu({ onLogout }: { onLogout: () => void }) {
                     sideOffset={6}
                     collisionPadding={8}
                     onKeyDown={(event) => {
-                        // 子菜单关闭后，根层监听的交接可能跨越下一次按键；只补接发自当前菜单且尚未处理的退出键。
+                        // After the submenu closes, the handoff listened for at the root layer may span the next
+                        // keypress; only re-take an unhandled exit key that originates from the current menu.
                         if (
                             !event.defaultPrevented &&
                             event.key === "Escape" &&
@@ -398,7 +414,9 @@ function UserMenu({ onLogout }: { onLogout: () => void }) {
                     }}
                     align="end"
                     onCloseAutoFocus={(event) => {
-                        // 旧菜单卸载回焦可能晚于同一入口的新菜单提交，此时不能把新选项焦点拉回触发器并关闭新菜单。
+                        // An old menu's unmount refocus may arrive after a new menu for the same entry is committed;
+                        // at that point do not pull focus from the new option back to the trigger and close the new
+                        // menu.
                         if (
                             leaving.current ||
                             !trigger.current?.isConnected ||
@@ -435,9 +453,12 @@ function UserMenu({ onLogout }: { onLogout: () => void }) {
 }
 
 /*
- * 顶部栏只占据右列：登录后左端汉堡按钮折叠侧栏，中段保留工作区切换，右端依次放置主题、通知与账户操作；访客没有侧栏，
- * 左端改显横向品牌标识，语言选择仍直接暴露在工具区，避免把访客引向不可用的账户菜单。
- * 窄屏保留一个“更多”按钮收起右侧工具组，工作区切换始终可见，展开后工具组独占一行，避免横向溢出。
+ * The top bar occupies only the right column: after sign-in the hamburger button at the left end collapses the
+ * sidebar, the middle keeps the workspace switcher, and the right end holds theme, notifications, and account actions
+ * in order; guests have no sidebar, so the left end instead shows the horizontal brand mark, and language selection
+ * stays directly exposed in the tools area to avoid leading guests to an unavailable account menu.
+ * On narrow screens a "more" button collapses the right-side tool group, the workspace switcher stays always visible,
+ * and once expanded the tool group takes a full row to avoid horizontal overflow.
  */
 function Header({
     collapsed,
@@ -462,7 +483,8 @@ function Header({
         breakpoint.addEventListener("change", synchronize);
         return () => breakpoint.removeEventListener("change", synchronize);
     }, [breakpoint]);
-    // 宽屏始终内联显示工具组，离开紧凑布局时清除临时展开状态，再次缩窄窗口后仍从收起状态开始。
+    // Wide screens always show the tool group inline; clearing the temporary expanded state when leaving the compact
+    // layout means a re-narrowed window still starts collapsed.
     useEffect(() => {
         if (!compact) setExpanded(false);
     }, [compact]);
@@ -521,8 +543,10 @@ function Header({
 }
 
 /*
- * 应用外壳组成横向两列：登录后左列渲染全高侧栏，右列固定头部并承载内容；访客只保留右列，主区仍保留 main-content
- * 锚点供跳转链接聚焦，折叠状态由头部按钮在本地维护并同时驱动侧栏宽度与按钮的展开语义。
+ * The app shell forms two horizontal columns: after sign-in the left column renders the full-height sidebar, and the
+ * right column fixes the header and carries the content; guests keep only the right column, and the main area still
+ * keeps the main-content anchor for skip-link focus. The collapsed state is maintained locally by the header button
+ * and drives both the sidebar width and the button's expanded semantics.
  */
 export function AppShell({ children, onLogout }: { children: ReactNode; onLogout: () => void }) {
     const { user } = useContext(Auth);

@@ -5,8 +5,11 @@ import { validateSchema, type OfflineResultV1 } from "../../packages/contracts/s
 import { LocalStore } from "../../runtime/src/offline/store";
 
 /**
- * 历史兼容夹具只在自有测试档案写入明确标识的旧格式记录，供断网授权读取验证，不调用退役执行或上传；
- * 两条合成记录分别属于当前空间和另一空间，读取器必须隔离它们；历史通过结果保留离线来源及阻断门禁，不冒充联网回执。
+ * The historical-compatibility fixture writes clearly marked old-format records only into its own test profile.
+ *
+ * They support offline authorization read verification and invoke no retired execution or upload; two synthetic records
+ * belong to the current and another workspace, and readers must isolate them. Historical pass results keep the
+ * offline source and blocking gate and do not impersonate online receipts.
  */
 export async function seedHistoricalReports(profile: string, workspaceId: string) {
     const root = join(profile, "offline");

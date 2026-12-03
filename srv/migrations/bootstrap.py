@@ -1,4 +1,7 @@
-"""执行 Django 的首次 MySQL 物理迁移，逐个提交建表及触发器，并安全恢复已确认的初始化前缀。"""
+"""Execute Django's first MySQL physical migration, commit table and trigger creation one by one.
+
+Safely resume a confirmed initialization prefix.
+"""
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -31,7 +34,10 @@ _AUDIT = (INITIAL_ID, INITIAL_HEAD, 0, SCHEMA_ACTOR, SCHEMA_ACTOR)
 
 @dataclass(frozen=True)
 class InitialProgress:
-    """记录已核对的首次安装进度，仅允许经过完整匹配的 SQL 前缀再次进入同一 Django 迁移。"""
+    """Record the verified first-installation progress.
+
+    Only a fully matched SQL prefix may re-enter the same Django migration.
+    """
 
     tables: int
     triggers: int
@@ -39,14 +45,20 @@ class InitialProgress:
 
 
 def _prefix_length(expected: tuple[str, ...], actual: set[str]) -> int:
-    """仅接受发行安装顺序中从首项开始的完整前缀，拒绝缺少中间步骤或已经预建后续表的初始化状态。"""
+    """Accept only a complete prefix from the first item in the release installation order.
+
+    Rejecting initialization states with missing intermediate steps or pre-created later tables.
+    """
     if set(expected[: len(actual)]) != actual:
         raise RuntimeError("MIGRATION_UNRECOGNIZED_PREFIX")
     return len(actual)
 
 
 def _seed_state(cursor: "CursorWrapper", tables: set[str], complete: bool) -> bool:
-    """中断恢复只接受未投入使用的表和单次提交的两个种子行，任何业务数据均拒绝关闭外键检查。"""
+    """Interrupted recovery accepts only unused tables and the two seed rows from a single commit.
+
+    Any business data rejects disabling foreign key checks.
+    """
     for table in tables - {_INSTALLATION, AUDITED_TABLE}:
         cursor.execute(f"SELECT 1 FROM `{table}` LIMIT 1")
         if cursor.fetchone() is not None:
@@ -73,7 +85,10 @@ def _seed_state(cursor: "CursorWrapper", tables: set[str], complete: bool) -> bo
 
 
 def _inspect_progress(cursor: "CursorWrapper") -> InitialProgress:
-    """由物理表、触发器签名与已提交的种子行重建进度，在全部校验通过前不执行任何表变更。"""
+    """Rebuild progress from physical table and trigger signatures and committed seed rows.
+
+    Perform no table changes before all checks pass.
+    """
     if recorder_rows(cursor) != ((APP_LABEL, INITIALIZING),) or schema_session_violations(cursor):
         raise RuntimeError("MIGRATION_INITIALIZATION_UNCONFIRMED")
     inventory = initial_inventory()
@@ -101,7 +116,10 @@ def _inspect_progress(cursor: "CursorWrapper") -> InitialProgress:
 
 
 def _create_missing(cursor: "CursorWrapper", progress: InitialProgress) -> None:
-    """在单一迁移会话中创建尚不存在的表和触发器，继续前始终恢复外键检查和原 SQL 执行环境。"""
+    """Create tables and triggers that do not yet exist within a single migration session.
+
+    Always restoring foreign key checks and the original SQL execution environment before continuing.
+    """
     inventory = initial_inventory()
     tables = tuple(initial_table_statements().values())[progress.tables :]
     triggers = tuple(initial_trigger_statements().values())[progress.triggers :]
@@ -113,7 +131,8 @@ def _create_missing(cursor: "CursorWrapper", progress: InitialProgress) -> None:
     )
     try:
         if tables:
-            # MySQL 的原生复合外键允许循环引用，只有尚未写入业务数据的安装才能分批创建完整定义。
+            # MySQL's native composite foreign keys allow cyclic references, so only an installation without business
+            # data may create the complete definition in batches.
             cursor.execute("SET SESSION FOREIGN_KEY_CHECKS=0")
             try:
                 for statement in tables:
@@ -127,7 +146,10 @@ def _create_missing(cursor: "CursorWrapper", progress: InitialProgress) -> None:
 
 
 def _seed(cursor: "CursorWrapper") -> None:
-    """在一个事务内写入固定首行号的安装单例与审计记录，使回滚和重试不会因自增号预分配发生身份变化。"""
+    """Write the installation singleton and audit record with fixed first row numbers in one transaction, so rollback.
+
+    Retry do not change identity due to preallocated auto-increment numbers.
+    """
     cursor.execute(
         f"INSERT INTO `{_INSTALLATION}` (id, singleton_key, created_by, updated_by) "
         "VALUES (%s, 1, %s, %s)",
@@ -140,7 +162,10 @@ def _seed(cursor: "CursorWrapper") -> None:
 
 
 def install_mysql_schema(_models: object, schema_editor: "BaseDatabaseSchemaEditor") -> None:
-    """仅在显式命名锁和已持久化的安装记录保护下执行 Django 的前向迁移，禁止伪装已完成的安装。"""
+    """Run Django's forward migration only under the protection of an explicit named lock.
+
+    Persisted installation records; faking a completed installation is forbidden.
+    """
     connection = schema_editor.connection
     with connection.cursor() as cursor:
         cursor.execute(

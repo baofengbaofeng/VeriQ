@@ -1,5 +1,6 @@
 /**
- * 用户审阅的提议类型决定所需工作区角色，文字确认再按服务端支持的固定短语收窄可选择的操作范围。
+ * The proposal type the user reviews determines the required workspace role, and textual confirmation further
+ * narrows the selectable operation range by fixed phrases supported by the server.
  */
 import {
     hasWorkspacePermission,

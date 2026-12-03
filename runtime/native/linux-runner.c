@@ -1,6 +1,6 @@
 /*
- * 本文件是 Linux Attempt 子收割守护进程 veriq_runner：FD4/FD5 私有状态与控制通道：仅在 ECHILD 排空证明后写出 drained 证
- * 明。
+ * This file is the Linux Attempt child-reaper daemon veriq_runner: FD4 and FD5 are the private
+ * status and control channels, and it writes the drained proof only after the ECHILD drain proof.
  */
 
 #define _GNU_SOURCE
@@ -22,8 +22,9 @@
 #include <unistd.h>
 
 /*
- * 每 Attempt 一个子收割守护：FD4 私有状态、FD5 父进程控制；业务 worker 不继承二者，也不具备写证明能力。单一 spawn 门关
- * 闭后的 ECHILD 才是正向排空证明。
+ * There is one child-reaper daemon per Attempt: FD4 is private status and FD5 is parent control;
+ * the business worker inherits neither and has no ability to write the proof. Only the ECHILD after
+ * the single spawn gate closes is a positive drain proof.
  */
 static volatile sig_atomic_t stop_requested;
 static const char *failure_code;
@@ -75,7 +76,8 @@ static bool identity(pid_t pid, uid_t uid, unsigned long long *start) {
 }
 static bool direct_children(uid_t uid, int signal_number) {
     /*
-     * /proc/.../children 依赖可选内核配置；用 PPID 发现直接子进程，最终排空只认 waitpid ECHILD。
+     * /proc/.../children depends on an optional kernel configuration; direct children are
+     * discovered via PPID, and final drain is recognized only by waitpid ECHILD.
      */
     DIR *processes = opendir("/proc");
     if (!processes) return false;
@@ -97,7 +99,8 @@ static bool direct_children(uid_t uid, int signal_number) {
         fclose(file);
         if (!read_ok) {
             /*
-             * 无关任务可能在 open/read 间消失；子进程不会被并发收割：本单线程守护独占 waitpid。
+             * An unrelated task may disappear between open and read; children are never reaped
+             * concurrently, because this single-threaded daemon exclusively owns waitpid.
              */
             if (read_error == ENOENT || read_error == ESRCH) continue;
             ok = fail("SCAN_STAT_READ_FAILED", read_error, (pid_t)value, -1); break;
@@ -112,7 +115,8 @@ static bool direct_children(uid_t uid, int signal_number) {
             ok = false; break;
         }
         /*
-         * 本守护独占子进程收割，内核在 waitpid 回收前不会复用 PID，只有创建身份复核一致后才允许投递信号。
+         * This daemon exclusively reaps children, and the kernel does not reuse a PID before waitpid
+         * collects it; a signal may be sent only after the creation identity verifies as matching.
          */
         if (!identity(pid, uid, &current) || current != before) { ok = false; break; }
         if (kill(pid, signal_number) && errno != ESRCH) { ok = false; break; }
@@ -175,7 +179,9 @@ int main(int argc, char **argv) {
         _exit(127);
     }
     /*
-     * 守护父进程关闭启动门读端和继承的 Node IPC 副本，确保描述符三只由 Worker 持有，避免多余端点延长通道寿命。
+     * The daemon parent closes the read end of the startup gate and the inherited copy of the Node
+     * IPC, ensuring descriptor three is held only by the Worker and preventing extra endpoints from
+     * extending the channel's lifetime.
      */
     close(gate[0]); close(3);
     if (!identity(worker, uid, &worker_start)) { kill(worker, SIGKILL); return 125; }
@@ -229,7 +235,9 @@ int main(int argc, char **argv) {
         }
         struct pollfd poll_control = {.fd = control_open ? 5 : -1, .events = POLLIN};
         /*
-         * 若不可中断子进程仍存活，守护继续收养并收割后代；有界停机请求到期不等于树已排空，不能提前写入停止证明。
+         * If an uninterruptible child process is still alive, the daemon keeps adopting and reaping
+         * descendants; the expiry of a bounded shutdown request does not mean the tree is drained, so
+         * the stop proof must not be written early.
          */
         poll(&poll_control, 1, 20);
     }

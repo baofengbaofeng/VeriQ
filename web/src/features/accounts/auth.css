@@ -1,6 +1,8 @@
 /*
- * 认证页分栏：左侧深色品牌面板与右侧表单区组成独立全屏布局，脱离应用外壳的侧栏与头部。
- * 复用 web-theme.css 的 --vq-* 令牌；深色品牌面板在明暗主题下保持不变，右栏底色跟随画布令牌。
+ * The authentication page is split: the dark brand panel on the left and the form area on the right form
+ * an independent full-screen layout, outside the app shell's sidebar and header.
+ * It reuses web-theme.css's --vq-* tokens; the dark brand panel stays unchanged across light and dark
+ * themes, while the right column's background follows the canvas token.
  */
 .vq-auth {
     display: grid;
@@ -8,7 +10,8 @@
     min-height: 100vh;
 }
 /*
- * 左侧品牌面板：深藏青渐变底 + 淡网格装饰，白色 logo 与标语靠左纵向排布，装饰层不可交互。
+ * Left brand panel: a deep navy gradient with a faint grid decoration; the white logo and tagline stack
+ * vertically at the left, and the decoration layer is non-interactive.
  */
 .vq-auth-panel {
     position: relative;
@@ -52,7 +55,8 @@
     color: #f2f4f7;
 }
 /*
- * 右侧表单区将工具行固定在右上角，正文区域垂直水平居中承载认证卡片，让登录与重置表单在窄栏内保持稳定对齐。
+ * The right form area pins the tools row to the top-right and centers the auth card vertically and
+ * horizontally in the content area, keeping login and reset forms aligned in a narrow column.
  */
 .vq-auth-main {
     position: relative;
@@ -70,7 +74,8 @@
     gap: 12px;
 }
 /*
- * 语言下拉与主题切换在工具行并排，将默认下拉触发器的高度与圆角对齐到三十二像素按钮，避免相邻控件高度不齐。
+ * The language dropdown and theme switch sit side by side in the tools row; the default dropdown
+ * trigger's height and radius match the thirty-two-pixel button so adjacent controls line up.
  */
 .vq-auth-tools .vq-filter-button {
     height: var(--vq-banner-control-size);
@@ -94,14 +99,16 @@
     margin: 0 0 8px;
 }
 /*
- * 认证卡片内的提交按钮铺满整行宽度，贴近 TailAdmin 登录页主按钮的满宽样式，避免窄栏下按钮与字段错位。
+ * The auth card's submit button fills the row width, matching TailAdmin's full-width primary button on
+ * the login page and avoiding button/field misalignment in a narrow column.
  */
 .vq-auth-card form button[type="submit"] {
     justify-self: stretch;
     width: 100%;
 }
 /*
- * 窄屏隐藏左侧品牌面板，只保留居中表单与右上角工具行，保证小屏下登录表单仍可完整操作。
+ * Narrow screens hide the left brand panel, keeping only the centered form and the top-right tools row
+ * so the login form remains fully operable on small screens.
  */
 @media (max-width: 1024px) {
     .vq-auth {

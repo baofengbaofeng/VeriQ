@@ -1,4 +1,7 @@
-"""以原来获准的计划与发布版本构造差量提议，将可审阅的准确选择交给员工进行明确确认。"""
+"""Build a diff proposal from the originally approved plan and published versions.
+
+The exact reviewable selection is handed to the employee for explicit confirmation.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +21,10 @@ if TYPE_CHECKING:
 def compose_plan_proposal(
     value: Any, context: dict[str, Any], row: ExecutionPlanRow | None
 ) -> dict[str, Any]:
-    """用已持久化的计划和发给模型的差量基准构造公开提议，按当时真实修订保留未被选择的字段。"""
+    """Build a public proposal from the persisted plan and the diff baseline sent to the model.
+
+    Unchosen fields are preserved at their real revision at the time.
+    """
     if not isinstance(value, dict) or "previousPlan" in value:
         raise invalid_selection()
     proposal = dict(value)
@@ -31,12 +37,14 @@ def compose_plan_proposal(
         if row.archived or row.revision != offered["revision"]:
             raise Problem(409, "PLAN_REVISION_CONFLICT", "Review the current active plan revision")
         base = safe_plan(row)
-        # 在合并前比较模型所选修订与实际发给模型的修订；不能把一个陈旧或缺少修订的增量自动升级。
+        # Compare the revision the model chose against the revision actually sent to it before
+        # merging; a stale or revision-less delta must not be auto-upgraded.
         if kind == "SAVE_PLAN":
             patch = proposal.get("plan")
             if not isinstance(patch, dict) or patch.get("revision") != base["revision"]:
                 raise invalid_selection()
-            # 当模型回传完整表单时，脱敏占位同样表示基准值；实际合并须保留未曾交给供应商的原有配置。
+            # When the model returns a full form, redaction placeholders also denote baseline
+            # values; the actual merge must keep original configuration never sent to the provider.
             changes = {k: v for k, v in patch.items() if v != offered.get(k)}
             proposal.update(plan={**base, **changes}, previousPlan=base)
         elif proposal.get("planRevision") != base["revision"]:

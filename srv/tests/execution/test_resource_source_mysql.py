@@ -72,7 +72,8 @@ async def test_published_source_exact_bytes_integrity_scope_and_current_membersh
     assert (
         await c.get(f"/api/v1/workspaces/{ws}/jobs/{job_id}/validation-receipt")
     ).status_code == 409
-    # 测试用 Node 打包脚本准备真实的引擎发行，再将库存写入获准清单，独立 Worker 直接使用发行字节。
+    # The test uses the Node packaging script to prepare a real engine release, then writes the inventory
+    # into the approved list; an independent Worker uses the release bytes directly.
     process = await asyncio.create_subprocess_exec(
         "node",
         "web/tests/prepare-editor-agent.mjs",
@@ -157,7 +158,8 @@ async def test_published_source_exact_bytes_integrity_scope_and_current_membersh
                 f"/resources/{rid}/", f"/resources/{second.json()['data']['id']}/"
             )
             assert (await raw.get(mismatched, params={"path": file["path"]})).status_code == 404
-            # 保持编译描述符和回执原样，先改保存的源码字节，再恢复字节并改记录长度，两次下载请求均应返回 409。
+            # Keep the compilation descriptor and receipt unchanged; first change the saved source bytes, then
+            # restore the bytes and change the recorded length; both download requests should return 409.
             artifact = ArtifactRow.objects.using(orm_alias(db.settings)).filter(
                 workspace_id=ws, sha256=file["sha256"]
             )
@@ -174,7 +176,8 @@ async def test_published_source_exact_bytes_integrity_scope_and_current_membersh
             assert (await viewer.get(foreign, params={"path": file["path"]})).status_code == 403
             assert (await c.delete(f"/api/v1/workspaces/{ws}/members/{uid}")).status_code == 200
             assert (await viewer.get(source, params={"path": file["path"]})).status_code == 403
-        # 用服务端 Worker 编译引用缺失元素的用例，检查公开错误码为 UNKNOWN_ELEMENT 且回执查询返回 409。
+        # Use the server Worker to compile a case referencing a missing element, checking that the public error
+        # code is UNKNOWN_ELEMENT and the receipt query returns 409.
         bad = await c.post(
             f"/api/v1/workspaces/{ws}/resources",
             json={
@@ -212,7 +215,8 @@ async def test_published_source_exact_bytes_integrity_scope_and_current_membersh
             and (await c.get(failed_job + "/validation-receipt")).status_code == 409
         )
     finally:
-        # 测试结束时恢复共享夹具原先使用的获准清单字节，原先无库存文件时则删除此次创建的测试清单。
+        # At test end, restore the approved inventory bytes the shared fixture originally used; if there was no
+        # inventory file, delete the test inventory created by this run.
         if previous is None:
             approved.unlink(missing_ok=True)
         else:
@@ -468,7 +472,11 @@ async def test_static_fetch_is_scoped_to_attempt_fence_and_version(site):
 
 @pytest.fixture(name="dataset_wire")
 async def _dataset_wire(monkeypatch):
-    """真实回环服务器按线上的路径记录每一笔请求，测试只替换部署目标套接字，继续使用 HTTPX 完整收发响应。"""
+    """A real loopback server records each request by its wire path.
+
+    The test replaces only the deployment target socket and continues to use HTTPX for complete request/response
+    exchange.
+    """
     from srv.resources.datasets import request
 
     calls = []
@@ -807,7 +815,8 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
         )
         os.chmod(profile / "device.json", 0o600)
 
-        # 已有历史报告库与联网 Agent 共用档案，真实 CLI 建库后记录其逻辑内容，覆盖 WAL/SQLite 数据的检查。
+        # The existing historical report store shares the profile with the connected Agent; after the real CLI
+        # creates the database, record its logical content, covering WAL/SQLite data checks.
         history = await asyncio.create_subprocess_exec(
             "node",
             "--import",
@@ -931,7 +940,8 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
             assert normalized["payload"]["sample"] == remote_payload["sample"]
             assert marker not in json.dumps(reported)
         assert facts["echo"] == marker
-        # 相同执行主体随后再次运行同一发布版本，应复用已经成功的独立验证，不能改写回执或重复创建验证任务。
+        # The same execution subject later runs the same published version again; it should reuse the already
+        # successful independent validation without rewriting the receipt or duplicating the validation job.
         async with client(c, "current-executor@example.com") as executor:
             rerun = await executor.post(
                 endpoint,
@@ -952,7 +962,8 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
         assert selected["rowSha256"] == sha256(canonical_bytes(expected_row)).hexdigest()
 
         def inspect_files(directory):
-            # 实际运行中的浏览器会原子替换单个临时文件，只忽略检查时已经消失的名字，不跟随浏览器进程创建的链接。
+            # A running browser may atomically replace a single temporary file; ignore only names that disappeared
+            # during the check and do not follow links created by the browser process.
             for item in directory.rglob("*"):
                 try:
                     if item.is_file() and not item.is_symlink():
@@ -962,7 +973,8 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
                 except FileNotFoundError:
                     continue
 
-        # 目标网页已接收冻结值之后分别观察真实业务失败、心跳取消和宿主 SIGKILL；后者由新进程取得原生停止证明。
+        # After the target page receives frozen values, observe real business failure, heartbeat cancellation,
+        # and a host SIGKILL respectively; the last obtains native stop proof from a new process.
         if live:
             wire["mismatch"] = True
         else:
@@ -1025,7 +1037,8 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
                 await asyncio.to_thread(inspect_files, scratch)
                 await asyncio.to_thread(inspect_files, profile)
                 if end == "cancel":
-                    # 使用有效设备、当前围栏和同一真实编译断言，仅替换出处。两种伪造均须在写入前拒绝。
+                    # Use a valid device, the current fence, and the same real compilation assertion, replacing only
+                    # the source. Both forgeries must be rejected before writing.
                     active = await AttemptRow.objects.using(alias).aget(business_id=active_id)
                     sequence = active.last_sequence + 1
                     confirmed = assertions[-1]
@@ -1209,7 +1222,10 @@ def test_protected_occurrences_expand_only_frozen_case_and_resolve_parameter_pro
 
 
 async def test_http_dataset_rechecks_access_before_delivery(dataset_deployment, site, monkeypatch):
-    """在独立的回环上游收到请求后撤销真实凭证，证明交付前重新校验，同时观察未绑定版本与旧围栏不会发包。"""
+    """Revoke real credentials after an independent loopback upstream receives a request.
+
+    Proving revalidation before delivery while verifying unbound versions and old fences send no request.
+    """
     from test_http_datasets import REF, config, connection
     from test_lease_mysql import auth, claim_body
     from test_runs_mysql import environment, published
@@ -1492,7 +1508,8 @@ async def test_http_dataset_rechecks_access_before_delivery(dataset_deployment, 
             await pending
         await asyncio.wait_for(disconnected.wait(), 1.5)
         started.clear()
-        # 以实际计划绑定和服务令牌重新读取。创建者仍然获准使用此连接，但不能代替服务账号自己的明确授权。
+        # Re-read using the actual plan binding and service token. The creator is still permitted to use this
+        # connection but cannot substitute for the service account's own explicit authorization.
         from srv.core.clock import now
 
         plan = str(uuid4())
@@ -1579,7 +1596,10 @@ async def test_http_dataset_rechecks_access_before_delivery(dataset_deployment, 
 
 
 def test_protected_sample_is_accepted_only_for_the_frozen_http_assertion():
-    """模拟同一 CASE 中静态与远程两条断言的独立冻结出处，不能用正确围栏把合法采样元数据贴到另一条来源。"""
+    """Simulate independent frozen origins for the static and remote assertions in the same CASE.
+
+    A correct fence cannot attach legal sample metadata to another source.
+    """
     from srv.resources.datasets.services.connected_datasets import protected_event
 
     vid = "00000000-0000-4000-8000-000000000001"
@@ -1618,7 +1638,10 @@ def test_protected_sample_is_accepted_only_for_the_frozen_http_assertion():
 
 
 def test_old_http_projection_requires_live_capability_even_when_source_digest_matches():
-    """投影摘要相同仍不能证明调度器支持在线数据，保留当前能力及冻结源共同决定的复验条件。"""
+    """An identical projection digest still does not prove the scheduler supports online data.
+
+    Retain the revalidation condition jointly determined by current capability and the frozen source.
+    """
     from test_http_datasets import config
     from srv.resources.datasets.services.connected_datasets import (
         checksum,
@@ -1642,7 +1665,10 @@ def test_old_http_projection_requires_live_capability_even_when_source_digest_ma
 
 @pytest.fixture(name="historical_http_case")
 async def _historical_http_case(site, dataset_deployment):
-    """共用正常创建的环境、HTTP 数据版本、用例草稿和受信设备，旧回执与新投影分别由各测试场景单独生成。"""
+    """Share the normally created environment, HTTP data version, case draft, and trusted device.
+
+    Each test scenario generates the old receipt and new projection separately.
+    """
     from test_http_datasets import REF, config, connection
     from test_publish import create
     from test_runs_mysql import environment, published
@@ -1709,7 +1735,10 @@ async def _historical_http_case(site, dataset_deployment):
 
 @pytest.fixture
 def approved_http_revalidation_inventory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """只为领取新重验证的纯服务正例装入双组件均支持联网的合成库存，旧式投影回执和其他测试仍使用原有夹具。"""
+    """Install synthetic inventory where both components support networking only for the pure-service positive case.
+
+    Claiming new revalidation; legacy projection receipts and other tests keep the original fixture.
+    """
     path = tmp_path / "approved-http-revalidation.json"
     _write_inventory(
         path,
@@ -1729,7 +1758,10 @@ def approved_http_revalidation_inventory(tmp_path: Path, monkeypatch: pytest.Mon
 async def test_native_run_reuses_frozen_revalidation_and_retries_failed_generation(
     site, historical_http_case
 ):
-    """关闭旧入队后，原发布源、任务幂等代次和线上引用仍可在隔离数据库核对。"""
+    """After disabling legacy admission, the original published source, job idempotency generation.
+
+    Online references can still be verified in the isolated database.
+    """
     from test_publish import completed, queue
 
     c, db = site
@@ -1789,7 +1821,10 @@ async def test_native_run_reuses_frozen_revalidation_and_retries_failed_generati
 async def test_previously_projected_http_job_revalidates_its_immutable_bundle(
     site, historical_http_case
 ):
-    """复现旧式投影回执与已排队测试同时跨版本升级；新增运行及既有运行应共享同一份从冻结原稿生成的重验证。"""
+    """Reproduce a cross-version upgrade of a legacy projection receipt and an already queued test; new.
+
+    Existing runs should share the same revalidation generated from the frozen original.
+    """
     from test_lease_mysql import auth, claim_body
     from test_publish import completed, queue
 
@@ -1908,7 +1943,11 @@ async def test_previously_projected_http_job_revalidates_its_immutable_bundle(
 async def test_historical_scheduler_redirect_keeps_only_its_original_lineage(
     site, historical_http_case, dataset_deployment, monkeypatch, ready, tmp_path
 ):
-    """使用旧代调度器的真实重定向写入与撤权发布方，只有原清单所派生的验证可恢复执行，其它同源验证不能借用。"""
+    """Use the old-generation scheduler's real redirect write and a revoked publisher.
+
+    Only the validation derived from the original manifest can resume execution, and other same-source validations
+    cannot borrow it.
+    """
     from test_http_datasets import REF
     from test_lease_mysql import auth, claim_body
     from test_publish import completed, queue
@@ -1948,7 +1987,8 @@ async def test_historical_scheduler_redirect_keeps_only_its_original_lineage(
         return response.json()["data"]["id"]
 
     with monkeypatch.context() as old:
-        # 此处重放 15cb5cc 的静态能力输入，正常调度器仍自行建重验证、选择幂等键、改写依赖并保留原清单。
+        # Here replay the static capability input from 15cb5cc; the normal scheduler still builds revalidation
+        # itself, chooses the idempotency key, rewrites dependencies, and retains the original manifest.
         old.setattr(connected, "http_capabilities", lambda _: {})
         old.setattr(runs, "http_capabilities", lambda _: {})
         async with client(c, "old-publisher@example.com") as publisher:
@@ -2047,7 +2087,8 @@ async def test_historical_scheduler_redirect_keeps_only_its_original_lineage(
             wrong_digest, good_digest = await run_orm_transaction(
                 alias, finish_old_redirects, lock_installation=True
             )
-            # 旧领取器已写完最终包，再由数据库里已满的浏览器池拒绝派发，故两个没有显式依赖的 TEST 仍然排队。
+            # The old claimer has written the final bundle, and the full browser pool in the database then rejects
+            # dispatch, so the two TESTs without an explicit dependency remain queued.
             assert (await claim()).status_code == 204
             alias = orm_alias(db.settings)
 
@@ -2111,7 +2152,10 @@ async def test_historical_scheduler_redirect_keeps_only_its_original_lineage(
 
 
 def test_lifecycle_dependencies_and_protected_occurrences_share_compiler_paths():
-    """验证准备和清理分支引用的资产一并纳入冻结依赖，受保护事件仅接受编译器生成的出现位置并拒绝伪造路径。"""
+    """Verify assets referenced by prepare and cleanup branches are included in frozen dependencies.
+
+    Protected events accept only compiler-generated occurrence positions while rejecting forged paths.
+    """
     from srv.resources.datasets.services.connected_datasets import protected_occurrences
     from srv.resources.services.resource import asset_references
 

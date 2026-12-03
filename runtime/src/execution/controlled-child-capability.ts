@@ -7,31 +7,38 @@ import { trackObservedCli } from "./controlled-child.ts";
 import type { ObserverBinding } from "./controlled-child-protocol.mjs";
 
 /**
- * 能力探针必须执行调用者指定的发行 Node 而不是只匹配版本文本，所有临时普通文件在调用者允许的目录下独立创建；
- * 失败后仍持有真实句柄清理且不改变 doctor 或平台 ready。
+ * The capability probe must execute the caller-specified release Node rather than only matching version text, and all
+ * temporary regular files are created independently under a caller-allowed directory; after failure it still holds real
+ * handles for cleanup and does not change doctor or platform ready.
  */
 export interface ControlledChildCapabilityOptions {
     nodeExecutable: string;
     temporaryDirectory: string;
     timeoutMs?: number;
     /**
-     * 安装路径由完整库存核验后的可信工厂提供，源码宿主仍使用模块相邻的固定 preload；此选项只定位同一观察器源码，
-     * 不允许通过业务输入替换观察协议或关闭探针失败门禁。
+     * The installation path is provided by the trusted factory after complete inventory verification, and a source host
+     * still uses the fixed preload adjacent to the module; this option only locates the same observer source and does
+     * not
+     * allow business input to replace the observation protocol or disable the probe failure gate.
      */
     preloadPath?: string;
 }
 
 /**
- * 支持结果只说明本次具体 Node 实际通过公开通道、fork 继承与同步退出闸门探针，不是 macOS 真机认证或停止证明；
- * 失败只报告固定英文原因而不转储原始错误和执行环境。
+ * A successful result only means this specific Node actually passed the public channel, fork inheritance, and
+ * synchronous exit gate probes; it is not macOS real-machine certification or stop proof; failure reports only a fixed
+ * English reason without dumping raw errors or the execution environment.
  */
 export type ControlledChildCapability =
     | { supported: true; nodeVersion: string; coverage: "DIRECT_ASYNC_CHILDREN" }
     | { supported: false; reason: string };
 
 /**
- * 自检在原生 --import CLI 中确认构造回调先于 spawn 返回并收到同对象 exit，再以真实 fork 检查被动继承和无日志描述符，
- * 最后单独确认 seal 后构造即使 FD 关闭仍同步退出七十三。
+ * The self-check confirms in a native --import CLI that the construction callback precedes the spawn return and
+ * receives
+ * the same-object exit, then uses a real fork to check passive inheritance and the no-log descriptor, and finally
+ * separately confirms that a post-seal construction still exits synchronously with seventy-three even when the FD is
+ * closed.
  */
 export async function runControlledChildCapability(
     options: ControlledChildCapabilityOptions,

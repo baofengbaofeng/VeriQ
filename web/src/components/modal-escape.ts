@@ -1,10 +1,12 @@
 /**
- * 在模态层交接期间仍处理退出键。当浏览器暂时把焦点放回页面主体时，按实际可访问的顶层弹窗分派。
+ * Still handle the exit key during modal layer handoffs. When the browser temporarily returns focus to the page body,
+ * dispatch according to the actually accessible topmost dialog.
  */
 import { useLayoutEffect, type RefObject } from "react";
 
 /**
- * 表单和操作结果都以主区或其可聚焦标题作为临时回退位置，以便表单卸载后仍能将焦点归还到原来的入口。
+ * Forms and operation results both use the main area or its focusable heading as a temporary fallback position, so
+ * focus can still be returned to the original entry after the form unmounts.
  */
 export function modalPageFocusFallback() {
     return document.querySelector<HTMLElement>("main h1[tabindex='-1'], main[tabindex='-1']");

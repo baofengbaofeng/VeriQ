@@ -1,15 +1,18 @@
 /**
- * 已验证的旧数据集离线包同时携带签名原文与编译器投影，工作进程可在本机分段读取其中同一版本的数据正文。
+ * A verified legacy dataset offline bundle carries both the signed original and the compiler projection, and the worker
+ * may read the data body of the same version locally in segments.
  */
 import { randomUUID } from "node:crypto";
 import { canonicalBytes, validateSchema, type AssetSnapshotV1, type ConnectedSourceSnapshotV2 } from "@veriq/contracts";
 import { sha256 } from "../execution/release.ts";
 
 /**
- * 每次尝试只接受编译器和执行用例各一次的完整数据读取。校验签名快照及逐版本摘要后才向私有通道返回首帧。
+ * Each attempt accepts only one complete data read for the compiler and one for the execution case. The first frame is
+ * returned to the private channel only after the signature snapshot and per-version digests are verified.
  */
 export function signedLegacyDatasetReader(original: AssetSnapshotV1, projected: ConnectedSourceSnapshotV2) {
-    // 含可执行入口的编译输出省去仅供发布回执核对的校验目标，签名原文中的其他字段仍须逐字节匹配。
+    // Compiler output containing an executable entry omits the verification target used only for the release receipt
+    // check, and other fields in the signed original must still match byte for byte.
     const retained = { ...original };
     if (retained.entryCaseVersionIds.length) delete retained.validationTarget;
     if (sha256(canonicalBytes(retained)) !== projected.originalSha256) throw new Error("DATASET_HASH_MISMATCH");

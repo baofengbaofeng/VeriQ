@@ -1,5 +1,6 @@
 /**
- * 定位表单夹具通过隔离桥接只公开临时表查询通道，参数验证和筛选由主进程的实际本地表实现执行。
+ * The locator form fixture exposes only the temporary-table query channel through the isolated bridge, and
+ * parameter validation and filtering are performed by the main process's actual local table implementation.
  */
 import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld("locatorFixtureTable", (command: unknown) =>

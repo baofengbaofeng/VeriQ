@@ -1,4 +1,7 @@
-"""工作区生成历史在 SQL 中按权限、用途、状态与搜索分页，读取时重验壁垒。"""
+"""Workspace generation history pages in SQL by permission, purpose, state, and search.
+
+Access barriers are revalidated on read.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -53,7 +56,10 @@ def _record_response(row: AiGenerationRow, *, reveal: bool) -> dict[str, Any]:
 
 
 class GenerationHistory(NativeAPIView):
-    """读取当前工作区的普通生成历史，私人会话保留在各自授权入口。"""
+    """Read ordinary generation history for the current workspace.
+
+    Private sessions stay behind their own authorized entry points.
+    """
 
     configuration: Settings | None = None
     lock_installation_on_read = True
@@ -130,7 +136,7 @@ def _save(request: Request, workspace: WorkspaceRow, row: AiGenerationRow, actio
 
 
 class GenerationCancel(NativeAPIView):
-    """为进行中的生成登记取消并保留未确认的费用。"""
+    """Record cancellation for an in-progress generation while retaining unconfirmed cost."""
 
     configuration: Settings | None = None
     body_limit = 128 * 1024
@@ -155,7 +161,7 @@ class GenerationCancel(NativeAPIView):
 
 
 class GenerationReview(NativeAPIView):
-    """当前供应商修订与资源引用都有效时才允许人工接受草稿。"""
+    """Allow manual draft acceptance only when the current provider revision and references are valid."""
 
     configuration: Settings | None = None
     body_limit = 128 * 1024

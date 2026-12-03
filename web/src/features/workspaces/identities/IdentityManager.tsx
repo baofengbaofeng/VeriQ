@@ -1,8 +1,10 @@
 import { hasWorkspacePermission } from "../workspace-access";
 import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../../components/collection-page";
 /**
- * 工作区认证与凭证面板展示固定版本；允许写入时提供创建和轮换，密钥通过适配器提交，查询缓存只保留版本摘要。
- * 两类版本通过页内标签分别展示，工作区、外层设置页签或写入权限边界变化时销毁本地表单草稿。
+ * The workspace authentication and credential panel shows fixed versions; when writes are allowed it offers
+ * creation and rotation, secrets are submitted through the adapter, and the query cache keeps only version summaries.
+ * The two version kinds are shown on separate in-page tabs, and local form drafts are destroyed when the workspace,
+ * the outer settings tab, or the write-permission boundary changes.
  */
 
 import { tx, useAppLocale } from "../../../i18n/locale";
@@ -47,7 +49,8 @@ type AdapterForm = Omit<BrowserSsoAuthConfigV1, "kind"> & {
     loginPath: string;
 };
 /**
- * 浏览器登录的路径及表单可访问名称既用于创建适配器，也用于版本摘要；账号和密码仍由凭证表单单独写入。
+ * The browser sign-in paths and form accessible names are used both to create adapters and to summarize versions;
+ * the account and password are still written separately by the credential form.
  */
 const browserSsoFields = [
     { name: "entryPath", label: "Protected entry path" },
@@ -61,7 +64,8 @@ const browserSsoFields = [
 ] as const;
 
 /**
- * 版本详情只读展示所属行的固定版本，沿用对话框的焦点限制和关闭后焦点恢复，避免与同一行的撤销操作混淆。
+ * Version details display their row's fixed version read-only, reusing the dialog's focus trap and post-close focus
+ * restoration to avoid confusion with the revoke action on the same row.
  */
 function VersionDetailsDialog({
     title,
@@ -101,7 +105,8 @@ function VersionDetailsDialog({
 }
 
 /**
- * 详情包含适配器实际生效的协议字段，令牌模式的配置已全部列在表格中，登录接口和浏览器模式另行展示字段。
+ * Details include the protocol fields the adapter actually applies; token-mode configuration is already fully
+ * listed in the table, while login-API and browser modes show their fields separately.
  */
 function AdapterDetails({ configuration, versionId }: Pick<AdapterSummary, "configuration" | "versionId">) {
     if (configuration.kind === "HTTP_BEARER") return null;
@@ -146,7 +151,8 @@ function AdapterDetails({ configuration, versionId }: Pick<AdapterSummary, "conf
 }
 
 /**
- * 凭证详情使用已授权列表提供的版本摘要，不读取表单或凭证原文；状态随列表刷新，撤销后的历史版本仍可查看。
+ * Credential details use the version summary provided by the authorized list and never read the form or raw
+ * credential; status refreshes with the list, and revoked historical versions remain viewable.
  */
 function CredentialDetails({
     version: { secretRef, versionId, allowedIdentityIds, revoked, createdAt },
@@ -186,7 +192,8 @@ function CredentialDetails({
 }
 
 /**
- * 确认框只提交触发它的固定版本，等待真实响应期间禁止重复提交；切换工作区后不再发布迟到的结果或更新弹窗。
+ * The confirmation dialog submits only the fixed version that triggered it and forbids duplicate submission while
+ * awaiting the real response; after switching workspaces, late results are no longer published or applied to dialogs.
  */
 function RevokeVersionButton({
     versionId,
@@ -256,7 +263,8 @@ function RevokeVersionButton({
                             event.preventDefault();
                             trigger.current?.closest("tr")?.focus();
                         }
-                        // 撤销成功由 completed 确认后先发布反馈，再刷新列表，避免筛选隐藏行后丢失结果。
+                        // After `completed` confirms a successful revoke, publish feedback first and refresh the list
+                        // afterwards, avoiding losing the result once filters hide the row.
                         if (completed.current && !scope.aborted) {
                             showSuccess(credential ? "Credential version revoked." : "Adapter version revoked.");
                             void refresh();
@@ -313,7 +321,8 @@ function RevokeVersionButton({
 }
 
 /**
- * 适配器主行将固定配置和状态留在表格内，详情与撤销使用独立入口；完成撤销后该行仍可接受键盘焦点并查看详情。
+ * The adapter's main row keeps its fixed configuration and status in the table, with separate entries for details
+ * and revoke; after revoke, the row still accepts keyboard focus and allows viewing details.
  */
 function AdapterVersionRow({
     version: { configuration, versionId, revoked },
@@ -366,7 +375,8 @@ function AdapterVersionRow({
 }
 
 /**
- * 模式切换保留当前页签内的输入，保存时只投影所选协议接受的字段，避免其他模式的路径随版本提交。
+ * Switching modes preserves input within the current tab; saving projects only the fields the selected protocol
+ * accepts, preventing paths from other modes from being submitted with the version.
  */
 function adapterConfiguration({
     kind,
@@ -381,7 +391,8 @@ function adapterConfiguration({
 }
 
 /**
- * 二级标签标识只在认证管理面板实例中使用，适配器作为默认入口，摘要与所属表单共享同一个可访问名称。
+ * Secondary tab IDs are used only within an authentication management panel instance; the adapter is the default
+ * entry, and its summary shares the same accessible name as the form it belongs to.
  */
 const identityTabs = [
     { id: "adapters", label: "认证适配器 / Authentication adapters" },
@@ -389,7 +400,8 @@ const identityTabs = [
 ] as const;
 
 /**
- * 每次实际挂载效果都取得独立存活信号，在当前工作区的信号就绪后才创建身份表单和查询，重放时不能复用已中止的控制器。
+ * Each actual mount effect obtains its own lifetime signal; identity forms and queries are created only after the
+ * current workspace's signal is ready, and a replay must not reuse an already-aborted controller.
  */
 export function WorkspaceIdentityManager({ workspace, signal }: { workspace: Workspace; signal?: AbortSignal }) {
     const adapter = useMemo(() => new CloudIdentityAdapter(workspace.id), [workspace.id]);
@@ -433,7 +445,8 @@ export function IdentityManager({
 }
 
 /**
- * 身份表单只保留当前工作区的未提交内容，卸载时清除两份表单，保存后刷新固定版本摘要且不回显提交的密钥。
+ * Identity forms keep only the current workspace's unsubmitted content, clear both forms on unmount, and refresh
+ * the fixed version summaries after saving without echoing the submitted secret.
  */
 function IdentityForms({
     adapter,
@@ -478,7 +491,8 @@ function IdentityForms({
         shouldUnregister: true,
     });
     const rotating = credential.watch("mode") === "rotate";
-    // 新建键由表单控制器持有而不依赖输入节点是否显示，切换模式时保留草稿，但轮换绝不会使用这个字符串。
+    // The create key is held by the form controller and does not depend on whether the input node is visible;
+    // switching modes preserves the draft, but rotation never uses this string.
     const { field: newRef } = useController({
         control: credential.control,
         name: "secretRef",
@@ -503,7 +517,8 @@ function IdentityForms({
             submitName: "",
         },
     });
-    // 表单卸载时由各自控制器清除数据，查询取消则归外层挂载效果管理，普通菜单切换不会中止仍属于当前空间的请求。
+    // On form unmount each controller clears its own data, while query cancellation is managed by the outer mount
+    // effect; ordinary menu switches do not abort requests that still belong to the current space.
     const { reset: resetCredential } = credential;
     const { reset: resetAuth } = auth;
     const [busy, setBusy] = useState(false);
@@ -545,10 +560,12 @@ function IdentityForms({
         queryKey: ["workspace", workspaceId, "auth-adapters", "all"],
         queryFn: ({ pageParam, signal: qs }) => adapter.adapters(pageParam, AbortSignal.any([scope, qs])),
     });
-    // 两张表在当前工作区各自维护页码和搜索词，版本列表改变不影响轮换表单读取全部已授权的引用选项。
+    // The two tables each maintain their own page number and search term within the current workspace; changes to
+    // the version list do not affect the rotation form's reading of all authorized reference options.
     const adapterTable = { ...adapters.view, rows: adapters.data?.items ?? [] };
     const credentialTable = { ...credentials.view, rows: credentials.data?.items ?? [] };
-    // 等待框和终态共用同一个条目；工作区失效时立即关闭等待框，过期响应不再更新用户当前看到的页面。
+    // The waiting dialog and terminal state share one entry; when the workspace becomes invalid, close the waiting
+    // dialog immediately, and stale responses no longer update the page the user currently sees.
     const run = (trigger: HTMLButtonElement | null, message: string, fn: () => Promise<string>) => {
         if (!trigger || saving.current || scope.aborted) return;
         const pending = showPending(message, { trigger, onClose() {} });
@@ -793,7 +810,8 @@ function IdentityForms({
                                                 versionId: saved.versionId,
                                             });
                                         } finally {
-                                            // 仅对活动表单调用 clearSecret；scope.aborted 时由生命周期清理秘密。
+                                            // Call clearSecret only for the active form; when scope.aborted, the
+                                            // lifetime cleanup handles the secret.
                                             if (!scope.aborted) clearSecret();
                                         }
                                     },

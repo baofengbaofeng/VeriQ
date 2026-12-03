@@ -1,4 +1,7 @@
-"""受控临时表格通过共享工作副本执行 SQL 查询，版本锁让编辑、计数和页码结果具有同一数据身份。"""
+"""Controlled temporary tables execute SQL queries through a shared working copy; the revision lock gives edits, counts.
+
+Page results the same data identity.
+"""
 
 import asyncio
 from hashlib import sha256
@@ -16,7 +19,8 @@ from srv.core.problem import Problem
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 from srv.resources.services import editor_choices
 
-# 业务正文仍独立限制十MiB；传输为UUID、位置和JSON包装留空间，不能缩小既有草稿可查询范围。
+# Business bodies are still independently limited to ten MiB; transport reserves space for UUIDs, positions, and JSON
+# wrapping, and must not shrink the existing queryable draft range.
 TABLE_QUERY_BYTES = 64 * 1024 * 1024
 TABLE_QUERY_BODY_LIMIT = TABLE_QUERY_BYTES + 4096
 TABLE_QUERY_TTL = timedelta(minutes=30)
@@ -34,7 +38,10 @@ TABLE_QUERY_KINDS = {
 
 
 def _search_value(kind: str, value: Any) -> str:
-    """每种表格只匹配其明确声明的展示字段，客户端不能通过传入列名或表达式改变数据库查询结构。"""
+    """Each table kind matches only its explicitly declared display fields.
+
+    Clients cannot change the database query structure by passing column names or expressions.
+    """
     try:
         if kind == "FORM_ROWS":
             if (
@@ -70,7 +77,10 @@ def _search_value(kind: str, value: Any) -> str:
 def prepare_temporary_rows(
     kind: str, rows: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], int]:
-    """只接纳有界可移植 JSON 和互不重复的稳定行标识，失败不会替换既有工作副本的部分内容。"""
+    """Accept only bounded portable JSON and unique stable row identifiers.
+
+    Failure does not replace part of an existing working copy.
+    """
     if kind not in TABLE_QUERY_KINDS or not isinstance(rows, list) or len(rows) > 500000:
         raise Problem(400, "INVALID_REQUEST", "Invalid temporary table kind or rows")
     try:
@@ -141,7 +151,7 @@ def prepare_http_sample(
     binding: str,
     sample: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], int]:
-    """登记预览字段名和不可逆范围指纹，不保存服务返回值。"""
+    """Register preview field names and an irreversible scope fingerprint, without saving server return values."""
     prepared = [{"row_id": "binding", "position": 0, "value": binding, "search_text": ""}]
     for index, row in enumerate(sample):
         prepared.append(
@@ -158,7 +168,10 @@ def prepare_http_sample(
 def pack_dataset_rows(
     kind: str, rows: list[dict[str, Any]], size: int
 ) -> tuple[str, list[dict[str, Any]]]:
-    """中等字节量的大数据集一次写入快照，保留已校验的 ID、原值和搜索投影，避免逐条建索引阻塞首屏。"""
+    """Write medium-sized large datasets as one snapshot, preserving validated IDs, original values.
+
+    Search projections, avoiding per-row index creation blocking the first screen.
+    """
     if kind != "DATASET_ROWS" or len(rows) < 4096 or size > 16 * 1024 * 1024:
         return kind, rows
     return PACKED_DATASET, [
@@ -172,14 +185,17 @@ def pack_dataset_rows(
 
 
 def delete_table_query_values(alias: str, identifiers: list[str]) -> None:
-    """在调用方已锁定的上下文范围内删除工作副本数据行。"""
+    """Delete working-copy data rows within the context scope already locked by the caller."""
     from srv.table_queries.models import TableQueryValueRow
 
     TableQueryValueRow.objects.using(alias).filter(query_id__in=identifiers).delete()
 
 
 def cleanup_table_queries(alias: str, *, owner: str | None = None) -> int:
-    """每批取得最多百条到期上下文行锁，跳过正在续期的上下文，并原子删除附属数据。"""
+    """Acquire locks on at most one hundred expired context rows per batch, skip contexts being renewed.
+
+    Atomically delete attached data.
+    """
     from srv.table_queries.models import TableQueryContextRow
 
     expired = TableQueryContextRow.objects.using(alias).filter(expires_at__lte=now())
@@ -197,10 +213,13 @@ def cleanup_table_queries(alias: str, *, owner: str | None = None) -> int:
 
 
 class TableQuerySweeper:
-    """应用启动后持续回收已过期的临时上下文，关闭先停止调度再等待当前批次，避免后台任务使用已关闭的数据库连接池。"""
+    """After the application starts, continuously reclaim expired temporary contexts; close stops scheduling first.
+
+    Then waits for the current batch, avoiding background tasks using a closed database connection pool.
+    """
 
     def __init__(self, config: Settings):
-        """各节点对到期上下文竞争行锁，各自回收取得的批次。"""
+        """Each node competes for row locks on expired contexts and reclaims the batch it obtains."""
         self.alias = orm_alias(config)
         self._stop = asyncio.Event()
         self._scheduler: asyncio.Task[None] | None = None
@@ -209,7 +228,10 @@ class TableQuerySweeper:
         return self._scheduler is not None and not self._scheduler.done()
 
     def start(self) -> None:
-        """启动或复用当前节点的定时回收器，查询到期本身仍由每次请求即时核验，不依赖定时器精度。"""
+        """Start or reuse the current node's periodic reclaimer.
+
+        Expiration is still verified immediately by each request and does not rely on timer precision.
+        """
         if not self.is_running():
             self._stop.clear()
             self._scheduler = asyncio.create_task(self._schedule())
@@ -222,7 +244,10 @@ class TableQuerySweeper:
                 await self._tick()
 
     async def _tick(self) -> None:
-        """单次只回收一百个已到期的临时上下文，数据库暂时不可用时仅记录异常类型，下一轮继续重试。"""
+        """Reclaim only one hundred expired temporary contexts each time; when the database is temporarily unavailable.
+
+        Log only the exception type and retry on the next round.
+        """
         try:
             await run_orm_transaction(
                 self.alias, lambda: cleanup_table_queries(self.alias), read_committed=True
@@ -233,7 +258,10 @@ class TableQuerySweeper:
             )
 
     async def close(self) -> None:
-        """停止调度后等待已经开始的批次结束，确保数据库连接池可由现有应用关闭流程安全释放。"""
+        """After stopping scheduling, wait for already-started batches to finish.
+
+        Ensuring the database connection pool can be safely released by the existing application shutdown flow.
+        """
         self._stop.set()
         if self._scheduler is not None:
             await self._scheduler

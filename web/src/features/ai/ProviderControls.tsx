@@ -1,7 +1,8 @@
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCollectionPage, useSelectedOptions } from "../../components/collection-page";
 /**
- * 工作区设置与完整 AI 页面共用同一份模型目录和管理表单，配置入口只查询提供方，调用历史及生成输入由原页面拥有。
+ * Workspace settings and the full AI page share the same model directory and management form; the configuration
+ * entry queries only providers, while call history and generation inputs are owned by the original page.
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -38,7 +39,8 @@ const defaults: S["ProviderWrite"] = {
     maxRequestUsd: 0.5,
 };
 /**
- * 目录与写入共享工作区取消信号，离开设置标签或卸载桌面视图时也会终止本次挂载拥有的模型请求。
+ * The directory and writes share the workspace cancellation signal; leaving the settings tab or unmounting the
+ * desktop view also terminates the model requests owned by this mount.
  */
 export function useProviderDirectory(
     workspace: Workspace,
@@ -62,7 +64,8 @@ export function useProviderDirectory(
         queryFn: ({ pageParam, signal: request }) =>
             adapter.providers({ ...pageParam, ...filters }, AbortSignal.any([signal, request])),
     });
-    // 读取保留行内失败和重试入口，写入在服务端完成后统一报告；自行判断业务返回的调用传入空结果以避免重复提示。
+    // Reads keep inline failure and retry entries, while writes report uniformly after the server completes;
+    // calls that judge the business result themselves pass an empty result to avoid duplicate notices.
     const action = async (fn: () => Promise<unknown>, result?: string | null) => {
         if (busy || signal.aborted) return;
         const trigger = document.activeElement;
@@ -103,7 +106,8 @@ export function useProviderDirectory(
 }
 
 /**
- * 只有幂等重放可能返回仍运行的测试，使用它的生成标识读取终态，有界等待结束后继续保留可关闭的处理中状态。
+ * Only an idempotent replay can return a test that is still running; use its generation ID to read the terminal
+ * state, and after the bounded wait keep a dismissible in-progress state.
  */
 export async function trackAiGeneration(
     adapter: AiAdapter,
@@ -137,8 +141,10 @@ export async function trackAiGeneration(
 }
 
 /**
- * 设置标签只创建云端提供方适配器。新增/编辑使用集中弹窗，连接与预算各占一组；主页面以表格列出已保存 Provider，
- * 并带名称搜索与适配器、状态筛选。连接测试展示本次调用的真实状态，切换空间或离开标签后清除未提交的密钥。
+ * The settings tab creates only the cloud provider adapter. Add/edit uses a central dialog, with connection and
+ * budget each in their own group; the main page lists saved Providers in a table with name search and adapter and
+ * status filters. A connection test shows the real status of this call, and switching spaces or leaving the tab
+ * clears unsubmitted keys.
  */
 export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
     useAppLocale();
@@ -174,7 +180,8 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
     const editingProvider = options.find((item) => item.id === editing);
 
     /**
-     * 同步门闩阻止同一提供方在 React 更新按钮前重放，关闭等待框只放弃前端观察，不声明远端已经取消。
+     * A synchronous latch prevents the same provider from being replayed before React updates the button; closing
+     * the waiting dialog only abandons frontend observation and does not claim the remote side was cancelled.
      */
     const testConnection = (trigger: HTMLButtonElement) => {
         if (busy || signal.aborted || testing.current || !editingProvider?.enabled) return;
@@ -243,7 +250,8 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
     const view = { ...providers.view, rows };
 
     /**
-     * 预算列和下载文件使用同一摘要，按相同顺序列出已用估算金额和可用金额，并采用当前语言的标签。
+     * The budget column and downloaded file use the same summary, listing the estimated used amount and the
+     * available amount in the same order, labeled in the current language.
      */
     const providerBudget = (provider: Provider) =>
         `${t("used")} ${provider.budget.estimatedUsedUsd} · ${t("available")} ${provider.budget.availableUsd}`;

@@ -8,13 +8,15 @@ import { expect, test } from "vitest";
 import platform from "../schemas/platform-v1.schema.json" with { type: "json" };
 import { parseContract, serializeContract, validateSchema } from "../src/index.js";
 
-// OpenAPI 文档是 YAML，须用解析器读取而非 JSON.parse；prettier 重排的尾部逗号会破坏 JSON 解析。
+// The OpenAPI document is YAML and must be read with a parser rather than JSON.parse; trailing commas
+// reformatted by prettier would break JSON parsing.
 const api = (await SwaggerParser.parse(fileURLToPath(new URL("../openapi/platform.yaml", import.meta.url)))) as any;
 const ajv = new Ajv2020({ strict: true, allErrors: true });
 addFormats.default(ajv);
 ajv.addSchema(platform);
 const apiId = "https://veriq.dev/openapi/platform.yaml";
-// 严格模式的 Ajv 通过 JSON Schema 的 $defs 加载组件模式，只重定位指向本地 OpenAPI 组件的引用。
+// Strict-mode Ajv loads component schemas through JSON Schema $defs, only relocating references that point to
+// local OpenAPI components.
 const definitions = JSON.parse(
     JSON.stringify(api.components.schemas, (key, value: unknown) =>
         key === "$ref" && typeof value === "string" ? value.replace(/^#\/components\/schemas\//, "#/$defs/") : value,
@@ -35,7 +37,8 @@ test("temporary dataset queries accept exactly one explicit snapshot or saved dr
 });
 
 /**
- * 每个公开组件独立执行同样的严格编译检查并保留默认超时，避免把整个 API 组件集合塞入一个用例的总预算。
+ * Each public component independently runs the same strict compilation check and keeps the default timeout,
+ * avoiding stuffing the entire API component set into one test's total budget.
  */
 test.each(Object.keys(definitions))("API component %s compiles with strict JSON Schema validation", (name) => {
     expect(ajv.getSchema(`${apiId}#/$defs/${name}`)).toBeTypeOf("function");
@@ -50,7 +53,8 @@ test("draft updates require revision and typed resource documents", () => {
 });
 
 /**
- * 当前页资源头兼容旧客户端字段，静态条目数只允许出现在静态数据集中，远程来源不提供猜测的计数。
+ * The current-page resource header is compatible with legacy client fields; static entry counts may appear only
+ * in static datasets, and remote sources do not provide a guessed count.
  */
 test("dataset summaries distinguish known static size from dynamic HTTP size", () => {
     const id = "00000000-0000-4000-8000-000000000001";
@@ -110,7 +114,8 @@ test("success and error envelopes are strict and carry request correlation", () 
 });
 
 /**
- * 会话列表在同一页兼容旧登录记录和带客户端分类的新记录，严格拒绝误传的原始客户端信息及非法枚举。
+ * The session list accommodates legacy login records and new records with client classification on the same page,
+ * strictly rejecting mistakenly supplied raw client information and invalid enums.
  */
 test("account session summaries accept optional metadata and reject sensitive extras", () => {
     const original = {
@@ -152,7 +157,8 @@ test("account session summaries accept optional metadata and reject sensitive ex
 });
 
 /**
- * 单条吊销必须同时要求员工 Cookie 和 CSRF，目标由路径绑定，成功及授权拒绝沿用平台统一的响应信封。
+ * Single revocation must require both the employee Cookie and CSRF; the target is bound by the path, and success
+ * and authorization denial reuse the platform's unified response envelope.
  */
 test("individual account-session revocation is bodyless and scoped to employee sessions", () => {
     const revoke = api.paths["/api/v1/account/sessions/{sessionId}"]?.delete;
@@ -257,7 +263,8 @@ test("a completed validation job exposes a bound receipt usable by publish", () 
     ).toBe(true);
     const { sourceHash: _, ...unbound } = receipt;
     expect(validate("ValidationReceiptDTO", unbound)).toBe(false);
-    // 服务端回执复用发布请求和响应信封，并且排除任何历史设备标识，以便客户端按来源区分这两种成功证明。
+    // The server receipt reuses the publish request and response envelope and excludes any historical device
+    // identifier, so clients can distinguish the two success proofs by origin.
     const { runtimeId, attemptId, ...common } = receipt;
     const serverReceipt = { ...common, serverCompilationId: id };
     expect(validate("ValidationReceiptDTO", serverReceipt)).toBe(true);
@@ -284,7 +291,8 @@ test("claim, manifest, frozen subject, compiled bundle and files have exact-byte
     expect(operation).toBeDefined();
     const sample = (name: string) => structuredClone(fixtures.find((x: { name: string }) => x.name === name).value);
     const digest = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
-    // 测试按精确字节的摘要把快照、清单和文件放入内存映射，逐项核对契约中的引用是否指向对应字节。
+    // The test places the snapshot, manifest, and files into an in-memory map by exact-byte digest, verifying
+    // item by item whether contract references point to the corresponding bytes.
     const content = new Map<string, string>();
     const store = (schema: string, value: unknown) => {
         const bytes = serializeContract(schema, value);
@@ -358,8 +366,10 @@ test("claim, manifest, frozen subject, compiled bundle and files have exact-byte
 });
 
 /**
- * 执行令牌和维护令牌共享签发入口但不能共享操作范围，严格校验器同时接受完整四项维护权限并拒绝重复、未知和跨用途混合，
- * 避免生成客户端只表达部分维护能力或错误扩大自动化授权。
+ * The execution token and maintenance token share the issuance entry but must not share operation scope; the
+ * strict validator accepts all four maintenance permissions and rejects duplicates, unknown values, and
+ * cross-purpose mixtures, preventing generated clients from expressing only part of the maintenance capability
+ * or wrongly expanding automation authorization.
  */
 test("execution tokens have independent plan scopes and maintenance supports all four operations", () => {
     const id = "11111111-1111-4111-8111-111111111111";
@@ -392,8 +402,10 @@ test("execution tokens have independent plan scopes and maintenance supports all
 });
 
 /**
- * Runtime 能力通过规范引用同时约束公开注册与内部认领的声明，复用跨语言样本检查四组目标和非法字段；这里的 Mac
- * 正例仅证明合同接受，不证明设备具备执行、监督或安装能力。
+ * Runtime capability constrains the declarations of public registration and internal claiming simultaneously
+ * through canonical references, reusing cross-language samples to check the four target groups and invalid
+ * fields; the Mac positive case here only proves contract acceptance, not that the device has execution,
+ * supervision, or installation capability.
  */
 const runtimeCapabilityFixtures: { name: string; value: unknown; valid: boolean }[] = fixtures.filter(
     (sample: { schema: string }) => sample.schema === "RuntimeCapabilitiesV1",
@@ -402,8 +414,9 @@ test.each(runtimeCapabilityFixtures)("OpenAPI runtime capability contract: $name
     expect(validate("RuntimeCapabilitiesV1", value)).toBe(valid);
 });
 
-// 停止范围只描述客户端声明的保证边界，旧请求可以继续省略该字段，但显式空值和未知字符串必须由共同的正式合同拒绝以防传播
-// 错误事实。
+// The stop scope only describes the guarantee boundary declared by the client; legacy requests may still omit the
+// field, but explicit null and unknown strings must be rejected by the shared formal contract to prevent
+// propagating wrong facts.
 test("reconciliation accepts only explicit known scopes and retains legacy omission", () => {
     const value = {
         fencingToken: 1,

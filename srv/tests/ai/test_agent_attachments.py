@@ -1,4 +1,7 @@
-"""通过公开契约、真实员工会话和本机模型协议检查附件准入、供应商消息映射与历史内容隔离。"""
+"""Check attachment admission, provider message mapping, and history content isolation.
+
+Use the public contract, real employee sessions, and the local model protocol.
+"""
 
 import base64
 import json
@@ -22,12 +25,19 @@ PNG_DATA = (
 
 
 def _file(name, media_type, data):
-    """从原始字节构造标准 Base64 请求，避免测试依赖浏览器的 MIME 推断并对出站文件执行逐字节核对。"""
+    """Construct a standard Base64 request from raw bytes.
+
+    Avoid dependence on browser MIME inference and verify outbound files byte for byte.
+    """
     return {"name": name, "mediaType": media_type, "dataBase64": base64.b64encode(data).decode()}
 
 
 def _decode_upload(call, adapter):
-    """在协议请求中核对图像的真实字节，然后返回独立文本块承载的上下文，供调用者验证附件内容而非附件名。"""
+    """Verify the image's real bytes in the protocol request.
+
+    Return the context carried by an independent text block so callers check attachment content rather than
+    file names.
+    """
     parts = call["body"]["messages"][-1]["content"]
     if adapter == "ANTHROPIC":
         assert parts[1]["source"] == {"type": "base64", "media_type": "image/png", "data": PNG_DATA}
@@ -37,7 +47,10 @@ def _decode_upload(call, adapter):
 
 
 def test_attachment_only_turn_requires_a_nonempty_file_list():
-    """只发文件仍属于有效对话输入，空正文与空文件列表的组合则不能创建任何一次付费的模型请求。"""
+    """A file-only turn is still valid conversation input.
+
+    An empty body combined with an empty file list cannot create any paid model request.
+    """
     request = {"requestId": str(uuid4()), "text": ""}
     valid_file = _file("plan.md", "text/markdown", b"Plan")
     validate_api("AgentTurnSubmit", {**request, "attachments": [valid_file]})
@@ -50,7 +63,11 @@ def test_attachment_only_turn_requires_a_nonempty_file_list():
 
 
 def test_decoded_text_limit_and_image_integrity_are_checked():
-    """校验单轮文本总量，拒绝二进制伪装成文本、损坏的像素容器以及试图把文件名变成目录地址的提交。"""
+    """Validate the total text amount per turn.
+
+    Reject binaries disguised as text, corrupt pixel containers, and submissions trying to turn file names
+    into directory addresses.
+    """
     large = b"X" * TEXT_ATTACHMENT_LIMIT
     files = [_file("full.txt", "text/plain", large), _file("extra.csv", "text/csv", b"Id")]
     with pytest.raises(Problem) as too_large:
@@ -75,7 +92,10 @@ def test_decoded_text_limit_and_image_integrity_are_checked():
 
 
 def _stream_events(adapter):
-    """为两种官方流式协议分别提供可结束的一段正文，使用真实 SDK 消费事件并核对完整消息序列。"""
+    """Provide a terminating passage of text for both official streaming protocols.
+
+    Use the real SDK to consume events and check the complete message sequence.
+    """
     if adapter == "OPENAI_COMPATIBLE":
         return [
             {
@@ -121,7 +141,10 @@ def _stream_events(adapter):
 @pytest.mark.parametrize("adapter", ["OPENAI_COMPATIBLE", "ANTHROPIC"])
 @pytest.mark.parametrize("streamed", [False, True])
 async def test_gateway_encodes_images_for_native_sdk(adapter, streamed):
-    """穿过真实 SDK 把同一个内存图片及其文本描述发往本机协议服务，图像用量在调用前单独计入输入上界。"""
+    """Send the same in-memory image and text description to the local protocol service through the real SDK.
+
+    Image usage is counted separately in the input upper bound before the call.
+    """
     files = read_attachments([_file("diagram.png", "image/png", base64.b64decode(PNG_DATA))])
     text_context = DraftContext({"attachments": files.materials}, {"type": "object"}, 64)
     image_context = DraftContext(text_context.context, text_context.schema, 64, images=files.images)
@@ -136,11 +159,18 @@ async def test_gateway_encodes_images_for_native_sdk(adapter, streamed):
             received = []
 
             async def capture(text):
-                """收集真实 SDK 回调的正文增量，核对带图片的模型请求仍在收到结果时立即推进当前轮次界面。"""
+                """Collect text deltas from the real SDK callback.
+
+                Verify that a model request with an image still advances the current turn interface as soon as
+                results arrive.
+                """
                 received.append(text)
 
             async def reject_tool(name, arguments):
-                """夹具只发送文本回复，因此任何工具调用都视为协议回归，报告意外的工具标识与参数名称。"""
+                """The fixture sends only text replies, so any tool call counts as a protocol regression.
+
+                Report the unexpected tool name and argument names.
+                """
                 pytest.fail(f"Unexpected tool call {name}: {list(arguments)}")
 
             result = await gateway.generate_agent_stream(
@@ -156,7 +186,10 @@ async def test_gateway_encodes_images_for_native_sdk(adapter, streamed):
 
 @pytest.mark.parametrize("adapter", ["OPENAI_COMPATIBLE", "ANTHROPIC"])
 async def test_attachment_text_and_image_reach_provider_and_replay_is_content_bound(site, adapter):
-    """本轮文件以文本上下文或原生图像块送出，历史只返回名称类型大小，并阻断修改文件后重用一次调用编号。"""
+    """Send this turn's files as text context or native image blocks.
+
+    History returns only name, type, and size, and reusing a call identifier after modifying a file is blocked.
+    """
     c, _ = site
     workspace = await _scope(c)
     async with emulator() as model:
@@ -205,7 +238,11 @@ async def test_attachment_text_and_image_reach_provider_and_replay_is_content_bo
 
 
 async def test_attachment_upload_rejects_wrong_session_and_unsupported_vision(site):
-    """图片能力未开通时拒绝发送，而且同空间另一个编辑者不能利用附件入口访问所有者的私有会话。"""
+    """Reject sending when image capability is unavailable.
+
+    Another editor in the same workspace cannot use the attachment entry point to reach the owner's private
+    session.
+    """
     c, _ = site
     workspace = await _scope(c)
     member_id = await new_member(c, workspace, role="EDITOR")

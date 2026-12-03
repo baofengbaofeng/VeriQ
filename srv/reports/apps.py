@@ -1,10 +1,16 @@
-"""报告应用登记离线导入、上传和制品的持久化映射，为报告接口及物理清理保留明确的数据所有者。"""
+"""The reports app registers persistence mappings for offline imports, uploads, and artifacts.
+
+It keeps a clear data owner for report endpoints and physical cleanup.
+"""
 
 from django.apps import AppConfig
 
 
 class ReportsConfig(AppConfig):
-    """报告模型使用此应用标签以供查找，上传记录及制品的生命周期由报告域的持久化边界接管。"""
+    """Report models use this app label for lookup.
+
+    Upload records and artifact lifecycles are owned by the reports domain's persistence boundary.
+    """
 
     name = "srv.reports"
     label = "veriq_reports"

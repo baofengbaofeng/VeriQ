@@ -1,6 +1,7 @@
 /**
- * 执行计划、外部调度和受限服务令牌的中英文文案只描述现有操作及状态，不引入内部定时器；用途枚举、维护路径和计划标识继续
- * 原样提交，语言切换不会更换当前请求归属。
+ * The Chinese/English strings for execution plans, external scheduling, and restricted service tokens describe only
+ * existing operations and states and introduce no internal timers; purpose enums, maintenance paths, and plan IDs
+ * continue to be submitted verbatim, and switching language does not change the current request ownership.
  */
 export const plansMessages: Record<string, readonly [string, string]> = {
     "Search service accounts": ["搜索服务账号", "Search service accounts"],

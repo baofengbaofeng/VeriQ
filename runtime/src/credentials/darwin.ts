@@ -2,16 +2,20 @@ import type { RuntimeDistribution } from "../distribution/runtime.ts";
 import { VaultHelperBackend } from "./helper.ts";
 
 /**
- * Mac 后端复用既有正式文件型 Keychain helper 与同一有限 V1 协议，辅助程序只能来自严格 Mac 库存授予的私有能力；
- * 业务档案不能指定程序、钥匙串路径、交互解锁或开发故障目标。
- * 原 helper 保留 ACL、锁定、同值恢复和提交不确定语义，构造后端不会立即访问实际钥匙串，真实操作仅在后续明确业务请求中发
- * 生。
+ * The Mac backend reuses the existing formal file-based Keychain helper and the same bounded V1 protocol, and the
+ * helper program can only come from the private capability granted by the strict Mac inventory; a business profile
+ * cannot specify a program, keychain path, interactive unlock, or development fault target.
+ * The original helper retains ACL, locking, same-value restore, and uncertain-commit semantics; constructing the
+ * backend does not immediately access the actual keychain, and real operations happen only in a subsequent explicit
+ * business request.
  */
 export class DarwinVaultBackend extends VaultHelperBackend {
     /**
-     * 目标检查先于取有限 helper 能力，非 Mac 宿主无法借本包装选择另一个系统后端；期限和观察回调仍遵守已有五秒上限及无秘
-     * 密生命周期输出，失败不自动降级为明文存储。
-     * 本函数没有 shell、命令参数或环境搜索入口，也不触发原生钥匙串自测或默认信任修改。
+     * The target check precedes obtaining the bounded helper capability, and a non-Mac host cannot use this wrapper to
+     * choose another system backend; the deadline and observation callback still obey the existing five-second limit
+     * and secret-free lifecycle output, and failure does not automatically degrade to plaintext storage.
+     * This function has no shell, command argument, or environment search entry, and does not trigger a native keychain
+     * self-test or modify default trust.
      */
     constructor(distribution: RuntimeDistribution, options: ConstructorParameters<typeof VaultHelperBackend>[1] = {}) {
         if (process.platform !== "darwin") throw new Error("VAULT_PLATFORM_UNSUPPORTED");

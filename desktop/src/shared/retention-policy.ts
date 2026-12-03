@@ -5,8 +5,9 @@ export {
 } from "@veriq/runtime/local-retention";
 
 /**
- * 本机维护结果只包含实际有界计数与后续批次提示，renderer 不接受后端附带任意文件路径或原始异常作为展示材料；retained 表
- * 示未满足年龄、上传或停止条件的候选，不能用零退休推断没有缓存或报告。
+ * Local maintenance results contain only actual bounded counters and a next-batch hint; the renderer does not accept
+ * arbitrary file paths or raw exceptions from the backend as display material. retained means candidates that did not
+ * meet the age, upload, or stop conditions, and zero retirements cannot imply there are no caches or reports.
  */
 export interface LocalRetentionOutcome {
     examinedRuns: number;
@@ -18,8 +19,9 @@ export interface LocalRetentionOutcome {
 }
 
 /**
- * 返回值也要做有限结构核验后再进入用户结果表，协议失败不能用空计数假装维护成功；这个校验发生在持久操作之后，因此失败提
- * 示必须保留不确定性，不能向用户承诺原生操作已经撤销。
+ * Return values also undergo bounded structural verification before entering the user result table, and a protocol
+ * failure cannot use empty counters to pretend maintenance succeeded. This check happens after persistent operations,
+ * so a failure message must preserve uncertainty and cannot promise the user that native operations were rolled back.
  */
 export function parseLocalRetentionOutcome(input: unknown): LocalRetentionOutcome {
     if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("LOCAL_RETENTION_RESULT_INVALID");

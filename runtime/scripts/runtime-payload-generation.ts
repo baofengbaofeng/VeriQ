@@ -20,8 +20,10 @@ const core = [
     "graph",
 ];
 /**
- * 固定源码清单只从当前模块 URL 与实际 contracts 入口相邻位置定位宿主字节，配方永远不能指定任意宿主路径；仓库相对键保持
- * 审核合同中的二十项身份，即使共享依赖来自工作区实际模块位置也不改变来源含义。
+ * The fixed source inventory locates host bytes only from the current module URL and the location
+ * adjacent to the actual contracts entry; a recipe can never specify an arbitrary host path. The
+ * repository-relative keys keep the twenty identities in the review contract unchanged, even when
+ * a shared dependency comes from its actual workspace module location.
  */
 export const GENERATOR_SOURCES: readonly Readonly<{ path: string; url: string }>[] = Object.freeze(
     [
@@ -51,14 +53,18 @@ export const GENERATOR_SOURCES: readonly Readonly<{ path: string; url: string }>
 );
 
 /**
- * 源码绑定结果保留真正读取的固定源码事实与收尾复验动作，所有生成模板和清单只能引用这些已匹配的 Ref；此受控 checkout 一
- * 致性不认证宿主已加载机器指令或第三方包，实际来源构建仍交后续 CI 验证。
+ * The source-binding result preserves the fixed source facts actually read and the final recheck
+ * action; every generation template and manifest may reference only these matched Refs. This
+ * controlled checkout consistency does not certify machine instructions already loaded by the host
+ * or third-party packages, and the actual source build is still left to later CI verification.
  */
 export type GeneratorBinding = Readonly<{ files: readonly Ref[]; finish: () => Promise<void> }>;
 
 /**
- * 生成之前必须同时匹配独立 SourceBinding、输入根源码副本与实际宿主固定源码，结束时再观察并重读同一集合；同步伪造输入副
- * 本和全部自报摘要也不能使与本次生成器不同的代码获得候选来源身份。
+ * Before generation, the independent SourceBinding, the input-root source copy, and the actual
+ * host fixed sources must all match; at the end the same set is observed and reread. Synchronously
+ * forging an input copy and all self-reported digests still cannot give candidate source identity
+ * to code different from this generator.
  */
 export async function bindGeneratorSources(
     report: InputInspection,

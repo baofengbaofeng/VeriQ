@@ -1,5 +1,6 @@
 /**
- * TailAdmin 顶栏通知结构使用原有可访问对话框与按钮，内容区独立滚动，每条查看和快捷操作分别接收焦点。
+ * The TailAdmin top-bar notification structure uses the existing accessible dialog and buttons; the content area
+ * scrolls independently, and each item's view and quick actions receive focus separately.
  */
 import { useId, useRef } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -12,7 +13,8 @@ import { MarkInboxRead, NoticeActions, NoticeSummary, NoticeTime, noticeTitle } 
 import "./notifications.css";
 
 /**
- * 打开时读取收件箱而不写入已读，关闭恢复焦点；点击后续业务入口时将焦点交给新的路由或 Agent 抽屉。
+ * Opening reads the inbox without writing read state, and closing restores focus; when following a business entry,
+ * focus passes to the new route or Agent drawer.
  */
 export function NotificationBell() {
     useAppLocale();
@@ -58,7 +60,8 @@ export function NotificationBell() {
                     onInteractOutside={(event) => {
                         const target = event.detail.originalEvent.target;
                         if (target instanceof Element && target.closest(".vq-operation-result")) {
-                            // 共享结果弹窗暂取焦点，关闭后归还给通知的原操作，列表依据服务端最新回执重新读取。
+                            // The shared result dialog takes focus temporarily; on close it returns to the
+                            // notification's original action, and the list re-reads from the server's latest receipt.
                             event.preventDefault();
                         }
                     }}

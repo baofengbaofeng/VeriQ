@@ -1,5 +1,6 @@
 /**
- * 按用例固定的别名读取已经加载的静态文档，仅解析查询参数里的显式绑定；返回值保持原有 JSON 字面类型和内容。
+ * Reads already-loaded static documents by aliases fixed to the case, resolving only explicit bindings in query
+ * parameters; return values keep their original JSON literal types and content.
  */
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -18,7 +19,8 @@ import {
 } from "@veriq/contracts";
 
 /**
- * 每次读取接收当前断言展开后的参数与取消信号，使运行时按执行阶段解析预期值，并将错误交给统一结果路径。
+ * Each read receives the parameters and cancellation signal of the currently expanded assertion, so the runtime
+ * resolves expected values by execution phase and routes errors to the unified result path.
  */
 export interface DatasetResolver {
     read(
@@ -31,14 +33,16 @@ export interface DatasetResolver {
 }
 
 /**
- * 每次开启一个独立且可关闭的采样阶段，清除本阶段全部映射行并中断未完成读取后，任何后续读取均被拒绝。
+ * Each time an independent and closable sampling phase is opened; after clearing all mapped rows in this phase and
+ * interrupting unfinished reads, any subsequent read is rejected.
  */
 export interface DatasetPhase extends DatasetResolver {
     close(): void;
 }
 
 /**
- * 调用者完成版本闭包与文档校验后注入数据；树按父键读取，稳定排序只作用于返回的兄弟节点，不修改冻结行。
+ * The caller injects data after completing version closure and document validation; trees are read by parent key,
+ * and stable ordering applies only to returned siblings without modifying frozen rows.
  */
 export function staticDatasetResolver(documents: ReadonlyMap<string, DatasetDocument>): DatasetResolver {
     return {
@@ -97,7 +101,8 @@ function evaluate(doc: DatasetDocument, q: DatasetQuery, parameters: JsonObject)
 }
 
 /**
- * 平台读取回调只接收已经求值的实参和固定版本，协议没有传递地址、认证头或其它调用方自选连接属性的位置。
+ * The platform read callback receives only already-evaluated arguments and a fixed version; the protocol has no
+ * place to pass addresses, authentication headers, or other caller-chosen connection attributes.
  */
 export type HttpDatasetReader = (
     versionId: string,
@@ -106,7 +111,8 @@ export type HttpDatasetReader = (
 ) => Promise<HttpDatasetResponse>;
 
 /**
- * 一个执行上下文绑定单次 Attempt，每个步骤在进入自己的前后断言时创建阶段；同阶段共享整组映射行，再执行各自查询。
+ * One execution context binds a single Attempt; each step creates a phase when entering its own before/after
+ * assertions; the same phase shares the whole set of mapped rows before executing its own queries.
  */
 export function connectedDatasetResolver(
     documents: ReadonlyMap<string, DatasetDocument>,

@@ -1,4 +1,7 @@
-"""浏览器 SSO 用例覆盖真实站点的适配器注册、环境冻结、事件证明和受保护证据路径。"""
+"""Browser SSO cases cover adapter registration, environment freezing, event proof.
+
+Protected evidence paths on the real site.
+"""
 
 import json
 from hashlib import sha256
@@ -19,7 +22,10 @@ from srv.reports.artifact_orm import store_native_artifact
 
 
 async def _authenticated_site(site):
-    """安装及登录用于建立真实平台会话，历史引导响应多出的 createdAt 与本次被测接口的契约无关。"""
+    """Installation and login establish a real platform session.
+
+    The extra createdAt in the legacy bootstrap response is unrelated to the contract of the endpoint under test.
+    """
     c, db = site
     async with httpx.AsyncClient(
         base_url=c.base_url, headers=c.headers, cookies=c.cookies
@@ -35,7 +41,10 @@ async def _authenticated_site(site):
 async def test_sso_environment_preview_enforces_origin_scope_and_separate_fixture_identity(
     site, variant
 ):
-    """通过真实注册和发布预览核对冻结环境授权，避免只对浏览器运行时断言身份站点和夹具边界。"""
+    """Verify frozen-environment authorization through real registration and publish preview.
+
+    Avoiding asserting identity-site and fixture boundaries only at browser runtime.
+    """
     c, _ = await _authenticated_site(site)
     ws = await workspace(c)
     base = f"/api/v1/workspaces/{ws}"
@@ -89,7 +98,11 @@ async def test_sso_environment_preview_enforces_origin_scope_and_separate_fixtur
 
 @pytest.mark.parametrize("sso_selected", [True, False])
 async def test_sso_execution_evidence_is_bound_to_the_selected_frozen_role(site, sso_selected):
-    """按真实租约向冻结角色提交事件和原始制品，核对所选角色的单点登录配置如何决定上传权限和历史认证结果。"""
+    """Submit events and raw artifacts to the frozen role under a real lease.
+
+    Verifying how the selected role's SSO configuration determines upload permission and historical authentication
+    results.
+    """
     c, db = await _authenticated_site(site)
     ws = await workspace(c)
     await queued_browser_jobs(c, db, ws, 1)

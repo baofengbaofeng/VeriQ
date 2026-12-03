@@ -3,8 +3,10 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 
 /**
- * 后台入口在任何私有档案访问前执行独立 Node 检查，使用真实子进程注入版本事实可区分兼容门槛与随后缺档案参数的失败；这些
- * 合成版本不代表安装另一份 Node 或完成该版本端到端验收，Electron 同版本也必须停在兼容检查。
+ * The background entry performs an independent Node check before any private profile access, and injecting version
+ * facts through a real child process distinguishes the compatibility threshold from the subsequent missing-profile
+ * argument failure; these synthetic versions do not mean another Node is installed or that this version passed
+ * end-to-end acceptance, and Electron with the same version must also stop at the compatibility check.
  */
 test("agent entry accepts stable Node24 and rejects Electron before profile access", () => {
     for (const [node, electron, expected] of [

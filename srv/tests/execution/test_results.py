@@ -170,7 +170,8 @@ def cleanup_event():
 
 @pytest.mark.parametrize("business", ["FAILED", "ERROR", "INCOMPLETE", "CANCELLED", "SKIPPED"])
 def test_post_step_business_failure_is_never_reduced_to_pass(business):
-    # 模拟步骤全部通过后才收到非通过业务结果，验证归约的最终结果和业务状态都保留该结束事件的原结果。
+    # Simulate receiving a non-passing business result after all steps pass; verify both the reduced final
+    # result and business state retain the original result of the finish event.
     result = canonical_case(
         [expected_step()],
         [
@@ -564,7 +565,10 @@ def test_nested_query_error_cannot_skip_outside_a_continuing_flow(use_assertion)
 
 
 def test_lifecycle_requires_only_matching_cleanup_and_keeps_business_failure():
-    """验证结果归并只接受与业务结局匹配的清理分支，区分准备失败与清理失败，同时拒绝来自其它分支的执行事件。"""
+    """Verify result reduction accepts only the cleanup branch matching the business outcome.
+
+    Distinguish preparation failure from cleanup failure and reject execution events from other branches.
+    """
     plan = {
         "steps": [
             expected_step("prepare", 0, phase="PREPARE"),
@@ -596,7 +600,11 @@ def test_lifecycle_requires_only_matching_cleanup_and_keeps_business_failure():
 
 
 def test_cooperative_cancellation_requires_declared_cleanup():
-    """验证真实取消状态允许业务步骤不完整，但声明的取消清理分支仍须提供独立执行证据，缺失证据时拒绝归并。"""
+    """Verify that a real cancellation state allows incomplete business steps.
+
+    The declared cancellation-cleanup branch must still provide independent execution evidence; without it,
+    reduction is refused.
+    """
     plan = {
         "steps": [
             expected_step("main", 0),

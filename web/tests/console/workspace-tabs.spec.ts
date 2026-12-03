@@ -1,5 +1,6 @@
 /**
- * 设置页使用真实工作区和停用的模型提供方，验证键盘、浏览器历史与服务端权限，不发起收费的模型调用。
+ * The settings page uses a real workspace and a disabled model provider to verify keyboard, browser history,
+ * and server permissions, without initiating a billable model call.
  */
 import { randomUUID } from "node:crypto";
 import { expect, type APIResponse, type Locator, type Page } from "@playwright/test";
@@ -8,7 +9,8 @@ import { installed } from "../support/install-console";
 import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
 
 /**
- * 测量已渲染的品牌图片和导航文字，逐项核对实际字形没有换行，也没有越过交互区域或侧栏的横向边界。
+ * Measure the rendered brand image and navigation text, checking item by item that actual glyphs neither wrap
+ * nor cross the interaction area or the sidebar's horizontal boundary.
  */
 async function expectCompactSidebar(sidebar: Locator) {
     const logo = sidebar.locator(".vq-sidebar-header img:visible");
@@ -47,7 +49,8 @@ async function expectCompactSidebar(sidebar: Locator) {
 }
 
 /**
- * 在两档桌面字号与两种语言下核对侧栏的布局，通过菜单进入原有路由，并保留目标页面名称及路径说明。
+ * Check the sidebar layout at two desktop font sizes and in two languages, enter existing routes through the
+ * menu, and retain the target page name and path description.
  */
 test("desktop sidebar keeps its compact width and concise authoring links", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -94,7 +97,8 @@ test("desktop sidebar keeps its compact width and concise authoring links", asyn
 });
 
 /**
- * 使用工作区实际详情写入和归档响应检查确认弹窗，关闭结果后检查名称与只读状态已刷新到页面。
+ * Check the confirmation dialog with the workspace's actual detail writes and archive responses; after
+ * closing the result, check that the name and read-only state have refreshed on the page.
  */
 test("Workspace overview shows metadata, copy feedback and acknowledged changes", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -242,7 +246,8 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
 });
 
 /**
- * 重命名结果已确认且详情已更新时，故意延迟工作区目录回读，核对归档入口状态和刷新结束后的键盘焦点。
+ * When the rename result is confirmed and details updated, deliberately delay the workspace directory
+ * read-back, checking the archive entry state and keyboard focus after the refresh ends.
  */
 test("Workspace archive waits for the acknowledged rename to finish refreshing", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -291,7 +296,8 @@ test("Workspace archive waits for the acknowledged rename to finish refreshing",
 });
 
 /**
- * 在桌面最小支持宽度核对两个表格的工具栏和菜单字号，并通过键盘退出嵌套菜单，检查焦点逐级返回。
+ * At the minimum supported desktop width, check the two tables' toolbar and menu font sizes, exit the nested
+ * menu by keyboard, and check that focus returns level by level.
  */
 test("Workspace lists group tools and keyboard filters in both languages", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -392,7 +398,8 @@ test("Workspace lists group tools and keyboard filters in both languages", async
 });
 
 /**
- * 只观察两个工作区身份摘要接口，避免把同一路由下正常的资源或成员请求误认为敏感面板已经在后台挂载。
+ * Observe only the two workspace identity summary endpoints, avoiding mistaking normal resource or member
+ * requests on the same route for a sensitive panel already mounted in the background.
  */
 function observeIdentityRequests(page: Page) {
     const paths: string[] = [];
@@ -404,8 +411,11 @@ function observeIdentityRequests(page: Page) {
 }
 
 /**
- * 执行环境作为普通资源页刷新时不请求凭证摘要，从草稿身份入口转到工作区设置后才加载数据库中的认证配置。
- * 关闭敏感表单所属页签后再次进入，浏览器内先前未提交的令牌必须清空。
+ * Refreshing the execution environment as an ordinary resource page does not request the credential summary;
+ * only after moving from the draft identity entry to workspace settings is the database authentication
+ * configuration loaded.
+ * After closing the tab owning the sensitive form and entering again, any previously unsubmitted token in the
+ * browser must be cleared.
  */
 test("execution environments link to Workspace authentication and credentials", async ({ page }) => {
     await installed(page);
@@ -499,7 +509,8 @@ test("execution environments link to Workspace authentication and credentials", 
 });
 
 /**
- * 使用真实邀请建立只读成员，直接打开身份页签再刷新，确认两次进入均不会发起认证与凭证摘要请求。
+ * Establish a read-only member with a real invitation, open the identity tab directly and then refresh,
+ * confirming neither entry initiates authentication or credential-summary requests.
  */
 test("Workspace viewers can open the credential tab without loading identity summaries", async ({ page, browser }) => {
     await installed(page);
@@ -588,8 +599,10 @@ test("Workspace viewers can open the credential tab without loading identity sum
 });
 
 /**
- * 用工作区设置的目录、写入表单与确认弹窗完成停用提供方的维护，并核对独立 AI 页只消费同一份已保存配置。
- * 键盘和浏览器历史检查使用支持的桌面宽度；切换工作区后只允许保留服务端已保存的字段。
+ * Use the workspace settings directory, write forms, and confirmation dialog to maintain a disabled provider,
+ * and verify that the separate AI page consumes only the same saved configuration.
+ * Keyboard and browser-history checks use a supported desktop width; after switching workspaces, only
+ * server-saved fields may be retained.
  */
 test("workspace settings tabs isolate member management and provider configuration", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -633,7 +646,8 @@ test("workspace settings tabs isolate member management and provider configurati
         page.getByRole("tabpanel", { name: "Members" }).getByRole("button", { name: "Invite a member" }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Rename Workspace" })).toHaveCount(0);
-    // 同一浏览器任务内连续激活三个真实标签，模拟路由提交延后时，最后一次选择仍须写入地址和实际面板。
+    // Activate three real tabs in a row within the same browser task; when route commits are delayed, the
+    // last selection must still write to the address and the actual panel.
     await tabs.evaluate((list) => {
         const buttons = Array.from(list.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
         for (const label of ["Basic information", "AI providers", "Members"]) {
@@ -734,7 +748,8 @@ test("workspace settings tabs isolate member management and provider configurati
     await page.keyboard.press("Escape");
     const aiPicker = page.getByRole("combobox", { name: "Provider", exact: true });
     /*
-     * 按服务端列表对应的原始标识核对选中项，再验证触发器显示相同名称且下拉选项确实处于选中状态。
+     * Verify the selected item by the original identifier corresponding to the server list, then verify that
+     * the trigger shows the same name and the dropdown option is genuinely selected.
      */
     const expectSelectedProvider = async (id: string, name: string) => {
         const listed = await page.request.get(providerPath);
@@ -796,8 +811,10 @@ test("workspace settings tabs isolate member management and provider configurati
     await expect(dialog).toBeHidden();
     await expect(nameField).toHaveValue("Updated UI provider");
 
-    // 保留服务端列表的真实响应，延后浏览器收到它的时机，以检查删除确认期间仍显示原编辑对象且禁止重复提交。
-    // 等新目录加载完后应清空被删记录的表单，AI 页从剩余目录重新选中唯一可用的已保存项。
+    // Preserve the real response of the server list and delay when the browser receives it, to check that
+    // the original edited object still shows during delete confirmation and duplicate submission is blocked.
+    // After the new directory loads, the deleted record's form should clear, and the AI page reselects the
+    // only available saved item from the remaining directory.
     let release!: () => void;
     const barrier = new Promise<void>((resolve) => {
         release = resolve;
@@ -837,7 +854,9 @@ test("workspace settings tabs isolate member management and provider configurati
         await expect(
             page.locator(".vq-ai-form").getByRole("button", { name: "Delete provider", includeHidden: true }),
         ).toBeDisabled();
-        // 确认弹窗打开时背景仍然绘制，但从无障碍树隐藏；这里只读取背景文本和字段值，不操作背景控件。
+        // When the confirmation dialog is open the background is still painted but hidden from the
+        // accessibility tree; here only background text and field values are read, and background controls
+        // are not operated.
         await expect(page.getByText("Updated UI provider", { exact: true })).toBeVisible();
         await expect(page.locator(".vq-ai-form").getByLabel(/^\*?\s*Name$/)).toHaveValue("Updated UI provider");
     } finally {

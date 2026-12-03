@@ -1,4 +1,4 @@
-"""在连接前验证测试库配置和清理授权。"""
+"""Validate the test database configuration and cleanup authorization before connecting."""
 
 from contextlib import nullcontext
 import json
@@ -37,7 +37,10 @@ def test_non_test_database_is_rejected(tmp_path):
 
 
 async def test_unknown_table_blocks_the_entire_reset(monkeypatch):
-    """让安全检查发现冻结清单外的表，核对同一连接只执行库名和表名查询。"""
+    """Make the safety check find a table outside the frozen list.
+
+    Verify that the same connection executes only database-name and table-name queries.
+    """
     settings = Settings(
         database_url="mysql://test@reset-test.invalid/veriq_test",
         public_url="http://127.0.0.1:18889",

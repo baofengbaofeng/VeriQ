@@ -4,7 +4,10 @@ type Desktop = Awaited<ReturnType<typeof _electron.launch>>;
 type DesktopPage = Awaited<ReturnType<Desktop["firstWindow"]>>;
 
 /**
- * 安装验收以夹具 HTTP 驱动替代系统浏览器进程，仍通过真实宿主 PKCE、回环回调和平台 OAuth 鉴权，页面不接收口令或令牌。
+ * Acceptance replaces the system browser process with a fixture HTTP driver.
+ *
+ * It still uses real host PKCE, loopback callback, and platform OAuth authentication; the page receives neither
+ * passwords nor tokens.
  */
 export async function signInDesktop(electron: Desktop, page: DesktopPage): Promise<void> {
     await electron.evaluate(({ shell }) => {

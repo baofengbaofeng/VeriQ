@@ -1,4 +1,7 @@
-"""验证 MCP 对敏感文档返回受权编辑入口，对环境摘要另行限制角色键和可返回内容的总字节数。"""
+"""Verify that MCP returns an authorized edit entry point for sensitive documents.
+
+Separately limit role keys and total returnable bytes for environment summaries.
+"""
 
 import pytest
 
@@ -14,7 +17,10 @@ from srv.mcp_api.resources import _content_view
     ],
 )
 def test_sensitive_contents_are_wholly_withheld(document):
-    """针对数据集、流程和夹具逐项核对敏感正文完全省略，同时保留有权限的员工可以使用的平台编辑入口。"""
+    """Verify item by item for datasets, flows, and fixtures that sensitive bodies are omitted entirely.
+
+    Retain the platform edit entry point authorized employees can use.
+    """
     url = "https://veriq.example/resources"
     assert _content_view(document, url) == {
         "contentStatus": "OMITTED_SENSITIVE",
@@ -23,7 +29,10 @@ def test_sensitive_contents_are_wholly_withheld(document):
 
 
 def test_environment_view_only_retains_role_keys():
-    """从包含角色凭据及环境地址的示例文档生成摘要，核对模型只能获得选择环境所需的角色键和入口。"""
+    """Generate a summary from a sample document containing role credentials and environment addresses.
+
+    Verify that the model receives only the role keys and entry point needed to select the environment.
+    """
     content = {
         "kind": "ENVIRONMENT",
         "document": {
@@ -39,7 +48,10 @@ def test_environment_view_only_retains_role_keys():
 
 
 def test_over_budget_environment_does_not_project_an_unbounded_role_list():
-    """生成包含大量角色键的环境以超过响应字节上限，核对投影省略全部角色并仍返回可用编辑链接。"""
+    """Generate an environment with many role keys to exceed the response byte limit.
+
+    Verify that the projection omits all roles while still returning a usable edit link.
+    """
     value = {
         "kind": "ENVIRONMENT",
         "document": {"roles": [{"roleKey": str(index)} for index in range(3600)]},

@@ -8,8 +8,10 @@ import { canonicalBytes } from "@veriq/contracts";
 import { testEngine } from "../../tests/e2e/engine.ts";
 
 /**
- * 候选参数在任何平台夹具启动前必须完整且可校验；自有临时库存只验证选择器的文件完整性与身份拒绝，不含可执行引擎、
- * 不修改生产批准目录，也不依赖历史 work 产物或 renderer 提供版本来绕过库存验证。
+ * Candidate parameters must be complete and verifiable before any platform fixture starts; the owned temporary
+ * inventory verifies only the selector's file integrity and identity rejection, contains no executable engine, does
+ * not modify the production approved directory, and does not rely on historical work artifacts or a renderer
+ * provided version to bypass inventory verification.
  */
 test(
     "trusted engine selection verifies the selected in" + "ventory and rejects incomplete or wrong identities",

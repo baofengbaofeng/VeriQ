@@ -1,4 +1,7 @@
-"""使用安装事务及维护游标清理当前工作区的终结数据，保留仍供授权核验、来源追溯和重放读取的事实。"""
+"""Use the installation transaction and maintenance cursor to clean terminal data in the current workspace.
+
+Facts still needed for authorization checks, provenance tracing, and replay reads are retained.
+"""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -72,13 +75,19 @@ _MODEL_FACTS = {"providerRevision", "inputTokens", "outputTokens", "errorCode", 
 
 
 def _retain(document: dict[str, Any], fields: set[str]) -> dict[str, Any]:
-    """仅投影后续授权、汇总和历史回执仍会读取的字段，把可回收详情与必要的终结事实分开存放。"""
+    """Project only fields later authorization, summaries, and historical receipts still read.
+
+    Reclaimable details are stored separately from necessary terminal facts.
+    """
     return {key: value for key, value in document.items() if key in fields}
 
 
 @dataclass(frozen=True)
 class _Lifecycle:
-    """批次处理携带已核验主体和同一个数据库时钟，并始终以原工作区限定读取、修改以及回执范围。"""
+    """Batch processing carries the verified subject and one database clock.
+
+    Reads, modifications, and receipt scope are always bounded by the original workspace.
+    """
 
     alias: str
     actor: str
@@ -87,18 +96,28 @@ class _Lifecycle:
     settings: Settings
 
     def scoped[Row: PublishedRow](self, model: type[Row]) -> QuerySet[Row]:
-        """按已验证工作区创建维护查询范围，让后续筛选、分页及写入只能触及此次请求允许的记录。"""
+        """Create the maintenance query scope by verified workspace.
+
+        Later filtering, paging, and writes can touch only records allowed for this request.
+        """
         return model.objects.using(self.alias).filter(workspace_id=self.workspace)
 
     def expire_run_analysis(self, run_id: str) -> None:
-        """在源报告确实超过保留期之后清除关联任务的分析缓存，继续保留任务执行状态和来源标识。"""
+        """After the source report truly exceeds retention, clear the related task's analysis cache.
+
+        Task execution state and source IDs are retained.
+        """
         AgentTaskRow.objects.using(self.alias).filter(
             run_id=run_id,
             analysis__isnull=False,
         ).update(analysis=None, updated_by=self.actor)
 
     def online(self, attempt: AttemptRow, budget: int) -> tuple[int, bool, int]:
-        """核对作业、实际容量和夹具均已结束，再以本批剩余预算清理事件与暂存上传，保留必要回执供重放。"""
+        """Check that the job, actual capacity, and fixtures have all ended.
+
+        Clean events and staged uploads within this batch's remaining budget, keeping necessary
+        receipts for replay.
+        """
         held = (
             self.scoped(ResourceLeaseRow)
             .filter(attempt_id=attempt.business_id)
@@ -157,7 +176,11 @@ class _Lifecycle:
         return 1, False, budget - len(selected) - 1
 
     def offline(self, row: OfflineAttemptRow) -> bool:
-        """按维护批次移除符合期限的离线尝试事件，同时让关联运行的缓存分析一并失效，避免继续显示已清理内容。"""
+        """Remove due offline attempt events in the maintenance batch.
+
+        The related run's cached analysis is invalidated too, so cleaned content stops being
+        displayed.
+        """
         if not row.facts.get("metadataExpiredAt"):
             self.scoped(OfflineAttemptRow).filter(pk=row.pk).update(
                 document={**row.document, "events": []},
@@ -175,7 +198,10 @@ class _Lifecycle:
         return True
 
     def export(self, row: BundleRow) -> bool:
-        """检查归档保留期、在途补传、导出预订与独立引用，任一条件仍有效时继续保留对应归档的实际字节。"""
+        """Check archive retention, in-flight reuploads, export reservations, and independent references.
+
+        If any condition remains valid, keep the corresponding archive's physical bytes.
+        """
         artifacts = self.scoped(ArtifactRow)
         manifest = (
             artifacts.filter(sha256=row.manifest_hash, has_content=True)
@@ -229,7 +255,11 @@ class _Lifecycle:
         return True
 
     def upload(self, row: OfflineImportUploadRow) -> bool:
-        """清除超过保留期的暂存传输正文，并复核关联是否已提交，确保仍需读取的正式证据保持可用。"""
+        """Clear staged transfer bodies past retention.
+
+        Recheck whether the association was committed, ensuring formal evidence still to be read
+        stays available.
+        """
         if row.state == "COMPLETE" and not row.has_expired_at:
             return False
         self.scoped(OfflineImportUploadRow).filter(pk=row.pk).update(
@@ -242,7 +272,10 @@ class _Lifecycle:
         return True
 
     def imported(self, row: OfflineImportRow) -> bool:
-        """确认同一导入批次的所有离线尝试均已完成清理后，缩减父导入记录，同时保留重放和审计内容。"""
+        """After confirming all offline attempts in the same import batch are cleaned, shrink the parent import record.
+
+        Replay and audit content are retained.
+        """
         attempts = list(
             self.scoped(OfflineAttemptRow)
             .filter(
@@ -262,7 +295,10 @@ class _Lifecycle:
         return True
 
     def provenance(self, row: CaseExecutionRow) -> bool:
-        """在预算内核对同一执行来源的所有尝试均已清理后缩减详情，留存当前门禁需要查询的来源身份。"""
+        """Within budget, after confirming all attempts from the same execution source are cleaned, shrink details.
+
+        The source identity current gates need to query is retained.
+        """
         jobs = list(
             self.scoped(JobRow)
             .filter(
@@ -301,7 +337,10 @@ class _Lifecycle:
         return True
 
     def model(self, row: AiGenerationRow) -> bool:
-        """清除到期模型输出及其关联的分析缓存，同时留存已结算用量和成本字段供当前预算及审计读取。"""
+        """Clear expired model output and its related analysis cache.
+
+        Settled usage and cost fields are retained for current budget and audit reads.
+        """
         self.scoped(AiGenerationRow).filter(pk=row.pk).update(
             data={**_retain(row.data, _MODEL_FACTS), "metadataExpiredAt": stamp(self.current)},
             updated_by=self.actor,
@@ -315,7 +354,10 @@ class _Lifecycle:
         return True
 
     def phase(self, phase: str) -> tuple[QuerySet[Any], Callable[[Any], bool] | None]:
-        """按固定维护阶段及数据库时间筛选符合保留条件的行，并沿用同一工作区和续扫游标计算处理范围。"""
+        """Filter retention-eligible rows by fixed maintenance stage and database time.
+
+        The same workspace and continuation cursor compute the processing scope.
+        """
         cutoff = self.current - timedelta(days=self.settings.metadata_retention_days)
         completed = self.scoped(RunRow).filter(state="FINISHED")
         if phase == "online":
@@ -375,7 +417,11 @@ class _Lifecycle:
 def expire_lifecycle(
     alias: str, actor: str, settings: Settings, workspace: str, limit: int, cursor: str
 ) -> tuple[int, bool, str | None]:
-    """按当前阶段只处理一页记录，续扫游标记住尚未处理完的尝试或下一阶段，便于后续有界请求接续。"""
+    """Process only one page for the current stage.
+
+    The continuation cursor records unfinished attempts or the next stage so later bounded requests
+    can continue.
+    """
     phase, separator, after = cursor.partition(":")
     if not cursor:
         phase, after = "online", ""

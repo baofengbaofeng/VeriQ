@@ -1,6 +1,7 @@
 /**
- * 凭据封装仅使用标准 AES256GCM 与契约规范字节保护内存中的 JSON 载荷，调用方必须独立提供预期身份；本模块不读取档案、
- * 不保存主密钥，也不将算法单测等同于系统保险库验收。
+ * Credential sealing uses only standard AES256GCM and contract canonical bytes to protect an in-memory JSON payload,
+ * and the caller must independently provide the expected identity; this module does not read profiles, store master
+ * keys, or equate algorithm unit tests with system vault acceptance.
  */
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { canonicalBytes, validateSchema, type JsonValue } from "@veriq/contracts";
@@ -14,8 +15,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,159}$/;
 
 /**
- * 设备绑定保留现有控制源、工作区和执行器主体，并增加由持久化层维护的凭据代际标识；该代际不得从未验证密文自动取得，
- * 轮换候选另外绑定原有幂等请求标识以维持崩溃恢复关系。
+ * Device binding keeps the existing control source, workspace, and executor subject, and adds a credential generation
+ * identifier maintained by the persistence layer; the generation must not be obtained automatically from unverified
+ * ciphertext, and a rotation candidate is additionally bound to the original idempotent request identifier to preserve
+ * the crash-recovery relationship.
  */
 type DeviceReference = {
     server: string;
@@ -25,8 +28,10 @@ type DeviceReference = {
 };
 
 /**
- * 信封绑定由读取方独立提供预期档案、密钥版本及用途，业务包含完整四元引用，设备和轮换保留明确主体与代际；
- * 这种区分禁止把文件名、最新版本或密文自报身份当作解密授权依据。
+ * The envelope binding is independently provided by the reader with the expected profile, key version, and purpose;
+ * business contains the complete four-part reference, and device and rotation keep the explicit subject and generation;
+ * this distinction forbids using a file name, the latest version, or an identity a ciphertext reports about itself as
+ * the basis for decryption authorization.
  */
 export type EnvelopeBinding = VaultKeyScope &
     (
@@ -36,8 +41,9 @@ export type EnvelopeBinding = VaultKeyScope &
     );
 
 /**
- * 封装错误只暴露固定英文代码而不携带载荷、密钥、原始加密错误或其原因链，认证失败与缺失保持不同语义；
- * 调用方可直接映射这些代码，但不能据此自动生成替代密钥或重试提交。
+ * A sealing error exposes only a fixed English code and carries no payload, key, raw encryption error, or its cause
+ * chain, and authentication failure and missing keep different semantics; the caller can map these codes directly but
+ * cannot use them to automatically generate a replacement key or retry a commit.
  */
 export class VaultError extends Error {
     constructor(
@@ -70,8 +76,10 @@ function identifier(value: unknown) {
 }
 
 /**
- * 认证上下文先检查有限字段与主体形状再交给既有规范序列化器，拒绝缺项、额外字段和无效控制源；生成规范字节同时取得独立快
- * 照，避免调用方随后修改原始对象改变已经选定的认证输入。
+ * The authentication context first checks the bounded fields and subject shape before handing to the existing canonical
+ * serializer, rejecting missing items, extra fields, and an invalid control source; generating the canonical bytes also
+ * obtains an independent snapshot, preventing the caller from later modifying the original object and changing the
+ * chosen authentication input.
  */
 function checkedBinding(value: unknown): EnvelopeBinding {
     try {
@@ -135,8 +143,9 @@ function metadata(binding: EnvelopeBinding) {
 }
 
 /**
- * 载荷先按已有契约拒绝不可移植的值，再使用共享规范字节计算真实 UTF8 大小，不能按字符数截断或静默丢弃字段；
- * 错误只保留固定分类，不转发包含业务值的验证器详细诊断。
+ * The payload first rejects values that are not portable under the existing contract, then uses shared canonical bytes
+ * to compute the real UTF8 size, and cannot truncate by character count or silently drop fields; the error keeps only
+ * the fixed classification and does not forward validator diagnostics containing business values.
  */
 function payload(value: unknown): Buffer {
     let bytes: Buffer;
@@ -151,8 +160,9 @@ function payload(value: unknown): Buffer {
 }
 
 /**
- * 每次封装使用系统随机源产生新的十二字节随机数，以完整规范元数据作为附加认证数据并固定十六字节标签；
- * 返回值只有公开绑定与密文，不包含密钥，大小允许现有一兆字节载荷的编码开销。
+ * Each seal uses the system random source to produce a new twelve-byte nonce, uses the complete canonical metadata as
+ * additional authenticated data, and fixes a sixteen-byte tag; the return value contains only the public binding and
+ * ciphertext, no key, and the size allows for the encoding overhead of the existing one-megabyte payload.
  */
 export function sealEnvelope(value: JsonValue, expected: EnvelopeBinding, key: Buffer): string {
     checkedKey(key);
@@ -178,8 +188,9 @@ export function sealEnvelope(value: JsonValue, expected: EnvelopeBinding, key: B
 }
 
 /**
- * 外部编码必须是无填充的规范 base64url，解码后重新编码检查剩余位及固定长度，防止宽松的系统解码器接受多种文本表示；
- * 密文大小另由调用方在进入解密之前执行统一上限检查。
+ * External encoding must be canonical base64url without padding, and decoding re-encodes and checks the remaining bits
+ * and fixed length, preventing a lenient system decoder from accepting multiple text representations; the ciphertext
+ * size is separately checked by the caller with a unified upper bound before decryption.
  */
 function decode(value: unknown, length?: number): Buffer {
     if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) throw new VaultError("VAULT_INVALID_ENVELOPE");
@@ -190,8 +201,9 @@ function decode(value: unknown, length?: number): Buffer {
 }
 
 /**
- * 解封先限制输入字节并验证完整有限结构，再将文件绑定与调用方预期逐字节比较，最后执行认证解密；任何篡改或错误密钥均不返
- * 回部分明文，也不将认证失败误认为缺少凭据。
+ * Unsealing first bounds the input bytes and validates the complete bounded structure, then compares the file binding
+ * with the caller's expectation byte for byte, and finally performs authenticated decryption; any tampering or wrong
+ * key returns no partial plaintext and does not mistake authentication failure for missing credentials.
  */
 export function openEnvelope(wire: string, expected: EnvelopeBinding, key: Buffer): JsonValue {
     checkedKey(key);

@@ -29,7 +29,10 @@ def test_frozen_initial_variables_require_presence_and_distinguish_bool_from_num
 
 
 def test_matrix_limit_accumulates_rows_and_browsers_across_suite_entries():
-    """两个套件条目分别按行数与浏览器数展开，合计恰好一千条时准入，超过上限立即拒绝整个运行。"""
+    """Two suite entries expand by row count and browser count respectively.
+
+    A total of exactly one thousand is admitted, while exceeding the limit immediately rejects the entire run.
+    """
     frozen_case = {"versionId": "case", "document": {"roleKey": "reader", "datasetVersionId": "ds"}}
     rows = [{"key": str(index)} for index in range(250)]
     dataset = {"versionId": "ds", "document": {"schemaVersion": "1.0", "rows": rows}}

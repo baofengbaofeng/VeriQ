@@ -6,63 +6,83 @@ import { verifyGraph } from "./runtime-payload-graph.ts";
 import type { MacChromeLayout } from "../src/distribution/manifest-v2.ts";
 
 /**
- * 既有输入入口继续重导出底层树模块的唯一错误构造器，避免类型使用方更换路径或因重复类定义失去实例识别兼容。
+ * The existing input entry continues to re-export the unique error constructor of the underlying tree
+ * module, avoiding type consumers switching paths or losing instance-identification compatibility
+ * through a duplicate class definition.
  */
 export { RuntimePayloadError };
 
 /**
- * 深只读映射同时固定对象字段与嵌套数组，避免调用方在等待真实文件读取时修改已经选定的来源策略；它只表达数据不可变性，不
- * 代表执行权限或发行批准。
+ * A deep readonly mapping freezes both object fields and nested arrays, preventing the caller from
+ * modifying the selected source policy while waiting for real file reads. It expresses only data
+ * immutability, not execution permission or release approval.
  */
 type Frozen<T> = T extends object ? { readonly [K in keyof T]: Frozen<T[K]> } : T;
 /**
- * 摘要使用原始字节的十六进制表示，解析阶段严格要求小写六十四位字符；这里不携带签名、信任根或来源认证，不能把摘要匹配解
- * 释为发布者身份已获证明。
+ * A digest uses the hexadecimal representation of raw bytes, and parsing strictly requires sixty-four
+ * lowercase characters. It carries no signature, trust root, or source authentication, and a digest
+ * match must not be interpreted as proof of publisher identity.
  */
 export type Sha = string;
 /**
- * 相对路径的所属根由字段语境明确指定，不能把源码、运行时与输入树的根混为一谈；解析同时限制可移植组件与深度，真实读取还
- * 需要逐级确认目录身份。
+ * The owning root of a relative path is explicitly specified by the field context, and source,
+ * runtime, and input-tree roots must not be conflated. Parsing also limits portable components and
+ * depth, and real reading still requires confirming directory identity level by level.
  */
 export type Rel = string;
 /**
- * 依赖实例编号保留同名同版本包的不同安装根和 peer 上下文，不允许按包名合并；引用闭包在静态图核验时逐条检查，编号本身不
- * 证明真实 Node 解析结果。
+ * A dependency instance id preserves different installation roots and peer contexts of same-name,
+ * same-version packages and must not merge them by package name. The reference closure is checked
+ * item by item during static-graph verification; the id itself does not prove a real Node resolution
+ * result.
  */
 export type InstanceId = string;
 /**
- * 发行架构由调用者明确选定，只接受 Intel x64 与 Apple Silicon arm64 两种值；核验不会读取 Linux 宿主架构替代该选择，实际
- * 目标二进制装载仍须分别在原生 Mac 完成验收。
+ * The release architecture is explicitly selected by the caller and accepts only Intel x64 and Apple
+ * Silicon arm64. Verification never reads the Linux host architecture as a substitute, and actual
+ * target-binary loading must still be accepted separately on native Macs.
  */
 export type Arch = "x64" | "arm64";
 /**
- * 普通成员权限仅接受只读或所有者可写的数据模式以及对应可执行模式，十进制值与库存字节事实一起绑定；组写、全局写和特殊权
- * 限位在真实读取之前拒绝，不能靠复制时修复掩盖坏输入。
+ * A regular member permission accepts only read-only or owner-writable data modes plus the
+ * corresponding executable mode, with the decimal value bound together with inventory byte facts.
+ * Group write, global write, and special permission bits are rejected before real reading; repair
+ * during copying must not hide bad input.
  */
 export type Mode = 292 | 420 | 365 | 493;
 /**
- * 长度与 SHA256 共同绑定同一份原始字节，声明长度必须是安全非负整数并受固定类别预算限制；摘要相同不能免去长度检查，规范
- * 化 JSON 摘要只在明确要求的 entry 与包自有树位置计算。
+ * Length and SHA256 jointly bind the same raw bytes, and the declared length must be a safe
+ * non-negative integer bounded by the fixed category budget. An identical digest does not waive the
+ * length check, and a canonical JSON digest is computed only at explicitly required entry and
+ * package-self-owned-tree locations.
  */
 export type Digest = Frozen<{ sizeBytes: number; sha256: Sha }>;
 /**
- * 证据引用的 path 相对 inputRoot，读取要求单链接普通文件并核对实际长度和摘要；来源副本也遵循相同规则，引用不能藏进任何
- * BoundTree 形成自哈希，也不能借 symlink 跟随读取外部内容。
+ * An evidence reference's path is relative to inputRoot, and reading requires a single-link regular
+ * file with actual length and digest checked. Source copies follow the same rules; a reference cannot
+ * hide inside any BoundTree to form a self-hash and cannot follow a symlink to read external
+ * content.
  */
 export type Ref = Digest & Frozen<{ path: Rel }>;
 /**
- * 完整树中的普通文件事实在 Ref 基础上额外固定权限，path 此时相对各自树根而不是 inputRoot；物理核验逐项核大小、摘要、模
- * 式及 inode 身份，不能把树内文件记录误当作树外证据引用。
+ * A regular-file fact in a complete tree fixes permissions in addition to Ref, and path is then
+ * relative to its own tree root rather than inputRoot. Physical verification checks size, digest,
+ * mode, and inode identity item by item; an in-tree file record is never mistaken for an out-of-tree
+ * evidence reference.
  */
 export type FileFact = Ref & Frozen<{ mode: Mode }>;
 /**
- * 逻辑链接保留 path 与原始相对 target，两者分别按成员路径及有限点组件语法检查；本片仅依赖树允许明确 bin sourceAlias，读
- * 取 readlink 而不解引用，Chrome 归档链接仍属于待完成工作。
+ * A logical link preserves path and the original relative target, checked respectively by member-path
+ * and bounded-dot-component syntax. This piece allows an explicit bin sourceAlias only in the
+ * dependency tree, reads readlink without dereferencing, and Chrome archive links remain outstanding
+ * work.
  */
 export type LinkFact = Frozen<{ path: Rel; target: string }>;
 /**
- * 目标同时固定平台、两种发行架构和产品、独立 Node、引擎版本，版本不会从本机工具或 Electron 推断；expected 与 recipe 必
- * 须逐字段相同，Node 还必须满足已有稳定二十四版本条件。
+ * The target fixes platform, both release architectures and products, independent Node, and engine
+ * version together; the version is never inferred from a host tool or Electron. expected and recipe
+ * must match field by field, and Node must also satisfy the existing stable twenty-four version
+ * condition.
  */
 export type Target = Frozen<{
     platform: "darwin";
@@ -72,8 +92,10 @@ export type Target = Frozen<{
     engineVersion: string;
 }>;
 /**
- * 独立期望值绑定配方原始摘要、目标、Git 提交声明、来源绑定、pnpm 锁和 Chrome 布局摘要；调用者必须从外层审核步骤提供，核
- * 验器不会从待核配方自动生成它或因单一 hash 匹配跳过语义比较。
+ * Independent expected values bind the recipe raw digest, target, Git commit declaration, source
+ * binding, pnpm lock, and Chrome layout digest. The caller must supply them from an outer review
+ * step; the verifier never auto-generates them from the recipe under review or skips semantic
+ * comparison because a single hash matches.
  */
 export type ExpectedPayloadInputs = Frozen<{
     recipeSha256: Sha;
@@ -84,8 +106,9 @@ export type ExpectedPayloadInputs = Frozen<{
     chromeLayoutSha256: Sha;
 }>;
 /**
- * 工具记录保留精确名称、实际版本声明、工具资产摘要和真实证据引用，名称集合等于基础工具与五种构建工具并集；证据 hash 通
- * 过只说明读取一致，绝不代表本片运行或认证过该工具。
+ * A tool record preserves the exact name, actual version declaration, tool asset digest, and real
+ * evidence reference, and the name set equals the union of base tools and five build tools. Evidence
+ * hash agreement only means the reads agree and never means this piece ran or certified that tool.
  */
 export type Tool = Frozen<{
     name: "node" | "pnpm" | "tar" | "yauzl" | "vite" | "electron-vite" | "node-gyp" | "clang";
@@ -94,13 +117,17 @@ export type Tool = Frozen<{
     evidence: Ref;
 }>;
 /**
- * 来源记录将提交声明与原始源码归档、来源文件绑定文档和 pnpm 锁分开固定，三类文件都真实读取；本片不展开源码归档，读取
- * inputRoot 中的源码副本只能证明它们符合绑定文档的声明。
+ * The source record fixes the commit declaration separately from the original source archive, the
+ * source-file binding document, and the pnpm lock, and all three file kinds are really read. This
+ * piece does not expand the source archive; reading the source copy in inputRoot proves only that it
+ * matches the binding document's declarations.
  */
 export type Source = Frozen<{ commit: string; archive: Ref; binding: Ref; pnpmLock: Ref }>;
 /**
- * 来源绑定逐个列出源码相对路径及原字节摘要，并必须包含锁、生产源码、构建配置和实际 producer；其 commit 与配方交叉核对，
- * 外部自报文档本身不能替代 Git 来源认证或真实生产构建证据。
+ * The source binding lists each source-relative path and raw digest and must include the lock,
+ * production source, build configuration, and actual producer. Its commit is cross-checked with the
+ * recipe; an externally self-reported document alone cannot replace Git provenance certification or
+ * real production build evidence.
  */
 export type SourceBindingV1 = Frozen<{
     schemaVersion: 1;
@@ -109,8 +136,10 @@ export type SourceBindingV1 = Frozen<{
     files: Ref[];
 }>;
 /**
- * 原归档引用分别绑定文件、格式、顶层目录、上游身份文本和外部收据，Node 与 Chrome 使用固定格式及命名；URL 只能是无凭据查
- * 询片段的 HTTPS 文本，核验过程绝不据此发起下载或网络请求。
+ * The raw archive reference binds file, format, top-level directory, upstream identity text, and
+ * external receipt separately, and Node and Chrome use fixed formats and naming. The URL may only be
+ * HTTPS text with no credential, query, or fragment; verification never uses it to start a download
+ * or network request.
  */
 export type Archive = Frozen<{
     file: Ref;
@@ -120,18 +149,23 @@ export type Archive = Frozen<{
     receipt: Ref;
 }>;
 /**
- * 五种树职责分别为构建入口、八个执行成员、生产依赖、产品原生输出和引擎载荷，每种都有独立 kind 收据；该枚举控制链接及工
- * 具规则，不能把同形 JSON 在不同职责之间串换后继续核验。
+ * The five tree roles are build entry, eight execution members, production dependencies, product
+ * native output, and engine payload, each with an independent kind receipt. The enum controls link
+ * and tool rules; a same-shape JSON cannot be swapped among roles and still pass verification.
  */
 export type TreeKind = "entries" | "execution" | "dependencies" | "native" | "engine";
 /**
- * 树根相对 inputRoot，库存和构建收据则是树外独立 Ref，三者共同建立可复验的输入关系；五个根不得重叠或互为大小写别名，完
- * 整树中没有清单自排除，也没有隐式忽略的额外目录。
+ * Tree roots are relative to inputRoot, while inventory and build receipts are independent
+ * out-of-tree Refs; the three establish a re-verifiable input relation together. The five roots must
+ * not overlap or be case aliases of one another, and a complete tree has no manifest self-exclusion
+ * or implicitly ignored extra directory.
  */
 export type BoundTree = Frozen<{ root: Rel; inventory: Ref; buildReceipt: Ref }>;
 /**
- * 统一配方固定来源、工具、原归档、独立 Chrome 布局以及五个已取得的输入树，是 parse 与 verify 的共同数据合同；它不携带输
- * 出目录、提取选项或可执行能力，后续组装必须重新读取核验全部输入。
+ * The unified recipe fixes source, tools, raw archives, independent Chrome layout, and the five
+ * acquired input trees and is the shared data contract of parse and verify. It carries no output
+ * directory, extraction option, or executable capability; later assembly must reread and verify all
+ * inputs.
  */
 export type Recipe = Frozen<{
     schemaVersion: 1;
@@ -149,8 +183,10 @@ export type Recipe = Frozen<{
     engine: BoundTree;
 }>;
 /**
- * 库存明确列出全部物理目录、普通文件和允许的逻辑链接，三集合互斥并要求父目录显式闭合；真实枚举拒绝未列成员和遗漏成员，
- * 五棵树共同消耗固定条目、链接和内容预算，不能分别放宽额度。
+ * Inventory explicitly lists every physical directory, regular file, and allowed logical link, with
+ * the three sets mutually exclusive and parents required to close explicitly. Real enumeration rejects
+ * unlisted and missing members; the five trees jointly consume fixed entry, link, and content
+ * budgets, and each cannot have its allowance relaxed separately.
  */
 export type TreeInventory = Frozen<{
     schemaVersion: 1;
@@ -161,9 +197,10 @@ export type TreeInventory = Frozen<{
     links: LinkFact[];
 }>;
 /**
- * 通用构建头绑定同一提交、来源绑定、pnpm 锁和 Darwin 架构，并把 producer 与 config 指回来源文件集合；工具名称受各
- * receipt kind 的精确集合限制，commandEvidence 只证明外
- * 部声明的字节身份。
+ * The common build header binds the same commit, source binding, pnpm lock, and Darwin architecture,
+ * and points producer and config back to the source file set. Tool names are constrained by each
+ * receipt kind's exact set, and commandEvidence proves only the byte identity of external
+ * declarations.
  */
 export type Build = Frozen<{
     commit: string;
@@ -176,8 +213,9 @@ export type Build = Frozen<{
     commandEvidence: Ref;
 }>;
 /**
- * 所有树收据共享 schema、可判别 kind、构建头和库存原始摘要，后续 kind 专属正文在此基础上增加字段；库存摘要必须对应
- * BoundTree 的同一 Ref，不能用重序列化摘要或其它树的库存替换。
+ * Every tree receipt shares the schema, discriminant kind, build header, and inventory raw digest,
+ * and later kind-specific bodies add fields on that basis. The inventory digest must correspond to
+ * the same BoundTree Ref; a reserialized digest or another tree's inventory cannot substitute.
  */
 export type ReceiptBase<K extends string> = Frozen<{
     schemaVersion: 1;
@@ -186,8 +224,10 @@ export type ReceiptBase<K extends string> = Frozen<{
     treeInventorySha256: Sha;
 }>;
 /**
- * 入口导入边保留字面 specifier、相对外部或内建分类、解析目标以及是否动态导入，必须与真实 AST 一致；相对目标指向入口库存
- * 成员，外部目标等于 specifier，内建仅允许显式 node 白名单。
+ * An entry import edge preserves the literal specifier, relative/external/built-in classification,
+ * resolution target, and whether it is dynamic, and must match the real AST. A relative target points
+ * at an entry inventory member, an external target equals the specifier, and built-ins allow only the
+ * explicit node allowlist.
  */
 export type ModuleEdge = Frozen<{
     specifier: string;
@@ -196,8 +236,9 @@ export type ModuleEdge = Frozen<{
     dynamic: boolean;
 }>;
 /**
- * 入口输出列出每个真实文件的角色与静态导入集合，两个固定 entrypoint 之外只能是 chunk 或无导入 asset；输出集合必须恰好覆
- * 盖入口树文件，不能靠收据省略残余 external 或未纳入审核的代码。
+ * Entry output lists each real file's role and static import set; beyond the two fixed entrypoints
+ * only a chunk or an import-free asset is allowed. The output set must exactly cover the entry-tree
+ * files; a receipt cannot omit residual external code or code left out of review.
  */
 export type EntryOutput = Frozen<{
     path: Rel;
@@ -205,8 +246,9 @@ export type EntryOutput = Frozen<{
     imports: ModuleEdge[];
 }>;
 /**
- * 入口构建收据固定 agent.js 和 cli.js 两个入口，并列出所有产物和已嵌入 Workspace 源码路径；嵌入声明要与真实来源 package
- * 名称版本对应，无法因此豁免仍出现在输出 AST 中的外部依赖。
+ * The entry build receipt fixes the two entries agent.js and cli.js and lists all artifacts and
+ * embedded Workspace source paths. An embedding declaration must correspond to the real source
+ * package name and version and cannot exempt an external dependency still present in the output AST.
  */
 export type EntriesReceipt = ReceiptBase<"ENTRIES_BUILD"> &
     Frozen<{
@@ -215,14 +257,17 @@ export type EntriesReceipt = ReceiptBase<"ENTRIES_BUILD"> &
         embeddedWorkspaces: { name: string; version: string; sourcePaths: Rel[] }[];
     }>;
 /**
- * 执行源码复制收据必须恰好列出八个固定 MJS，其 sourcePath 必须指向既有 execution 源码位置；成员 hash 同时匹配真实输出和
- * 来源绑定，受控 Attempt 动态文件并不伪装成本片额外物理输入。
+ * The execution source-copy receipt must list exactly eight fixed MJS files, whose sourcePath must
+ * point at the existing execution source location. Member hashes match both real output and source
+ * binding; controlled Attempt dynamic files do not impersonate extra physical input for this piece.
  */
 export type ExecutionReceipt = ReceiptBase<"EXECUTION_SOURCE_COPY"> &
     Frozen<{ members: { path: Rel; sourcePath: Rel; sha256: Sha }[] }>;
 /**
- * 产品原生输出固定目标名称、源码集合、显式宏、目标架构和 macOS15 声明，并保留 SDK 及 inspection 证据；两种正式产物不能
- * 混入故障源码或新增宏，实际 MachO 与编译真实性仍须后续原生验收。
+ * Product native output fixes target names, source set, explicit macros, target architecture, and the
+ * macOS15 declaration, preserving SDK and inspection evidence. The two official artifacts cannot mix
+ * in fault source or new macros; actual MachO and build authenticity still require later native
+ * acceptance.
  */
 export type NativeOutput = Frozen<{
     path: "veriq_private_files.node" | "vault/veriq_agent";
@@ -236,14 +281,17 @@ export type NativeOutput = Frozen<{
     inspectionEvidence: Ref;
 }>;
 /**
- * 产品原生构建收据只覆盖私有文件 NodeAPI addon 与独立 file based Keychain helper 两个正式目标；第三方 esbuild 等原生命
- * 令必须使用自身独立检查记录，不能冒充这里的两个 VeriQ
- * 产品输出。
+ * The product native build receipt covers only the two official targets, the private-file NodeAPI
+ * addon and the independent file-based Keychain helper. A third-party native command such as esbuild
+ * must use its own independent inspection record and cannot impersonate these two VeriQ product
+ * outputs.
  */
 export type NativeReceipt = ReceiptBase<"NATIVE_PRODUCTION_BUILD"> & Frozen<{ outputs: NativeOutput[] }>;
 /**
- * 依赖实例保持精确安装根、真实 name/version、锁 snapshot 文本、package 正文摘要和自有树规范摘要；同名同版本的不同 peer
- * 上下文必须分别保留实例路径与编号，不能按包名去重而丢失解析边界。
+ * A dependency instance keeps the exact installation root, real name/version, lock snapshot text,
+ * package body digest, and self-owned-tree canonical digest. Different peer contexts with the same
+ * name and version must keep separate instance paths and ids; deduplicating by package name must not
+ * lose resolution boundaries.
  */
 export type PackageInstance = Frozen<{
     id: InstanceId;
@@ -255,9 +303,10 @@ export type PackageInstance = Frozen<{
     ownTreeSha256: Sha;
 }>;
 /**
- * 每条依赖边保留来源实例、安装 alias、四种依赖类别、原 requested 和目标或明确缺失原因；optional 覆盖普通声明，optional
- * peer 由正文 meta 决定，required 边不允许用 null
- * 或任意理由跳过。
+ * Each dependency edge preserves the source instance, installation alias, one of four dependency
+ * kinds, original requested, and target or explicit absence reason. optional overrides a regular
+ * declaration, optional peer is decided by body meta, and a required edge cannot be skipped with null
+ * or any arbitrary reason.
  */
 export type Edge = Frozen<{
     from: InstanceId;
@@ -268,14 +317,17 @@ export type Edge = Frozen<{
     absence: "TARGET_NOT_APPLICABLE" | "OPTIONAL_PEER_ABSENT" | null;
 }>;
 /**
- * 根绑定覆盖真实入口及八个执行文件中的所有外部字面导入，并额外保留生成根 package.json 的固定 tsx；consumer 使用最终
- * runtime 相对路径，只有该生成根例外可以暂时没有物理输入文件。
+ * Root bindings cover all external literal imports in the real entry and eight execution files and
+ * additionally preserve the fixed tsx of the generated root package.json. Consumers use final
+ * runtime-relative paths, and only that generated-root exception may temporarily lack a physical
+ * input file.
  */
 export type RootBinding = Frozen<{ consumer: Rel; specifier: string; to: InstanceId }>;
 /**
- * 命令计划绑定实际 owner、自有 target、安装层 alias、可替换 sourceAlias 与目标摘要，不能把 JS 正文搬到 alias 改变相对引
- * 用；node launcher 的 inspection 必须 n
- * ull，native launcher 则必须给出独立已读检查记录。
+ * The command plan binds the actual owner, self-owned target, installation-layer alias, replaceable
+ * sourceAlias, and target digest, and the JS body cannot be moved to the alias to change relative
+ * references. A node launcher's inspection must be null, while a native launcher must supply an
+ * independent read inspection record.
  */
 export type Bin = Frozen<{
     owner: InstanceId;
@@ -288,9 +340,10 @@ export type Bin = Frozen<{
     inspection: Ref | null;
 }>;
 /**
- * 第三方原生命令检查记录把 Darwin 架构、最终 targetPath、目标摘要和不高于 macOS15 的系统要求一起固定；记录和
- * inspectionEvidence 都真实读取，但它们的自报内容不能证明实际 MachO
- * 检查已执行。
+ * A third-party native command inspection record fixes the Darwin architecture, final targetPath,
+ * target digest, and system requirement no higher than macOS15 together. The record and
+ * inspectionEvidence are both really read, but their self-reported content cannot prove the actual
+ * MachO check was executed.
  */
 export type NativeBinInspection = Frozen<{
     schemaVersion: 1;
@@ -303,9 +356,10 @@ export type NativeBinInspection = Frozen<{
     inspectionEvidence: Ref;
 }>;
 /**
- * 解析声明逐条保留 from、consumer、specifier、resolvedFile 与 to，目标文件必须属于指定实例自有文件；固定 tsx 使用独立
- * $root 来源，其它来源仍须对应真实入口、执行或包文件，不能泛化
- * 缺失消费者例外。
+ * A resolution declaration preserves from, consumer, specifier, resolvedFile, and to item by item,
+ * and the target file must belong to the specified instance's self-owned files. The fixed tsx uses an
+ * independent $root source; other sources must still correspond to real entry, execution, or package
+ * files, and the missing-consumer exception cannot be generalized.
  */
 export type Resolution = Frozen<{
     from: InstanceId | "$root" | "$entry" | "$execution" | "$npm";
@@ -315,8 +369,10 @@ export type Resolution = Frozen<{
     to: InstanceId;
 }>;
 /**
- * 静态解析证据保留外部声称的 Node 版本、工具资产摘要、目标平台架构和逐条结果，所有结果必须与边及根绑定闭合；本片只核声
- * 明和物理输入一致，不启动 Node resolve，也不证明外部工具执行来源。
+ * Static resolution evidence preserves the externally claimed Node version, tool asset digest,
+ * target platform architecture, and each result, and all results must close with edges and root
+ * bindings. This piece only checks declaration and physical-input agreement, starts no Node resolve,
+ * and does not prove external tool execution provenance.
  */
 export type GraphProof = Frozen<{
     method: "NODE_RESOLVE";
@@ -327,8 +383,10 @@ export type GraphProof = Frozen<{
     evidence: Ref;
 }>;
 /**
- * 依赖图聚合实例、声明边、根消费者、命令归属和解析证据，各数组均受冻结上限与唯一键约束；外层依赖图会核真实包正文，Node
- * 原归档中的 npmGraph 只做有界结构和跨记录引用核验并明确保留 pending。
+ * The dependency graph aggregates instances, declared edges, root consumers, command ownership, and
+ * resolution evidence, with every array bounded by frozen caps and unique keys. The outer dependency
+ * graph checks real package bodies; the npmGraph in the original Node archive performs only bounded
+ * structural and cross-record reference verification and explicitly stays pending.
  */
 export type DependencyGraph = Frozen<{
     instances: PackageInstance[];
@@ -338,8 +396,10 @@ export type DependencyGraph = Frozen<{
     resolutionProof: GraphProof;
 }>;
 /**
- * 生产依赖收据将完整图与固定 pnpm hoisted 离线冻结锁策略及 optional 决策证据一起绑定；sourceLock 和 lockAfter 都必须匹
- * 配独立来源锁，每条可选边恰好对应一条实际读取的选择证据。
+ * The production dependency receipt binds the complete graph together with the fixed pnpm hoisted
+ * offline frozen lock policy and optional-decision evidence. sourceLock and lockAfter must both match
+ * the independent source lock, and each optional edge corresponds to exactly one actually read
+ * decision evidence.
  */
 export type DependenciesReceipt = ReceiptBase<"PRODUCTION_DEPENDENCIES"> &
     Frozen<{
@@ -362,9 +422,10 @@ export type DependenciesReceipt = ReceiptBase<"PRODUCTION_DEPENDENCIES"> &
         }[];
     }>;
 /**
- * Node 原归档收据固定版本、nodeMember、npmRoot、npm 包声明和完整图声明，归档摘要实际读取匹配；本片没有提取 npm 的包正文
- * 、传递依赖或物理链接，因此 schema 通过仍不能清除 npm 内容与图的
- * pending。
+ * The original Node archive receipt fixes the version, nodeMember, npmRoot, npm package declaration,
+ * and complete graph declaration, with the archive digest matched by real reading. This piece does
+ * not extract npm package bodies, transitive dependencies, or physical links, so schema passing still
+ * cannot clear npm content and graph pending.
  */
 export type NodeReceipt = Frozen<{
     schemaVersion: 1;
@@ -380,9 +441,10 @@ export type NodeReceipt = Frozen<{
     inspectionEvidence: Ref;
 }>;
 /**
- * Chrome 原归档收据固定浏览器版本、revision、Playwright 版本和独立布局摘要，并将归档与 inspection 证据交叉绑定；实际
- * ZIP 成员、CRC 与物理 Framework 尚未检查，不能把此静态
- * 一致性报告标成浏览器可运行。
+ * The original Chrome archive receipt fixes the browser version, revision, Playwright version, and
+ * independent layout digest, and cross-binds the archive with inspection evidence. Actual ZIP
+ * members, CRC, and physical Framework are not yet checked; this static consistency report cannot be
+ * labeled as a runnable browser.
  */
 export type ChromeReceipt = Frozen<{
     schemaVersion: 1;
@@ -395,8 +457,10 @@ export type ChromeReceipt = Frozen<{
     inspectionEvidence: Ref;
 }>;
 /**
- * Chrome 布局沿用 D3a 的 MacChromeLayout 类型，另绑定原归档摘要与真实 reviewEvidence；bundle、主入口、框架根及允许链接
- * 只进行受控结构核对，不从待核归档自生成布局当作已审核输入。
+ * The Chrome layout reuses D3a's MacChromeLayout type and additionally binds the original archive
+ * digest and real reviewEvidence. The bundle, main entry, framework roots, and allowed links undergo
+ * only controlled structural checking; a layout self-generated from the archive under review is not
+ * treated as reviewed input.
  */
 export type ChromeLayoutReceipt = Frozen<{
     schemaVersion: 1;
@@ -406,20 +470,23 @@ export type ChromeLayoutReceipt = Frozen<{
     reviewEvidence: Ref;
 }>;
 /**
- * 引擎依赖逐项保留名称、精确版本与 integrity，必须同时匹配原 inventory 条目和真实 dependencies.json；这些来源声明不会触
- * 发安装，也不能代替发行者对某个引擎版本的批准或签名。
+ * Engine dependencies preserve name, exact version, and integrity item by item and must match both
+ * the original inventory entry and the real dependencies.json. These source declarations trigger no
+ * installation and cannot replace the releaser's approval or signature for an engine version.
  */
 export type EngineDependency = Frozen<{ name: string; version: string; integrity: string }>;
 /**
- * 引擎文件使用相对 engine 根的原字节 Ref，只允许现有 release 白名单并强制四个基本成员；它与树外 evidence 的根语境不同，
- * 核验必须从已观察的 engine BoundTree 读取，不能把路径重新解释
- * 为 inputRoot。
+ * An engine file uses a raw-byte Ref relative to the engine root, allows only the existing release
+ * allowlist, and requires the four basic members. Its root context differs from out-of-tree evidence;
+ * verification must read from the observed engine BoundTree and must not reinterpret a path as
+ * inputRoot.
  */
 export type EngineFile = Ref;
 /**
- * 引擎收据区分 inventory.json 原始摘要与所选唯一版本条目的 JCS 摘要，并逐项绑定版本、文件和依赖；原字节保持不变，复用现
- * 有 ApprovedEngineInventoryV1 schema，绝不调用授予批准语
- * 义的装载或晋升流程。
+ * The engine receipt distinguishes the inventory.json raw digest from the JCS digest of the single
+ * selected version entry and binds version, files, and dependencies item by item. Raw bytes stay
+ * unchanged, the existing ApprovedEngineInventoryV1 schema is reused, and no load or promotion flow
+ * that grants approval semantics is ever invoked.
  */
 export type EngineReceipt = ReceiptBase<"ENGINE_PAYLOAD"> &
     Frozen<{
@@ -432,8 +499,10 @@ export type EngineReceipt = ReceiptBase<"ENGINE_PAYLOAD"> &
         dependencies: EngineDependency[];
     }>;
 /**
- * 单树检查结果保留已核库存、对应收据、两份原字节摘要及真实文件目录链接数量和内容总量；它是本次只读观察的不可变事实集合
- * ，不能作为下一片组装时绕过来源身份和字节重验的持久能力。
+ * A single-tree check result preserves the verified inventory, corresponding receipt, the two raw
+ * byte digests, and real file/directory/link counts plus total content. It is an immutable fact set
+ * for this read-only observation and cannot serve as persistent capability for later assembly to
+ * bypass source identity and byte re-verification.
  */
 export type TreeInspection<R> = Frozen<{
     inventory: TreeInventory;
@@ -446,8 +515,9 @@ export type TreeInspection<R> = Frozen<{
     fileBytes: number;
 }>;
 /**
- * 五项待完成边界采用固定有序只读元组，调用者没有开关可省略归档成员、npm 内容图、Chrome 物理布局、执行来源或最终载荷库存
- * ；压缩文件 hash 已通过也不会改变其中任何一项状态。
+ * The five pending boundaries use a fixed ordered readonly tuple, and the caller has no switch to
+ * omit archive members, npm content graph, Chrome physical layout, execution source, or final payload
+ * inventory. A compression-file hash already passing does not change any of their states.
  */
 export type InspectionPending = readonly [
     "ARCHIVE_MEMBERS",
@@ -457,8 +527,10 @@ export type InspectionPending = readonly [
     "FINAL_PAYLOAD_V2",
 ];
 /**
- * 总报告同时返回冻结配方、来源绑定、归档收据、五树结果和真正读取过的去重证据，并固定静态图状态及所有 pending；成功可以
- * 阻断坏输入，但不能产生 Runtime 候选目录、签名状态或产品 ready 声明。
+ * The total report also returns the frozen recipe, source binding, archive receipts, five-tree
+ * results, and deduplicated evidence actually read, fixing static graph state and all pending. Success
+ * can block bad input but cannot produce a Runtime candidate directory, signature state, or product
+ * ready declaration.
  */
 export type InputInspection = Frozen<{
     kind: "MAC_RUNTIME_INPUT_INSPECTION";
@@ -481,8 +553,10 @@ export type InputInspection = Frozen<{
     pending: InspectionPending;
 }>;
 /**
- * 固定错误码覆盖输入与后续载荷阶段的统一拒绝分类，本片实际只在 INPUTS 阶段使用对应子集；公开消息不能动态拼接路径、JSON
- * 或命令，外层只允许受控 errno 进入 causeCode 以供稳定诊断。
+ * The fixed error codes cover the unified rejection classification of input and later payload
+ * stages, and this piece actually uses the corresponding subset only in the INPUTS stage. Public
+ * messages never dynamically concatenate paths, JSON, or commands; only controlled errno may enter
+ * causeCode for stable diagnostics.
  */
 export type PayloadErrorCode =
     | "PAYLOAD_INPUT_INVALID"
@@ -510,26 +584,34 @@ export type PayloadErrorCode =
     | "PAYLOAD_STATIC_VERIFY_FAILED"
     | "PAYLOAD_COMMIT_UNCONFIRMED";
 /**
- * 清理状态沿用载荷统一合同，但本片纯读取默认 NOT_NEEDED 且没有候选目录可删除；CLI 二次信号或关闭期限超时只能明确报告
- * INCOMPLETE，不能把未确认句柄状态伪称已安全关闭。
+ * Cleanup state follows the unified payload contract, but this pure-read piece defaults to
+ * NOT_NEEDED and has no candidate directory to delete. A CLI second signal or shutdown-deadline
+ * timeout can only explicitly report INCOMPLETE and cannot claim an unconfirmed handle state was
+ * safely closed.
  */
 export type Cleanup = "NOT_NEEDED" | "CONFIRMED" | "INCOMPLETE";
 /**
- * 阶段标识保持与后续归档、复制、核验及发布阶段共用的统一合同，本片所有错误恒为 INPUTS；公开类型完整保留未来错误识别兼容
- * 性，但不会导出任何未实现的 intake 或 stage 可调用入口。
+ * Stage identifiers keep the unified contract shared with later archive, copy, verification, and
+ * publication stages, and every error in this piece is always INPUTS. The public type fully preserves
+ * compatibility for future error identification but exports no unimplemented intake or stage callable
+ * entry.
  */
 export type Phase = "INPUTS" | "INTAKE" | "COPY" | "VERIFY" | "PUBLISH";
 
 /**
- * 纯解析在任何异步操作前复制原始字节并独立验证期望字段，摘要匹配后仍逐项核目标与来源政策；返回深冻结配方只表示结构和独
- * 立来源绑定成立，所有引用正文留待真实核验。
+ * Pure parsing copies raw bytes before any async operation and independently validates expected
+ * fields; after digest matching it still checks target and source policy item by item. A returned
+ * deeply frozen recipe only means structure and independent source binding hold; all reference bodies
+ * await real verification.
  */
 export function parseRuntimePayloadInputs(bytes: Uint8Array, expected: ExpectedPayloadInputs): Recipe {
     return admitRuntimePayloadInputs(bytes, expected).recipe;
 }
 /**
- * 准入函数先复制调用方字节再取得独立期望快照，拒绝访问器及非 JSON 类型，绝不冻结调用方对象；错误策略在首次 await 前固定
- * ，即使调用者随后改写所有原对象也无法替换政策。
+ * The admission function copies caller bytes first and then takes an independent expected snapshot,
+ * rejecting accessors and non-JSON types and never freezing the caller's object. Error policy is fixed
+ * before the first await, so even if the caller later rewrites all original objects the policy cannot
+ * be replaced.
  */
 export function admitRuntimePayloadInputs(bytes: Uint8Array, expected: ExpectedPayloadInputs) {
     if (!(bytes instanceof Uint8Array)) fail("PAYLOAD_INPUT_INVALID");
@@ -544,8 +626,10 @@ export function admitRuntimePayloadInputs(bytes: Uint8Array, expected: ExpectedP
     return { recipe, recipeSha256: digest, bytes: snapshot, expected: policy };
 }
 /**
- * 核验入口自行准入配方并同步快照输入根与取消信号，再逐字节读取所有引用和完整树，最后回查来源身份；报告保留固定五项
- * pending，不因压缩文件摘要通过而声称已检查展开内容或执行来源。
+ * The verification entry admits the recipe itself and synchronously snapshots the input root and
+ * cancellation signal, then reads every reference and complete tree byte by byte, and finally
+ * rechecks source identity. The report keeps the fixed five pending items and does not claim expanded
+ * content or execution provenance was checked because a compressed-file digest passed.
  */
 export async function verifyRuntimePayloadInputs(
     bytes: Uint8Array,

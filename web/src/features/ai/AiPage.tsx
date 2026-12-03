@@ -1,7 +1,8 @@
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCollectionPage, useSelectedOptions, CollectionControls } from "../../components/collection-page";
 /**
- * AI 页在当前工作区预览上下文、发起生成并审核输出，历史共享筛选与分页，刷新后可取消仍在进行的本地调用。
+ * The AI page previews context in the current workspace, starts generations, and reviews output; history shares
+ * filtering and pagination, and a refresh can cancel local calls still in progress.
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -37,7 +38,8 @@ const contextReferences = [
     ["runId", "run", "runHint"],
 ] as const;
 /**
- * 按照顶部目录选中的工作区建立模型与资源适配器，切换空间时替换表单并停止原空间的异步任务。
+ * Builds the model and resource adapters for the workspace selected in the top-bar directory; switching spaces
+ * replaces the form and stops async tasks from the previous space.
  */
 export function AiPage() {
     useAppLocale();
@@ -64,8 +66,9 @@ export function AiPage() {
     );
 }
 /**
- * 请求输入保留表单中的原始字符串以及明确的生成用途，只有这八个字段参与人工上下文审核失效；Provider 编辑器和已完成的生
- * 成历史拥有独立状态，不能被输入变更一起清空。
+ * Request inputs keep the form's raw strings plus the explicit generation purpose; only these eight fields
+ * participate in invalidating the manual context review. The Provider editor and completed generation history have
+ * separate state and must not be cleared along with input changes.
  */
 type RequestInputs = {
     providerId: string;
@@ -78,8 +81,9 @@ type RequestInputs = {
     runId: string;
 };
 /**
- * 人工预览和已审核请求与当前输入集中存储，使每次真实输入变更能够原子清除两份审核结果；成功预览只合并审核数据而保留当前
- * 输入，响应归属仍由现有工作区生命周期决定。
+ * The manual preview and reviewed request are stored together with the current inputs, so every real input change
+ * atomically clears both review results; a successful preview merges only review data while keeping the current
+ * inputs, and response ownership is still governed by the existing workspace lifetime.
  */
 type RequestState = {
     inputs: RequestInputs;
@@ -87,8 +91,10 @@ type RequestState = {
     reviewedRequest?: GenerationRequest;
 };
 /**
- * 生成表单仅使用当前工作区的 Provider，调用记录与生成草稿分开管理，状态筛选和切页不会改变已审核输入。
- * 输出须由人员审核后应用为草稿，通过资源编辑器另行验证和发布。
+ * The generation form uses only the current workspace's Providers; call records and generation drafts are managed
+ * separately, and status filtering or page changes do not alter reviewed inputs.
+ * Output must be applied as a draft after human review, then separately validated and published through the
+ * resource editor.
  */
 export function AiWorkspaceView({
     workspace,
@@ -122,8 +128,9 @@ export function AiWorkspaceView({
     const { inputs, preview, reviewedRequest } = requestState;
     const { providerId, purpose, prompt, versions, openapi, data, resourceId, runId } = inputs;
     /**
-     * 所有请求字段写入共用稳定回调，并在函数式更新内比较原始值；同值编辑保持原审核对象，实际编辑即使随后恢复原值也须重
-     * 新预览，状态更新器不触发其他状态或清理副作用。
+     * All request field writes share one stable callback and compare raw values inside the functional update; an
+     * edit to the same value keeps the original review object, while a real edit that later restores the original
+     * value still requires a new preview. The state updater triggers no other state or cleanup side effects.
      */
     const changeInput = useCallback(<K extends keyof RequestInputs>(field: K, value: RequestInputs[K]) => {
         setRequestState((current) =>
@@ -359,7 +366,9 @@ export function AiWorkspaceView({
                         disabled={busy || generating || !edit || !reviewedRequest}
                         onClick={(event) => {
                             if (!reviewedRequest) return;
-                            // 关闭等待框只退出提示，已分配的调用仍可从历史刷新和取消，切换工作区才清理当前反馈。
+                            // Closing the waiting dialog only dismisses the notice; an already-dispatched call can
+                            // still be refreshed and cancelled from history, and only switching workspaces clears
+                            // the current feedback.
                             let unresolved = false;
                             let closed = false;
                             const cleanup = () => signal.removeEventListener("abort", dismiss);
@@ -387,8 +396,9 @@ export function AiWorkspaceView({
                                             ...current,
                                             reviewedRequest: undefined,
                                         }));
-                                        // 有界观察结束后，RUNNING 仍保留在原弹窗，并继续显示 pending 提示。
-                                        // 后续查看和取消入口由历史记录提供。
+                                        // After the bounded observation ends, RUNNING stays in the original
+                                        // dialog and keeps showing the pending notice.
+                                        // Later view and cancel entries are provided by the history record.
                                         if (g.status === "FAILED") {
                                             feedback.complete("failure", g.errorCode ?? t("generationFailed"));
                                         } else if (g.status === "SUCCEEDED") {
@@ -630,8 +640,10 @@ export function AiWorkspaceView({
 }
 
 /**
- * 生成详情：展示一次 AI 生成的状态、诊断与 original/output diff，并对 SUCCEEDED 记录提供接受/拒绝审核。
- * 内联「输出」区与「查看」弹窗共用；审核完成后通过 onReviewed 交回宿主更新对应状态。
+ * Generation detail: shows one AI generation's status, diagnostics, and original/output diff, and offers
+ * accept/reject review for SUCCEEDED records.
+ * Shared by the inline "output" area and the "view" dialog; after review, onReviewed hands the result back to the
+ * host to update the corresponding state.
  */
 function GenerationDetail({
     generation,

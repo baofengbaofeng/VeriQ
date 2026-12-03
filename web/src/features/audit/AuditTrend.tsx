@@ -3,7 +3,8 @@ import { tx, useAppLocale } from "../../i18n/locale";
 import type { ReportAuditDTODailyItem } from "../../generated/control-client";
 
 /**
- * 审计趋势直接展示接口返回的逐日汇总，记录列表切换页码时仍使用审计作用域内的完整汇总。
+ * The audit trend displays the per-day summary returned by the API directly; changing the record list's page
+ * keeps using the complete summary within the audit scope.
  */
 export default function AuditTrend({ daily }: { daily: ReportAuditDTODailyItem[] }) {
     const { language } = useAppLocale();

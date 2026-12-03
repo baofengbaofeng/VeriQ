@@ -19,8 +19,10 @@ import { scanTar } from "./runtime-payload-tar.ts";
 import { scanZip, trackZipClosure, closeUntransferredZipFd } from "./runtime-payload-zip.ts";
 
 /**
- * 固定版本描述只表示本次开发观察的有限下载约束，Node 原摘要来自保存的 HTTPS 校验文本而 Chrome 只有观察长度；这里不接收
- * 镜像、版本及信任覆盖，任何来源变化必须重新取得证据并独立审阅。
+ * The fixed-version description expresses only the bounded download constraints of this development
+ * observation; the Node raw digest comes from the saved HTTPS checksum text, while Chrome has only an
+ * observed length. It accepts no mirror, version, or trust override, and any source change must
+ * re-acquire evidence and be independently reviewed.
  */
 export const OFFICIAL_ASSETS = freeze({
     checksum: {
@@ -41,8 +43,10 @@ export const OFFICIAL_ASSETS = freeze({
 });
 const entry = new URL(import.meta.resolve("@veriq/contracts"));
 /**
- * 十九项来源按实际模块 URL 定位真实宿主字节，contracts 必须跟随本次实际解析入口而非猜测工作区副本；键名保持仓库语境，比
- * 较只证明受控 checkout 一致性，不认证已加载机器码或第三方依赖来源。
+ * The nineteen sources locate real host bytes by actual module URL, and contracts must follow this
+ * run's real resolution entry rather than a guessed workspace copy. Key names keep the repository
+ * context; comparison proves only controlled-checkout consistency, not loaded machine code or
+ * third-party dependency provenance.
  */
 export const ASSET_SOURCES = freeze([
     ...[
@@ -71,13 +75,17 @@ export const ASSET_SOURCES = freeze([
     },
 ]);
 /**
- * 来源观察保存声明的提交和证据引用，提交与真实 CI checkout 的关联必须由工作流及外部审核佐证；证据必须是固定输入根内普通
- * 文件，JSON 自报提交绝不因此成为 Git 来源认证或后续执行许可。
+ * Source observation saves the declared commit and evidence reference, and the association between the
+ * commit and the real CI checkout must be corroborated by the workflow and external review. Evidence
+ * must be a regular file inside the fixed input root; a JSON self-reported commit never thereby
+ * becomes Git provenance certification or later execution permission.
  */
 export type SourceObservation = Readonly<{ commit: string; evidence: Ref }>;
 /**
- * 来源事实逐字绑定本次十九个实际宿主文件并记录 CI 运行与工具观察，所有字段必填且不允许额外属性；这些值供外部 CI 事实交
- * 叉核对，不能仅凭一份 JSON 宣称运行身份或发布者真实性已经验证。
+ * Source facts bind this run's nineteen actual host files verbatim and record CI-run and tool
+ * observations; every field is required and no extra property is allowed. These values are for
+ * external CI fact cross-checking; a single JSON never claims run identity or publisher authenticity
+ * has been verified.
  */
 export type SourceFacts = Readonly<{
     schemaVersion: 1;
@@ -92,8 +100,10 @@ export type SourceFacts = Readonly<{
     files: readonly Ref[];
 }>;
 /**
- * 单次跳转事实仅保存批准 URL、状态、显式位置和长度，空值仍必须真实出现以避免省略语义；响应头袋、凭据、错误正文与任意远
- * 端消息都不会进入成功获取记录或稳定诊断。
+ * A single redirect fact stores only the approved URL, status, explicit location, and length, and a
+ * null must still appear literally to avoid omission semantics. The response header bag, credentials,
+ * error bodies, and arbitrary remote messages never enter a successful acquisition record or stable
+ * diagnostics.
  */
 export type Hop = Readonly<{
     url: string;
@@ -102,14 +112,17 @@ export type Hop = Readonly<{
     contentLength: number | null;
 }>;
 /**
- * 获取事实中的 body 引用始终以获取 artifact 根解释，即使记录随后复制到 observer 目录也不更改历史语境；真实快照对应关系
- * 由 observation.archives 的固定 node、chrome 顺序另
- * 行明确记录。
+ * A body reference in an acquisition fact is always interpreted against the acquisition artifact
+ * root, even if the record is later copied to the observer directory without changing its historical
+ * context. The real snapshot correspondence is recorded separately and explicitly by the fixed
+ * node, chrome order of observation.archives.
  */
 export type FetchFact = Readonly<{ requestedUrl: string; hops: readonly Hop[]; body: Ref }>;
 /**
- * 获取证据永久保留未审来源和未验签标签，Node 仅与固定 HTTPS 文本及原摘要匹配，Chrome 仅记录真实正文摘要；成功下载和流校
- * 验都不能把这些有限观察自动晋升成发布、布局或 Runtime 授信。
+ * Acquisition evidence permanently retains the unreviewed-source and unsigned labels; Node matches
+ * only the fixed HTTPS text and raw digest, and Chrome records only the real body digest. Neither
+ * successful download nor stream verification can automatically promote these bounded observations
+ * into release, layout, or Runtime trust.
  */
 export type FetchEvidence = Readonly<{
     schemaVersion: 1;
@@ -124,8 +137,10 @@ export type FetchEvidence = Readonly<{
     publisherSignature: "NOT_VERIFIED";
 }>;
 /**
- * 观察输入只允许固定版本和固定证据路径，两份归档引用必须随后与获取证据逐字一致；它不包含独立 Expected、允许链接政策或
- * Runtime 配方，因此通过解析绝不意味着目标已经可执行或可安装。
+ * Observation input allows only fixed versions and fixed evidence paths, and both archive references
+ * must subsequently match the acquisition evidence verbatim. It contains no independent Expected,
+ * allowed-link policy, or Runtime recipe, so passing parsing never means the target is executable or
+ * installable.
  */
 export type AssetsObservationInput = Readonly<{
     schemaVersion: 1;
@@ -141,8 +156,10 @@ export type AssetsObservationInput = Readonly<{
     fetchEvidence: Ref;
 }>;
 /**
- * 原 ZIP 权限事实保留公开 metadata 中未经合成的宿主、external 属性和高位模式，状态只区分真实 Unix 类型与缺失或 DOS 情况
- * ；该分类不是权限安全批准，成员类型仍由已有归档扫描政策决定。
+ * Raw ZIP permission facts preserve the unsynthesized host, external attributes, and high mode bits
+ * from public metadata, and the state distinguishes only real Unix types from missing or DOS cases.
+ * This classification is not a permission-safety approval; member types are still decided by the
+ * existing archive scan policy.
  */
 export type RawZipMode = Readonly<{
     path: string;
@@ -152,8 +169,10 @@ export type RawZipMode = Readonly<{
     state: "EXPLICIT_UNIX" | "MISSING_OR_DOS";
 }>;
 /**
- * 成员文档保留成熟扫描器给出的真实归档顺序，隐式父目录只计有效条目而不伪造原成员；文档只含有界路径、类型、权限与内容摘
- * 要或链接目标，没有普通成员落地正文及执行能力。
+ * The member document preserves the real archive order produced by the mature scanner, and an
+ * implicit parent directory counts only as an effective entry without impersonating an original
+ * member. The document contains only bounded paths, types, permissions, and content digests or link
+ * targets, with no landed body or execution ability for a regular member.
  */
 export type MemberFacts = Readonly<{
     schemaVersion: 1;
@@ -162,8 +181,10 @@ export type MemberFacts = Readonly<{
     members: readonly ArchiveMember[];
 }>;
 /**
- * 原模式文档单独保存逐项 ZIP metadata 以支持审核 fallback 情形，不能把扫描器合成的默认权限记为归档原值；每个 metadata
- * 条目都要与真实扫描成员一对一匹配并受相同数量及头部预算限制。
+ * The raw-mode document separately stores per-item ZIP metadata to support review of fallback cases,
+ * and scanner-synthesized default permissions must not be recorded as original archive values. Every
+ * metadata entry must match a real scanned member one-to-one and is bound by the same count and
+ * header budgets.
  */
 export type ZipModeFacts = Readonly<{
     schemaVersion: 1;
@@ -171,8 +192,10 @@ export type ZipModeFacts = Readonly<{
     entries: readonly RawZipMode[];
 }>;
 /**
- * 单份归档统计明确区分显式成员和合并父目录后的有效路径，压缩流与展开字节也分别记录；CRC 和 ZIP 范围只声明当前成熟解析器
- * 实际证明的部分，不把这些静态事实扩写为全语法或链接闭包批准。
+ * A single archive statistic clearly distinguishes explicit members from effective paths after parent
+ * merging, and compressed stream and expanded bytes are recorded separately. CRC and ZIP ranges claim
+ * only what the current mature parser actually proves and do not expand these static facts into
+ * whole-syntax or link-closure approval.
  */
 export type ArchiveObservation = Readonly<{
     kind: "node" | "chrome";
@@ -193,9 +216,10 @@ export type ArchiveObservation = Readonly<{
     modeEvidence: Ref | null;
 }>;
 /**
- * Chrome 布局只列出实际观察到的 bundle、可执行文件、Framework 根和链接候选，缺少对象或出现外链仍可形成完整待审事实；这
- * 些候选不会进入 D3a 授信或生成独立 Expected，后续人工布局及链接审核仍不可
- * 省略。
+ * The Chrome layout lists only actually observed bundles, executables, Framework roots, and link
+ * candidates, and a missing object or external link still forms a complete fact awaiting review.
+ * These candidates do not enter D3a trust or generate an independent Expected, and later manual
+ * layout and link review is still indispensable.
  */
 export type LayoutObservation = Readonly<{
     bundlePath: string;
@@ -217,8 +241,10 @@ const pending = [
     "RUNTIME_STAGE",
 ] as const;
 /**
- * 最终观察聚合两份只读快照与证据的真实引用，固定顺序和待办清单防止调用方误读为 Runtime 完成；来源与签名标签永不因扫描成
- * 功改变，输出本身不包含自摘要而由外层 Result 绑定原字节。
+ * The final observation aggregates the two read-only snapshots and real evidence references, with a
+ * fixed order and pending list preventing the caller from misreading it as Runtime completion. Source
+ * and signature labels never change because scanning succeeded; the output itself contains no
+ * self-digest, and the outer Result binds the raw bytes.
  */
 export type AssetsObservation = Readonly<{
     schemaVersion: 1;
@@ -238,8 +264,10 @@ export type AssetsObservation = Readonly<{
     pending: typeof pending;
 }>;
 /**
- * 观察结果只在最终路径真实 audit 之后报告 committed，清理状态仍独立保留锁及句柄收尾不确定性；该返回类型明确标记来源未审
- * 与布局待审，不会使用 ready、安装成功或 Runtime 验收等更强语义。
+ * An observation result reports committed only after the real final-path audit, while cleanup state
+ * still independently retains lock and handle-finalization uncertainty. The return type explicitly
+ * marks source unreviewed and layout pending and never uses stronger semantics such as ready,
+ * installation success, or Runtime acceptance.
  */
 export type AssetsObservationResult = Readonly<{
     kind: "MAC_RUNTIME_ASSETS_OBSERVATION_RESULT";
@@ -250,8 +278,10 @@ export type AssetsObservationResult = Readonly<{
     cleanup: Cleanup;
 }>;
 /**
- * 获取结果只绑定真实写入的输入 JSON 和最终候选目录，cleanup 不能被 committed 字段掩盖；获取六文件仍是未审来源证据，后续
- * 观察、布局复核、真实目标执行与 Runtime 组装均未因此完成。
+ * The acquisition result binds only the really written input JSON and the final candidate directory,
+ * and cleanup cannot be hidden by the committed field. The six acquired files remain unreviewed
+ * source evidence; later observation, layout review, real target execution, and Runtime assembly are
+ * not completed by this.
  */
 export type AssetsAcquisitionResult = Readonly<{
     kind: "MAC_RUNTIME_ASSETS_ACQUISITION_RESULT";
@@ -263,8 +293,10 @@ export type AssetsAcquisitionResult = Readonly<{
 }>;
 
 /**
- * 严格对象检查拒绝访问器、继承属性、符号及所有未知字段，调用者可变对象只能在校验之后复制；此小组合器不接受校验器注入，
- * 固定 DTO 的每一层都由本模块显式列出字段与语义限制。
+ * Strict object checking rejects accessors, inherited properties, symbols, and all unknown fields,
+ * and a caller's mutable object may be copied only after validation. This small combinator accepts no
+ * validator injection; every layer of a fixed DTO has its fields and semantic limits listed
+ * explicitly by this module.
  */
 function object(value: unknown, keys: readonly string[]): Record<string, unknown> {
     if (
@@ -284,23 +316,29 @@ function object(value: unknown, keys: readonly string[]): Record<string, unknown
     return record;
 }
 /**
- * 精确标量比较不做字符串和数字之间的隐式转换，版本、标签与路径因而不能通过近似拼写被接受；失败只返回固定英文错误码，不
- * 把原 JSON 或底层库诊断泄漏进日志及错误正文。
+ * Exact scalar comparison performs no implicit conversion between string and number, so versions,
+ * labels, and paths cannot be accepted through approximate spelling. Failure returns only a fixed
+ * English error code and never leaks the original JSON or underlying library diagnostics into logs
+ * or error bodies.
  */
 function equal(a: unknown, b: unknown) {
     if (a !== b) fail("PAYLOAD_INPUT_INVALID");
 }
 /**
- * 非负安全整数检查同时适用于长度和运行编号，正整数另由使用位置约束，避免巨大声明溢出累计预算；所有真正文件大小仍需由
- * held FD 与流长度重新证明，声明校验并不代替实际内容核验。
+ * The non-negative safe-integer check applies to both lengths and run numbers, while a positive
+ * integer is separately constrained by its use site, preventing a huge declaration from overflowing
+ * the cumulative budget. Every real file size must still be re-proven by the held FD and stream
+ * length; declaration validation does not replace actual content verification.
  */
 function integer(value: unknown): number {
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) fail("PAYLOAD_INPUT_INVALID");
     return value;
 }
 /**
- * 有限标记先核类型与完全匹配语法，不接受尾随换行或隐式大小写归一化，摘要只能使用小写十六进制；表达式只用于固定小标量，
- * 路径、文件身份及压缩语法仍分别交给现有成熟逻辑。
+ * A bounded marker first checks type and full-match syntax, accepting neither a trailing newline nor
+ * implicit case normalization, and a digest may use only lowercase hexadecimal. The expression serves
+ * only fixed small scalars; paths, file identity, and compression syntax are still delegated to
+ * existing mature logic.
  */
 function pattern(value: unknown, regex: RegExp): string {
     if (typeof value !== "string" || value.length > 1024 || !regex.test(value) || /[\r\n]/.test(value))
@@ -308,8 +346,10 @@ function pattern(value: unknown, regex: RegExp): string {
     return value;
 }
 /**
- * 严格 Ref 只复制三个基础字段并采用现有可移植路径政策，固定单文件预算在首次等待之前执行；路径、长度和摘要三者随后一起参
- * 与真实原字节比对，不能只核哈希后忽略声明文件角色。
+ * A strict Ref copies only three basic fields and follows the existing portable-path policy, and the
+ * fixed per-file budget is enforced before the first wait. Path, length, and digest then participate
+ * together in comparison with the real raw bytes; checking only the hash while ignoring the declared
+ * file role is not allowed.
  */
 export function assetRef(value: unknown): Ref {
     const r = object(value, ["path", "sizeBytes", "sha256"]),
@@ -322,8 +362,10 @@ export function assetRef(value: unknown): Ref {
     });
 }
 /**
- * 来源外层始终使用固定证据路径及完整提交字串，实际证据大小再套一 MiB 上限以保护早期来源校验；本解析会生成深冻结的新对象
- * ，调用者不能在首次异步等待之后改写来源或引用声明。
+ * The source outer layer always uses the fixed evidence path and complete commit string, and the
+ * actual evidence size is additionally capped at one MiB to protect early source verification. This
+ * parse creates a deeply frozen new object; the caller cannot rewrite source or reference
+ * declarations after the first async wait.
  */
 export function parseSourceObservation(value: unknown): SourceObservation {
     const r = object(value, ["commit", "evidence"]),
@@ -333,8 +375,10 @@ export function parseSourceObservation(value: unknown): SourceObservation {
     return freeze({ commit: pattern(r.commit, /^[a-f0-9]{40}$/), evidence });
 }
 /**
- * 核心 options 只接收固定三个路径标量与可选取消信号，未知字段不能变成传输或信任覆盖；根必须绝对且互不覆盖，候选名在首次
- * 等待前检查可移植拼写，真实祖先目录仍由 reader 与事务重新观察。
+ * Core options accept only three fixed path scalars and an optional cancellation signal, and unknown
+ * fields cannot become transport or trust overrides. Roots must be absolute and mutually
+ * non-overlapping; candidate names are checked for portable spelling before the first wait, and real
+ * ancestor directories are re-observed by the reader and transaction.
  */
 export function assetOptions(value: StageOptions): StageOptions {
     const keys = [
@@ -363,8 +407,10 @@ export function assetOptions(value: StageOptions): StageOptions {
     });
 }
 /**
- * 输入解析同步复制原始字节并逐层拒绝未知字段，官方固定身份不因内部微型 helper 测试而放宽；归档摘要与版本在这里就核对冻
- * 结约束，真实文件和获取记录仍在异步观察入口继续独立核验。
+ * Input parsing synchronously copies raw bytes and rejects unknown fields at every layer, and official
+ * fixed identity is not relaxed for internal miniature-helper tests. Archive digests and versions
+ * are checked against frozen constraints here, while real files and acquisition records continue
+ * independent verification at the async observation entry.
  */
 export function parseAssetsObservationInput(bytes: Uint8Array): AssetsObservationInput {
     const r = object(decode(Buffer.from(bytes)), [
@@ -415,16 +461,20 @@ export function parseAssetsObservationInput(bytes: Uint8Array): AssetsObservatio
     });
 }
 /**
- * 架构只接受两个冻结的原生 Mac 目标，任何其它平台或别名都不能悄悄切换成替代归档；该同步检查同时服务获取与观察入口，使首
- * 次等待之前的身份准入保持相同且没有环境默认行为。
+ * Architecture accepts only the two frozen native Mac targets, and any other platform or alias
+ * cannot quietly switch to a substitute archive. This synchronous check serves both acquisition and
+ * observation entries, keeping identity admission before the first wait identical with no
+ * environment-default behavior.
  */
 export function assetArch(value: unknown): Arch {
     if (value !== "x64" && value !== "arm64") fail("PAYLOAD_INPUT_INVALID");
     return value;
 }
 /**
- * 元数据读取使用现有支持六百权限的 held FD input，再独立比较原字节摘要和长度，不能调用较窄权限的 ref；reader 被拥有者一
- * 直保留到最终身份复验，初次观察不会被后来一次成功读取覆盖。
+ * Metadata reading uses the existing held-FD input that supports six-hundred permissions, then
+ * independently compares the raw-byte digest and length and must not call the narrower-permission
+ * ref. The owner keeps the reader until final identity re-verification, so the first observation is
+ * not overwritten by a later successful read.
  */
 export async function readAssetMetadata(reader: InputReader, ref: Ref, maximum: number): Promise<Buffer> {
     if (ref.sizeBytes > maximum) fail("PAYLOAD_LIMIT");
@@ -434,8 +484,10 @@ export async function readAssetMetadata(reader: InputReader, ref: Ref, maximum: 
     return bytes;
 }
 /**
- * 固定来源记录先验证全部元数据、十九项键集合及提交和架构关系，再逐个读取真实宿主字节；返回收尾动作继续持有首次 reader
- * 的身份事实，任何请求之前与最后发布之前都要复核，绝不重试到偶然一致。
+ * The fixed source record first verifies all metadata, the nineteen-key set, and the commit and
+ * architecture relations, then reads real host bytes one by one. The returned finalization action
+ * keeps the first reader's identity facts and rechecks before any request and before final
+ * publication, never retrying until an accidental match.
  */
 export async function bindAssetSources(
     reader: InputReader,
@@ -488,8 +540,10 @@ export async function bindAssetSources(
     return Object.freeze({ finish });
 }
 /**
- * 批准 URL 仅由冻结架构和版本拼接而来，CDN 的唯一重定向目标也在此显式列出；调用者不能传入不同端口、凭据、查询或片段，记
- * 录解析和真实 HTTPS 获取共用同一来源图来避免两套宽窄政策。
+ * The approved URL is built only from the frozen architecture and version, and the CDN's single
+ * redirect target is listed explicitly here. The caller cannot supply a different port, credential,
+ * query, or fragment; record parsing and real HTTPS acquisition share the same source graph to avoid
+ * two policies of different strictness.
  */
 export function assetUrls(arch: Arch) {
     return freeze({
@@ -501,8 +555,10 @@ export function assetUrls(arch: Arch) {
     });
 }
 /**
- * 获取记录的跳转图、固定长度及 body 引用都逐字段核验，原 checksum 文本必须匹配冻结原字节；复制后的历史 body 仍保留获取
- * 根语境，观察使用两份快照另行绑定而不会按这些 Ref 再打开错误位置。
+ * The acquisition record's redirect graph, fixed length, and body reference are verified field by
+ * field, and the original checksum text must match the frozen raw bytes. A copied historical body
+ * still keeps the acquisition-root context; observation binds the two snapshots separately and does
+ * not reopen the wrong location by these Refs.
  */
 function parseFetch(bytes: Uint8Array, input: AssetsObservationInput): FetchEvidence {
     const r = object(decode(bytes), [
@@ -575,8 +631,10 @@ function parseFetch(bytes: Uint8Array, input: AssetsObservationInput): FetchEvid
     });
 }
 /**
- * 校验文本必须是已固定摘要的严格 UTF8 原字节，两种 Darwin 目标记录都恰好出现一次并逐字匹配；实现不会从文本中选择其它版
- * 本或新摘要，HTTPS 文本一致也不被解释为 GPG 或发布者签名已验证。
+ * The checksum text must be strict UTF8 raw bytes with a fixed digest, and both Darwin target records
+ * must appear exactly once and match verbatim. The implementation selects no other version or new
+ * digest from the text, and HTTPS text agreement is not interpreted as GPG or publisher signature
+ * verification.
  */
 export function checkNodeChecksum(bytes: Uint8Array) {
     if (bytes.length !== OFFICIAL_ASSETS.checksum.sizeBytes || sha(bytes) !== OFFICIAL_ASSETS.checksum.sha256)
@@ -595,15 +653,19 @@ export function checkNodeChecksum(bytes: Uint8Array) {
     }
 }
 /**
- * 单块生成器让所有小证据也经过真实事务写入、摘要和 audit，没有绕过输出登记的文件系统写路径；调用前应先有界序列化正文，
- * 巨大归档始终交 snapshot 或下载流，不能通过这里引入大缓存副本。
+ * The single-block generator routes all small evidence through real transaction writing, digesting,
+ * and audit, with no filesystem write path bypassing output registration. The caller should
+ * serialize the body with bounds first; huge archives always go through snapshot or download
+ * streams, and a large cached copy must not be introduced here.
  */
 export async function* assetBytes(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
     yield bytes;
 }
 /**
- * 规范文档在交给事务之前检查四 MiB 实际字节上限，所有成员与模式证据仍由原扫描预算逐条计费；返回 Ref 绑定真实写入字节而
- * 非对象重编码猜测，发布后可独立重新读取并计算完整摘要。
+ * A canonical document is checked against the four MiB actual-byte cap before being handed to the
+ * transaction, and all member and mode evidence is still charged item by item by the original scan
+ * budget. The returned Ref binds really written bytes rather than a guessed object re-encoding, and
+ * the complete digest can be independently recomputed after publication.
  */
 export async function writeAssetJson(tx: ArchiveTransaction, path: string, value: unknown): Promise<Ref> {
     const bytes = canonicalBytes(value);
@@ -611,8 +673,10 @@ export async function writeAssetJson(tx: ArchiveTransaction, path: string, value
     return tx.write(path, assetBytes(bytes));
 }
 /**
- * ZIP 第二遍只走公开 lazyEntries metadata 不再解压，先核快照 held FD 摘要再逐项对照原扫描成员；所有等待都监听取消与关闭
- * ，未确认句柄关闭会标记事务保留，原模式从不采用已有扫描器的权限 fallb
+ * The ZIP second pass uses only public lazyEntries metadata and no longer extracts, first checking
+ * the snapshot held-FD digest and then comparing item by item with the original scanned members. Every
+ * wait listens for cancellation and close; an unconfirmed handle close marks the transaction for
+ * retention, and raw mode never uses the existing scanner's permission fallback.
  * ack。
  */
 async function zipModes(
@@ -743,8 +807,10 @@ async function zipModes(
     return result;
 }
 /**
- * 顶层观察实际调用此扫描段，内部测试只提供已经由真实事务写入并核摘要的微型 owned 快照；一次共享空预算扫描原成员，不提取
- * 、不闭合链接政策、不读取来源或发布，因此不能被用作官方身份的替代准入接口。
+ * The top-level observation actually calls this scan segment, and internal tests provide only
+ * miniature owned snapshots already written by a real transaction with verified digests. A single
+ * shared empty-budget scan examines original members and does not extract, close link policy, read
+ * sources, or publish, so it cannot serve as a substitute admission interface for official identity.
  */
 export async function scanObservedSnapshots(
     tx: ArchiveTransaction,
@@ -836,8 +902,10 @@ export async function scanObservedSnapshots(
     });
 }
 /**
- * 失败出口保留首个正式分类并结合真实事务清理状态，不把后续系统异常或未知关闭误报为安全回滚；输入阶段尚未创建事务时保持
- * 原 INPUTS 语义，下载扫描和发布失败则绑定本次候选与实际阶段。
+ * The failure exit preserves the first official classification and combines it with the real
+ * transaction cleanup state, never misreporting a later system exception or unknown close as a safe
+ * rollback. Input stages that have not created a transaction keep the original INPUTS semantics,
+ * while download, scan, and publication failures bind this run's candidate and actual phase.
  */
 export async function assetFailure(tx: ArchiveTransaction, error: unknown): Promise<never> {
     const cleanup = await tx.cleanup(),
@@ -853,8 +921,11 @@ export async function assetFailure(tx: ArchiveTransaction, error: unknown): Prom
     tx.fail(known?.code ?? "PAYLOAD_IO", cleanup, known?.causeCode ?? null);
 }
 /**
- * 真实观察入口先同步固定全部声明，再使用原 reader 读取小证据和真实宿主来源，巨大归档只经事务快照流核；共享扫描段写成员
- * 与原模式后完成来源、输出及最终路径复验，永久保留所有未审及下游待办标签。
+ * The real observation entry first fixes all declarations synchronously, then uses the original
+ * reader to read small evidence and real host sources, with huge archives verified only through
+ * transaction snapshot streams. The shared scan segment writes members and raw modes and then
+ * completes source, output, and final-path re-verification, permanently retaining every
+ * unreviewed and downstream-pending label.
  */
 export async function observeMacRuntimeAssets(
     bytes: Uint8Array,

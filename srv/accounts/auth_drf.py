@@ -1,4 +1,7 @@
-"""原生员工认证使用现行安装、账号、授权与会话表，提供首次安装、登录、会话探测及密码重置接口。"""
+"""Native employee authentication uses the current installation, account, grant, and session tables.
+
+It provides first-run setup, login, session probe, and password reset endpoints.
+"""
 
 from collections.abc import Callable
 from datetime import UTC, timedelta
@@ -66,7 +69,10 @@ class _AuthView(NativeAPIView):
 
     @property
     def secure_cookie(self) -> bool:
-        """依据当前部署环境控制认证 Cookie 的安全标志，生产响应统一要求浏览器通过安全连接发送。"""
+        """Control the auth cookie's secure flag based on the current deployment environment.
+
+        Production responses uniformly require the browser to send the cookie over a secure connection.
+        """
         return self.config is not None and self.config.environment == "production"
 
     def session_response(
@@ -75,7 +81,11 @@ class _AuthView(NativeAPIView):
         employee: dict[str, str | bool],
         expiry: str,
     ) -> Response:
-        """构造共享员工会话响应，返回公开身份、有效期与适用的防跨站令牌，区分浏览器会话和 OAuth。"""
+        """Build the shared employee session response.
+
+        It returns the public identity, expiry, and applicable CSRF token, distinguishing browser
+        sessions from OAuth.
+        """
         response = Response()
         token = (
             "not-applicable"
@@ -87,12 +97,18 @@ class _AuthView(NativeAPIView):
 
 
 class Setup(_AuthView):
-    """首次安装接口读取初始化状态并校验一次性安装秘密，由安装事务负责建立首个系统管理员和完成标记。"""
+    """First-run setup reads the initialization state and validates the one-time installation secret.
+
+    The installation transaction creates the first system administrator and the completion marker.
+    """
 
     authentication_classes = []
 
     def get(self, request: Request) -> Response:
-        """读取安装单例的初始化状态，并为浏览器客户端提供提交安装请求所需的防跨站请求伪造令牌。"""
+        """Read the initialization state of the installation singleton.
+
+        Browser clients also receive the CSRF token needed to submit the setup request.
+        """
         state = native_state(request)
         initialized = (
             InstallationRow.objects.using(state.alias)
@@ -109,7 +125,11 @@ class Setup(_AuthView):
         return response
 
     def post(self, request: Request) -> Response:
-        """核对且消费一次性安装秘密，在同一事务创建首个系统管理员、标记安装完成并记录关联审计。"""
+        """Verify and consume the one-time installation secret.
+
+        The same transaction creates the first system administrator, marks the installation complete,
+        and records the associated audit.
+        """
         data = self.body(request, "SetupRequest", _Setup)
         state = native_state(request)
         employee = initialize_installation(state.alias, data, "SYSTEM:INSTALLATION_SETUP")
@@ -117,14 +137,22 @@ class Setup(_AuthView):
 
 
 class OAuthConfiguration(_AuthView):
-    """向 Web 与桌面客户端投影当前部署的公开员工 OAuth 配置，供注册的员工会话流程选择授权入口。"""
+    """Project the current deployment's public employee OAuth configuration to Web and desktop clients.
+
+    Registered employee session flows use it to choose an authorization entry point.
+    """
 
     authentication_classes = []
     database_required = False
 
     def get(self, request: Request) -> Response:
-        """向访问者返回公开的身份发现参数，运营方尚未配置身份提供方时返回固定错误并保持认证流程关闭。"""
-        # 员工 OAuth 发现以运营方策略中的实例配置为准，调用者提供的请求内容不能改写可信身份提供方地址。
+        """Return public identity discovery parameters to visitors.
+
+        When the operator has not configured an identity provider, return a fixed error and keep the
+        authentication flow closed.
+        """
+        # Employee OAuth discovery relies on the instance configuration in the operator policy;
+        # request content supplied by callers cannot rewrite the trusted identity provider address.
         del request
         if self.config is None or self.config.employee_oauth is None:
             raise Problem(503, "OAUTH_NOT_CONFIGURED", "Employee OAuth is not configured")
@@ -132,10 +160,17 @@ class OAuthConfiguration(_AuthView):
 
 
 class CheckedSession(_AuthView):
-    """员工会话探测返回当前认证身份和到期时间，关闭本次活动时间刷新以维持检测的只读语义。"""
+    """The employee session probe returns the current authenticated identity and expiry.
+
+    It disables activity-time refresh for this request to keep the probe read-only.
+    """
 
     def get(self, request: Request) -> Response:
-        """复用已验证的当前会话，返回公开员工资料、适用的防跨站令牌及该会话的现行到期时间。"""
+        """Reuse the verified current session for the session probe response.
+
+        The response returns the public employee profile, the applicable CSRF token, and the
+        session's current expiry.
+        """
         native_state(request).activity = None
         current = cast(SessionRow, request.auth)
         return self.session_response(
@@ -144,12 +179,19 @@ class CheckedSession(_AuthView):
 
 
 class Login(_AuthView):
-    """员工邮箱和口令登录复用统一的失败响应，创建新的会话摘要、审计及浏览器会话 Cookie。"""
+    """Employee email and password login reuses a uniform failure response.
+
+    It creates a new session digest, audit record, and browser session cookie.
+    """
 
     authentication_classes = []
 
     def post(self, request: Request) -> Response:
-        """使用规范化邮箱与 Argon2 核对口令，替换请求中的旧浏览器会话并返回新会话及防跨站令牌。"""
+        """Verify the password with Argon2 against the normalized email.
+
+        The old browser session in the request is replaced, and the response returns the new session
+        and CSRF token.
+        """
         data = self.body(request, "LoginRequest", _Login)
         state = native_state(request)
         employee = (
@@ -202,10 +244,17 @@ class Login(_AuthView):
 
 
 class Logout(_AuthView):
-    """退出入口撤销当前员工会话及绑定授权，同时使浏览器保存的会话 Cookie 到期并记录审计。"""
+    """The logout endpoint revokes the current employee session and its bound grants.
+
+    It also expires the browser's stored session cookie and records an audit.
+    """
 
     def post(self, request: Request) -> Response:
-        """校验空对象和已认证会话，在安装事务记录注销并撤销当前会话，响应使用原路径清除 Cookie。"""
+        """Validate the empty object and the authenticated session.
+
+        The installation transaction records the logout and revokes the current session, and the
+        response clears the cookie on the original path.
+        """
         self.body(request, "Empty", _Empty)
         state = native_state(request)
         current = cast(SessionRow, request.auth)
@@ -226,14 +275,22 @@ class Logout(_AuthView):
 
 
 class RequestPasswordReset(_AuthView):
-    """接受公开密码重置请求，按邮箱和连接来源提交异步任务，调用方收到统一空结果以保护账户可见性。"""
+    """Accept public password reset requests and submit an asynchronous task.
+
+    The task is keyed by email and connection source; callers receive a uniform empty result to
+    protect account visibility.
+    """
 
     authentication_classes = []
     database_required = False
     dispatcher: ResetDispatcher | None = None
 
     def post(self, request: Request) -> Response:
-        """仅校验公开邮箱请求，提交后交由后台处理限流、账号查询、令牌签发和投递，响应保持一致。"""
+        """Only validate the public email request before background processing.
+
+        The background then handles rate limiting, account lookup, token issuance, and delivery,
+        keeping the response uniform.
+        """
         data = self.body(request, "EmailRequest", _Email)
         dispatcher = self.dispatcher
         assert dispatcher is not None
@@ -246,12 +303,20 @@ class RequestPasswordReset(_AuthView):
 
 
 class ConfirmPasswordReset(_AuthView):
-    """按有效的单次令牌重置启用员工的口令，消费令牌、撤销旧认证并记入目标员工的领域审计。"""
+    """Reset an enabled employee's password using a valid single-use token.
+
+    The token is consumed, old authentication is revoked, and the target employee's domain audit is
+    recorded.
+    """
 
     authentication_classes = []
 
     def post(self, request: Request) -> Response:
-        """对照数据库当前时间匹配未消费令牌，更新已验证目标的口令散列，在同一事务撤销现有会话。"""
+        """Match an unconsumed token against the database's current time.
+
+        The verified target's password hash is updated, and existing sessions are revoked in the
+        same transaction.
+        """
         data = self.body(request, "ResetPasswordRequest", _PasswordReset)
         state = native_state(request)
         token = (
@@ -288,7 +353,11 @@ class ConfirmPasswordReset(_AuthView):
 def auth_views(
     config: Settings, dispatcher: ResetDispatcher
 ) -> dict[tuple[str, str], Callable[..., Response]]:
-    """将安装、登录、会话和重置回调绑定到生产认证路径，向需要环境配置或异步投递的视图注入依赖。"""
+    """Bind setup, login, session, and reset callbacks to the production auth paths.
+
+    Views that need environment configuration or asynchronous delivery receive their dependencies
+    here.
+    """
     setup = Setup.as_view(config=config)
     return {
         ("setup", "GET"): setup,

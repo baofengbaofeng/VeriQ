@@ -1,4 +1,4 @@
-"""Django 静态发布只传输已验证库存和已登记前端页面。"""
+"""Django static publishing only serves the validated inventory and registered frontend pages."""
 
 from collections.abc import AsyncIterator
 from typing import BinaryIO
@@ -36,7 +36,7 @@ def _headers(request: HttpRequest) -> dict[str, str]:
 
 
 def routing_error(request: HttpRequest, *, status: int) -> JsonResponse:
-    """返回公开路径未登记或方法未开放时的标准错误。"""
+    """Return the standard error when the public path is unregistered or the method is not open."""
     if status == 404:
         code, message = "NOT_FOUND", "API endpoint not found"
     else:
@@ -63,7 +63,10 @@ class _FileBody:
             yield chunk
 
     def close(self) -> None:
-        """释放静态响应持有的文件描述符，完整发送、字节范围结束和中途关闭均由响应完成时调用。"""
+        """Release the file descriptor held by a static response; called when the response completes for a full send.
+
+        End of a byte range, or mid-stream close.
+        """
         self.stream.close()
 
 
@@ -163,5 +166,5 @@ def _file_response(request: HttpRequest, site: PublishedSite, relative: str) -> 
 async def respond_published(
     request: HttpRequest, site: PublishedSite, relative: str
 ) -> HttpResponseBase:
-    """在请求线程外打开已获准文件，再按 ASGI 字节流提供响应。"""
+    """Open the approved file outside the request thread, then serve the response as an ASGI byte stream."""
     return await sync_to_async(_file_response)(request, site, relative)

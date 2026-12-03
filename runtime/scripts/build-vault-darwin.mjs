@@ -1,6 +1,8 @@
 /**
- * Mac 保险库使用系统 Objective-C++ 编译器生成固定独立成员，测试目标始终位于不同目录且不能进入发行授权；构建同时记录实际
- * 编译参数、SDK 依赖文件与二进制身份，Linux 开发机不会下载或伪装 Mac 工具链。
+ * The Mac vault uses the system Objective-C++ compiler to produce a fixed, self-contained member;
+ * the test target always lives in a different directory and can never enter the release
+ * authorization. The build also records the actual compile arguments, SDK dependency files, and
+ * binary identity, and a Linux development machine never downloads or imitates the Mac toolchain.
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -28,8 +30,10 @@ const execute = async (file, args) =>
         })
     ).stdout;
 /**
- * 系统 clang++ 可能只是指向 clang 的符号链接，但驱动根据调用名称选择是否隐式链接 C++ 标准库；执行时保留 xcrun 返回的
- * C++ 驱动名称，规范物理路径仅用于工具身份哈希，不能用身份归一化改变构建语义。
+ * The system clang++ may be only a symlink to clang, but the driver decides from the invocation name
+ * whether to link the C++ standard library implicitly. Execution keeps the C++ driver name returned
+ * by xcrun; the canonical physical path is used only for tool identity hashing, and identity
+ * normalization must not change build semantics.
  */
 const compilerDriver = (await execute("/usr/bin/xcrun", ["--find", "clang++"])).trim();
 const compiler = await realpath(compilerDriver);
@@ -140,8 +144,10 @@ for (const job of jobs) {
     });
 }
 /**
- * 只有显式测试构建才启动已经编译完成的控制器无存储自测，有限子进程必须正常退出并返回精确固定标记；输出错误或异常对象不
- * 会直接回显，四成员构建记录及既有编译输入格式保持原样。
+ * Only an explicit test build starts the storage-free self-test of the already-compiled controller;
+ * the bounded child must exit normally and return the exact fixed marker. Output errors or exception
+ * objects are never echoed directly, and the four-member build record and existing compile input
+ * format remain unchanged.
  */
 if (flags.includes("--tests")) {
     let passed = false;

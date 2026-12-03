@@ -1,6 +1,7 @@
 import "../src/app/register-locales";
 /**
- * 以桌面宿主的公开类型挂载真实表单卡；测试界面只记录授权次数及桥接参数，任何本机操作均不会实际执行。
+ * Mount the real form card with the desktop host's public types; the test interface records only
+ * authorization counts and bridge parameters, and no local operation is actually executed.
  */
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";

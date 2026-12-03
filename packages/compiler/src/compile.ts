@@ -1,5 +1,6 @@
 /**
- * 本文件把通过校验的 DSL 快照编译为不可变 TypeScript 产物：并组装可验证的执行发行闭包：生成代码不得嵌入执行上下文。
+ * This file compiles validated DSL snapshots into immutable TypeScript artifacts and assembles a
+ * verifiable execution distribution closure; generated code must never embed the execution context.
  */
 
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -24,44 +25,51 @@ import {
 import { analyze, validate, type CompiledCase } from "./validate.js";
 import { sha256 } from "./dependency.js";
 /**
- * 公开常量 COMPILER_VERSION 标识编译器语义版本：写入产物元数据：供运行时核对引擎匹配（COMPILER_VERSION）。
+ * Public constant COMPILER_VERSION identifies the compiler semantic version, written into artifact
+ * metadata so the runtime can check engine compatibility (COMPILER_VERSION).
  */
 export const COMPILER_VERSION = "0.1.0";
 /**
- * 公开常量 SOURCE_SNAPSHOT_PATH 固定源快照在发行包内的相对路径：安装与核对均依赖该约定（SOURCE_SNAPSHOT_PATH）。
+ * Public constant SOURCE_SNAPSHOT_PATH fixes the relative path of the source snapshot inside the
+ * distribution package; installation and verification both rely on this convention (SOURCE_SNAPSHOT_PATH).
  */
 export const SOURCE_SNAPSHOT_PATH = "source/asset-snapshot.json";
 /**
- * 公开接口 EngineDistribution 描述编译所用引擎发行闭包：含 package/lock/依赖与 vendor 文件字节。
+ * Public interface EngineDistribution describes the engine distribution closure used for compilation:
+ * the package/lock/dependency files plus vendor file bytes.
  */
 export interface EngineDistribution {
     engineVersion: string;
     runnerSdkVersion: string;
     /**
-     * 从引擎发行读取可安装的包清单和 npm 三版锁文件，校验成功后将这两份输入的精确字节交给执行包。
+     * Reads the installable package manifest and npm v3 lock file from the engine distribution; after
+     * successful validation, passes the exact bytes of these two inputs to the execution package.
      */
     packageJson: Uint8Array;
     packageLock: Uint8Array;
     /**
-     * 依赖清单记录直接和传递包的精确版本及完整性值，装配时逐项和锁文件核对，缺项或多项均会失败。
+     * The dependency inventory records exact versions and integrity values for direct and transitive
+     * packages; assembly checks every item against the lock file, and missing or extra entries fail.
      */
     dependencies: DependencyVersion[];
     /**
-     * 这里只接收 vendor/ 下的离线 npm 归档，锁文件逐个引用它们，装配时重算归档完整性以核对库存。
+     * Only offline npm archives under vendor/ are accepted here; the lock file references them one by
+     * one, and assembly recomputes archive integrity to verify inventory.
      */
     files: Record<string, Uint8Array>;
 }
 /**
- * 公开接口 CompiledOutput 表示编译产物：含生成文件表与 CompiledAssetBundle 元数据（CompiledOutput/ENGINE_DISTRIBUTION_
- * REQUIRED）。
+ * Public interface CompiledOutput represents the compilation artifacts: the generated file table and
+ * CompiledAssetBundle metadata (CompiledOutput/ENGINE_DISTRIBUTION_REQUIRED).
  */
 export interface CompiledOutput {
     bundle: CompiledAssetBundle;
     files: Record<string, Uint8Array>;
 }
 /**
- * 公开接口 ExecutionPackage 描述可交给运行时装配的执行包：含编译产物与发行核对所需材料（ExecutionPackage/ENGINE_DISTRI
- * BUTION_REQUIRED）。
+ * Public interface ExecutionPackage describes the execution package handed to the runtime for assembly:
+ * compilation artifacts plus the materials required for distribution verification
+ * (ExecutionPackage/ENGINE_DISTRIBUTION_REQUIRED).
  */
 export interface ExecutionPackage {
     bundle: CompiledAssetBundle;
@@ -70,8 +78,10 @@ export interface ExecutionPackage {
     snapshot: ExecutionSnapshotV1;
 }
 /**
- * T06 实现该导入 ABI；执行上下文由 worker 注入，编译器永不把上下文写进生成代码。公开接口 RunnerSdkV1
- * 描述生成代码依赖的 runner-sdk ABI：执行上下文由 worker 注入：编译器只发射惰性调用。
+ * T06 implements this import ABI; the execution context is injected by the worker, and the compiler
+ * never writes the context into generated code. Public interface RunnerSdkV1 describes the runner-sdk
+ * ABI that generated code depends on: the execution context is injected by the worker, and the
+ * compiler emits only lazy calls.
  */
 export interface RunnerSdkV1 {
     registerCase(plan: CompiledCase, source: AssetSnapshotV1): void;
@@ -182,8 +192,9 @@ function distributionFiles(d: EngineDistribution | undefined, engine: string): R
     return files;
 }
 /**
- * 核对与编译相同的引擎 package/lock/依赖闭包，但不执行其中任何代码。
- * 公开函数 verifyDistribution 核对引擎发行闭包与期望 engineVersion：不执行包内代码：哈希或版本不符即失败。
+ * Verifies the same engine package/lock/dependency closure as compilation, without executing any code in it.
+ * Public function verifyDistribution verifies the engine distribution closure against the expected
+ * engineVersion without executing code from the package; a hash or version mismatch fails.
  */
 export function verifyDistribution(distribution: EngineDistribution, engineVersion: string): void {
     distributionFiles(distribution, engineVersion);
@@ -197,7 +208,7 @@ function casePhases(plan: CompiledCase): { steps: CompiledStep[]; phase?: CaseSt
 }
 
 /**
- * 使用 TypeScript printer 处理标识符与字符串转义；DSL 仅作为惰性 JSON 数据发射。
+ * Uses the TypeScript printer to handle identifier and string escaping; the DSL is emitted only as lazy JSON data.
  */
 function registration(plan: CompiledCase): Uint8Array {
     const f = ts.factory;
@@ -239,7 +250,9 @@ function registration(plan: CompiledCase): Uint8Array {
     return bytes(ts.createPrinter({ newLine: ts.NewLineKind.LineFeed }).printFile(file));
 }
 /**
- * 联网投影保持资产依赖顺序并锁定原始规范字节的摘要，两个静态数据版本只保留声明，行值由私有通道读取。
+ * Connected projection preserves asset dependency order and locks the digest of the original canonical
+ * bytes; for the two static data versions only declarations are retained, and row values are read
+ * through a private channel.
  */
 export function projectConnectedSource(snapshot: AssetSnapshotV1): ConnectedSourceSnapshotV2 {
     return {
@@ -258,7 +271,9 @@ export function projectConnectedSource(snapshot: AssetSnapshotV1): ConnectedSour
     };
 }
 /**
- * 联网编译仍对整份原始冻结源执行语义校验，仅在生成可落盘文件时替换数据正文，离线旧契约继续按原格式读取。
+ * Connected compilation still performs semantic validation on the entire original frozen source and only
+ * replaces data bodies when generating files that can be persisted; the offline legacy contract continues
+ * to read the original format.
  */
 export function compileFiles(
     snapshot: AssetSnapshotV1,
@@ -269,7 +284,8 @@ export function compileFiles(
     if (analysis.issues.length) throw new Error("ASSET_VALIDATION_FAILED: " + JSON.stringify(analysis.issues));
     const files = distributionFiles(distribution, snapshot.engineVersion);
     const { validationTarget: _target, ...source } = snapshot;
-    // 联网编译将投影后的快照写入源文件，保留冻结来源与工作区标识，供下载产物恢复对应的源上下文。
+    // Connected compilation writes the projected snapshot to the source file, preserving the frozen origin and
+    // workspace identifier so downloaded artifacts can restore the corresponding source context.
     const retained = snapshot.entryCaseVersionIds.length ? (source as AssetSnapshotV1) : snapshot;
     const persisted = options?.connected ? projectConnectedSource(retained) : retained;
     files[SOURCE_SNAPSHOT_PATH] = canonicalBytes(persisted);
@@ -413,14 +429,16 @@ export function compileFiles(
     return { bundle, files };
 }
 /**
- * 仅描述符兼容 API；上传/导出请用 compileFiles，且不维护隐藏文件缓存。
- * 公开函数 compileAssets 提供仅描述符的兼容编译入口：实际上委托 compileFiles：不隐藏进程级文件缓存。
+ * Descriptor-only compatibility API; use compileFiles for upload/export, and no hidden file cache is maintained.
+ * Public function compileAssets provides a descriptor-only compatibility compilation entry that actually
+ * delegates to compileFiles; it does not hide a process-level file cache.
  */
 export function compileAssets(snapshot: AssetSnapshotV1, distribution?: EngineDistribution): CompiledAssetBundle {
     return compileFiles(snapshot, distribution).bundle;
 }
 /**
- * 公开函数 verifyFiles 在不执行的前提下核对编译产物文件哈希与清单一致性（verifyFiles/MISSING_VALIDATION_FILE）。
+ * Public function verifyFiles verifies artifact file hashes and manifest consistency without execution
+ * (verifyFiles/MISSING_VALIDATION_FILE).
  */
 export function verifyFiles(bundle: CompiledAssetBundle, files: Record<string, Uint8Array>): void {
     checkSchema("CompiledAssetBundle", bundle);
@@ -450,8 +468,9 @@ export function verifyFiles(bundle: CompiledAssetBundle, files: Record<string, U
     if (Object.keys(files).length !== seen.size) throw new Error("UNMANIFESTED_FILE");
 }
 /**
- * 冷装配从下载的描述符与精确文件重建执行包，核对清单字节与工作空间后才能选出快照指定的用例。
- * 这里只使用下载内容，不依赖进程内身份注册表。
+ * Cold assembly rebuilds the execution package from the downloaded descriptor and exact files; the
+ * snapshot-specified case can be selected only after verifying manifest bytes and workspace.
+ * Only downloaded content is used here; no in-process identity registry is relied upon.
  */
 export function assembleExecution(
     bundle: CompiledAssetBundle,
@@ -506,7 +525,8 @@ export function assembleExecution(
     )
         throw new Error("DATASET_BINDINGS_MISMATCH");
     const suite = source.assets.find((a) => a.kind === "SUITE");
-    // 套件序号以冻结原数组为准，在筛选执行轴前先取条目；独立用例可保留历史多用例运行的原列表序号。
+    // Suite ordinals follow the frozen original array, taking entries before filtering the execution axis;
+    // standalone cases may retain the original list ordinal of historical multi-case runs.
     const suiteEntries = suite?.document.cases;
     const entryIndex = snapshot.suiteEntryIndex;
     const candidates = entryIndex === undefined ? suiteEntries : suiteEntries?.slice(entryIndex, entryIndex + 1);
@@ -524,7 +544,8 @@ export function assembleExecution(
         throw new Error("ROLE_MISMATCH");
     }
     /**
-     * 冻结版本存在时须先核对其归属，旧快照可以仅携带行；树父键和排序属于资产摘要而不进入执行行摘要。
+     * Where a frozen version exists, its ownership must be verified first; old snapshots may carry only
+     * rows. Tree parent keys and ordering belong to the asset digest and do not enter the execution row digest.
      */
     const selectedRowHash = snapshot.dataRow ? sha256(canonicalBytes(snapshot.dataRow)) : undefined;
     const matchesData = matrixVersions.some((datasetId) => {

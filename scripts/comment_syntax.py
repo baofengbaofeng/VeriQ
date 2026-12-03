@@ -1,6 +1,8 @@
-"""可信注释适配只消费固定成熟语法树的真实范围，保留原始字节与换行并在语法或坐标不确定时拒绝整次结果。
+"""Trusted comment adapters consume real ranges from fixed syntax trees and reject any uncertain result.
 
-可选解析包仅在明确请求语言时加载；库存与显示列宽无需这些依赖，也不执行输入或自动下载语法。
+They preserve original bytes and newlines. Optional parser packages load only for an explicitly requested language;
+inventory and display-width checks do not need these dependencies and never execute input or download grammars
+automatically.
 """
 
 from bisect import bisect_right
@@ -86,11 +88,17 @@ HTML_SCRIPT_SRC = re.compile(rb"(?:/|\./)[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*"
 
 
 class CommentSyntaxError(ValueError):
-    """解析环境、源码或坐标无法满足可信范围合同时使用有界错误，调用者不得将异常解释为空注释或继续输出部分报告。"""
+    """Use bounded errors when parsing environment, source, or coordinates fail the trusted-range contract.
+
+    Callers must not interpret an exception as no comments or continue with a partial report.
+    """
 
 
 def _failure(path: str, category: str, line: int = 1) -> CommentSyntaxError:
-    """诊断仅包含截断且转义的路径、固定英文类别及行号，禁止把第三方异常中的源码或敏感字符串传播到命令日志。"""
+    """Keep diagnostics to truncated escaped paths, fixed English categories, and line numbers.
+
+    Source code or sensitive strings from third-party exceptions must not reach command logs.
+    """
     name = json.dumps(path, ensure_ascii=True)
     if len(name) > 180:
         name = name[:176] + '..."'
@@ -98,7 +106,10 @@ def _failure(path: str, category: str, line: int = 1) -> CommentSyntaxError:
 
 
 def _parser(language: str, path: str) -> "Parser":
-    """实际需要适配时才核验冻结版本并加载当前语言，核心兼容范围及语法 ABI 必须符合已审计环境才能创建解析器。"""
+    """Verify the frozen version and load a language only when its adapter is actually needed.
+
+    A parser can be created only when the core compatibility range and grammar ABI match the audited environment.
+    """
     try:
         versions = VERSIONS | ({"tree-sitter-html": "0.23.2"} if language == "html" else {})
         for package, version in versions.items():
@@ -126,7 +137,10 @@ def _parser(language: str, path: str) -> "Parser":
 
 
 class CommentRange(TypedDict):
-    """每个范围同时保留原始字节和消费者码点坐标，物理行与原文作为交叉核验依据，避免直接用字节索引遮罩字符串。"""
+    """Keep raw bytes and consumer code point coordinates for each range, with lines for cross-checks.
+
+    The original text supports cross-verification and avoids masking strings with direct byte indices.
+    """
 
     offsetByte: int
     limitByte: int
@@ -138,7 +152,11 @@ class CommentRange(TypedDict):
 
 
 def _source_coordinates(source: bytes, path: str) -> tuple[str, dict[int, int], list[int]]:
-    """码点边界与物理行末只从未归一化的原文构建，兼容消费者既有分行定义而不依赖语法树仅按换行字节累计的行号。"""
+    """Build code point boundaries and physical line ends from the unnormalized original text.
+
+    This matches consumers' existing line definitions instead of relying on syntax-tree line numbers that count only
+    newline bytes.
+    """
     try:
         text = source.decode("utf-8")
     except UnicodeDecodeError:
@@ -159,7 +177,10 @@ def _source_coordinates(source: bytes, path: str) -> tuple[str, dict[int, int], 
 def convert_ranges(
     source: bytes, spans: list[tuple[int, int, bytes]], path: str
 ) -> list[CommentRange]:
-    """先验证完整 UTF8 及每个真实注释区间的边界、顺序和原文，再统一映射码点与物理行，任何一项失败均无部分返回。"""
+    """Validate complete UTF8 and every comment span before mapping code points and physical lines.
+
+    Boundary, order, and original-text checks all run first, and any failure returns no partial result.
+    """
     text, boundaries, line_ends = _source_coordinates(source, path)
     result: list[CommentRange] = []
     previous = 0
@@ -188,7 +209,10 @@ def convert_ranges(
 
 
 def _check_css_context(node: "Node", path: str) -> None:
-    """样式语法会把未引号地址正文误标为注释，因此仅接纳顶层和普通块的直接子节点，并拒绝任何函数参数祖先。"""
+    """Accept only direct stylesheet or block children and reject any function-argument ancestor for CSS comments.
+
+    CSS syntax can mislabel unquoted URL bodies as comments, which this restricted context prevents.
+    """
     parent = node.parent
     if parent is None or parent.type not in {"stylesheet", "block"}:
         raise _failure(path, "Unsupported CSS comment context", node.start_point.row + 1)
@@ -200,10 +224,12 @@ def _check_css_context(node: "Node", path: str) -> None:
 
 def _checked_nodes(root: "Node", path: str) -> collections.abc.Iterator["Node"]:
     """
-    按原文顺序遍历全部语法节点并在遍历末尾核验根状态，语法恢复留下的错误或缺失节点均不得交付任何可信结果。
+    Traverse all syntax nodes in source order and verify root state at the end of traversal.
+
+    Errors or missing nodes left by syntax recovery must not yield any trusted result.
 
     Yields:
-        按源码顺序验证过的语法节点，根节点状态在完整消费时一并核验。
+        Syntax nodes verified in source order; the root state is also checked during full consumption.
     """
     pending = [root]
     while pending:
@@ -219,7 +245,10 @@ def _checked_nodes(root: "Node", path: str) -> collections.abc.Iterator["Node"]:
 
 def _html_comment_span(node: "Node", path: str) -> tuple[int, int, bytes]:
     """
-    属性值内的伪注释可能被成熟语法标成真节点，直接父节点和原始边界均须符合限定域才能交给通用坐标转换。
+    Require both the direct parent and raw boundaries to fit the restricted domain for HTML comments.
+
+    Pseudo-comments inside attribute values may be marked as real nodes by mature grammars, so both checks must pass
+    before generic coordinate conversion.
     """
     line = node.start_point.row + 1
     parent = node.parent
@@ -241,7 +270,9 @@ def _html_comment_span(node: "Node", path: str) -> tuple[int, int, bytes]:
 
 def _html_attribute(node: "Node", source: bytes, path: str) -> tuple[bytes, bytes]:
     """
-    属性名只接受普通 ASCII 形态，赋值取自树上原始范围以保留实体和引号边界，供脚本严格核验实际源码拼写。
+    Accept only ordinary ASCII attribute names and take values from original tree ranges.
+
+    Preserving entity and quote boundaries lets scripts strictly verify the actual source spelling.
     """
     line = node.start_point.row + 1
     parts = node.children
@@ -269,7 +300,9 @@ def _html_attribute(node: "Node", source: bytes, path: str) -> tuple[bytes, byte
 
 def _html_tag(node: "Node", source: bytes, path: str) -> tuple[bytes, dict[bytes, bytes]]:
     """
-    复核成熟树给出的标签边界及属性间隔，防止宽松空白把普通文字误解释成标签，也保留已限定的空元素和省略闭合形式。
+    Cross-check tag boundaries and attribute gaps from the mature tree to keep loose whitespace from forming tags.
+
+    Allowed void elements and omitted closing forms are preserved.
     """
     line = node.start_point.row + 1
     opening, name, *remaining = node.children
@@ -297,7 +330,9 @@ def _html_tag(node: "Node", source: bytes, path: str) -> tuple[bytes, dict[bytes
 
 def _check_html_title(start: "Node", path: str) -> None:
     """
-    标题在浏览器中使用特殊字符数据状态，仅接纳具有明确开闭标签及文本或实体子节点的标题，以保证正文边界一致。
+    Accept only titles with explicit start and end tags and text or entity children.
+
+    Browsers parse titles in a special character-data state, so these restrictions keep body boundaries consistent.
     """
     parent = start.parent
     children = [child.type for child in parent.named_children] if parent is not None else []
@@ -313,7 +348,9 @@ def _check_html_script(
     start: "Node", attributes: dict[bytes, bytes], source: bytes, path: str
 ) -> None:
     """
-    只接受具有明确起止标签和空白正文的外部脚本，路径与类型按原始拼写核验，解析注释时无需加载或理解脚本代码。
+    Accept only external scripts with explicit start and end tags and an empty body.
+
+    Path and type are checked by original spelling, and comment parsing never needs to load or understand script code.
     """
     line = start.start_point.row + 1
     parent = start.parent
@@ -335,7 +372,9 @@ def _check_html_script(
 
 def _check_html_node(node: "Node", source: bytes, path: str) -> None:
     """
-    精确限制可信语法节点与公开声明的元素域，文档类型和脚本边界由完整树给出，未知节点不能作为空注释继续计量。
+    Restrict trusted syntax nodes and declared elements exactly, so unknown nodes cannot count as empty comments.
+
+    The complete tree supplies document type and script boundaries.
     """
     if node.is_named and node.type not in HTML_NODES:
         raise _failure(path, "Unsupported HTML syntax context", node.start_point.row + 1)
@@ -355,7 +394,9 @@ def _check_html_node(node: "Node", source: bytes, path: str) -> None:
 
 def _html_ranges(source: bytes, root: "Node", path: str) -> list[CommentRange]:
     """
-    先查验整棵语法树，再限定每个注释与嵌入上下文；已识别的真实范围等到文档全部通过才交付给两个消费者。
+    Validate the whole syntax tree, then restrict each comment and embedding context before delivery.
+
+    Recognized real ranges reach both consumers only after the entire document passes.
     """
     nodes = tuple(_checked_nodes(root, path))
     spans = [_html_comment_span(node, path) for node in nodes if node.type == "comment"]
@@ -365,7 +406,10 @@ def _html_ranges(source: bytes, root: "Node", path: str) -> list[CommentRange]:
 
 
 def comment_ranges(source: bytes, language: str, path: str) -> list[CommentRange]:
-    """可信语言适配器整份验证源码后才返回范围，Shell 首行解释器指令不作为说明范围返回给比例消费者。"""
+    """Validate the entire source before returning ranges, and omit Shell first-line interpreter directives.
+
+    Those directives are not explanatory ranges for the ratio consumer.
+    """
     if language == "sql":
         from comment_mysql import MySQLCommentError, comment_spans as mysql_spans
 
@@ -388,7 +432,8 @@ def comment_ranges(source: bytes, language: str, path: str) -> list[CommentRange
         raise _failure(path, "Invalid UTF-8") from None
     if language == "java" and b"\\u" in source:
         raise _failure(path, "Unsupported Java Unicode escape")
-    # 固定 Java 语法把裸回车后的代码吞进行注释，因此在构造任何解析器前拒绝这种原始字节序列。
+    # The fixed Java grammar swallows code after a bare carriage return into the line comment, so reject this raw byte
+    # sequence before constructing any parser.
     if language == "java" and re.search(rb"\r(?!\n)", source):
         raise _failure(path, "Unsupported Java bare carriage return")
     if language == "html" and any(marker in source for marker in HTML_TEMPLATE_MARKERS):

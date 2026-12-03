@@ -1,5 +1,6 @@
 /**
- * 使用实际工作区、资源和对话设置检查右侧抽屉的宽度、布局及焦点，不调用模型，也不替换应用的网络响应。
+ * Use the real workspace, resources, and conversation settings to check the right drawer's width, layout,
+ * and focus, without calling a model or replacing the application's network responses.
  */
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator } from "@playwright/test";
@@ -11,7 +12,8 @@ const viewport = { width: 1440, height: 900 };
 test.use({ viewport });
 
 /**
- * 用真实渲染尺寸同时验证切换结果和右侧锚点，窄抽屉与全宽抽屉均须贴合视口上下边缘并保持直角。
+ * Use real rendered dimensions to verify both the switch result and the right anchor; narrow and full-width
+ * drawers must hug the viewport's top and bottom edges and keep square corners.
  */
 async function expectDrawerWidth(drawer: Locator, width: number) {
     await expect(drawer).toHaveCSS("border-radius", "0px");
@@ -24,7 +26,8 @@ async function expectDrawerWidth(drawer: Locator, width: number) {
 }
 
 /**
- * 夹具详情改为独立页面后不再出现抽屉宽度控制，内容页签切换仍保留未保存输入并可返回对应列表。
+ * After the fixture detail becomes a standalone page, the drawer width control no longer appears; content
+ * tab switching still preserves unsaved input and can return to the corresponding list.
  */
 test("fixture details retain drafts on the standalone page", async ({ page }) => {
     await installed(page);
@@ -72,7 +75,8 @@ test("fixture details retain drafts on the standalone page", async ({ page }) =>
 });
 
 /**
- * Test Agent 在真实设置下显示紧凑选择器或完整会话栏，拖动后的宽度不能覆盖随后明确选择的三分之一宽度。
+ * Test Agent shows a compact picker or a full conversation bar under real settings; a dragged width must
+ * not override a subsequently explicit one-third width selection.
  */
 test("Test Agent resets dragged width when switching modes or reopening", async ({ page }) => {
     await installed(page);

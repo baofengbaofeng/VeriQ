@@ -1,4 +1,4 @@
-"""审计事件只接受可验证的主体和路由标识。"""
+"""Audit events accept only verifiable actors and route identifiers."""
 
 import asyncio
 from uuid import uuid4
@@ -275,7 +275,7 @@ async def test_corrupted_audit_record_is_retained_and_cannot_block_subsequent_re
 
 @pytest.fixture
 def rotated_audit_spools(tmp_path):
-    """在同一安装范围内准备现用密钥和两把仍受信任的旧密钥。"""
+    """Prepare the active key and two still-trusted old keys within the same installation scope."""
     from srv.operations.services.audit_spool import OperationAuditSpool
 
     initial = Settings(

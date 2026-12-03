@@ -1,4 +1,7 @@
-"""通过当前 MySQL 表、检查和派生关系验证实际零值、空关系及受工作区约束的可选引用。"""
+"""Verify actual zero values, empty relations.
+
+Workspace-scoped optional references through the current MySQL tables, checks, and derived relations.
+"""
 
 from datetime import datetime
 
@@ -11,7 +14,10 @@ from srv.persistence.optional_values import ABSENT_TIME
 
 
 async def test_current_schema_enforces_optional_relationships(migrated_settings):
-    """从 Django 迁移的空库写入合成领域数据，核对缺失、零值、见证和违反冻结关系时的真实数据库行为。"""
+    """Write synthetic domain data into a Django-migrated empty database, verifying real database behavior for absence.
+
+    Zero values, witnesses, and frozen-relation violations.
+    """
     alias = orm_alias(migrated_settings)
     observed = datetime(2025, 6, 12, 9, 20, 35, 123456)
 

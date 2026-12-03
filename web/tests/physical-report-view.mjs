@@ -1,4 +1,5 @@
-// 浏览器通过代理访问受管的 Python 与 Agent 夹具，从正式构建的报告界面核对脱敏断言和获准的 Trace 下载。
+// The browser accesses the managed Python and Agent fixtures through a proxy, verifying redaction assertions
+// and approved Trace download from the officially built report interface.
 import { chromium, expect } from "@playwright/test";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +14,8 @@ const outDir = preparedBuild || (await mkdtemp(join(tmpdir(), "veriq-physical-re
 let server;
 let browser;
 try {
-    // 在浏览器导航前提供完整的发行构建，独立验收可传入已核验的同一源码产物以避开访客机编译争用。
+    // Provide the complete release build before browser navigation; independent acceptance may pass in the
+    // same verified source artifact to avoid compile contention on the guest machine.
     if (preparedBuild) {
         await Promise.all([access(join(outDir, "index.html")), access(join(outDir, ".vite/manifest.json"))]);
     } else {

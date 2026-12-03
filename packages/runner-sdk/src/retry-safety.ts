@@ -1,14 +1,17 @@
 /**
- * 本文件观察浏览器上下文的写副作用以判定整案重试安全性：区分只读完结、可能写过与状态未知三类（retry-safety）。
+ * This file observes write side effects in the browser context to decide whole-case retry safety: distinguishes
+ * read-only finalized, possibly written, and unknown state (retry-safety).
  */
 
 import type { BrowserContext, Page, Request } from "@playwright/test";
 /**
- * 公开类型 RetrySafety 枚举重试安全结论：READ_ONLY_OBSERVED / WRITE_POSSIBLE / UNKNOWN。供平台决定是否允许整案重试。
+ * Public type RetrySafety enumerates retry safety conclusions: READ_ONLY_OBSERVED / WRITE_POSSIBLE / UNKNOWN.
+ * Used by the platform to decide whether whole-case retry is allowed.
  */
 export type RetrySafety = "READ_ONLY_OBSERVED" | "WRITE_POSSIBLE" | "UNKNOWN";
 /**
- * 公开类 RetryObservation 监听 Context 的请求/页面/WebSocket：在 finish 时给出 RetrySafety。不保留 URL 或正文。
+ * Public class RetryObservation listens to Context requests/pages/WebSockets: reports RetrySafety on finish.
+ * Retains no URLs or bodies.
  */
 export class RetryObservation {
     private writes: boolean;
@@ -36,13 +39,15 @@ export class RetryObservation {
         for (const page of context.pages()) this.page(page);
     }
     /**
-     * 公开方法 method 根据 HTTP 方法更新写副作用标记：非 GET/HEAD/OPTIONS 一律视为可能写入（method）。
+     * Public method method updates the write side-effect marker based on the HTTP method: anything other than
+     * GET/HEAD/OPTIONS is treated as a possible write (method).
      */
     method(method: string) {
         if (!["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase())) this.writes = true;
     }
     /**
-     * 公开方法 finish 卸除监听并返回 RetrySafety：仅在 finalized 且 Context 已关闭且无写痕迹时才是 READ_ONLY_OBSERVED。
+     * Public method finish detaches listeners and returns RetrySafety: READ_ONLY_OBSERVED only when finalized, the
+     * Context is closed, and there is no write trace.
      */
     finish(finalized: boolean): RetrySafety {
         this.context.off("request", this.request);

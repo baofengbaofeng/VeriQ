@@ -10,9 +10,12 @@ import { TemporaryTableScope, useTemporaryTable } from "../src/features/temporar
 import { CollectionControls, useCollectionPage } from "../src/components/collection-page";
 import { pageQueryString, type Page } from "../src/lib/page-query";
 /**
- * 浏览器夹具仅组合实际抽屉、字段、输入和共享确认框，保留生产样式与严格模式，不复制焦点或对话框实现。
- * 本入口只由开发服务器按测试路径加载，未注册到产品路由，也未加入发布构建入口。
- * 合成资源没有后端；确认次数作为用户可见状态验证按钮确实收到普通指针操作。
+ * The browser fixture composes only the actual drawer, fields, inputs, and shared confirmation box, keeping
+ * production styles and strict mode without copying focus or dialog implementations.
+ * This entry is loaded only by the development server under the test path; it is not registered with product
+ * routes and not added to the release build entry.
+ * Synthetic resources have no backend; confirmation counts serve as user-visible state to verify the button
+ * really receives ordinary pointer operations.
  */
 import { lazy, StrictMode, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -57,7 +60,8 @@ const ResourceDirectory = lazy(async () => ({
 }));
 
 /**
- * 目录夹具在严格模式挂载生产资源列表，请求由浏览器测试拦截，保证重放时使用真实查询和取消信号。
+ * The directory fixture mounts the production resource list under strict mode, with requests intercepted by
+ * the browser test, ensuring replay uses real queries and cancellation signals.
  */
 function ReceiptTable() {
     const table = useTemporaryTable(["row"], { kind: "MESSAGE_TABLE" });
@@ -308,7 +312,9 @@ function ResourceDirectoryFixture() {
 }
 
 /**
- * 会话与设置夹具挂载真实组件和传输适配器，由测试拦截合成工作区的请求，避免测试从开发数据库读取或写入记录。
+ * The conversation and settings fixture mounts real components and transport adapters, with the test
+ * intercepting requests for a synthetic workspace, avoiding reading or writing records from the development
+ * database.
  */
 function AgentFixture({
     conversation = false,
@@ -368,7 +374,8 @@ function AgentFixture({
 }
 
 /**
- * 焦点夹具用实际的组合搜索、输入控件与线型标签验证背景变化，编辑器仅在其专属场景加载语言和命令服务。
+ * The focus fixture uses actual combo search, input controls, and line tabs to verify background changes;
+ * the editor loads language and command services only in its dedicated scenarios.
  */
 function FocusFixture({ editor, longOptions }: { editor: boolean; longOptions: boolean }) {
     const [tab, setTab] = useState<"basic" | "members">("basic");
@@ -453,7 +460,8 @@ function FocusFixture({ editor, longOptions }: { editor: boolean; longOptions: b
 }
 
 /**
- * 分页夹具把真实分页放在管理台正文与表格之后，使用较长的页码测量换页按钮在两档视口中的实际排版。
+ * The paging fixture places real pagination after the admin console body and table, using longer page
+ * numbers to measure the actual layout of page buttons in both viewports.
  */
 function PaginationFixture() {
     const [page, setPage] = useState(10001);
@@ -479,7 +487,8 @@ function PaginationFixture() {
 }
 
 /**
- * 表格夹具使用相同的分页状态和生产表格框架，保留可筛选的显示列，同时用合成文本检查导出后的转义行为。
+ * The table fixture uses the same paging state and production table frame, retaining filterable display
+ * columns while using synthetic text to check escaping behavior after export.
  */
 function DataTableFixture({ exportAllowed }: { exportAllowed: boolean }) {
     const collection = useCollectionPage({
@@ -539,8 +548,10 @@ function DataTableFixture({ exportAllowed }: { exportAllowed: boolean }) {
 }
 
 /**
- * 数据集测试使用实际表单文档和抽屉，观察字段类型变更后的受控值，并保留表格滚动和弹层焦点范围。
- * 图形表单置于一级页签下方，确保控件可使用抽屉的整个内容宽度；夹具不参与后端资源读取或写入。
+ * Dataset tests use the actual form document and drawer, observing controlled values after field type
+ * changes and preserving table scroll and overlay focus scope.
+ * The graphical form sits below the primary tab, ensuring controls can use the drawer's full content width;
+ * the fixture does not participate in backend resource reads or writes.
  */
 function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
     const [open, setOpen] = useState(false);
@@ -590,9 +601,12 @@ function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
 }
 
 /**
- * 夹具只持有打开状态与确认计数，两个自然命名的入口分别模拟列表编辑和新增资源，便于核对原始焦点归属。
- * 关闭、嵌套取消、焦点圈定和提示展示全部交给实际组件，不设置额外事件处理器修补交互。
- * 字段内容是公开合成建议，不包含真实恢复短语、用户信息或测试定位标记。
+ * The fixture holds only open state and confirmation counts; two naturally named entries simulate list editing
+ * and resource creation, making original focus ownership easy to verify.
+ * Closing, nested cancel, focus trapping, and hint display are all left to actual components, with no extra
+ * event handlers patching interaction.
+ * Field content is public synthetic suggestion and contains no real recovery phrase, user information, or test
+ * locator marker.
  */
 function InteractionFixture() {
     const [open, setOpen] = useState(false);
@@ -654,8 +668,10 @@ function InteractionFixture() {
 }
 
 /**
- * 使用真实严格模式挂载使组件经历开发期效果重放，不能用普通根节点掩盖抽屉首次挂载时的焦点生命周期问题。
- * 入口容器只承担 React 挂载职责，浏览器用例始终通过用户可感知的角色、名称和标签访问内容。
+ * Mounting under real strict mode makes components experience development effect replay; an ordinary root
+ * node must not mask focus lifecycle problems during the drawer's first mount.
+ * The entry container only handles React mounting, and browser cases always access content through
+ * user-perceivable roles, names, and labels.
  */
 const container = document.getElementById("root");
 if (!container) throw new Error("INTERACTION_FIXTURE_ROOT_MISSING");

@@ -1,4 +1,7 @@
-"""在隔离库预置已持久化的包及报告事实，验证当前生产读取范围、保留期以及下载投影。"""
+"""Preseed persisted bundle and report facts in an isolated database.
+
+Verify current production read scope, retention period, and download projection.
+"""
 
 from datetime import timedelta
 from hashlib import sha256
@@ -34,7 +37,10 @@ def _data(response: Response) -> dict:
 
 
 async def test_saved_bundle_detail_expires_while_list_and_session_remain_available(site):
-    """通过生产接口核对已保存包的查询和空间归属，制品到期后仍可访问目录和员工当前会话。"""
+    """Through production endpoints, verify queries and workspace ownership of saved bundles.
+
+    After an artifact expires, the catalog and the employee's current session remain accessible.
+    """
     client, database = site
     user_id = await _owner(client)
     workspace_id = await workspace(client, "bundle-metadata")
@@ -73,7 +79,10 @@ async def test_saved_bundle_detail_expires_while_list_and_session_remain_availab
 
 
 async def test_saved_offline_report_scopes_artifacts_and_keeps_gate_nonofficial(site):
-    """从合成持久化记录验证当前报告与制品读取，包括门禁、任意页、下载沙箱和跨工作区拒绝。"""
+    """Verify current report and artifact reads from synthetic persisted records.
+
+    This includes the gate, arbitrary pages, download sandboxing, and cross-workspace denial.
+    """
     client, database = site
     user_id = await _owner(client)
     workspace_id = await workspace(client, "stored-report")
@@ -85,7 +94,11 @@ async def test_saved_offline_report_scopes_artifacts_and_keeps_gate_nonofficial(
     actor = f"USER:{user_id}"
 
     def seed_history():
-        """生成过去已提交的离线事实，正式报告与下载仍由真实员工权限和物理关联控制。"""
+        """Generate previously committed offline facts.
+
+        Formal report and download access remains controlled by real employee permissions and
+        physical associations.
+        """
         bundle = seed_bundle(alias, workspace_id, user_id)
         request_hash = store_native_artifact(
             alias,

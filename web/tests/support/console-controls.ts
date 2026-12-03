@@ -1,24 +1,28 @@
 /**
- * 浏览器从真实横幅定位全局工作区和个人菜单，即使页面或弹层也有同类控件，测试仍只操作登录外壳。
+ * The browser locates the global workspace and profile menu from the real banner; even if the page or an
+ * overlay also has similar controls, the test still operates only on the signed-in shell.
  */
 import { expect, type Page } from "@playwright/test";
 
 /**
- * 语言切换也会翻译工作区选择器的无障碍名称，横幅内始终只有这一处当前登录身份的成员空间目录。
+ * Language switching also translates the accessible name of the workspace picker; the banner always contains
+ * exactly one member-space directory for the current signed-in identity.
  */
 export function workspacePicker(page: Page) {
     return page.getByRole("banner", { includeHidden: true }).getByRole("combobox", { includeHidden: true });
 }
 
 /**
- * 目录项具有真实成员标识，因此不同工作区使用相同显示名时仍能选中目标。
+ * Directory entries carry real member identifiers, so different workspaces using the same display name can
+ * still target the intended one.
  */
 export function workspaceOption(page: Page, id: string) {
     return page.getByRole("option").and(page.locator(`[data-workspace-id="${id}"]`));
 }
 
 /**
- * 已经展开的浮层可直接继续分页或选择，避免再次点击触发器反而关闭菜单；等待实际可见后才操作其内容。
+ * An already expanded overlay can directly continue paging or selecting, avoiding a second click on the
+ * trigger that would close the menu; operate on its content only after it becomes actually visible.
  */
 export async function openWorkspaceMenu(page: Page) {
     const more = page.getByRole("banner").locator('.vq-header-more[aria-expanded="false"]');
@@ -31,7 +35,8 @@ export async function openWorkspaceMenu(page: Page) {
 }
 
 /**
- * 已知成员空间未出现在当前目录页时，按服务器返回的工作区键在真实菜单中查找，再选中对应标识。
+ * When a known member space is absent from the current directory page, look it up in the real menu by the
+ * workspace key returned by the server, then select the corresponding identifier.
  */
 export async function chooseWorkspace(page: Page, id: string) {
     const menu = await openWorkspaceMenu(page);
@@ -49,7 +54,8 @@ export async function chooseWorkspace(page: Page, id: string) {
 }
 
 /**
- * 从顶栏的真实按钮获取当前已选标识，后续成员、邀请和资源的服务端操作使用同一个授权工作区。
+ * Read the currently selected identifier from the real button in the top bar; subsequent server operations
+ * for members, invitations, and resources use the same authorized workspace.
  */
 export async function selectedWorkspaceId(page: Page) {
     const id = await workspacePicker(page).getAttribute("data-workspace-id");
@@ -58,14 +64,16 @@ export async function selectedWorkspaceId(page: Page) {
 }
 
 /**
- * 用户名随当前登录身份变化，因此通过横幅中独立的个人菜单触发器找到当前账户提供的个人操作入口。
+ * The user name changes with the current signed-in identity, so find the personal operations entry provided
+ * by the current account through the separate profile menu trigger in the banner.
  */
 export function profileButton(page: Page) {
     return page.getByRole("banner").locator("button.vq-user-trigger");
 }
 
 /**
- * 登出操作从当前账户的真实个人菜单进入，使后端撤销旧会话和重新登录的过程都可被浏览器观察。
+ * Sign-out is entered from the current account's real profile menu, so the backend revoking the old session
+ * and signing in again can both be observed by the browser.
  */
 export async function signOut(page: Page) {
     await profileButton(page).click();
@@ -73,7 +81,7 @@ export async function signOut(page: Page) {
 }
 
 /**
- * 通过个人菜单的键盘路径切换语言，使用两个语言选项各自的原名。
+ * Switch language through the profile menu's keyboard path, using each language option's own native name.
  */
 export async function chooseLanguage(page: Page, language: "en" | "zh") {
     await profileButton(page).press("Enter");
@@ -82,7 +90,8 @@ export async function chooseLanguage(page: Page, language: "en" | "zh") {
 }
 
 /**
- * 从可访问的筛选按钮打开单选菜单，并点击当前可见的选择项，覆盖筛选栏真实的选值与焦点路径。
+ * Open a radio menu from the accessible filter button and click the currently visible option, covering the
+ * filter bar's real selection and focus path.
  */
 export async function chooseListFilter(page: Page, label: string, option: string) {
     await page.getByRole("button", { name: label, exact: true }).click();

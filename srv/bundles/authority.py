@@ -1,6 +1,8 @@
-"""为离线包导出取得签发者和批准引擎清单的同一份受锁快照，草稿导出只锁签发者并跳过生产清单读取。
+"""Obtain the same locked snapshot of the issuer and approved engine inventory for offline bundle export.
 
-保护区覆盖调用方使用快照的整个过程。等待文件锁超时返回配置繁忙，退出时按取锁的相反顺序关闭描述符。
+Draft export locks only the issuer and skips reading the production inventory. The guard covers the entire process in
+which the caller uses the snapshot. A timeout waiting for the file lock returns configuration busy, and descriptors are
+closed in the reverse order of acquisition on exit.
 """
 
 import asyncio
@@ -17,8 +19,10 @@ from srv.bundles.issuer import Issuer
 
 
 def open_lock(path: Path) -> int:
-    """以 O_NOFOLLOW 打开常规文件锁描述符，拒绝符号链接与非常规节点以防配置劫持；权限模式 0o600，配合 flock
-    实现跨进程权威配置互斥。
+    """Open a regular-file lock descriptor with O_NOFOLLOW, rejecting symlinks.
+
+    Non-regular nodes to prevent configuration hijacking; mode 0o600 plus flock implements cross-process authoritative
+    configuration mutual exclusion.
     """
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -28,8 +32,10 @@ def open_lock(path: Path) -> int:
 
 
 def load(settings: Settings, draft: bool) -> tuple[Issuer, ApprovedEngines]:
-    """在持锁线程中装载签发者与已批准引擎清单；draft 模式跳过生产清单文件读取；清单读取硬上限约 2MiB+1，超限由
-    ApprovedEngines 处理。
+    """Load the issuer and approved engine inventory in the lock-holding thread.
+
+    Draft mode skips reading the production inventory file; the inventory read has a hard limit of about 2MiB+1, and
+    over-limit is handled by ApprovedEngines.
     """
     issuer = Issuer(settings.bundle_issuer_path)
     raw = b""
@@ -43,12 +49,15 @@ def load(settings: Settings, draft: bool) -> tuple[Issuer, ApprovedEngines]:
 async def authority_guard(
     settings: Settings, draft: bool
 ) -> AsyncIterator[tuple[Issuer, ApprovedEngines]]:
-    """跨进程串行化 Bundle 权威配置：先持签发者锁再持清单锁，超时映射 CONFIGURATION_BUSY；取消时仍确保打开成功的 fd
-    被回调关闭，避免泄漏。
+    """Serialize Bundle authoritative configuration across processes: take the issuer lock first.
+
+    Then the inventory lock, mapping timeout to CONFIGURATION_BUSY; on cancellation still ensure successfully opened fds
+    are closed by callback to avoid leaks.
     """
     if not settings.bundle_issuer_path:
         raise Problem(503, "ISSUER_UNAVAILABLE", "Operator bundle issuer is unavailable")
-    # 与 rotate/revoke 共用稳定签发者锁；写配置时固定顺序：签发者锁 → 清单锁。
+    # Share a stable issuer lock with rotate/revoke; when writing configuration, fix the order: issuer lock -> inventory
+    # lock.
     paths = [Path(settings.bundle_issuer_path).with_suffix(".lock")]
     if not draft and settings.approved_engine_inventory_path:
         paths.append(Path(settings.bundle_issuer_path).with_suffix(".inventory.lock"))
@@ -59,7 +68,9 @@ async def authority_guard(
             try:
                 fd = await asyncio.shield(opened)
             except asyncio.CancelledError:
-                # 取消等待后工作线程仍可能打开成功，由完成回调接管结果并恰好关闭一次描述符，避免取消路径泄漏句柄。
+                # After cancellation of the wait, the worker thread may still have opened successfully; the completion
+                # callback takes over the result and closes the descriptor exactly once to avoid leaking a handle on the
+                # cancellation path.
                 def discard(task: asyncio.Task[int]) -> None:
                     if not task.cancelled() and task.exception() is None:
                         os.close(task.result())

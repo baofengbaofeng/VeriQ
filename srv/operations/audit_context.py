@@ -1,4 +1,4 @@
-"""将已认证主体或可信后台操作传入当前事务的写入审计。"""
+"""Pass an authenticated subject or trusted background operation into the write audit of the current transaction."""
 
 import re
 from collections.abc import Iterator
@@ -19,7 +19,10 @@ _authorized_workspaces: ContextVar[frozenset[str]] = ContextVar(
 
 
 def audit_actor() -> str:
-    """取得当前任务的事务审计主体，缺少可信身份时返回明确的兜底值。"""
+    """Obtain the transactional audit subject of the current task.
+
+    Returning an explicit fallback when there is no trusted identity.
+    """
     actor, _ = _scope.get()
     return actor
 
@@ -37,7 +40,7 @@ def _validated_actor(actor: str) -> str:
 
 @contextmanager
 def use_audit_actor(actor: str) -> Iterator[None]:
-    """为可信调用者指定主体，退出时恢复原作用域。"""
+    """Bind the subject for a trusted caller and restore the original scope on exit."""
     token = _scope.set((_validated_actor(actor), False))
     try:
         yield
@@ -47,7 +50,10 @@ def use_audit_actor(actor: str) -> Iterator[None]:
 
 @contextmanager
 def audit_request() -> Iterator[None]:
-    """在认证之前开启独立作用域，同一任务内的认证结果可归因至事务提交。"""
+    """Open an independent scope before authentication.
+
+    The authentication result within the same task can be attributed until transaction commit.
+    """
     token = _scope.set((UNATTRIBUTED, True))
     workspaces = _authorized_workspaces.set(frozenset())
     try:
@@ -58,7 +64,10 @@ def audit_request() -> Iterator[None]:
 
 
 def bind_authenticated_actor(kind: Literal["USER", "SERVICE", "RUNTIME"], identifier: str) -> None:
-    """在请求作用域接受已验证的数据库主体，旧数据无法归因时仍保留原认证结果。"""
+    """Accept the verified database subject within the request scope; when old data cannot be attributed.
+
+    Keep the original authentication result.
+    """
     _, bindable = _scope.get()
     if bindable:
         try:
@@ -69,19 +78,22 @@ def bind_authenticated_actor(kind: Literal["USER", "SERVICE", "RUNTIME"], identi
 
 
 def bind_audit_workspace(workspace_id: str) -> None:
-    """授权流程认可范围后登记工作区，避免请求自报范围污染其他租户的审计。"""
+    """Register the workspace after the authorization flow confirms the scope.
+
+    Preventing a self-reported request scope from polluting other tenants' audits.
+    """
     actor, bindable = _scope.get()
     if bindable and actor != UNATTRIBUTED and _UUID.fullmatch(workspace_id):
         _authorized_workspaces.set(_authorized_workspaces.get() | {workspace_id.lower()})
 
 
 def authorized_audit_workspace(requested: str) -> str | None:
-    """只返回本次请求已确认的同一工作区。"""
+    """Return only the same workspace confirmed for this request."""
     workspace_id = requested.lower()
     return workspace_id if workspace_id in _authorized_workspaces.get() else None
 
 
 def single_authorized_audit_workspace() -> str | None:
-    """由服务器已核验的唯一授权范围归属请求审计。"""
+    """Attribute the request audit from the single authorization scope already verified by the server."""
     workspaces = _authorized_workspaces.get()
     return next(iter(workspaces)) if len(workspaces) == 1 else None

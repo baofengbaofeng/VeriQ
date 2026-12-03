@@ -6,8 +6,10 @@ import { validateSchema } from "@veriq/contracts";
 import { schemaValidator } from "../../packages/contracts/src/validators.ts";
 
 /**
- * 构建出的静态校验器逐项对照原契约入口及跨语言规范样本，包括嵌套引用、非法附加字段和格式错误；这验证 CSP 兼容改动沿用
- * 相同规则，不能以空校验器换取桌面成功挂载。
+ * The built static validator compares item by item against the original contract entry and cross-language
+ * specification samples, including nested references, illegal extra fields and format errors; this verifies that
+ * the CSP-compatible change follows the same rules, and an empty validator cannot be traded for successful
+ * desktop mounting.
  */
 test("desktop standalone validators preserve contract sample results and errors", async () => {
     const generated = createRequire(import.meta.url)("../../web/dist-desktop/validators.cjs");

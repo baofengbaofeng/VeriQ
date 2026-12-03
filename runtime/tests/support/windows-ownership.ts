@@ -1,6 +1,7 @@
 /**
- * 所有权负例共用真实重命名 Node 与原生守护夹具，每个 Attempt 单独保存未经改写的日志；无论业务断言还是部分启动失败，清
- * 理都必须取得实际排空回执，未知状态只保留证据而不能删除目录。
+ * Ownership negative cases share a real renamed Node and the native guardian fixture, and each Attempt keeps its
+ * own unmodified log; whether a business assertion or a partial startup fails, cleanup must obtain the actual
+ * drain receipt, and an unknown state may only retain evidence and must not delete the directory.
  */
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
@@ -12,8 +13,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { ProcessSupervisor } from "../../src/execution/processes.ts";
 
 /**
- * 测试只对清理等待设置既有五秒上限，超时必须作为未知资源状态保留而不伪造停止成功；定时器总在操作结束后释放，实际停止仍
- * 由监督器核验身份、请求守护并读取真实排空证明。
+ * The test applies the existing five-second limit only to the cleanup wait, and a timeout must be retained as an
+ * unknown resource state rather than faked as a successful stop; the timer is always released after the operation
+ * ends, while the actual stop is still performed by the supervisor verifying identity, requesting the guardian,
+ * and reading the real drain proof.
  */
 async function bounded<T>(operation: () => Promise<T>): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -30,28 +33,33 @@ async function bounded<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 /**
- * 场景只能改写指定 Attempt 的测试日志或观察其真实工作进度，夹具另外持有不可被场景覆盖的原始字节；角色可执行文件来自当
- * 前固定 Node，所有停止操作仍经过正式监督器而非测试替代实现。
+ * A scenario may only rewrite the test log of the specified Attempt or observe its real work progress, and the
+ * fixture separately holds original bytes that the scenario cannot overwrite; the role executable comes from the
+ * current fixed Node, and all stop operations still go through the formal supervisor rather than a test substitute.
  */
 export interface WindowsOwnershipScenario {
     processes: ProcessSupervisor;
     role: string;
     journals: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
     /**
-     * 日志改写始终以该 Attempt 的原始数据为基础，仅替换当前负例指定的字段并保留原文件的 DACL；夹具的独立原始字节不会随
-     * 此操作变化，供之后重新核验真实身份并合法排空使用。
+     * Log rewriting always starts from that Attempt's original data, replaces only the fields specified by the current
+     * negative case, and preserves the original file's DACL; the fixture's independent original bytes do not change
+     * with this operation and are used later to re-verify the real identity and perform a legitimate drain.
      */
     replaceJournal(id: string, changes: Record<string, unknown>): Promise<void>;
     /**
-     * 新挑战只在拒绝停止之后发给指定业务进程，每个进程必须继续处理并推进二十五次真实迭代；所有观察并行完成后统一报告，
-     * 避免第一个断言失败掩盖另一个 Attempt 已被误停的事实。
+     * The new challenge is sent to the specified business process only after the stop is rejected, and each process
+     * must keep processing and advance through twenty-five real iterations; all observations are reported together
+     * after they complete in parallel, so a first assertion failure does not hide that another Attempt was mistakenly
+     * stopped.
      */
     requireProgress(ids: string[]): Promise<void>;
 }
 
 /**
- * 夹具只在真实 Windows 原生测试中使用，启动前就记录待清理的 Attempt，以覆盖 READY 或业务握手中途失败；每次清理恢复精确
- * 日志并保留原始失败和排空错误，任何不确定状态都不能变成成功清理。
+ * The fixture is used only in real Windows native tests and records the Attempt to clean up before startup, covering
+ * failures in the middle of READY or the business handshake; each cleanup restores the exact log and retains the
+ * original failure and drain error, and no uncertain state may become a successful cleanup.
  */
 export async function withWindowsOwnership(
     context: TestContext,

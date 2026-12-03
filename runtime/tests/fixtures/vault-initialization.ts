@@ -1,6 +1,8 @@
 /**
- * 真实 OS 后端的空初始化恢复验收只为本测试新建的随机档案写入非秘密未激活意图，首先确认该确切版本实际缺失；之后经正式恢
- * 复与消费者写入读回，并在 finally 精确删除本测试旧新版本，绝不枚举或触碰用户其他系统凭据。
+ * Empty-initialization recovery acceptance on the real OS backend writes a non-secret inactive intent only to a
+ * random profile newly created for this test and first confirms that exact version is actually absent; it then
+ * goes through formal recovery and consumer write-readback, and finally deletes precisely this test's old and new
+ * versions without ever enumerating or touching a user's other system credentials.
  */
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -11,9 +13,10 @@ import { VaultFiles } from "../../src/credentials/files.ts";
 import { SecretStore } from "../../src/credentials/store.ts";
 
 /**
- * 调用者必须提供目标测试已经核验的正式 helper 后端，夹具只准备确实没有业务数据的初始化边界而不替代系统调用；返回值限于
- * 非秘密验证事实，任何恢复、读取或清理失败都会使原目标用例失败，不能把 fixture 构造当作 OS
- * 验收结果。
+ * The caller must provide the formal helper backend already verified by the target test; the fixture only prepares
+ * an initialization boundary that truly has no business data and does not replace system calls. Return values are
+ * limited to non-secret verification facts, and any recovery, read, or cleanup failure fails the original target
+ * case, so fixture construction is not treated as an OS acceptance result.
  */
 export async function verifyEmptyInitialization(directory: string, options: CredentialOptions) {
     const material = randomBytes(32);

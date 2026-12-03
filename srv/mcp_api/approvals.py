@@ -1,4 +1,7 @@
-"""定义 MCP 审批预览、状态查询和提交的公开字段，模型仅能通过原员工授权获取操作状态及回执。"""
+"""Define public fields for MCP approval preview, status query, and submission.
+
+The model can obtain operation state and receipts only through original employee authorization.
+"""
 
 from srv.mcp_api.operations import ApprovalLifecycleOperation, COMMIT_MCP_OPERATION
 from srv.mcp_api.queries import IDENTIFIER, WORKSPACE, object_schema
@@ -47,7 +50,10 @@ APPROVAL_PREVIEW_SCHEMA = object_schema(
 
 
 def approval_operations() -> list[ApprovalLifecycleOperation]:
-    """登记审批状态和实际应用的两个协议契约，由原员工的 Django 安装事务决定已批准变更及回执。"""
+    """Register the two protocol contracts for approval status and actual application.
+
+    The original employee's Django installation transaction decides approved changes and receipts.
+    """
     inputs = object_schema({**WORKSPACE, "operationId": IDENTIFIER}, ("workspaceId", "operationId"))
     outputs = object_schema(_STATE)
     return [

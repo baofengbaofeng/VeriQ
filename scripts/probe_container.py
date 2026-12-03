@@ -1,4 +1,7 @@
-"""用独立 Compose 项目验收解包发行，核对真实数据库、控制面就绪和制品在容器替换后的可读性。"""
+"""Verify an unpacked release with an isolated Compose project, including database and artifact readability.
+
+The checks cover the real database, control-plane readiness, and artifact readability after container replacement.
+"""
 
 import argparse
 import json
@@ -68,7 +71,10 @@ asyncio.run(main())
 
 
 class _Compose:
-    """使构建、容器和命名卷属于一次验收，通过唯一项目名和镜像标签隔离并发任务与用户部署。"""
+    """Keep the build, containers, and named volume in one acceptance run with a unique project and image tag.
+
+    The unique name and tag isolate concurrent tasks and user deployments.
+    """
 
     def __init__(self, context: Path, private: Path) -> None:
         self.name = "veriq-smoke-" + uuid4().hex[:12]
@@ -97,7 +103,7 @@ class _Compose:
         self.env = _fixture_environment(private)
 
     def run(self, *args: str, capture: bool = False, contents: str | None = None) -> str:
-        """执行当前项目的 Compose 命令并限制等待时间，结构化结果只在确实需要解析的调用中捕获。"""
+        """Run the current project's Compose command with a bounded wait and capture output only when needed."""
         result = subprocess.run(
             [*self.command, *args],
             env=self.env,
@@ -110,21 +116,27 @@ class _Compose:
         return result.stdout.strip() if capture else ""
 
     def api_url(self) -> str:
-        """从本次发布端口读取宿主访问地址，拒绝使用非环回映射，容器重建后重新查询动态分配的端口。"""
+        """Read the host address from this release's loopback port and query the dynamic port again after recreation."""
         address = self.run("port", "api", "8888", capture=True)
         if not re.fullmatch(r"127\.0\.0\.1:[0-9]+", address):
             raise ValueError("Expected a private API port")
         return "http://" + address
 
     def identity(self) -> tuple[str, str]:
-        """读取运行中的控制面与数据库容器标识，区分原容器重启和仍沿用同一命名卷的新容器重建。"""
+        """Read control-plane and database container identities to distinguish restart from recreation.
+
+        A recreation can still reuse the same named volume.
+        """
         return (
             self.run("ps", "--quiet", "api", capture=True),
             self.run("ps", "--quiet", "database", capture=True),
         )
 
     def artifact(self, mode: str) -> dict[str, Any]:
-        """在实际安装的服务镜像内调用制品存储实现，按数据库绑定的卷标识写入或复验固定合成字节。"""
+        """Call the artifact store inside the installed service image using the database-bound volume identity.
+
+        The call writes or rechecks fixed synthetic bytes.
+        """
         result = self.run(
             "exec",
             "-T",
@@ -140,7 +152,10 @@ class _Compose:
         return cast(dict[str, Any], json.loads(result))
 
     def clean(self) -> None:
-        """只清理本次生成的 Compose 网络、容器和卷，并回收独占镜像标签，避免触及安装环境。"""
+        """Clean only this run's Compose network, containers, volumes, and exclusive image tag.
+
+        The installation environment is left untouched.
+        """
         self.run("down", "--volumes", "--remove-orphans")
         subprocess.run(
             ["docker", "image", "rm", self.image],
@@ -152,7 +167,10 @@ class _Compose:
 
 
 def _fixture_environment(private: Path) -> dict[str, str]:
-    """用私有临时目录保存合成配置和数据库口令，容器服务账户仅能通过已声明挂载使用本次配置。"""
+    """Store synthetic configuration and database passwords in a private temporary directory for declared mounts.
+
+    Container service accounts can use this configuration only through the declared mounts.
+    """
     password = token_urlsafe(24)
     migration_password = token_urlsafe(24)
     paths = {}
@@ -204,7 +222,10 @@ def _request(url: str, path: str, status: int) -> bytes:
 
 
 def _ready(url: str) -> dict[str, bool]:
-    """等待真实就绪端点同时通过数据库、迁移、静态资源和存储检查，存活成功无法替代此门禁。"""
+    """Wait for the readiness endpoint to pass database, migration, static, and storage checks together.
+
+    Liveness success cannot replace this gate.
+    """
     expected = {"database", "mysqlVersion", "schema", "static", "storage"}
     deadline = monotonic() + 45
     while monotonic() < deadline:
@@ -225,7 +246,10 @@ def _ready(url: str) -> dict[str, bool]:
 
 
 def _probe(project: _Compose, build: dict[str, Any]) -> dict[str, bool]:
-    """核对实时生产路由及其发行身份，并从已初始化的数据库读取状态，足以发现重启时丢失数据库卷。"""
+    """Check live production routes and release identity, then read state from the initialized database.
+
+    This is enough to detect a database volume lost on restart.
+    """
     url = project.api_url()
     checks = _ready(url)
     _request(url, "/health/live", 200)
@@ -242,7 +266,10 @@ def _probe(project: _Compose, build: dict[str, Any]) -> dict[str, bool]:
 
 
 def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
-    """在同一发行镜像上执行迁移、初始化和有界启动探测，重启与重建后分别复核原持久数据及字节摘要。"""
+    """Run migration, initialization, and startup probes on one release image, then recheck data.
+
+    Original persistent data and byte digests are verified separately after restart and recreation.
+    """
     config = json.loads(project.run("config", "--format", "json", capture=True))
     mysql = config["services"]["database"]["image"]
     if not re.fullmatch(r"mysql:8\.4\.\d+@sha256:[0-9a-f]{64}", mysql):
@@ -294,7 +321,10 @@ def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> None:
-    """从解包发行建立隔离的验收项目，清理完成后另存 Compose 证据，保留正式发布记录及其签发边界。"""
+    """Build an isolated acceptance project from the unpacked release and save Compose evidence after cleanup.
+
+    The formal release record and its signing boundary are preserved.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("release", type=Path)
     parser.add_argument("--evidence", type=Path, required=True)

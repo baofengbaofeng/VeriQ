@@ -1,6 +1,8 @@
 /**
- * Windows 保险库夹具只执行本次正式或隔离测试 helper，其余小成员用于取得完整库存能力而不冒充可运行发行；目录采用实际规
- * 范路径以避开临时目录短名别名，所有合成凭据与文件均由当前测试拥有并单独清理。
+ * The Windows vault fixture executes only the formal or isolated test helper for this run, while the other small
+ * members provide full inventory capability without posing as a runnable release; the directory uses a real
+ * canonical path to avoid short-name aliases in the temp directory, and all synthetic credentials and files are
+ * owned by the current test and cleaned up separately.
  */
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -9,8 +11,10 @@ import { tmpdir } from "node:os";
 import { loadRuntimeDistribution } from "../../src/distribution/runtime.ts";
 
 /**
- * 夹具逐成员计算真实字节摘要后调用正式发行解析器，不能靠手工对象或从配置读取的程序路径绕过能力绑定；helper 可省略以检
- * 验旧库存的明确拒绝，原生 addon 使用真实构建产物但不会由普通 Node 解析过程自动加载。
+ * The fixture computes a real byte digest per member before invoking the formal distribution parser, and must not
+ * bypass capability binding through a handmade object or a program path read from configuration; the helper may
+ * be omitted to check the explicit rejection of an old inventory, and the native addon uses a real build artifact
+ * but is not loaded automatically by the ordinary Node resolution process.
  */
 export async function windowsVaultDistribution(helper?: Uint8Array) {
     const container = await realpath(await mkdtemp(join(tmpdir(), "veriq vault 中文 ")));

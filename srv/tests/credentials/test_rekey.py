@@ -1,5 +1,6 @@
-"""
-通过专用数据库验证历史主密钥重封装的批次回执与持久化结果，密钥和业务明文均使用合成输入。
+"""Verify batch receipts and persisted results of historical master-key rewrapping against a dedicated database.
+
+Keys and business plaintext both use synthetic inputs.
 """
 
 from collections.abc import AsyncIterator, Iterator
@@ -72,7 +73,10 @@ _HISTORY = {"old-a": _OLD_A, "old-b": _OLD_B}
 def _settings(
     key_id: str, master_key: str, previous: dict[str, str] | None = None
 ) -> settings.Settings:
-    """用指定活动主密钥和历史密钥构造配置，固定合成连接地址、签名密钥与会话时长以供轮换前后核对。"""
+    """Build settings with the given active master key and historical keys.
+
+    Fix the synthetic connection address, signing key, and session duration for rotation checks.
+    """
     return settings.Settings.model_validate(
         {
             "database_url": _FAKE_DSN,
@@ -88,10 +92,12 @@ def _settings(
 
 @contextlib.asynccontextmanager
 async def _workspaces(database: db.Database, *workspace_ids: str) -> AsyncIterator[None]:
-    """
-    在专用测试库中为指定工作区建立父行与凭据引用，先提交这些行供用例写入归属明确的合成密文。
+    """Create parent rows and secret references for the given workspaces in the dedicated test database.
 
-    上下文退出时只清理给定标识下的凭据版本、供应商及引用，再按外键顺序删除工作区父行。
+    Commit them first so the test can write synthetic ciphertext with clear ownership.
+
+    On context exit, clean up only the credential versions, providers, and references under the given
+    identifiers, then delete the workspace parent rows in foreign-key order.
     """
     alias = orm_alias(database.settings)
 
@@ -130,7 +136,10 @@ async def _workspaces(database: db.Database, *workspace_ids: str) -> AsyncIterat
 def _secret(
     key_settings: settings.Settings, workspace_id: str, row_id: str, *, revoked: bool = False
 ) -> CredentialVersionRow:
-    """用指定密钥环按工作区、凭据引用和版本标识加密同一业务凭据，可标为已撤销以覆盖历史版本的重封装。"""
+    """Encrypt the same business credential with the given keyring under its workspace, secret reference.
+
+    Version identifier; it can be marked revoked to cover historical-version rewrapping.
+    """
     ring = credential_service.configured_keyring(key_settings)
     sealed = ring.encrypt(workspace_id, _SECRET_REF, row_id, _CREDENTIAL_VALUE)
     return CredentialVersionRow(
@@ -151,7 +160,10 @@ def _secret(
 def _provider(
     key_settings: settings.Settings, workspace_id: str, row_id: str, *, deleted: bool = False
 ) -> AiProviderRow:
-    """按供应商用途派生密钥并绑定工作区、供应商及版本，构造可选的已删除记录以验证两类密文可分别解密。"""
+    """Derive a key for the provider purpose and bind the workspace, provider, and version.
+
+    Construct an optionally deleted record to verify both ciphertext kinds decrypt separately.
+    """
     version = _PROVIDER_VERSIONS[_PROVIDER_IDS.index(row_id)]
     ring = credential_service.configured_keyring(key_settings, purpose=ai.PURPOSE)
     sealed = ring.encrypt(workspace_id, row_id, version, _PROVIDER_VALUE)
@@ -184,12 +196,18 @@ def _provider(
 
 
 def _envelope(row: _EncryptedRow) -> crypto.EncryptedValue:
-    """从持久记录提取密钥标识、随机数及密文字节，供测试在脱离数据库会话后复核重封装前后的信封。"""
+    """Extract the key identifier, nonce, and ciphertext bytes from a persisted record.
+
+    Tests can recheck the envelope before and after rewrapping outside the database session.
+    """
     return crypto.EncryptedValue(row.key_id, row.nonce, row.ciphertext)
 
 
 async def _provider_comparison(alias: str) -> tuple[str, bool]:
-    """读取已写入密钥标识的物理列排序规则及大小写比较结果，避免因创建测试表改变生产比较语义。"""
+    """Read the collation of the physical key-identifier column and its case comparison result.
+
+    This avoids changing production comparison semantics by creating a test table.
+    """
 
     def compare():
         with connections[alias].cursor() as cursor:
@@ -205,8 +223,10 @@ async def _provider_comparison(alias: str) -> tuple[str, bool]:
 
 
 async def test_rekey_case_sensitive_key_ids(site: _Site) -> None:
-    """
-    先核对数据库对历史标识的比较结果，再用两次真实批次确认大小写不同的旧密钥不会被候选或待处理查询漏掉。
+    """First verify the database's comparison result for historical identifiers.
+
+    Then use two real batches to confirm that old keys differing in case are not missed by candidate
+    or pending queries.
     """
     database = site[1]
     historical = _settings("Old", _OLD_A)
@@ -249,14 +269,21 @@ async def test_rekey_case_sensitive_key_ids(site: _Site) -> None:
 
 @dataclasses.dataclass(frozen=True)
 class _RowState:
-    """同时保留业务元数据和密文信封，供分批轮换及失败回滚分别判断记录身份、随机数和密文字节的变化。"""
+    """Keep both business metadata and the ciphertext envelope.
+
+    Batch rotation and failure rollback can then separately judge changes to record identity, nonce,
+    and ciphertext bytes.
+    """
 
     metadata: tuple[object, ...]
     envelope: crypto.EncryptedValue
 
 
 def _row_state(row: _EncryptedRow) -> _RowState:
-    """分别提取凭据的授权及撤销信息和供应商的配置及删除状态，与密文信封一起记录供轮换前后逐项比较。"""
+    """Extract the credential's authorization and revocation information and the provider's configuration.
+
+    Deletion state separately, recording them with the ciphertext envelope for item-by-item comparison across rotation.
+    """
     metadata: tuple[object, ...]
     if isinstance(row, CredentialVersionRow):
         metadata = (
@@ -281,7 +308,10 @@ def _row_state(row: _EncryptedRow) -> _RowState:
 
 
 async def _all_rows(database: db.Database) -> tuple[_EncryptedRow, ...]:
-    """在新会话中按标识顺序读取全部凭据版本和供应商，先返回凭据，使分批测试可以对照每次提交的记录。"""
+    """Read all credential versions and providers in identifier order in a new session.
+
+    Return credentials first so batch tests can compare against each committed record.
+    """
     alias = orm_alias(database.settings)
 
     def read() -> tuple[_EncryptedRow, ...]:
@@ -298,7 +328,10 @@ async def _persist_encrypted_rows(
     credentials: list[CredentialVersionRow],
     providers: list[AiProviderRow],
 ) -> None:
-    """在同一 Django 事务保存凭据和供应商夹具，使后续轮换只会读到已提交的完整批次。"""
+    """Save credential and provider fixtures in the same Django transaction.
+
+    Subsequent rotation then only sees a fully committed batch.
+    """
     alias = orm_alias(database.settings)
 
     def create() -> None:
@@ -309,12 +342,18 @@ async def _persist_encrypted_rows(
 
 
 def _snapshot(rows: tuple[_EncryptedRow, ...]) -> dict[str, _RowState]:
-    """以数据库行标识为键建立轮换前后的状态索引，供回滚检查核对记录集合、业务字段和密文字节。"""
+    """Build a state index keyed by database row identifier before and after rotation.
+
+    Rollback checks use it to verify the record set, business fields, and ciphertext bytes.
+    """
     return {row.business_id: _row_state(row) for row in rows}
 
 
 def _assert_plaintexts(rows: tuple[_EncryptedRow, ...], key_settings: settings.Settings) -> None:
-    """按凭据或供应商用途和各自的身份字段解密每行，逐项核对轮换后的明文仍与对应的合成输入一致。"""
+    """Decrypt each row by credential or provider purpose and its respective identity fields.
+
+    Verify item by item that plaintext after rotation still matches the corresponding synthetic input.
+    """
     credential_ring = credential_service.configured_keyring(key_settings)
     provider_ring = credential_service.configured_keyring(key_settings, purpose=ai.PURPOSE)
     for row in rows:
@@ -333,25 +372,38 @@ def _assert_plaintexts(rows: tuple[_EncryptedRow, ...], key_settings: settings.S
 
 
 def _assert_rewrapped(old: crypto.EncryptedValue, new: crypto.EncryptedValue) -> None:
-    """核对重新封装的记录指向新的活动密钥，并分别比较新旧随机数及密文，以识别只改密钥标识的错误。"""
+    """Verify that the rewrapped record points to the new active key.
+
+    Compare old and new nonces and ciphertext separately to catch errors that only change the key identifier.
+    """
     assert new.key_id == "next"
     if old.nonce == new.nonce or old.ciphertext == new.ciphertext:
         raise AssertionError("Rewrapped envelope must have a fresh nonce and ciphertext")
 
 
 def _assert_same_rows(actual: dict[str, _RowState], expected: dict[str, _RowState]) -> None:
-    """比较整批记录快照，元数据或信封字节任一不同即以固定消息失败，使断言诊断不输出私有行内容。"""
+    """Compare whole-batch record snapshots and their metadata.
+
+    Any difference in metadata or envelope bytes fails with a fixed message so assertion diagnostics
+    do not expose private row contents.
+    """
     if actual != expected:
         raise AssertionError("Persisted row metadata or envelope bytes changed")
 
 
 def _current_only(rotated: settings.Settings) -> settings.Settings:
-    """从轮换后的配置提取当前主密钥并建立仅含该密钥的配置，用于验证历史密钥移除后的解密能力。"""
+    """Extract the current master key from the rotated settings.
+
+    Build settings containing only that key to verify decryption after historical keys are removed.
+    """
     return _settings(rotated.master_key_id, rotated.master_key.get_secret_value())
 
 
 async def _seed_batch_matrix(database: db.Database, rotated: settings.Settings) -> None:
-    """在两个工作区混合写入两代旧密钥和当前密钥加密的记录，包含已撤销凭据及已删除供应商以覆盖批次筛选。"""
+    """Write records encrypted with two generations of old keys and the current key across two workspaces.
+
+    Include revoked credentials and deleted providers to cover batch filtering.
+    """
     old_a = _settings("old-a", _OLD_A)
     old_b = _settings("old-b", _OLD_B)
     await _persist_encrypted_rows(
@@ -375,7 +427,10 @@ async def _assert_batch(
     rotated: settings.Settings,
     expected: tuple[int, bool],
 ) -> None:
-    """以服务已停止和每批两条为前提调用正式重封装入口，同时核对处理条数、是否仍有后续记录和活动密钥标识。"""
+    """Call the formal rewrapping entry point with services stopped and two rows per batch.
+
+    Verify the processed count, whether more records remain, and the active key identifier.
+    """
     count, has_more = expected
     assert await rekey.rekey(database, rotated, services_stopped=True, limit=2) == {
         "processedCount": count,
@@ -387,10 +442,12 @@ async def _assert_batch(
 async def _verify_batch_changes(
     database: db.Database, rotated: settings.Settings, before: dict[str, _RowState]
 ) -> None:
-    """
-    用每批提交后的数据库快照核对剩余密钥标识与信封变化，同时检查所有行的身份及策略字段是否保持一致。
+    """Use the database snapshot after each committed batch to verify remaining key identifiers and envelope changes.
 
-    每轮把新快照作为下一批的基准，已轮换的行也因此必须保留上一批写入的信封字节。
+    Checking that identity and policy fields stay consistent for all rows.
+
+    Each round uses the new snapshot as the baseline for the next batch, so already rewrapped rows must therefore retain
+    the envelope bytes written in the previous batch.
     """
     for count, has_more, pending in (
         (2, True, (_SECRET_IDS[2], _PROVIDER_IDS[0], _PROVIDER_IDS[1])),
@@ -417,8 +474,10 @@ async def _verify_batch_changes(
 async def test_rekey_batches_preserve_identities_and_replay(
     site: _Site, rekey_private_path: pathlib.Path
 ) -> None:
-    """
-    跨工作区与历史密钥逐批重封装，并通过重新读取的记录验证撤销状态、身份、引用与当前密钥控制行保持不变。
+    """Rewrap batch by batch across workspaces and historical keys.
+
+    Verify through re-read records that revocation state, identity, references, and the current
+    key-control row remain unchanged.
     """
     database = site[1]
     output = rekey_private_path / "rotated.json"
@@ -446,10 +505,12 @@ async def test_rekey_batches_preserve_identities_and_replay(
 
 
 async def _seed_failure(database: db.Database, fault: str) -> crypto.EncryptedValue:
-    """
-    为回滚用例写入两个可解密的旧凭据版本，并按故障类型选择原样、损坏或绑定错误版本的供应商信封。
+    """Write two decryptable old credential versions for rollback cases, and choose an intact, corrupted.
 
-    返回供应商的完整原信封，以便重试前还原被改动的随机数和密文字节。缺密钥用例只改变重封装时的配置。
+    Or wrongly bound provider envelope according to the fault type.
+
+    Return the provider's complete original envelope so the modified nonce and ciphertext bytes can be restored before
+    retry. The missing-key case changes only the configuration used for rewrapping.
     """
     old_a = _settings("old-a", _OLD_A)
     old_b = _settings("old-b", _OLD_B)
@@ -476,14 +537,17 @@ async def _seed_failure(database: db.Database, fault: str) -> crypto.EncryptedVa
 
 @contextlib.contextmanager
 def _observe_secret_writes(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, str]]]:
-    """故障批次执行实际 Django 更新后采集业务行及密钥标识，测试再检查数据库回滚。"""
+    """Collect business rows and key identifiers after the fault batch performs actual Django updates.
+
+    The test then checks database rollback.
+    """
     from srv.credentials.models import CredentialVersionRow
 
     written: list[tuple[str, str]] = []
     save = CredentialVersionRow.save
 
     def observe(row, *args, **kwargs):
-        """只记录已完成的数据库更新，跟踪信息不包含密文。"""
+        """Record only completed database updates; tracking information contains no ciphertext."""
         save(row, *args, **kwargs)
         written.append((row.business_id, row.key_id))
 
@@ -493,7 +557,11 @@ def _observe_secret_writes(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tup
 
 
 async def _assert_failed_batch(database: db.Database, fault: str) -> None:
-    """按故障种类核对整批失败的异常，缺少历史密钥应报告密钥不可用，密文或绑定版本不匹配则触发认证失败。"""
+    """Check the whole-batch failure exception by fault type.
+
+    A missing historical key must report key unavailability, while ciphertext or bound-version
+    mismatch triggers authentication failure.
+    """
     if fault == "missing-key":
         invalid = _settings("next", _NEXT, {"old-a": _OLD_A})
         with pytest.raises(ValueError, match=r"^KEY_UNAVAILABLE$"):
@@ -505,7 +573,10 @@ async def _assert_failed_batch(database: db.Database, fault: str) -> None:
 
 
 async def _repair_provider(database: db.Database, original: crypto.EncryptedValue) -> None:
-    """在独立事务中恢复合成供应商原有随机数和密文字节，使失败批次能用原始信封再次进行完整的重封装。"""
+    """Restore the synthetic provider's original nonce and ciphertext bytes in an independent transaction.
+
+    The failed batch can then perform complete rewrapping again with the original envelope.
+    """
     updated = (
         await AiProviderRow.objects.using(orm_alias(database.settings))
         .filter(business_id=_PROVIDER_IDS[0])
@@ -518,8 +589,9 @@ async def _repair_provider(database: db.Database, original: crypto.EncryptedValu
 async def test_rekey_failed_batch_is_atomic(
     site: _Site, fault: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """
-    让供应商解密在同批凭据实际写入后失败，验证数据库回滚当批全部变更，同时保留此前已提交的密文。
+    """Make provider decryption fail after the same batch's credentials are actually written.
+
+    Verify the database rolls back all changes in that batch while retaining previously committed ciphertext.
     """
     database = site[1]
     rotated = _settings("next", _NEXT, _HISTORY)
@@ -551,13 +623,20 @@ async def test_rekey_failed_batch_is_atomic(
 
 @pytest.fixture(name="rekey_private_path")
 def _private_path(tmp_path: pathlib.Path) -> Iterator[pathlib.Path]:
-    """在用例目录内创建仅供本次命令行轮换使用的临时子目录，退出夹具时同时清理原配置及生成的密钥文件。"""
+    """Create a temporary subdirectory inside the test directory for this command-line rotation only.
+
+    When the fixture exits, also clean up the source configuration and generated key files.
+    """
     with tempfile.TemporaryDirectory(dir=tmp_path) as directory:
         yield pathlib.Path(directory)
 
 
 def _read_private_config(path: pathlib.Path) -> settings.Settings:
-    """读取私有文件并经正式配置模型解析，文件读取或模型校验失败时给出固定消息，避免输出私有配置内容。"""
+    """Read the private file and parse it through the formal configuration model.
+
+    On file-read or model-validation failure, give a fixed message to avoid exposing private
+    configuration content.
+    """
     try:
         return settings.Settings.model_validate_json(path.read_bytes())
     except (OSError, pydantic.ValidationError):
@@ -565,7 +644,11 @@ def _read_private_config(path: pathlib.Path) -> settings.Settings:
 
 
 def _assert_history(rotated: settings.Settings) -> None:
-    """核对活动密钥标识已切换为下一代，并逐项比较历史密钥的标识及原始内容以验证旧记录仍有解密材料。"""
+    """Verify that the active key identifier switched to the next generation.
+
+    Compare historical key identifiers and raw contents item by item to confirm old records still
+    have decryption material.
+    """
     assert rotated.master_key_id == "next"
     keys = {
         key_id: value.get_secret_value() for key_id, value in rotated.previous_master_keys.items()
@@ -587,7 +670,8 @@ import pathlib
 import sys
 
 def block_network(event, arguments):
-    # 审计回调只根据事件名称阻止连接，忽略事件参数以免将地址或连接相关的原始数据写入尝试记录。
+    # The audit callback blocks connections by event name only and ignores event arguments, so raw
+    # address or connection data never enters the attempt record.
     del arguments
     if event in {"socket.connect", "socket.getaddrinfo", "socket.gethostbyname", "socket.sendto"}:
         try:
@@ -601,7 +685,11 @@ pathlib.Path(__file__).with_name("guard-ready").touch()
 
 
 def _assert_no_cli_material(result: subprocess.CompletedProcess[bytes], *new_keys: str) -> None:
-    """将子进程标准输出与错误输出合并检查，任一路包含连接材料、密钥、私有配置字段或堆栈都视为泄漏。"""
+    """Check the child process's combined standard output and error output.
+
+    Any occurrence of connection material, keys, private configuration fields, or a traceback counts
+    as a leak.
+    """
     combined = result.stdout + result.stderr
     markers = (
         _FAKE_DSN,
@@ -622,17 +710,21 @@ def _assert_no_cli_material(result: subprocess.CompletedProcess[bytes], *new_key
 
 
 def _capture_cli(child: subprocess.Popen[bytes]) -> tuple[bytes, bytes]:
-    """
-    从已启动子进程的两条管道收集原始字节，读至双方关闭后按标准输出、标准错误的顺序返回两个私有字节串。
+    """Collect raw bytes from the two pipes of a started child process, and after both close.
 
-    超时或超限时抛出固定内容的断言错误。选择器在此关闭，管道和子进程由调用方负责回收。
+    Return the two private byte strings in standard-output then standard-error order.
+
+    On timeout or limit exceedance, raise an assertion error with fixed content. The selector closes here; the caller is
+    responsible for reclaiming the pipes and child process.
     """
     stdout, stderr = bytearray(), bytearray()
     deadline = time.monotonic() + _CLI_TIMEOUT
     assert child.stdout is not None and child.stderr is not None
     with selectors.DefaultSelector() as selection:
-        # 同时排空标准输出和标准错误，防止一条管道先写满并阻塞子进程，导致另一条管道一直等不到关闭。
-        # 两路共用总字节预算和截止时间，失败诊断采用固定文本，避免将尚未检查的原始字节写入日志。
+        # Drain standard output and standard error together so one pipe filling first cannot block the
+        # child and leave the other pipe waiting forever for closure.
+        # Both streams share the total byte budget and deadline; failure diagnostics use fixed text so
+        # raw unchecked bytes are not written to the log.
         selection.register(child.stdout, selectors.EVENT_READ, stdout)
         selection.register(child.stderr, selectors.EVENT_READ, stderr)
         while selection.get_map():
@@ -654,18 +746,22 @@ def _capture_cli(child: subprocess.Popen[bytes]) -> tuple[bytes, bytes]:
 def _run_cli(
     config: pathlib.Path, *arguments: str, audit_status: int = 200
 ) -> subprocess.CompletedProcess[bytes]:
-    """
-    以私有配置路径和命令参数启动独立的模块入口，通过最小子进程环境和审计钩子限制本地合成验证。
+    """Start the independent module entry point with the private configuration path and command arguments.
 
-    返回捕获结果前先检查已知合成私密标记、钩子启动确认和零连接尝试。捕获或守卫失败以断言结束。
-    超时或捕获失败时终止仍在运行的子进程。退出前等待子进程结束、关闭管道并移除临时守卫目录。
+    Limiting local synthetic verification through a minimal child environment and audit hook.
+
+    Before returning captured results, check known synthetic private markers, hook-startup confirmation, and zero
+    connection attempts. Capture or guard failure ends with an assertion. On timeout or capture failure, terminate the
+    still-running child process. Before exiting, wait for the child to finish, close the pipes, and remove the temporary
+    guard directory.
     """
     command = [sys.executable, "-B", "-m", "veriq_server", "--config", str(config), *arguments]
     spool = OperationAuditSpool(_read_private_config(config))
     previous = {pending.request_id for pending in spool.pending()}
     with tempfile.TemporaryDirectory(dir=config.parent) as directory:
         guard_directory = pathlib.Path(directory)
-        # 由新解释器在模块入口前安装审计钩子，任何联网尝试立即退出，防止通用错误掩盖提前打开数据库连接。
+        # A new interpreter installs the audit hook before the module entry point, so any network attempt
+        # exits immediately and generic errors cannot mask an early database connection.
         (guard_directory / "sitecustomize.py").write_text(_NETWORK_GUARD, encoding="utf-8")
         environment = {
             "PYTHONPATH": directory,
@@ -705,7 +801,10 @@ def _run_cli(
 
 
 def _synthetic_cli_config(directory: pathlib.Path) -> tuple[pathlib.Path, bytes]:
-    """以独占创建和仅属主可读写的权限写入合成旧密钥配置，保留精确的输入字节以供后续检查原文件。"""
+    """Write the synthetic old-key configuration with exclusive creation and owner-only read/write permissions.
+
+    Preserving exact input bytes for later source-file checks.
+    """
     original = _settings("old-a", _OLD_A, {"old-b": _OLD_B}).model_copy(
         update={"audit_spool_directory": str(directory / "audit-spool")}
     )
@@ -720,7 +819,11 @@ def _synthetic_cli_config(directory: pathlib.Path) -> tuple[pathlib.Path, bytes]
 def _assert_rotation_output(
     original: settings.Settings, output: pathlib.Path, result: subprocess.CompletedProcess[bytes]
 ) -> bytes:
-    """检查轮换回执、文件权限和历史密钥，再确认其它配置字段未变，返回新生成的三十二字节密钥供比较。"""
+    """Check the rotation receipt, file permissions, and historical keys.
+
+    Then confirm other configuration fields are unchanged, returning the newly generated thirty-two-byte key for
+    comparison.
+    """
     rotated = _read_private_config(output)
     key = rotated.master_key.get_secret_value()
     _assert_no_cli_material(result, key)
@@ -739,20 +842,29 @@ def _assert_rotation_output(
 
 
 def _assert_source_unchanged(source: pathlib.Path, raw: bytes) -> None:
-    """将命令执行后的私有源文件与初始字节逐一对照，出现差异时只报告文件被改写，避免展示私有配置正文。"""
+    """Compare the private source file after command execution with the initial bytes one by one.
+
+    On any difference, report only that the file was rewritten to avoid exposing private
+    configuration content.
+    """
     if source.read_bytes() != raw:
         raise AssertionError("CLI changed the original private configuration bytes")
 
 
 def _assert_generic_failure(result: subprocess.CompletedProcess[bytes]) -> None:
-    """对被拒绝的轮换命令同时核对退出码、空标准输出及固定错误消息，以便识别额外输出的敏感诊断。"""
+    """For a rejected rotation command, check the exit code, empty standard output, and fixed error message together.
+
+    Extra sensitive diagnostics are detectable.
+    """
     if (result.returncode, result.stdout, result.stderr) != (1, b"", _CLI_FAILURE):
         raise AssertionError("CLI refusal did not use its generic configuration error")
 
 
 def test_rotate_master_key_writes_private_keyring(rekey_private_path: pathlib.Path) -> None:
-    """
-    直接运行模块入口生成独立的私有配置，检查历史密钥与其它设置的保留情况，并用两次轮换检验新密钥随机生成。
+    """Run the module entry point directly to generate an independent private configuration.
+
+    Check preservation of historical keys and other settings, and use two rotations to verify
+    new-key randomness.
     """
     source, raw = _synthetic_cli_config(rekey_private_path)
     original = _read_private_config(source)
@@ -779,8 +891,9 @@ def test_rotate_master_key_writes_private_keyring(rekey_private_path: pathlib.Pa
 def test_rotate_master_key_refuses_conflicts(
     rekey_private_path: pathlib.Path, new_id: str, existing: bool
 ) -> None:
-    """
-    分别拒绝当前标识、历史标识和已存在的输出目标，并逐字节检查拒绝路径没有覆盖任何操作员私有配置。
+    """Reject the current identifier, a historical identifier, and an existing output target respectively.
+
+    Verify byte by byte that the rejection path overwrites no operator-private configuration.
     """
     source, raw = _synthetic_cli_config(rekey_private_path)
     output = rekey_private_path / "next.json"
@@ -815,8 +928,9 @@ def test_rotate_master_key_refuses_conflicts(
 def test_rekey_requires_quiescence_and_bounded_limit(
     rekey_private_path: pathlib.Path, arguments: tuple[str, ...]
 ) -> None:
-    """
-    在禁止外连的独立解释器中核对停机声明和批次上下限，缺少声明或超出范围均须在打开数据库连接前拒绝。
+    """Verify the quiescence declaration and batch bounds in an independent interpreter with networking disabled.
+
+    A missing declaration or out-of-range value must be rejected before opening a database connection.
     """
     source, raw = _synthetic_cli_config(rekey_private_path)
     _assert_generic_failure(_run_cli(source, "rekey", *arguments, audit_status=400))

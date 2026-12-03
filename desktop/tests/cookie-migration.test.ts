@@ -1,6 +1,7 @@
 /**
- * Cookie 迁移测试仅在自有临时档案中创建合成数据库与日志文件，检查确认、恢复和固定成员退役行为；既不读取用户登录 Cookie
- * ，也不把文件消失当作物理擦除或 Chromium 实际加密证明。
+ * Cookie migration tests create synthetic databases and log files only in their own temporary profile, and check
+ * confirmation, recovery and fixed-member retirement behavior; they neither read user login Cookies nor treat file
+ * disappearance as physical erasure or proof of actual Chromium encryption.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -83,8 +84,10 @@ test("interrupted approved retirement keeps pending state and resumes before any
     }));
 
 /**
- * 数据库尺寸与文件类型检查均通过真实临时成员完成，稀疏文件只占少量测试磁盘；超过通用配置额度的 Cookie 可退役，但链接、
- * 公开文件和超出固定 Cookie 元数据上限都必须保留原状且不得请求用户确认删除。
+ * Database size and file type checks are both performed through real temporary members, and sparse files occupy
+ * only a small amount of test disk; Cookies exceeding the general configuration quota may be retired, but links,
+ * public files and metadata beyond the fixed Cookie metadata limit must all be left unchanged and must not prompt
+ * the user to confirm deletion.
  */
 test("Cookie retirement is metadata-only for large files and refuses unsafe members", async () =>
     fixture(async (profile, partition) => {

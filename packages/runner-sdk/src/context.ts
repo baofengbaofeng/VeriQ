@@ -1,5 +1,6 @@
 /**
- * 本文件构建步骤执行上下文：绑定解析、预算中断、定位器与交换对象：供生成代码与断言共用，标注导出符号 context 供检索。
+ * This file builds the step execution context: binding resolution, budget interruption, locators, and exchange
+ * objects: shared by generated code and assertions, with the exported symbol context annotated for searchability.
  */
 
 import type { Page, Locator } from "@playwright/test";
@@ -18,14 +19,16 @@ import {
 } from "@veriq/contracts";
 import { ObserverRegistry, type Exchange, type ObserverHandle } from "./observers/network.js";
 /**
- * 公开接口 AssertionResult 描述单条断言的通过/失败与可安全投影的实际值摘要（AssertionResult）。
+ * Public interface AssertionResult describes whether a single assertion passed/failed and a safely projectable
+ * digest of the actual value (AssertionResult).
  */
 export interface AssertionResult extends AssertionResultPayloadV1 {
     id: string;
     sourcePath: string;
 }
 /**
- * 公开接口 StepResult 汇总步骤结局、断言结果与观察器输出：供事件上报与报告投影（StepResult）（StepResult）。
+ * Public interface StepResult aggregates step outcome, assertion results, and observer output: for event reporting
+ * and report projection (StepResult) (StepResult).
  */
 export interface StepResult extends StepFinishedPayloadV1 {
     id: string;
@@ -37,7 +40,8 @@ export interface StepResult extends StepFinishedPayloadV1 {
     cancelled?: boolean;
 }
 /**
- * 公开类型 LiveStepEvent 枚举步骤生命周期实时事件：供 EventBuffer/SDK 观察者消费（LiveStepEvent）。
+ * Public type LiveStepEvent enumerates real-time step lifecycle events: for EventBuffer/SDK observers
+ * (LiveStepEvent).
  */
 export type LiveStepEvent =
     | { type: "STEP_STARTED"; stepId: string }
@@ -50,7 +54,8 @@ export type LiveStepEvent =
       }
     | { type: "OBSERVER_RESULT"; stepId: string; result: ObserverResultPayloadV1 };
 /**
- * 公开接口 StepContextOptions 配置 createStepContext 所需的页面、执行、预算与绑定环境。
+ * Public interface StepContextOptions configures the page, execution, budget, and binding environment required by
+ * createStepContext.
  */
 export interface StepContextOptions {
     datasetProtected?: boolean;
@@ -64,7 +69,8 @@ export interface StepContextOptions {
     vars?: JsonObject;
     signal?: AbortSignal;
     /**
-     * 中断业务执行时保留页面并跟踪尚未结束的操作，供后续独立清理阶段等待操作收敛后继续使用同一页面。
+     * Preserves the page and tracks unfinished operations when interrupting business execution, so a later
+     * standalone cleanup phase can wait for operations to settle and continue using the same page.
      */
     preservePageOnAbort?: boolean;
     deadline?: number;
@@ -72,7 +78,8 @@ export interface StepContextOptions {
     files?: (paths: string[]) => Promise<{ name: string; mimeType: string; buffer: Buffer }[]>;
 }
 /**
- * 公开接口 StepContext 在 StepContextOptions 之上暴露 originalPage、观察器注册表与 dispose，供生成步骤代码使用。
+ * Public interface StepContext exposes originalPage, the observer registry, and dispose on top of
+ * StepContextOptions for generated step code.
  */
 export interface StepContext extends StepContextOptions {
     originalPage: Page;
@@ -86,11 +93,13 @@ export interface StepContext extends StepContextOptions {
     dispose(): void;
 }
 /**
- * 公开类型 ResolvedStep 表示编译后步骤加上运行时解析后的绑定与子步骤树，标注导出 ResolvedStep。
+ * Public type ResolvedStep represents a compiled step plus runtime-resolved bindings and child step tree; the
+ * export ResolvedStep is annotated.
  */
 export type ResolvedStep = import("@veriq/contracts").CompiledStep;
 /**
- * 公开函数 createStepContext 装配 StepContext：注入取消信号与证据策略：生成代码只依赖该稳定面。
+ * Public function createStepContext assembles StepContext: injects the cancellation signal and evidence policy:
+ * generated code depends only on this stable surface.
  */
 export function createStepContext(options: StepContextOptions): StepContext {
     const registry = new ObserverRegistry();
@@ -120,8 +129,8 @@ export function createStepContext(options: StepContextOptions): StepContext {
     };
 }
 /**
- * 公开类 ExecutionCancelled 表示执行被取消或预算耗尽：用于中断嵌套等待而不伪装成断言失败（
- * ExecutionCancelled/BUSINESS_TIMEOUT）。
+ * Public class ExecutionCancelled represents execution cancellation or budget exhaustion: used to interrupt nested
+ * waits without disguising them as assertion failures (ExecutionCancelled/BUSINESS_TIMEOUT).
  */
 export class ExecutionCancelled extends Error {
     constructor() {
@@ -129,7 +138,8 @@ export class ExecutionCancelled extends Error {
     }
 }
 /**
- * 公开函数 interruptible 在 AbortSignal 触发时拒绝 Promise：包装可等待操作以支持取消。
+ * Public function interruptible rejects the Promise when AbortSignal fires: wraps awaitable operations to support
+ * cancellation.
  */
 export function interruptible<T>(
     ctx: Pick<StepContext, "signal" | "inFlight">,
@@ -166,7 +176,8 @@ export function interruptible<T>(
     });
 }
 /**
- * 公开函数 budget 从剩余总预算派生嵌套超时：防止子等待超过 Attempt 剩余时间（budget/BUSINESS_TIMEOUT）。
+ * Public function budget derives a nested timeout from the remaining total budget: prevents child waits from
+ * exceeding the Attempt's remaining time (budget/BUSINESS_TIMEOUT).
  */
 export function budget(ctx: StepContext, requested: number): number {
     if (ctx.signal?.aborted) throw new ExecutionCancelled();
@@ -175,13 +186,15 @@ export function budget(ctx: StepContext, requested: number): number {
     return n;
 }
 /**
- * 公开函数 binding 解析 DSL 绑定表达式：区分缺失与 null：类型不符抛出稳定错误（binding/BINDING_TYPE_MISMATCH）。
+ * Public function binding resolves DSL binding expressions: distinguishes missing from null: a type mismatch throws
+ * a stable error (binding/BINDING_TYPE_MISMATCH).
  */
 export function binding(value: JsonValue, ctx: StepContext): JsonValue {
     return resolveBinding(value, { data: ctx.data, vars: ctx.vars });
 }
 /**
- * 公开函数 stringBinding 要求绑定结果为字符串：供需要文本输入的动作与断言使用（stringBinding/BINDING_TYPE_MISMATCH）。
+ * Public function stringBinding requires the binding result to be a string: for actions and assertions that need
+ * text input (stringBinding/BINDING_TYPE_MISMATCH).
  */
 export function stringBinding(value: JsonValue, ctx: StepContext): string {
     const v = binding(value, ctx);
@@ -189,7 +202,8 @@ export function stringBinding(value: JsonValue, ctx: StepContext): string {
     return v;
 }
 /**
- * 公开函数 assertionScope 构造断言求值作用域：注入 data/vars：限制可见绑定面（assertionScope/CATALOG_SCOPE_CYCLE）。
+ * Public function assertionScope builds the assertion evaluation scope: injects data/vars: restricts the visible
+ * binding surface (assertionScope/CATALOG_SCOPE_CYCLE).
  */
 export function assertionScope(item: CompiledAssertion, ctx: StepContext): StepContext {
     let result = ctx;
@@ -201,7 +215,8 @@ export function assertionScope(item: CompiledAssertion, ctx: StepContext): StepC
     return result;
 }
 /**
- * 公开函数 locator 按编译后的定位描述创建 Playwright Locator：不接受运行时拼装的任意选择器字符串。
+ * Public function locator creates a Playwright Locator from the compiled locator description: it does not accept
+ * arbitrary selector strings assembled at runtime.
  */
 export function locator(key: string, ctx: StepContext, seen = new Set<string>()): Locator {
     if (seen.has(key)) throw new Error("CATALOG_SCOPE_CYCLE");
@@ -239,14 +254,16 @@ export function locator(key: string, ctx: StepContext, seen = new Set<string>())
         default:
             throw new Error("INVALID_LOCATOR");
     }
-    // 子定位和后代约束作为相对链挂到父作用域，既拒绝 XPath 越界，也避免逐层复制祖先表达式造成指数增长。
+    // Child locators and descendant constraints are attached to the parent scope as a relative chain, rejecting
+    // XPath escapes and avoiding exponential growth from copying ancestor expressions level by level.
     if (e.scope) result = locator(e.scope, ctx, seen).locator(result.and(root.locator("css=*")));
     if (e.recordKey !== undefined)
         result = result.and(ctx.page.locator(`[data-record-key=${JSON.stringify(stringBinding(e.recordKey, ctx))}]`));
     return result;
 }
 /**
- * 公开函数 exchange 等待并返回已武装网络观察器捕获的交换：超时或取消时失败关闭（exchange/SOURCE_UNAVAILABLE）。
+ * Public function exchange waits for and returns an exchange captured by an armed network observer: fails closed on
+ * timeout or cancellation (exchange/SOURCE_UNAVAILABLE).
  */
 export async function exchange(source: string, ctx: StepContext): Promise<Exchange> {
     const value = ctx.sources.get(source.slice(source.indexOf(":") + 1));

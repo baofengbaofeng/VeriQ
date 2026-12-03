@@ -1,4 +1,7 @@
-"""使用持久回执和已校验的编译制品发布资源版本，员工 REST 与 MCP 复用同一份来源规则。"""
+"""Publish resource versions using a persistent receipt and verified compilation artifact.
+
+Employee REST and MCP reuse the same source rules.
+"""
 
 from __future__ import annotations
 
@@ -41,7 +44,10 @@ def verify_resource_publication(
     revision: int,
     receipt_id: str,
 ) -> tuple[ValidationReceiptRow, dict[str, Any]]:
-    """复核期望草稿修订、同空间作业及回执，并用本次重新冻结的来源和实际制品字节验证发布资格。"""
+    """Recheck the expected draft revision, same-workspace job, and receipt.
+
+    Validate publish eligibility with the source re-frozen this time and the actual artifact bytes.
+    """
     from srv.execution.models import JobRow
     from srv.reports.artifact_orm import read_native_artifact
     from srv.resources.models import ValidationReceiptRow
@@ -91,7 +97,11 @@ def publish_verified_resource(
     receipt: ValidationReceiptRow,
     snapshot: dict[str, Any],
 ) -> tuple[ResourceVersionRow, bool]:
-    """在同一安装事务登记新版本和直接依赖，原修订重复发布须确认原编译材料和来源一致。"""
+    """Register the new version and direct dependencies in the same installation transaction.
+
+    Republishing the original revision must confirm the original compilation material and source are
+    consistent.
+    """
     from srv.operations.domain_audit_orm import record_domain_audit
     from srv.resources.models import ResourceDependencyRow, ResourceVersionRow, ValidationReceiptRow
 

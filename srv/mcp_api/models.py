@@ -1,4 +1,8 @@
-"""映射现行 MCP 审批物理表，使用员工、工作区与冻结载荷摘要区分审阅、决定及原授权提交。"""
+"""Map the current MCP approval physical table.
+
+Employee, workspace, and frozen payload digests distinguish review, decision, and original
+authorization submission.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +15,11 @@ from srv.persistence.optional_values import ABSENT_TIME
 
 
 class McpReviewRow(AttributedRow):
-    """工具审批将发起员工与工作区绑定，以契约版本和正文摘要冻结待审操作并记录决定和应用时刻。"""
+    """Tool approval binds the initiating employee and workspace.
+
+    The contract version and body digest freeze the pending operation alongside decision and
+    application times.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -34,6 +42,9 @@ class McpReviewRow(AttributedRow):
     has_applied_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
     class Meta(AttributedRow.Meta):
-        """将 MCP 网页与协议审批共享的操作记录映射到同一张物理表，以唯一业务编号查找审批。"""
+        """Map the operation record shared by MCP Web and protocol approvals to one physical table.
+
+        Approvals are looked up by unique business ID.
+        """
 
         db_table = "veriq_mcp_operations"

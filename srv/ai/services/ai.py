@@ -1,7 +1,8 @@
-"""
-管理 Workspace 内的模型提供方、脱敏上下文预览与调用预算，记录生成和人工审核的状态。
+"""Manage Workspace model providers, redacted context previews, and call budgets.
 
-生成前持久化费用预留，模型返回后重新检查当前权限。接受 CASE 候选只写资源草稿，发布仍走正常资源流程。
+Records generation and manual review states. Cost reservations are persisted before generation, and
+current permissions are rechecked after the model returns. Accepting a CASE candidate only writes a
+resource draft; publishing still follows the normal resource flow.
 """
 
 from dataclasses import dataclass
@@ -47,7 +48,11 @@ def decode_provider_key(
     key_version: str,
     value: EncryptedValue,
 ) -> str:
-    """在原工作区、供应商和密钥版本组成的模型加密域内读取已授权供应商的访问密钥，脱密失败时保留可恢复的配置提示。"""
+    """Read the authorized provider's access key in the model encryption domain.
+
+    The domain is composed of the original workspace, provider, and key version. On decryption
+    failure, keep a recoverable configuration hint.
+    """
     try:
         result = configured_keyring(settings, purpose=PURPOSE).decrypt(
             workspace_id,
@@ -67,11 +72,15 @@ def decode_provider_key(
 def check_generation_output(
     raw_output: Any, key: str, purpose: str, selected_version_ids: list[str]
 ) -> tuple[Any, list[dict[str, str]]]:
-    """验证脱敏后的供应商输出满足可移植性、结构限制及已审阅的版本引用，避免保存不可用的草案。"""
+    """Validate redacted provider output against portability, structure limits, and version references.
+
+    This avoids saving unusable drafts that were never reviewed.
+    """
     diagnostics = []
     output = None
-    # 模型输出的格式、结构或引用校验失败时记为生成诊断，使已核实的用量随失败结果一并保存。
-    # 数据库和授权检查仍在这段内容校验之外。
+    # Format, structure, or reference validation failures in model output become generation
+    # diagnostics, so verified usage is saved with the failed result.
+    # Database and authorization checks remain outside this content validation.
     try:
         canonical_bytes(raw_output)
         output = sanitize(raw_output, {key})
@@ -122,7 +131,10 @@ def check_generation_output(
 def settled_model_usage(
     reply: ModelReply | None, data: dict[str, Any], config: dict[str, Any]
 ) -> int | None:
-    """仅按原来预留范围内的输入和输出用量结算，用量缺失、超限或格式非法时继续保留整笔预算。"""
+    """Settle only input and output usage within the original reservation.
+
+    When usage is missing, exceeds limits, or is malformed, the entire budget is still held.
+    """
     output_bound = data.get("outputTokenBound", config["maxOutputTokens"])
     if (
         reply
@@ -139,7 +151,10 @@ def settled_model_usage(
 def generation_record_data(
     req: dict[str, Any], preview: dict[str, Any], revision: int, config: dict[str, Any]
 ) -> dict[str, Any]:
-    """保存生成结算、人工审阅和来源复核所需的脱敏上下文与当时价格，便于重放同一次模型调用。"""
+    """Save the redacted context and prices at the time for generation settlement and review.
+
+    Manual review and provenance verification can then replay the same model call.
+    """
     data = {
         "context": preview["context"],
         "provenance": preview["provenance"],
@@ -160,7 +175,11 @@ def generation_record_data(
 
 
 def output_schema(purpose: str) -> dict[str, Any]:
-    """按生成目的返回期望输出 JSON schema，供模型响应结构校验，output_schema 遵守本文件边界，失败返回稳定 Problem。"""
+    """Return the expected output JSON schema for the generation purpose.
+
+    Model responses are validated against it. output_schema follows this file's boundary and returns a
+    stable Problem on failure.
+    """
     if purpose != "CASE_DRAFT":
         return ADVICE_SCHEMA
     definitions = _schema()["$defs"]
@@ -190,7 +209,10 @@ def output_schema(purpose: str) -> dict[str, Any]:
 
 
 class GenerationMetadata(Protocol):
-    """生成历史只需要公开标识、当前状态、原供应商引用和已持久化的模型输入输出，不读取密钥。"""
+    """Generation history needs only public IDs, current state, provider references, and persisted IO.
+
+    It never reads keys.
+    """
 
     provider_id: str
     request_id: str
@@ -204,7 +226,11 @@ class GenerationMetadata(Protocol):
 def generation_representation(
     identifier: str, generation: GenerationMetadata, cost_micros: int | None, *, reveal: bool
 ) -> dict[str, Any]:
-    """使用当前工作区授权投影生成结果，并保留输出已不可恢复时仍允许查看历史计费和受限的失败原因。"""
+    """Project generation results under current workspace authorization.
+
+    When output can no longer be recovered, historical billing and limited failure reasons remain
+    viewable.
+    """
     result = {
         "id": identifier,
         "providerId": generation.provider_id,
@@ -244,7 +270,10 @@ def generation_representation(
 
 @dataclass(frozen=True)
 class GenerationVersion:
-    """将已发布版本、所属资源的当前类型及冻结文档交给生成者，维持引用校验使用的业务身份。"""
+    """Hand the published version, its resource's current kind, and the frozen document to generation.
+
+    The business identity used by reference validation is preserved.
+    """
 
     resource_id: str
     kind: str
@@ -262,7 +291,10 @@ async def build_generation_context(
     report_input: Callable[[str], Awaitable[tuple[dict[str, Any], list[dict[str, Any]]]]],
     load_key: Callable[[], Awaitable[str]],
 ) -> tuple[dict[str, Any], DraftContext]:
-    """用经过授权、脱敏及预算校验的同一份模型输入支持实际调用，允许核对模型收到的准确候选。"""
+    """Support the actual call with the same model input that passed authorization, redaction, and budget.
+
+    The exact candidates the model received can then be verified.
+    """
     context = {
         "purpose": req["purpose"],
         "requirement": req["prompt"],
@@ -291,7 +323,8 @@ async def build_generation_context(
             "FIXTURE",
         }:
             raise Problem(422, "AI_SOURCE_KIND", "Selected version kind is not permitted")
-        # FIXTURE 的 document 只保留 inputSchema，kind 与外层 versionId 仍进入上下文，执行身份和传输配置留在服务端。
+        # A FIXTURE document keeps only inputSchema; kind and the outer versionId still enter the
+        # context, while execution identity and transport configuration stay server-side.
         if version.kind == "FIXTURE":
             value = {
                 "kind": "FIXTURE",
@@ -342,7 +375,8 @@ async def build_generation_context(
         "reservedUsd": reserve / 1000000,
         "provenance": provenance,
     }
-    # 原始候选的脱敏副本和绑定的草稿修订号供生成记录及审核使用，预览响应会滤掉这两个内部字段。
+    # The redacted copy of the original candidate and bound draft revision serve generation records
+    # and review; the preview response filters out these two internal fields.
     if original is not None:
         result["_original"] = sanitize(original, {key})
         result["_revision"] = revision

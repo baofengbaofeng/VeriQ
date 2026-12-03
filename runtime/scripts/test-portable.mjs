@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 /**
- * 按整文件所需的宿主能力登记测试。Linux 发行入口构建启动器并执行全部根 TypeScript 测试；
- * CI 工具和平台原生测试保留各自的显式验收入口。
+ * Tests are registered by the host capabilities each whole file requires. The Linux release entry
+ * builds the launcher and runs all root TypeScript tests, while CI tools and platform-native tests
+ * keep their own explicit acceptance entries.
  */
 const rootSuites = {
     portable: [
@@ -26,14 +27,16 @@ const rootSuites = {
     ],
     posix: [
         "browser-launch-policy",
-        // 这些夹具使用真实链接、描述符、UID 与权限位，并通过信号和本机 Unix socket 核验宿主行为。
+        // These fixtures use real links, descriptors, UIDs, and permission bits, and verify host behavior
+        // through signals and a local Unix socket.
         "archive-portability",
         "controlled-child",
         "controlled-command",
         "distribution-manifest-v2",
         "pipe-framing",
         "worker-portability",
-        // 合成发行树仍使用真实可执行位、链接和 shell shim，需在 POSIX 宿主验证，但不启动目标程序。
+        // The synthetic release tree still uses real executable bits, links, and shell shims and must be
+        // verified on a POSIX host, but it starts no target program.
         "runtime-assets-acquisition",
         "runtime-assets-observation",
         "runtime-dependency-bytes",
@@ -51,7 +54,8 @@ const rootSuites = {
         "runtime-payload-tree",
     ],
     integration: [
-        // 物理领取、恢复与清理经过宿主启动器、/proc、X11 或真实的原生私有目录边界。
+        // Physical claims, recovery, and cleanup pass through the host launcher, /proc, X11, or real
+        // native private-directory boundaries.
         "agent",
         "allocation-recovery",
         "broker-budget",
@@ -74,7 +78,8 @@ const rootSuites = {
         "vault-history",
         "vault-integration",
         "windows-journal-sql",
-        // 已安装或源码发行身份、当前源码构建的引擎、真实浏览器，以及 Linux 沙箱和凭据 helper。
+        // Installed or source release identity, engines built from the current source, real browsers, and
+        // the Linux sandbox and credential helper.
         "cli-engine-identity",
         "distribution",
         "doctor-distribution",
@@ -144,7 +149,9 @@ if (suite === "inventory") {
     console.log(
         `Runtime ${suite}: ${selected.length} files. All ${linux.length} root TypeScript tests run in test:linux.`,
     );
-    // Darwin 的默认临时路径含 /var 软链接，解析后还会令深层 Unix socket 路径超长。夹具在下列根内独占新目录。
+    // Darwin's default temporary path contains a /var symlink, and after resolution it would also make
+    // deep Unix socket paths too long. The fixture creates an exclusive new directory under the
+    // following roots.
     const temporary = suite === "posix" && process.platform === "darwin" ? "/tmp" : tmpdir();
     const result = spawnSync(
         process.execPath,

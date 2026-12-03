@@ -1,4 +1,8 @@
-"""管理完整的工作区内置角色授权矩阵，校验更新版本和所有者恢复权限，并提供列表与通知共用的查看范围。"""
+"""Manage the complete workspace built-in role authorization matrix.
+
+It validates update versions and owner recovery permissions, and provides the view scope shared by
+lists and notifications.
+"""
 
 from __future__ import annotations
 
@@ -23,7 +27,10 @@ MAX_POLICY_VERSION = 9007199254740991
 
 
 def _roles(value: Any) -> dict[str, frozenset[Permission]]:
-    """按固定的五个内置角色验证完整授权矩阵，校验能力枚举及重复项后转换为可比较的不可变集合。"""
+    """Validate the complete authorization matrix against the fixed five built-in roles.
+
+    Capability enums and duplicates are checked before converting to comparable immutable sets.
+    """
     if not isinstance(value, dict) or value.keys() != set(ROLES):
         raise ValueError("Invalid roles")
     result: dict[str, frozenset[Permission]] = {}
@@ -38,7 +45,11 @@ def _roles(value: Any) -> dict[str, frozenset[Permission]]:
 
 
 def _valid_owner(grants: dict[str, frozenset[Permission]]) -> bool:
-    """检查所有者保有固定恢复能力，并保证所有权及策略管理权限只分配给所有者以维持恢复路径。"""
+    """Check that the owner keeps the fixed recovery capabilities.
+
+    Ownership and policy-management permissions are only assigned to the owner to preserve the
+    recovery path.
+    """
     return OWNER_FIXED <= grants["OWNER"] and all(
         not (grants[role] & OWNER_ONLY) for role in ROLES[1:]
     )
@@ -46,14 +57,22 @@ def _valid_owner(grants: dict[str, frozenset[Permission]]) -> bool:
 
 @dataclass(frozen=True)
 class RolePolicy:
-    """表示已校验的工作区角色矩阵和并发版本，供领域鉴权、权限配置和授权响应共用同一能力目录。"""
+    """Represent the validated workspace role matrix and concurrency version.
+
+    Domain authorization, permission configuration, and authorization responses share the same
+    capability catalog.
+    """
 
     version: int
     by_role: dict[str, frozenset[Permission]]
 
     @classmethod
     def load(cls, value: Any) -> "RolePolicy":
-        """读取工作区持久化的角色矩阵和版本，空对象沿用内置初始策略，已存损坏策略作为服务异常处理。"""
+        """Read the workspace's persisted role matrix and version.
+
+        An empty object uses the built-in initial policy, and a stored corrupted policy is treated as
+        a service error.
+        """
         if value == {}:
             return cls(1, DEFAULTS.copy())
         try:
@@ -70,15 +89,26 @@ class RolePolicy:
         return cls(version, grants)
 
     def grants(self, role: str) -> frozenset[Permission]:
-        """按当前矩阵查询指定内置角色的有效权限，未知角色对应空集合，供成员授权和响应投影共同调用。"""
+        """Look up the effective permissions of a built-in role in the current matrix.
+
+        Unknown roles map to an empty set; both member authorization and response projection use
+        this.
+        """
         return self.by_role.get(role, frozenset())
 
     def storage(self) -> dict[str, Any]:
-        """导出可写入工作区现行策略字段的版本和角色权限，权限名称稳定排序以便比较、迁移与审计。"""
+        """Export the version and role permissions writable to the workspace's current policy field.
+
+        Permission names are stably ordered for comparison, migration, and audit.
+        """
         return {"version": self.version, "roles": self._encoded_roles(self.by_role)}
 
     def payload(self) -> dict[str, Any]:
-        """向角色配置返回当前矩阵、内置默认授权、可配置能力目录及所有者的固定恢复能力，便于完整更新。"""
+        """Return the role-configuration view of the current matrix.
+
+        It includes the built-in default grants, configurable capability catalog, and owner-fixed
+        recovery capabilities, enabling a complete update.
+        """
         return {
             **self.storage(),
             "defaults": self._encoded_roles(DEFAULTS),
@@ -88,11 +118,18 @@ class RolePolicy:
 
     @staticmethod
     def _encoded_roles(roles: dict[str, frozenset[Permission]]) -> dict[str, list[str]]:
-        """将各角色的枚举授权转成稳定排序的名称列表，使持久化策略与公开默认矩阵使用同一编码。"""
+        """Convert each role's enum grants into stably ordered name lists.
+
+        Persisted policies and the public default matrix therefore use the same encoding.
+        """
         return {role: sorted(str(grant) for grant in grants) for role, grants in roles.items()}
 
     def update(self, version: int, value: object) -> "RolePolicy":
-        """接受当前版本的完整合法授权矩阵，复核所有者恢复能力与权限边界后生成下一个并发版本。"""
+        """Accept a complete valid authorization matrix for the current version.
+
+        After rechecking owner recovery capabilities and permission boundaries, produce the next
+        concurrency version.
+        """
         if (
             type(version) is not int
             or version != self.version

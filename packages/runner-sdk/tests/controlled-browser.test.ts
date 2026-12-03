@@ -1,6 +1,8 @@
 /**
- * 真实 Playwright CLI 在本机拒绝 WebSocket 握手的服务上验证失败保密，不依赖 Chrome、模型或引擎复制；
- * 单行私有配置保存随机端点，报告及归档只返回布尔计数，任何断言都不能打印原始错误或私密标记。
+ * A real Playwright CLI verifies failure confidentiality against a local service that rejects WebSocket handshakes,
+ * without relying on Chrome, models, or engine copies;
+ * a single-line private configuration stores the random endpoint, reports and archives return only boolean counts, and
+ * no assertion may print raw errors or private markers.
  */
 import { test, expect } from "vitest";
 import { createServer } from "node:http";
@@ -20,8 +22,9 @@ const LIMIT = 5 * 1024 * 1024,
     RESERVE = 2 * 1024 * 1024;
 
 /**
- * 子进程输出仅进入有界内存供扫描，错误对象不会进入诊断；超时只终止本次原始 ChildProcess 并等待真实退出，既不扫描 PID，
- * 也不把命令或参数中塞入控制端点，标准输入只给归档解析器使用。
+ * Child process output enters only bounded memory for scanning, and error objects never enter diagnostics; a timeout
+ * only terminates this original ChildProcess and waits for real exit, never scans PIDs, and never stuffs control
+ * endpoints into commands or arguments; standard input is used only by the archive parser.
  */
 async function command(
     executable: string,
@@ -65,9 +68,10 @@ async function command(
 }
 
 /**
- * Python 标准 zipfile 保持既有成熟解析路径以及输入、成员、总展开额度，静态 viewer HTML 只扫描原字节而不误当主报告；
- * 若私有配置被复制进 trace source，该归档成员仍会扫描，不能为通过测试而排
- * 除。
+ * Python's standard zipfile preserves the existing mature parsing path and input, member, and total expansion limits;
+ * static viewer HTML is scanned for raw bytes only rather than mistaken for the main report;
+ * if the private configuration is copied into trace source, that archive member is still scanned and must not be
+ * excluded to pass the test.
  */
 const scanProgram =
     String.raw`
@@ -124,8 +128,11 @@ print(json.dumps(r))
 `;
 
 /**
- * 用标准库生成真实压缩归档并将标记放在末尾成员，直接执行共享扫描程序，防止换行截断或只检查 HTML 原文造成假绿。
- * 两种编码都必须读取完整归档，命中计数仅来自解压后的正文，不能靠外层 base64 或文件名满足断言。
+ * Generates a real compressed archive with the standard library and places the marker in the last member, then runs
+ * the shared scanning program directly, preventing newline truncation or checking only raw HTML from producing a
+ * false green.
+ * Both encodings must read the complete archive, and hit counts come only from decompressed bodies, not from outer
+ * base64 or filenames.
  */
 test.each(["one-line", "CRLF"] as const)(
     "embedded report scanner reads all members with %s base64",
@@ -333,7 +340,8 @@ test.skipIf(process.platform === "win32")(
 );
 
 /**
- * Reporter 顺序和连接失败保密是独立契约；每例只启动一次真实 CLI，并保留原有进程与测试时间上限。
+ * Reporter order and connection failure confidentiality are independent contracts; each case launches the real CLI
+ * only once and keeps the original process and test time limits.
  */
 test.skipIf(process.platform === "win32").each(["correct", "incorrect"] as const)(
     "public reporter preserves real status with %s ordering",
@@ -445,8 +453,10 @@ test.skipIf(process.platform === "win32").each(["correct", "incorrect"] as const
 );
 
 /**
- * 独立小堆子进程先真实解析完整 JSON，再用透明代理计数宽容器的成员读取；只输出固定状态与计数，不改变解析结果或生产接口
- * ，借此区分及时拒绝和先物化全部子节点后才拒绝，避免故意触发宿主内存耗尽。
+ * A separate small-heap child process first really parses the complete JSON, then counts member reads through a
+ * transparent proxy around the container; it outputs only fixed status and counts, does not change parse results or
+ * the production interface, and thereby distinguishes timely rejection from rejecting only after materializing all
+ * children, without intentionally triggering host memory exhaustion.
  */
 async function traversalProbe(kind: "array" | "object", members: number) {
     const program =
@@ -531,8 +541,9 @@ test("endpoint JSON traversal preserves exact node and depth limits", async () =
 });
 
 /**
- * 纯 JSON 门禁对已知配置字段以外的残留保持失败，未知结果字段绝不被删除来换取通过；文件测试都使用独占私有目录，
- * 超限样本仅建立一份稀疏 inode 并先由同一描述符元数据拒绝，绝不分配三十二兆内容。
+ * The pure JSON gate keeps failing on residuals outside known configuration fields; unknown result fields are never
+ * deleted to buy a pass; file tests use exclusive private directories, and oversized samples create only one sparse
+ * inode and are rejected first by metadata from the same descriptor, never allocating thirty-two megabytes.
  */
 test.skipIf(process.platform === "win32")(
     "endpoint JSON gate refuses missing malformed residual symlink oversized and nonprivate files",
@@ -613,9 +624,10 @@ test.skipIf(process.platform === "win32")(
 );
 
 /**
- * 公开 reporter 只接受实际配置的最后位置及同一内建 JSON 输出路径，缺少输入、其他字段泄漏和错误排序都返回 failed；
- * 原子替换失败保持原件与独立门禁失败，成功后保留内建 schema 与业务统计，不把错误状态改
- * 写成通过。
+ * The public reporter accepts only the actual configuration's last position and the same built-in JSON output path;
+ * missing input, leaks of other fields, and wrong ordering all return failed;
+ * atomic replacement failure keeps the original file and the independent gate failing, and on success the built-in
+ * schema and business statistics are preserved without rewriting an error state as a pass.
  */
 test.skipIf(process.platform === "win32")(
     "final JSON reporter preserves builtin results and fails closed on finalization uncertainty",
@@ -757,9 +769,10 @@ test.skipIf(process.platform === "win32")(
 );
 
 /**
- * 当前模块的私有发布门禁专用于受信 POSIX 源码浏览器流程，Windows 缺少该 uid 与模式证明时应明确拒绝而非修补 DACL；
- * 此合同只验证拒绝，不宣称 Windows 原生附件、安装或浏览器通过，既有 Windows
- * 内核证明保持独立。
+ * This module's private publish gate is dedicated to the trusted POSIX source-browser flow; when Windows lacks that
+ * uid and mode proof it should explicitly reject rather than patch the DACL;
+ * this contract verifies only rejection and does not claim Windows native attachments, installation, or browser pass;
+ * existing Windows kernel proof remains independent.
  */
 test.runIf(process.platform === "win32")(
     "POSIX endpoint file gate fails closed on unsupported Windows metadata",
@@ -774,9 +787,10 @@ test.runIf(process.platform === "win32")(
 );
 
 /**
- * 两个公开 connect 重载都使用真实拒绝握手验证接收者和原选项传递，包含业务必需头部及随机路径；原始异常从不输出，
- * 结束后准确恢复原有属性描述符，避免 worker 之间的连接保护遗留或错误的提前还原，不需要启动 Chrom
- * e 或创建替代 Browser。
+ * Both public connect overloads verify receiver and original option passing with a real rejected handshake, including
+ * business-required headers and a random path; original exceptions are never output,
+ * and the original property descriptor is accurately restored afterward, avoiding leftover connection protection
+ * between workers or an incorrect early restore; no Chromium launch or replacement Browser is needed.
  */
 test("public connection overloads preserve actual handshake options and restore the original method", async () => {
     const { chromium } = await import("@playwright/test");

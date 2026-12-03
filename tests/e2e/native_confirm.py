@@ -1,5 +1,7 @@
-"""私有 Xvfb 显示内只向当前 Electron 主窗口拥有的真实模态对话框发送确认按键，先沿聚焦窗口父链校验 WM_TRANSIENT_FOR，
-避免用替换对话框返回值或无目标的全局键盘事件伪造用户确认。
+"""Inside a private Xvfb display, confirmation keys go only to a real modal owned by the current Electron main window.
+
+The focused window's parent chain is first checked against WM_TRANSIENT_FOR, avoiding fake user confirmation
+via replaced dialog return values or targetless global keyboard events.
 """
 
 import ctypes as c
@@ -27,7 +29,8 @@ x.XFlush.argtypes = [c.c_void_p]
 x.XFree.argtypes = [c.c_void_p]
 x.XCloseDisplay.argtypes = [c.c_void_p]
 t.XTestFakeKeyEvent.argtypes = [c.c_void_p, c.c_uint, c.c_int, c.c_ulong]
-# 空显示句柄不能用于读焦点或关闭连接，零键码不能用于发送按键，显式判断使两道检查在优化模式下继续生效。
+# An empty display handle cannot read focus or close the connection, and a zero keycode cannot send keys; explicit
+# checks keep both guards effective under optimization.
 display = x.XOpenDisplay(None)
 if not display:
     raise RuntimeError("Private test display unavailable")

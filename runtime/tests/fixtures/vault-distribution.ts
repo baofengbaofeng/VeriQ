@@ -1,6 +1,7 @@
 /**
- * 保险库测试使用自有临时发行目录并真实计算每个成员摘要，只有被测辅助程序会执行，其余小文件仅满足既有库存解析契约；这些
- * 夹具不冒充完整 Node、浏览器或安装发行验收。
+ * Vault tests use their own temporary distribution directory and really compute a digest per member; only the
+ * helper under test is executed, and the remaining small files merely satisfy the existing inventory parsing
+ * contract; these fixtures do not pose as full Node, browser, or installation distribution acceptance.
  */
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -9,8 +10,10 @@ import { dirname, join } from "node:path";
 import { loadRuntimeDistribution } from "../../src/distribution/runtime.ts";
 
 /**
- * 构造夹具时先创建全部固定成员再计算真实库存并调用正式解析器，辅助程序能力不会由测试对象手工伪造；无辅助成员的旧库存仍
- * 可被解析，只有请求执行能力时才明确拒绝且不搜索全局路径。
+ * Constructing the fixture first creates all fixed members, then computes the real inventory and invokes the
+ * formal parser, so helper capability is not hand-forged by the test object; an old inventory without a helper
+ * member can still be parsed, and only requests for execution capability are explicitly rejected without searching
+ * global paths.
  */
 export async function vaultDistribution(helper?: Uint8Array) {
     const root = await mkdtemp(join(tmpdir(), "veriq vault 中文 "));

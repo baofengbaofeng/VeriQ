@@ -1,4 +1,4 @@
-"""原生模型生成入口与原模型服务共享上下文、脱敏和费用规则。"""
+"""Native model generation endpoints share context, redaction, and cost rules with the model service."""
 
 from __future__ import annotations
 
@@ -152,7 +152,10 @@ def _context(
 
 
 class GenerationContext(NativeAPIView):
-    """仅计算当前请求的脱敏上下文和预算，不预约费用或调用模型。"""
+    """Compute only the current request's redacted context and budget.
+
+    No cost is reserved and no model is called.
+    """
 
     configuration: Settings | None = None
     body_limit = 128 * 1024
@@ -205,7 +208,10 @@ def _revalidate_sources(request: Request, workspace_id: str, data: dict[str, Any
 
 
 class GenerateDraft(NativeAPIView):
-    """持久化预算预留后调用模型，再在独立事务中核验权限并记录输出与费用。"""
+    """Persist the budget reservation, call the model, then verify permissions in a separate transaction.
+
+    Output and cost are recorded in that transaction.
+    """
 
     configuration: Settings | None = None
     verifier: OAuthVerifier | None = None

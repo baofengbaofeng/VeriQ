@@ -2,7 +2,8 @@
 import { browserMode, runtimeBrowserMode, type BrowserMode } from "./browser/policy.ts";
 
 /**
- * 开发期 CLI 提供注册、联网认领和历史报告读取，诊断输出与命令结果分别发送到 stderr 和 stdout。
+ * The development CLI provides enrollment, online claiming, and historical report reading; diagnostic output and
+ * command results are sent to stderr and stdout respectively.
  */
 import { readFile } from "node:fs/promises";
 import { recoverOffline } from "./offline/run.ts";
@@ -16,8 +17,9 @@ import type { CredentialOptions } from "./credentials/profile.ts";
 import { installedCredentials } from "./credentials/host.ts";
 import { openTrace } from "./diagnostics/trace.ts";
 /**
- * CLI 在独立角色入口校验完整发行库存，凭据模式只由受信任启动参数选择；源码入口的完整库存接入仍单独验证，
- * 业务参数不得指定保险库辅助程序或把后端失败解释为明文授权。
+ * The CLI validates the complete release inventory at the standalone role entry, and the credential mode is selected
+ * only by trusted startup parameters; full inventory wiring at the source entry is still verified separately, and
+ * business parameters must not designate a vault helper or interpret a backend failure as plaintext authorization.
  */
 import { Command } from "commander";
 import { diagnosticCode, getLogger, installDiagnosticConsole, withDiagnosticContext } from "./diagnostics/log.ts";
@@ -65,8 +67,10 @@ program.option("--managed-service-uid <uid>", "Exact dedicated nonroot Linux ser
 program.option("--persistent-volume <directory>", "Existing private external persistent mount containing --config-dir");
 program.option("--acknowledge-unencrypted-storage", "Acknowledge restricted-file provides no encryption at rest");
 /**
- * 服务文件模式必须由命令行明确选择并完整核验，不能因默认保险库构造失败而落入此分支；选择不改变设备执行位置或控制平台信
- * 任等级，未选模式却携带服务参数同样拒绝，避免操作者误以为限制已经生效。
+ * The service-file mode must be explicitly selected on the command line and fully verified, and must not fall into this
+ * branch because the default vault construction failed; the selection does not change the device execution location or
+ * the control-plane trust level, and carrying service parameters without selecting the mode is likewise rejected, so
+ * the operator does not mistakenly think the restriction is in effect.
  */
 program.hook("preAction", async () => {
     const browserDirectory = store().directory;
@@ -119,8 +123,10 @@ program.hook("preAction", async () => {
 });
 
 /**
- * 原生角色入口从物理可执行文件推导安装根，显式根仅供可信启动器传入且仍校验角色身份；开发 node 入口保持原来的源码探测，
- * 缺失安装清单绝不静默回落到开发依赖或系统浏览器。
+ * The native role entry derives the installation root from the physical executable, an explicit root is passed only by
+ * a trusted launcher and still validates the role identity; the development node entry keeps the original source
+ * probing, and a missing installation manifest never silently falls back to development dependencies or the system
+ * browser.
  */
 async function installedDistribution() {
     const role = basename(process.execPath).replace(/\.exe$/i, "");
@@ -134,9 +140,12 @@ async function installedDistribution() {
 }
 
 /**
- * Mac 已安装命令只在严格库存加载后创建同一档案下的受控私有探针目录，固定发行 Runner Node 与观察器实际自检成功才向运行和
- * 离线恢复交付能力；开发入口不因本辅助函数获得安装路径或平台后备。
- * 能力保存在当前进程内，不能通过参数 JSON、业务包或档案字段恢复，失败不会开启普通子进程路径。
+ * The Mac installed command creates a controlled private probe directory under the same profile only after strict
+ * inventory loading, and delivers capability to running and offline recovery only when the fixed release Runner Node
+ * and the watcher actually pass the self-check; the development entry gains no installation path or platform fallback
+ * from this helper function.
+ * The capability is kept in the current process and cannot be restored through parameter JSON, business packages, or
+ * profile fields, and a failure does not open the ordinary child-process path.
  */
 async function installedDarwinExecution(installed: RuntimeDistribution | undefined, profile: string) {
     if (!installed || process.platform !== "darwin") return {};
@@ -146,8 +155,9 @@ async function installedDarwinExecution(installed: RuntimeDistribution | undefin
 }
 
 /**
- * 注册与诊断共享完整发行核验，安装模式只允许清单中钉选的浏览器与引擎；调用者可选择控制 Origin 而不能通过 CLI
- * 参数替换安装执行代码，避免登记出实际无法执行的组件版本。
+ * Enrollment and diagnostics share the complete release verification, and installation mode allows only the browser and
+ * engine pinned in the manifest; the caller may choose the control Origin but cannot replace the installed execution
+ * code through CLI parameters, avoiding registration of component versions that cannot actually execute.
  */
 async function nativeDoctor(options: { server?: string; browserExecutable?: string }) {
     const installed = await installedDistribution();
@@ -172,8 +182,9 @@ async function nativeDoctor(options: { server?: string; browserExecutable?: stri
 }
 
 /**
- * 安装 CLI 启动在线服务时必须转交给真实 Agent 角色 Node，而不是只修改当前 CLI 的进程标题；参数按原始数组传递，
- * 父进程等待真实退出，并把取消信号传给会执行既有排空协议的 Agent。
+ * When the installed CLI starts the online service, it must hand over to the real Agent-role Node instead of only
+ * changing the current CLI's process title; parameters are passed as the original array, the parent waits for the real
+ * exit, and the cancellation signal is forwarded to the Agent that runs the existing drain protocol.
  */
 async function startInstalledAgent(installed: NonNullable<Awaited<ReturnType<typeof installedDistribution>>>) {
     controller.signal.throwIfAborted();
@@ -386,7 +397,8 @@ runtime
         const releaseDirectory = installed?.engineDirectory ?? options.releaseDir;
         const browserExecutable = installed?.browserExecutable ?? options.browserExecutable;
         if (!releaseDirectory || !browserExecutable) throw new Error("RUNTIME_CONFIGURATION_REQUIRED");
-        // 源码启动沿用登记时的零点一引擎身份，安装模式仍以核验库存版本为准，不能由组件包号覆盖发行身份。
+        // Source startup keeps the 0.1 engine identity recorded at enrollment, while installation mode still relies on
+        // the verified inventory version, and a component package number cannot override the release identity.
         const diagnostics = await diagnoseRelease({
             engineDirectory: releaseDirectory,
             engineVersion: installed?.engineVersion ?? "0.1.0",
@@ -408,9 +420,10 @@ runtime
         let state: ClaimLoopState = {};
         try {
             /**
-             * Windows 在线控制通道和首次认领之前实际打开私有 SQLite 并核验旧日志，原生模块或 ACL 失败不能被 doctor
-             * 的浏览器结果掩盖；预备会话完整关闭之后才进入 Agent 控制与认领流程
-             * ，不输出尚未拥有的在线就绪状态。
+             * Before the Windows online control channel and the first claim, actually open private SQLite and verify
+             * the legacy journal; a native module or ACL failure must not be masked by the doctor's browser result;
+             * enter the Agent control and claim flow only after the preparatory session is fully closed, without
+             * reporting an online-ready state that is not yet owned.
              */
             if (process.platform === "win32") {
                 const journal = await WindowsAttemptJournal.open(root);
@@ -467,7 +480,8 @@ runtime
         }
     });
 /**
- * 磁盘诊断从有限原因选择固定英文信息，状态查询、前台领取与单次失败都不输出主机路径或原生错误内容。
+ * Disk diagnostics choose fixed English messages from bounded reasons; status queries, foreground claims, and single
+ * failures never output host paths or native error content.
  */
 function storageGuidance(reason: StoragePauseReason): string {
     const message =
@@ -579,9 +593,10 @@ for (const name of ["set", "remove"]) {
 }
 const localRoot = () => join(store().directory, "offline");
 /**
- * 本机维护由操作者显式调用并选定 Workspace，默认期限保持报告九十天、缓存及成功证据十四天和失败证据三十天；
- * 帮助与输出只包含英文有限参数及计数，真实所有权、上传和停止边界由共享 helper 持续核验，不影响云端会话或离
- * 线执行语义。
+ * Local maintenance is explicitly invoked by the operator with a selected Workspace; the defaults keep reports at
+ * ninety days, cache and successful evidence at fourteen days, and failed evidence at thirty days; help and output
+ * contain only bounded English parameters and counts, and real ownership, upload, and stop boundaries are continuously
+ * verified by the shared helper without affecting cloud sessions or offline execution semantics.
  */
 program
     .command("prune")

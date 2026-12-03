@@ -1,6 +1,7 @@
 /**
- * 应用语言和键盘导航组件直接渲染真实 React 控件并保留原生交互语义，语言偏好通过共享实例更新；路由焦点只随页面路径变化
- * ，不能因为字段编辑、报告刷新或语言切换抢走用户当前光标。
+ * The app locale and keyboard navigation components render real React controls directly and preserve native interaction
+ * semantics, and the language preference updates through a shared instance; route focus changes only with the page path
+ * and must not steal the user's current cursor because of field editing, report refresh, or language switching.
  */
 import { useLayoutEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
@@ -11,8 +12,9 @@ import { appI18n, tx, useAppLocale } from "./locale";
 import { OperationFeedbackProvider } from "../components/operation-feedback";
 
 /**
- * 全局 Provider 明确绑定应用实例，嵌入宿主时仍可复用同一状态与清理边界；它不把语言放进子树 key，也不以切换语言触发路由
- * 、Workspace 或资源编辑器的卸载重建。
+ * The global Provider explicitly binds the app instance, and when embedded in a host it can still reuse the same state
+ * and cleanup boundary; it does not put the language into the subtree key, nor does switching languages trigger the
+ * unmount and remount of routes, Workspace, or the resource editor.
  */
 export function AppLocaleProvider({ children }: { children: ReactNode }) {
     useAppLocale();
@@ -24,8 +26,9 @@ export function AppLocaleProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * 共享语言控件使用真实标签关联和原生 select，键盘方向键、屏幕阅读器及表单焦点均沿用浏览器行为；中英文选项使用本族语言
- * 名称，且只接受已支持的两个持久化语言值。
+ * The shared language control uses a real label association and a native select; keyboard arrow keys, screen readers,
+ * and form focus all follow browser behavior; the Chinese and English options use each language's native name and
+ * accept only the two supported persisted language values.
  */
 export function LanguageControl() {
     const { language, setLanguage } = useAppLocale();
@@ -42,8 +45,9 @@ export function LanguageControl() {
 }
 
 /**
- * 语言下拉切换沿用 TailAdmin Default Dropdown 外观，以按钮加单选菜单替代原生 select，
- * 触发按钮只显示当前语言名与下拉箭头，打开后由 RadioGroup 在两个持久化语言值之间互斥选择。
+ * The language dropdown switch reuses the TailAdmin Default Dropdown appearance, replacing the native select with a
+ * button plus a radio menu; the trigger shows only the current language name and a dropdown arrow, and once opened the
+ * RadioGroup makes a mutually exclusive choice between the two persisted language values.
  */
 export function LanguageDropdown() {
     const { language, setLanguage } = useAppLocale();
@@ -101,8 +105,10 @@ export function LanguageDropdown() {
 }
 
 /**
- * 路径导航在布局提交时聚焦标题；员工已开始操作菜单入口或展开选择器时，保留更新的焦点意图。
- * 查询参数及语言变更不会重置焦点，首次打开也不抢走浏览器或自动填充已拥有的输入焦点。
+ * Path navigation focuses the heading when the layout commits; when an employee has already started operating a menu
+ * entry or expanded a selector, the newer focus intent is preserved.
+ * Query parameters and language changes do not reset focus, and the first open does not steal input focus already
+ * owned by the browser or autofill.
  */
 export function AccessibilityNavigation() {
     useAppLocale();
@@ -130,8 +136,9 @@ export function AccessibilityNavigation() {
 }
 
 /**
- * Web 确认框复用现有 Radix 的焦点圈定、Escape 关闭及触发器焦点恢复能力，只传入当前语言的确认和取消文案；共享包的默认行
- * 为、执行回调和对话框权限不在此处重新实现。
+ * The Web confirmation dialog reuses the existing Radix capabilities for focus trapping, Escape closing, and trigger
+ * focus restoration, passing only the confirmation and cancel copy for the current language; the shared package's
+ * default behavior, execution callbacks, and dialog permissions are not reimplemented here.
  */
 export function ConfirmDialog(props: ComponentProps<typeof SharedConfirmDialog>) {
     useAppLocale();

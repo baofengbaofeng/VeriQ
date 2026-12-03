@@ -1,5 +1,7 @@
-"""CI 传输边界使用隔离本地 HTTP 服务模拟两次读取之间的门禁变化，验证客户端不会忽略最后下载的 JUnit 失败；
-该协议测试不代替真实服务账号、已发布套件和 Agent 的组合验收。
+"""The CI transport boundary uses an isolated local HTTP service to simulate gate changes between two reads.
+
+Verifying the client does not ignore a failure in the last downloaded JUnit; this protocol test does not replace
+integrated acceptance with real service accounts, published suites, and the Agent.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +28,10 @@ _TRIGGER_RUN_ID = str(uuid4())
 
 
 def _ci_report(run_id, *outcomes):
-    """构造客户端消费的安全摘要和每个用例的独立执行身份，为状态、摘要及最终 JUnit 提供一致的对照。"""
+    """Construct the safe summary the client consumes and an independent execution identity for each case.
+
+    Providing a consistent comparison for status, summary, and final JUnit.
+    """
     return {
         "run": {"id": run_id, "state": "FINISHED", "outcome": "PASSED"},
         "gatePassed": True,
@@ -37,23 +42,38 @@ def _ci_report(run_id, *outcomes):
 
 
 def _assert_ci_result(tmp_path, status, report, xml, code):
-    """用独立子进程和真实 HTTP 响应执行门禁，逐次检查退出码、交付的文件和临时文件的清理。"""
+    """Run the gate with an independent child process and real HTTP responses.
+
+    Check the exit code, delivered file, and temporary-file cleanup each time.
+    """
 
     class Handler(BaseHTTPRequestHandler):
-        """通过回环服务向真实客户端交付独立的终态、摘要和最终下载响应，以便单独改变其中一个响应。"""
+        """Deliver independent terminal, summary, and final download responses to the real client through a loopback.
+
+        Service so one response can be changed separately.
+        """
 
         def log_message(self, format, *args):
-            """关闭临时 HTTP 服务的访问日志，协议断言读取子进程退出码和磁盘上最终留下的完整报告。"""
+            """Disable the temporary HTTP service's access log.
+
+            Protocol assertions read the child process exit code and the complete report left on disk.
+            """
             del format, args
 
         def handle_trigger(self):
-            """每次调用的触发回执均返回预定的运行标识，使状态与摘要响应能够独立提供一个错误的标识。"""
+            """Each trigger receipt returns the predetermined run identifier.
+
+            The status and summary responses can then independently provide a wrong identifier.
+            """
             self.send_response(202)
             self.end_headers()
             self.wfile.write(json.dumps({"data": {"runId": _TRIGGER_RUN_ID}}).encode())
 
         def handle_read(self):
-            """分别从对应端点提供每个测试指定的状态、摘要和最终 XML，保留协议错误场景中的原始字节。"""
+            """Provide the status, summary, and final XML specified by each test from the corresponding endpoint.
+
+            Preserve raw bytes in protocol error scenarios.
+            """
             self.send_response(200)
             self.end_headers()
             if self.path.endswith("/junit"):
@@ -108,7 +128,10 @@ def _assert_ci_result(tmp_path, status, report, xml, code):
     ],
 )
 def test_ci_publishes_final_junit_for_business_results(tmp_path, outcome, cases, gates, code):
-    """以生产 JUnit 生成函数投影不同业务结果，终态授权可随时间改变，用例顺序不影响身份核对。"""
+    """Project different business results with the production JUnit generator.
+
+    Terminal authorization may change over time, and case order does not affect identity checks.
+    """
     summary_gate, final_gate = gates
     report = _ci_report(_TRIGGER_RUN_ID, *cases)
     report["run"]["outcome"] = outcome
@@ -133,7 +156,10 @@ def test_ci_publishes_final_junit_for_business_results(tmp_path, outcome, cases,
     ],
 )
 def test_ci_rejects_inconsistent_summary_fields(tmp_path, part, patch):
-    """逐项改变门禁消费的协议字段，确保跨运行数据、结果不一致和错误类型均不会覆盖已有报告。"""
+    """Change each protocol field consumed by the gate.
+
+    Cross-run data, inconsistent results, and wrong types must never overwrite the existing report.
+    """
     report = _ci_report(_TRIGGER_RUN_ID, "PASSED")
     xml = sanitized_junit(report)
     status = report["run"].copy()
@@ -148,7 +174,10 @@ def test_ci_rejects_inconsistent_summary_fields(tmp_path, part, patch):
 
 
 def test_ci_rejects_duplicate_summary_case(tmp_path):
-    """当摘要与 JUnit 以不同大小写重复同一用例 UUID 时，大小完全一致的两个集合仍不构成有效证据。"""
+    """When the summary and JUnit repeat the same case UUID in different case.
+
+    Two sets with identical size still do not constitute valid evidence.
+    """
     report = _ci_report(_TRIGGER_RUN_ID, "PASSED", "PASSED")
     report["cases"][1]["id"] = report["cases"][0]["id"].upper()
     _assert_ci_result(tmp_path, report["run"], report, sanitized_junit(report), 2)
@@ -166,7 +195,10 @@ def test_ci_rejects_duplicate_summary_case(tmp_path):
     ],
 )
 def test_ci_rejects_inconsistent_junit(tmp_path, change):
-    """即使用例计数正确仍须核对每一项身份和执行结果，畸形或不一致的门禁报告保留原文件。"""
+    """Even with a correct case count, check each identity and execution result.
+
+    A malformed or inconsistent gate report keeps the original file.
+    """
     report = _ci_report(_TRIGGER_RUN_ID, "PASSED", "PASSED")
     suite = fromstring(sanitized_junit(report))
     change(suite)
@@ -177,20 +209,29 @@ def test_ci_rejects_inconsistent_junit(tmp_path, change):
     "xml", [b"<testsuite", b'<?xml version="1.0" encoding="unknown"?><testsuite/>']
 )
 def test_ci_rejects_unreadable_junit(tmp_path, xml):
-    """下载到的字节必须先解析成有效 XML 才可进入发布；编码或标记错误均须原样保留旧产物。"""
+    """Downloaded bytes must parse as valid XML before publication.
+
+    An encoding or markup error must preserve the old artifact unchanged.
+    """
     report = _ci_report(_TRIGGER_RUN_ID, "PASSED")
     _assert_ci_result(tmp_path, report["run"], report, xml, 2)
 
 
 def test_concurrent_junit_publications_use_independent_temporary_files(tmp_path, monkeypatch):
-    """在两个下载都已暂存、均未发布时同步写入者，检查独立文件身份以及最终产物完整来自其中一次写入。"""
+    """Synchronize the writers after both downloads are staged but unpublished.
+
+    Check independent file identities and that the final artifact comes entirely from one write.
+    """
     output = tmp_path / "shared.xml"
     barrier = threading.Barrier(2, timeout=5)
     sources = []
     replace = os.replace
 
     def publish_together(source, destination):
-        """等另一个发布者也在同一目录内准备好完整文件才继续替换，稳定复现共享临时路径会导致的竞争。"""
+        """Wait until the other publisher has also prepared a complete file in the same directory before replacing.
+
+        Stably reproducing the race caused by a shared temporary path.
+        """
         sources.append(source)
         barrier.wait()
         replace(source, destination)
@@ -211,8 +252,11 @@ def test_concurrent_junit_publications_use_independent_temporary_files(tmp_path,
     "scenario", ["fast", "cumulative", "trickle", "status-trickle", "report-trickle", "retry"]
 )
 def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_path, scenario):
-    """真实 CLI 子进程必须共享触发重试、终态读取与报告下载的总预算，连续小块数据不能把套接字空闲超时变成无限续期；
-    快速有效结果仍通过，超时则非零并只对已知运行执行单独有界的取消。
+    """The real CLI child process must share one total budget across trigger retries, terminal reads.
+
+    Report download; continuous small chunks cannot turn a socket idle timeout into an indefinite extension; a fast
+    valid result still passes, while a timeout is non-zero and performs a separately bounded cancellation only for the
+    known run.
     """
     run_id = str(uuid4())
     report = _ci_report(run_id, "PASSED")
@@ -222,19 +266,27 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
     cancellation_times = []
 
     class Handler(BaseHTTPRequestHandler):
-        """本地协议服务按指定场景延迟多个成功响应或持续发送小块正文，精确暴露总时间与单次空闲超时的区别；
-        所有秘密和运行标识都是隔离测试数据，不写入平台数据库或代替真实执行验收。
+        """The local protocol service delays multiple successful responses or continuously sends small body chunks per.
+
+        Scenario, precisely exposing the difference between total time and a single idle timeout; all secrets and run
+        identifiers are isolated test data, not written to the platform database or substituted for real execution
+        acceptance.
         """
 
         def log_message(self, format, *args):
-            """临时 HTTP 服务不输出访问日志与路径，只把接收到的操作保存在测试内存供断言使用；实际 CLI
-            的标准输出和错误仍捕获在失败信息中，避免使用静默异常处理掩盖产品失败。
+            """The temporary HTTP service outputs no access log or path.
+
+            Storing received operations only in test memory for assertions; the actual CLI's standard output and errors
+            are still captured in failure messages, avoiding silent exception handling that masks product failure.
             """
             return
 
         def respond(self, data, status=200, trickle=False):
-            """可控延迟发生在服务响应阶段，正文分片间隔短于一秒以避免触发普通空闲超时；客户端达到总截止时间关闭连接时允
-            许断管，该现象正是本测试需要观察的正常终止而非服务实现错误。
+            """Controllable delay occurs in the service response phase.
+
+            With body chunks spaced under one second to avoid triggering a normal idle timeout; a broken pipe is allowed
+            when the client closes the connection at the total deadline, which is exactly the normal termination this
+            test observes, not a service implementation error.
             """
             if scenario == "cumulative" and not self.path.endswith("/cancel"):
                 stopped.wait(0.4)
@@ -255,8 +307,11 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
                 return
 
         def do_POST(self):
-            """触发重试记录原始幂等键并在第一次返回可重试错误，第二次持续发送正文验证剩余预算不会重置；
-            取消使用独立即时响应，因此测量不会被测试服务自身的取消延迟混淆。
+            """Trigger retries record the original idempotency key and return a retryable error the first time.
+
+            The second time continues sending the body to verify the remaining budget does not reset; cancellation uses
+            an independent immediate response, so measurement is not confused by the test service's own cancellation
+            delay.
             """
             self.rfile.read(int(self.headers.get("Content-Length", "0")))
             if self.path.endswith("/cancel"):
@@ -276,8 +331,10 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
             )
 
         def do_GET(self):
-            """终态、摘要和 JUnit 都返回语义一致的真实协议形状，使失败只来自截止时间控制而不是无效响应；
-            慢下载每隔极短间隔继续产生字节，因此仅设置套接字读取超时无法让这一场景及时结束。
+            """Terminal, summary, and JUnit all return semantically consistent real protocol shapes.
+
+            Failure comes only from deadline control rather than an invalid response; a slow download keeps producing
+            bytes at very short intervals, so a socket read timeout alone cannot end this scenario in time.
             """
             if self.path.endswith("/junit"):
                 self.respond(
@@ -334,7 +391,8 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
             "report-trickle",
         }
         assert len(cancellation_times) == int(expects_cancellation)
-        # 以触发到取消之间的实际 HTTP 请求计量业务阶段。子进程启动和取消结算仍受外层上限约束。
+        # Measure the business phase between trigger and cancellation using actual HTTP requests. Child-process
+        # startup and cancellation settlement remain bounded by the outer limit.
         deadline_observed_at = cancellation_times[0] if expects_cancellation else finished_at
         elapsed = deadline_observed_at - trigger_times[0]
         assert elapsed < 2, (scenario, elapsed, process.stdout, process.stderr)
@@ -352,8 +410,9 @@ def test_ci_absolute_deadline_covers_terminal_download_and_trigger_retries(tmp_p
 
 @contextlib.contextmanager
 def _status_listener(handler):
-    """
-    在独立回环端口逐个处理请求，退出时等待服务线程结束，让后续断言能观察已经排空的请求记录。
+    """Handle requests one by one on an independent loopback port, and wait for the service thread to finish on exit.
+
+    Later assertions observe the drained request records.
     """
     with http.server.HTTPServer(("127.0.0.1", 0), handler) as server:
         worker = threading.Thread(target=server.serve_forever, daemon=True)
@@ -370,27 +429,32 @@ def _status_listener(handler):
     ("status", "attempts"), [(301, 1), (302, 1), (303, 1), (307, 1), (308, 1), (403, 1), (503, 3)]
 )
 def test_ci_retains_trigger_request_across_http_status_retries(tmp_path, status, attempts):
-    """
-    让真实脚本向回环服务触发计划，直接拒绝跳转和客户端错误，并用相同正文与幂等键重试服务端错误。
+    """Have the real script trigger a plan against the loopback service, reject redirects and client errors outright.
+
+    Retry server errors with the same body and idempotency key.
     """
     trigger_requests = []
     redirect_requests = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        """
-        两个来源共用同一个响应处理器，分别记录触发正文与改向访问，目标端口也接受独立的正向探测。
+        """Two origins share one response handler, recording trigger bodies and redirect accesses separately.
+
+        The target port also accepts an independent positive probe.
         """
 
         def log_message(self, format, *args):
+            """Access records are stored in test lists for assertions.
+
+            Disabling the default log avoids printing temporary origin addresses and the fixture's full request paths.
             """
-            访问记录保存在测试列表供断言，关闭默认日志可避免输出临时来源地址和夹具的完整请求路径。
-            """
-            # 日志回调的格式及参数仅用于默认输出，协议断言读取保存的请求事实，因此此处不使用这些入参。
+            # The log callback's format and arguments are only for default output; protocol assertions read the saved
+            # request facts, so these arguments are not used here.
             del format, args
 
         def _respond(self):
-            """
-            对触发请求保存原始字节与请求头并返回指定状态，另一个来源记录目标收到的 GET 和 POST 请求。
+            """For a trigger request, save raw bytes and headers and return the specified status.
+
+            The other origin records GET and POST requests received at the target.
             """
             if self.server is redirect:
                 redirect_requests.append((self.command, self.path))

@@ -104,7 +104,10 @@ jobs:
                   foreach ($root in $nativeRoots) {
                     if (Test-Path $root) { Get-ChildItem -Path $root -File -Recurse | ForEach-Object { $nativeInputs[$_.FullName] = @{ sha256 = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant(); bytes = $_.Length } } }
                   }
-                  # 只采集本次自有项目生成后的实际宏和异常处理设置，并限制文件数与字节量，避免把请求的编译选项当成真实配置；证据先落盘，再拒绝继承 STL 无异常模式或缺失设置的构建。
+                  # Collect only the actual macros and exception-handling settings produced by this run's own project,
+                  # limiting file count and byte size, so requested compile options are not mistaken for real
+                  # configuration; evidence is persisted first, then builds that inherit the STL no-exception mode or
+                  # lack settings are rejected.
                   $projectSettings = @()
                   $projectRoot = Join-Path $env:GITHUB_WORKSPACE 'runtime/native/build'
                   $projects = @(Get-ChildItem -Path $projectRoot -Filter 'veriq_*.vcxproj' -File -ErrorAction SilentlyContinue)

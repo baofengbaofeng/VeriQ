@@ -1,5 +1,6 @@
-# Ubuntu 的应用策略只授予包管理器固定且由 root 拥有的 GUI 与宿主测试 Chrome 使用用户命名空间，不能匹配用户可写目录或修改
-# 全局限制；安装后的实际沙箱启动仍必须在原生目标另行验收。
+# The Ubuntu application policy grants user-namespace use only to the package manager's fixed, root-owned GUI and
+# host test Chrome, and must not match user-writable directories or alter global restrictions. The actual sandbox
+# startup after installation must still be separately accepted on the native target.
 abi <abi/4.0>,
 include <tunables/global>
 

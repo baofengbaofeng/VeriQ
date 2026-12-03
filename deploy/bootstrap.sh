@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# 初始化只操作已经安装的独立环境与明确外置的配置，先准备私有制品目录再调用既有迁移和一次性管理员创建；
-# 数据库地址通过受保护环境或交互输入提供，脚本不输出任何密钥也不替换现有配置。
+# Initialization only operates on an already installed isolated environment and explicitly external configuration:
+# it first prepares the private artifact directory, then invokes the existing migrations and one-time administrator
+# creation. The database address is supplied through a protected environment or interactive input; the script prints
+# no secrets and does not replace the existing configuration.
 set -euo pipefail
 umask 077
 venv="${1:?Usage: bootstrap.sh /absolute/venv /absolute/config.json /absolute/artifact-root admin-email display-name}"

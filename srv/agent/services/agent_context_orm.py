@@ -1,4 +1,7 @@
-"""从已经授权的私有会话读取有界模型上下文，对发布目录、报告头和回执均复核当前工作区范围。"""
+"""Read bounded model context from the authorized private session.
+
+Current workspace scope is rechecked against the published catalog, report headers, and receipts.
+"""
 
 from datetime import timedelta
 from typing import Any
@@ -168,7 +171,10 @@ def build_native_context(
     text: str,
     attachments: list[dict[str, str]] | None,
 ) -> dict[str, Any]:
-    """在接纳事务内读取有界历史、可见计划、发布资源和报告头，只提供模型可使用的公开事实。"""
+    """Inside the admission transaction, read bounded history, plans, resources, and report headers.
+
+    Only public facts the model may use are provided.
+    """
     recent = list(
         AgentHistoryTurnRow.objects.using(alias)
         .filter(session_id=owner.business_id, status="COMPLETED")
@@ -261,7 +267,8 @@ def build_native_context(
     }
     if attachments:
         context["attachments"] = attachments
-    # 按实际序列化大小约束供应商请求，优先保留直接点名的候选、有关联的最近轮次及当前仍可使用的对象。
+    # Constrain the provider request by actual serialized size, preferring directly named
+    # candidates, recent related turns, and objects still currently usable.
     for items in (history, assets, context["plans"], runtimes):
         while items and len(canonical_bytes(context)) > 65536:
             items.pop(0 if items is history else -1)

@@ -1,5 +1,7 @@
 /**
- * 极小真实浏览器回归在服务端已提交而回执正文尚未交付时刷新页面，验证原始请求取消仍能精确清理本用例的成功查询。
+ * The minimal real browser regression refreshes the page after the server has committed but before the
+ * receipt body is delivered, verifying that cancellation of the original request can still precisely clean up
+ * this test's successful query.
  */
 import assert from "node:assert/strict";
 import { once } from "node:events";

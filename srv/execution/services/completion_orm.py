@@ -1,4 +1,7 @@
-"""持安装写锁接受当前设备的事件和完成字节，以原租约、冻结作业和完整证据确定可重放的报告回执。"""
+"""Accept current device events and completion bytes under the installation write lock.
+
+The original lease, frozen job, and full evidence determine the replayable report receipt.
+"""
 
 import json
 from dataclasses import dataclass
@@ -32,7 +35,11 @@ from srv.resources.models import ValidationReceiptRow
 
 @dataclass(frozen=True)
 class AttemptCompletionService:
-    """使用已经核验的设备和派发对象，限制本轮制品、事件及报告的工作区和尝试范围，并保存原完成回执。"""
+    """Use the verified device and dispatch object.
+
+    Limit this round's artifacts, events, and reports to the workspace and attempt scope, and save
+    the original completion receipt.
+    """
 
     alias: str
     actor: str
@@ -41,7 +48,10 @@ class AttemptCompletionService:
 
     @property
     def sources(self) -> CandidateSources:
-        """对冻结快照及新的重试制品固定工作区，所有制品继续使用已有摘要校验和不变的内容寻址。"""
+        """Fix the workspace for the frozen snapshot and new retry artifacts.
+
+        All artifacts continue using existing digest verification and unchanged content addressing.
+        """
         return CandidateSources(self.alias, self.actor, self.authority.workspace.business_id)
 
     def _artifact(self, digest: str) -> ArtifactRow:
@@ -68,7 +78,10 @@ class AttemptCompletionService:
         )
 
     def events(self, events: list[dict[str, Any]]) -> dict[str, Any]:
-        """在有效围栏下按序追加当前工作区事件，同一序号只有内容摘要完全一致才能作为幂等事件重放。"""
+        """Append current workspace events in order under a valid fence.
+
+        The same sequence number replays idempotently only when the content digest matches exactly.
+        """
         attempt = self.authority.attempt
         attempt_id = attempt.business_id
         protected = self._protected_context()
@@ -84,7 +97,9 @@ class AttemptCompletionService:
                 authentication = payload.get("authentication")
                 browser_sso = protected is not None and protected["browserSso"]
                 authentication_passed = authentication and authentication["outcome"] == "PASSED"
-                # 认证结果只适用于冻结的 SSO 角色，通过的用例必须包含最终身份核验成功，不能省略认证证明。
+                # Authentication results apply only to frozen SSO roles; a passing case must
+                # include successful final identity verification and cannot omit authentication
+                # proof.
                 if (
                     (authentication is not None and not browser_sso)
                     or (authentication_passed and authentication["stage"] != "IDENTITY")
@@ -132,7 +147,11 @@ class AttemptCompletionService:
         return {"acceptedThrough": attempt.last_sequence}
 
     def finish(self, proof: CredentialProofTransport, data: dict[str, Any]) -> dict[str, Any]:
-        """相同完成摘要可回放已确认结果，新报告必须具备原租约、已落地的完成字节与符合冻结任务的执行证据。"""
+        """The same completion digest can replay the confirmed result.
+
+        A new report must have the original lease, persisted completion bytes, and execution
+        evidence matching the frozen task.
+        """
         attempt, job = self.authority.attempt, self.authority.job
         runtime = self.authority.binding.runtime
         if attempt.finish_receipt:
@@ -162,8 +181,9 @@ class AttemptCompletionService:
             or manifest["cleanupStatus"] != data["cleanupStatus"]
         ):
             raise Problem(409, "INVALID_COMPLETION", "Completion does not match frozen assignment")
-        # 完成清单先通过身份、租约和原始字节绑定后才校验范围，保证任何归约或发布回执都不会把错平台的正声明变成可释放的在
-        # 线容量证明。
+        # The completion manifest binds identity, lease, and raw bytes before scope validation, so
+        # no reduction or publish receipt can turn a positive claim from the wrong platform into
+        # releaseable online capacity proof.
         validate_process_stop_claim(
             runtime.capabilities, manifest["processStopped"], manifest.get("processStopScope")
         )
@@ -176,9 +196,11 @@ class AttemptCompletionService:
         evidence_complete = data["lastSequence"] == attempt.last_sequence
         matched_evidence: list[AttemptUploadRow] = []
         for entry in manifest["evidence"]:
-            # 不同路径可共享相同字节，例如空编译元数据，但清单中的每个路径仍须匹配自身已完成的上传。
-            # 摘要索引可用于核对闭包成员。证据须逐项匹配摘要、大小、敏感级别和文件名，并由 ARTIFACT_CREATED
-            # 关联该上传 ID、kind 和完整文件项。任一匹配缺失会使证据不完整。
+            # Different paths may share the same bytes, such as empty compilation metadata, but
+            # each path in the manifest must still match its own completed upload. The digest index
+            # can verify closure membership. Evidence must match digest, size, sensitivity level,
+            # and filename item by item and link the upload ID, kind, and full file entry through
+            # ARTIFACT_CREATED. Any missing match makes the evidence incomplete.
             matched = [
                 upload
                 for upload in uploads
@@ -244,7 +266,9 @@ class AttemptCompletionService:
             evidence_kinds = {u.metadata_json["kind"] for u in matched_evidence}
             required = set(plan["requiredEvidenceKinds"])
             if protected_subject(self.sources.frozen(attempt.snapshot_hash)):
-                # 矩阵、命名依赖及认证模式取自冻结快照，设备声明不能把普通任务降级为仅需结构化证据。
+                # Matrix, named dependencies, and authentication mode come from the frozen snapshot;
+                # a device declaration cannot downgrade an ordinary task to requiring only
+                # structured evidence.
                 required.discard("TRACE")
                 evidence_complete &= not evidence_kinds
             evidence_complete &= required <= evidence_kinds
@@ -282,8 +306,9 @@ class AttemptCompletionService:
                 "evidence": "COMPLETE" if evidence_complete else "INCOMPLETE",
                 "outcome": "ERROR" if status == "FAILED" else outcome,
             }
-        # 各 kind 的归约器只裁定业务结果；停止布尔值与实际提供的范围单独保留，历史清单未声明范围时不得替它补造全后代或受
-        # 控集合的保证。
+        # Reducers per kind decide only the business result; the stop boolean and the actually
+        # provided scope are kept separately. A historical manifest without a declared scope must
+        # not be given fabricated full-descendant or controlled-set guarantees.
         facts["processStopped"] = manifest["processStopped"]
         if "processStopScope" in manifest:
             facts["processStopScope"] = manifest["processStopScope"]
@@ -385,13 +410,19 @@ class AttemptCompletionService:
         evidence_complete: bool,
         matched_evidence: list[AttemptUploadRow],
     ) -> dict[str, Any]:
-        """历史设备校验完成仍须对照当前批准引擎、冻结计划和已上传字节，匹配后才能写入可发布的校验回执。"""
+        """Historical device validation completion must still be compared with current state.
+
+        The approved engine, frozen plan, and uploaded bytes must match before a publishable
+        validation receipt is written.
+        """
         if trust != "MANAGED":
             raise Problem(
                 403, "UNTRUSTED_COMPILER", "Only approved managed compiler completion may publish"
             )
         source = json.loads((self._artifact(attempt.snapshot_hash)).content)
-        # 已领取的任务可能跨越批准库存更新，签发前用当前发行条目和任务冻结能力重新判断是否可以接纳完成。
+        # A claimed task may span approved-inventory updates; before issuing, use the current
+        # release entry and the task's frozen capability to redecide whether completion can be
+        # accepted.
         engine = ApprovedEngines(self.settings).require_validation(
             source["engineVersion"],
             job.required_capabilities,

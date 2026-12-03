@@ -1,5 +1,6 @@
 /**
- * 通过真实控制服务和浏览器验证短期设备登记令牌的签发回执与一次性交付，测试产物关闭跟踪、视频和截图。
+ * Verify the issuance receipt and one-time delivery of short-lived device registration tokens through the
+ * real control service and browser; test artifacts disable tracing, video, and screenshots.
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -8,11 +9,14 @@ import { acknowledgeOperation, editorScope } from "../editor-fixture";
 import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
-// 原始凭证只在交付区域使用，通过关闭界面和网络追踪避免测试产物长期保留短期令牌及其原始响应。
+// Raw credentials are used only in the delivery area, and UI and network tracing are disabled so test
+// artifacts do not retain short-lived tokens and their raw responses long-term.
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
 /**
- * 不需要已发布套件的登记令牌可直接通过真实签发请求验证，回执确认前后分别观察操作说明和受限交付区域。
+ * A registration token that needs no published suite can be verified directly through a real issuance
+ * request; before and after receipt confirmation, observe the operation instructions and restricted delivery
+ * area separately.
  */
 test("acknowledges enrollment token issuance and dismisses its one-time delivery", async ({ page }) => {
     await installed(page);
@@ -70,7 +74,8 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
     } catch (error) {
         if (!(error instanceof errors.TimeoutError)) throw error;
         confirmed = false;
-        // 回归失败时先清除早期实现留下的明文，再抛出断言，避免 Playwright 的诊断快照包含一次性令牌。
+        // On regression failure, first remove plaintext left by earlier implementations, then throw the
+        // assertion, preventing Playwright diagnostic snapshots from containing one-time tokens.
         if (await dismiss.isVisible()) await dismiss.press("Enter");
     }
     expect(confirmed).toBe(true);
@@ -83,7 +88,8 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
     await expect(delivery).toHaveCount(0);
 
     /**
-     * 下载只包含列表端点允许展示的元数据。比较布尔结果并立即删除下载，避免失败诊断携带测试凭证。
+     * The download contains only the metadata the list endpoint permits displaying. Compare boolean results
+     * and delete the download immediately, preventing failure diagnostics from carrying test credentials.
      */
     const table = page.getByRole("table", { name: "Service tokens", exact: true });
     const wrapper = page.locator(".vq-data-table").filter({ has: table });
@@ -111,7 +117,8 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
 });
 
 /**
- * 外部调度策略和帮助应跟随当前语言切换，表单同时维持操作员已经选定的协议值和工作区范围。
+ * External scheduling policy and help should follow the current language switch, while the form keeps the
+ * protocol value and workspace scope already selected by the operator.
  */
 test("localizes plan policy options and preserves the draft choice", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -130,7 +137,8 @@ test("localizes plan policy options and preserves the draft choice", async ({ pa
     await expect(page.getByText("Suite version", { exact: true })).toHaveCSS("white-space", "nowrap");
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: testInfo.outputPath("plan-en.png") });
-    // 在同一浏览器上下文的另一页签切换全局语言，验证仍打开的创建弹窗翻译了选项并保留未提交的策略。
+    // Switch the global language in another tab of the same browser context, verifying that the still-open
+    // create dialog translates options and keeps the unsubmitted policy.
     const preferences = await page.context().newPage();
     try {
         await preferences.goto("/account");

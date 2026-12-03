@@ -1,4 +1,7 @@
-"""核对设备认证、首次领取及历史请求重放对在线时刻和平台库存的影响，通过 HTTP 观测设备当前的公开状态。"""
+"""Verify how device authentication, the first claim, and replay of historical requests affect the online timestamp.
+
+Platform inventory, observing the device's current public state through HTTP.
+"""
 
 from datetime import timedelta
 from django.db.models.functions import Now
@@ -11,7 +14,10 @@ from test_grants import ready, enroll, CAPABILITIES
 
 
 async def test_presence_is_recent_authenticated_claim_not_registration_or_get(site):
-    """登记后需要认证领取才能刷新在线时刻，推进数据库时间之后再次读取库存与过期心跳都应保持离线状态。"""
+    """After enrollment, an authenticated claim is required to refresh the online timestamp.
+
+    After advancing database time, both inventory reads and an expired heartbeat must remain offline.
+    """
     c, db, ws = await ready(site)
     d = await enroll(c, ws)
     headers = {"Authorization": "Bearer " + d["deviceToken"]}
@@ -50,7 +56,10 @@ async def test_presence_is_recent_authenticated_claim_not_registration_or_get(si
 
 
 async def test_fresh_authenticated_claim_corrects_legacy_mac_architecture_only(site):
-    """使用已认证设备的首次领取校正旧版库存中的架构，同时验证重放、跨设备和版本不匹配时都保留原记录。"""
+    """Correct the architecture in the legacy inventory with the first claim from an authenticated device.
+
+    Verify that replay, cross-device, and version-mismatch cases all preserve the original record.
+    """
     client, _, workspace = await ready(site)
     legacy = {**CAPABILITIES, "os": "darwin"}
     credential = await enroll(client, workspace, private=False, capabilities=legacy)
@@ -100,7 +109,11 @@ async def test_fresh_authenticated_claim_corrects_legacy_mac_architecture_only(s
 
 
 async def assert_linux_inventory_unchanged(client, workspace, mac_claim):
-    """另行登记服务端已识别的 Linux 设备，核对带有其它平台架构的领取不会改变该设备原有的能力记录。"""
+    """Separately enroll a Linux device recognized by the server.
+
+    Verify that a claim carrying another platform's architecture does not change that device's existing
+    capability record.
+    """
     linux = await enroll(client, workspace)
     linux_headers = {"Authorization": "Bearer " + linux["deviceToken"]}
     cross_platform = {**mac_claim, "clientRequestId": str(uuid4()), "runnerId": linux["runnerId"]}

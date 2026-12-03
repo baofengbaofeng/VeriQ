@@ -8,7 +8,8 @@ import { tableUploadChannel } from "../../src/shared/table-transfer";
 import { LocalTables } from "../../src/main/local/local-tables";
 
 /**
- * 使用生产 preload 与主进程的临时查询处理器，独立测试窗口仅装载固定本地文档并且不创建云端会话。
+ * Use the production preload and the main process's temporary query handler, and the independent test window
+ * loads only the fixed local document and creates no cloud session.
  */
 const profile = process.argv.at(-1)!;
 app.setPath("userData", profile);

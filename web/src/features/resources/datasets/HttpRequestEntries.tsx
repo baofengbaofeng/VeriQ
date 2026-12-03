@@ -1,6 +1,8 @@
 /**
- * HTTP 请求声明使用同一套紧凑表格与受控弹窗；查询和表单参数保留重复键及顺序，记录字段整份写回以保留点号键名。
- * 搜索及分页由临时查询处理，浏览器仅渲染当前页，编辑和删除始终定位原始配置项。
+ * HTTP request declarations use one compact table and controlled dialog; query and form parameters preserve duplicate
+ * keys and order, and record fields are written back whole to preserve dotted key names.
+ * Search and pagination are handled by the temporary query, the browser renders only the current page, and
+ * edit/delete always target the original configuration item.
  */
 import { useEffect, useId, useMemo, useState } from "react";
 import type { DatasetHttpSource } from "@veriq/contracts";

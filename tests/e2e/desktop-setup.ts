@@ -3,8 +3,12 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 /**
- * 每次桌面验收调用只在全局准备阶段签发一次随机交接标识并清除旧清单，worker 重启继承同轮标识，不得读取上轮成功档案求绿。
- * 旧私有档案保留供诊断，只移除固定交接文件；当前轮完成真实工作流后才能写入与候选及本轮标识共同绑定的新清单。
+ * Each desktop acceptance run issues one random handoff identifier and clears old manifests only during global setup.
+ *
+ * A restarted worker inherits the same-round identifier and must not read last round's success archive to pass.
+ * Old private archives are kept for diagnostics while only the fixed handoff file is removed; the new manifest,
+ * bound to both the candidate and this round's identifier, is written only after this round completes the
+ * real workflow.
  */
 export default async function prepareDesktopSuite(): Promise<void> {
     const root = resolve("..");

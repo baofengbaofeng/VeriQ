@@ -1,6 +1,8 @@
 """
-外部 CI 通过受限执行令牌触发一个固定计划并轮询权威结果，密钥只从环境变量读取。
-脚本使用标准 HTTP 客户端和服务端安全 JUnit，不解析业务证据或把 HTTP 接受状态当作门禁通过。
+Trigger one fixed plan with a restricted execution token and poll authoritative results using only environment secrets.
+
+The script uses standard HTTP clients and server-safe JUnit, does not parse business evidence, and does not treat an
+HTTP accepted status as a gate pass.
 """
 
 import argparse
@@ -24,8 +26,10 @@ from xml.etree.ElementTree import Element, fromstring, ParseError, tostring
 
 class NoRedirect(HTTPRedirectHandler):
     """
-    禁止自动跟随重定向以防受限令牌被代理或错误平台地址转发到其他来源，CI 只访问操作者配置的明确服务根地址。
-    重定向属于配置错误并以非零退出，不携带凭证自动尝试新位置。
+    Disable automatic redirect following so a restricted token cannot be forwarded to another origin.
+
+    CI accesses only the explicit service origin configured by the operator, and a redirect is a configuration error
+    that exits non-zero without carrying credentials to a new location.
     """
 
     def redirect_request(
@@ -38,10 +42,13 @@ class NoRedirect(HTTPRedirectHandler):
         newurl: str,
     ) -> None:
         """
-        所有重定向都返回拒绝结果，让标准 HTTP 栈抛出可控错误而不是把 Authorization 带到另一个地址。
-        错误处理只打印状态码，不打印请求头、响应正文或可能包含敏感材料的服务 URL。
+        Reject every redirect so the standard HTTP stack raises a controlled error instead of forwarding Authorization.
+
+        Error handling prints only status codes, never request headers, response bodies, or service URLs that may
+        contain sensitive material.
         """
-        # 拒绝适用于所有重定向目标，回调无需读取原始请求、响应流、状态码、消息、响应头或新的地址。
+        # Rejection applies to every redirect target; the callback need not read the request, response stream, status
+        # code, message, headers, or new address.
         del req, fp, code, msg, headers, newurl
 
 
@@ -57,7 +64,10 @@ _OUTCOMES = {
 
 
 def _uuid(value: object) -> str:
-    """按公开契约接受有连字符的 UUID 字符串，比较前统一小写以识别不同大小写表示的重复用例。"""
+    """Accept hyphenated UUID strings per the public contract and normalize to lowercase before comparison.
+
+    Normalization lets duplicate cases in different letter cases be recognized.
+    """
     if not isinstance(value, str) or str(UUID(value)) != value.lower():
         raise ValueError("Invalid protocol UUID")
     return value.lower()
@@ -65,14 +75,18 @@ def _uuid(value: object) -> str:
 
 class Client:
     """
-    薄 HTTP 客户端固定服务来源、每次请求超时和响应字节上限，Bearer 仅保存在内存。
-    相同触发重试保留完全一致的正文和幂等键，网络错误不会导致生成新的运行请求。
+    Pin the service origin, per-request timeout, and response byte limit while keeping Bearer in memory only.
+
+    A retry of the same trigger preserves exactly the same body and idempotency key, and a network error never creates
+    a new run request.
     """
 
     def __init__(self, server: str, token: str, deadline: float):
         """
-        服务地址默认要求 HTTPS，仅允许回环地址使用 HTTP 供隔离开发验证，禁止内嵌凭证和查询参数。
-        独立请求超时由剩余 CI 总预算限制，避免在服务不可用时无限等待或意外泄露令牌。
+        Require HTTPS by default and allow HTTP only on loopback for isolated development.
+
+        Embedded credentials and query parameters are forbidden. Each request timeout is bounded by the remaining CI
+        budget, avoiding indefinite waits or accidental token leakage when the service is unavailable.
         """
         parsed = urlsplit(server)
         if (
@@ -90,8 +104,10 @@ class Client:
 
     def remaining(self) -> float:
         """
-        所有请求与最终门禁判断共享同一个单调时钟截止点，每次重新计算剩余预算而不是延长原始超时。
-        读取或解析完成时再次核对，防止在最后一个响应越过期限后仍然把通过结果交给 CI。
+        Share one monotonic deadline across all requests and recompute the remaining budget before each use.
+
+        The original timeout is never extended. Check again when reading or parsing completes so a passing result cannot
+        reach CI after the last response exceeds the deadline.
         """
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
@@ -141,8 +157,10 @@ class Client:
         binary: bool = False,
     ) -> bytes | dict[str, object]:
         """
-        请求路径由本脚本根据已验证 UUID 构造，不接收响应中的任意远端地址作为下一次请求目标。
-        JSON 请求与安全 XML 下载共享限定响应大小，超出界限立即失败而不尝试把部分结果解释成完整成功报告。
+        Build request paths from validated UUIDs and never follow arbitrary remote addresses from responses.
+
+        JSON requests and safe XML downloads share the bounded response size, and exceeding the limit fails immediately
+        instead of interpreting partial results as a complete success report.
         """
         headers = {
             "Authorization": "Bearer " + self.token,
@@ -162,8 +180,11 @@ class Client:
 
         def receive() -> None:
             """
-            标准 HTTP 调用在线程内执行以让主线程对 DNS、响应头和慢速正文统一限时，避免单纯空闲超时被持续字节续期。
-            线程只处理这一请求，异常原样交回，守护属性确保到期后不会阻止 CLI 退出。
+            Run the standard HTTP call in a thread so DNS, headers, and slow bodies share one overall limit.
+
+            This prevents a purely idle timeout from being extended by continuous bytes. The thread handles only this
+            request, passes exceptions back unchanged, and its daemon flag ensures it cannot block CLI exit after the
+            deadline.
             """
             try:
                 remaining = request_deadline - time.monotonic()
@@ -201,14 +222,14 @@ class Client:
 
 def _reject_trigger_http_error(error: HTTPError) -> bool:
     """
-    触发请求收到 3xx 重定向或 4xx 错误时立即拒绝，HTTP 状态码达到 500 才保留原有重试机会。
+    Reject 3xx and 4xx trigger responses immediately; only status 500 and above preserves a retry.
     """
     return error.code < 500
 
 
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     """
-    外部调用者须明确指定服务、工作区、计划和幂等键，触发前先统一解析标识符并设置整次调用的时间预算。
+    Require explicit service, workspace, plan, and idempotency key arguments before setting the call budget.
     """
     parser = argparse.ArgumentParser(description="Trigger a VeriQ plan and enforce its CI gate")
     parser.add_argument("--server", required=True)
@@ -225,7 +246,10 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
 
 
 def _run_outcome(run: object, run_id: str) -> str | None:
-    """每轮轮询和报告摘要均须绑定触发回执的同一运行，只有已知的终态结果才可进入下载阶段。"""
+    """Bind every polling round and report summary to the same run as the trigger receipt.
+
+    Only a known terminal outcome may enter the download phase.
+    """
     if not isinstance(run, dict) or _uuid(run["id"]) != run_id:
         raise ValueError("Unexpected run")
     if run["state"] == "FINISHED":
@@ -238,7 +262,10 @@ def _run_outcome(run: object, run_id: str) -> str | None:
 
 
 def _case_outcomes(cases: object) -> dict[str, str]:
-    """将每个用例唯一绑定到摘要中的执行结果，缺失结果按服务端安全 JUnit 约定映射为 INCOMPLETE。"""
+    """Bind each case uniquely to a summary outcome and map a missing result to INCOMPLETE.
+
+    The mapping follows the server-safe JUnit contract.
+    """
     if not isinstance(cases, list) or len(cases) > 1000:
         raise ValueError("Invalid case list")
     outcomes: dict[str, str] = {}
@@ -256,7 +283,10 @@ def _case_outcomes(cases: object) -> dict[str, str]:
 
 
 def _check_testcase(node: Element, classname: str, failure: str | None) -> None:
-    """只接受服务端安全投影的用例及固定失败描述，额外跳过项、输出或嵌套节点均不属于该报告。"""
+    """Accept only server-safe projected cases and fixed failure descriptions.
+
+    Extra skips, output, or nested nodes do not belong to this report.
+    """
     if (
         node.tag != "testcase"
         or node.get("classname") != classname
@@ -276,7 +306,7 @@ def _check_testcase(node: Element, classname: str, failure: str | None) -> None:
 
 
 def _validate_junit(suite: Element, run_id: str, outcome: str, cases: dict[str, str]) -> bool:
-    """按运行与用例身份逐一验证最后下载的报告，额外门禁项只允许出现一次且必须明确记为失败。"""
+    """Validate the downloaded report against each run and case identity, with exactly one failed gate case."""
     if (
         suite.tag != "testsuite"
         or suite.get("name") != "VeriQ"
@@ -312,7 +342,10 @@ def _validate_junit(suite: Element, run_id: str, outcome: str, cases: dict[str, 
 def _wait_for_gate(
     client: Client, run_path: str, run_id: str, interval: float, junit_path: Path
 ) -> bool:
-    """终态结果冻结后仍须现场核对可变化的授权门禁，只有通过协议校验的完整报告才可替换调用方产物。"""
+    """After the terminal outcome freezes, check the mutable authorization gate and publish only a validated report.
+
+    The complete report must pass protocol validation before it can replace caller artifacts.
+    """
     while (outcome := _run_outcome(client.request(run_path), run_id)) is None:
         time.sleep(min(interval, client.remaining()))
     report = client.request(run_path + "/ci-report")
@@ -331,8 +364,12 @@ def _wait_for_gate(
 
 
 def _publish_junit(client: Client, junit_path: Path, suite: Element) -> None:
-    """将已验证的 XML 树写到同目录的独占临时文件，检查剩余预算后原子替换以隔离并发作业。"""
-    # 重新序列化已验证的树，仅交付安全投影节点，避免原始字节中包含解析器已丢弃的文档类型或处理指令。
+    """Write the validated XML to an exclusive temporary file and replace it atomically after checking budget.
+
+    The temporary file is in the same directory, and atomic replacement isolates concurrent jobs.
+    """
+    # Re-serialize the validated tree to deliver only safe projection nodes, preventing raw bytes from containing
+    # doctypes or processing instructions that the parser already discarded.
     xml = tostring(suite, encoding="utf-8", xml_declaration=True)
     junit_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = NamedTemporaryFile(dir=junit_path.parent, delete=False)
@@ -347,8 +384,11 @@ def _publish_junit(client: Client, junit_path: Path, suite: Element) -> None:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """
-    触发、轮询和下载构成完整门禁流程，只有权威终态 PASSED 且当前和执行时门禁均通过才退出零。
-    超时、取消、未知结果和认证丢失均非零，尽力取消不会覆盖原始失败或假称进程已停止。
+    Trigger, poll, and download as one complete gate flow, exiting zero only after all required gates pass.
+
+    The authoritative terminal outcome must be PASSED, and both the current and execution-time gates must pass.
+    Timeouts, cancellation, unknown outcomes, and lost authentication are non-zero, and best-effort cancellation does
+    not overwrite the original failure or claim the process has stopped.
     """
     args = _arguments(argv)
     token = os.environ.get("VERIQ_CI_TOKEN", "")

@@ -1,6 +1,8 @@
 /**
- * 业务站发起固定浏览器 SSO 入口，原生表单完成登录后在同一 Context 中读取已固定的身份接口。
- * 认证证据仅记录阶段、结果和时间，浏览器异常及登录材料不跨越此模块的公共接口。
+ * The business site initiates the fixed browser SSO entry, and after the native form completes login, reads the
+ * already-pinned identity endpoint in the same Context.
+ * Authentication evidence records only the stage, result, and time; browser exceptions and login material do not
+ * cross this module's public interface.
  */
 import type { ElementHandle, Page } from "@playwright/test";
 import { resolvePointer, type BrowserSsoAuthConfigV1, type FixtureIdentityV1, type JsonValue } from "@veriq/contracts";
@@ -22,7 +24,8 @@ const authErrors = new Set([
 ]);
 
 /**
- * 保存已校验的元素句柄而不重定位，防止在页面换址后的另一个同名登录表单中填写测试凭据。
+ * Saves validated element handles without relocating, preventing test credentials from being filled into another
+ * same-named login form after the page changes address.
  */
 async function loginControls(page: Page, config: BrowserSsoAuthConfigV1, target: string) {
     const locators = [
@@ -66,7 +69,8 @@ async function loginControls(page: Page, config: BrowserSsoAuthConfigV1, target:
 }
 
 /**
- * 登录凭据只在确认当前身份提供商和原生表单后读取，未核验的跳转或回调不允许进入业务测试。
+ * Login credentials are read only after confirming the current identity provider and native form; unverified
+ * redirects or callbacks are not allowed to enter the business test.
  */
 export async function authenticateBrowserSso(
     context: LifecycleContext,
@@ -122,7 +126,8 @@ export async function authenticateBrowserSso(
         boundary.stop();
         rejectAbort(new Error("CANCELLED"));
     };
-    // Playwright 导航不能接收认证信号，信号触发时先撤掉网络权限，再由已有生命周期关闭整个上下文。
+    // Playwright navigation cannot receive the authentication signal; when the signal fires, first revoke network
+    // permission, then let the existing lifecycle close the entire context.
     signal.addEventListener("abort", stop, { once: true });
     async function login() {
         if (signal.aborted) throw new Error("CANCELLED");
@@ -183,7 +188,8 @@ export async function authenticateBrowserSso(
         const handoff = new URL(page.url());
         if (handoff.origin !== app) throw new Error("SSO_FLOW_INVALID");
         context.onSsoStage?.("IDENTITY");
-        // 由浏览器导航发送 Cookie 并保持统一证书信任，直接读取已收到的响应正文，避免在受测页面中执行身份读取脚本。
+        // The browser navigation sends Cookies and maintains unified certificate trust; read the already-received
+        // response body directly to avoid executing an identity-reading script in the page under test.
         boundary.prepareIdentity(identityUrl.href);
         const [verifiedDocument, response] = await Promise.all([
             boundary.observedDocument("identity"),
@@ -193,7 +199,8 @@ export async function authenticateBrowserSso(
         const actual = resolvePointer((await response.json()) as JsonValue, config.identityPointer);
         if (!actual.present || typeof actual.value !== "string" || !identity.allowedIdentityIds?.includes(actual.value))
             throw new Error("IDENTITY_NOT_ALLOWED");
-        // 回调携带的一次性参数不可重放；若回调本身就是页面，恢复到无需重传该参数的已授权业务入口。
+        // The one-time parameter carried by the callback cannot be replayed; if the callback itself is a page,
+        // restore to the authorized business entry that does not need to resend that parameter.
         await boundary.authorizeBusiness();
         const restore = handoff.pathname === config.callbackPath ? entry.href : handoff.href;
         const landing = await page.goto(restore, { waitUntil: "domcontentloaded", timeout: 10000 });

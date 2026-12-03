@@ -1,4 +1,7 @@
-"""资源快照和实际数据读取在当前事务校验凭据及认证适配器引用。"""
+"""Resource snapshots and actual data reads validate credential and auth adapter references.
+
+The check runs in the current transaction.
+"""
 
 from hashlib import sha256
 from typing import Any
@@ -16,7 +19,11 @@ from srv.config.settings import Settings
 
 
 def require_active_draft_references(alias: str, workspace_id: str, content: dict[str, Any]) -> None:
-    """批量复核工具草稿的直接版本引用属于当前工作区和活动父资源，并且发布类型与引用匹配。"""
+    """Batch recheck tool draft direct version references.
+
+    They must belong to the current workspace and an active parent resource, and the published kind
+    must match the reference.
+    """
     from srv.resources.models import ResourceVersionRow
     from srv.resources.services.resource import asset_references
 
@@ -50,7 +57,10 @@ def authorize_native_dataset(
     resolve: bool = False,
     service_account: bool = False,
 ) -> DatasetBinding:
-    """检查当前绑定与密钥批准身份，仅为实际取数解封密文。"""
+    """Check the current binding and key approval identity.
+
+    Decrypt ciphertext only for actual data fetching.
+    """
     bound = bind_connection(
         settings.dataset_connections,
         workspace_id,
@@ -102,7 +112,7 @@ def freeze_native_identities(
     workspace_id: str,
     roles: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """先锁定适配器，再按引用顺序锁定凭据范围，冻结公开配置。"""
+    """Lock the adapter first, then lock credential scopes in reference order and freeze public configuration."""
     adapters = (
         AuthAdapterRow.objects.using(alias).select_for_update().filter(workspace_id=workspace_id)
     )

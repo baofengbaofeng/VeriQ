@@ -1,8 +1,11 @@
-"""仓库入口只转交已安装的 VeriQ 示例导入模块，算法和资源只有 Python 包内一份正式来源，不再维护与安装发行可能分叉的第二套
-HTTP、验证或发布实现。
+"""The repository entry point only delegates to the installed VeriQ example import module; the algorithm.
 
-先使用控制服务既有 Python 环境；安装发行可直接运行同名模块。此入口不会向 sys.path 注入仓库源码，也不隐式退回任意文件路径
-。
+Resources have a single authoritative source inside the Python package, and no second HTTP, validation, or publishing
+implementation that could diverge from the installed release is maintained.
+
+Prefer the control service's existing Python environment; an installed release can run the same-named module directly.
+This entry point does not inject repository source into sys.path and does not implicitly fall back to arbitrary file
+paths.
 """
 
 from srv.examples.bootstrap import entrypoint

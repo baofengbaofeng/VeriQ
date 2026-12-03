@@ -1,5 +1,6 @@
 /**
- * 调度器仅保留一个在途任务和一个可覆盖的待发输入，慢传输不会让连续编辑形成保留所有正文版本的闭包队列。
+ * The scheduler keeps only one in-flight task and one overwritable pending input, so slow
+ * transport cannot turn consecutive edits into a closure queue retaining every body version.
  */
 export function latestTask<Task>(options: {
     run(task: Task): Promise<void>;

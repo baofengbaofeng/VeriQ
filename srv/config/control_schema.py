@@ -1,4 +1,7 @@
-"""由实际 DRF 路由生成 OpenAPI 子文档，沿用已发布的操作、权限和响应信封。"""
+"""Generate OpenAPI sub-documents from actual DRF routes, reusing the published operations, permissions.
+
+Response envelopes.
+"""
 
 from copy import deepcopy
 import re
@@ -19,7 +22,10 @@ def _published_paths() -> dict[str, str]:
 
 
 class PublishedOperationSchema(AutoSchema):
-    """DRF 决定实际可访问的操作，公开形状、权限与命名从唯一契约读取。"""
+    """DRF determines the actually reachable operations; the public shape, permissions.
+
+    Naming come from the single contract.
+    """
 
     def get_operation(
         self,
@@ -41,7 +47,10 @@ class PublishedOperationSchema(AutoSchema):
 
 
 def workspace_openapi(patterns: tuple[URLPattern, ...]) -> dict[str, Any]:
-    """生成真实工作区路由的 OpenAPI，恢复公开参数拼写并携带其引用组件。"""
+    """Generate OpenAPI for real workspace routes, restoring public parameter spelling.
+
+    Carrying their referenced components.
+    """
     generated = SchemaGenerator(patterns=list(patterns)).get_schema(public=True)  # type: ignore[no-untyped-call]
     path_names = _published_paths()
     published = deepcopy(api_document())

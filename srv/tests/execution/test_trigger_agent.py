@@ -1,5 +1,7 @@
-"""完整组合验收通过实际服务账号设备、已发布套件、HTTP 触发与 Node Agent 执行读取业务页面，再由独立 CI
-进程轮询并下载安全 JUnit；测试保留开发 Chromium 来源而不冒称正式发行浏览器验收。
+"""Full integrated acceptance uses an actual service-account device, published suite, HTTP trigger.
+
+Node Agent execution to read a business page, then an independent CI process polls and downloads safe JUnit; the test
+keeps the development Chromium source and does not claim formal release-browser acceptance.
 """
 
 import asyncio
@@ -21,8 +23,11 @@ business_service = test_agent_mysql.business_service
 
 
 async def test_real_service_plan_agent_ci_is_independent_of_creator_login(site, tmp_path, business):
-    """服务端编译发布资源后，以受限执行令牌触发套件并禁用创建者员工，真实设备继续完成执行、凭证下发和 CI
-    状态读取仍依赖独立服务主体，原始报告拒绝该令牌且安全 JUnit 不含业务密钥。
+    """After the server compiles and publishes resources, trigger the suite with a restricted execution token.
+
+    Disable the creator employee; the real device continues execution, credential delivery, and CI status reads still
+    depend on the independent service principal, the raw report rejects the token, and safe JUnit contains no business
+    secret.
     """
     c, db = site
     await setup(c)

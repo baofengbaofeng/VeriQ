@@ -1,5 +1,6 @@
 /**
- * 真实 CLI 帮助必须公开联网领取与历史报告读取，退役的离线启动、签名包下载和结果导入不应进入命令解析器。
+ * Real CLI help must expose online claiming and historical report reading; retired offline startup, signed
+ * package download, and result import must not enter the command parser.
  */
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";

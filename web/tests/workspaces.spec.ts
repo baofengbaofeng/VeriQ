@@ -9,7 +9,8 @@ import {
 import { expect } from "@playwright/test";
 import { withCleanup } from "./support/case-profile-cleanup";
 
-// 邀请链接在浏览器中一次性交付，关闭截图、追踪与视频，防止测试自动采集的证据保存链接中的令牌。
+// Invitation links are delivered once in the browser; screenshots, tracing, and video are disabled so
+// evidence automatically collected by tests does not retain the token in the link.
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
 test("real Workspace selection, invitation acceptance and member permissions", async ({ page, browser }, testInfo) => {
@@ -39,8 +40,9 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await page.getByLabel("Password").fill("Browser password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toBeVisible();
-    // 保留共享管理员创建的无关空间，再切换到本例独立操作者观察空态；这样其它套件留下的空间继续存在，并可同时验证管理员
-    // 身份不自动获得无关空间的成员权限。
+    // Keep the unrelated space created by the shared administrator, then switch to this case's independent
+    // operator to observe the empty state; spaces left by other suites continue to exist, and this also
+    // verifies the administrator identity does not automatically gain member permission for unrelated spaces.
     const setupSession = (await (await page.request.get("/api/v1/auth/session")).json()).data;
     const setupHeaders = {
         Origin: testOrigin,
@@ -230,8 +232,9 @@ test("real Workspace selection, invitation acceptance and member permissions", a
         fullPage: true,
         mask: [page.getByRole("textbox", { name: "Invitation link", exact: true })],
     });
-    // 在切换空间前持有真实成员列表响应，使旧作用域请求仍在进行；浏览器必须因产品取消该请求而报告失败，旧空间的成员数据
-    // 不能进入后来选择的 Beta，不能靠人工中断制造通过证据。
+    // Hold the real member-list response before switching spaces so the old-scope request is still in flight;
+    // the browser must report failure because the product cancels that request, and the old space's member data
+    // must not enter the later-selected Beta; a manual interruption must not fabricate passing evidence.
     let releaseOld!: () => void;
     let receivedOld!: () => void;
     const oldReceived = new Promise<void>((resolve) => {
@@ -260,7 +263,9 @@ test("real Workspace selection, invitation acceptance and member permissions", a
                 receivedOld();
                 await oldRelease;
             } finally {
-                // 产品取消旧请求后，转发会完成已关闭的路由；这里只回收真实响应，隔离由取消事件和后续页面断言证明。
+                // After the product cancels the old request, forwarding completes the already-closed route; here
+                // only the real response is reclaimed, and isolation is proven by the cancellation event and
+                // later page assertions.
                 await response.dispose();
             }
         })();
@@ -284,8 +289,10 @@ test("real Workspace selection, invitation acceptance and member permissions", a
         },
     );
     await expect(page.getByRole("article")).toContainText("Browser Beta");
-    // 系统管理员仍可查看非成员账号，必须等待新空间的真实筛选回执，再核对其成员状态和管理入口。
-    // 旧空间响应已由产品取消，不能用加载期间的暂时空行替代当前空间的权限事实。
+    // A system administrator can still view non-member accounts, but must wait for the new space's real filter
+    // receipt before checking their member state and management entry. The old space's response was canceled
+    // by the product; a temporary empty row during loading must not substitute for the current space's
+    // permission facts.
     const betaDirectory = page.waitForResponse((response) => {
         const url = new URL(response.url());
         return (
@@ -308,8 +315,9 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(member.getByRole("cell", { name: "Non-member", exact: true })).toBeVisible();
     await expect(member.getByRole("button", { name: "Edit membership", exact: true })).toHaveCount(0);
     await expect(member.getByRole("button", { name: "Remove member", exact: true })).toHaveCount(0);
-    // 已有账号通过邀请页的正常内联登录完成加入，令牌只保留在组件内存中；管理接口仅建立真实前置账号，后续接受邀请仍走
-    // 独立浏览器上下文中的用户操作并核对地址栏。
+    // An existing account joins through the invitation page's normal inline login, with the token kept only in
+    // component memory; the admin API creates only the real prerequisite account, and accepting the invitation
+    // still goes through user operations in an independent browser context, checking the address bar.
     const csrf = (await (await page.request.get("/api/v1/auth/session")).json()).data.csrfToken;
     expect(
         (

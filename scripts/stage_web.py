@@ -1,8 +1,9 @@
-"""将唯一前端构建目录复制到唯一 Python 包暂存目录，先验证完整候选再替换旧资源；调用入口持有构建锁，
-独立调用也使用同一把锁，防止并发构建混合不同身份的文件。
+"""Copy the sole frontend build directory into the package staging directory, then validate and replace old assets.
 
-复制只使用已经检查过的普通文件，不沿符号链接遍历。任何候选校验失败都保留先前的暂存目录。正式 output 的原子发布由
-build_release 单独负责。
+The calling entry point holds the build lock, and standalone invocations use the same lock, so concurrent builds cannot
+mix files with different identities. Only ordinary files that have already been checked are copied, and symbolic links
+are not followed. Any candidate validation failure preserves the previous staging directory. Atomic publication of the
+formal output is the separate responsibility of build_release.
 """
 
 import argparse
@@ -21,12 +22,13 @@ from srv.release_support import files, safe_path, validate_static
 
 
 def stage_web(root: Path, commit: str, build_id: str, target: Path | None = None) -> dict[str, Any]:
-    """只允许 web/dist 到固定包资源目录的暂存映射，完整候选通过检查后才移走旧目录，并在替换失败时恢复原目录；
-    目标覆盖参数仅能重复指定同一个白名单路径。
+    """Stage only from web/dist to the fixed package asset directory and restore the old directory if replacement fails.
 
-    root 必须是绝对规范路径，路径别名不能扩大清理范围。两份 metadata 由本次构建重写，不接受 Vite 目录内旧身份。
-    候选位于目标同一文件系统，目录 rename 不会退化为复制。前一次备份只在新目录可用后删除。
-    这不是公开服务目录的热替换协议，构建期间不会运行生产服务。
+    The target override can only repeat the same allowlisted path. root must be an absolute canonical path, and path
+    aliases cannot expand the cleanup scope. This build rewrites both metadata files and does not accept the old
+    identity inside the Vite directory. The candidate resides on the same filesystem as the target, so a directory
+    rename cannot degrade into a copy. The previous backup is deleted only after the new directory is usable. This is
+    not a hot-swap protocol for a public serving directory, and no production service runs during the build.
     """
     root = root.absolute()
     safe_path(root)
@@ -93,10 +95,13 @@ def stage_web(root: Path, commit: str, build_id: str, target: Path | None = None
 
 
 def main() -> None:
-    """独立暂存入口先解析明确身份再获取工作区构建锁，失败时返回英文诊断且不发布任何成功标志；流水线内部直接调用
-    stage_web，并由外层持有相同的锁覆盖整个构建阶段。
+    """Resolve the explicit identity before acquiring the workspace build lock and publish no success marker on failure.
 
-    flock 使用非阻塞模式，冲突时明确失败而非等待另一个构建。锁文件位于固定 work 目录，拒绝链接替换。
+    The standalone staging entry point resolves the explicit identity before acquiring the workspace build lock, returns
+    an English diagnostic on failure, and publishes no success marker; the pipeline calls stage_web directly, and an
+    outer layer holds the same lock across the entire build phase. flock uses non-blocking mode and fails explicitly on
+    conflict rather than waiting for another build. The lock file lives in the fixed work directory and rejects link
+    replacement.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])

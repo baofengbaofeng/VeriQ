@@ -1,6 +1,8 @@
 /**
- * 在线历史守卫测试使用生产原生守护和真实持久排空证明，迁移只能观察已有停止事实而不能发送停止请求；内存密钥后端仅隔离当
- * 前主机没有的系统服务，历史内容和业务进程始终由真实代码创建。
+ * Online history guard tests use the production native guardian and real persisted drain proofs, and migration
+ * may only observe existing stop facts without sending stop requests; the in-memory key backend isolates only
+ * system services absent on the current host, while history content and business processes are always created by
+ * real code.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -31,8 +33,9 @@ const claim = () => ({
 });
 
 /**
- * 正常历史在 Windows 使用真实原生日志保存原始 Claim 并读回，先经过正式分配提交再推进状态；其它平台仍保留原 JSON
- * 路径，不能把 Windows 明确拒绝的旧记录用作新的可信提交来源。
+ * Normal history on Windows uses the real native journal to save and read back the original Claim, going through
+ * formal allocation commit before advancing state; other platforms retain the original JSON path, and an old record
+ * explicitly rejected on Windows must not be used as a new trusted commit source.
  */
 async function saveAttempt(directory: string, id: string, value: unknown): Promise<void> {
     if (process.platform !== "win32") {
@@ -55,8 +58,10 @@ async function saveAttempt(directory: string, id: string, value: unknown): Promi
 }
 
 /**
- * 负例只在本次已由原生初始化的数据库内替换指定行，模拟保存后的损坏而不要求生产写入器接受非法内容；恢复已知原行
- * 也限于该合成夹具，不给迁移入口增加修复、导入旧 JSON 或放宽校验的能力。
+ * The negative case replaces only the specified row inside the database already natively initialized by this run,
+ * simulating post-save corruption without requiring the production writer to accept invalid content; restoring the
+ * known original row is likewise limited to that synthetic fixture, and no repair, old-JSON import, or relaxed
+ * validation capability is added to the migration entry.
  */
 async function replaceAttempt(directory: string, id: string, value: unknown): Promise<void> {
     if (process.platform !== "win32") {
@@ -86,8 +91,10 @@ async function replaceAttempt(directory: string, id: string, value: unknown): Pr
 }
 
 /**
- * 观察前后比较 Windows 原始数据库行的 Claim、文档、状态和时间字节，原生只读会话保持父链；其它平台继续比较原
- * JSON 文件，保证迁移守卫没有借只读核验重写历史或补造停止证据。
+ * Before and after observation, compare the Claim, document, state, and timestamp bytes of the raw Windows
+ * database row, with the native read-only session retaining the parent chain; other platforms continue to compare
+ * the original JSON file, ensuring the migration guard does not rewrite history or fabricate stop evidence through
+ * read-only verification.
  */
 async function attemptBytes(directory: string, id: string): Promise<Buffer> {
     if (process.platform !== "win32") return readFile(join(directory, "agent/attempts", `${id}.json`));
@@ -253,8 +260,10 @@ test("migration accepts valid pre-spawn history but rejects a process orphan and
     }));
 
 /**
- * 文件边界用有限真实私有成员验证严格解析和扫描上限，不依赖源字符串或伪造操作系统结果；过大记录、未知成员和身份错配都必
- * 须让迁移保持拒绝，已有有效历史字节不因观察失败而被修复或丢弃。
+ * File boundaries use bounded real private members to verify strict parsing and scan limits, without relying on
+ * source strings or forged OS results; an oversized record, unknown member, and identity mismatch must all keep
+ * the migration rejecting, and existing valid history bytes are not repaired or discarded due to observation
+ * failure.
  */
 test("history observation rejects oversized records, mismatched identity and unknown members", async () =>
     fixture(async (directory, profile) => {

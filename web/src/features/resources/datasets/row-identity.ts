@@ -1,17 +1,21 @@
 /**
- * 原始 JSON 数组和字符串数组没有领域标识，编辑器在挂载时为每一行分配私有标记并通过明确的增删操作维护它们；这些标记只进
- * 入 React key 或私有临时查询，不写入持久资源文档。
+ * Raw JSON arrays and string arrays have no domain identifiers, so the editor assigns a private marker to each row at
+ * mount and maintains them through explicit add/remove operations; these markers enter only React keys or private
+ * temporary queries, never the persisted resource document.
  */
 import { useRef, useState } from "react";
 
 /**
- * 这个钩子只接受首次挂载的行数，不能用后续长度或文本猜测替换关系；调用方在导入、重置及切换数组类型时必须重挂载所属编辑
- * 器，让新文档获得完整的新行生命周期。
+ * This hook accepts only the row count at first mount and must not infer replacements from later lengths or text; on
+ * import, reset, and array-kind switches, the caller must remount the owning editor so the new document gets a full
+ * new row lifecycle.
  */
 export function usePrimitiveRows(initialLength: number) {
-    // 重复值、空字符串及持续输入都不参与身份判断，因此编辑文字不会替换输入节点；初始化函数只在数组编辑器创建时运行，不
-    // 能在每次 map 时生成随机 key。
-    // 标记仅需在当前数组和它的私有查询内唯一；单调序号不复用被删除的标记，也无需逐行申请 UUID。
+    // Duplicate values, empty strings, and ongoing input do not participate in identity decisions, so editing text
+    // does not replace input nodes; the initializer runs only when the array editor is created, not on every map, and
+    // must not generate random keys.
+    // Markers only need to be unique within the current array and its private query; a monotonic sequence does not
+    // reuse deleted markers and needs no per-row UUID.
     const [keys, setKeys] = useState(() => Array.from({ length: initialLength }, (_, index) => String(index)));
     const nextKey = useRef(initialLength);
     const append = () => {

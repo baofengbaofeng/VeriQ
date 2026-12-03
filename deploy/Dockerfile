@@ -1,5 +1,6 @@
-# 控制面镜像只安装同一发行包中的 Python wheel 与离线依赖，固定基础镜像摘要并以非特权用户运行；构建期和运行期都不复制
-# Node、浏览器或开发仓库，目标镜像启动由独立 CI 验证。
+# The control-plane image installs only the Python wheel and offline dependencies from the same release package, pins
+# the base image digest, and runs as a non-privileged user. Neither the build phase nor the runtime phase copies Node,
+# browsers, or the development repository; the target image startup is verified by independent CI.
 FROM python:3.12.14-slim-bookworm@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
 COPY wheelhouse /opt/veriq/wheelhouse
 COPY veriq_server-*.whl /opt/veriq/

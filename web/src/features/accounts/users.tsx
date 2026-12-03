@@ -1,6 +1,8 @@
 /**
- * 用户管理页由当前系统管理员身份拥有，列表保存已提交筛选和当前页码，写入仅在服务端确认后显示操作结果。
- * 一次性重置链接留在当前页面的组件状态，退出、失去管理员权限或关闭后不再保留。
+ * The user management page is owned by the current system administrator identity; the list keeps the submitted
+ * filters and current page number, and operation results appear only after server confirmation.
+ * One-time reset links remain in this page's component state and are discarded after sign-out, loss of
+ * administrator permission, or closing the page.
  */
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
@@ -22,7 +24,8 @@ const userPageSizes = [1, 5, 10, 20, 25, 50, 100];
 type ListFailure = { message: string; number: number };
 
 /**
- * 导出和账户访问徽标使用相同的本地化状态，避免把内部标识或会话操作凭证写入用户目录文件。
+ * Export and account-access badges use the same localized state, avoiding writes of internal identifiers or
+ * session operation credentials into user directory files.
  */
 function userAccess(user: User) {
     if (user.disabled) return tx("Disabled");
@@ -30,7 +33,8 @@ function userAccess(user: User) {
 }
 
 /**
- * 权限守卫位于列表和抽屉之外，切换身份时卸载写入回执与保存在内存中的一次性链接，同时结束列表请求。
+ * The permission guard sits outside the list and drawer; switching identity unmounts write receipts and in-memory
+ * one-time links while also ending list requests.
  */
 export function AdminUsers() {
     useAppLocale();
@@ -46,7 +50,8 @@ export function AdminUsers() {
 }
 
 /**
- * 仅在拥有管理权限的身份下挂载目录。输入草稿、已提交筛选、查询状态和业务回执各自保留所属的状态。
+ * Mounts the directory only under an identity with administrative permission. Input drafts, submitted filters,
+ * query state, and business receipts each keep their own state.
  */
 function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Promise<void> }) {
     const action = useAction();
@@ -70,7 +75,8 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     const locked = listing || action.busy;
 
     /**
-     * 搜索和筛选的草稿不启动请求，提交后才替换查询归属。旧查询或写入后的旧刷新不能清空新查询的页码和数据。
+     * Search and filter drafts do not start requests; only submission replaces the query ownership. A stale query,
+     * or a stale refresh after a write, must not clear the new query's page number and data.
      */
     useLayoutEffect(() => {
         const controller = new AbortController();
@@ -83,7 +89,8 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     }, [key]);
 
     /**
-     * 按指定页码读取并展示服务端返回的当前用户列表，失败状态保留在列表区域并重试原查询，旧身份的迟到响应不能覆盖结果。
+     * Reads the given page and shows the server's current user list; failures stay in the list area and retry the
+     * original query, and late responses from an old identity must not overwrite the results.
      */
     const load = useCallback(
         async (number = 1): Promise<void> => {
@@ -116,7 +123,9 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     }, [load]);
 
     /**
-     * 修改自己会影响当前身份，按既有认证入口回读。回读前保持可退出，已失去作用域的操作不会补发迟到回执。
+     * Modifying yourself affects the current identity, so it re-reads through the existing authentication entry.
+     * Staying able to sign out until that re-read, and operations that lost their scope must not emit late
+     * receipts.
      */
     function update(
         target: User,
@@ -144,7 +153,9 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     }
 
     /**
-     * 联网返回的链接只在当前目录存活时交付到就地复制区，操作结果只携带已签发的摘要，且不能写回旧筛选范围。
+     * A link returned by the network is delivered to the inline copy area only while the current directory is
+     * alive; the operation result carries only the issued summary and must not be written back into an old filter
+     * scope.
      */
     function issueResetLink(targetId: string, trigger: HTMLButtonElement) {
         const request = owner.current;
@@ -179,7 +190,8 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     }
 
     /**
-     * 仅提交搜索和筛选草稿中的新条件；更改每页数量时保留已提交条件，由原查询归属机制重读第一页。
+     * Submits only the new conditions from the search and filter drafts; changing the page size keeps the
+     * submitted conditions, and the existing query-ownership mechanism re-reads the first page.
      */
     function applyFilters(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -445,7 +457,8 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
 }
 
 /**
- * 弹窗字段在一次编辑期间由浏览器持有，服务端拒绝时保留输入，成功关闭后销毁；密码明确标为新账号密码。
+ * Dialog fields are held by the browser during a single edit; input is preserved when the server rejects it and
+ * destroyed after a successful close. The password is explicitly labeled as the new account password.
  */
 function CreateUserForm({
     busy,

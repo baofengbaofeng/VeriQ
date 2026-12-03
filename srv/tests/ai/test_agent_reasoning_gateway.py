@@ -1,4 +1,7 @@
-"""通过本机 SSE 协议响应验证真实 SDK 交给对话层的推理摘要与回复，涵盖不同适配器的隔离边界。"""
+"""Verify reasoning summaries and replies the real SDK hands to the conversation layer.
+
+Use local SSE protocol responses and cover the isolation boundaries of different adapters.
+"""
 
 from functools import partial
 
@@ -16,7 +19,10 @@ async def _collect(parts, text):
 
 
 async def test_chat_completion_does_not_emit_raw_reasoning_content():
-    """兼容接口可能附带原始推理扩展字段，即使收到该字段，服务端也只公开独立的正常回复内容。"""
+    """The compatible API may include a raw reasoning extension field.
+
+    Even when it arrives, the server exposes only the separate normal reply content.
+    """
     async with emulator(port=0) as model:
         model.stream_responses = [
             [
@@ -52,7 +58,10 @@ async def test_chat_completion_does_not_emit_raw_reasoning_content():
 
 
 def _claude_events(blocks, *, stop_reason):
-    """生成真实 Messages 流的开始、内容块增量及结束事件，签名与摘要字段只由消息服务协议产生。"""
+    """Generate the start, content-block deltas, and end events of a real Messages stream.
+
+    Signature and summary fields come only from the message service protocol.
+    """
     yield {
         "type": "message_start",
         "message": {
@@ -78,7 +87,11 @@ def _claude_events(blocks, *, stop_reason):
 
 
 async def test_claude_only_emits_opted_in_summary_and_keeps_signed_tool_continuity():
-    """摘要只在已请求供应商摘要模式时公开，多段内容完整交给脱敏回调，签名只用于同一次调用的工具续接。"""
+    """Expose summaries only when provider summary mode was requested.
+
+    Multi-block content is delivered whole to the redaction callback, and signatures serve only tool
+    continuation within the same call.
+    """
     async with emulator(port=0) as model:
         model.stream_responses = [
             list(

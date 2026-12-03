@@ -1,4 +1,7 @@
-"""为模型协议测试复用认证套件中带数据库清理守卫的站点夹具，并注册准备工作区及执行计划所需的测试辅助模块。"""
+"""Reuse the guarded authentication site fixture for model protocol tests.
+
+Register the test helper modules needed to prepare workspaces and execution plans.
+"""
 
 import runpy
 import sys

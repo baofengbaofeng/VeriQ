@@ -1,4 +1,7 @@
-"""导入候选在服务端独立校验字段、完整行集合和树父链，浏览器的文件解码结果不能替代业务预检。"""
+"""Import candidates are independently validated on the server for fields, the full row set, and tree parent chains.
+
+The browser's file decoding result cannot substitute for business preflight.
+"""
 
 from typing import Any
 
@@ -9,7 +12,11 @@ from srv.resources.services.resource import DATASET_DOCUMENT_LIMIT
 
 
 def preflight_dataset(dataset: dict[str, Any], columns: list[dict[str, str]]) -> dict[str, Any]:
-    """最多返回一百条定位诊断，任一错误都拒绝整批候选，并且不会写入永久草稿或创建已发布版本。"""
+    """Return at most one hundred locating diagnostics.
+
+    Any error rejects the entire candidate batch, and no permanent draft is written and no published
+    version is created.
+    """
     issues: list[dict[str, Any]] = []
 
     def fail(row: int, field: str, code: str) -> None:

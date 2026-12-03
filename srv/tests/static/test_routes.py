@@ -1,12 +1,18 @@
-"""通过实际应用工厂与真实 HTTP 请求验证发布目录服务，不建立替代路由或文件服务器；测试将已登记前端刷新、
-静态缓存及错误边界与缺包启动行为分开观察。
+"""Verify the published-directory service through the actual application factory and real HTTP requests.
 
-所有文件响应都经过实际 HTTP，避免只比较路由表文本。生产配置保持 HTTPS 公网源，局部客户端仅替代外部 TLS 终结。
-正常包与损坏包分开测试，避免仅靠异常处理获得虚假的通过。路径攻击保持编码形式，静态缓存使用真实 ETag。
-完整库存覆盖图外公开资源，Vite 模块图仍需检查引用闭包。测试不连接生产或隔离 MySQL，生产鉴权另由 auth 套件验证。
-真实前端浏览器集成读取构建产物，文件单测只使用小型测试资源。HEAD 错误必须与 GET 保持真实 404，
-不因兜底动词缺失变成 405。公开健康别名同时核对存活与数据库降级，避免错误接口回退到页面。此模块不实现发布 writer，
-也不声称验证了正式 wheel。
+Without creating substitute routes or a file server; tests separately observe registered frontend refreshes, static
+caching, and error boundaries versus missing-package startup behavior.
+
+All file responses go through actual HTTP, avoiding comparison of route-table text alone. Production configuration keeps
+an HTTPS public origin; the local client only replaces external TLS termination. Valid and corrupted packages are tested
+separately, avoiding a false pass obtained only through exception handling. Path attacks keep their encoded form, and
+static caching uses real ETags. The complete inventory covers out-of-graph public resources, and the Vite module graph
+still requires a reference-closure check. Tests connect to neither production nor isolated MySQL; production
+authentication is verified separately by the auth suite. The real frontend browser integration reads build output, while
+file unit tests use only small test resources. HEAD errors must keep the real 404 of GET and must not become 405 because
+the fallback verb is missing. The public health alias verifies both liveness and database degradation, preventing an
+error endpoint from falling back to a page. This module implements no publish writer and does not claim to verify a
+formal wheel.
 """
 
 import hashlib
@@ -26,13 +32,16 @@ from srv.core.validation import validate_api
 
 @pytest.fixture(name="production_settings")
 def _production_settings(tmp_path):
-    """路由检查仅创建未连接的数据库句柄并使用生产 HTTPS 公网源，避免用开发模式掩盖缺包检查或 Secure Cookie 差异；
-    需要鉴权的集成另由现有真实 MySQL 测试承担。
+    """Route checks create only an unconnected database handle and use a production HTTPS public origin.
 
-    数据库地址只满足 Settings 的驱动校验。这些测试没有迁移、用户或真实 SQL 查询。因此错误数据库连接不能偶然影响文件路由
-    断言。public_url 保留正式 HTTPS 约束。两个合成密钥只用于初始化现有签名配置。
-    没有读取私有 test-env 或外部 Provider。需要身份状态的场景留给 auth 目录的真实库 fixture。文件测试仍使用生产模式，
-    不能省略缺包校验。
+    Avoiding development mode masking missing-package checks or Secure Cookie differences; authenticated integrations
+    remain the responsibility of existing real MySQL tests.
+
+    The database address only satisfies Settings driver validation. These tests have no migrations, users, or real SQL
+    queries, so a wrong database connection cannot accidentally affect file-route assertions. public_url keeps the
+    formal HTTPS constraint. The two synthetic keys only initialize existing signing configuration. No private test-env
+    or external Provider is read. Scenarios needing identity state are left to the real-database fixture in the auth
+    directory. File tests still use production mode and cannot omit missing-package validation.
     """
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
@@ -48,7 +57,10 @@ def _production_settings(tmp_path):
 
 @pytest.fixture(name="published")
 async def _published(static_package, production_settings):
-    """真实 Django ASGI 从临时安装包读取静态库存并监听随机回环端口，客户端只替代外部 TLS 终结。"""
+    """A real Django ASGI reads the static inventory from a temporary installed package.
+
+    Listens on a random loopback port; the client only replaces external TLS termination.
+    """
     del static_package
     db = Database(production_settings)
     sockets = bind_loopback_sockets(0, "127.0.0.1")
@@ -73,15 +85,18 @@ async def _published(static_package, production_settings):
     ).split(),
 )
 async def test_registered_spa_refresh_and_head(published, static_package, path):
-    """逐一刷新实际 React 路由并核对相同入口字节，查询参数不得影响路由资格；HEAD 必须保留正确长度且无正文，
-    入口禁止长期缓存以便新发布版本及时生效。
+    """Refresh each actual React route and verify the same entry bytes.
 
-    参数清单包括按资源类型拆分的页面与执行计划页。工作区设置以认证与凭证页签的实际参数刷新，
-    其他页面带普通查询参数刷新。
-    返回字节必须等于同一份 index，而非仅检查成功状态。Content-Type 必须是 HTML，不能把 JSON
-    错误误认为入口。入口明确 no-cache，避免旧发布页面永久引用旧脚本。HEAD 要走同一个资格判断。HEAD 正文必须为空。
-    Content-Length 必须仍等于 GET 入口字节长度。匿名刷新成功只说明前端可以加载，
-    业务授权由页面 API 负责。
+    Query parameters must not affect route eligibility. HEAD must keep the correct length with no body, and the entry
+    forbids long-term caching so a new release takes effect promptly.
+
+    The parameter list includes resource-type-specific pages and the execution-plans page. Workspace settings are
+    refreshed with the real parameters of the auth and credentials tabs; other pages are refreshed with ordinary query
+    parameters. Returned bytes must equal the same index, not merely a successful status. Content-Type must be HTML; a
+    JSON error cannot be mistaken for the entry. The entry is explicitly no-cache, preventing an old release page from
+    permanently referencing old scripts. HEAD must go through the same eligibility decision. HEAD body must be empty.
+    Content-Length must still equal the GET entry byte length. Anonymous refresh success only shows the frontend can
+    load; business authorization belongs to the page API.
     """
     client, _ = published
     response = await client.get(path)
@@ -115,7 +130,11 @@ async def test_registered_spa_refresh_and_head(published, static_package, path):
     ),
 )
 async def test_resource_detail_spa_refresh_and_head(published, static_package, dataset_id, kind):
-    """详情链接刷新时保留工作区查询参数。匿名请求只取得 Web 入口，资源读取仍需页面随后调用现有鉴权接口。"""
+    """A detail link refresh keeps the workspace query parameters.
+
+    An anonymous request obtains only the Web entry; reading the resource still requires the page to call
+    the existing authorized endpoint afterward.
+    """
     client, _ = published
     path = f"/resources/{kind}/{dataset_id}"
     params = {"workspaceId": "4e1224de-1d3e-4bf2-8336-14220ef7c3b4"}
@@ -143,14 +162,17 @@ async def test_resource_detail_spa_refresh_and_head(published, static_package, d
     ).split(),
 )
 async def test_unknown_and_missing_files_never_fallback(published, static_package, path):
-    """未知接口、未登记页面和缺失资源即使声明接受 HTML 仍须得到结构化错误；额外放在发布目录的用户证据与内部清单不能因物
-    理文件存在而变成同源可执行内容。
+    """Unknown endpoints, unregistered pages, and missing resources must return a structured error even when HTML is.
 
-    先在启动后的目录加入原始 HTML，模拟不应被公开的文件。目录新增文件不能自动取得发布资格。参数覆盖 API、
-    内部入口和未登记的页面子路径。JS、CSS、图片不存在时也必须是实际 404。两个发布元数据及隐藏的 Vite
-    图不能直接读取。Accept 为 HTML 不改变任何错误分支。JSON Content-Type 排除意外返回入口的情况。ErrorEnvelope 校验
-    requestId 字段，而不假设错误响应保留额外头。这保留既有
-    API.send_error 的实际响应语义。
+    Accepted; user evidence and internal manifests extra-placed in the publish directory must not become same-origin
+    executable content merely because a physical file exists.
+
+    First add raw HTML to the directory after startup, simulating a file that should not be public. A newly added
+    directory file cannot automatically gain publish eligibility. Parameters cover APIs, internal entry points, and
+    unregistered page subpaths. Missing JS, CSS, and images must also be a real 404. The two release metadata files and
+    the hidden Vite graph cannot be read directly. Accept: HTML does not change any error branch. JSON Content-Type
+    excludes an accidental return of the entry. ErrorEnvelope validation checks the requestId field without assuming the
+    error response keeps extra headers. This preserves the existing API.send_error response semantics.
     """
     (static_package / "raw-evidence.html").write_text("untrusted evidence")
     response = await published[0].get(path, headers={"Accept": "text/html"})
@@ -161,7 +183,7 @@ async def test_unknown_and_missing_files_never_fallback(published, static_packag
 
 
 async def test_published_cache_range_and_conditional_requests(published):
-    """验证正式发布文件的缓存策略、字节范围及真实 ETag。"""
+    """Verify the cache policy, byte ranges, and real ETag of formally published files."""
 
     client, _ = published
     js = await client.get("/assets/app-Abc123xy.js")
@@ -187,25 +209,34 @@ async def test_published_cache_range_and_conditional_requests(published):
     ],
 )
 async def test_encoded_paths_are_rejected(published, path):
-    """编码点段、编码斜杠、双重编码及空字节不得在适配器或文件系统层再次解释成合法资源；使用真实 HTTP URL 保留转义字节，
-    避免客户端先行归一化导致虚假通过。
+    """Encoded dot segments, encoded slashes, double encoding.
 
-    点段的编码形式不能回到静态根入口。双重编码保留百分号时也必须拒绝。编码斜杠不能成为额外的路径分隔符。
-    反斜杠不能依赖宿主平台的路径解释。空字节不能传入文件打开调用并触发服务器错误。请求使用保留转义形式的 URL，
-    而不是先构建本机文件路径。403 与 404 都符合封闭要求。任何 200 或 500 都说明缺少路径约束。测试不接受 HTML
-    页面内容作为错误替代。
+    Null bytes must not be reinterpreted as valid resources at the adapter or filesystem layer; use real HTTP URLs to
+    preserve escaped bytes, avoiding a false pass caused by client-side normalization.
+
+    The encoded form of a dot segment cannot return to the static root entry. Double encoding that preserves the percent
+    sign must also be rejected. An encoded slash cannot become an extra path separator. A backslash cannot rely on the
+    host platform's path interpretation. A null byte cannot reach a file-open call and trigger a server error. Requests
+    use URLs preserving escaped form rather than first building a local file path. Both 403 and 404 satisfy the closure
+    requirement. Any 200 or 500 indicates a missing path constraint. The test does not accept HTML page content as an
+    error substitute.
     """
     assert (await published[0].get(path)).status_code in {403, 404}
 
 
 async def test_symlink_file_is_rejected_after_startup(published, static_package):
-    """发布资源被替换成符号链接后即使目标仍在静态目录内也不能被服务，防止链接绕过发布清单职责；
-    处理器每次访问检查路径组件，而非只在启动时检查一次。
+    """After a published resource is replaced by a symbolic link.
 
-    fixture 已让应用用正常文件完成启动校验。随后删除清单中的脚本并换成链接。链接目标故意仍在同一发布目录里。因此仅检查
-    resolve 后是否位于根目录并不够。客户端访问的是原先合法的脚本 URL。服务必须拒绝链接本身，
-    而不是跟随目标返回 HTML。这个场景覆盖启动检查与实际读取之间的文件变化。目标是否越界不改变所有链接拒绝的约定。
-    不要求攻击者能够写生产安装目录作为正常部署条件。
+    It must not be served even if the target is still inside the static directory, preventing a link from bypassing the
+    publish-inventory responsibility; the handler checks path components on every access, not only once at startup.
+
+    The fixture has already let the application complete startup validation with normal files. Then it deletes the
+    listed script and replaces it with a link. The link target deliberately remains in the same publish directory, so
+    checking only whether the resolved path is under the root is insufficient. The client accesses the originally valid
+    script URL. The service must reject the link itself rather than following the target and returning HTML. This
+    scenario covers a file change between startup check and actual read. Whether the target escapes the root does not
+    change the all-links-rejected rule. It does not require an attacker to be able to write the production install
+    directory as a normal deployment condition.
     """
     target = static_package / "assets" / "app-Abc123xy.js"
     target.unlink()
@@ -214,7 +245,7 @@ async def test_symlink_file_is_rejected_after_startup(published, static_package)
 
 
 async def test_build_info_is_exact_manifest_bound_public_projection(published, static_package):
-    """对照真实构建响应、启动时验证的元数据及完整清单的原始字节摘要。"""
+    """Compare the real build response, startup-validated metadata, and the complete inventory's raw-byte digest."""
     client, app = published
     response = await client.get("/api/v1/build-info")
     assert response.status_code == 200
@@ -240,13 +271,18 @@ async def test_build_info_is_exact_manifest_bound_public_projection(published, s
 async def test_incomplete_production_package_fails_startup(
     static_package, production_settings, missing
 ):
-    """正式应用在接收请求前拒绝缺入口、清单、元数据或清单引用资源的安装包，错误必须稳定说明如何重建发行包；
-    该边界不能降级到仅在页面访问时返回文件不存在。
+    """The production application rejects an installed package missing its entry, manifest, metadata.
 
-    逐项删除入口、两种清单、构建信息和脚本依赖。每个参数只删除一个必需文件。应用还没有绑定监听端口，
-    错误必须在装配阶段出现。返回 404 的文件请求不能替代正式启动失败。异常消息固定说明安装包不完整或非法。
-    原始缺失路径由异常原因保留供本地诊断。测试不放宽为开发模式。数据库对象未连接，因此此失败不能来自迁移或库可用性。
-    最后仍释放句柄，以便后续参数使用独立事件循环。
+    Or inventory-referenced resources before accepting requests, and the error must stably explain how to rebuild the
+    release package; this boundary cannot degrade to returning file-not-found only on page access.
+
+    Delete the entry, both manifests, build info, and a script dependency item by item. Each parameter removes exactly
+    one required file. The application has not yet bound a listening port, so the error must appear during assembly. A
+    file request returning 404 cannot substitute for formal startup failure. The exception message stably states that
+    the installed package is incomplete or invalid. The raw missing path is retained by the exception cause for local
+    diagnostics. The test does not relax to development mode. The database object is unconnected, so this failure cannot
+    come from migrations or database availability. Finally, release the handle so later parameters use an independent
+    event loop.
     """
     (static_package / missing).unlink()
     db = Database(production_settings)
@@ -261,14 +297,18 @@ async def test_incomplete_production_package_fails_startup(
     "change", ["hash", "version", "secret", "path", "missing-entry", "symlink"]
 )
 async def test_invalid_package_metadata_is_rejected(static_package, production_settings, change):
-    """清单哈希、包版本及公开字段约束必须在生产启动时核实，清单路径不可越界且入口必须登记；故意损坏每个独立不变量以免合
-    法文件掩盖错误的发布元数据。
+    """The manifest hash, package version, and public-field constraints must be verified at production startup.
 
-    hash 参数只破坏公开身份与库存之间的绑定。version 参数让前后端声明不同发行版本。secret 参数验证严格公开 DTO
-    拒绝额外密钥字段。path 参数写入越界的 Vite 输出引用。missing-entry 参数让
-    Vite 图不再登记 index。图被修改时同步更新库存字节哈希和长度。随后重算完整库存身份，让失败真正到达图验证分支。
-    symlink 参数只替换入口文件，覆盖启动阶段链接拒绝。这些错误均应在创建可服务的 Application
-    前出现。
+    Manifest paths cannot escape and the entry must be registered. Deliberately corrupt each independent invariant so
+    valid files do not mask incorrect release metadata.
+
+    The hash parameter breaks only the binding between public identity and inventory. The version parameter makes the
+    frontend and backend declare different release versions. The secret parameter verifies the strict public DTO rejects
+    an extra key field. The path parameter writes an out-of-bounds Vite output reference. The missing-entry parameter
+    stops the Vite graph from registering index. When the graph is modified, synchronize the inventory byte hash and
+    length. Then recompute the complete inventory identity so the failure truly reaches the graph-validation branch. The
+    symlink parameter replaces only the entry file, covering startup-stage link rejection. All these errors must appear
+    before creating a servable Application.
     """
     metadata_path = static_package / "build-info.json"
     metadata = json.loads(metadata_path.read_text())
@@ -312,13 +352,17 @@ async def test_invalid_package_metadata_is_rejected(static_package, production_s
 async def test_development_boots_without_dist_and_does_not_claim_release(
     production_settings, monkeypatch, tmp_path
 ):
-    """开发后端可在完全没有前端产物时独立启动并提供健康检查，构建信息明确不可用而不编造正式哈希；开发页面由 Vite 提供，
-    因此 API 端口不接管 SPA。
+    """The development backend can start independently and serve health checks with no frontend output at all.
 
-    资源定位替换为一个完全不存在的包目录。开发 public_url 采用浏览器 Vite 源。同一真实工厂必须能成功装配。liveness
-    不需要真实数据库连接。构建信息不能用空字符串或全零摘要伪造正常发行。它必须返回约定的 503
-    和稳定错误码。登录页在后端开发端口仍然是结构化 404。这说明前后端可以分别调试而无需预先 stage。测试结束关闭连接，
-    避免随机端口持续占用。
+    Build info is explicitly unavailable without fabricating a formal hash; development pages are served by Vite, so the
+    API port does not take over the SPA.
+
+    Resource resolution is replaced with a completely nonexistent package directory. The development public_url uses the
+    browser's Vite origin. The same real factory must still assemble successfully. Liveness needs no real database
+    connection. Build info cannot use an empty string or all-zero digest to fake a normal release. It must return the
+    agreed 503 and stable error code. The login page on the backend development port remains a structured 404. This
+    shows frontend and backend can be debugged separately without staging first. The test closes connections at the end,
+    avoiding a random port remaining occupied.
     """
     monkeypatch.setattr(resources, "files", lambda anchor: tmp_path / "absent-package")
     settings = production_settings.model_copy(
@@ -343,13 +387,17 @@ async def test_development_boots_without_dist_and_does_not_claim_release(
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
 async def test_spa_unsafe_methods_never_return_html(published, method):
-    """页面与资源路由只允许读取入口，非读取动词必须由既有 Origin 与 CSRF 门禁或方法检查拒绝；即使攻击者声明 HTML
-    也不能得到成功页面并隐藏写操作失败。
+    """Page and resource routes allow only reading the entry; non-read verbs must be rejected by existing Origin.
 
-    参数覆盖所有常见写动词和 OPTIONS。请求目标是已经登记且 GET 会成功的计划页面。没有 CSRF 或同源上下文的写请求应先被拒
-    绝。OPTIONS 虽是安全方法，也不能作为 SPA 读取入口。允许 403
-    是因为现有安全检查先于方法分发。允许 405 是因为不支持的方法应被明确拒绝。两种错误都必须返回 JSON。禁止接受页面 200
-    掩盖无效写操作。测试不禁用应用原有的 xsrf_cookies。
+    CSRF gates or a method check, so even an attacker declaring HTML cannot get a success page that hides a failed
+    write.
+
+    Parameters cover all common write verbs and OPTIONS. The target is an already registered plan page where GET
+    succeeds. A write request without CSRF or a same-origin context should be rejected first. Although OPTIONS is a safe
+    method, it cannot serve as an SPA read entry. 403 is allowed because existing security checks run before method
+    dispatch. 405 is allowed because an unsupported method should be explicitly rejected. Both errors must return JSON.
+    A page 200 must not be accepted to mask an invalid write. The test does not disable the application's original
+    xsrf_cookies.
     """
     response = await published[0].request(
         method, "/execution-plans", headers={"Accept": "text/html"}
@@ -365,14 +413,19 @@ async def test_spa_unsafe_methods_never_return_html(published, method):
 async def test_complete_inventory_is_verified_before_boot(
     static_package, production_settings, change
 ):
-    """完整发布清单独立于 Vite 模块图覆盖复制的公开文件，精确字节、长度及路径必须全部核实；额外文件或重复项也拒绝，
-    防止旧产物与用户证据混入后被误认作同一发行包。
+    """The complete release inventory independently covers copied public files outside the Vite module graph.
 
-    bytes 参数只改图外公开资源，证明完整库存需要校验内容。size 参数保留摘要但篡改声明长度。duplicate
-    参数添加完全重复记录，不能被集合静默折叠。extra-field 参数检查库存项的严格字段边界。
-    traversal 参数将一项路径改成父目录引用。missing-index 参数删除必需入口记录。unlisted-file 参数加入未登记的 worker。
-    变更库存后总会重算顶层构建哈希。因此拒绝不能仅由旧顶层摘要不匹配造成。
-    目录文件集合必须与库存及两个内部元数据完全一致。
+    Exact bytes, lengths, and paths must all be verified; extra files and duplicate entries are also rejected,
+    preventing old output and user evidence from being mixed in and mistaken for the same release package.
+
+    The bytes parameter changes only an out-of-graph public resource, proving the complete inventory needs content
+    validation. The size parameter keeps the digest but falsifies the declared length. The duplicate parameter adds a
+    fully duplicate record, which cannot be silently collapsed by a set. The extra-field parameter checks the strict
+    field boundary of inventory entries. The traversal parameter changes a path to a parent-directory reference. The
+    missing-index parameter removes the required entry record. The unlisted-file parameter adds an unregistered worker.
+    After changing the inventory, the top-level build hash is always recomputed, so rejection cannot come only from an
+    old top-level digest mismatch. The directory file set must exactly match the inventory and both internal metadata
+    files.
     """
     inventory_path = static_package / "static-manifest.json"
     inventory = json.loads(inventory_path.read_text())
@@ -411,14 +464,18 @@ async def test_complete_inventory_is_verified_before_boot(
 async def test_complete_inventory_allows_public_file_absent_from_vite_graph(
     production_settings, monkeypatch, tmp_path
 ):
-    """合法完整清单应允许 Vite 模块图之外的复制公开文件通过启动与 HTTP 读取，确保库存格式变化的 RED
-    是真实缺功能而非非法测试输入；不把模块导入图当成完整产物闭包。
+    """A valid complete inventory should allow copied public files outside the Vite module graph to pass startup.
 
-    fixture 的 favicon 有完整库存记录，却没有 Vite 模块引用。这是合法的公开复制资源，不能因此阻止生产启动。
-    切换到无关工作目录后再调用真实工厂。资源定位必须继续使用安装包，不能退回仓库相对路径。
-    不打开监听端口即可精确观察启动是否接受新格式。旧的 Vite 图哈希适配器会在此给出实质 RED。捕获错误后转为清晰的断言失败
-    ，避免把缺功能误记成 fixture 拼写错误。文件 HTTP 可访问性另由 favicon
-    缓存测试验证。这里保留测试名称与历史 RED 的对应关系。
+    HTTP reads, ensuring that a RED from an inventory-format change is a real missing feature rather than invalid test
+    input; do not treat the module import graph as the complete artifact closure.
+
+    The fixture's favicon has a complete inventory record but no Vite module reference. It is a legitimate public copied
+    resource and must not block production startup. Change to an unrelated working directory before invoking the real
+    factory. Resource resolution must continue to use the installed package and cannot fall back to a
+    repository-relative path. Start no listening port so startup acceptance of the new format can be observed precisely.
+    An old Vite graph-hash adapter would produce a substantive RED here. Convert the caught error into a clear assertion
+    failure, avoiding recording a missing feature as a fixture typo. File HTTP accessibility is verified separately by
+    the favicon cache test. Keep the correspondence between this test name and the historical RED.
     """
     monkeypatch.chdir(tmp_path)
     db = Database(production_settings)
@@ -432,15 +489,18 @@ async def test_complete_inventory_allows_public_file_absent_from_vite_graph(
 
 
 async def test_declared_health_aliases_keep_canonical_outage_envelopes(published):
-    """公开健康别名必须遵守既有 status 与 checks 契约，数据库不可用只令 readiness 降级，进程存活仍成功；旧 API
-    探针响应保持兼容，不能借别名修复重写既有客户端协议。
+    """Public health aliases must follow the existing status and checks contract.
 
-    published 中数据库账号刻意不可用。进程 live 不应尝试连接这个数据库。live 必须仍返回标准 ok 与 process 检查。ready
-    的已知数据库错误应成为可识别的 503。降级信封仍通过
-    HealthDTOEnvelope 验证。连接失败令数据库、版本与迁移三项为 false，临时 FILE 根和静态库存仍为 true。
-    响应不能泄露驱动异常。历史 API liveness 保留 alive 字段。
-    真实数据库成功时的 canonical readiness 由生产
-    Cookie 集成测试覆盖。此处完整核对五个依赖字段，不能因数据库不可用省略其它检查。
+    An unavailable database only degrades readiness, while process liveness still succeeds. The legacy API probe
+    response stays compatible, and an alias fix cannot rewrite the existing client protocol.
+
+    The database account in published is deliberately unavailable. Process live should not try to connect to this
+    database. live must still return the standard ok and process check. A known database error in ready should become an
+    identifiable 503. The degraded envelope still passes HealthDTOEnvelope validation. A failed connection makes the
+    database, version, and migration checks false, while the temporary FILE root and static inventory remain true. The
+    response must not leak driver exceptions. The legacy API liveness keeps the alive field. Canonical readiness with a
+    successful real database is covered by the production Cookie integration test. Here all five dependency fields are
+    checked completely; other checks cannot be omitted because the database is unavailable.
     """
     client, _ = published
     live = await client.get("/health/live")
@@ -464,7 +524,7 @@ async def test_declared_health_aliases_keep_canonical_outage_envelopes(published
 
 
 async def test_native_health_and_build_probes_work_without_audit_storage(published, monkeypatch):
-    """核对存活、就绪降级与构建信息探针独立于操作审计存储。"""
+    """Verify that liveness, degraded readiness, and build-info probes are independent of operation-audit storage."""
     pytest.importorskip("MySQLdb")
     from srv.transport import native_control
 
@@ -500,12 +560,15 @@ async def test_native_health_and_build_probes_work_without_audit_storage(publish
     ],
 )
 async def test_unknown_head_is_real_404_without_html(published, path):
-    """未知接口、静态资源和未登记页面的 HEAD 也必须保持真实 404，不能因兜底缺少 HEAD 别名变成方法错误；错误头仍为 JSON
-    且不携带 HTML 正文，避免探测与 GET 语义分裂。
+    """HEAD requests for unknown endpoints, static resources, and unregistered pages must also keep a real 404.
 
-    请求不提供 Accept，不能依赖内容协商触发正确分支。HEAD 对未知路径不应返回 SPA 入口。没有正文是 HEAD 协议要求，
-    而不是成功页面的替代信号。状态必须明确为 404，不能放宽接受任意客户端错误。该检查针对兜底路径，
-    不改变业务接口的方法契约。
+    Must not become a method error because the fallback lacks a HEAD alias; the error header remains JSON and carries no
+    HTML body, avoiding a split between probe and GET semantics.
+
+    Requests provide no Accept, so content negotiation cannot be relied on to trigger the correct branch. HEAD for an
+    unknown path should not return the SPA entry. An empty body is a HEAD protocol requirement, not an alternative
+    signal of a success page. The status must be explicitly 404; any client error cannot be accepted. This check targets
+    fallback paths and does not change the method contract of business endpoints.
     """
     response = await published[0].head(path)
     assert response.status_code == 404
@@ -515,9 +578,13 @@ async def test_unknown_head_is_real_404_without_html(published, path):
 
 @pytest.mark.parametrize("alias", ["/INDEX.HTML", "/Index.html"])
 async def test_published_entry_requires_exact_root_filename(published, static_package, alias):
-    """真实请求校验只有精确拼写的根入口才能返回页面，即使底层文件系统允许其他大小写读取同一文件，也不因此扩大公开路径。
+    """Real requests verify that only the exactly spelled root entry can return the page.
 
-    正常入口字节保持可读，两个变体的 GET 与 HEAD 都返回结构化的 404，确认拒绝来自实际请求语义。
+    Even if the underlying filesystem allows another case to read the same file, the public path does not expand
+    accordingly.
+
+    Normal entry bytes remain readable, and both variants' GET and HEAD return a structured 404, confirming the
+    rejection comes from actual request semantics.
     """
     client, _ = published
     response = await client.get("/index.html")
@@ -557,34 +624,49 @@ async def test_published_entry_requires_exact_root_filename(published, static_pa
 async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
     static_package, production_settings, monkeypatch, tmp_path, path, custom_mime
 ):
-    """除精确根入口 index.html 外，字节摘要匹配的 HTML 与 XHTML 库存项必须在生产启动时被拒绝；逐个变体重算文件长度、
-    文件哈希和构建库存哈希，区分库存路径闭包检查与发布类型门禁。
+    """Except for the exact root entry index.html, HTML.
 
-    扩展名参数覆盖小写、大写、混合大小写及两种 XHTML 后缀。shtml 与定制 MIME 别名使用标准库类型映射。
-    MIME 值大小写同样不能改变浏览器对 HTML 文档的解释。参数化别名还通过真实
-    mime.types 文件解析，不能假设标准库会丢弃 charset。无空格的参数形式是普通宿主类型文件可保留的真实值。
-    其它注册值覆盖外层空白、混合大小写和多个参数。参数中的引号或分号不得改变第一个分隔符之前的媒体类型本体。
-    这些情况仍然使用同一份合法库存，不因注册内容变化绕过文件完整性校验。定制映射代表宿主机注册的附加 HTML 类型，
-    而非替换文件处理器。先触发标准库初始化，再在测试范围内修改并自动恢复公开映射表。INDEX.HTML 与 Index.html
-    在大小写敏感时是独立文档，必须命中类型门禁；在大小写不敏感时引用同一入口字节，但库存路径无法匹配实际目录名。
-    nested/index.html 仍是独立文档，不能获得根入口资格。清单字节身份随新增记录更新，不能依赖旧顶层哈希误判通过。
-    Vite 模块图与正常根入口保持有效。异常原因必须对应实际文件系统上的失败点。现有正常 favicon、脚本、CSS
-    与范围缓存测试继续承担公开资源正向检查。此检查不扫描内容，不试图推断普通文本中的潜在脚本。
-    测试不把附加文件写到隐藏目录，保证它会进入候选公共集合。index.html 保持原有字节及清单声明，合法入口没有被破坏。
-    附加文档没有 Vite 模块引用，模拟复制而非打包导入的文件。内容不含运行时凭据或真实业务数据。
-    新文件路径使用相对 POSIX 形式。目录实际文件集合与库存记录同步变化。生产配置保持原有 HTTPS 约束与合成密钥。
-    启动前拒绝无需浏览器或数据库身份参与。
+    XHTML inventory entries whose byte digests match must be rejected at production startup; recompute file length, file
+    hash, and build-inventory hash for each variant, distinguishing inventory path-closure checks from the publish-type
+    gate.
+
+    The extension parameters cover lowercase, uppercase, mixed case, and both XHTML suffixes. shtml and custom MIME
+    aliases use standard-library type mapping. MIME value case likewise cannot change the browser's interpretation of an
+    HTML document. Parameterized aliases also parse through a real mime.types file, and one cannot assume the standard
+    library drops charset. The no-space parameter form is a real value a normal host type file can retain. Other
+    registered values cover outer whitespace, mixed case, and multiple parameters. Quotes or semicolons in parameters
+    must not change the media-type body before the first separator. These cases still use the same valid inventory, and
+    registration content changes cannot bypass file-integrity validation. The custom mapping represents an additional
+    HTML type registered by the host, not a replacement file handler. Trigger standard-library initialization first,
+    then modify and automatically restore the public mapping within the test scope. INDEX.HTML and Index.html are
+    separate documents on a case-sensitive system and must hit the type gate; on a case-insensitive system they
+    reference the same entry bytes, but the inventory path cannot match the actual directory name. nested/index.html is
+    still a separate document and cannot gain root-entry eligibility. Manifest byte identity is updated with the new
+    record and cannot pass by relying on the old top-level hash. The Vite module graph and normal root entry remain
+    valid. The exception cause must correspond to the actual filesystem failure point. The existing normal favicon,
+    script, CSS, and range-cache tests continue to provide positive public-resource checks. This check does not scan
+    content or attempt to infer potential scripts in ordinary text. The test does not write the additional file to a
+    hidden directory, ensuring it enters the candidate public set. index.html keeps its original bytes and manifest
+    declaration, so the valid entry is not broken. The additional document has no Vite module reference, simulating a
+    copied rather than bundled-imported file. Its content contains no runtime credentials or real business data. The new
+    file path uses relative POSIX form. The actual directory file set changes together with the inventory record.
+    Production configuration keeps the existing HTTPS constraint and synthetic keys. Rejection happens before startup
+    with no browser or database identity involved.
     """
-    # MIME 类型表由标准库懒加载，先完成初始化再修改公开映射，确保定制后缀确实走真实文件处理器采用的类型判断；
-    # monkeypatch 只恢复当前测试注册的后缀，不替换查询函数。全部别名分别覆盖 HTML 和 XHTML，
-    # 不靠硬编码后缀列表通过。普通默认扩展名不进行任何类型表修改。
+    # The MIME type table is lazily loaded by the standard library; finish initialization before modifying the
+    # public mapping, ensuring custom suffixes truly go through the type decision used by the real file handler.
+    # monkeypatch restores only the suffixes registered by this test without replacing the query function. All
+    # aliases cover HTML and XHTML separately, and hardcoded suffix lists are not used to pass. Normal default
+    # extensions make no type-table changes.
     mimetypes.guess_type("index.html")
     if custom_mime is not None:
         extension = "." + path.rsplit(".", 1)[1]
-        # 宿主类型文件按空白分列，但紧贴媒体类型的 charset 参数仍会保留；通过标准库实际文件解析和注册 API 还原这一入口，
-        # 保留生产 MIME 查询和 Content-Type 生成路径。
-        # 外层带空白的注册值另走真实类型注册 API，避免让文件分列规则改变待验证输入。临时占位记录只用于让 monkeypatch
-        # 自动恢复后续 add_type 对同一公开表的改动。
+        # Host type files split on whitespace, but a charset parameter tight against the media type is still
+        # retained; reproduce this entry through the standard library's actual file parsing and registration API,
+        # preserving the production MIME query and Content-Type generation path.
+        # Registered values with outer whitespace go through the real type-registration API, avoiding letting
+        # file-column rules change the input under test. A temporary placeholder record exists only so monkeypatch
+        # automatically restores later add_type changes to the same public table.
         if extension.startswith(".mimefile-"):
             mime_file = tmp_path / "host.mime.types"
             mime_file.write_text(f"{custom_mime} {extension[1:]}\n")
@@ -597,8 +679,10 @@ async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
     target.parent.mkdir(parents=True, exist_ok=True)
     content = b"<!doctype html><html><body>Copied evidence</body></html>"
     expected_error = "Non-entry HTML in static inventory"
-    # 独占创建避免在大小写不敏感的文件系统上覆盖入口；若系统将变体解释为同一文件，库存别名使用入口原始字节重算摘要。
-    # 此时目录只有精确的入口名，失败应来自库存路径集合比对；任何其他附加文件的意外冲突都直接判为测试失败。
+    # Exclusive creation avoids overwriting the entry on a case-insensitive filesystem; if the system interprets a
+    # variant as the same file, the inventory alias recomputes the digest from the entry's original bytes.
+    # At this point the directory has only the exact entry name, and failure should come from inventory path-set
+    # comparison; any other unexpected conflict with an added file is directly judged a test failure.
     try:
         with target.open("xb") as stream:
             stream.write(content)
@@ -609,7 +693,8 @@ async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
         expected_error = "Unlisted static package file"
     inventory_path = static_package / "static-manifest.json"
     inventory = json.loads(inventory_path.read_text())
-    # 附加记录使用实际长度与摘要，确保按路径读取时内容通过校验；原有必需文件和模块引用保持完整，再检查目录名。
+    # The additional record uses actual length and digest, ensuring content passes validation when read by path;
+    # existing required files and module references remain complete, then the directory name is checked.
     inventory["files"].append(
         {
             "path": path,
@@ -621,9 +706,11 @@ async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
     inventory_path.write_bytes(raw)
     info_path = static_package / "build-info.json"
     info = json.loads(info_path.read_text())
-    # 顶层构建哈希必须随库存原始字节重算，否则负样本会在身份绑定阶段提前失败，无法证明非入口 HTML 门禁；保留现有版本、
-    # commit 和 buildId，只更新真正变化的库存身份。不解析后再次格式化库存再参与哈希。
-    # 写盘字节与服务器读取字节完全相同。
+    # The top-level build hash must be recomputed with the inventory raw bytes; otherwise the negative sample
+    # fails early at the identity-binding stage and cannot prove the non-entry HTML gate. Keep the existing
+    # version, commit, and buildId, updating only the inventory identity that actually changed. Do not
+    # reformat the inventory after parsing before hashing.
+    # Written bytes are exactly the bytes the server reads.
     info["staticManifestHash"] = hashlib.sha256(raw).hexdigest()
     info_path.write_text(json.dumps(info))
     db = Database(production_settings)
@@ -632,7 +719,9 @@ async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
             ValueError, match="Production static package is incomplete or invalid"
         ) as failure:
             make_asgi_app(production_settings, db)
-        # 外层错误统一报告发行校验失败，因此精确核对内部原因，避免其他清单损坏提前失败后仍通过这条文件名与类型边界检查。
+        # The outer error uniformly reports release-validation failure, so check the inner cause precisely,
+        # preventing another manifest corruption from failing early and still passing this filename-and-type
+        # boundary check.
         assert str(failure.value.__cause__) == expected_error
     finally:
         await db.close()

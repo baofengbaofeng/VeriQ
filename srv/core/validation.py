@@ -1,8 +1,10 @@
-"""OpenAPI 组件校验：从源码 YAML 或打包 _openapi.json 解析文档，并绑定 platform-v1 schema 以复用 Id/Timestamp 格式。
+"""OpenAPI component validation: parse the document from source YAML or the packaged _openapi.json.
 
-运行时控制面不依赖 Node；可编辑安装读仓库 contracts，wheel 安装读包内固化 OpenAPI/schema。validate_api 按组件名解析
-$ref，校验失败由 jsonschema 抛出，调用方映射为 400
-级请求错误。
+Bind the platform-v1 schema to reuse Id/Timestamp formats.
+
+The runtime control plane does not depend on Node; editable installs read repository contracts, while wheel installs
+read the packaged OpenAPI/schema. validate_api resolves $ref by component name; validation failures are raised by
+jsonschema and mapped by callers to 400-level request errors.
 """
 
 import json
@@ -22,7 +24,10 @@ from srv.core.contracts import (
 
 @lru_cache
 def api_document() -> dict[str, Any]:
-    """惰性加载 OpenAPI 文档：优先读取源码树 platform.yaml，否则使用 wheel 内 _openapi.json。"""
+    """Lazily load the OpenAPI document: prefer the source-tree platform.yaml.
+
+    Otherwise use the _openapi.json inside the wheel.
+    """
     source = Path(__file__).resolve().parents[2] / "packages/contracts/openapi/platform.yaml"
     return cast(
         dict[str, Any],
@@ -36,9 +41,13 @@ def api_document() -> dict[str, Any]:
 
 @lru_cache(maxsize=1)
 def _schema_registry() -> Registry[Any]:
-    """按进程加载源码或安装包中的权威契约，让所有组件复用同一个只读注册表解析跨文档的结构引用。"""
+    """Load the authoritative contract from the source tree or the installed package per process.
+
+    All components share one read-only registry to resolve cross-document structural references.
+    """
     doc = api_document()
-    # 外部 Id/Timestamp 引用复用平台合同中的规范定义，使 API 正文校验与既有校验器及配置加载使用同一标识和时间规则。
+    # External Id/Timestamp references reuse the canonical definitions in the platform contract, so API body validation
+    # uses the same identifier and time rules as existing validators and configuration loading.
     schema_path = (
         Path(__file__).resolve().parents[2] / "packages/contracts/schemas/platform-v1.schema.json"
     )
@@ -67,7 +76,10 @@ def _schema_registry() -> Registry[Any]:
 
 @lru_cache(maxsize=None)
 def _component_validator(name: str) -> Draft202012Validator:
-    """组件名由服务端路由指定，同一进程复用相同组件的校验器，部署新契约后随进程重启重新构建。"""
+    """Component names are specified by server routes; the same component reuses its validator within a process.
+
+    Is rebuilt after a process restart when a new contract is deployed.
+    """
     return _FastValidator(
         {"$ref": "https://veriq.local/openapi/platform.yaml#/components/schemas/" + name},
         registry=_schema_registry(),
@@ -76,5 +88,9 @@ def _component_validator(name: str) -> Draft202012Validator:
 
 
 def validate_api(name: str, value: Any) -> None:
-    """逐次校验实际传入的请求或响应，失败仍抛出原有的校验异常，处理器据此生成对应的请求错误。"""
+    """Validate the actual incoming request or response for each call.
+
+    Failures still raise the original validation exception, from which handlers generate the corresponding request
+    error.
+    """
     _component_validator(name).validate(value)

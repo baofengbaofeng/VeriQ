@@ -1,4 +1,4 @@
-"""根据 Git 源码清单检查服务端依赖方向，把路径失效、装配反向引用和初始化导入循环定位到候选改动。"""
+"""Check server dependency direction and locate broken paths, assembly back-references, and import cycles."""
 
 import ast
 from dataclasses import dataclass
@@ -12,7 +12,10 @@ ASSEMBLY_MODULES = frozenset({"srv.veriq_server", "srv.workspaces.control_router
 
 @dataclass(frozen=True)
 class Edge:
-    """记录一次导入的源模块、目标和行号，类型标记用于区分目录约束与模块初始化时的真实依赖。"""
+    """Record one import's source, target, and line, with a type flag marking real dependencies.
+
+    The flag distinguishes directory constraints from dependencies loaded during module initialization.
+    """
 
     source: str
     target: str
@@ -21,7 +24,10 @@ class Edge:
 
 
 class Imports(ast.NodeVisitor):
-    """只根据语法树收集绝对、相对及函数内导入，执行检查时无需初始化 Django 应用或数据库驱动。"""
+    """Collect absolute, relative, and function-local imports from the syntax tree alone.
+
+    Checking needs neither Django application nor database driver initialization.
+    """
 
     def __init__(self, module: str, package: str, modules: set[str]) -> None:
         self.module = module
@@ -35,7 +41,10 @@ class Imports(ast.NodeVisitor):
             self.edges.append(Edge(self.module, name, line, self.type_only))
 
     def visit(self, node: ast.AST) -> None:
-        """导入和条件节点须携带专用上下文，其余节点沿用标准库递归遍历，覆盖函数体及类体内的延迟导入。"""
+        """Give import and conditional nodes dedicated context while traversing other nodes recursively.
+
+        This covers delayed imports inside function and class bodies.
+        """
         match node:
             case ast.Import():
                 self._visit_import(node)
@@ -51,7 +60,10 @@ class Imports(ast.NodeVisitor):
             self._record(alias.name, node.lineno)
 
     def _visit_import_from(self, node: ast.ImportFrom) -> None:
-        """相对导入以当前包为锚点，并优先记录可解析的子模块，使通过包目录的写法仍能检查实际依赖目标。"""
+        """Anchor relative imports at the current package and prefer resolvable submodules for actual targets.
+
+        Package-directory forms therefore still check the real dependency target.
+        """
         prefix = node.module or ""
         if node.level:
             prefix = importlib.util.resolve_name("." * node.level + prefix, self.package)
@@ -60,7 +72,10 @@ class Imports(ast.NodeVisitor):
             self._record(child if child in self.modules else prefix, node.lineno)
 
     def _visit_if(self, node: ast.If) -> None:
-        """跟踪类型检查分支的导入上下文，在进入备用分支前恢复原标记，以免隐藏实际运行时加载的模块。"""
+        """Track type-checking import context and restore the previous flag before alternate branches.
+
+        This prevents modules loaded at runtime from being hidden.
+        """
         previous = self.type_only
         test = node.test
         self.type_only = previous or (
@@ -76,7 +91,10 @@ class Imports(ast.NodeVisitor):
 
 
 def scanned_files() -> dict[str, Path]:
-    """从 Git 索引及可提交的未暂存文件建立源码目录，跳过测试和历史迁移，以生产模块作为边界判断依据。"""
+    """Build the source inventory from Git index and unstaged files, skipping tests and historical migrations.
+
+    Production modules remain the basis for boundary decisions.
+    """
     output = subprocess.check_output(
         [
             "git",
@@ -104,7 +122,10 @@ def scanned_files() -> dict[str, Path]:
 
 
 def violation(edge: Edge, modules: set[str]) -> str | None:
-    """先核对目标模块是否随源码交付，再判断领域能否依赖该模块，防止公共基础设施逆向加载业务入口。"""
+    """Check target delivery before deciding whether a domain may depend on it.
+
+    This prevents shared infrastructure from reverse-loading business entry points.
+    """
     source, target = edge.source.split("."), edge.target.split(".")
     if edge.target not in modules and not any(
         module.startswith(edge.target + ".") for module in modules
@@ -128,7 +149,10 @@ def violation(edge: Edge, modules: set[str]) -> str | None:
 
 
 def value_import_cycles(graph: dict[str, set[str]]) -> list[str]:
-    """沿运行时导入关系跟踪递归路径，回到活动模块时报告环所经模块，纯类型导入已由调用方单独检查。"""
+    """Follow runtime import paths and report modules on cycles back to an active module.
+
+    Pure type imports are checked separately by the caller.
+    """
     visited: set[str] = set()
     stack: dict[str, int] = {}
     path: list[str] = []
@@ -154,7 +178,10 @@ def value_import_cycles(graph: dict[str, set[str]]) -> list[str]:
 
 
 def main() -> int:
-    """对候选源码同时检查导入方向和值依赖循环，输出按路径排序的定位信息供本地与持续集成诊断。"""
+    """Check import direction and value dependency cycles for candidate source and output sorted locations.
+
+    The locations support local and continuous-integration diagnosis.
+    """
     files = scanned_files()
     modules = set(files)
     findings = set()

@@ -12,7 +12,8 @@ export const editableRole = (workspace: Workspace, kind: ResourceKind) =>
     !workspace.archived && hasWorkspacePermission(workspace, kind === "ENVIRONMENT" ? "manage_environment" : "edit");
 
 /**
- * * 只挂载持有当前信号的视图，开发模式重放或父边界变更后重新提交查询，旧请求始终保留已关闭的信号。
+ * * Mount only a view holding the current signal; after a development-mode replay or parent boundary change, resubmit
+ * queries, while old requests always retain an already-closed signal.
  */
 export function ResourceLifetime({
     parent,
@@ -28,18 +29,21 @@ export function ResourceLifetime({
 }
 
 /**
- * * 已选和未选工作区时复用同一个标题映射，执行环境保留侧栏采用的名称，普通资源页沿用各自的类型名称。
+ * * Reuse the same title mapping whether or not a workspace is selected; execution environments keep the name used
+ * by the sidebar, while ordinary resource pages use their own kind names.
  */
 export function resourceTitle(kind?: ResourceKind) {
     return kind === "ENVIRONMENT" ? "environments" : kind ? `kinds.${kind}` : "resources";
 }
 
-// 夹具和断言用同一个面向用户的名称贯穿创建页与详情标题，保存和草稿校验继续读取契约枚举值。
+// Fixtures and assertions use the same user-facing name across the create page and detail heading, while saving
+// and draft validation continue to read contract enum values.
 export const usesLocalizedHeading = (kind?: ResourceKind) => kind === "FIXTURE" || kind === "ASSERTION_TEMPLATE";
 
 export function diagnosticRows<T extends { code: string; path?: string; message: string }>(issues: T[]) {
-    // 只读诊断没有可编辑行状态，路径、代码、消息及完整快照项组成语义身份，同一诊断重复出现时再附出现次数；这种 key 保留
-    // 顺序和重复项，也无需伪造后端诊断 ID。
+    // Read-only diagnostics have no editable row state; path, code, message, and the full snapshot item form a
+    // semantic identity, and repeated occurrences of the same diagnostic add an occurrence count. This key
+    // preserves order and duplicates without fabricating a backend diagnostic ID.
     const occurrences = new Map<string, number>();
     return issues.map((issue) => {
         const semantic = JSON.stringify(issue);

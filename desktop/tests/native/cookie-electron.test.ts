@@ -1,7 +1,8 @@
 /**
- * 此跨平台测试以真实 Electron 子进程运行生产保护门闩，退出后用独立 Node24 SQLite 检查实际 Cookie 行并再启动读回；
- * Linux 必须来自自有非空密码 Secret Service，Windows 使
- * 用真实 DPAPI，所有结果只代表该目标运行而不冒充用户登录或安装验收。
+ * This cross-platform test runs the production protection latch in a real Electron child process, then uses an
+ * independent Node24 SQLite to inspect the actual Cookie rows and starts again to read them back; Linux must use
+ * its own non-empty-password Secret Service and Windows uses real DPAPI, and all results represent only that
+ * target run without posing as user login or installation acceptance.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -19,8 +20,10 @@ assert(["linux", "win32"].includes(process.platform), "COOKIE_TARGET_PLATFORM_RE
 const value = "VeriQ-public-synthetic-cookie-native-check-2026";
 
 /**
- * 测试驱动只启动工作流已核验的独立 Electron 副本与固定夹具入口，不从档案选择代码或可执行文件；每次调用在有限期限内要求
- * 真实退出零且记录非秘密结果，失败不会重试或把没有窗口解释为 Cookie 已受保护。
+ * The test driver starts only the independent Electron copy and fixed fixture entry already verified by the
+ * workflow, and does not select code or executables from the profile; each call must exit with zero within a
+ * bounded period and record non-secret results, and a failure is not retried nor is a missing window interpreted
+ * as a protected Cookie.
  */
 async function launch(profile: string, phase: string) {
     await promisify(execFile)(executable!, [resolve("tests/native/cookie-app.cjs"), profile, phase], {

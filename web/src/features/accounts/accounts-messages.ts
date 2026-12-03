@@ -1,6 +1,7 @@
 /**
- * 账户、登录、初始化及管理员界面共享这里的中英文展示文案，密码规则和权限事实保持原有语义；令牌、邮箱和服务端错误对象不
- * 进入词条，也不会因为切换语言重新提交表单。
+ * Account, sign-in, initialization, and admin screens share the Chinese/English display strings here; password
+ * rules and permission facts keep their original semantics. Tokens, email addresses, and server error objects do
+ * not enter entries, and switching language never resubmits the form.
  */
 export const accountsMessages: Record<string, readonly [string, string]> = {
     Disabled: ["已禁用", "Disabled"],

@@ -1,6 +1,8 @@
 /**
- * 顶栏 Test Agent 入口：以机器人图标按钮触发右侧抽屉，承载与桌面共享的对话视图，替代原先侧栏菜单入口。
- * 进入抽屉不会自动创建会话或请求模型；当前未选择工作区时仅展示目录状态提示。
+ * Top bar Test Agent entry: a robot icon button triggers the right-side drawer, which carries the conversation view
+ * shared with the desktop, replacing the previous sidebar menu entry.
+ * Entering the drawer does not automatically create a session or request the model; when no workspace is currently
+ * selected, only a directory status hint is shown.
  */
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -20,7 +22,9 @@ import type { AgentNotificationTarget } from "../../features/notifications/model
 import { acknowledgeAgentReply } from "../../features/notifications/transport";
 
 /**
- * 顶栏只控制对话抽屉的开关，抽屉当前的全宽状态直接决定正文使用会话侧栏还是紧凑选择器，无需同步两份宽度状态。
+ * The top bar only controls opening and closing of the conversation drawer; the drawer's current full-width state
+ * directly determines whether the body uses the conversation sidebar or the compact selector, so two width states need
+ * not be synchronized.
  */
 export function AgentSheet({ target, clearTarget }: { target?: AgentNotificationTarget; clearTarget?: () => void }) {
     useAppLocale();

@@ -1,7 +1,8 @@
 /**
- * 保留期文件适配只接收已核验报告或包清单，Linux 以持有目录描述符锚定所有操作，Windows/Darwin 交给固定用途原生入口；
- * 所有文件先核同一实体的大小和流式摘要再退休，未知权限、链接、名称或关闭错误保持失败，不提供任
- * 意根目录 rm。
+ * The retention file adapter accepts only verified reports or bundle manifests; Linux anchors all operations on a held
+ * directory descriptor, while Windows/Darwin delegate to fixed-purpose native entries; all files verify the size and
+ * streaming digest of the same entity before retirement, and an unknown permission, link, name, or close error keeps
+ * failing, providing no arbitrary root rm.
  */
 import { constants } from "node:fs";
 import { open, opendir, lstat, rename, unlink, rmdir, type FileHandle } from "node:fs/promises";
@@ -10,8 +11,9 @@ import { createHash } from "node:crypto";
 import { safePath } from "./verify.ts";
 
 /**
- * 文件描述符只包含相对清单名、精确长度与 SHA256，宿主不将绝对目录或文件系统操作能力交给 renderer；证据单项最大三十二
- * MiB，缓存整份清单至多四千零九十八文件和一百二十八 MiB。
+ * A file descriptor contains only the relative manifest name, exact length, and SHA256, and the host does not hand
+ * absolute directories or filesystem operation capability to the renderer; evidence is at most thirty-two MiB per item,
+ * and the whole cache manifest is at most four thousand ninety-eight files and one hundred twenty-eight MiB.
  */
 export interface RetentionFile {
     path: string;
@@ -22,8 +24,10 @@ const MAX_FILE = 32 * 1024 * 1024;
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 
 /**
- * Linux 私有根从卷根逐级拒绝符号链接并保留最终原始目录 fd，后续通过 proc 引用操作这个对象；最终七百模式、当前 uid
- * 与目录类型不能由 chmod 修复，缓存只读子树必须另经隔离授权才允许改变权限。
+ * The Linux private root rejects symbolic links level by level from the volume root and keeps the final raw directory
+ * fd, then operates on this object through the proc reference; the final seven-hundred mode, current uid, and directory
+ * type cannot be fixed by chmod, and a read-only cache subtree must obtain separate isolation authorization before
+ * permissions can change.
  */
 async function parent(directory: string): Promise<FileHandle> {
     directory = resolve(directory);
@@ -49,8 +53,9 @@ async function parent(directory: string): Promise<FileHandle> {
 const pathAt = (directory: FileHandle, name: string) => `/proc/self/fd/${directory.fd}/${name}`;
 
 /**
- * 描述符限额与严格路径语法在接触文件系统前检查，成员不能携带根、父目录、反斜杠或深层路径；清单累计额度独立检查，
- * 不因为每项合法就允许无限总字节、重复别名或无限递归深度。
+ * Descriptor quotas and strict path syntax are checked before touching the filesystem, and a member cannot carry a
+ * root, parent directory, backslash, or deep path; the manifest accumulated quota is checked independently, and each
+ * legal item does not allow unbounded total bytes, duplicate aliases, or unlimited recursion depth.
  */
 function checked(files: RetentionFile[]): void {
     if (files.length > 4098) throw new Error("LOCAL_RETENTION_INVENTORY_LIMIT");
@@ -74,9 +79,10 @@ function checked(files: RetentionFile[]): void {
 }
 
 /**
- * 同一普通单链接文件在流式摘要前后都检查 inode、时间、模式与长度，再核父目录当前同名 inode 后 unlink；
- * 已退休成员的真实 ENOENT 可供重做，任何其他错误都保留失败，必要目录刷新或文件关闭也不能被当作清理成
- * 功吞掉。
+ * The same regular single-link file is checked for inode, time, mode, and length before and after the streaming digest,
+ * then unlink is performed after verifying the parent directory's current same-name inode; a true ENOENT of an already
+ * retired member can be redone, any other error keeps failing, and a necessary directory flush or file close cannot be
+ * swallowed as cleanup success.
  */
 async function retireFile(
     directory: FileHandle,
@@ -137,9 +143,9 @@ async function retireFile(
 }
 
 /**
- * 原始证据退休仅由可信报告描述符选择一段文件名，并固定在本档案 offline/work/Attempt/evidence 下；
- * 每个平台实际核验摘要与大小，不递归工作目录、不删除凭据、不跟随链接，也不从文件 mtime 推导保留
- * 年龄。
+ * Raw evidence retirement selects a file name segment only from the trusted report descriptor and is fixed under this
+ * profile's offline/work/Attempt/evidence; each platform actually verifies the digest and size, does not recurse the
+ * work directory, delete credentials, follow links, or infer retention age from file mtime.
  */
 export async function retireEvidence(
     profile: string,
@@ -175,9 +181,10 @@ export async function retireEvidence(
 }
 
 /**
- * 缓存删除只接受 profile/bundles 下已核验 UUID 的完整有限清单，先隔离到对应退休名称再改变只读目录；
- * 任何未知成员导致保留现场，重启使用已经提交的清单重做缺失成员，绝不按 renderer 路径或任意目录递归
- * 清空。
+ * Cache deletion accepts only the complete bounded manifest of a verified UUID under profile/bundles, isolating it to
+ * the corresponding retirement name before changing the read-only directory; any unknown member preserves the scene,
+ * restart redoes missing members with the committed manifest, and it never clears by renderer path or arbitrary
+ * directory recursion.
  */
 export async function retireInventory(profile: string, bundleId: string, files: RetentionFile[]): Promise<void> {
     checked(files);

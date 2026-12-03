@@ -1,5 +1,6 @@
 /**
- * 本文件封装带设备令牌与围栏令牌的控制面传输：强制同源路径校验、限制二进制体大小，download 完成后核对内容 sha256。
+ * This file wraps the control-plane transport carrying the device token and fencing token: it enforces same-origin
+ * path validation, bounds binary body size, and verifies the content sha256 after download completes.
  */
 import { diagnosticFetch } from "../diagnostics/log.ts";
 import { createHash } from "node:crypto";
@@ -8,21 +9,24 @@ import { DeviceSession } from "./credentials.ts";
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
 type S = PlatformComponents["schemas"];
 /**
- * 公开类型 Claim 即平台 ClaimDTO，包含 attempt、租约令牌、围栏令牌与过期时间，供执行路径与心跳共用。
+ * The public type Claim is the platform ClaimDTO, containing attempt, lease token, fencing token, and expiry time,
+ * shared by the execution path and the heartbeat.
  */
 export type Claim = S["ClaimDTO"];
 /**
- * 公开类型 Proof 只抽取 leaseToken 与 fencingToken，用于证据上传与内容下载时的 Attempt 级鉴权头。
+ * The public type Proof extracts only leaseToken and fencingToken, used for Attempt-level authorization headers during
+ * evidence upload and content download.
  */
 export type Proof = Pick<Claim, "leaseToken" | "fencingToken">;
 /**
- * 公开类 AgentClient 经 DeviceSession 发起控制面请求，强制同源路径并在二进制通道附带租约与围栏头。
+ * The public class AgentClient issues control-plane requests through DeviceSession, enforces a same-origin path, and
+ * attaches the lease and fencing headers on the binary channel.
  */
 export class AgentClient {
     constructor(readonly session: DeviceSession) {}
     /**
-     * 公开方法 request 在设备凭证队列中发起 JSON 控制请求，路径必须落在已注册控制 Origin
-     * 之内（withCredential/CONTROL_ORIGIN_MISMATCH）。
+     * The public method request issues a JSON control request in the device credential queue, and the path must fall
+     * within the registered control Origin (withCredential/CONTROL_ORIGIN_MISMATCH).
      */
     request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
         return this.session.withCredential((config) =>
@@ -43,8 +47,8 @@ export class AgentClient {
         return url.href;
     }
     /**
-     * 公开方法 binary 以租约与围栏头读写有界二进制内容，禁止重定向与 Cookie，
-     * 超额则取消流式读取（binary/CHUNK_TOO_LARGE）。
+     * The public method binary reads and writes bounded binary content with the lease and fencing headers, forbids
+     * redirects and cookies, and cancels the streaming read when the limit is exceeded (binary/CHUNK_TOO_LARGE).
      */
     async binary(
         path: string,
@@ -94,7 +98,8 @@ export class AgentClient {
                     const value = JSON.parse(Buffer.concat(parts).toString("utf8")).code;
                     if (!validateSchema("ProtectedExecutionErrorCode", value).length) code = value;
                 } catch {
-                    // 当控制面返回反向代理的错误页时只交付固定分类，响应正文和异常消息均不能传播至执行报告。
+                    // When the control plane returns a reverse-proxy error page, deliver only the fixed classification;
+                    // neither the response body nor the exception message may propagate into the execution report.
                 }
                 throw new Error(code);
             }
@@ -103,8 +108,8 @@ export class AgentClient {
         });
     }
     /**
-     * 公开方法 download 拉取内容后强制比对 sha256，哈希不符立即失败，防止损坏或被调包的作业成员进入执行（
-     * download/CONTENT_HASH_MISMATCH）。
+     * The public method download fetches the content and then forcibly compares the sha256, failing immediately on a
+     * mismatch so that a corrupted or swapped job member cannot enter execution (download/CONTENT_HASH_MISMATCH).
      */
     async download(path: string, hash: string, proof: Proof, signal: AbortSignal): Promise<Uint8Array> {
         const bytes = await this.binary(path, proof, signal);

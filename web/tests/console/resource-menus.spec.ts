@@ -1,6 +1,7 @@
 import { test } from "../editor-fixture";
 /**
- * 使用真实工作区、侧栏导航和资源请求验证专属页的列表与创建类型，避免把标题变化误认为已经切换了资源查询。
+ * Use the real workspace, sidebar navigation, and resource requests to verify the dedicated page's list and
+ * create types, avoiding mistaking a title change for having switched the resource query.
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -33,7 +34,8 @@ const menus = [
 test.use({ viewport: { width: 1280, height: 800 } });
 
 /**
- * 长标识应在窄屏表格内按单行显示，键盘进入被截断的标识后可读取全文，表格滚动不带动整个管理台。
+ * A long identifier should display on one line in a narrow-screen table; after keyboard focus enters the
+ * truncated identifier the full text is readable, and table scrolling does not scroll the whole admin console.
  */
 test("long resource values stay in the table and reveal on keyboard focus", async ({ page }) => {
     await page.setViewportSize({ width: 480, height: 900 });
@@ -170,7 +172,8 @@ test("resource menu links, history and refresh keep only the current kind", asyn
 });
 
 /**
- * 在中文专页创建并重新打开真实资源，核对菜单、面包屑及抽屉的显示名称和提交的契约类型各自保持一致。
+ * Create and reopen a real resource on the Chinese dedicated page, verifying that the menu, breadcrumb, and
+ * drawer display names and submitted contract types each stay consistent.
  */
 test("Chinese Fixture and Assertion labels stay consistent after creation and refresh", async ({ page }) => {
     await installed(page);
@@ -230,8 +233,10 @@ test("Chinese Fixture and Assertion labels stay consistent after creation and re
 });
 
 /**
- * 两个同名资源使用独立标识和内容，核对两个详情链接打开对应草稿，并通过面包屑回到实际列表。
- * 在两种主题中均通过实际悬停检查详情链接没有底色且带下划线，深色主题中的键盘焦点仍有独立底色。
+ * Two resources with the same name use independent identifiers and content; verify each detail link opens
+ * the corresponding draft and the breadcrumb returns to the actual list.
+ * In both themes, verify through actual hover that detail links have no background and are underlined, and
+ * keyboard focus still has its own background in the dark theme.
  */
 test("dataset rows open their own page from the details link", async ({ page }) => {
     await installed(page);
@@ -299,7 +304,8 @@ test("dataset rows open their own page from the details link", async ({ page }) 
 });
 
 /**
- * 使用接口允许的多词长名称撑开表格，末列详情仍由真实横向滚动进入视口，页面宽度与空结果居中不受影响。
+ * Use the multi-word long names allowed by the API to widen the table; the last-column detail still enters
+ * the viewport through real horizontal scrolling, and page width and empty-result centering are unaffected.
  */
 test("dataset headers and long values stay on one line inside the scroll area", async ({ page }) => {
     await installed(page);
@@ -346,7 +352,8 @@ test("dataset headers and long values stay on one line inside the scroll area", 
 });
 
 /**
- * 使用真实数据核对工具栏布局及页脚位置，通过键盘选择归档状态，验证查看全部还原条件并保留每页数量。
+ * Use real data to check the toolbar layout and footer position, select the archived status by keyboard, and
+ * verify that viewing all restores conditions and keeps the page size.
  */
 test("dataset table combines the standard toolbar with its range and pagination", async ({ page }) => {
     await installed(page);
@@ -461,7 +468,8 @@ test("dataset table combines the standard toolbar with its range and pagination"
     await expect(pager.locator('[aria-current="page"]')).toHaveText("1");
     await expect(frame.getByText("Showing 1 to 5 of 11 entries", { exact: true })).toBeVisible();
 
-    // 详情页通过历史条目带回当前视图状态，返回时继续使用同一工作区的搜索、筛选、页码和每页记录数。
+    // The detail page carries the current view state back through the history entry; returning continues to
+    // use the same workspace's search, filters, page number, and page size.
     await filter.press("Enter");
     await status.press("ArrowRight");
     await page.getByRole("menuitemradio", { name: "Draft", exact: true }).press("Enter");
@@ -496,7 +504,8 @@ test("dataset table combines the standard toolbar with its range and pagination"
 });
 
 /**
- * 三个字段在输入框或选择器下方提供可见帮助，以便使用者在填写前了解用途和格式限制。
+ * The three fields provide visible help below the input or picker so users understand the purpose and format
+ * limits before filling them in.
  */
 test("new dataset fields expose accessible guidance below each control", async ({ page }) => {
     await installed(page);
@@ -530,7 +539,8 @@ test("new dataset fields expose accessible guidance below each control", async (
 });
 
 /**
- * 逐项试点新建数据集对话框中的四种格式，核对下拉选项在模态层上方实际能收到指针事件。
+ * Click through the four formats in the new-dataset dialog one by one, verifying that dropdown options above
+ * the modal layer actually receive pointer events.
  */
 test("dataset format options receive pointer events above the new dataset dialog", async ({ page }) => {
     await installed(page);
@@ -554,7 +564,8 @@ test("dataset format options receive pointer events above the new dataset dialog
 });
 
 /**
- * 通过真实创建请求核对四种格式的版本、形状和来源，再打开已保存的旧草稿确认仍按原有字段布局读取。
+ * Verify the version, shape, and source of the four formats through real creation requests, then open an
+ * already saved old draft to confirm it still reads with the original field layout.
  */
 test("dataset creation offers four V2 formats and still opens a stored V1 draft", async ({ page }) => {
     await installed(page);
@@ -695,7 +706,8 @@ test("seven resource menus expose creation only on demand and submit their own k
         const editor = page.getByRole("article");
         await expect(editor).toBeVisible();
         await closeResourceEditor(page);
-        // 从独立详情经面包屑返回后，验证列表和创建入口恢复可见，资源行仍在且已提交的创建表单被卸载。
+        // After returning from the standalone detail through the breadcrumb, verify the list and create entry
+        // are visible again, the resource row remains, and the submitted create form is unmounted.
         await expect(start).toBeVisible();
         const rows = page.getByRole("table").getByRole("row");
         await expect(rows.nth(1)).toContainText(key);
@@ -706,7 +718,8 @@ test("seven resource menus expose creation only on demand and submit their own k
 });
 
 /**
- * 在真实页面比较两个操作的尺寸，验证复制弹窗的字段提示、菜单堆叠和取消后焦点返回，不发起复制写入。
+ * Compare the two actions' dimensions on the real page, verifying the copy dialog's field hints, menu stacking,
+ * and focus return after cancel, without initiating a copy write.
  */
 test("dataset copy is placed beside create and retains its own tone and focus", async ({ page }) => {
     await installed(page);

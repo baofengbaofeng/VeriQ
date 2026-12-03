@@ -9,8 +9,10 @@ import { contentLimit, fail, limits, relative } from "./runtime-payload-tree.ts"
 import { RuntimePayloadError, type Ref } from "./runtime-payload-inputs.ts";
 
 /**
- * 不支持的真实布局使用固定英文原因附在既有错误合同上，不能通过扩大成功定义掩盖 peer、条件或 bin 归属冲突；这些原因只用
- * 于定位待支持边界，不拼接安装路径、包正文或不受信任的工具诊断。
+ * An unsupported real layout attaches a fixed English reason to the existing error contract and
+ * cannot mask peer, conditional, or bin ownership conflicts by broadening the success definition.
+ * These reasons only locate the boundary still needing support and concatenate no installation
+ * path, package body, or untrusted tool diagnostics.
  */
 export function unsupportedDependency(
     reason:
@@ -24,16 +26,20 @@ export function unsupportedDependency(
 }
 
 /**
- * 文件观察同时绑定设备、inode、模式、长度和纳秒时间，后续收尾使用同一身份集合复查实际来源；这里只报告观察窗口内的变化，
- * 不声称抵抗恶意同用户修改父目录的原子文件系统能力。
+ * File observation binds device, inode, mode, length, and nanosecond time together, and later
+ * finalization rechecks the real source against the same identity set. This reports only changes
+ * within the observation window and claims no atomic filesystem capability against a malicious
+ * same-user modification of a parent directory.
  */
 export class DependencyFiles {
     private readonly observed = new Map<string, BigIntStats>();
     private readonly digests = new Map<string, string>();
 
     /**
-     * 单个路径只允许普通真实文件并通过不跟随链接的描述符读取，读取前后均比较身份与长度；安装工具的共享硬链接可以读取，
-     * 最终载荷始终写成独立文件，原始文件不会被 chmod 或修改。
+     * A single path permits only a regular real file read through a no-follow descriptor, with
+     * identity and length compared before and after. An installation tool's shared hard link may be
+     * read, the final payload is always written as an independent file, and the original file is
+     * never chmod'd or modified.
      */
     async read(path: string, cap = limits.file): Promise<Buffer> {
         const chunks: Buffer[] = [];
@@ -42,8 +48,10 @@ export class DependencyFiles {
     }
 
     /**
-     * 大型包体和工具文件分块读取并在自然结束时登记完整摘要，提前停止的消费者不能留下成功观察记录；每块只分配六十四 KiB
-     * ，最终复制和收尾哈希不需要把可能达到单文件预算的大型二进制全部驻留内存。
+     * Large package bodies and tool files are read in chunks with the complete digest recorded at
+     * natural end, and a consumer that stops early cannot leave a successful observation record. Each
+     * block allocates only sixty-four KiB, so final copying and finalization hashing need not keep an
+     * entire large binary at the per-file budget in memory.
      */
     async *chunks(path: string, cap = limits.file): AsyncGenerator<Buffer> {
         const before = await lstat(path, { bigint: true });
@@ -81,8 +89,9 @@ export class DependencyFiles {
     }
 
     /**
-     * 工具身份只需要长度和摘要而不需要完整二进制正文，复用分块读取登记的真实事实可避免 Node 可执行文件造成额外内存峰值
-     * ；返回的路径仍是工具绝对位置，不会被当作树内相对 Ref 使用。
+     * Tool identity needs only length and digest, not the complete binary body; reusing facts
+     * recorded by chunked reading avoids an extra memory peak from the Node executable. The returned
+     * path is still the tool's absolute location and is not used as a tree-relative Ref.
      */
     async fact(path: string, cap = limits.file) {
         let sizeBytes = 0;
@@ -91,8 +100,10 @@ export class DependencyFiles {
     }
 
     /**
-     * bin 分类只保留前二百五十六字节并对完整正文继续流式核摘要，超长首行不能伪装成允许的解释器；分类不读取环境、不执行
-     * 目标，也不因目标文件较大而跳过真实身份收尾。
+     * Bin classification keeps only the first two hundred fifty-six bytes and continues streaming the
+     * complete body to verify its digest, so an overlong first line cannot impersonate an allowed
+     * interpreter. Classification reads no environment, executes no target, and does not skip real
+     * identity finalization just because the target file is large.
      */
     async header(path: string) {
         let prefix = Buffer.alloc(0);
@@ -102,8 +113,10 @@ export class DependencyFiles {
     }
 
     /**
-     * 目录身份在任何递归或写入前记录，符号链接与特殊节点不会被当作目录继续跟随；调用方只在安装和生成完成后观察目录，正
-     * 常的受控构建写入不应与静止材料的收尾窗口混合。
+     * Directory identity is recorded before any recursion or write, and symbolic links and special
+     * nodes are never followed as directories. The caller observes directories only after install and
+     * generation complete; normal controlled build writes must not mix with the quiescent-material
+     * finalization window.
      */
     async directory(path: string) {
         const info = await lstat(path, { bigint: true });
@@ -112,8 +125,10 @@ export class DependencyFiles {
     }
 
     /**
-     * 身份集合一旦建立便不能以第二次观察覆盖旧值，否则先替换后收尾会掩盖来源变化；每次读取的完整摘要另行保存，后续
-     * finish 同时重新读取正文，避免只依赖可恢复的时间戳。
+     * Once the identity set is established, a second observation may not overwrite the old values;
+     * otherwise replace-then-finalize would mask a source change. The complete digest of each read is
+     * saved separately, and finish later rereads the body as well, avoiding reliance on recoverable
+     * timestamps alone.
      */
     private remember(path: string, info: BigIntStats) {
         const previous = this.observed.get(path);
@@ -122,8 +137,10 @@ export class DependencyFiles {
     }
 
     /**
-     * 收尾重新检查全部文件与目录身份并重读已经绑定的普通文件摘要，回调期间发生的变化同样拒绝；只有确认过的本次观察可以
-     * 继续消费，不把目录路径作为可跨进程持久化的授权凭据。
+     * Finalization rechecks every file and directory identity and rereads the digests of already-bound
+     * regular files, rejecting changes that happened during the callback as well. Only this verified
+     * observation may be consumed further, and a directory path is never treated as an authorization
+     * credential persistable across processes.
      */
     async finish() {
         for (const [path, before] of this.observed) {
@@ -136,8 +153,10 @@ export class DependencyFiles {
 }
 
 /**
- * 身份比较保留链接数和权限变化，不能仅比较内容摘要后接受已经换过 inode 的来源；该内部谓词供持有文件读取和独占目录准入共
- * 用，不参与包名或版本的逻辑去重。
+ * Identity comparison retains link-count and permission changes, and a source whose inode has been
+ * swapped cannot be accepted on content digest alone. This internal predicate is shared by held-file
+ * reading and exclusive-directory admission and does not participate in logical deduplication by
+ * package name or version.
  */
 function same(a: BigIntStats, b: BigIntStats) {
     return ["dev", "ino", "mode", "nlink", "size", "mtimeNs", "ctimeNs"].every(
@@ -146,8 +165,10 @@ function same(a: BigIntStats, b: BigIntStats) {
 }
 
 /**
- * 独占工作根必须是绝对规范路径、真实七百权限空目录，并与源码和事务根互不包含；逐级父组件拒绝链接，避免把词法上的临时目
- * 录误当成实际位于外部状态的安装位置。
+ * The exclusive work root must be an absolute canonical path, a real seven-hundred-permission empty
+ * directory, and mutually non-containing with the source and transaction roots. Every parent
+ * component refuses links, preventing a lexical temporary directory from being mistaken for an
+ * installation location actually in external state.
  */
 export async function admitDependencyBuildRoot(work: ArchiveTransaction, root: string) {
     if (!isAbsolute(root) || resolve(root) !== root) fail("PAYLOAD_PATH");
@@ -173,8 +194,10 @@ export async function admitDependencyBuildRoot(work: ArchiveTransaction, root: s
 }
 
 /**
- * 来源路径只能在本次独占安装根中逐级创建，内容先由来源绑定核验再使用排他写入；所有包清单和锁保留原始字节，不通过重新序
- * 列化或 pnpm 命令参数替换原始源码声明。
+ * Source paths can be created only step by step inside this run's exclusive installation root, and
+ * content is verified by the source binding before exclusive writing. Every package manifest and lock
+ * keeps its raw bytes; original source declarations are never replaced through reserialization or
+ * pnpm command arguments.
  */
 export async function writeDependencySource(root: string, path: string, bytes: Uint8Array) {
     relative(path);
@@ -183,8 +206,10 @@ export async function writeDependencySource(root: string, path: string, bytes: U
 }
 
 /**
- * 事务中的真实依赖文件以独立写入保留来源摘要，views 前缀只在返回消费者引用时移除；可执行位由实际文件事实显式传入，证据
- * 文件则固定为普通六百四十四模式而不伪装成执行产物。
+ * Real dependency files in the transaction are written independently while preserving source
+ * digests, and the views prefix is removed only when returning a consumer reference. The execute bit
+ * is passed explicitly from actual file facts, while evidence files are fixed to the regular
+ * six-hundred-forty-four mode and never disguised as execution artifacts.
  */
 export async function writeDependencyView(
     work: ArchiveTransaction,
@@ -197,8 +222,9 @@ export async function writeDependencyView(
 }
 
 /**
- * 树外 JSON 统一使用既有 JCS 编码并受固定文档预算限制，摘要绑定的就是实际写入字节；该函数只负责材料写入，不接受预制成功
- * 收据或为未执行的命令生成通过状态。
+ * Out-of-tree JSON uniformly uses the existing JCS encoding under a fixed document budget, and the
+ * digest binds the bytes actually written. This function only writes material; it accepts no
+ * prefabricated success receipt and generates no pass state for an unexecuted command.
  */
 export async function writeDependencyJson(work: ArchiveTransaction, path: string, value: unknown) {
     const bytes = canonicalBytes(value);
@@ -207,8 +233,10 @@ export async function writeDependencyJson(work: ArchiveTransaction, path: string
 }
 
 /**
- * 普通文件复制使用已绑定来源的真实字节并遵循当前路径类别预算，不能从别名路径意外解引用工作区；最终树权限独立于安装缓存
- * 权限，允许的执行位仍由本次物理观察决定而不是修复非法输入。
+ * Regular-file copying uses the real bytes of the bound source under the current path-category
+ * budget and must not accidentally dereference a workspace from an alias path. Final-tree
+ * permissions are independent of installation-cache permissions, and an allowed execute bit is
+ * still decided by this run's physical observation rather than by repairing illegal input.
  */
 export async function copyDependencyView(
     work: ArchiveTransaction,
@@ -231,8 +259,10 @@ export async function copyDependencyView(
 }
 
 /**
- * 解析暂存树也从同一持有来源分块复制，不执行包正文、不创建工作区目录链接，也不利用缓存硬链接共享可变 inode；每个目标使
- * 用排他描述符写入，发生短写或来源变化时终止而不产生可接受解析证据。
+ * The resolution scratch tree is also copied in chunks from the same held source, executing no
+ * package body, creating no workspace directory link, and sharing no mutable inode through a cache
+ * hard link. Each target is written with an exclusive descriptor; a short write or source change
+ * aborts without producing acceptable resolution evidence.
  */
 export async function copyDependencySourceFile(root: string, path: string, source: string, files: DependencyFiles) {
     relative(path);

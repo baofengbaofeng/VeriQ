@@ -1,8 +1,8 @@
-"""从打包 schema 或源码树加载 platform-v1 契约，校验可移植 JSON，并计算资源快照的规范哈希与序列化输出。
+"""Load the platform-v1 contract and compute canonical hashes for resource snapshots.
 
-本模块运行时不依赖 Node 与检出树；wheel 内嵌 _schemas，可编辑安装回退到 packages/contracts。拒绝 NaN/Infinity 与超出 JS
-安全整数的数值，保证跨语言契约与 rfc8785
-规范字节一致。
+At runtime this module does not depend on Node or the checkout tree; wheels embed _schemas, and editable installs
+fall back to packages/contracts. It validates portable JSON and rejects NaN/Infinity and numbers beyond the JS
+safe integer range so cross-language contracts stay byte-identical to the rfc8785 canonical form.
 """
 
 from __future__ import annotations
@@ -24,7 +24,10 @@ MAX_SAFE_INTEGER = 9_007_199_254_740_991
 
 
 class ValidationIssue(TypedDict):
-    """单条契约校验问题：包含 JSON Pointer 路径、稳定错误码以及面向调用方的英文说明消息。"""
+    """A single contract validation issue: contains a JSON Pointer path, a stable error code.
+
+    An English message for callers.
+    """
 
     path: str
     code: str
@@ -33,11 +36,15 @@ class ValidationIssue(TypedDict):
 
 @cache
 def _schema() -> dict[str, Any]:
-    """加载完整 platform-v1.schema.json：优先已安装包内资源，缺失时回退到源码树 contracts 路径以便开发态校验。"""
+    """Load the full platform-v1.schema.json: prefer the resource inside the installed package.
+
+    Falling back to the source-tree contracts path for development-time validation when missing.
+    """
     resource = files("srv").joinpath("_schemas/platform-v1.schema.json")
     if resource.is_file():
         return json.loads(resource.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
-    # 已安装包内的规范资源优先，只有资源缺失时才回退至检出树的契约目录，供可编辑安装读取同一份规范。
+    # Canonical resources inside the installed package take precedence; only fall back to the checkout's contracts
+    # directory when the resource is missing, so editable installs read the same specification.
     path = (
         Path(__file__).resolve().parents[2] / "packages/contracts/schemas/platform-v1.schema.json"
     )
@@ -46,7 +53,10 @@ def _schema() -> dict[str, Any]:
 
 @cache
 def _validator(schema_name: str) -> Draft202012Validator:
-    """按 $defs 名称构造带 FormatChecker 的 Draft 2020-12 校验器，并按名称缓存以避免重复编译 schema。"""
+    """Build a Draft 2020-12 validator with FormatChecker by $defs name.
+
+    Cached by name to avoid recompiling the schema.
+    """
     definitions = _schema()["$defs"]
     if schema_name not in definitions:
         raise ValueError(f"Unknown contract schema: {schema_name}")
@@ -56,15 +66,18 @@ def _validator(schema_name: str) -> Draft202012Validator:
 
 
 def _pointer(parts: Any) -> str:
-    """将绝对路径元组编码为 RFC6901 JSON Pointer，供问题排序与展示；该符号的输入校验、错误返回与调用方契约以本文件实现为
-    准。
+    """Encode an absolute path tuple as an RFC6901 JSON Pointer for issue ordering and display; the input validation.
+
+    Error return, and caller contract for this symbol follow this file's implementation.
     """
     return "".join("/" + str(part).replace("~", "~0").replace("/", "~1") for part in parts)
 
 
 def _portable_json(value: Any, ancestors: set[int]) -> bool:
-    """判断值是否为可跨语言移植的 JSON：有限数、安全整数、无环引用且键均为字符串；该符号的输入校验、
-    错误返回与调用方契约以本文件实现为准。
+    """Determine whether a value is cross-language portable JSON: finite numbers, safe integers, no cyclic references.
+
+    All keys are strings; the input validation, error return, and caller contract for this symbol follow this file's
+    implementation.
     """
     if value is None or type(value) in (str, bool):
         return True
@@ -99,7 +112,10 @@ _JSON_VALUE_BRANCHES = [
 def _portable_any_of(
     validator: Any, alternatives: list[dict[str, Any]], instance: Any, schema: dict[str, Any]
 ) -> Iterator[ValidationError]:
-    """只对完全等价的 JsonValue 分支使用线性遍历；其它约束及非法值仍保留原校验与错误路径。"""
+    """Use linear traversal only for fully equivalent JsonValue branches; other constraints.
+
+    Invalid values still keep the original validation and error paths.
+    """
     if (
         set(schema) <= {"anyOf", "description", "title", "$comment"}
         and alternatives == _JSON_VALUE_BRANCHES
@@ -117,7 +133,10 @@ def _portable_any_of(
 def _matching_alternatives(
     validator: Any, alternatives: list[Any], instance: Any
 ) -> list[Any] | None:
-    """仅排除字符串 const/enum 已经不匹配的分支；失败路径仍由原校验器生成全部诊断。"""
+    """Exclude only branches whose string const/enum already fail to match.
+
+    Failure paths still generate all diagnostics through the original validator.
+    """
     if not isinstance(instance, dict):
         return None
     matching = []
@@ -151,7 +170,10 @@ def _matching_alternatives(
 def _discriminated_one_of(
     validator: Any, alternatives: list[Any], instance: Any, schema: dict[str, Any]
 ) -> Iterator[ValidationError]:
-    """合法文档按明确类型定位，仍要求仅一个分支通过，非法文档保留标准 oneOf 错误。"""
+    """Locate valid documents by explicit type while still requiring exactly one passing branch.
+
+    Invalid documents keep standard oneOf errors.
+    """
     matching = _matching_alternatives(validator, alternatives, instance)
     if (
         matching is not None
@@ -175,7 +197,10 @@ _TABLE_ROW_SCHEMA = {
 def _table_row_items(
     validator: Any, items: Any, instance: Any, schema: dict[str, Any]
 ) -> Iterator[ValidationError]:
-    """批量私有行只解析一次相同引用；契约增加约束或任一值非法时仍使用完整校验与原错误路径。"""
+    """Parse the same reference only once for batch private rows.
+
+    When the contract adds constraints or any value is invalid, still use full validation and the original error paths.
+    """
     if items == {"$ref": "#/components/schemas/TableQueryRow"} and isinstance(instance, list):
         row = validator._resolver.lookup(items["$ref"])
         shape = {
@@ -204,7 +229,10 @@ def _table_row_items(
 def _portable_properties(
     validator: Any, additional: Any, instance: Any, schema: dict[str, Any]
 ) -> Iterator[ValidationError]:
-    """可移植值对象一次遍历其值，避免为每个标量重复解析相同 JSON 引用；其它字段约束照常执行。"""
+    """Traverse a portable value object's values once to avoid re-resolving the same JSON reference for every scalar.
+
+    Other field constraints run as usual.
+    """
     if (
         additional in ({"$ref": "#/$defs/JsonValue"}, {"$ref": "#/components/schemas/JsonValue"})
         and isinstance(instance, dict)
@@ -245,7 +273,10 @@ _FastValidator = cast(_ValidatorExtension, extend)(
 
 
 def validate_schema(schema_name: str, value: Any) -> list[ValidationIssue]:
-    """先做可移植性检查再运行 schema，返回按路径排序的问题列表，空列表表示校验通过。"""
+    """Run the portability check first and then the schema; return issues sorted by path.
+
+    With an empty list meaning validation passed.
+    """
     validator = _validator(schema_name)
     if not _portable_json(value, set()):
         return [
@@ -264,12 +295,18 @@ def validate_schema(schema_name: str, value: Any) -> list[ValidationIssue]:
 
 
 def validate_case_schema(value: Any) -> list[ValidationIssue]:
-    """校验 CaseDslV1 文档结构，供草稿保存与发布前的契约门禁流程复用同一套规则。"""
+    """Validate the CaseDslV1 document structure, so draft saving.
+
+    The pre-publish contract gate reuse the same rule set.
+    """
     return validate_schema("CaseDslV1", value)
 
 
 def serialize_contract(schema_name: str, value: Any) -> str:
-    """校验通过后以紧凑且 allow_nan=False 的 JSON 文本序列化契约对象，拒绝非有限数值。"""
+    """After validation passes, serialize the contract object as compact JSON text with allow_nan=False.
+
+    Rejecting non-finite numbers.
+    """
     issues = validate_schema(schema_name, value)
     if issues:
         raise ValueError(issues)
@@ -277,7 +314,10 @@ def serialize_contract(schema_name: str, value: Any) -> str:
 
 
 def parse_contract(schema_name: str, text: str) -> Any:
-    """解析 JSON 文本并校验命名契约，同时拒绝 Infinity 与 NaN 等非标准 JSON 常量。"""
+    """Parse JSON text and validate the named contract while rejecting non-standard JSON constants such as Infinity.
+
+    NaN.
+    """
 
     def reject_constant(constant: str) -> None:
         raise ValueError(f"Non-JSON constant: {constant}")
@@ -290,7 +330,10 @@ def parse_contract(schema_name: str, text: str) -> Any:
 
 
 def _native_canonical(value: Any, ancestors: set[int]) -> bool:
-    """一次遍历同时检查可移植性和原生编码条件，避免大快照重复访问每个字段。"""
+    """Check portability and native encoding conditions in a single traversal to avoid revisiting every field of large.
+
+    Snapshots.
+    """
     kind = type(value)
     if value is None or kind in (str, bool):
         return True
@@ -326,20 +369,23 @@ def _native_canonical(value: Any, ancestors: set[int]) -> bool:
 
 
 def canonical_bytes(value: Any) -> bytes:
-    """使用 rfc8785 生成规范字节作为内容寻址哈希输入；遇到不可移植值时直接拒绝。"""
+    """Use rfc8785 to produce canonical bytes as content-addressed hash input; reject non-portable values outright."""
     if _native_canonical(value, set()):
         try:
             return json.dumps(
                 value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
             ).encode("utf-8")
         except UnicodeEncodeError:
-            # 使用规范实现保留孤立代理字符的既有错误类型。
+            # Keep the existing error type of the canonical implementation for isolated surrogate characters.
             pass
     return rfc8785.dumps(value)
 
 
 def asset_source_hash(snapshot: dict[str, Any]) -> str:
-    """对执行快照关键字段做规范哈希；authAdapters 按 versionId 排序后再纳入摘要计算。"""
+    """Canonically hash the key fields of the execution snapshot.
+
+    Sort authAdapters by versionId before including them in the digest.
+    """
     return hashlib.sha256(
         canonical_bytes(
             {

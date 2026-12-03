@@ -1,5 +1,6 @@
 /**
- * 对话中的提议展示服务器审核过的选择及原计划快照，回执则单独展示已完成的保存或派发结果。
+ * Proposals in the conversation show server-reviewed selections and the original plan snapshot, while receipts
+ * separately show completed save or dispatch results.
  */
 import { tx } from "../../../i18n/locale";
 import { Button } from "../../../components/Button";
@@ -42,7 +43,8 @@ const resourceKinds: Record<Extract<ProposalValue, { type: "SAVE_RESOURCE_DRAFT"
 };
 const list = (values: readonly string[]) => values.join(", ") || "—";
 
-// 原计划和新预览使用相同字段顺序，每列仅比较允许公开的计划数据，计划变量始终不在此表中出现。
+// The original plan and the new preview use the same field order; each column compares only plan data allowed to be
+// public, and plan variables never appear in this table.
 function fields(plan: Preview): Field[] {
     return [
         ["Plan name", plan.name],
@@ -57,7 +59,8 @@ function fields(plan: Preview): Field[] {
     ];
 }
 
-// 校验和发布共用被审阅的资源身份，只有持有相应证据或已发布版本的服务端消息才会展示这些标识。
+// Validation and publishing share the reviewed resource identity; these identifiers appear only in server messages
+// that carry the corresponding evidence or a published version.
 function resourceFields(
     value: Extract<ProposalValue | Receipt, { type: "VALIDATE_RESOURCE" | "PUBLISH_RESOURCE" }>,
 ): Field[] {
@@ -102,7 +105,8 @@ function selection(proposal: ProposalValue): Field[] {
     if (proposal.type === "TRIGGER_PLAN")
         return [...base, ["Build SHA", proposal.triggerInput?.buildSha], ["Reason", proposal.triggerInput?.reason]];
 
-    // 一次运行保留实际预选范围，客户端不把一组已发布用例展示成一个持久化套件或覆盖原计划。
+    // A run keeps the actual preselected scope; the client does not present a group of published cases as a persisted
+    // suite or overwrite the original plan.
     const run = proposal.selection;
     return [
         ...base,
@@ -115,7 +119,8 @@ function selection(proposal: ProposalValue): Field[] {
     ];
 }
 
-// 使用同一份定义列表布局展示待审阅值和回执，只在服务端提供了原值且与新值不同时标出计划变更。
+// Use the same definition-list layout to show pending-review values and receipts, marking a plan change only when the
+// server provides an original value that differs from the new one.
 function ReviewedFields({ rows }: { rows: Field[] }) {
     return (
         <dl>
@@ -145,7 +150,8 @@ function ReviewedFields({ rows }: { rows: Field[] }) {
 }
 
 /**
- * 预览不从回复字符串推断操作，按钮由已验证的提议类别及外部权限控制，每类操作都使用明确的动作名称。
+ * The preview does not infer operations from reply strings; buttons are controlled by the verified proposal category
+ * and external permissions, and each operation kind uses an explicit action name.
  */
 export function Proposal({
     proposal,
@@ -211,7 +217,9 @@ export function Proposal({
     );
 }
 
-// 新操作的回执保留原提案与已创建业务对象的区别，确认取消只说明请求已发出，最终执行状态由报告卡刷新。
+// Receipts for new operations preserve the distinction between the original proposal and the created business
+// object; a confirmation cancellation says only that the request was sent, and the report card refreshes the final
+// execution state.
 function ReceiptCard({ title, rows }: { title: string; rows: Field[] }) {
     return (
         <section className="vq-agent-card" aria-label={tx(title)}>
@@ -222,7 +230,8 @@ function ReceiptCard({ title, rows }: { title: string; rows: Field[] }) {
 }
 
 /**
- * 每轮保留业务回执，包括同一 Run 上不同的派发决定；运行状态与门禁再由去重的报告卡独立读取和更新。
+ * Each turn keeps its business receipt, including different dispatch decisions on the same Run; run status and the
+ * gate are then read and updated independently by the deduplicated report card.
  */
 export function ActionReceipt({ receipt }: { receipt: Receipt }) {
     if (receipt.type === "SAVE_RESOURCE_DRAFTS")

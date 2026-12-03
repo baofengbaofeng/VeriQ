@@ -1,6 +1,6 @@
 /**
- * 本文件是工作进程内的编译入口桥接模块：只加载钉选发行中的编译器：不接受 DSL 或包外路径选择编译器（
- * compile-entry/ASSET_VALIDATION_FAILED）。
+ * This file is the compile entry bridge module inside the worker, loading only the compiler in the pinned release and
+ * accepting no DSL or out-of-bundle path to choose the compiler (compile-entry/ASSET_VALIDATION_FAILED).
  */
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -50,7 +50,8 @@ else
             hash(canonicalBytes(compiler.projectConnectedSource(source))) !== hash(canonicalBytes(projected))
         )
             throw new Error("COMPILED_PROVENANCE_MISMATCH");
-        // 旧版已批准引擎可能不提供结构化诊断，因此仅调用其自带编译器；缺少诊断接口时不能伪造分析详情。
+        // An old approved engine may not provide structured diagnostics, so only its own compiler is called; when the
+        // diagnostics interface is missing, analysis details cannot be fabricated.
         if (typeof compiler.safeDiagnostics === "function") {
             diagnostics = compiler.safeDiagnostics(compiler.analyze(source).issues);
             if (diagnostics.length) throw new Error("ASSET_VALIDATION_FAILED");
@@ -102,7 +103,9 @@ else
         if (invocation.kind !== "VALIDATE" && invocation.localDraftCompile !== true)
             throw new Error("COMPILED_PROVENANCE_MISMATCH");
         const code = diagnostics?.[0]?.code ?? "COMPILATION_FAILED";
-        // 磁盘编译日志只写结构化错误码，避免保存可能含源码字面量、地址或凭据的原始异常和诊断文本。
+        // The disk compile log writes only the structured error code, avoiding saving raw exceptions and diagnostic
+        // text
+        // that may contain source literals, addresses, or credentials.
         await writeFile(join(root, "compiler.log"), `VeriQ compiler failed: ${code}\n`, {
             mode: 0o600,
         });

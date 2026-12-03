@@ -1,4 +1,7 @@
-"""按当前工作区授权核对供应商提出的资源与执行引用，固定审阅时的修订、来源和可确认动作。"""
+"""Check provider-proposed resource and execution references against workspace authorization.
+
+The revision, source, and confirmable action are fixed at review time.
+"""
 
 import json
 from hashlib import sha256
@@ -44,7 +47,10 @@ from srv.workspaces.services.access_orm import workspace_actor
 def require_permission(
     workspace: WorkspaceRow, employee: EmployeeRow, permission: Permission, *, write: bool = False
 ) -> None:
-    """根据当前成员身份和持久角色策略授权本次动作，涉及写操作时另行核对目标工作区处于活动状态。"""
+    """Authorize this action from the current membership and persisted role policy.
+
+    For write operations, the target workspace is separately checked to be active.
+    """
     scope = WorkspaceScope(workspace.business_id)
     Authorization.require(workspace_actor(employee.business_id, workspace), scope, permission)
     if write and workspace.archived:
@@ -60,7 +66,10 @@ def editable_resource(
     *,
     active: bool = True,
 ) -> ResourceRow:
-    """沿用编辑器的当前访问要求读取同一工作区的活动资源，在形成结构化提议前阻止越权引用。"""
+    """Read active resources in the same workspace using the editor's current access requirements.
+
+    Unauthorized references are blocked before a structured proposal is formed.
+    """
     require_permission(workspace, employee, permission, write=True)
     resource = (
         ResourceRow.objects.using(alias)
@@ -100,7 +109,10 @@ def resource_draft_proposal(
     value: object,
     context: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """在准备提议时验证替换文档、原草稿修订及直接引用，草稿写入由后来独立授权的确认阶段提交。"""
+    """Validate the replacement document, original draft revision, and direct references.
+
+    Draft writes are committed by a later, separately authorized confirmation stage.
+    """
     proposal = validate_draft_candidate(value, context)
     proposed = proposal["resource"]
     permission = (
@@ -132,7 +144,10 @@ def resource_batch_proposal(
     value: object,
     context: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """按实际展示的审阅次序分别核对每项草稿，拒绝同批重复的资源编号或键，以固定后续确认顺序。"""
+    """Check each draft separately in the displayed review order.
+
+    Duplicate resource IDs or keys in the batch are rejected to fix the later confirmation order.
+    """
     return {
         "type": RESOURCE_BATCH_ACTION,
         "items": [
@@ -150,7 +165,10 @@ def lifecycle_proposal(
     action: dict[str, Any],
     context: dict[str, Any],
 ) -> dict[str, Any]:
-    """校验提议冻结草稿修订及来源摘要，发布提议同时复核数据库作业、冻结清单及其受管回执。"""
+    """Validate the proposal's frozen draft revision and source hash.
+
+    Publish proposals also recheck the database job, frozen manifest, and managed receipt.
+    """
     _check_choice(action, context)
     identifier = action["resourceId"].lower()
     resource = editable_resource(
@@ -186,7 +204,10 @@ def lifecycle_proposal(
 
 
 def load_run(alias: str, workspace: WorkspaceRow, identifier: str) -> RunRow:
-    """以当前工作区与公开运行编号查询数据库事实，让后续诊断、变更提议和审计使用相同运行归属。"""
+    """Query database facts by current workspace and public run ID.
+
+    Later diagnostics, change proposals, and audit use the same run ownership.
+    """
     row = (
         RunRow.objects.using(alias)
         .filter(
@@ -207,7 +228,11 @@ def plan_proposal(
     value: dict[str, Any],
     context: dict[str, Any],
 ) -> dict[str, Any]:
-    """沿用先前投影中可见的计划标识和修订，按最新授权复核发布的资源版本、矩阵以及执行设备。"""
+    """Reuse plan IDs and revisions visible in the earlier projection.
+
+    Published resource versions, matrices, and execution devices are rechecked under current
+    authorization.
+    """
     plan = None
     if "planId" in value:
         if "previousPlan" in value or not any(p["id"] == value["planId"] for p in context["plans"]):
@@ -229,7 +254,11 @@ def repeat_selection(
     employee: EmployeeRow,
     run: RunRow,
 ) -> dict[str, Any]:
-    """核对已结束手动运行的原请求者和冻结指纹，恢复发布选择，并重新验证其依赖和当前设备资格。"""
+    """Check the finished manual run's original requester and frozen fingerprint.
+
+    The published selection is restored, and its dependencies and current device eligibility are
+    revalidated.
+    """
     if (
         run.state != "FINISHED"
         or run.trigger_kind != "MANUAL"
@@ -304,7 +333,11 @@ def run_operation_proposal(
     value: dict[str, Any],
     context: dict[str, Any],
 ) -> dict[str, Any]:
-    """记录本轮可见运行及原快照身份，重新运行提议另行复核发布选择，保证审阅内容能够实际执行。"""
+    """Record this turn's visible runs and original snapshot identity.
+
+    Rerun proposals separately recheck the published selection so reviewed content can actually
+    execute.
+    """
     identifier = value.get("sourceRunId")
     if not isinstance(identifier, str) or identifier.lower() not in {
         item["runId"] for item in context.get("runs", [])

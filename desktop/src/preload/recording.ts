@@ -12,8 +12,10 @@ import type {
 } from "../shared/recording";
 
 /**
- * 被测页面没有公开的 contextBridge。只有显式声明为普通业务数据的字段才能采集值，认证表单与凭证字段排除。
- * 页面脚本派发的事件不会成为录制步骤；标注时在捕获阶段拦截业务激活，记录时放行真实点击。
+ * The page under test has no public contextBridge. Only fields explicitly declared as ordinary business data may have
+ * values captured; authentication forms and credential fields are excluded. Events dispatched by page scripts never
+ * become recording steps; in annotation mode business activation is intercepted during capture, while recording lets
+ * real clicks through.
  */
 if (process.isMainFrame) {
     let current: RecordingArm | undefined;
@@ -302,7 +304,8 @@ if (process.isMainFrame) {
             return;
         }
         if (event.type === "click" && event instanceof MouseEvent && event.button === 0)
-            // 先提交可信点击，随后才放行页面默认导航，避免旧文档事件因 IPC 与导航乱序而被丢弃。
+            // First commit the trusted click, then allow the page's default navigation, so old-document events are not
+            // dropped because of IPC and navigation reordering.
             ipcRenderer.sendSync("veriq:recording-event", {
                 sessionId,
                 navigation,

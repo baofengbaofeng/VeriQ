@@ -82,8 +82,9 @@
 }
 
 /*
- * 会话线程在页面和桌面独立使用时预留导航空间，在抽屉里则直接继承剩余高度，输入框始终留在线程末端。
- * 只有消息区域滚动，因此最后一条消息及其操作无需为覆盖层计算额外留白。
+ * The conversation thread reserves navigation space when used standalone on the page and desktop, inherits
+ * the remaining height inside the drawer, and keeps the input box at the end of the thread.
+ * Only the message area scrolls, so the last message and its actions need no extra clearance for overlays.
  */
 .vq-agent-thread {
     display: flex;
@@ -341,7 +342,8 @@
     margin-inline: 16px;
 }
 /*
- * 附件提示和上传按钮放在同一组，底栏空间不足时允许操作区换行，附件组可伸缩以容纳说明文字。
+ * The attachment hint and upload button share one group; when the footer runs short on space the action
+ * area may wrap, and the attachment group can flex to fit the descriptive text.
  */
 .vq-agent-composer-footer {
     display: flex;
@@ -421,7 +423,8 @@
     min-width: 0;
 }
 /*
- * 宽屏侧栏的新建按钮在未显示键盘焦点时保持蓝底白字，紧凑会话布局继续使用工作区图标入口。
+ * On the wide sidebar the new-chat button keeps a blue fill and white text when keyboard focus is not
+ * shown, while the compact conversation layout continues to use the workspace icon entry.
  */
 .vq-agent .vq-agent-new-chat:where(:not(:focus-visible)) {
     border-color: var(--vq-button-fill, #465fff);
@@ -705,7 +708,8 @@
     line-height: 1.3;
 }
 /*
- * * Markdown 的相对字号继承了正文的缩量。补偿比例乘法的差值，使同一段内的标题和代码与正文统一缩小两像素。
+ * * Markdown's relative font sizes inherit the body text's reduction. The difference in the proportional
+ * * multiplication is compensated so headings and code in the same block shrink uniformly with the body by two pixels.
  */
 .vq-agent-md h1 {
     font-size: calc(1.25em + 0.25 * var(--vq-font-reduction, 0px));
@@ -1007,7 +1011,8 @@
 }
 
 /*
- * 窗口高度不超过七百像素时收紧桌面抽屉输入区和底栏的留白，为消息输入、附件提示和操作保留空间。
+ * When the window height is at most seven hundred pixels, tighten the padding of the desktop drawer input
+ * area and footer to reserve room for the message input, attachment hint, and actions.
  */
 @media (max-height: 700px) {
     .vq-sheet-body .vq-agent-composer {
@@ -1032,7 +1037,8 @@
 }
 
 /*
- * 会话菜单和重命名输入使用普通字重，菜单字号沿用控制台正文规格，避免把工作区表单的粗体带到会话操作。
+ * The conversation menu and rename input use the normal font weight; menu font size follows the console
+ * body specification, avoiding the workspace form's bold weight leaking into conversation actions.
  */
 .vq-agent-session-dropdown .vq-dropdown-item {
     font-size: var(--vq-console-text-size, 12px);

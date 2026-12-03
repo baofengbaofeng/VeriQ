@@ -1,1 +1,4 @@
-"""为项目 Django MySQL 后端提供统一的连接及游标诊断，沿用原生驱动和事务。"""
+"""Provide unified connection and cursor diagnostics for the project's Django MySQL backend, reusing the native driver.
+
+Transactions.
+"""

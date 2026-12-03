@@ -1,4 +1,4 @@
-"""映射由 Django 安装迁移建立的现行物理表。"""
+"""Map the current physical tables created by Django installation migrations."""
 
 from __future__ import annotations
 
@@ -8,7 +8,10 @@ from srv.core.models import AttributedRow, WorkspaceMetricRow
 
 
 class ResourceRow(AttributedRow):
-    """资源目录按工作区、类型和业务键区分逻辑资源，保留当前版本指针与幂等创建请求的摘要。"""
+    """The resource catalog distinguishes logical resources by workspace, kind, and business key.
+
+    It keeps the current version pointer and the digest of idempotent creation requests.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -22,13 +25,20 @@ class ResourceRow(AttributedRow):
     has_creation_request_hash: models.BooleanField[bool, bool] = models.BooleanField()
 
     class Meta(AttributedRow.Meta):
-        """资源目录的唯一业务编号提供版本、草稿与校验的共享引用，最新版本状态随目录行更新。"""
+        """The resource catalog's unique business ID provides the shared version, draft, and validation reference.
+
+        Latest-version state updates with the catalog row.
+        """
 
         db_table = "veriq_resources"
 
 
 class ResourceVersionRow(AttributedRow):
-    """发布版本保存工作区、父资源和冻结文档，连同草稿修订、校验回执与编译引擎组成可追溯来源。"""
+    """Published versions store workspace, parent resource, and frozen document.
+
+    Together with the draft revision, validation receipt, and compilation engine they form a
+    traceable source.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -52,13 +62,19 @@ class ResourceVersionRow(AttributedRow):
     document_json = models.JSONField()
 
     class Meta(AttributedRow.Meta):
-        """版本使用资源业务编号建立 ORM 关联，由既有物理表保留版本号、校验回执与发布者。"""
+        """Versions use the resource business ID for the ORM relation.
+
+        The existing physical table keeps the version number, validation receipt, and publisher.
+        """
 
         db_table = "veriq_resource_versions"
 
 
 class ResourceDraftRow(AttributedRow):
-    """草稿按工作区与父资源标识保存当前修订、可编辑文档及编辑员工，发布版本使用独立冻结投影。"""
+    """Drafts store the current revision, editable document, and editing employee by workspace and parent resource.
+
+    Published versions use a separate frozen projection.
+    """
 
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
     resource_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -68,13 +84,19 @@ class ResourceDraftRow(AttributedRow):
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
     class Meta(AttributedRow.Meta):
-        """草稿表按工作区和资源业务编号定位当前工作副本，编辑更新使用现行修订列协调并发写入。"""
+        """The draft table locates the current working copy by workspace and resource business ID.
+
+        Edit updates use the current revision column to coordinate concurrent writes.
+        """
 
         db_table = "veriq_resource_drafts"
 
 
 class ResourceDependencyRow(AttributedRow):
-    """记录同工作区发布版本之间的依赖边，源与目标各使用准确的版本业务编号，便于冻结依赖重放。"""
+    """Record dependency edges between published versions in the same workspace.
+
+    Source and target each use the exact version business ID, supporting frozen dependency replay.
+    """
 
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
     version: models.ForeignKey[ResourceVersionRow, ResourceVersionRow] = models.ForeignKey(
@@ -99,13 +121,16 @@ class ResourceDependencyRow(AttributedRow):
     dependency_version_id: str
 
     class Meta(AttributedRow.Meta):
-        """依赖表映射同一版本表上的源端与目标端关联，工作区一致性及物理外键由现行迁移定义。"""
+        """The dependency table maps source and target relations on the same version table.
+
+        Workspace consistency and physical foreign keys are defined by current migrations.
+        """
 
         db_table = "veriq_resource_dependencies"
 
 
 class ValidationReceiptRow(WorkspaceMetricRow):
-    """恢复来源列的存在性，公开逻辑编号仍以业务 UUID 为准。"""
+    """Restore the presence of source columns; public logical IDs still use business UUIDs."""
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     resource_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -132,21 +157,35 @@ class ValidationReceiptRow(WorkspaceMetricRow):
     has_server_compilation_id: models.BooleanField[bool, bool] = models.BooleanField()
 
     class Meta(WorkspaceMetricRow.Meta):
-        """将校验回执映射到唯一作业的既有物理行，可选设备、尝试和服务端编译来源沿用存在标志。"""
+        """Map the validation receipt to the existing physical row of a unique job.
+
+        Optional device, attempt, and server compilation sources use presence flags.
+        """
 
         db_table = "veriq_validation_receipts"
 
     @property
     def runtime_id(self) -> str | None:
-        """恢复设备校验来源的业务编号，校验回执以独立存在标志区分设备执行和其他来源的存储值。"""
+        """Restore the business ID of the device validation source.
+
+        Validation receipts use independent presence flags to distinguish device execution from
+        stored values of other sources.
+        """
         return self.runtime_id_value if self.has_runtime_id else None
 
     @property
     def attempt_id(self) -> str | None:
-        """按存在标志读出生成校验回执的具体尝试编号，发布复核可据此关联冻结修订与实际校验事实。"""
+        """Read the concrete attempt ID that produced the validation receipt according to presence flags.
+
+        Publish rechecks can then link the frozen revision to the actual validation fact.
+        """
         return self.attempt_id_value if self.has_attempt_id else None
 
     @property
     def server_compilation_id(self) -> str | None:
-        """从回执恢复可选服务端编译编号，发布复核可用此编号追溯编译记录和经过摘要核验的编译产物。"""
+        """Recover the optional server compilation ID from the receipt.
+
+        Publish rechecks use it to trace the compilation record and the digest-verified compilation
+        artifact.
+        """
         return self.server_compilation_id_value if self.has_server_compilation_id else None

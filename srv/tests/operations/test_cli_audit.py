@@ -1,4 +1,4 @@
-"""核对操作员命令结果的稳定记录和恢复目标保护。"""
+"""Verify stable records of operator command results and recovery-target protection."""
 
 from argparse import Namespace
 from unittest.mock import AsyncMock, Mock

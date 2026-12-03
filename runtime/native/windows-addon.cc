@@ -1,6 +1,8 @@
 /**
- * Windows Node-API 适配器只暴露本机私有管道、当前用户 ACL 与精确进程身份操作；阻塞内核 I/O 在工作线程执行，关闭事件取消
- * 全部重叠请求，JavaScript 回调通过受限生命周期的线程安全队列交付。
+ * The Windows Node-API adapter exposes only local private pipes, current-user ACL, and exact process
+ * identity operations. Blocking kernel I/O runs on worker threads, the close event cancels all
+ * overlapped requests, and JavaScript callbacks are delivered through a thread-safe queue with a
+ * bounded lifetime.
  */
 #include "windows-common.h"
 #include "windows-files.h"
@@ -15,8 +17,10 @@
 
 using namespace veriq;
 /**
- * 管道诊断只保留最近六十四条固定阶段事件和固定错误码，系统返回码在失败调用处采集；诊断队列不含端点、nonce、SID、帧内容
- * 或异常动态文本，读取后清空，不能影响既有授权检查和失败关闭路径。
+ * Pipe diagnostics keep only the most recent sixty-four fixed-phase events and fixed error codes, and
+ * system return codes are captured at the failing call. The diagnostic queue contains no endpoint,
+ * nonce, SID, frame content, or dynamic exception text, is cleared after reading, and cannot affect
+ * existing authorization checks and fail-closed paths.
  */
 struct PipeDiagnostic { const char* phase; std::string code; DWORD win32; DWORD checks; };
 static std::mutex diagnosticMutex;
@@ -103,8 +107,11 @@ static void verifyPeer(HANDLE pipe, bool server) {
     verifyPrivate(pipe);
 }
 /**
- * 写入完成后保留管道直到客户端读完完整响应并关闭自有连接，使用已有有界重叠读取观察真正的断管；停止事件即使早于提交也会
- * 取消该次操作，额外请求字节与其它错误均拒绝，不再依赖同步刷新线程的单次取消。
+ * After writing completes, the pipe is kept until the client reads the complete response and closes
+ * its own connection, using an existing bounded overlapped read to observe a real pipe break. A stop
+ * event also cancels that operation even if it arrives before commit; extra request bytes and other
+ * errors are rejected, and the code no longer relies on a single cancellation from a synchronous
+ * flush thread.
  */
 static void awaitResponseClose(HANDLE pipe, HANDLE stopped) {
     char extra = 0;
@@ -125,8 +132,10 @@ struct Session {
     explicit Session(HANDLE handle) : pipe(handle) { require(answered.valid(), "NATIVE_RESPONSE_EVENT_FAILED"); }
 };
 /**
- * 私有服务器在构造时取得唯一首实例，后续监听句柄在旧实例释放之前创建，防止名字出现无主窗口；并发连接数量和回调队列都有
- * 固定上限，已完成线程逐次回收，关闭后才释放线程安全回调引用。
+ * The private server obtains the unique first instance at construction, and later listening handles
+ * are created before the old instance is released, preventing an ownerless name window. Concurrent
+ * connection count and callback queue both have fixed caps, completed threads are reclaimed one at a
+ * time, and the thread-safe callback reference is released only after close.
  */
 class PipeServer : public Napi::ObjectWrap<PipeServer> {
     Handle stopped{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
@@ -192,8 +201,10 @@ class PipeServer : public Napi::ObjectWrap<PipeServer> {
             writeFrame(session->pipe.value, stopped.value, response, 5000);
             recordPhase("server.writeFrame.complete");
             /**
-             * 独立测试编译体可在实际响应进入管道后控制会话线程的调度，以观察关闭取消先于下一次系统调用的真实窗口；正式
-             * 目标不定义此宏，不生成测试调用，也不提供环境变量或普通导出启用它。
+             * The standalone test build may control session-thread scheduling after the actual
+             * response enters the pipe, to observe the real window in which close cancellation precedes
+             * the next system call. The official target does not define this macro, generates no test
+             * call, and exposes no environment variable or ordinary export to enable it.
              */
 #ifdef VERIQ_TEST_RESPONSE_WRITTEN
             VERIQ_TEST_RESPONSE_WRITTEN(name);
@@ -210,8 +221,10 @@ class PipeServer : public Napi::ObjectWrap<PipeServer> {
         if (DisconnectNamedPipe(session->pipe.value)) recordPhase("server.disconnect.complete");
         else recordFailure("server.disconnect", "NATIVE_PIPE_DISCONNECT_FAILED", GetLastError());
         /**
-         * JavaScript 可以长期保存旧回复函数，因此会话对象的共享引用不能继续占用已结束的管道实例；持有回复互斥锁后释放两
-         * 个真实句柄，确保此前获准的回复已结束且迟到回复不会访问回收的事件。
+         * JavaScript may retain an old reply function for a long time, so the session object's shared
+         * reference cannot keep occupying the ended pipe instance. After holding the reply mutex it
+         * releases the two real handles, ensuring earlier approved replies have finished and a late
+         * reply cannot access reclaimed events.
          */
         {
             std::lock_guard<std::mutex> lock(session->mutex);
@@ -263,8 +276,11 @@ class PipeServer : public Napi::ObjectWrap<PipeServer> {
         catch (...) { recordFailure(phase, "NATIVE_UNKNOWN_EXCEPTION"); SetEvent(stopped.value); }
     }
     /**
-     * 关闭同时覆盖正常实例和监听线程尚未构造的失败状态，先结束已有线程再释放实际获得的 TSFN 引用及首实例句柄；回调引用
-     * 只中止一次，未成功分配的对象不调用 Abort，部分构造不依赖未来 GC 才归还资源。
+     * Close covers both the normal instance and the failure state where the listening thread was not
+     * yet constructed, ending an existing thread first and then releasing the actually obtained TSFN
+     * reference and first-instance handle. The callback reference is aborted exactly once, a
+     * never-allocated object does not call Abort, and partial construction does not defer resource
+     * return to future GC.
      */
     void stop() {
         if (closed.exchange(true)) return;
@@ -280,8 +296,10 @@ class PipeServer : public Napi::ObjectWrap<PipeServer> {
     }
 public:
     /**
-     * 创建监听前分别记录实际获得的管道与线程安全回调所有权，线程构造失败必须在向 JavaScript 抛错前释放它们；正式对象与
-     * 测试注入都经过同一个异常清理分支，不把尚未启动线程误认为从未分配资源。
+     * Before creating the listener, record the actually obtained pipe and thread-safe callback
+     * ownership separately; thread construction failure must release them before throwing to
+     * JavaScript. Official objects and test injection both go through the same exception cleanup
+     * branch, so a not-yet-started thread is not mistaken for never-allocated resources.
      */
     explicit PipeServer(const Napi::CallbackInfo& info) : Napi::ObjectWrap<PipeServer>(info) {
         try {
@@ -294,8 +312,10 @@ public:
                 1);
             callbackOwned = true;
             /**
-             * 仅独立测试编译体在真实管道和回调分配后注入监听线程构造失败，普通构建不定义此宏且不生成故障调用；该阶段用
-             * 于验证部分构造的资源释放，不能成为运行时环境开关或正式模块导出。
+             * Only the standalone test build injects a listening-thread construction failure after
+             * real pipe and callback allocation; ordinary builds do not define this macro or generate
+             * fault calls. This phase verifies partial-construction resource release and must not
+             * become a runtime environment switch or official module export.
              */
 #ifdef VERIQ_TEST_FAIL_PIPE_LISTENER
             VERIQ_TEST_FAIL_PIPE_LISTENER();
@@ -305,8 +325,10 @@ public:
             error.what()).ThrowAsJavaScriptException(); }
     }
     /**
-     * 析构不能以监听线程是否可 join 推断此前是否分配过 TSFN 或首实例管道，失败构造和显式关闭后的对象都进入幂等清理；已
-     * 经释放的句柄和回调拥有标记阻止重复关闭与重复中止。
+     * Destruction cannot infer from whether the listening thread is joinable that a TSFN or
+     * first-instance pipe was previously allocated; both failed construction and explicitly closed
+     * objects enter idempotent cleanup. Already-released handles and callback ownership markers
+     * prevent duplicate close and duplicate abort.
      */
     ~PipeServer() { stop(); }
     Napi::Value close(const Napi::CallbackInfo& info) { stop(); return info.Env().Undefined(); }
@@ -315,8 +337,10 @@ public:
     }
 };
 /**
- * 客户端请求在 Node 工作池中执行并验证服务器真实用户身份与保护 ACL，采用独立读写截止时间和字节预算；只传递一帧请求和一
- * 帧响应，失败通过 Promise 拒绝返回而不重试业务命令或改变连接目标。
+ * Client requests execute in the Node worker pool and verify the server's real user identity and
+ * protected ACL, using independent read/write deadlines and byte budgets. Only one request frame and
+ * one response frame are passed; failure returns through Promise rejection without retrying a
+ * business command or changing the connection target.
  */
 class Request : public Napi::AsyncWorker {
     Napi::Promise::Deferred deferred;
@@ -363,8 +387,10 @@ static Napi::Value request(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 进程查询保留已打开句柄直到 SID、创建时间和信号状态读取完毕，只有内核明确报告 PID 不存在才返回空值；访问拒绝等不确定状
- * 态必须抛错，不能用于证明未知进程已经退出或释放隔离容量。
+ * Process queries keep the opened handle until SID, creation time, and signal state are read, and
+ * return null only when the kernel explicitly reports that the PID does not exist. An uncertain state
+ * such as access denial must throw and cannot be used to prove an unknown process exited or released
+ * isolation capacity.
  */
 static Napi::Value identity(const Napi::CallbackInfo& info) {
     try {
@@ -383,8 +409,10 @@ static Napi::Value identity(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 恢复停止同时持有守护和工作进程句柄核对当前 SID 与完整创建时间，再打开绑定二者及 nonce 的私有事件；独立真实字段不能跨
- * Attempt 拼接，此接口只请求现存 Job 所有者排空而不提供任意 PID 终止或成功回执。
+ * Resume-stop holds both the guardian and worker process handles, verifies the current SID and
+ * complete creation times, then opens the private event bound to both plus the nonce. Independent real
+ * fields cannot be spliced across Attempts; this interface only requests drainage by the existing Job
+ * owner and provides no arbitrary PID termination or success receipt.
  */
 static Napi::Value signalStop(const Napi::CallbackInfo& info) {
     try {
@@ -419,8 +447,9 @@ static Napi::Value signalStop(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 私有文件接口只把明确不存在映射为 Node 的 ENOENT，供首次配置创建处理；ACL、重解析与提交不确定性保留各自固定错误码，错
- * 误对象不附加配置内容或路径，也不把失败伪装成空数据。
+ * The private-file interface maps only an explicit absence to Node's ENOENT for first configuration
+ * creation. ACL, reparse, and commit uncertainty keep their own fixed error codes; the error object
+ * carries no configuration content or path and never disguises failure as empty data.
  */
 static Napi::Value fileFailure(const Napi::CallbackInfo& info, const NativeFailure& failure) {
     auto error = Napi::Error::New(info.Env(), failure.what());
@@ -431,8 +460,10 @@ static Napi::Value fileFailure(const Napi::CallbackInfo& info, const NativeFailu
     return info.Env().Undefined();
 }
 /**
- * SQLite 工厂只交付两个闭包并由它们共享一个真实祖先链拥有者，JavaScript 无法取得 HANDLE 或任意相对文件操作；原生校验、
- * 关闭和参数拒绝均使用现有固定错误映射，不在装载失败时回退普通 Node 文件访问。
+ * The SQLite factory delivers only two closures sharing one real ancestor-chain owner, and JavaScript
+ * cannot obtain a HANDLE or perform arbitrary relative file operations. Native validation, close, and
+ * argument rejection use the existing fixed error mapping and never fall back to ordinary Node file
+ * access on load failure.
  */
 static Napi::Value openPrivateSqliteDirectory(const Napi::CallbackInfo& info) {
     try {
@@ -462,8 +493,10 @@ static Napi::Value openPrivateSqliteDirectory(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 保留期清单先以固定数量、字符串与整数额度解析，再交给专用原生路径执行；摘要与正文只进入系统流式核验，不作为诊断输出，
- * 普通配置、Cookie 与保险库接口不因这些有限退休入口扩大额度。
+ * The retention manifest is first parsed under fixed count, string, and integer quotas and then handed
+ * to the dedicated native path. Digests and bodies enter only system streaming verification, never
+ * diagnostic output; ordinary configuration, Cookie, and vault interfaces do not gain quota from these
+ * bounded retirement entries.
  */
 static RetentionFile retentionFile(const Napi::Value& value) {
     require(value.IsObject() && !value.IsArray(), "NATIVE_RETENTION_ARGUMENTS_INVALID");
@@ -479,8 +512,9 @@ static RetentionFile retentionFile(const Napi::Value& value) {
     return {wide(item.Get("path").As<Napi::String>().Utf8Value()), static_cast<unsigned long long>(size), digest};
 }
 /**
- * 原始证据退休只接收已知报告描述符和固定后缀路径，缺失仍按原生真实 ENOENT 报告；其他 ACL、摘要、长度或关闭失败均不会被
- * 转成成功，也不产生全后代停止或物理擦除承诺。
+ * Raw evidence retirement accepts only a known report descriptor and fixed-suffix path, and an
+ * absence is still reported as a real native ENOENT. Other ACL, digest, length, or close failures are
+ * never turned into success, and no all-descendant stop or physical-erasure promise is made.
  */
 static Napi::Value retireEvidence(const Napi::CallbackInfo& info) {
     try {
@@ -492,8 +526,10 @@ static Napi::Value retireEvidence(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 缓存入口只接受一个 VeriQ bundles 根、一个 UUID 与其确定退休名和至多四千零九十八份摘要清单，实际递归严格拒绝额外成员；
- * 不导出任意删除句柄或权限修改方法，调用方仍必须持有档案所有权及 SQLite 空闲边界。
+ * The cache entry accepts only one VeriQ bundles root, one UUID with its deterministic retirement
+ * name, and a manifest of at most four thousand ninety-eight digests, and actual recursion strictly
+ * rejects extra members. It exports no arbitrary delete handle or permission-modification method;
+ * the caller must still hold profile ownership and the SQLite idle boundary.
  */
 static Napi::Value retireInventory(const Napi::CallbackInfo& info) {
     try {
@@ -512,8 +548,10 @@ static Napi::Value retireInventory(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 文件 ACL 入口只作用于当前用户拥有且整条祖先链无重解析点的对象，创建时即安装私有可继承目录权限；已有公共对象保持拒绝，
- * 不能借初始化路径把历史公开配置自动收紧并当成合法迁移。
+ * The file ACL entry applies only to objects owned by the current user with no reparse point anywhere
+ * in the ancestor chain, installing private inheritable directory permissions at creation. An existing
+ * public object stays rejected; the initialization path cannot quietly tighten a historically public
+ * configuration and call it a legitimate migration.
  */
 static Napi::Value privatePath(const Napi::CallbackInfo& info) {
     try {
@@ -525,8 +563,10 @@ static Napi::Value privatePath(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 私有新文件保持创建即独占和当前用户 DACL，写入与刷新都发生在已验证真实句柄上；普通接口不覆盖已有成员，配置替换使用下方
- * 独立有界入口，不能靠验证路径后再交回 JavaScript 重新打开完成。
+ * A new private file stays exclusive at creation with the current user's DACL, and writes and flushes
+ * happen on the verified real handle. The ordinary interface does not overwrite an existing member;
+ * configuration replacement uses the separate bounded entry below and cannot rely on re-validating a
+ * path and handing it back to JavaScript to reopen.
  */
 static Napi::Value writePrivate(const Napi::CallbackInfo& info) {
     try {
@@ -538,8 +578,9 @@ static Napi::Value writePrivate(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 私有读取最多返回一 MiB 的原始 Buffer，目录、文件 ACL 和字节大小都在本次实际句柄上检查；JSON 解析仍由配置层负责，不提
- * 供任意句柄、无限文件读取或遇到权限错误后的路径回退。
+ * Private reading returns at most a one-MiB raw Buffer, and the directory, file ACL, and byte size are
+ * all checked on this actual handle. JSON parsing remains the configuration layer's responsibility;
+ * no arbitrary handle, unbounded file read, or path fallback after a permission error is offered.
  */
 static Napi::Value readPrivateFile(const Napi::CallbackInfo& info) {
     try {
@@ -553,8 +594,10 @@ static Napi::Value readPrivateFile(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 替换入口只接受私有目录、正式成员名、宿主随机临时名和有界正文，原子提交由持有句柄的原生层完成；提交后刷新失败会明确抛
- * 出不确定性错误，上层不得因此重跑更新回调或声称原值已经回滚。
+ * The replacement entry accepts only a private directory, official member name, host random temporary
+ * name, and bounded body, and the native layer holding the handles performs atomic commit. A flush
+ * failure after commit explicitly throws an uncertainty error; the upper layer must not re-run the
+ * update callback or claim the original value rolled back.
  */
 static Napi::Value replacePrivate(const Napi::CallbackInfo& info) {
     try {
@@ -569,8 +612,10 @@ static Napi::Value replacePrivate(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 私有文件退休只接受一个经过父链与 ACL 校验的普通成员，实际删除由已持有文件句柄完成；只有系统明确不存在才映射为 ENOENT
- * ，不把访问拒绝当作成功，也不承诺物理擦除或断电目录持久化。
+ * Private file retirement accepts only one regular member that passed the parent-chain and ACL checks,
+ * and the actual deletion is performed by the already-held file handle. Only an explicit system
+ * absence maps to ENOENT; access denial is not treated as success, and no physical-erasure or
+ * power-loss directory persistence is promised.
  */
 static Napi::Value removePrivate(const Napi::CallbackInfo& info) {
     try {
@@ -582,8 +627,10 @@ static Napi::Value removePrivate(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 保险库扩展仅允许固定清单、恢复日志及随机记录成员，最大两兆字节承载原有一兆业务载荷的认证编码开销；通用配置入口继续保
- * 持一兆限制，拥有者、父链、真实句柄与原子提交规则完全复用而不放宽。
+ * The vault extension allows only fixed-manifest, recovery-log, and random-record members, with a
+ * two-megabyte maximum carrying the authentication encoding overhead of the existing one-megabyte
+ * business payload. The general configuration entry keeps its one-megabyte limit, and ownership,
+ * parent chain, real handle, and atomic-commit rules are fully reused without relaxation.
  */
 static void vaultMember(const std::wstring& path) {
     const FilePath parsed(path);
@@ -596,8 +643,10 @@ static void vaultMember(const std::wstring& path) {
         "NATIVE_VAULT_PATH_INVALID");
 }
 /**
- * 保险库读取固定为两兆字节上限并返回实际同句柄读取的字节，调用方不能传入更大额度或其他用途名称；普通配置读取及其原有测
- * 试保持原入口，从而不会因信封编码增加而扩大一般文件授权。
+ * Vault reading is fixed at a two-megabyte cap and returns bytes actually read through the same
+ * handle; the caller cannot pass a larger quota or another purpose name. Ordinary configuration reading
+ * and its existing tests keep the original entry, so envelope encoding growth does not expand general
+ * file authorization.
  */
 static Napi::Value readVaultFile(const Napi::CallbackInfo& info) {
     try {
@@ -611,8 +660,10 @@ static Napi::Value readVaultFile(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 保险库发布只增加固定用途密文的容量，不增加路径回退、任意原生操作或额外权限；同一父目录与源句柄完成刷新和重命名，既有
- * 提交不确定错误原样保留，由上层有限恢复日志处理。
+ * Vault publishing only increases capacity for fixed-purpose ciphertext and adds no path fallback,
+ * arbitrary native operation, or extra permission; the same parent directory and source handle perform
+ * flush and rename, and the existing commit-uncertainty error is preserved verbatim for the upper
+ * bounded recovery log.
  */
 static Napi::Value replaceVaultFile(const Napi::CallbackInfo& info) {
     try {
@@ -629,8 +680,9 @@ static Napi::Value replaceVaultFile(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 保险库记录退休保留固定名称和两兆字节上限，在已校验父链与文件句柄中设置删除标志；未知失败不能转换为不存在，也不会改用
- * Node 路径删除以绕过已有严格的拥有者检查。
+ * Vault record retirement keeps the fixed name and two-megabyte limit and sets the delete flag inside
+ * the verified parent chain and file handle. An unknown failure cannot become absence, and it never
+ * falls back to Node path deletion to bypass the existing strict ownership check.
  */
 static Napi::Value removeVaultFile(const Napi::CallbackInfo& info) {
     try {
@@ -644,8 +696,10 @@ static Napi::Value removeVaultFile(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * Cookie 退役入口仅接受本应用固定分区两个已知布局中的四个数据库成员，六十四兆上限只用于元数据核验而不读取秘密；父链、真
- * 实文件句柄、严格当前拥有者和无重解析规则全部沿用，未知错误不会转换为不存在。
+ * The Cookie retirement entry accepts only the four database members in the two known layouts of this
+ * application's fixed partition, and the sixty-four-megabyte cap serves metadata verification only and
+ * reads no secrets. The parent chain, real file handle, strict current owner, and no-reparse rules are
+ * all retained, and an unknown error is never converted to absence.
  */
 static Napi::Value privateCookieFile(const Napi::CallbackInfo& info) {
     try {
@@ -685,8 +739,10 @@ static Napi::Value privateCookieFile(const Napi::CallbackInfo& info) {
         return info.Env().Undefined(); }
 }
 /**
- * 诊断读取只能返回当前进程最近有界的固定错误记录并清空缓冲区，不接收文件路径或筛选表达式；测试在资源关闭后收集这些记录
- * 定位原生阶段，原始客户端断言与清理异常仍独立保留，不能被诊断替代。
+ * Diagnostic reading returns only the current process's recently bounded fixed error records and
+ * clears the buffer, accepting no file path or filter expression. Tests collect these records after
+ * resources close to locate the native phase; original client assertions and cleanup exceptions remain
+ * independently preserved and cannot be replaced by diagnostics.
  */
 static Napi::Value takePipeDiagnostics(const Napi::CallbackInfo& info) {
     try {

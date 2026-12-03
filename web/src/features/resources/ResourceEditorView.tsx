@@ -78,7 +78,8 @@ function DraftQuery(props: DraftLoaderProps) {
     const denied = draft.error instanceof ApiError && [401, 403, 404].includes(draft.error.status);
     const feedback = draft.error && <ErrorState error={draft.error} retry={() => void draft.refetch()} />;
     if (!draft.data || denied) return feedback ?? <p role="status">{tx("正在加载草稿 / Loading draft…")}</p>;
-    // 后台回读暂时失败时保留已有编辑器和刚输入的内容，重试区域置于编辑器之后，恢复回读也不会重置草稿。
+    // When a background re-read fails temporarily, keep the existing editor and just-entered content; place the
+    // retry area after the editor, and a recovered re-read does not reset the draft.
     return (
         <>
             <ResourceEditorView {...props} initial={draft.data} />
@@ -100,8 +101,10 @@ type ResourceEditorViewProps = {
 };
 
 /**
- * 单资源编辑器统一管理图形表单、JSON、修订恢复和版本历史，只有已保存的同一份草稿与匹配回执可参与发布。
- * AI 及桌面宿主仍通过 ResourceAdapter 获取草稿、不可变版本和只读生成源码，管理台样式可单独启用。
+ * The single-resource editor unifies graphical forms, JSON, revision restore, and version history; only the same
+ * saved draft and a matching receipt can participate in publishing.
+ * AI and the desktop host still obtain drafts, immutable versions, and read-only generated source through
+ * ResourceAdapter, and admin-console styling can be enabled separately.
  */
 export function ResourceEditorView(props: ResourceEditorViewProps) {
     return (
@@ -192,7 +195,8 @@ function ScopedResourceEditor({
         writable = !adapter.readOnly && resource.status !== "ARCHIVED" && editableRole(workspace, resource.kind);
     const canPublish = writable && hasWorkspacePermission(workspace, "publish");
     const publicationState = useRef({ canPublish, draft: saved, clean: !dirty && !jsonDirty });
-    // 发布跨越多个异步响应，以最新提交的权限和草稿状态阻断旧请求，同时让变化立即结束当前等待。
+    // Publishing spans several async responses; use the latest committed permission and draft state to block old
+    // requests, while a change immediately ends the current wait.
     useLayoutEffect(() => {
         const clean = !dirty && !jsonDirty;
         publicationState.current = { canPublish, draft: saved, clean };
@@ -215,9 +219,11 @@ function ScopedResourceEditor({
         !jsonDirty;
     const currentReceipt =
         receipt && validation && candidateIsCurrent && receiptMatchesCandidate(receipt, validation) ? receipt : null;
-    // 内容快照仅在实际编辑时改变，校验无需再解析一份完整的 JSON，界面状态变化不会重复处理大草稿。
+    // The content snapshot changes only on actual editing, so validation need not parse another full JSON copy, and
+    // UI state changes do not repeatedly process a large draft.
     const issues = useMemo(() => validateSchema(schemas[resource.kind], content.document), [resource.kind, content]);
-    // 字段提示只精确读取当前草稿引用的数据集版本，保持每个已选引用的授权边界，不加载整个工作区的资源或版本正文。
+    // Field hints read only the dataset versions referenced by the current draft, preserving each selected
+    // reference's authorization boundary without loading the whole workspace's resources or version bodies.
     const referenceIds =
         content.kind === "CASE"
             ? [
@@ -266,7 +272,8 @@ function ScopedResourceEditor({
                 ? false
                 : 1000,
     });
-    // 独立详情仅在同一个结果窗口渲染作业状态，读取失败暂停轮询，等待用户重试对应作业后再等待回执。
+    // The standalone detail renders job status in a single result window; a read failure pauses polling until the
+    // user retries the corresponding job, after which it waits for the receipt again.
     useEffect(() => {
         const dialog = validationDialog.current;
         if (!dialog || !validation || !candidateIsCurrent || signal.aborted) return;
@@ -290,7 +297,8 @@ function ScopedResourceEditor({
             dialog.update(<ValidationState job={sameJob} receipt={null} awaitingReceipt />);
         }
     }, [validation, candidateIsCurrent, signal, finishedJob, jobError, jobFetching, reloadJob, t]);
-    // 成功弹窗依赖已核对的回执；收到失败或取消的终态时仅发布一次结果，仍保留作业诊断供用户检查。
+    // The success dialog relies on a verified receipt; on a failed or cancelled terminal state, publish the result
+    // only once while keeping job diagnostics available for the user to inspect.
     useEffect(() => {
         if (
             !validation ||
@@ -317,7 +325,8 @@ function ScopedResourceEditor({
             if (waiting?.generation === validation.generation) waiting.reject(new Error(message));
             return;
         }
-        // 失败回执读取只在用户明确重试时重新发起，切换中英文或刷新同一终态都不会重复弹出失败对话框。
+        // Reissue a failed receipt read only on an explicit user retry; switching Chinese/English or refreshing the
+        // same terminal state does not repeatedly pop the failure dialog.
         const failed = reportedReceiptError.current;
         if (failed?.generation === validation.generation && failed.attempt === receiptRetry) return;
         const controller = new AbortController(),
@@ -439,7 +448,8 @@ function ScopedResourceEditor({
             : undefined;
     const importDataset = standaloneDatasetSource ? staticDataset : undefined;
     const v2Dataset = content.kind === "DATASET" && content.document.schemaVersion === "2.0";
-    // 远端草稿切换来源时回到有效的数据页签，源码按钮仅由当前页签决定，避免沿用离开源码时的模式。
+    // When the remote draft's source changes, return to a valid data tab; the source button is determined only by
+    // the current tab, avoiding the mode left behind when leaving the source view.
     const selectedDatasetTab = datasetTab === "import" && !importDataset ? "form" : datasetTab;
     const showJsonDraftActions = standaloneSourceEditor && selectedDatasetTab === "json";
     const showDatasetRowActions = standaloneDatasetSource && v2Dataset && selectedDatasetTab === "form";
@@ -448,7 +458,8 @@ function ScopedResourceEditor({
         if (next === "json" && !jsonDirty) discardBuffer();
         setMode(next);
     };
-    // 离开数据页签时保留编辑模式，回到 JSON 后继续使用尚未应用的缓冲区，以及与模式关联的编辑器生命周期。
+    // Leaving the data tab preserves the edit mode; after returning to JSON, keep using the not-yet-applied buffer
+    // and the editor lifetime associated with the mode.
     function activateDatasetTab(next: typeof datasetTab) {
         if (next === "form" || next === "json") activateMode(next);
         setDatasetTab(next);
@@ -462,7 +473,8 @@ function ScopedResourceEditor({
                 standalone
                 apply={(rows, fields) => {
                     if (!writable || busy) return;
-                    // 导入的字段和数据行同时写入草稿，再重建行控件，避免旧行的编辑状态套用到新导入的数据。
+                    // Write imported fields and data rows to the draft together, then rebuild row controls, avoiding
+                    // old rows' edit state carrying over to newly imported data.
                     invalidateValidation();
                     form.setValue(
                         "content.document",
@@ -482,7 +494,8 @@ function ScopedResourceEditor({
         discardBuffer();
         if (showJsonDraftActions) showSuccess(t("jsonDiscarded"));
     };
-    // 合法源码一次替换整个图形草稿，重建字段控件并清除旧校验回执，失败时保留原草稿和当前源码内容。
+    // Valid source replaces the entire graphical draft at once, rebuilds field controls, and clears old validation
+    // receipts; on failure, keep the original draft and the current source content.
     const applyJson = () => {
         try {
             const next: unknown = JSON.parse(buffer);
@@ -498,7 +511,8 @@ function ScopedResourceEditor({
             showFailure(requestErrorMessage(e));
         }
     };
-    // 图标按钮的可访问名称和悬停提示共用已有译文，源码只读或有写入任务时仍使用原生按钮的禁用语义。
+    // The icon button's accessible name and hover hint share existing translations; when the source is read-only or
+    // a write task is active, it still uses the native button's disabled semantics.
     const sourceAction = (label: string, icon: string, onClick: (event: MouseEvent<HTMLButtonElement>) => void) => (
         <Tooltip content={label}>
             <Button tone="ghost" size="compact" disabled={jsonActionsDisabled} aria-label={label} onClick={onClick}>
@@ -578,10 +592,12 @@ function ScopedResourceEditor({
             )}
         </>
     );
-    // 关闭等待窗口只结束页面观察，编译和写入的执行与取消仍由服务端管理，当前候选的回执匹配也继续执行。
+    // Closing the waiting window only ends page observation; the server still manages compilation and write execution
+    // and cancellation, and receipt matching for the current candidate also continues.
     const startFeedback = (message: string, trigger: HTMLButtonElement) =>
         showPending(message, { trigger, onClose() {} });
-    // 图形编辑与源码入口共用同一编译流程，先校验草稿状态，再跟踪与当前文档摘要和修订匹配的回执。
+    // The graphical editor and source entry share one compilation flow: first validate the draft state, then track
+    // the receipt matching the current document digest and revision.
     function compileDraft(event: MouseEvent<HTMLButtonElement>) {
         const feedback = standaloneSourceEditor
             ? startFeedback(t("preparingValidation"), event.currentTarget)
@@ -591,7 +607,8 @@ function ScopedResourceEditor({
             await queueDraftValidation(invalidateValidation(), feedback, signal);
         }, feedback);
     }
-    // 两种入口都用服务端预览锁定文档及编译输入，再把队列响应绑定到本地编译代次供统一轮询与核对。
+    // Both entries use the server preview to lock the document and compilation inputs, then bind the queue response
+    // to a local compilation generation for unified polling and verification.
     async function queueDraftValidation(
         generation: number,
         feedback: PendingOperation | undefined,
@@ -619,10 +636,12 @@ function ScopedResourceEditor({
             sourceHash: preview.sourceHash,
             engineVersion: preview.engineVersion,
             generation,
-            // 按发起编译时的入口决定回执展示，关闭等待窗口后切换页签也不会改变该次操作的显示范围。
+            // The entry used to start compilation decides receipt display; switching tabs after closing the waiting
+            // window does not change that operation's display scope.
         });
     }
-    // 发布保持一个等待操作；同一轮询核对回执后重读预览，其他会话改动草稿或引擎时不送出发布请求。
+    // Publishing keeps a single waiting operation; after the same poll verifies the receipt, re-read the preview,
+    // and if another session changed the draft or engine, do not send the publish request.
     async function waitForPublicationReceipt(feedback: PendingOperation, request: AbortSignal) {
         request.throwIfAborted();
         const generation = invalidateValidation();
@@ -662,7 +681,8 @@ function ScopedResourceEditor({
             if (validationDialog.current === feedback) validationDialog.current = null;
         }
     }
-    // 同一次点击在编译与发布之间保留写入锁，关闭等待框可阻止后续提交，已发出的发布仍由服务端处理。
+    // A single click keeps the write lock between compilation and publishing; closing the waiting dialog can
+    // prevent further submissions, while an already-issued publish is still handled by the server.
     function publishDraft(event: MouseEvent<HTMLButtonElement>) {
         if (!canPublish || busy || publicationRequest.current) return;
         const controller = new AbortController();
@@ -727,7 +747,9 @@ function ScopedResourceEditor({
                         setSaved(draft);
                         if (feedback) feedback.complete("success", t("saved"));
                         else showSuccess(t("saved"));
-                        // 列表与草稿的回读失败由查询区处理，写入回执已确认时不会再弹出相反的操作结果误导用户重试。
+                        // Read-back failures for the list and draft are handled by the query area; once a write
+                        // receipt is confirmed, no contradictory operation result is shown to mislead the user into
+                        // retrying.
                         void refresh();
                     }, feedback);
                 }}
@@ -815,7 +837,8 @@ function ScopedResourceEditor({
             </VersionSelectionScope>
         </fieldset>
     );
-    // 独立资源详情共用页签布局，字段持续挂载以保留未保存内容；仅当前内容页签显示草稿反馈和操作按钮。
+    // The standalone resource detail shares the tab layout, keeping fields mounted to preserve unsaved content; only
+    // the current content tab shows draft feedback and action buttons.
     function renderDraft(editor: ReactNode, active = true) {
         return (
             <FormProvider {...form}>

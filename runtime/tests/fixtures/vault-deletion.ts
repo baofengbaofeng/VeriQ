@@ -1,6 +1,8 @@
 /**
- * 真实系统凭据退休验收为本测试创建随机独立档案，通过正式消费者写入三种秘密用途后调用生产整体删除；所有 OS 观察均针对该
- * 档案的精确版本，finally 再读实际缺失事实，不能把内存夹具或 helper 退出当作系统服务删除完成
+ * Real system credential retirement acceptance creates a random standalone profile for this test, writes three
+ * secret purposes through formal consumers, then invokes production whole deletion; all OS observations target the
+ * exact version of that profile, and finally reads the actual absence facts, so an in-memory fixture or helper
+ * exit is not treated as completion of the system service deletion.
  * 。
  */
 import assert from "node:assert/strict";
@@ -12,8 +14,10 @@ import type { VaultKeyScope } from "../../src/credentials/backend.ts";
 import { updatePrivate } from "../../src/host/private-files.ts";
 
 /**
- * 调用者提供目标环境真实后端与本次独立目录，返回的有限事实不含密钥和业务载荷；测试保留本机退役与控制平台撤销的边界，真
- * 实系统密钥清理无论主断言是否成功都必须执行并核验结果。
+ * The caller supplies the target environment's real backend and this run's standalone directory, and the limited
+ * facts returned contain no keys or business payloads; the test preserves the boundary between local retirement
+ * and control-platform revocation, and real system secret cleanup must run and have its result verified
+ * regardless of whether the main assertion succeeds.
  */
 export async function verifyCredentialDeletion(directory: string, options: CredentialOptions) {
     const profile = new CredentialProfile(directory, options);

@@ -1,11 +1,13 @@
 /**
- * Agent 的展示确认只从当前浏览器真正可见且已完成的回复产生，关闭抽屉与切换上下文会取消未完成回执。
+ * The Agent's display acknowledgement is produced only from replies that are genuinely visible and completed in the
+ * current browser; closing the drawer and switching context cancel unfinished receipts.
  */
 import { useEffect, useRef, type RefObject } from "react";
 import type { AgentNotificationTarget } from "../../notifications/model";
 
 /**
- * 每个线程独立跟踪已确认轮次。重新分页与滚出可见区不会重复确认，失败后可随下一次实际可见性变化重试。
+ * Each thread tracks acknowledged turns independently. Re-paging and scrolling out of the visible area do not
+ * re-acknowledge, and after a failure a retry can occur on the next actual visibility change.
  */
 export function useAgentReplyVisibility({
     messages,
@@ -31,7 +33,8 @@ export function useAgentReplyVisibility({
         const visible = new Set<HTMLElement>();
         const observed = new Set<HTMLElement>();
 
-        // 页面有焦点且正文经过浏览器视口与各滚动容器裁剪后才发确认，被模态窗口遮蔽的回复等待焦点回到对话。
+        // Confirm only after the page has focus and the body has been clipped by the browser viewport and each scroll
+        // container; a reply obscured by a modal waits for focus to return to the conversation.
         function confirmVisible() {
             if (document.visibilityState !== "visible" || !document.hasFocus() || active.aborted || !acknowledge)
                 return;
@@ -54,7 +57,8 @@ export function useAgentReplyVisibility({
             }
             confirmVisible();
         });
-        // 只在回复节点增删或从运行中变为完整时更新观察目标，续页和新回复不取消前一条正在提交的展示回执。
+        // Update observation targets only when reply nodes are added/removed or a running reply becomes complete;
+        // pagination and new replies do not cancel the previous submission's display receipt.
         function reconcile() {
             if (!container) return;
             const nodes = new Set(container.querySelectorAll<HTMLElement>("[data-agent-reply]"));

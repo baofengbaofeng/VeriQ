@@ -1,6 +1,8 @@
 /**
- * AI 页独立 i18next 实例（命名空间 ai），中英词条覆盖 Provider、预算与生成诊断文案。fallbackLng 为 en。
- * 初始语言跟随已校验偏好或浏览器语言；与资源编辑器的 editorI18n 分离以免键冲突。
+ * Independent i18next instance for the AI page (namespace ai); its Chinese/English entries cover Provider, budget,
+ * and generation diagnostics copy. fallbackLng is en.
+ * The initial language follows the validated preference or the browser language; it is separate from the resource
+ * editor's editorI18n to avoid key collisions.
  */
 
 import i18next, { type i18n } from "i18next";
@@ -266,8 +268,8 @@ const zh: typeof en = {
     next: "下一页",
 };
 /**
- * 已 init 的 i18next 实例，供 AiPage 的 useTranslation('ai', { i18n: aiI18n }) 使用。initImmediate 关闭时仍同步注册资
- * 源包，避免首屏闪英文。
+ * The initialized i18next instance, used by AiPage's useTranslation('ai', { i18n: aiI18n }). With initImmediate off,
+ * the resource bundle is still registered synchronously, avoiding a flash of English on the first screen.
  */
 export const aiI18n: i18n = i18next.createInstance();
 void aiI18n.use(initReactI18next).init({

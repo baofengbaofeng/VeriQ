@@ -10,7 +10,9 @@ import { create } from "tar";
 import { validateSchema, type ApprovedEngineInventoryV1 } from "@veriq/contracts";
 
 /**
- * 每个场景创建私有且可独立清理的选择测试库存，真实文件摘要必须通过正式装载器；归档只含包清单，不代表可执行引擎验收。
+ * Each scenario creates a private selection test inventory that can be cleaned up independently, and real file
+ * digests must pass the formal loader; the archive contains only a package manifest and does not represent
+ * executable engine acceptance.
  */
 async function inventoryFixture(run: (root: string, inventory: ApprovedEngineInventoryV1) => Promise<void>) {
     const root = await mkdtemp(join(tmpdir(), "veriq-cli-engine-"));
@@ -53,7 +55,9 @@ async function inventoryFixture(run: (root: string, inventory: ApprovedEngineInv
 }
 
 /**
- * 子进程直接运行源码命令并使用必定不存在的浏览器路径，输出超限或超时立即终止；等待关闭另设上限，避免清理依赖悬挂管道。
+ * The child process runs the source command directly with a guaranteed-nonexistent browser path, and terminates
+ * immediately on output overflow or timeout; waiting for close has its own limit to avoid cleanup depending on a
+ * dangling pipe.
  */
 async function startSource(t: TestContext, root: string, inventory: unknown) {
     await writeFile(join(root, "inventory.json"), JSON.stringify(inventory), { mode: 0o600 });
@@ -128,7 +132,9 @@ async function startSource(t: TestContext, root: string, inventory: unknown) {
 }
 
 /**
- * 源码登记使用现有零点一身份，启动必须选中相同批准库存才进入真实自检；缺失浏览器仍应失败关闭，不声明设备或执行已就绪。
+ * Source enrollment uses the existing 0.1 identity, and startup must select the same approved inventory before
+ * entering the real self-check; a missing browser should still fail closed and must not declare the device or
+ * execution ready.
  */
 test("source CLI selects approved 0.1.0 before missing-browser doctor refusal", async (t) => {
     await inventoryFixture(async (root, inventory) => {
@@ -139,7 +145,9 @@ test("source CLI selects approved 0.1.0 before missing-browser doctor refusal", 
 });
 
 /**
- * 运维目录即使只批准旧错误常量也不能被自动选择，源码身份必须精确匹配零点一条目；此拒绝发生在浏览器或设备凭据访问之前。
+ * An operations directory must not be selected automatically even if it approves only an old wrong constant; the
+ * source identity must exactly match the 0.1 entry, and this rejection happens before browser or device credential
+ * access.
  */
 test("source CLI refuses inventory approving only 1.0.0", async (t) => {
     await inventoryFixture(async (root, inventory) => {
@@ -153,7 +161,9 @@ test("source CLI refuses inventory approving only 1.0.0", async (t) => {
 });
 
 /**
- * 正确源码版本也必须经过完整结构校验，未知属性不能被选中条目或浏览器故障掩盖；测试只改变库存数据而不替换正式验证过程。
+ * Even a correct source version must pass full structural validation, and an unknown property must not be masked by
+ * the selected entry or a browser fault; the test changes only inventory data and does not replace the formal
+ * verification process.
  */
 test("source CLI refuses invalid inventory schema", async (t) => {
     await inventoryFixture(async (root, inventory) => {
@@ -164,7 +174,9 @@ test("source CLI refuses invalid inventory schema", async (t) => {
 });
 
 /**
- * 已批准条目的文件字节变化时必须保留摘要拒绝，不能因为源码版本一致就直接调用自检；清单继续记录修改前的真实文件摘要。
+ * When the file bytes of an approved entry change, digest rejection must be preserved and the self-check must not be
+ * invoked directly just because the source version matches; the manifest continues to record the real file digest
+ * from before modification.
  */
 test("source CLI refuses changed approved file bytes", async (t) => {
     await inventoryFixture(async (root, inventory) => {

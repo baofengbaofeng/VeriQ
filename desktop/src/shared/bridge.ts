@@ -5,8 +5,9 @@ import type { CloudOperation } from "./operations.generated";
 type S = PlatformComponents["schemas"];
 
 /**
- * 公开桌面状态只包含可显示的配置、会话摘要与后台事实，目录路径和设备凭证不属于这个接口；每个窗口获得的工作区选择都由宿
- * 主确认，而不是以客户端角色字段授权。
+ * Public desktop state contains only displayable configuration, session summaries, and Agent facts; directory paths
+ * and device credentials are not part of this interface. Every window's workspace selection is confirmed by the host
+ * rather than authorized by a client role field.
  */
 export interface DesktopState {
     sourceWorkbench?: true;
@@ -32,8 +33,9 @@ export interface DesktopState {
     };
 }
 /**
- * 后台状态是持久执行信息的无密钥投影，上传失败保留错误和 PENDING 状态以支持显式重试；进程版本与 pid 用于诊断独立运行，
- * 不给 renderer 发送操作系统控制能力。
+ * Agent state is a keyless projection of persistent execution information; upload failures retain the error and
+ * PENDING state to support explicit retry. Process version and pid are used to diagnose the standalone run and do not
+ * give the renderer operating-system control capabilities.
  */
 export interface AgentState {
     node: string;
@@ -60,8 +62,9 @@ export type HistoryRow = {
     uploadError: string | null;
 };
 /**
- * 本机操作集合逐项枚举业务参数，包、Run 与制品只能通过标识引用；任意 URL、文件路径、请求头和进程参数不在协议内，秘密只
- * 能按已验签的凭证引用写入而不能读回。
+ * The local operation set enumerates business parameters item by item, and bundles, Runs, and artifacts can only be
+ * referenced by identifier; arbitrary URLs, file paths, headers, and process arguments are outside the protocol, and
+ * secrets can only be written against a signature-verified credential reference, never read back.
  */
 export type LocalOperation =
     | import("./local-query").LocalRead
@@ -113,12 +116,14 @@ export type LocalOperation =
     | { operation: "cancel" | "upload"; runId: string }
     | { operation: "cancel"; startupId: string };
 /**
- * DesktopBridge 是 preload 唯一公开能力集合，云端流逐块拉取且能够取消；原始证据只能请求宿主确认后保存或查看，renderer
- * 不接触 Cookie、设备 token 或明文保险库内容。
+ * DesktopBridge is the sole public capability set exposed by preload; cloud streams are pulled chunk by chunk and
+ * can be cancelled. Raw evidence can only be saved or viewed after the host confirms, and the renderer never touches
+ * Cookies, device tokens, or plaintext vault contents.
  */
 export interface DesktopBridge {
     /**
-     * 录制仅以工作区内已发布环境为网络授权，目标页面与可信编辑工作区通过独立进程和临时会话隔离。
+     * Recording authorizes network access only through a published environment in the workspace, and the target page
+     * and trusted editing workspace are isolated by a separate process and temporary session.
      */
     recordingOpen(input: RecordingOpen): Promise<{ sessionId: string }>;
     recordingPreview(
@@ -143,45 +148,56 @@ export interface DesktopBridge {
     recordingClose(sessionId: string): Promise<void>;
     recordingEvents(listener: (event: RecordingEvent) => void): () => void;
     /**
-     * 读取员工会话与后台的无密钥状态投影，后台不可达独立返回诊断；公开状态不隐式启动执行，也不能替代服务端实时授权。
+     * Reads the keyless state projection of the employee session and Agent, returning diagnostics independently when
+     * the Agent is unreachable; public state does not implicitly start execution and cannot replace live server
+     * authorization.
      */
     state(): Promise<DesktopState>;
     /**
-     * 保存经宿主校验的控制 Origin 与无凭证代理配置，只影响后续明确连接的目的地；配置变更须遵守已有设备绑定约束，不能借
-     * 设置表单把执行令牌转发至另一个平台。
+     * Saves the host-validated control Origin and a credential-free proxy configuration, affecting only destinations
+     * that are explicitly connected later; configuration changes must obey existing device binding constraints, and the
+     * settings form cannot be used to forward an execution token to another platform.
      */
     configure(origin: string, proxy: string): Promise<void>;
     /**
-     * 启动系统浏览器完成 OAuth PKCE 授权，仅返回用户摘要与到期时间；口令在授权服务输入，访问与刷新令牌不进入渲染器。
+     * Starts the system browser to complete OAuth PKCE authorization and returns only the user summary and expiry
+     * time; passwords are entered at the authorization service, and access and refresh tokens never enter the renderer.
      */
     login(): Promise<{ user: S["UserDTO"]; expiresAt: string }>;
     /**
-     * 撤销平台员工会话与上游授权并清除宿主刷新材料及旧流，设备登记仍是独立身份，已开始的本机业务沿用其执行生命周期。
+     * Revokes the platform employee session and upstream authorization, clears host refresh material and old
+     * streams; device enrollment remains a separate identity, and local business already started follows its
+     * execution lifecycle.
      */
     logout(): Promise<void>;
     loginCancel(): Promise<void>;
     /**
-     * 列举当前普通登录用户实际可访问的工作区，不从本地签名包列表推导远程成员权限；选择某个条目前宿主仍会再次检查该工作
-     * 区，因此列表缓存不能作为访问凭证。
+     * Lists workspaces actually accessible to the currently signed-in ordinary user, without deriving remote membership
+     * from a local signed-package list; the host still re-checks the workspace before an item is selected, so the list
+     * cache cannot serve as an access credential.
      */
     workspaces(query?: import("./local-query").PageQuery): Promise<S["WorkspaceDTOPageEnvelope"]["data"]>;
     /**
-     * 请求宿主切换当前云端工作区并返回重新检查后的成员视图，旧报告订阅随作用域撤销；参数只包含 UUID，调用方不能提交角
-     * 色或凭证字段来扩张自己的权限。
+     * Asks the host to switch the current cloud workspace and returns the re-checked membership view; old report
+     * subscriptions are revoked with the scope. Parameters contain only UUIDs, and callers cannot submit role or
+     * credential fields to expand their own permissions.
      */
     select(workspaceId: string): Promise<S["WorkspaceDTO"]>;
     /**
-     * 发送生成白名单中的有限云端业务操作，主进程重新验证名称、参数、正文与工作区；返回 unknown 迫使消费端使用对应业务
-     * DTO，类型声明本身不承诺未经检查的数据可信。
+     * Sends a limited cloud business operation from the generated allowlist, and the main process re-validates the
+     * name, parameters, payload, and workspace. Returning unknown forces consumers to use the corresponding business
+     * DTO; the type declaration itself makes no promise that unchecked data is trusted.
      */
     cloud(operation: CloudOperation): Promise<unknown>;
     /**
-     * 仅允许宿主原生保存已经授权的 CI XML，调用方不能指定目标文件路径或取得原始网络响应与认证信息。
+     * Only permits the host to natively save authorized CI XML; callers cannot specify the target file path or obtain
+     * the raw network response and authentication information.
      */
     saveDownload(operation: CloudOperation): Promise<void>;
     /**
-     * 发送有限本机业务命令给独立 Node Agent，资源通过已登记标识引用并再次检查归属；此入口不公开宿主专用原始证据命令，
-     * 也不接受任意文件路径或可执行程序参数。
+     * Sends a limited local business command to the standalone Node Agent, and resources are referenced by registered
+     * identifiers with ownership checked again; this entry does not expose host-only raw evidence commands and does not
+     * accept arbitrary file paths or executable arguments.
      */
     local(operation: LocalOperation): Promise<unknown>;
     recordingDraft(
@@ -194,23 +210,27 @@ export interface DesktopBridge {
     ): Promise<unknown>;
     localTable(command: import("./local-query").TableCommand): Promise<unknown>;
     /**
-     * 申请一个绑定当前会话和工作区的报告流句柄，宿主会同时计算等待连接与已打开流的名额；返回标识仅用于后续拉取和关闭，
-     * 不能用于建立另一个地址的网络连接。
+     * Requests a report stream handle bound to the current session and workspace, and the host counts both pending
+     * connections and open streams; the returned identifier is only for subsequent pulls and close, and cannot be used
+     * to establish a network connection to another address.
      */
     streamOpen(operation: CloudOperation): Promise<string>;
     /**
-     * 从已持有的流读取下一块有界字节并显式报告结束，背压来自页面的拉取节奏；会话切换或关闭后旧标识立即失效，不允许用同
-     * 一标识继续读取之前工作区的数据。
+     * Reads the next bounded chunk from an already held stream and explicitly reports completion, with backpressure
+     * driven by the page's pull cadence; after a session switch or close the old identifier becomes invalid at
+     * once, and the same identifier may not continue reading data from the previous workspace.
      */
     streamPull(id: string): Promise<{ done: boolean; bytes?: Uint8Array }>;
     /**
-     * 显式释放当前宿主持有的流句柄，重复关闭已结束的流保持幂等并取消底层 reader；组件卸载和请求取消都调用此方法，不需
-     * 要向 renderer 暴露网络连接对象。
+     * Explicitly releases a stream handle held by the host; closing an already finished stream remains idempotent and
+     * cancels the underlying reader. Component unmount and request cancellation both call this method, with no need to
+     * expose the network connection object to the renderer.
      */
     streamClose(id: string): Promise<void>;
     /**
-     * 为指定 Run、Attempt 和制品请求原生保存或查看，主进程先完成本机确认及当前归属检查；页面只表达固定动作而不能选择读
-     * 取路径，原始字节也不会作为调用返回值泄露。
+     * Requests native save or view for the specified Run, Attempt, and artifact, with the main process first completing
+     * local confirmation and the current ownership check; the page expresses only a fixed action and cannot choose a
+     * read path, and raw bytes are not leaked through the call return value.
      */
     artifact(input: {
         local: boolean;
@@ -220,18 +240,21 @@ export interface DesktopBridge {
         action: "save" | "trace" | "preview";
     }): Promise<void>;
     /**
-     * 明确区分收起窗口、退出界面与停止后台三种生命周期请求，破坏性或有活动执行的操作由宿主确认；退出 UI 不意味着取消
-     * Run，停止成功须等待独立后台真实收尾。
+     * Clearly distinguishes hiding the window, quitting the UI, and stopping the Agent as three lifecycle requests,
+     * with destructive or active-execution operations confirmed by the host; quitting the UI does not mean cancelling a
+     * Run, and a successful stop must wait for the standalone Agent to actually finish.
      */
     lifecycle(action: "hide" | "quit" | "stop"): Promise<void>;
     /**
-     * 请求操作系统打开当前可信档案目录供用户自行查看，路径由宿主配置决定且不接受页面参数；这不是通用文件浏览器接口，页
-     * 面不能借此读取文件内容或指定可执行程序。
+     * Asks the operating system to open the current trusted profile directory for the user to inspect, with the path
+     * determined by host configuration and no page parameters accepted; this is not a general file browser interface,
+     * and the page cannot use it to read file contents or specify an executable.
      */
     directory(): Promise<void>;
     /**
-     * 人工升级入口只打开宿主文件选择器并核验签名清单与原生安装器，页面不能选择可执行路径或跳过空闲门禁；成功后退出 UI
-     * 并展示暂存安装文件，用户数据与旧版恢复材料保持外置保留。
+     * The manual update entry only opens the host file picker and verifies the signature manifest and native installer;
+     * the page cannot choose an executable path or skip the idle gate. On success the UI exits and shows the staged
+     * installation file, while user data and old-version recovery material remain externally retained.
      */
     installUpdate(): Promise<void>;
 }

@@ -12,11 +12,16 @@ import { agentEnvironment } from "../installation/agent-environment";
 import type { DesktopRelease } from "@veriq/runtime/desktop-installation";
 
 /**
- * 人工更新包把原生安装器的精确摘要、目标、兼容旧版与数据格式放在发布者 Ed25519 签名正文中，回滚同样必须明确声明来源版
- * 本；安装器路径只允许同目录单个文件名，页面不能提供任意可执行路径。签名信任根来自当前安装包资源，
- * 未配置时拒绝更新而不从网络自举公钥。profileFormat 必须保持已支持的数据格式，不实施未经迁移设计的数据降级。
- * compatibleEngineVersions 明确保留当前历史所需引擎兼容性，安装后仍需独立检查旧包可执行。
- * 原生签名与发布者清单签名分别校验，Linux 使用发布者签名覆盖整个 deb 字节。
+ * A manual update package places the exact installer digest, target, compatible old versions, and data format in the
+ * publisher's Ed25519-signed payload, and rollback must likewise declare an explicit source version; the installer path
+ * permits only a single file name in the same directory, and the page cannot provide an arbitrary executable path. The
+ * signature trust root comes from the current installation package resources, and when unconfigured updates are
+ * refused rather than bootstrapping a public key from the network. profileFormat must stay at a supported data format,
+ * and no data downgrade without a migration design is performed.
+ * compatibleEngineVersions explicitly preserves the engine compatibility needed by current history, and old packages
+ * must still be separately checked for executability after installation.
+ * Native signatures and publisher manifest signatures are verified separately, and on Linux the publisher signature
+ * covers the entire deb bytes.
  */
 export interface DesktopUpdate {
     schemaVersion: 1;
@@ -33,10 +38,14 @@ export interface DesktopUpdate {
 }
 
 /**
- * 原始 base64 正文直接参与标准 Ed25519 验签而不经过可歧义的重新序列化，验签完成后才解释业务字段；未知字段及非法编码一
- * 律拒绝，签名有效也不能扩大到其它应用、架构或任意文件扩展名。fromVersions
- * 是显式迁移与回滚授权，不能单凭版本字符串大小就推断兼容。当前版本重复安装会拒绝，避免把一次检查成功当成可无限重放的升
- * 级操作。所有列表和大小均有固定预算，签名者配置错误也不能让本地消费无界材料。
+ * The raw base64 payload participates directly in standard Ed25519 verification without ambiguous re-serialization,
+ * and business fields are interpreted only after verification succeeds; unknown fields and invalid encodings are
+ * always rejected, and a valid signature cannot expand to other applications, architectures, or arbitrary file
+ * extensions. fromVersions is an explicit migration and rollback authorization, and compatibility cannot be
+ * inferred from version string magnitude alone. Reinstalling the current version is rejected, avoiding treating one
+ * successful check as an infinitely replayable upgrade operation. All lists and sizes have fixed budgets, and a
+ * signer configuration error
+ * cannot make local consumption unbounded.
  */
 export function verifyUpdateEnvelope(bytes: Uint8Array, release: DesktopRelease): DesktopUpdate {
     if (!release.updatePublicKeyPem) throw new Error("DESKTOP_UPDATE_KEY_UNCONFIGURED");
@@ -52,11 +61,13 @@ export function verifyUpdateEnvelope(bytes: Uint8Array, release: DesktopRelease)
     )
         throw new Error("DESKTOP_UPDATE_MANIFEST_INVALID");
     /**
-     * base64 必须是标准可逆编码且签名恰为 Ed25519 的六十四字节，避免宽松解码容忍多种封套拼写造成审阅与实际验签材料不同
-     * ；验签采用 payload 原始字节，不经过字段排序或 JSON 规范化转换。不从封套接收公钥，
-     * 当前安装的发布者配置才是唯一信任根。签名失败发生在解析 installer 字段之前，不访问任何待安装路径。JSON 的 UTF8 解
-     * 码采用 fatal，非法编码不会静默替换为其它文本。所有错误保持有限分类，
-     * 签名正文与密钥不进入诊断日志。
+     * base64 must be standard reversible encoding and the signature exactly Ed25519's sixty-four bytes, preventing a
+     * lenient decoder from tolerating multiple envelope spellings that differ between review and the material actually
+     * verified; verification uses the raw payload bytes without field sorting or JSON normalization. The public key is
+     * not received from the envelope, and the publisher configuration of the current installation is the only trust
+     * root. Signature failure occurs before parsing installer fields and does not access any pending installation
+     * path. JSON UTF8 decoding is fatal, so invalid encoding is not silently replaced with other text. All errors keep
+     * a limited classification, and signed payloads and keys never enter diagnostic logs.
      */
     const payload = Buffer.from(envelope.payload, "base64"),
         signature = Buffer.from(envelope.signature, "base64");
@@ -87,11 +98,16 @@ export function verifyUpdateEnvelope(bytes: Uint8Array, release: DesktopRelease)
         values.length <= 100 &&
         values.every((value) => typeof value === "string" && /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(value));
     /**
-     * 安装载体按当前原生目标固定扩展名，完整文件名只能是同目录可移植单组件；来源版本、数据格式与当前引擎同时构成兼容门
-     * 槛，回滚方向不会取消这些条件或允许任意数据库降级。此首版入口只更新桌面壳并保持相同执行引擎。
-     * 发布者必须明确列出当前来源版本，而不是由客户端比较版本大小猜测兼容。安装器大小限制四 GiB，防止误把无关大文件作为
-     * 本机安装材料。nativeSigner 的有限字符集合允许证书主体或指纹，但禁止命令控制字符。
-     * 安装清单允许升级和回滚，当前版本重放仍明确拒绝。
+     * The installation carrier fixes the extension by the current native target, and the complete file name must be a
+     * portable single component in the same directory; source versions, data format, and the current engine together
+     * form the compatibility threshold, and the rollback direction does not cancel these conditions or allow arbitrary
+     * database downgrade. This first-version entry updates only the desktop shell and keeps the same execution engine.
+     * The publisher must explicitly list the current source version rather than letting the client guess compatibility
+     * by comparing version magnitude. The installer size is limited to four GiB, preventing an unrelated large file
+     * from being mistakenly used as local installation material. nativeSigner's limited character set allows a
+     * certificate subject or fingerprint but forbids command control characters.
+     * The installation manifest permits upgrade and rollback, while replaying the current version is still explicitly
+     * rejected.
      */
     const extension = release.platform === "darwin" ? ".pkg" : release.platform === "win32" ? ".exe" : ".deb";
     if (
@@ -128,11 +144,15 @@ export function verifyUpdateEnvelope(bytes: Uint8Array, release: DesktopRelease)
 }
 
 /**
- * 安装器只有复制到本次私有暂存目录并重新计算全文件摘要后才交给系统打开，原始下载目录的链接、硬链接或并发改写不会成为可
- * 执行授权；失败只清理本次暂存，不删除用户下载与旧版安装包。Mac 使用 pkgutil
- * 检查安装包签名且匹配清单中明确的安装证书身份。Windows 使用系统 Authenticode 验证有效状态与证书指纹，PowerShell 参数
- * 只包含宿主生成路径。Linux 的 Ed25519 清单签名已经认证整个 deb
- * 的字节，不伪称存在 Authenticode。这些工具只在用户实际发起安装时执行，本轮源码交付不运行签名或系统信任操作。
+ * The installer is handed to the system to open only after being copied into this run's private staging directory and
+ * having its full-file digest recomputed, so links, hard links, or concurrent rewrites in the original download
+ * directory cannot become executable authorization; failure cleans up only this staging and does not delete user
+ * downloads or old-version installers. Mac uses pkgutil
+ * to check the package signature and match the exact installer certificate identity in the manifest. Windows uses
+ * system Authenticode to verify the valid status and certificate thumbprint, and PowerShell arguments
+ * contain only host-generated paths. Linux's Ed25519 manifest signature already authenticates the entire deb
+ * bytes and does not pretend Authenticode exists. These tools run only when the user actually starts installation;
+ * this source delivery does not run signing or system trust operations.
  */
 export async function stageDesktopUpdate(
     manifestPath: string,
@@ -146,11 +166,14 @@ export async function stageDesktopUpdate(
         throw new Error("DESKTOP_UPDATE_MANIFEST_INVALID");
     const update = verifyUpdateEnvelope(await readBoundedRegularFile(manifest, 128 * 1024), release);
     /**
-     * 原始安装文件仅定位于签名清单同目录，验证真实普通文件和单硬链接后复制；之后所有系统工具与人工安装入口只接触私有副
-     * 本，下载目录在复制期间发生变化也必须被副本摘要发现。不对源文件改权限、不删除用户下载，也不展开未核验归档。随机
-     * update 目录继承可信 profile 私有边界，Windows 由既有 ACL 保证。每次只清理自己的随机目录，失败不能顺带退休其它版
-     * 本的恢复材料。成功返回 cleanup 能力只由 main 持有，不通过 IPC
-     * 交给 renderer。
+     * The raw installer file is located only in the same directory as the signature manifest, verified as a real
+     * regular file with a single hard link, and then copied; afterward all system tools and the manual installation
+     * entry touch only the private copy, and changes to the download directory during copying must be detected by the
+     * copy digest. Source permissions are not changed, user downloads are not deleted, and unverified archives are not
+     * expanded. The random update directory inherits the trusted profile's private boundary, guaranteed by existing
+     * ACLs on Windows. Each cleanup touches only its own random directory, and a failure cannot incidentally retire
+     * recovery material for other versions. The returned cleanup capability is held only by main and is not given to
+     * the renderer over IPC.
      */
     const source = join(dirname(manifest), update.installer.name);
     const sourceInfo = await lstat(source);
@@ -167,11 +190,14 @@ export async function stageDesktopUpdate(
     const cleanup = () => rm(temporary, { recursive: true, force: true });
     try {
         /**
-         * 复制也按实际流字节施加签名大小预算，源文件在 lstat 后增长不能无限写满 profile 所在磁盘；输出只允许本次独占新
-         * 文件，最终摘要仍在关闭复制流后重新计算，不能借流完成代替完整性结论。
+         * Copying also applies the signed size budget to actual stream bytes, so a source file that grows after lstat
+         * cannot write without limit to the disk holding the profile; output permits only this run's exclusive new
+         * file, and the final digest is still recomputed after closing the copy stream, so stream completion cannot
+         * substitute for an integrity conclusion.
          */
         let copied = 0;
-        // 源描述符以 O_NOFOLLOW 打开，防止 lstat 后路径被替换为链接导致越权读取，与有界文件读取保持一致。
+        // The source descriptor is opened with O_NOFOLLOW, preventing the path from being replaced by a link after
+        // lstat and causing an unauthorized read, consistent with bounded file reading.
         const sourceHandle = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         try {
             await pipeline(
@@ -198,13 +224,17 @@ export async function stageDesktopUpdate(
         )
             throw new Error("DESKTOP_UPDATE_INSTALLER_HASH_MISMATCH");
         /**
-         * 原生签名工具通过固定系统位置与有限会话环境执行，Node/DYLD/PowerShell 模块注入环境不会从桌面进程透传；工具超
-         * 时或输出不符合预期时仍拒绝，不能降级为仅检查文件摘要。
-         * pkgutil 要同时报告系统信任和清单所指 Installer 证书身份。
-         * Authenticode 要报告 Valid 并匹配发布者清单中的证书指纹。
-         * Linux 不伪造原生签名结论，标准 Ed25519 已覆盖整个 deb 摘要。
-         * 原生程序仅执行只读签名检查，这里不安装、获取证书或修改信任库。
-         * 用户确认和后台停止检查位于 main 的后续阶段，不由这项静态检查代替。
+         * Native signing tools run from fixed system locations with a limited session environment, and Node/DYLD/
+         * PowerShell module injection environments are not passed through from the desktop process; a tool timeout or
+         * unexpected output is still rejected, never degraded to checking only the file digest.
+         * pkgutil must report both system trust and the Installer certificate identity named by the manifest.
+         * Authenticode must report Valid and match the certificate thumbprint in the publisher manifest.
+         * Linux does not fabricate a native signature conclusion; the standard Ed25519 signature already covers the
+         * entire deb digest.
+         * The native program performs only read-only signature checks; nothing is installed, no certificate is fetched,
+         * and the trust store is not modified.
+         * User confirmation and Agent stop checks occur in a later main stage and are not replaced by this static
+         * check.
          */
         if (release.platform === "darwin") {
             const result = await promisify(execFile)("/usr/sbin/pkgutil", ["--check-signature", installer], {

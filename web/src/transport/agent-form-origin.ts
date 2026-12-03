@@ -1,5 +1,6 @@
 /**
- * 表单来源属于发起请求的信号，不随窗口焦点、全局路由或并行的 Agent 消息变化。
+ * The form origin belongs to the signal that initiated the request; it does not change with
+ * window focus, global routing or parallel Agent messages.
  */
 import type { PlatformComponents } from "@veriq/contracts";
 

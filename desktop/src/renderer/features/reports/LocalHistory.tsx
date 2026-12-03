@@ -7,7 +7,8 @@ import type { HistoryQuery } from "../../../shared/local-query";
 const bridge = window.veriq;
 
 /**
- * 分页和筛选交给后台。查询条件跟随窗口，只有打开本机报告时才轮询，结果直接使用后台返回的页和总数。
+ * Pagination and filtering are delegated to the backend. Query conditions follow the window, polling happens only while
+ * a local report is open, and results directly use the page and total returned by the backend.
  */
 export function useLocalHistory(localWorkspace: string, active: boolean) {
     const [historyState, setHistoryState] = useState<HistoryQuery["state"]>();
@@ -41,7 +42,8 @@ interface Props {
 }
 
 /**
- * 本地执行历史展示后台返回的当前页，打开详情和取消使用同一个运行编号，并由工作台处理异步操作的反馈。
+ * Local execution history shows the current page returned by the backend; opening details and cancelling use the same
+ * run identifier, and the workbench handles feedback for asynchronous operations.
  */
 export function LocalHistory({ history, label, cancelLabel, emptyLabel, language, selectRun, cancelRun }: Props) {
     const { historyPage, historyState, setHistoryState, uploadState, setUploadState } = history;

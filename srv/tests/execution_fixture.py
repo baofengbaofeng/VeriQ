@@ -1,4 +1,7 @@
-"""通过生产 HTTP 建立受信设备、环境与执行计划，在资源发布后为各业务测试提供同一组有效执行输入。"""
+"""Create trusted devices, environments, and execution plans through production HTTP.
+
+After resources are published, provide business tests with the same valid execution inputs.
+"""
 
 from employee_fixture import login, setup, workspace
 from srv.tests.resources.test_publish import published
@@ -102,7 +105,10 @@ async def environment(
 
 
 async def plan_assets(c, db, ws):
-    """在现有工作区准备合法的发布版本和已登记测试设备，供计划业务和浏览器测试共享同一份领域输入。"""
+    """Prepare legitimate published versions and a registered test device in the existing workspace.
+
+    Plan and browser tests share the same domain inputs.
+    """
     runtime = await device(c, ws)
     env = await environment(c, db, ws)
     catalog = await published(
@@ -147,8 +153,10 @@ async def plan_assets(c, db, ws):
 
 
 async def plan_fixture(site, policy="QUEUE"):
-    """构造有身份环境、真实发布版本与已登记设备的最小计划请求，使缺失路由或行为直接表现为断言失败，
-    并避免使用虚构资源编号触发无关的引用校验错误。
+    """Build a minimal plan request with an identity environment, real published versions, and a device.
+
+    A missing route or behavior then fails directly as an assertion, rather than fabricated resource
+    identifiers triggering unrelated reference-validation errors.
     """
     c, db = site
     await setup(c)
@@ -174,7 +182,10 @@ async def plan_fixture(site, policy="QUEUE"):
 
 
 async def compile_fixture(db, settings):
-    """仅在需要验证真实编译回执的测试中装入已批准发行及本机工具，权限或发现测试可以独立在纯服务器环境执行。"""
+    """Install the approved release and local tools only in tests that verify a real compilation receipt.
+
+    Permission or discovery tests can then run independently in a pure server environment.
+    """
     from pathlib import Path
     import shutil
 

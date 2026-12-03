@@ -1,4 +1,7 @@
-"""提供资源搜索、精确详情和版本查询，列表以资产或版本标识供后续选择，详情按敏感性和大小裁剪正文。"""
+"""Provide resource search, exact details, and version queries.
+
+Lists expose asset or version IDs for later selection; details trim bodies by sensitivity and size.
+"""
 
 from __future__ import annotations
 
@@ -44,7 +47,10 @@ _DOCUMENT_LIMIT = 64 * 1024
 
 
 def _search(alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject) -> JsonObject:
-    """按与 REST 相同的工作区范围、精确条件和分页规则构造目录，分派层再裁剪工具清单公开的字段。"""
+    """Build the catalog with the same workspace scope, exact conditions, and paging as REST.
+
+    The dispatch layer then trims fields exposed by the tool manifest.
+    """
     from srv.resources.services.resource_queries import ResourceFilters, list_resources
 
     return list_resources(
@@ -62,7 +68,11 @@ def _search(alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonOb
 def _dependents(
     alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject
 ) -> JsonObject:
-    """先确认目标资源在当前空间，再查询依赖其已发布版本的资源，计数及取页均限定于相同工作区。"""
+    """First confirm the target resource is in the current space.
+
+    Resources depending on its published versions are then queried; counting and paging stay within
+    the same workspace.
+    """
     from srv.resources.services.resource_queries import (
         get_workspace_resource,
         list_resource_dependents,
@@ -76,7 +86,10 @@ def _dependents(
 def _versions(
     alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject
 ) -> JsonObject:
-    """确认父资源归属后只分页读取已发布版本的固定元数据，正文由明确指定版本的详情入口读取。"""
+    """After confirming parent resource ownership, page only fixed published version metadata.
+
+    Bodies are read through the detail entry point for an explicitly specified version.
+    """
     from srv.resources.services.resource_queries import (
         get_workspace_resource,
         list_resource_versions,
@@ -92,7 +105,10 @@ def _versions(
 def _version_options(
     alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject
 ) -> JsonObject:
-    """为已授权工具查询指定类型和父资源的版本选择项，保留排除归档与单资源摘要规则。"""
+    """Query version options for the given kind and parent resource for an authorized tool.
+
+    The archived-exclusion and single-resource summary rules are preserved.
+    """
     from srv.resources.services.resource_queries import list_resource_version_options
 
     return list_resource_version_options(
@@ -106,7 +122,10 @@ def _version_options(
 
 
 def _content_view(content: JsonObject, url: str) -> JsonObject:
-    """超限或含敏感配置的正文返回明确的省略状态和编辑链接，环境仅额外公开后续选择所需的角色键。"""
+    """An oversized or sensitive body returns an explicit omission state and edit link.
+
+    Environments additionally expose only the role keys needed for later selection.
+    """
     if len(canonical_bytes(content)) > _DOCUMENT_LIMIT:
         return {"contentStatus": "OMITTED_SIZE", "resourceUrl": url}
     doc = content["document"]
@@ -123,12 +142,19 @@ def _content_view(content: JsonObject, url: str) -> JsonObject:
 
 
 def resource_operations(settings: Settings) -> list[OrmReadOperation]:
-    """登记资源目录、版本选项和依赖方查询，并为同一个资源详情工具声明头部、草稿和已发布版本的视图。"""
+    """Register the resource catalog, version options, and dependent queries.
+
+    The same resource detail tool declares views for header, draft, and published version.
+    """
 
     def get_resource(
         alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject
     ) -> JsonObject:
-        """先校验工作区与父资源归属，再按选定视图读取头部、草稿或指定发布版本，正文统一应用大小和敏感限制。"""
+        """First validate workspace and parent resource ownership.
+
+        The selected view reads the header, draft, or specified published version; size and
+        sensitivity limits apply uniformly to bodies.
+        """
         from srv.resources.services.resource_queries import (
             draft_representation,
             get_workspace_draft,

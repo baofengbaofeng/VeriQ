@@ -90,7 +90,8 @@ export function OperationAuditPage({ system = false }: { system?: boolean }) {
 }
 
 /**
- * 当前身份和工作区决定审计查询作用域，筛选与页码由服务端处理，趋势使用授权范围内的按日汇总。
+ * The current identity and workspace determine the audit query scope; filtering and pagination are handled by
+ * the server, and the trend uses per-day summaries within the authorized range.
  */
 export function OperationAudit({
     identity,

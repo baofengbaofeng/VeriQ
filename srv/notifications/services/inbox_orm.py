@@ -1,4 +1,7 @@
-"""在 MySQL 计算收件箱可见范围，按数据库时钟处理待投递通知，为多节点订阅批量读取有效会话及各员工版本。"""
+"""Compute the inbox visible scope in MySQL, process pending notifications by the database clock.
+
+Batch-read valid sessions and per-employee versions for multi-node subscriptions.
+"""
 
 from datetime import datetime
 
@@ -20,7 +23,10 @@ _LOCK_NOT_AVAILABLE = 3572
 def visible_events(
     alias: str, user_id: str | OuterRef, email: str | None = None
 ) -> QuerySet[NotificationEventRow]:
-    """按当前成员策略限定运行事件及本人已完成的 Agent 轮次，按收件邮箱补充对应邀请，返回可进一步组合的查询。"""
+    """Limit run events and the person's completed Agent turns by the current membership policy.
+
+    Supplement matching invitations by recipient email, and return a query that can be further composed.
+    """
     membership = active_memberships(alias, user_id, OuterRef("workspace_id"))
     owned_turn = AgentTurnRow.objects.using(alias).filter(
         business_id=OuterRef("subject_id"),
@@ -51,7 +57,10 @@ def visible_events(
 
 
 def deliver_due(alias: str, current: datetime, actor: str) -> None:
-    """在安装事务内按数据库时间处理至多一百条待投递通知，给仍被授权的员工分配序号，已经失权的条目标记抑制。"""
+    """Process at most one hundred pending notifications by database time within the installation transaction.
+
+    Assign sequences to still-authorized employees, and mark suppressed entries that lost authorization.
+    """
     notices = NotificationRow.objects.using(alias)
     pending = list(
         notices.filter(
@@ -108,7 +117,10 @@ def deliver_due(alias: str, current: datetime, actor: str) -> None:
 
 
 def poll_native_notification_delivery(alias: str) -> None:
-    """有到期通知时尝试取得不等待的安装锁，忙锁留待下一次轮询，成功时使用数据库时钟投递并关闭当前连接。"""
+    """When due notifications exist, try to acquire the non-waiting installation lock.
+
+    A busy lock is left for the next poll, and on success deliver by database clock and close the current connection.
+    """
     try:
         pending = NotificationRow.objects.using(alias).filter(
             has_sequence=False,
@@ -131,7 +143,10 @@ def poll_native_notification_revisions(
     alias: str,
     session_ids: tuple[str, ...],
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """在同一读取事务核对订阅会话未过期且员工仍启用，按员工批量读取版本，让观察器据此结束对应的过期连接。"""
+    """In the same read transaction, verify that subscribed sessions have not expired and employees are still enabled.
+
+    Batch-read versions by employee so the watcher can end the corresponding expired connections.
+    """
     try:
         with transaction.atomic(using=alias):
             candidates = EmployeeRow.objects.using(alias).filter(disabled=False)

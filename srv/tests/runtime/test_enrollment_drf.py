@@ -1,4 +1,4 @@
-"""验证生产 Runtime 登记流程的身份、节流与事务行为。"""
+"""Verify the identity, throttling, and transaction behavior of the production Runtime enrollment flow."""
 
 from srv.devices.models import RuntimeRow
 from srv.operations.models import AuditRow
@@ -17,7 +17,10 @@ async def _legacy_called(*_args, **_kwargs):
 
 
 async def test_native_enrollment_uses_separate_machine_and_employee_credentials(site):
-    """原生请求不带浏览器防伪令牌，审批读取和写入仍要求员工会话和 CSRF。"""
+    """Native requests carry no browser anti-forgery token.
+
+    Approval reads and writes still require an employee session and CSRF.
+    """
     browser, db, workspace = await ready(site)
     uri = "/api/v1/runtime/enrollments"
     payload = {
@@ -72,7 +75,10 @@ async def test_native_enrollment_uses_separate_machine_and_employee_credentials(
 async def test_native_service_enrollment_consumes_in_transaction_and_audits_service(
     site, monkeypatch
 ):
-    """并发时服务令牌仅消费一次，并以已认证服务账号记录当前工作区。"""
+    """Under concurrency the service token is consumed only once.
+
+    The current workspace is recorded with the authenticated service account.
+    """
     browser, db, workspace = await ready(site)
     from srv.devices import enrollment_drf
 

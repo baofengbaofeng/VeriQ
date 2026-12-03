@@ -1,8 +1,10 @@
-// 此页面只把服务端查询返回的真实员工渲染为持久化表格，保存成功提示与刷新后独立读回使用不同锚点，避免把客户端乐观状态误
-// 当成数据库提交证据。
-// 命名空间或公开夹具代码由受控用例导航传入，浏览器不会接收夹具清理令牌。元素内容通过 textContent 写入，
-// 业务名称不会作为 HTML 或脚本执行。本页面保留既有 name、save、result 锚点，
-// 便于现有浏览器夹具继续调用。
+// This page only renders the real employees returned by the server-side query into a persistent table; the save success
+// notice and the independent read-back after refresh use different anchors, so client-side optimistic state is never
+// mistaken for evidence of a database commit.
+// The namespace or public fixture code is passed in through controlled case navigation, and the browser never receives
+// the fixture cleanup token. Element content is written through textContent, so business names are never executed as
+// HTML or script. This page keeps the existing name, save, and result anchors so current browser fixtures can keep
+// calling it.
 const params = new URL(location.href).searchParams;
 const owner = params.has("namespace")
     ? { namespace: params.get("namespace") }
@@ -11,10 +13,12 @@ const status = document.querySelector("[veriq-id=result]");
 const form = document.querySelector("form");
 const button = document.querySelector("button");
 
-// 列表刷新始终重新请求普通业务接口，并使用响应标识作为稳定行键，使重新排序和页面刷新不会改变员工对应关系，
-// 也不会依赖视觉位置定位记录。错误响应交给调用方显示固定消息，禁止把响应正文或认证材料拼进页面诊断。
-// 未绑定夹具的人工打开不发出无归属的业务查询，表格保持空白供用户配置。这不是自动重试循环，网络失败后不会再次发出业务写
-// 操作。
+// List refresh always re-requests the ordinary business interface and uses the response identifier as a stable row key,
+// so reordering and page refreshes never change which row corresponds to which employee, and records are never located
+// by visual position. Error responses are left to the caller to display as fixed messages; response bodies or
+// authentication material must never be spliced into page diagnostics.
+// A manual open without a bound fixture issues no unowned business query, and the table stays blank for the user to
+// configure. This is not an automatic retry loop; after a network failure it never issues another business write.
 async function refresh() {
     if (!Object.values(owner)[0]) return;
     const response = await fetch(`/employees?${new URLSearchParams(owner)}`);
@@ -34,11 +38,14 @@ async function refresh() {
     }
 }
 
-// 提交过程中禁用按钮避免人工双击产生两个业务写入，但接口仍不承诺业务请求恰好一次；未知网络结果必须先查询，
-// 不能以重复点击掩盖写入状态不明的问题。
-// finally 恢复交互能力，失败时保留固定诊断，不回显 token、Cookie 或原始响应头。
-// 保存提示仅表示写接口已接受，独立列表查询及后续整页刷新才用于持久化断言。
-// 原生表单同时支持键盘 Enter 和按钮激活，不依赖鼠标专属事件。
+// The button is disabled during submission so a human double-click cannot produce two business writes, but the
+// interface still does not promise exactly-once business requests; an unknown network result must be queried first,
+// and repeated clicks must not paper over an unknown write state.
+// finally restores interactivity and keeps a fixed diagnostic on failure, without echoing the token, Cookie, or raw
+// response headers.
+// The save notice only means the write interface accepted the request; only the independent list query and a later full
+// page refresh are used for persistence assertions.
+// The native form supports both the keyboard Enter key and button activation and does not depend on mouse-only events.
 form.addEventListener("submit", async (event) => {
     event.preventDefault();
     button.disabled = true;

@@ -1,4 +1,4 @@
-"""校验当前员工在工作区的计划与手工派发资格。"""
+"""Validate the current employee's plan and manual dispatch eligibility in the workspace."""
 
 from srv.accounts.auth.authorization import Authorization, Permission, WorkspaceScope
 from srv.accounts.auth.role_policy import RolePolicy
@@ -12,7 +12,7 @@ from srv.workspaces.services.access_orm import workspace_actor
 def check_runtime_dispatch(
     alias: str, actor_id: str, workspace: WorkspaceRow, runtime_ids: list[str]
 ) -> list[RuntimeRow]:
-    """在既有事务中确认员工可使用所选设备，并保留请求顺序。"""
+    """Confirm in the existing transaction that the employee may use the selected devices, preserving request order."""
     workspace_id = workspace.business_id
     scope = WorkspaceScope(workspace_id)
     actor = workspace_actor(actor_id, workspace)

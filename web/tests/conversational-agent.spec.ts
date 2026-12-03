@@ -1,6 +1,8 @@
 import { origin as testOrigin } from "./editor-fixture";
 /**
- * 浏览器通过真实员工会话访问当前工作区，模型响应只在批准的本地协议边界产生，计划、回执和报告均由真实服务持久化。
+ * The browser accesses the current workspace through a real employee session; model responses are produced
+ * only at the approved local protocol boundary, and plans, receipts, and reports are all persisted by real
+ * services.
  */
 import { chooseWorkspace, workspacePicker } from "./support/console-controls";
 import { execFile } from "node:child_process";
@@ -55,7 +57,8 @@ test.beforeAll(async ({ request }) => {
             model: "emulator",
             usage: { prompt_tokens: 40, completion_tokens: 20, total_tokens: 60 },
         };
-        // 非流式标题请求仍返回完整响应，带提议的流式轮次先发工具调用，收到该轮工具回执后再发正文。
+        // The non-streaming title request still returns a complete response; a streaming turn with a proposal
+        // first sends the tool call, and after receiving that turn's tool receipt sends the body.
         if (input.stream) {
             const proposal = output.proposal && input.messages.at(-1)?.role !== "tool";
             const delta = proposal
@@ -105,7 +108,8 @@ test.afterAll(async () => {
 });
 
 /**
- * 通过现有设置页候选来源创建有效模型，测试密钥仅用于本机协议模拟器，服务端仍执行真实出口与预算限制。
+ * Create a valid model through the existing settings page's candidate source; the test key is used only for
+ * the local protocol simulator, and the server still enforces real egress and budget limits.
  */
 async function provider(page: Page, workspaceId: string, headers: Record<string, string>) {
     const result = await page.request.post(`/api/v1/workspaces/${workspaceId}/ai/providers`, {
@@ -129,7 +133,8 @@ async function provider(page: Page, workspaceId: string, headers: Record<string,
 }
 
 /**
- * 复用控制服务的已发布资源和排队设备夹具，通过真实工作区接口验证后续对话写入与报告授权。
+ * Reuse the control service's published resources and queued device fixtures, verifying subsequent
+ * conversation writes and report authorization through real workspace APIs.
  */
 async function agentAssets(workspaceId: string) {
     const libraryPath = process.env.VERIQ_TEST_DYLD_LIBRARY_PATH;
@@ -162,7 +167,8 @@ async function agentAssets(workspaceId: string) {
 }
 
 /**
- * 第一条路径经过用户可见设置、提议、真实计划保存和运行报告，回到归档历史时可再次读取已确认内容。
+ * The first path goes through user-visible settings, proposals, real plan saving, and run reports; returning
+ * to archived history can read the confirmed content again.
  */
 test("inherits a model and persists plan and Run receipts through authorized UI", async ({ page }) => {
     test.setTimeout(180_000);
@@ -234,7 +240,8 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     const lastIntent = "**/agent/sessions/*/turns";
     let lost: S["AgentTurnSubmit"] | undefined;
     let lostTurn: S["AgentTurnDTO"] | undefined;
-    // 第一次确认已经到达真实服务，浏览器却没有收到回执。另一个客户端随后在同一会话提出不同运行。
+    // The first confirmation has reached the real service, but the browser did not receive the receipt.
+    // Another client then proposes a different run in the same conversation.
     await page.route(lastIntent, async (route) => {
         const request = route.request();
         if (request.method() !== "POST" || lost || request.postDataJSON().text !== "confirm run")
@@ -356,7 +363,8 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
 });
 
 /**
- * 更换工作区时请求可以在旧端完成，只有当前工作区的私有会话能够出现在新视图，旧轮次仍可通过授权历史恢复。
+ * When switching workspaces requests may finish at the old end; only the current workspace's private
+ * conversation may appear in the new view, and old turns can still be recovered through authorized history.
  */
 test("a delayed model reply cannot repopulate another Workspace", async ({ page }) => {
     const first = await editorScope(page, "conversation-first");
@@ -411,7 +419,8 @@ test("a delayed model reply cannot repopulate another Workspace", async ({ page 
 });
 
 /**
- * 桌面采用的 React 严格模式可重放挂载效果。第一次服务器响应即使已持久化却丢失，重载仍须续用原来的发送身份。
+ * React strict mode as used by the desktop can replay mount effects. Even when the first server response is
+ * persisted but lost, a reload must reuse the original send identity.
  */
 test("StrictMode preserves conversation requests and reload retries reuse the same intent", async ({ page }) => {
     const scope = await editorScope(page, "conversation-strict");
@@ -430,7 +439,8 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     const text = "Assess this reload-safe Workspace";
     const boundary = "**/agent/sessions/*/turns/stream";
     let originalId = "";
-    // 第一次 POST 已送达真实服务，浏览器只丢失响应；随后交给默认网络，避免用拦截器伪造业务重放。
+    // The first POST has reached the real service and only the browser lost the response; hand it to the
+    // default network afterward, avoiding fabricating business replay with an interceptor.
     await page.route(boundary, async (route) => {
         if (route.request().method() !== "POST" || originalId) return route.continue();
         originalId = route.request().postDataJSON().requestId;
@@ -493,7 +503,9 @@ async function completedStreamTurn(view: Page, response: BrowserResponse, text: 
     const message = view.getByRole("textbox", { name: "Message", exact: true });
     await expect(message).toHaveValue("");
     await expect(message).toBeEnabled();
-    // 提案已进入界面后由同一员工读取该新会话的权威历史。DTO 不暴露内部请求标识，该用例中的完整提交文字唯一对应本轮。
+    // After the proposal enters the UI, the same employee reads the new conversation's authoritative history.
+    // The DTO does not expose the internal request identifier, and the complete submitted text in this case
+    // uniquely corresponds to this turn.
     const history = new URL(response.url());
     history.pathname = history.pathname.replace(/\/stream$/u, "");
     history.search = new URLSearchParams({ page: "1", size: "25" }).toString();
@@ -510,7 +522,8 @@ async function completedStreamTurn(view: Page, response: BrowserResponse, text: 
 const memberOrigin = testOrigin;
 
 /**
- * 两个浏览器上下文分别保有 Owner 和普通员工会话，禁用成员时继续使用同一个员工 Cookie 观察读取拒绝。
+ * The two browser contexts hold Owner and ordinary employee sessions respectively; when disabling a member,
+ * continue using the same employee Cookie to observe read denial.
  */
 async function agentMember(owner: Page, member: BrowserContext, key: string, role: "EDITOR" | "ADMIN" = "EDITOR") {
     const scope = await editorScope(owner, key);
@@ -558,14 +571,17 @@ async function agentMember(owner: Page, member: BrowserContext, key: string, rol
 }
 
 /**
- * 会话标题和相对时间在当前侧栏中共同组成按钮名称，按标题子元素定位仍精确区分线程，并独立核对选中权限状态。
+ * The conversation title and relative time together form the button name in the current sidebar; locating by
+ * the title subelement still distinguishes threads precisely, and the selected permission state is checked
+ * separately.
  */
 function sessionEntry(page: Page, title: string, pressed?: boolean) {
     return page.getByRole("button", { pressed }).filter({ has: page.getByText(title, { exact: true }) });
 }
 
 /**
- * 紧凑入口从组合框查询并选中历史线程，完整侧栏通过会话按钮选择；两种布局都核对实际选中标题。
+ * The compact entry queries and selects a history thread from the combo box, while the full sidebar selects
+ * through conversation buttons; both layouts verify the actually selected title.
  */
 async function selectAgentSession(page: Page, title: string) {
     const trigger = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
@@ -580,7 +596,8 @@ async function selectAgentSession(page: Page, title: string) {
 }
 
 /**
- * 当前会话在紧凑布局由触发器显示标题，在完整侧栏由受压按钮标记，核验各自可见状态保证操作落在正确线程。
+ * In the compact layout the current conversation shows its title via the trigger, and in the full sidebar it
+ * is marked by a pressed button; verify each visible state to ensure operations hit the correct thread.
  */
 async function expectSelectedSession(page: Page, title: string) {
     const trigger = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
@@ -589,7 +606,8 @@ async function expectSelectedSession(page: Page, title: string) {
 }
 
 /**
- * 等待所选真实会话写入请求返回，再用用户可见标题验证已进入相应线程，返回服务器分配的私有会话标识。
+ * Wait for the selected real conversation's write request to return, then verify by user-visible title that
+ * the corresponding thread was entered and return the server-assigned private conversation identifier.
  */
 async function newAgentSession(page: Page, title: string) {
     const creating = page.waitForResponse(
@@ -622,7 +640,8 @@ async function newAgentSession(page: Page, title: string) {
 }
 
 /**
- * 由 Owner 预置已发布计划与设备共享，成员仍使用实际聊天提议确认运行，由控制服务生成真实排队回执。
+ * The Owner presets a published plan and device sharing, while the member still uses the actual chat
+ * proposal to confirm a run, with the control service generating the real queue receipt.
  */
 async function queueableAgentPlan(owner: Page, scope: EditorScope, workspace: string, userId: string) {
     const assets = await agentAssets(scope.workspaceId);
@@ -651,7 +670,8 @@ async function queueableAgentPlan(owner: Page, scope: EditorScope, workspace: st
 }
 
 /**
- * 两个独立浏览器上下文以同一所有者打开私有会话，旧确认被明确拒绝后才能从界面审阅新提议并再次发送。
+ * Two independent browser contexts open a private conversation as the same owner; only after the old
+ * confirmation is explicitly rejected can the new proposal be reviewed and sent again from the UI.
  */
 test("R12 settles a superseded confirmation before the same phrase can confirm the new proposal", async ({
     page,
@@ -684,7 +704,8 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
     const endpoint = `${workspace}/agent/sessions/${sessionId}/turns`;
     const phrase = "confirm run";
 
-    // 真实轮次响应同时提供新提议标识和提交正文，对旧窗口只观察网络请求，所有确认都经过人工点击入口。
+    // The real turn response provides both the new proposal identifier and submitted text; for the old
+    // window only network requests are observed, and all confirmations go through the manual click entry.
     async function send(view: Page, transport: "stream" | "confirmation" = "stream") {
         const path = transport === "stream" ? `${endpoint}/stream` : endpoint;
         const posted = view.waitForResponse(
@@ -747,7 +768,8 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
                 confirmationPosts++;
             }
         });
-        // 真实历史已含新提议，仅暂缓送达旧窗口。两次读取各自到达服务后再检查重挂时的缓存与确认入口。
+        // The real history already contains the new proposal and only delivery to the old window is deferred.
+        // After both reads each reach the service, check the remount cache and confirmation entry.
         await page.route(
             (url) => url.pathname === endpoint,
             async (route) => {
@@ -840,7 +862,8 @@ test("R12 settles a superseded confirmation before the same phrase can confirm t
 });
 
 /**
- * 屏幕中的报告流与私有提议先通过现有接口建立，再切换真实成员权限检查读取拒绝、迟到结果和显式恢复。
+ * First establish the on-screen report stream and private proposal through existing APIs, then switch the
+ * real member permission to check read denial, late results, and explicit recovery.
  */
 test("R15 StrictMode withdraws cached private Agent content after real member disablement", async ({
     page,
@@ -928,7 +951,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         }, `${workspace}/agent/sessions`);
         await view.goto(`/tests/agent-strict-fixture.html?workspaceId=${scope.workspaceId}`);
         await expect(view.getByRole("button", { name: "New conversation", exact: true })).toBeEnabled();
-        // 先取得真实空列表响应并扣住它，提交成功后应能重新查询会话目录，即使旧查询仍未交付。
+        // First obtain the real empty list response and hold it; after a successful submit, the conversation
+        // directory should be re-queried even if the old query is still undelivered.
         await initialList.promise;
         const title = "Private revocation conversation";
         const sessionId = await newAgentSession(view, title);
@@ -969,7 +993,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await expect(view.getByText(reply, { exact: true })).toBeVisible();
         await expect(proposal).toBeVisible();
 
-        // 模拟轮次读取的普通传输错误，仍可读取本会话旧正文，之后显式恢复历史以验证权限判断不依赖该故障。
+        // Simulate an ordinary transport error on turn read; the conversation's old body is still readable,
+        // then explicitly restore history to verify permission decisions do not depend on that fault.
         const offline = (url: URL) => url.pathname === historyPath;
         await view.route(offline, (route) => route.abort("internetdisconnected"));
         await refresh.click();
@@ -993,7 +1018,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             view,
             "POST",
             (url) => url.origin === memberOrigin && url.pathname === `${historyPath}/stream`,
-            // 拒绝回包触发两条并行读取，等它们交付响应后再卸载观察路由，以免拦截切换干扰同一批请求。
+            // The denied response triggers two parallel reads; after they deliver responses, uninstall the
+            // observing route, so interception switching does not interfere with the same batch of requests.
             () => Promise.all([send.click(), afterWriteDetail, afterWriteHistory]),
         );
         expect(refused.status).toBe(200);
@@ -1007,7 +1033,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await expect(view.getByText(reply, { exact: true })).toBeVisible();
         await membership("EDITOR", "ACTIVE");
 
-        // 延迟真实确认回执，确认已经提交至控制服务，客户端仍保留原始摘要、请求编号与被确认轮次。
+        // Delay the real confirmation receipt; confirmation has been committed to the control service, and
+        // the client still retains the original digest, request identifier, and confirmed turn.
         const writeReady = Promise.withResolvers<S["AgentTurnSubmit"]>();
         const writeReleased = Promise.withResolvers<void>();
         let submissions = 0;
@@ -1044,7 +1071,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             expect.stringMatching(new RegExp(`^[a-f0-9]{64}/${original.requestId}/${original.expectedProposalId}$`)),
         ]);
 
-        // 同一次刷新分别控制并行读取，禁用前取得真实详情，禁用后再放行轮次请求，随后交回旧的成功响应。
+        // Control parallel reads separately during the same refresh: obtain real details before disabling,
+        // release the turn request after disabling, then hand back the old successful response.
         const detailReady = Promise.withResolvers<void>();
         const detailReleased = Promise.withResolvers<void>();
         const detailRoute = (url: URL) => url.pathname === detailPath;
@@ -1063,7 +1091,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         const activeStream = streamStarts.at(-1);
         expect(activeStream).toBeDefined();
         expect(streamAborts).not.toContain(activeStream);
-        // 暂停浏览器正在消费的真实报告流，使本轮明确由历史读取交付拒绝，流只能经视图取消信号解除门控。
+        // Pause the real report stream the browser is consuming, so this turn is clearly delivered denial by
+        // history read; the stream can be ungated only through the view's cancellation signal.
         await view.evaluate(() => window.dispatchEvent(new Event("pauseAgentReportRead")));
         const denied = view.waitForResponse((response) => historyRead(response) && response.status() === 403);
         await membership("EDITOR", "DISABLED");
@@ -1160,13 +1189,16 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
             ),
         ).toHaveLength(1);
 
-        // 报告自身找不到或到期时只收拢卡片，保留对话；报告真实收到工作区拒绝后才撤下整个工作区视图。
+        // When the report itself is missing or expired only the card collapses and the conversation remains;
+        // only after the report really receives workspace denial is the whole workspace view removed.
         const runs = await page.request.get(`${workspace}/runs`);
         const [run] = (await runs.json()).data.items as S["RunDTO"][];
         const reportPath = `${workspace}/runs/${run.id}/report/header`;
         const reportRoute = (url: URL) => url.pathname === reportPath;
         const refreshRun = card.getByRole("button", { name: "Refresh run status" });
-        // 无代号的流授权帧只说明报告消费中断，不能据此推断当前工作区与私有会话一起失去读取权限。
+        // A stream authorization frame without a generation only indicates report consumption was interrupted;
+        // it cannot be used to infer that the current workspace and private conversation lose read permission
+        // together.
         const streamRoute = (url: URL) => url.pathname === `${workspace}/runs/${run.id}/events/stream`;
         await view.route(streamRoute, (route) =>
             route.fulfill({ contentType: "text/event-stream", body: "event: authorization\ndata: {}\n\n" }),
@@ -1189,7 +1221,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         await expect(view.getByText(reply, { exact: true })).toBeVisible();
         await view.unroute(reportRoute);
 
-        // 到期使用标准 410 Problem 夹具，避免改写数据库中的真实运行证据或触发仓库维护流程。
+        // Expiry uses the standard 410 Problem fixture, avoiding rewriting real run evidence in the database or
+        // triggering repository maintenance flows.
         await view.route(reportRoute, (route) =>
             route.fulfill({ status: 410, json: { code: "REPORT_EXPIRED", message: "Report metadata expired." } }),
         );
@@ -1217,7 +1250,8 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
 });
 
 /**
- * 服务端用同一私有归属错误隐藏不可读会话，页面只移除收到该拒绝的选中项，仍允许打开其他本人线程。
+ * The server hides unreadable conversations with the same private-ownership error; the page removes only the
+ * selected item that received that denial and still allows opening other own threads.
  */
 test("R15 fix1 keeps a private session retry within its original filter", async ({ page, browser }) => {
     const member = await browser.newContext({ baseURL: memberOrigin });
@@ -1254,7 +1288,8 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         await expect(listEntry(removed)).toBeVisible();
         await expect(view.getByText("No messages yet.")).toBeVisible();
 
-        // 读取改指 Owner 私有会话，取得真实服务的会话级拒绝，所选项仍用原始请求路径归属这个错误。
+        // The read is redirected to the Owner's private conversation to obtain a real service-level denial;
+        // the selected item still attributes this error to the original request path.
         await view.route(
             (url) => url.pathname === target,
             async (route) => {
@@ -1276,7 +1311,8 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         await expect(view.getByText(retainedReply, { exact: true })).toBeVisible();
         await expect(listEntry(removed)).toHaveCount(0);
 
-        // 原恢复只更新原筛选，不能将未筛选数据送入当前结果，也不能取消或重复请求已在途的新筛选。
+        // The original restoration updates only the original filter and must not feed unfiltered data into the
+        // current result, nor cancel or duplicate the in-flight new filter request.
         const activeList = Promise.withResolvers<void>();
         const archiveList = Promise.withResolvers<void>();
         const activeReleased = Promise.withResolvers<void>();
@@ -1338,7 +1374,8 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
 
 for (const status of ["ACTIVE", "DISABLED"] as const) {
     /**
-     * 只在开流边界投影桌面宿主的普通错误，报告复核继续走真实员工 Cookie，分别观察准入失败和读取失权。
+     * Project only the desktop host's ordinary errors at the stream-open boundary, while report re-verification
+     * continues with the real employee Cookie, observing admission failure and read-right loss separately.
      */
     test(`R15 fix1 verifies Desktop stream status projection with a real report GET when ${status}`, async ({
         page,
@@ -1434,7 +1471,8 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
 
 for (const status of ["ACTIVE", "DISABLED"] as const) {
     /**
-     * 设置真实保存需要管理权，随后读取只需要可读权限。保持挂载的管理员控件由服务端当前权限实际拒绝。
+     * Real saving of settings requires admin permission, while subsequent reading needs only read permission.
+     * The mounted administrator control is actually rejected by the server's current permission.
      */
     test(`R15 fix1 settings save verifies VIEW after a real permission denial when ${status}`, async ({
         page,
@@ -1471,7 +1509,9 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
             await expect.poll(() => writes.map((response) => response.status())).toEqual([403]);
             expect((await writes[0].json()).code).toBe("WORKSPACE_FORBIDDEN");
             await acknowledgeOperation(view, "WORKSPACE_FORBIDDEN", "failed");
-            // 共享观察者撤权会回收缓存并触发头部重读，每一次都必须核对当前权限，不能用固定请求次数代替授权验证。
+            // Revoking permissions on the shared observer reclaims the cache and triggers a header re-read;
+            // every time must check the current permission, not replace authorization verification with fixed
+            // request counts.
             await expect
                 .poll(
                     () =>
@@ -1492,7 +1532,9 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                 await expect(sessionEntry(view, title)).toHaveCount(0);
                 await expect(save).toHaveCount(0);
 
-                // 恢复管理员后仍由原工作区重试重新取得真实读取许可，旧拒绝和未保存草稿不能覆盖新代会话及设置。
+                // After restoring the administrator, still retry through the original workspace to regain real
+                // read permission; the old denial and unsaved draft cannot overwrite the new-generation session
+                // and settings.
                 await membership("ADMIN", "ACTIVE");
                 const recoveredSettings = view.waitForResponse(
                     (response) =>
@@ -1526,7 +1568,8 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
 }
 
 /**
- * 已提交成功的旧模型设置回执迟到时，以独立的实际读取拒绝为准，不能重新发布已撤下的私密界面。
+ * When an already successfully committed old model-settings receipt arrives late, the independent actual
+ * read denial governs; the withdrawn private interface must not be republished.
  */
 for (const read of ["settings", "sessions"] as const) {
     const name =
@@ -1559,7 +1602,9 @@ for (const read of ["settings", "sessions"] as const) {
                         return fetch(input, options);
                     }
                     options.signal?.addEventListener("abort", observeAbort, { once: true });
-                    // 记录应用发出的取消信号，同时让已提交的设置写入仍可交付响应，验证应用会丢弃失效授权代次的结果。
+                    // Record the cancellation signal the application sends while still allowing the committed
+                    // settings write to deliver its response, verifying the application discards results from a
+                    // stale authorization generation.
                     return fetch(input, { ...options, signal: undefined });
                 };
             }, settingsPath);
@@ -1640,7 +1685,8 @@ for (const read of ["settings", "sessions"] as const) {
             await expect(save).toHaveCount(0);
             await expect.poll(() => cancelled).toBe(true);
             if (read === "sessions") {
-                // 会话目录的拒绝已使设置状态与表单撤下，此时设置读取仍被门闩阻挡，用来验证工作区内的联动撤销。
+                // The conversation directory denial has already removed the settings state and form; the
+                // settings read is still blocked by the latch, used to verify linked revocation within the workspace.
                 releaseSettingsRead.resolve();
             }
 

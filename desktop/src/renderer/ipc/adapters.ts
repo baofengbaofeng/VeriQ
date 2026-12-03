@@ -19,8 +19,9 @@ type S = PlatformComponents["schemas"];
 const bridge = window.veriq;
 
 /**
- * 共享 Cloud 适配器的相对路径只在 renderer 内转换成既定操作名称和结构参数，IPC 消息不携带路径或请求头；此匹配只负责兼
- * 容旧视图，宿主会重新独立检查全部授权与输入。
+ * Relative paths of the shared Cloud adapter are converted inside the renderer into established operation names and
+ * structured parameters, and IPC messages carry no paths or headers; this matching only provides compatibility for old
+ * views, and the host independently re-checks all authorization and input.
  */
 function operation(path: string, method: string, data?: unknown, headers?: Record<string, string>): CloudOperation {
     const url = new URL("/api/v1" + path, "https://veriq.invalid");
@@ -60,8 +61,9 @@ function operation(path: string, method: string, data?: unknown, headers?: Recor
 }
 
 /**
- * 桌面只在挂载共享页面前安装一次传输，报告流按 renderer 消费速度逐块拉取并在组件取消时关闭；生成源码可以读取，原始证据
- * 与包下载使用另设的 native 方法保持宿主边界。
+ * The desktop installs the transport once before mounting shared pages, report streams are pulled chunk by chunk at the
+ * renderer's consumption pace and closed when the component cancels; generated source can be read, while raw evidence
+ * and package downloads use separate native methods to keep the host boundary.
  */
 export function installDesktopTransport(): void {
     installHostTransport({
@@ -97,8 +99,9 @@ export function installDesktopTransport(): void {
 }
 
 /**
- * 云端页面复用已有业务适配器，证据按钮转为宿主确认后的 native 操作，签名包按钮直接下载并验签；业务资源的编辑与 AI 调用
- * 仍然经过当前成员的普通会话授权。
+ * Cloud pages reuse the existing business adapter, evidence buttons become native actions after host confirmation, and
+ * the signed-package button downloads directly and verifies the signature; editing business resources and AI calls
+ * still go through the current member's ordinary session authorization.
  */
 export function cloudAdapters(workspaceId: string) {
     const resources = new CloudResourceAdapter(workspaceId);
@@ -113,15 +116,17 @@ export function cloudAdapters(workspaceId: string) {
 }
 
 /**
- * 本地报告读取真实 SQLite 快照并映射到共享报告组件，轮询只用于读取已持久化进度而不生成事件；原始证据由 native 授权路径
- * 处理，离线报告不会冒充在线正式门禁通过。
+ * Local reports read a real SQLite snapshot and map it into the shared report component, and polling only reads
+ * persisted progress without generating events; raw evidence is handled by the native authorization path, and an
+ * offline report does not pretend an online formal gate passed.
  */
 export class DesktopLocalReports implements ReportAdapter {
     readonly readOnly = true;
     private attempts = new Map<string, string>();
     /**
-     * 本地报告适配器固定绑定一个已经选定的工作区，后续每次读取仍比较后台快照中的实际工作区；公开只读属性只控制共享视图
-     * 的交互能力，不能代替 Node 对原始证据的授权。
+     * The local report adapter is fixed to an already selected workspace, and every subsequent read still compares the
+     * actual workspace in the Agent snapshot; public read-only properties only control the shared view's interaction
+     * and cannot replace Node's authorization of raw evidence.
      */
     constructor(readonly workspaceId: string) {}
     private run(attemptId: string) {
@@ -164,26 +169,30 @@ export class DesktopLocalReports implements ReportAdapter {
             signal,
         );
     /**
-     * 共享 Web 的 Blob 下载接口在本地适配器中明确拒绝，原始证据必须经过 main 的确认和原生查看保存流程；调用方不能因为
-     * 报告描述可见就绕过主机授权获取文件内容。
+     * The shared Web Blob download interface is explicitly rejected in the local adapter, and raw evidence must go
+     * through main's confirmation and native view/save flow; a caller cannot bypass host authorization to obtain file
+     * contents merely because the report description is visible.
      */
     download = async (): Promise<Blob> => {
         throw new Error("NATIVE_ARTIFACT_REQUIRED");
     };
     /**
-     * 审计页通过当前本机作用域请求统一分页元数据。旧离线档案只有执行事件与报告历史，宿主对审计集合返回真实空页。
+     * The audit page requests uniform pagination metadata through the current local scope. Legacy offline profiles only
+     * have execution events and report history, and the host returns a real empty page for the audit collection.
      */
     audit: ReportAdapter["audit"] = (query, signal) =>
         readLocal({ operation: "auditPage", workspaceId: this.workspaceId, query }, signal);
     /**
-     * 原生证据动作携带固定的 local 标记及已登记的 Run 关联交给宿主，保存、Trace 和截图是有限动作集合；调用方不能加入路
-     * 径或自定义程序，也不能改变已有 Attempt 的归属。
+     * Native evidence actions carry the fixed local flag and registered Run association to the host, and save, Trace,
+     * and screenshot form a limited action set; callers cannot add a path or custom program, nor change an existing
+     * Attempt's ownership.
      */
     nativeArtifact = async (attemptId: string, artifactId: string, action: "save" | "trace" | "preview") =>
         bridge.artifact({ local: true, runId: this.run(attemptId), attemptId, artifactId, action });
     /**
-     * 离线订阅按一秒间隔重新读取真实报告并在终结或取消时停止，定时器只是读取节奏而非业务完成信号；AbortSignal 在等待和
-     * 读取之后都检查，切换视图不会继续投递旧报告。
+     * Offline subscription re-reads the real report at one-second intervals and stops on terminal state or
+     * cancellation; the timer is only a read cadence, not a business completion signal. AbortSignal is checked both
+     * during the wait and after the read, so switching views does not keep delivering the old report.
      */
     subscribe: ReportAdapter["subscribe"] = (id, receive, signal) =>
         this.subscribeHeader(id, ({ finishedCaseCount: _, ...header }) => receive({ ...header, cases: [] }), signal);

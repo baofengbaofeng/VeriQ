@@ -1,4 +1,4 @@
-"""使用真实 HTTP 和物理表验证管理员用户操作的授权与事务。"""
+"""Verify authorization and transactions of administrator user operations with real HTTP and physical tables."""
 
 from srv.accounts.models import ResetTokenRow
 from srv.operations.models import AuditRow

@@ -1,4 +1,7 @@
-"""统一校验发布和安装入口的发行状态及测试标记，离线安装还按清单核对实际使用的 wheel 字节。"""
+"""Validate release status and test markers for release and installation entry points using the manifest.
+
+Offline installation also checks the actual wheel bytes used against that manifest.
+"""
 
 import argparse
 from hashlib import file_digest
@@ -12,7 +15,7 @@ EMERGENCY_STATUS = "EMERGENCY_VERIFIED"
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """读取每个清单对象时拒绝重复属性，避免同一份发行资料在不同入口得到不同的渠道或字节身份。"""
+    """Reject duplicate attributes so one release manifest cannot yield different identities at different entries."""
     result = dict(pairs)
     if len(result) != len(pairs):
         raise ValueError("Duplicate release manifest field")
@@ -20,7 +23,7 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def read_admitted_manifest(path: Path, *, emergency: bool = False) -> dict[str, Any]:
-    """按调用者指定的渠道检查精确状态、布尔跳测值及原因，正式安装与发布均调用这一份校验逻辑。"""
+    """Check exact status, skip flag, and reason for the selected channel in one shared validation path."""
     manifest = json.loads(path.read_bytes(), object_pairs_hook=_unique_object)
     if not isinstance(manifest, dict):
         raise ValueError("Invalid release manifest")
@@ -42,7 +45,10 @@ def read_admitted_manifest(path: Path, *, emergency: bool = False) -> dict[str, 
 
 
 def _verify_wheel(root: Path, entry: object, *, filename_key: str) -> str:
-    """对单个发行 wheel 核对安全的文件名、普通文件类型和 SHA256 摘要，返回闭包检查使用的名称。"""
+    """Verify each release wheel's safe filename, regular file type, and SHA256 digest.
+
+    The verified name is returned for closure checks.
+    """
     if not isinstance(entry, dict):
         raise ValueError("Invalid wheel inventory entry")
     name, digest = entry.get(filename_key), entry.get("sha256")
@@ -63,7 +69,10 @@ def _verify_wheel(root: Path, entry: object, *, filename_key: str) -> str:
 
 
 def verify_installation(root: Path) -> None:
-    """安装入口只接收正常渠道，并逐个核对服务器 wheel 与离线依赖，避免其他文件进入 pip 闭包。"""
+    """Accept only the normal channel and verify each server wheel and offline dependency for the pip closure.
+
+    Other files are prevented from entering that closure.
+    """
     manifest = read_admitted_manifest(root / "release.json")
     server = _verify_wheel(root, manifest.get("wheel"), filename_key="wheel")
     if {path.name for path in root.glob("veriq_server-*.whl")} != {server}:
@@ -79,7 +88,7 @@ def verify_installation(root: Path) -> None:
 
 
 def main() -> None:
-    """从离线发行根目录读取同一份准入清单，将错误转为明确的非零退出状态以阻止后继安装和上传。"""
+    """Read the admission manifest from an offline release root and fail non-zero to block installation and upload."""
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
     args = parser.parse_args()

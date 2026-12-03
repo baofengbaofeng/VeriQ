@@ -1,10 +1,13 @@
 /**
- * 本文件在落盘前校验离线包签名与成员哈希：并在执行边界重读已安装树：调用方内存对象不构成权威（
- * verify/INVALID_BUNDLE_SCHEMA）。
+ * This file verifies the offline bundle signature and member hashes before writing to disk and re-reads the installed
+ * tree at the execution boundary; an in-memory object held by the caller is not authoritative
+ * (verify/INVALID_BUNDLE_SCHEMA).
  */
 
 /**
- * 以归档中的原始清单字节校验签名，随后逐项比对成员哈希和来源关系，全部通过后才把归档成员写入暂存目录。
+ * The signature is verified against the original manifest bytes in the archive, then member hashes and source
+ * relationships are compared item by item, and only after everything passes are archive members written to the staging
+ * directory.
  */
 import { createHash, verify } from "node:crypto";
 import { readdir, lstat, mkdir, mkdtemp, rename, rm, chmod, writeFile, open, type FileHandle } from "node:fs/promises";
@@ -29,8 +32,8 @@ const MAX_ARCHIVE = 64 * 1024 * 1024,
     MAX_FILES = 4096;
 const digest = (raw: Uint8Array) => createHash("sha256").update(raw).digest("hex");
 /**
- * 公开函数 safePath 判定归档成员路径是否可安全落盘：拒绝绝对路径、父目录穿越与 Windows
- * 保留名（safePath/INVALID_BUNDLE_SCHEMA）。
+ * The public function safePath determines whether an archive member path can be safely written to disk, rejecting
+ * absolute paths, parent-directory traversal, and Windows reserved names (safePath/INVALID_BUNDLE_SCHEMA).
  */
 export function safePath(path: string): boolean {
     return (
@@ -119,8 +122,8 @@ async function bytes(zip: ZipFile, entry: Entry, max: number): Promise<Buffer> {
 }
 type S = PlatformComponents["schemas"];
 /**
- * 公开类型 VerifiedBundle 表示签名与哈希均已通过的离线包：含清单、快照与可安装成员字节（
- * VerifiedBundle/UNSAFE_ARCHIVE）。
+ * The public type VerifiedBundle represents an offline bundle whose signature and hashes have both passed, containing
+ * the manifest, snapshot, and installable member bytes (VerifiedBundle/UNSAFE_ARCHIVE).
  */
 export type VerifiedBundle = {
     manifest: BundleManifestV1;
@@ -139,8 +142,8 @@ export type VerifiedBundle = {
     };
 };
 /**
- * 公开函数 verifyBundle 在写入任何成员前验证签名字节与清单哈希：失败时清理临时树：
- * 通过后才允许安装（verifyBundle/UNSAFE_ARCHIVE）。
+ * The public function verifyBundle verifies the signature bytes and manifest hashes before writing any member, cleans
+ * the temporary tree on failure, and allows installation only after passing (verifyBundle/UNSAFE_ARCHIVE).
  */
 export async function verifyBundle(
     input: string,
@@ -248,7 +251,8 @@ export async function verifyBundle(
             await mkdir(dirname(path), { recursive: true, mode: 0o700 });
             await writeFile(path, body, { flag: "wx", mode: 0o400 });
         }
-        // 发布前用 lstat 检查目标路径，发现现有安装或符号链接即报目标已存在，仅在路径不存在时继续。
+        // Before publication, check the target path with lstat; an existing installation or symbolic link reports that
+        // the target exists, and proceed only when the path does not exist.
         try {
             await lstat(options.destination);
             throw new Error("BUNDLE_DESTINATION_EXISTS");
@@ -264,9 +268,10 @@ export async function verifyBundle(
             }
         }
         /**
-         * Darwin rename 需要本次根仍可写，因此内部成员先全部封存，只保留独占根的七百权限至发布；根 fd 跨名称变化保活，
-         * 发布后仅对该实际 inode 封存，不按 installed 字符串重开或修复用户目
-         * 录，任一不确定都拒绝成功。
+         * Darwin rename requires this run's root to remain writable, so internal members are first sealed and only the
+         * exclusive root's seven-hundred permission is kept until publication; the root fd is kept alive across name
+         * changes, and after publication only that actual inode is sealed, without reopening by the installed string or
+         * repairing the user directory, and any uncertainty refuses success.
          */
         for (const directory of [...directories].sort((a, b) => b.length - a.length))
             if (!publicationRoot || directory !== staging) await chmod(directory, 0o500);
@@ -390,8 +395,10 @@ export async function verifyBundle(
                     owned?.close();
                 } finally {
                     /**
-                     * 清理只接受仍处于 staging 阶段且 inode 未变化的本次独占目录，发布后立刻撤销该所有权；替换、
-                     * 链接或缺失保留未知现场，不能按用户目的地回滚、放宽权限或删除原有安装。
+                     * Cleanup accepts only this exclusive directory still in the staging phase with an unchanged inode,
+                     * and immediately revokes that ownership after publication; a replacement, link, or absence keeps
+                     * the unknown scene, and it cannot roll back to the user destination, relax permissions, or delete
+                     * the original installation.
                      */
                     if (staging && stagingIdentity) {
                         const current = await lstat(staging).catch((error: NodeJS.ErrnoException) => {
@@ -422,8 +429,8 @@ export async function verifyBundle(
 }
 
 /**
- * 公开函数 reverifyInstalled 在执行边界重读已安装目录并复核哈希：调用方持有的对象副本不具备权威（
- * reverifyInstalled/UNSAFE_BUNDLE_DIRECTORY）。
+ * The public function reverifyInstalled re-reads the installed directory at the execution boundary and rechecks hashes;
+ * an object copy held by the caller is not authoritative (reverifyInstalled/UNSAFE_BUNDLE_DIRECTORY).
  */
 export async function reverifyInstalled(
     directory: string,

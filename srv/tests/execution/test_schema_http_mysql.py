@@ -1,4 +1,7 @@
-"""通过生产 HTTP 与原生 Django 写入核对业务 UUID、数据库生成的物理主键和可信审计归属。"""
+"""Verify business UUIDs, database-generated physical primary keys.
+
+Trusted audit attribution through production HTTP and native Django writes.
+"""
 
 from uuid import UUID
 
@@ -11,7 +14,10 @@ from srv.workspaces.models import WorkspaceRow
 
 
 async def test_http_business_identity_and_audit_writes_match_current_physical_schema(site):
-    """从工作区真实接口创建并修改记录，再用原生 ORM 写入核对主键、创建者及实际更新者。"""
+    """Create and modify a record through the real workspace endpoint.
+
+    Then use a native ORM write to verify the primary key, creator, and actual updater.
+    """
     client, database = site
     response = await setup(client)
     assert response.status_code == 201, response.text

@@ -1,7 +1,8 @@
 /**
- * 此有限子程序只在临时 Linux CI 的自有专用账户和 bind 卷内运行，实际跨进程创建、读取与退休凭据并检查权限拒绝；所有业务
- * 值均为公开合成标记，随机原始密钥绝不写入输出，测试不声称 OS vault、机器掉电或正式部署
- * 持久性验收。
+ * This bounded child program runs only inside the dedicated owned account and bind volume of a temporary Linux
+ * CI job, actually creating, reading, and retiring credentials across processes and checking permission denial;
+ * all business values are public synthetic markers, random raw keys are never written to output, and the test
+ * does not claim OS vault, machine power-loss, or formal deployment persistence acceptance.
  */
 import assert from "node:assert/strict";
 import { constants } from "node:fs";
@@ -31,9 +32,11 @@ assert.equal(code.mode & 0o777, 0o755);
 assert.equal(source.uid, 0);
 assert.equal(source.mode & 0o777, 0o644);
 /**
- * 服务进程在凭据工厂之前亲自打开固定夹具祖先，防止 root 能读目录却掩盖降权账户只有执行权限的布局错误；同一持有句柄须确
- * 认 root 拥有、七五五模式及原目录 inode，finally 关闭后再把实际身份写入阶段报告，不读
- * 取拥有标记或任何凭据。
+ * The service process opens the fixed fixture ancestor itself before the credential factory, preventing a layout
+ * error where root can read the directory and thereby mask a dropped-privilege account that only has execute
+ * permission; the same held handle must confirm root ownership, 0755 mode, and the original directory inode, and
+ * after closing it in finally, write the actual identity to the stage report without reading ownership markers or
+ * any credentials.
  */
 assert.equal(process.getuid!(), Number(uid));
 assert.equal(process.geteuid!(), Number(uid));
@@ -131,9 +134,10 @@ assert.equal(process.getuid!(), Number(uid));
 assert.equal((await backend.probe(AbortSignal.timeout(5000))).status, "ready");
 if (phase === "closure") {
     /**
-     * 此枚举必须经过 tsx 所用的 esbuild 转换才能在默认 Node24 类型擦除模式下执行，随后逐个真实导入部署 manifest 的生产
-     * 公共入口；只记录最终落在副本树内的入口，不调用浏览器、CLI 或控制平台，
-     * 从而单独证明准备闭包的离网装载能力。
+     * This enumeration must pass through the esbuild transform used by tsx to execute under the default Node24
+     * type-erasure mode, then really import each production public entry of the deployment manifest; it records only
+     * entries that finally land inside the copy tree and invokes no browser, CLI, or control platform, thereby proving
+     * the offline loading capability of the preparation closure on its own.
      */
     enum LoaderMarker {
         Ready = "tsx-esbuild",
@@ -223,8 +227,10 @@ if (phase === "closure") {
         assert.equal((await backend.get(concurrentScope, AbortSignal.timeout(5000))).status, "missing");
     }
     /**
-     * 这里注入发生在真实文件发布及真实 unlink 已完成后的返回错误，验证生产后端不会把清理异常误报成未修改；故障是明确的
-     * 测试缝，不声称内核真实失败，后续仍用正式读取确认精确密钥存在或缺失。
+     * The fault injected here is a returned error after real file publication and real unlink have completed,
+     * verifying that the production backend does not misreport a cleanup exception as unmodified; the fault is an
+     * explicit test seam that does not claim a real kernel failure, and a subsequent formal read still confirms the
+     * exact key is present or absent.
      */
     const uncertainScope = { profileId: randomUUID(), keyVersion: randomUUID() },
         uncertainMaterial = randomBytes(32);

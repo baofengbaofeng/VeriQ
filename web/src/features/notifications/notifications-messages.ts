@@ -1,5 +1,6 @@
 /**
- * 收件箱界面翻译业务动作与状态，运行结果和工作区角色保留现有全站词条，由相同的语言偏好即时刷新。
+ * The inbox UI translates business actions and states; run outcomes and workspace roles keep the existing site-wide
+ * entries and update immediately from the same language preference.
  */
 export const notificationMessages = {
     "Workspace invitation": ["工作区邀请", "Workspace invitation"],

@@ -1,5 +1,6 @@
 /**
- * 元素目录的全部受支持 ARIA 角色共用中英文语义说明，选项范围由共享契约决定，避免界面维护角色子集而漏掉合法定位。
+ * All supported ARIA roles in the element catalog share Chinese/English semantic descriptions; the option set comes
+ * from the shared contract, preventing the UI from maintaining a role subset that misses valid locators.
  */
 export const ariaRoleDescriptions = {
     alert: ["警告", "Alert"],

@@ -1,6 +1,8 @@
 /**
- * 整体凭据删除测试用真实私有文件和正式事务创建各用途载荷，只把系统密钥服务替换为显式受控夹具；验证删除意图先持久化、未
- * 知结果保留可恢复事实，以及其他公开配置和历史不会被误当秘密一并移除。
+ * Whole-credential deletion tests use real private files and formal transactions to create payloads for each
+ * purpose, replacing only the system key service with an explicitly controlled fixture; they verify that the
+ * deletion intent is persisted first, an unknown result retains recoverable facts, and other public configuration
+ * and history are not mistaken for secrets and removed together.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -164,8 +166,10 @@ test("locked or conflicting keys cannot be deleted as a guessed profile scope", 
     }));
 
 /**
- * 旧初始化意图即使先前记录缺失，也可能在外部服务延迟完成后重新出现；此例保留实际旧版本摘要并模拟该迟到密钥，整体退役必
- * 须按原范围再次核验和清理，不能只删除当前 active 版本就宣称完成。
+ * An old initialization intent may reappear after an external service completes late even if its earlier record
+ * is missing; this case retains the actual old version digest and simulates that late key. Whole retirement must
+ * verify and clean again within the original scope and must not claim completion by deleting only the currently
+ * active version.
  */
 test("whole credential deletion retains and rechecks late old initialization scopes", async () =>
     fixture(async (directory, profile, keys) => {
@@ -218,8 +222,10 @@ test("whole deletion refuses a separately owned Desktop and leaves all credentia
     }));
 
 /**
- * 命令行的永久退役必须带明确确认标志，测试用真实 CLI 子进程检查拒绝发生在创建凭据目录之前；失败输出只包含稳定错误，不
- * 写入令牌、不依赖系统保险库可用性，也不通过测试专用环境变量选择后端。
+ * A command-line permanent retirement must carry an explicit confirmation flag; the test uses a real CLI child
+ * process to check that rejection happens before the credential directory is created. Failure output contains only
+ * a stable error, writes no token, does not depend on system vault availability, and does not select a backend
+ * through a test-only environment variable.
  */
 test("CLI whole-profile deletion requires explicit confirmation before touching a profile", async () => {
     const root = await mkdtemp(join(tmpdir(), "veriq-delete-cli-"));

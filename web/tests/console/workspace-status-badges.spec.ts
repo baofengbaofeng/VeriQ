@@ -1,5 +1,6 @@
 /**
- * 以真实工作区的账户、邀请和模型提供方记录验证设置页的状态对比，切换主题后仍保留可辨认的徽章和原始状态文案。
+ * Use the account, invitation, and model-provider records of a real workspace to verify status contrast on
+ * the settings page; after switching themes, recognizable badges and the original status text remain.
  */
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -10,7 +11,8 @@ import { installed } from "../support/install-console";
 test.use({ viewport: { width: 1280, height: 800 } });
 
 /**
- * 检查浏览器实际绘制的徽章布局、圆角与底色；仅出现原有状态文案时，这些断言必须观察到仍是普通表格单元格。
+ * Check the badge layout, corner radius, and background the browser actually paints; when only the original
+ * status text is present, these assertions must observe ordinary table cells.
  */
 async function expectBadge(badge: Locator, background: string) {
     await expect(badge).toBeVisible();
@@ -21,7 +23,8 @@ async function expectBadge(badge: Locator, background: string) {
 }
 
 /**
- * 用真实顶栏开关切换主题，确保深色根标记生效后，同一状态行仍使用相应主题的对比色。
+ * Toggle the theme with the real top-bar switch, ensuring that after the dark root marker takes effect, the
+ * same status row still uses the corresponding theme's contrast colors.
  */
 async function enableDarkMode(page: Page) {
     await page.getByRole("banner").getByRole("button", { name: "Dark mode", pressed: false }).click();

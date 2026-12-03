@@ -1,6 +1,7 @@
 import "../../../src/app/register-locales";
 /**
- * 用公开组件渲染服务端已审核的提案及回执，验证操作名称、草稿证据和运行标识在审批与历史界面中分别展示。
+ * Render the server-reviewed proposal and receipt with public components, verifying that operation name, draft
+ * evidence, and run identifier are shown separately in the approval and history interfaces.
  */
 import assert from "node:assert/strict";
 import { before, test } from "node:test";

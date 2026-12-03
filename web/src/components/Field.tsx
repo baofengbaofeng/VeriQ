@@ -1,6 +1,8 @@
 /**
- * 表单字段按标签、控件、操作提示排列。短说明直接显示，完整说明通过控件下方可聚焦的问号打开。
- * 帮助与标签分开，使浏览器使用字段名作为控件名称，帮助按钮仍有独立名称。
+ * Form fields are arranged by label, control, and operation hint. Short descriptions are shown directly, and the full
+ * description opens through a focusable question mark below the control.
+ * Help is separated from the label so the browser uses the field name as the control name, while the help button still
+ * has its own name.
  */
 
 import { Fragment, cloneElement, isValidElement, useId, type AriaAttributes, type ReactNode } from "react";
@@ -8,8 +10,10 @@ import { tx, useAppLocale } from "../i18n/locale";
 import { Tooltip } from "./Tooltip";
 
 /**
- * 使用 htmlFor 与控件 ID 建立显式标签关联，省略时由原生标签包裹控件。短提示关联可直接接收属性的子控件。
- * 传入 longHint 时以键盘或指针打开完整说明，required 在标签文案左侧显示视觉标记。
+ * Establish an explicit label association using htmlFor and the control ID; when omitted, the native label wraps the
+ * control. A short hint associates with a child control that can directly receive the attribute.
+ * When longHint is passed, the full description opens by keyboard or pointer, and required shows a visual marker to
+ * the left of the label text.
  */
 export function Field({
     label,
@@ -30,7 +34,8 @@ export function Field({
     const hintId = useId();
     const shortHint = longHint ? undefined : hint;
     let control = children;
-    // 保留调用方已经关联的验证或状态说明，新增的短提示与它们一起作为控件描述播报，不进入可访问名称。
+    // Preserve validation or status descriptions the caller has already associated; the added short hint is announced
+    // together with them as the control description and does not enter the accessible name.
     if (shortHint && isValidElement<Pick<AriaAttributes, "aria-describedby">>(children) && children.type !== Fragment) {
         const describedBy = children.props["aria-describedby"];
         control = cloneElement(children, { "aria-describedby": describedBy ? `${describedBy} ${hintId}` : hintId });

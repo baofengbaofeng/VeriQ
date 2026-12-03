@@ -1,4 +1,8 @@
-"""验证会话中的表单入口受当前员工与工作区角色控制；卡片只含受限枚举及空间标识，不含凭据和可执行参数。"""
+"""Verify that form entry points in conversations follow the current employee and workspace role.
+
+Cards contain only restricted enumerations and workspace identifiers, never credentials or executable
+parameters.
+"""
 
 from uuid import uuid4
 
@@ -19,7 +23,10 @@ from srv.persistence.django_orm import orm_alias, run_orm_transaction
 
 
 def test_model_can_only_request_named_workspace_forms():
-    """模型只能选择一个登记的表单名称，额外的目标、请求体或访问凭据不能通过公共工具的输入校验。"""
+    """The model can select only one registered form name.
+
+    Extra targets, request bodies, or access credentials cannot pass the public tool's input validation.
+    """
     tool = configuration_tools(agent_response_schema()["$defs"])["open_workspace_form_v1"]
     assert tool.name == "open_workspace_form_v1" and tool.result_kind == "workspace_form"
     assert list(CAPABILITY_IDS) == _schema()["$defs"]["AgentWorkspaceCapability"]["enum"]
@@ -38,7 +45,10 @@ def test_model_can_only_request_named_workspace_forms():
 
 
 async def test_workspace_cards_recheck_role_scope_and_archive_without_mutating(site):
-    """通过真实成员管理入口改变角色并归档空间，已发出的卡片不能作为后续打开管理表单的权限凭据。"""
+    """Change roles and archive the workspace through real member management entry points.
+
+    Cards already issued cannot serve as authorization for later administrative form opening.
+    """
     c, db = site
     ws = await _scope(c)
     foreign = await workspace(c, "foreign")
@@ -49,7 +59,7 @@ async def test_workspace_cards_recheck_role_scope_and_archive_without_mutating(s
     from srv.workspaces.services.access_orm import authorize_workspace_member
 
     async def card(name, target=ws):
-        """在独立事务中读取实际账号与成员关系，使复核观察到前一个请求已经提交的角色或空间状态变化。"""
+        """Read the actual account and membership in a separate transaction so rechecks see committed changes."""
 
         def open_current_form():
             actor = EmployeeRow.objects.using(alias).get(business_id=uid, disabled=False)
@@ -92,7 +102,11 @@ async def test_workspace_cards_recheck_role_scope_and_archive_without_mutating(s
 
 
 async def test_reopening_saved_form_requires_original_actor_session_and_workspace(site):
-    """经普通模型响应保存入口后重新读取，验证同一空间其他编辑者、同一员工别的会话和别的空间都不能借用。"""
+    """Reopen a saved form after a normal model response.
+
+    Verify that other editors in the same workspace, another session of the same employee, and other
+    workspaces cannot borrow it.
+    """
 
     c, _ = site
     c.timeout = httpx.Timeout(15)
@@ -124,7 +138,10 @@ async def test_reopening_saved_form_requires_original_actor_session_and_workspac
 
 
 async def test_form_receipts_follow_only_the_committed_actor_scope(site):
-    """普通编辑、跨空间尝试和失败请求均不产生对话回执；真正归档后仍可在同一私有历史中核对结果。"""
+    """Ordinary edits, cross-workspace attempts, and failed requests produce no conversation receipts.
+
+    After a real archive the result can still be checked in the same private history.
+    """
     c, _ = site
     ws = await _scope(c)
     other = await workspace(c, "another")

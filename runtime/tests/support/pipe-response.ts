@@ -1,13 +1,16 @@
 /**
- * 原始管道测试客户端按单行 JSON 契约完成请求，严格限制字节数并校验 UTF8 和预期结构后立即关闭自有连接；传输 EOF 或
- * EPIPE 都不能代替完整响应，诊断只记录事件及字节数量而不输出帧内容。
+ * The raw pipe test client completes requests under a one-line JSON contract, strictly limits bytes, and validates
+ * UTF8 and the expected structure before immediately closing its own connection; transport EOF or EPIPE cannot
+ * substitute for a complete response, and diagnostics record only events and byte counts without emitting frame
+ * content.
  */
 import assert from "node:assert/strict";
 import { connect } from "node:net";
 
 /**
- * 测试辅助器发送一帧并返回通过完整预期值断言的响应，五秒套接字空闲时限沿用目标测试原值；所有失败都会销毁该客户端并等待
- * close，只有已验证的完整帧可以在服务端强制断开之前完成请求。
+ * The test helper sends one frame and returns a response asserted against the complete expected value, and the
+ * five-second socket idle limit follows the target test's original value; every failure destroys the client and waits
+ * for close, and only a verified complete frame may complete the request before the server forces disconnection.
  */
 export async function expectedPipeResponse(
     path: string,

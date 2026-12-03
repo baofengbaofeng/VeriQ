@@ -3,9 +3,11 @@ import { useTemporaryTable, TemporaryTableStatus, type EditorChoiceField } from 
 import { CollectionControls } from "../../components/collection-page";
 import { VersionSelection } from "./version-selection";
 /**
- * 资源草稿 RHF 字段工具：路径读写、版本选择、列表编辑与受控 JSON 值，路径深度有界。禁止在控件内 fetch；字段控件内部禁
- * 止发起任何 Workspace fetch。
- * Apply/save 边界再跑 ResourceDocumentV1 校验；递归 JSON 叶不用裸 textarea 执行。
+ * RHF field utilities for resource drafts: path read/write, version selection, list editing, and controlled JSON
+ * values, with bounded path depth. Fetching inside controls is forbidden; field controls must not issue any
+ * Workspace fetch internally.
+ * Run ResourceDocumentV1 validation again at the Apply/save boundary; recursive JSON leaves do not use a bare
+ * textarea.
  */
 
 import { ResourceSelectField, ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
@@ -36,37 +38,41 @@ import { Field as FormField } from "../../components";
 import { useEditorTranslationOptions } from "./i18n";
 import { usePrimitiveRows } from "./datasets/row-identity";
 /**
- * 编辑器根表单值类型，包裹资源草稿文档与 UI 辅助字段，供 useForm 泛型使用。辅助字段不会提交到 DraftWrite。与服务器
- * Draft.content 对齐的部分经 save 提交；其余仅本地。
+ * Root form value type for the editor, wrapping the resource draft document and UI helper fields for the useForm
+ * generic. Helper fields are not submitted to DraftWrite. The part aligned with the server's Draft.content is
+ * submitted via save; the rest stays local only.
  */
 export type EditorValues = {
     content: { kind: ResourceKind; document: object };
 };
 /**
- * 页面引用可选范围：CASE/FLOW/ASSERTION_TEMPLATE，限制 VersionField 可选版本集合。断言编辑器用其过滤模板引用，避免跨
- * kind 误绑。
+ * Optional scope for page references: CASE/FLOW/ASSERTION_TEMPLATE, constraining VersionField's selectable version
+ * set. The assertion editor uses it to filter template references, avoiding cross-kind misbinding.
  */
 export type PageReferenceScope = "CASE" | "FLOW" | "ASSERTION_TEMPLATE";
 /**
- * JSON Schema 风格基础类型名列表，供 TypeMap/JsonValueControl 下拉使用。切换类型会重置默认值。与契约校验器接受的类型字
- * 符串保持一致。
+ * JSON Schema-style basic type-name list for TypeMap/JsonValueControl dropdowns. Switching a type resets the default
+ * value. Kept consistent with the type strings accepted by the contract validator.
  */
 export const types = ["string", "number", "integer", "boolean", "object", "array", "null"];
 /**
- * HTTP 方法枚举，供用例步骤 apiRequest 与网络断言 query.method 下拉共用。与合约 HTTP 断言枚举一致。顺序固定便于快照测
- * 试；不含 TRACE 等非业务方法。
+ * HTTP method enum shared by the case step apiRequest and network assertion query.method dropdowns. Consistent with
+ * the contract's HTTP assertion enum. The order is fixed for snapshot tests and excludes non-business methods such
+ * as TRACE.
  */
 export const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 /**
- * 从 RHF 读取指定路径的当前值（泛型 T），供字段组件订阅局部状态而不整表重渲染策略由 RHF 决定。名称参数为点分路径。路径
- * 必须落在 EditorValues 内；越界返回 undefined。
+ * Reads the current value at the given path from RHF (generic T); field components subscribe only to local state, and
+ * whether to avoid a whole-form re-render is decided by RHF. The name argument is a dot-separated path. The path must
+ * fall within EditorValues; out-of-range paths return undefined.
  */
 export function useValue<T>(name: string): T {
     return useWatch<EditorValues>({ name: name as FieldPath<EditorValues> }) as T;
 }
 /**
- * 返回向 RHF 写入路径值的 setter，供 List/Json 控件在增删改时更新草稿。批量更新应合并为一次 setValue。不自动标记 dirty
- * 以外的副作用；保存仍由编辑器工具栏触发。
+ * Returns a setter that writes a path value to RHF, letting List/Json controls update the draft on add/remove/edit.
+ * Batch updates should merge into one setValue. It causes no side effects beyond automatically marking dirty; saving
+ * is still triggered by the editor toolbar.
  */
 export function useSet() {
     const { setValue } = useFormContext<EditorValues>();
@@ -76,8 +82,9 @@ export function useSet() {
         });
 }
 /**
- * 资源草稿用文本/数字等简单字段，绑定 RHF 路径与双语 label，区别于 ui.tsx 的原生 Field。支持 required 与只读展示模式。
- * 校验信息就地展示；不发起 API。
+ * Simple text/number fields for resource drafts, bound to an RHF path and a bilingual label, distinct from the native
+ * Field in ui.tsx. Supports required and read-only display modes.
+ * Validation information displays in place; no API requests are made.
  */
 export function Field({
     name,
@@ -212,9 +219,9 @@ export function Field({
     );
 }
 /**
- * 版本下拉选项：id、展示标签与可选内容摘要，供固定引用字段过滤。content 可选用于列名提示；可选 content 供数据集列名提
- * 示而不是提交。由编辑器从 adapter.versions 映射而来，不直接等于 Version
- * DTO。
+ * Version dropdown option: id, display label, and optional content summary, used to filter fixed-reference fields.
+ * The optional content provides dataset column-name hints rather than being submitted. It is mapped by the editor from
+ * adapter.versions and is not directly equal to a Version DTO.
  */
 export type VersionOption = {
     id: string;
@@ -224,8 +231,9 @@ export type VersionOption = {
     content?: ResourceDocumentV1;
 };
 /**
- * 在允许的 kind/scope 内选择不可变 versionId，写入草稿引用字段。空值表示清除固定引用；空值表示清除草稿里的该固定版本引
- * 用。清空表示未绑定；发布后引用不会随远端新版本自动浮动。
+ * Selects an immutable versionId within the allowed kind/scope and writes it to a draft reference field. An empty
+ * value clears the fixed version reference from the draft, meaning unbound; after publishing, the reference does not
+ * float automatically with new remote versions.
  */
 export function VersionField({
     name,
@@ -292,9 +300,9 @@ type ListProps = {
     children: (path: string, index: number, id: string) => ReactNode;
 } & ({ initial: () => unknown; prepareAdd?: never } | { initial?: never; prepareAdd: PrepareRow });
 /**
- * 通用数组字段编辑器：上移/下移/删除/添加，子项由 render 回调绘制。添加时调用调用方提供的 factory；新增一行时调用调用
- * 方传入的 factory 函数。
- * 变更经 useSet 写回；用于步骤、断言、字符串列表等。
+ * Generic array-field editor: move up/down, delete, add, with items drawn by a render callback. Adding calls the
+ * factory provided by the caller, which is invoked when a new row is added.
+ * Changes are written back through useSet; used for steps, assertions, string lists, and so on.
  */
 export function List(props: ListProps) {
     useAppLocale();
@@ -339,7 +347,8 @@ function FieldArrayList({
         name,
         keyName: "_formId",
     });
-    // 表单列表只同步行的稳定身份、当前位置和可搜索的业务标识，避免把动作正文或凭据写入临时索引。
+    // The form list syncs only each row's stable identity, current position, and searchable business identifiers,
+    // avoiding writes of action bodies or credentials into the temporary index.
     const indexed = useMemo(
         () =>
             array.fields.map((item, index) => {
@@ -486,8 +495,10 @@ function defaultValue(type: string): JsonValue {
 }
 
 /**
- * 数字控件保留聚焦期间的原始编辑文本，让单独的负号和未写完的指数留在原生输入框中，失焦后才更新业务值。
- * 空输入、非有限数和不符合整数声明的值都恢复为原值，不把未完成的编辑写成零或空值。
+ * The number control keeps the raw edit text while focused, letting a lone minus sign or an unfinished exponent stay
+ * in the native input, and updates the business value only on blur.
+ * Empty input, non-finite numbers, and values that violate an integer declaration all revert to the original value,
+ * never writing an unfinished edit as zero or empty.
  */
 function DeclaredNumberInput({
     label,
@@ -521,8 +532,10 @@ function DeclaredNumberInput({
 }
 
 /**
- * 按类型编辑 JSON 叶子（含 object/array 有界展开），业务数据不当作可执行脚本。null 类型单独可选。
- * 声明类型只用于当前节点，调用方先核对值符合声明；子节点继续用通用选择器编辑，切换类型时显式重置为默认值。
+ * Edits a JSON leaf by type (with bounded expansion of object/array), treating business data as non-executable; the
+ * null type is selectable separately.
+ * The declared type applies only to the current node, and the caller first checks that the value matches it; child
+ * nodes continue to use the generic selector, and switching type explicitly resets to the default value.
  */
 export function JsonValueControl({
     value,
@@ -715,8 +728,9 @@ function JsonArrayControl({
 }) {
     useAppLocale();
     const rows = usePrimitiveRows(value.length);
-    // 数组子组件随类型分支创建与销毁，父数组删除行时也按其私有 key 保留存活子树；索引只决定当前业务写入位置，不能成为任
-    // 何一层数组的 React 身份。
+    // Array children are created and destroyed with the type branch; when the parent array deletes a row, surviving
+    // subtrees are kept by their private keys. The index only determines the current business write position and
+    // must not become the React identity at any array level.
     return (
         <>
             {value.map((item, index) => (
@@ -756,8 +770,9 @@ function JsonArrayControl({
     );
 }
 /**
- * 单路径 JSON 编辑入口，内部用 JsonValueControl，供断言 expected 等字段复用。label 与错误就近展示。
- * 不在输入过程中 eval；仅在 Apply/save 做契约校验。
+ * Single-path JSON editing entry that internally uses JsonValueControl, reused by fields such as assertion expected.
+ * The label and error display nearby.
+ * No eval during input; contract validation runs only at Apply/save.
  */
 export function JsonField({
     name,
@@ -789,9 +804,10 @@ export function JsonField({
     );
 }
 /**
- * 字符串数组编辑（允许身份 ID 等），提供增删与排序，写入指定 RHF 路径。重复项由调用方决定是否允许；是否允许重复字符串
- * 完全由调用方自行约束。
- * 空串是否允许由业务 Schema 决定，控件原样保留输入，不自动 trim、去重或包装成带 UI 标记的对象。
+ * String-array editing (including identity IDs), offering add/remove and reordering and writing to a given RHF path.
+ * Whether duplicates are allowed is decided, and fully constrained, by the caller.
+ * Whether empty strings are allowed is decided by the business Schema; the control preserves input verbatim and does
+ * not automatically trim, deduplicate, or wrap it in a UI-marked object.
  */
 export function StringList({ name, label, choices }: { name: string; label: string; choices?: string[] }) {
     useAppLocale();
@@ -831,8 +847,9 @@ function FreeStringRows({ name, label, value }: { name: string; label: string; v
         [value, rows.keys],
     );
     const table = useTemporaryTable(indexed, { kind: "FORM_ROWS", rowId: formRowId });
-    // 每行仍有独立可访问名称，而 fieldset 的 legend 命名整个字符串集合；行标记与文本分离，重复或空值不会合并，删除前面
-    // 的行也不会重建仍在输入的后续节点。
+    // Each row still has its own accessible name, while the fieldset legend names the whole string set; row markers
+    // and text are separate, duplicates or empty values are not merged, and deleting an earlier row does not rebuild
+    // subsequent nodes still being edited.
     return (
         <>
             <CollectionControls label={label} view={table.view} busy={table.busy} />
@@ -878,8 +895,9 @@ function FreeStringRows({ name, label, value }: { name: string; label: string; v
     );
 }
 /**
- * string->类型 的映射编辑器，用于流程参数声明等 Record 结构。删除键不会残留空条目；删除某个键之后不得残留空的占位条目。
- * 键名冲突时覆盖；不调用 Workspace API。
+ * string->type mapping editor for Record structures such as flow parameter declarations. Deleting a key leaves no
+ * empty entry, and no empty placeholder may remain after a key is deleted.
+ * Conflicting key names overwrite; the Workspace API is not called.
  */
 export function TypeMap({
     name,

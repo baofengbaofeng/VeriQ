@@ -7,7 +7,8 @@ type FixtureContext = {
 };
 
 /**
- * 在临时目录写入或 Electron 启动前登记所有权，取消后等待在途操作交还进程句柄，再关闭应用及删除目录。
+ * Register ownership in a temporary directory before writing or starting Electron; after cancellation wait for
+ * in-flight operations to return their process handles, then close the app and delete the directory.
  */
 export function electronFixture(context: FixtureContext, prefix: string) {
     const pending = new Set<Promise<unknown>>();

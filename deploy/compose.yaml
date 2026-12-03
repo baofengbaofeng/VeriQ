@@ -78,7 +78,8 @@ services:
         volumes:
             - database:/var/lib/mysql
         healthcheck:
-            # 首次初始化使用仅监听本地套接字的临时服务。等正式进程开放 TCP 后再允许依赖服务启动。
+            # The first initialization uses a temporary service listening only on a local socket. Dependent services are
+            # allowed to start only after the formal process opens TCP.
             test: ["CMD", "mysqladmin", "ping", "--silent", "--protocol=tcp", "--host=127.0.0.1"]
             interval: 10s
             timeout: 5s

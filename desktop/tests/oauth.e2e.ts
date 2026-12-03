@@ -5,7 +5,8 @@ import { join, resolve } from "node:path";
 import { startOAuthIssuer } from "./support/oauth-issuer";
 
 /**
- * 真实本机 Electron 通过隔离 preload 启动宿主授权，授权浏览器跳转由测试独占的 HTTP 驱动执行，未替换 PKCE 或签名验证。
+ * The real local Electron starts host authorization through the isolated preload, and the authorization browser
+ * navigation is driven by an HTTP server exclusive to the test; PKCE and signature verification are not replaced.
  */
 for (const language of ["zh", "en"] as const) {
     test(`desktop browser sign-in protects credentials (${language})`, async () => {

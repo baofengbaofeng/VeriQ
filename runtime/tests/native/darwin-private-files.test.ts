@@ -1,11 +1,14 @@
 /**
- * Darwin 文件基础首先通过已有正式消费者观察正常私有文件行为，测试不导入尚未实现的原生适配或构建脚本；临时根的系统别名
- * 仅由测试准备解析，产品目录访问仍必须自行拒绝链接。
- * 两个消费者都使用公开构造入口，避免直接读取测试自己创建的文件而漏掉平台分派缺口。
- * 合成记录没有凭据、停止证明或发行能力，成功只表示有限文件操作能够连接已有业务接口。
- * 同一文件会在真实 Mac 的两个架构运行，测试名称和断言保持一致以比较实现前后的结果。
- * Linux 上运行只能检查测试准备与现有路径兼容，不能作为 Darwin 的失败或通过证据。
- * 导入全部指向当前已存在的源码，因此首轮失败不会来自未实现的 addon 或构建入口。
+ * Darwin file fundamentals first observe normal private file behavior through existing official consumers, and the test
+ * does not import an unimplemented native adapter or build script; the temporary root's system alias is resolved only
+ * by test preparation, and product directory access must still reject links on its own. Both consumers use the public
+ * construction entry, avoiding reading files the test itself created directly and missing a platform dispatch gap.
+ * Synthetic records have no credentials, stop proof, or distribution capability, and success only means that bounded
+ * file operations can connect to an existing business interface. The same file runs on both architectures of a real
+ * Mac, with test names and assertions kept consistent to compare results before and after implementation. Running on
+ * Linux can only check test preparation and compatibility with existing paths, and cannot serve as Darwin failure or
+ * pass evidence. Imports all point to currently existing source, so first-round failures do not come from an
+ * unimplemented addon or build entry.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -46,12 +49,16 @@ import { VaultFiles } from "../../src/credentials/files.ts";
 import { darwinNative, type DarwinNative, type DarwinPrivateDirectory } from "../../src/native/darwin.ts";
 
 /**
- * macOS 的临时目录可能经由系统别名暴露，因此先解析宿主临时根再创建本次唯一七百权限目录；清理只接触 mkdtemp 返回的测试目
- * 录，不删除已有历史，也不为正式消费者预先放宽权限或模拟文件操作。realpath
- * 只应用于操作系统提供的临时根，正式接口不会得到通过别名访问的授权示例。mkdtemp 创建的随机目录属于当前进程用户，满足只
- * 读记录类要求的最终私有目录条件。回调发生任何断言或消费者错误仍会进入 finally，因此真实 RED
- * 不遗留下一轮可见状态。每个测试各自创建目录，保险库写入不会影响记录枚举，也不会把并发顺序作为通过条件。fixture 不执行
- * chmod 或特权操作；正常样本从创建开始就带有要求的访问模式。
+ * The macOS temporary directory may be exposed through a system alias, so first resolve the host temporary root and
+ * then create this run's unique seven-hundred-permission directory; cleanup touches only the test directory returned by
+ * mkdtemp, does not delete existing history, and does not pre-relax permissions or simulate file operations for
+ * official consumers. realpath applies only to the temporary root provided by the operating system, and the official
+ * interface never receives an authorization example accessed through an alias. The random directory created by mkdtemp
+ * belongs to the current process user, satisfying the final private directory condition required by the read-only
+ * record class. Any assertion or consumer error in the callback still enters finally, so a real RED leaves no visible
+ * state for the next round. Each test creates its own directory, vault writes do not affect record enumeration, and
+ * concurrency order is not used as a pass condition. The fixture performs no chmod or privileged operations; normal
+ * samples carry the required access mode from creation.
  */
 async function fixture(run: (directory: string) => Promise<void>): Promise<void> {
     const directory = await mkdtemp(join(await realpath(tmpdir()), "veriq-darwin-private-"));
@@ -63,14 +70,18 @@ async function fixture(run: (directory: string) => Promise<void>): Promise<void>
 }
 
 /**
- * 只读历史的正常路径必须真正返回可用会话而不是把缺少目录能力解释成记录不存在；当前 macOS 缺少 Linux 的 proc 文件系统，
- * 此断言将保存缺口的实际失败，同时后续读取证明使用了正式记录类。记录按正式 Attempt
- * 成员语法命名，有限正文采用当前用户拥有的六百模式普通文件。open 返回 undefined 在这里属于失败，因为测试此前已经创建了
- * 确切存在的私有目录。该断言让当前 Mac 的能力缺失显示为产品行为失败，
- * 不把缺失记录当作符合预期的成功。names 必须完整返回唯一普通成员，其限额恰为一，不能通过过滤或只读取目录路径替代。read
- * 使用正式六万五千五百三十六字节上限并比较解析结果，覆盖实际字节读取和 JSON 解码。
- * 构造成功后始终关闭会话；读取或枚举断言失败也不能让目录描述符依赖垃圾回收释放。正常内容没有 STOPPED 状态，因此此基础测
- * 试不会为任何进程停止或历史迁移提供授权。
+ * The normal path of read-only history must actually return a usable session rather than interpreting a missing
+ * directory capability as a missing record; the current macOS lacks the Linux proc filesystem, so this assertion will
+ * preserve the actual failure of that gap, while the subsequent read proof uses the official record class. Records are
+ * named according to the official Attempt member syntax, and the bounded text is a six-hundred-mode regular file owned
+ * by the current user. open returning undefined is a failure here because the test previously created a definitely
+ * existing private directory. This assertion makes the current Mac's capability gap appear as a product behavior
+ * failure, not treating a missing record as expected success. names must return the unique regular member completely,
+ * with a limit of exactly one, and cannot be replaced by filtering or reading only the directory path. read uses the
+ * official sixty-five-thousand-five-hundred-thirty-six-byte limit and compares the parsed result, covering actual byte
+ * reading and JSON decoding. The session is always closed after successful construction; a read or enumeration
+ * assertion failure also cannot let the directory descriptor rely on garbage collection for release. Normal content has
+ * no STOPPED state, so this basic test does not provide authorization for any process stop or history migration.
  */
 test("ProcessRecords opens an existing private directory and reads its normal record", async () =>
     fixture(async (directory) => {
@@ -87,20 +98,26 @@ test("ProcessRecords opens an existing private directory and reads its normal re
     }));
 
 /**
- * 扩展边界仅在实际 Darwin 运行，Linux 的显式跳过只说明平台不适用而不计入 Mac 通过证据；正式加载器仍按固定开发位置加载本
- * 架构产物，测试不会用 Linux 文件系统替代 Mac 原生语义。前两个既有消费者用例继续跨
- * POSIX 运行，保持 RED 与 GREEN 的同一断言。后续每个用例独立创建真实私有目录，不复用先前测试留下的权限或文件状态。故障
- * 模块位于独立测试输出，和正式模块同时加载以核对导出隔离。所有合成内容均公开，无真实凭据或
- * Chrome 控制端点。
+ * Extended boundaries run only on actual Darwin, and an explicit Linux skip only indicates the platform is not
+ * applicable and does not count as Mac pass evidence; the official loader still loads this architecture's artifact by
+ * its fixed development location, and the test does not substitute the Linux filesystem for Mac native semantics. The
+ * first two existing consumer cases continue to run across POSIX, keeping the same assertions for RED and GREEN. Each
+ * subsequent case independently creates a real private directory and does not reuse permissions or file state left by
+ * previous tests. The fault module is in a separate test output and is loaded together with the official module to
+ * check export isolation. All synthetic content is public, with no real credentials or Chrome control endpoints.
  */
 const mac = { skip: process.platform !== "darwin" };
 const bytesLimit = 2 * 1024 * 1024;
 /**
- * 故障接口只描述独立测试模块追加的三项控制函数，继承的文件操作仍来自与生产一致的正式有限接口；类型不会传给产品加载器，
- * 也不允许业务消费者用环境变量取得调度能力。phase 对应系统调用旁的固定观察点，action
- * 只选择有限错误或进展方式。count 受独立原生模块上限限制，持续中断不能变成无限测试循环。setHook 用于已经打开对象的真实
- * 文件变化，不接受伪造元数据结果。resetFaults 负责撤销函数引用和剩余计数，
- * 资源关闭仍由拥有者负责。所有测试都从明确 native-tests 路径取得这个更窄的额外测试类型。
+ * The fault interface only describes the three control functions appended by the standalone test module, and inherited
+ * file operations still come from the official bounded interface consistent with production; the type is not passed to
+ * the product loader, and business consumers are not allowed to obtain scheduling capability through environment
+ * variables. phase corresponds to a fixed observation point beside a system call, and action selects only a bounded
+ * error or progress mode. count is limited by the standalone native module's upper bound, and persistent interruption
+ * cannot become an infinite test loop. setHook is used for real file changes to an already-open object and does not
+ * accept forged metadata results. resetFaults is responsible for revoking function references and the remaining count,
+ * and resource close is still the owner's responsibility. All tests obtain this narrower additional test type from an
+ * explicit native-tests path.
  */
 interface FaultNative extends DarwinNative {
     setFault(phase: string, action: string, count: number): void;
@@ -109,12 +126,15 @@ interface FaultNative extends DarwinNative {
 }
 
 /**
- * 原生 fixture 始终先通过正式目录打开入口获得授权对象，再把真实对象交给行为断言；finally 只关闭本次目录并交外层清理自有
- * 文件，不通过伪造 FileHandle 或整数采用绕过任何原生身份检查。测试调用 read、
- * entries、replace 和 remove 时仍执行生产相同的核心代码。目录关闭发生在文件清理之前，不把 rm 成功当作原生关闭证明。独立
- * fault 目标通过同一 helper 保持普通打开和后续操作顺序一致。native
- * 参数只允许这两个明确模块对象，不从环境变量选择替代实现。finally 仍传播 close 错误，不用清理成功掩盖必要关闭失败。内层
- * 回调可以是同步或异步，原生 API 本身仍保持同步有限操作。
+ * The native fixture always first obtains an authorized object through the official directory open entry, then hands
+ * the real object to behavior assertions; finally closes only this directory and leaves own files to the outer cleanup,
+ * without bypassing any native identity check through a forged FileHandle or integer adoption. When the test calls
+ * read, entries, replace, and remove, it still executes the same core code as production. Directory close occurs before
+ * file cleanup, and rm success is not treated as native close proof. The standalone fault target uses the same helper
+ * to keep ordinary open and subsequent operation order consistent. The native parameter allows only these two explicit
+ * module objects and does not select a substitute implementation from environment variables. finally still propagates
+ * close errors and does not use cleanup success to hide a necessary close failure. The inner callback may be
+ * synchronous or asynchronous, and the native API itself still keeps synchronous bounded operations.
  */
 async function nativeFixture(
     run: (directory: string, session: DarwinPrivateDirectory) => Promise<void> | void,
@@ -131,11 +151,14 @@ async function nativeFixture(
 }
 
 /**
- * 错误断言检查固定英文代码与可选阶段，确保拒绝来自预期文件边界而不是不存在的模块、任意异常或测试准备错误；不匹配会让
- * node:test 保留原失败，不把错误吞成缺失或零字节结果。系统权限负例另外断言并非 ENOENT，
- * 因为真实拒绝不能变成凭据缺失。函数不记录正文和路径，只向 assert 返回类型与字段检查结果。代码和阶段来自原生结构化异常
- * ，不用源文件字符串作为行为证据。phase 未指定时只比较代码，用于内核允许多个确切拒绝位置的场景。返回
- * false 会让 assert 报告不匹配，而非把另一类错误接受为预期。
+ * The error assertion checks a fixed English code and optional phase, ensuring the rejection comes from the expected
+ * file boundary rather than a missing module, arbitrary exception, or test preparation error; a mismatch lets node:test
+ * retain the original failure instead of swallowing the error into a missing or zero-byte result. The system permission
+ * negative case additionally asserts it is not ENOENT, because a genuine rejection cannot become a credential absence.
+ * The function records no text or paths and returns only type and field check results to assert. Codes and phases come
+ * from native structured exceptions, not source file strings as behavior evidence. When phase is unspecified only the
+ * code is compared, for scenarios where the kernel permits multiple exact rejection locations. Returning false makes
+ * assert report a mismatch rather than accepting another class of error as expected.
  */
 function failure(code: string, phase?: string): (error: unknown) => boolean {
     return (error) =>
@@ -145,10 +168,13 @@ function failure(code: string, phase?: string): (error: unknown) => boolean {
 }
 
 /**
- * 独立故障模块只能从本仓库明确 native-tests 产物位置加载，测试总在 finally 撤销调度以免影响下一条正常断言；它与正式模块
- * 是不同二进制，正式消费者没有环境变量或运行时切换测试产物的入口。reset 先于目录关闭，
- * 避免预期故障继续污染 fixture 的必要资源释放。两个模块都使用真实 POSIX 和相同核心实现，不用内存文件系统替身。不在
- * Linux 调用此函数，因此缺少 Darwin Mach-O 不会被记成产品 RED。
+ * The standalone fault module can only be loaded from this repository's explicit native-tests artifact location, and
+ * the test always revokes scheduling in finally to avoid affecting the next normal assertion; it is a different binary
+ * from the official module, and official consumers have no entry point to switch to the test artifact via environment
+ * variable or at runtime. reset precedes directory close, preventing expected faults from continuing to pollute the
+ * fixture's necessary resource release. Both modules use real POSIX and the same core implementation, without an
+ * in-memory filesystem substitute. This function is not called on Linux, so lacking the Darwin Mach-O is not recorded
+ * as a product RED.
  */
 async function faultFixture(
     run: (directory: string, session: DarwinPrivateDirectory, native: FaultNative) => Promise<void> | void,
@@ -170,13 +196,18 @@ async function faultFixture(
 }
 
 /**
- * 链接与非普通对象用真实文件系统成员验证 NOFOLLOW、NONBLOCK 和单链接约束，目录名字本身合法也不能授权 FIFO 或子目录；每
- * 个负例独立清除对象，后面的断言不会因先前残留意外命中别的拒绝分支。
- * 读取符号链接必须失败而不返回目标公开合成内容。FIFO 的同步读取不能等待另一个写入进程，类型核验在打开后立即拒绝。硬链接
- * 使用同一当前用户文件，精确六百模式仍不够绕过单链接要求。所有成员都在本次唯一 fixture 内创建，
- * 不触碰系统目录或设备节点。source 在建立第二硬链接后从合法样本变成明确不合法，拒绝原因固定为 file.private。目录和 FIFO
- * 的名字都没有分隔符，所以不会提前在名称检查失败。最后枚举同一异常目录，
- * 不能通过过滤非普通项得到一个看似正常集合。符号链接只指向 fixture 内部文件，即使目标本身私有也必须拒绝链接。
+ * Links and non-regular objects are verified with real filesystem members for NOFOLLOW, NONBLOCK, and single-link
+ * constraints, and a legitimate directory name cannot authorize a FIFO or subdirectory; each negative case
+ * independently removes its object, so later assertions do not unexpectedly hit another rejection branch due to earlier
+ * residue. Reading a symbolic link must fail without returning the target's public synthetic content. A synchronous
+ * read of a FIFO must not wait for another writing process, and type verification rejects immediately after opening.
+ * The hard link uses the same current-user file, and exact six-hundred mode is still not enough to bypass the
+ * single-link requirement. All members are created inside this run's unique fixture and do not touch system directories
+ * or device nodes. After a second hard link is created, source changes from a legitimate sample to clearly invalid, and
+ * the rejection reason is fixed as file.private. The directory and FIFO names contain no separators, so failure does
+ * not occur early in the name check. Finally, enumerating the same anomalous directory must not produce a seemingly
+ * normal set by filtering out non-regular items. The symbolic link points only to a file inside the fixture, and the
+ * link must be rejected even if the target itself is private.
  */
 test("native members reject links, hardlinks, directories and FIFOs", mac, async () =>
     nativeFixture(async (directory, session) => {
@@ -194,13 +225,18 @@ test("native members reject links, hardlinks, directories and FIFOs", mac, async
 );
 
 /**
- * 目录祖先、最终目录链接以及过宽权限都以真实对象验证只读打开拒绝且不修复，合法创建只在明确 create=true 时发生；测试
- * harness 已解析系统临时根，因此拒绝不会来自 Mac 的合法系统 tmp 别名。
- * 链接祖先和链接最终目录分别覆盖逐级 openat，而不只检查最后路径字符串。read-only 缺失目录保持不存在，不能通过 mkdir 把
- * 正常缺失改造成成功。原始宽权限在失败后保持，避免初始化操作悄悄收紧旧数据。
- * 新建多级目录成功后检查实际模式，证明创建路径确实连接原生实现。target 先以正确模式创建，链接负例因此不依赖最终目录权限
- * 错误。宽模式负例发生在直接真实路径，拒绝必须定位 directory.private。missing
- * 在只读失败之后仍通过实际 readdir 确认没有被创建。随后的显式创建会话独立关闭，不复用前一次失败的描述符状态。
+ * Directory ancestors, the final directory link, and overly wide permissions are verified with real objects to reject
+ * read-only opening without repair, and legitimate creation occurs only with explicit create=true; the test harness has
+ * already resolved the system temporary root, so rejection does not come from Mac's legitimate system tmp alias. Linked
+ * ancestors and a linked final directory separately cover step-by-step openat rather than only checking the final path
+ * string. A missing directory in read-only mode remains absent and must not be turned into success through mkdir.
+ * Original wide permissions remain after failure, preventing initialization from quietly tightening old data. After
+ * successfully creating multiple levels of directories, the actual mode is checked, proving the creation path really
+ * connects to the native implementation. target is first created with the correct mode, so the link negative case does
+ * not depend on a final directory permission error. The wide-mode negative case occurs at a direct real path, and the
+ * rejection must be located at directory.private. missing remains uncreated after read-only failure, confirmed through
+ * actual readdir. The subsequent explicit creation session is closed independently and does not reuse the descriptor
+ * state of the previous failure.
  */
 test("native directory traversal rejects links and never repairs read-only paths", mac, async () =>
     fixture(async (directory) => {
@@ -230,13 +266,17 @@ test("native directory traversal rejects links and never repairs read-only paths
 );
 
 /**
- * 有限参数负例在真实打开的私有目录上执行，因此失败必须来自名称或额度检查而非缺失 addon；UTF8 额度按字节计算，孤立代理码
- * 元也不能被 Node 替换成另一个合法文件名后继续访问。组件拒绝零字节、两类分隔符、
- * 点目录与超过二百五十五字节的名字。读取限额必须为正，枚举可为零但不能是负数、小数或非有限值。同一个有效会话随后仍能创
- * 建和读取正常文件，参数拒绝没有破坏其状态。正式 addon 的导出名单同时证明没有故障调度或原始描述符采用接口。
- * 字符串参数中的 UTF8 反例恰好超过字节上限，字符个数不能替代字节检查。数值数组包含 NaN 与 Infinity，简单大小比较不足以
- * 安全转换这些值。有效成员在所有参数错误之后才创建，说明错误没有静默关闭当前目录。
- * 公开导出比较不检查源码文本，而是观察实际加载的二进制对象。
+ * Finite-argument negative cases run on a genuinely opened private directory, so failures must come from name or quota
+ * checks rather than a missing addon; the UTF8 quota is computed in bytes, and an isolated surrogate code unit also
+ * cannot be replaced by Node with another legitimate file name and continue access. The component rejects zero bytes,
+ * both separator classes, dot directories, and names exceeding two hundred fifty-five bytes. The read limit must be
+ * positive, and enumeration may be zero but not negative, fractional, or non-finite. The same valid session can then
+ * still create and read normal files, and argument rejection does not corrupt its state. The official addon's export
+ * list also proves there is no fault scheduling or raw descriptor adoption interface. The UTF8 counterexample in the
+ * string argument is exactly over the byte limit, and character count cannot replace the byte check. The numeric array
+ * contains NaN and Infinity, and a simple size comparison is insufficient to safely convert these values. Valid members
+ * are created only after all argument errors, showing the error did not silently close the current directory. The
+ * public export comparison does not inspect source text but observes the actually loaded binary object.
  */
 test("native component and numeric limits are finite and production exports stay narrow", mac, async () =>
     nativeFixture((directory, session) => {
@@ -259,13 +299,18 @@ test("native component and numeric limits are finite and production exports stay
 );
 
 /**
- * 持有目录后父路径重命名和旧路径链接替换都不能把读写转到另一个目录，测试分别放置同名不同正文以观察实际锚定；新发布与删
- * 除只作用于原 inode，替代目录内容和成员集合保持不变。需要重命名的 anchor 是 fixture 内部子目录，
- * 清理仍限制在外层唯一根内。读取既有成员、替换新正文和退休成员全部使用同一个原生会话。不对生产输入调用 realpath，旧路径
- * 符号链接只是被攻击的名字而非新授权。替代目录保持独立公开合成正文，避免只检查调用返回值漏掉错误写入位置。
- * moved 与 other 是两个真实目录，无法通过同一个字符串路径碰巧返回相同内容。replace 之后直接读取 moved 的物理成员，核对
- * 发布真正发生的位置。remove 之后比较完整 moved 名字集合，
- * 不只依赖读取缺失错误。other 的同名正文贯穿所有操作保持 substitute，证明锚点没有漂移。
+ * After the directory is held, parent path renaming and old-path link replacement cannot redirect reads/writes to
+ * another directory, and the test places same-named, different-content entries to observe actual anchoring; new
+ * publication and deletion only affect the original inode, and the substitute directory's content and member set remain
+ * unchanged. The anchor that needs renaming is a subdirectory inside the fixture, and cleanup is still limited to the
+ * outer unique root. Reading an existing member, replacing new content, and retiring a member all use the same native
+ * session. realpath is not called on production input; the old-path symlink is only an attacked name rather than a new
+ * authorization. The substitute directory keeps its own public synthetic content, avoiding missing a wrong write
+ * location by only checking the call's return value. moved and other are two real directories, so the same string path
+ * cannot accidentally return the same content. After replace, the physical members of moved are read directly to verify
+ * where publication actually occurred. After remove, the complete moved name set is compared, not relying only on a
+ * read-missing error. other's same-named content stays as substitute throughout all operations, proving the anchor did
+ * not drift.
  */
 test("held directory operations survive parent rename and old-path link substitution", mac, async () =>
     fixture(async (directory) => {
@@ -293,16 +338,18 @@ test("held directory operations survive parent rename and old-path link substitu
 );
 
 /**
- * 枚举从零额度到实际边界使用同一目录反复观察，证明游标独立且限额外一个成员产生明确 overflow；上层 empty 与
- * containsOnly 也必须看见未知普通成员，不因先前扫描推进共享 offset 得到错误空结果。
- * 名字排序只用于比较完整集合，不用于截断或过滤未知项。
- * 三个普通成员具有正确模式，负例只来自扫描限额而非别的元数据拒绝。
- * 后续八千一百九十二额度的完整扫描不能受前一次溢出影响。
- * Vault 的未知临时名字保留 false，不被当成允许恢复的正式清单。
- * entries(2) 提前停止后 entries(3) 仍须观察全部成员，直接覆盖独立游标要求。
- * entries(0) 的 names 故意为空，overflow 才是非空事实。
- * 最大允许额度八千一百九十二也在实际会话执行，区别于只验证无效数字。
- * Vault 另开正式会话，验证该业务消费者同样连接原生枚举而非路径后备。
+ * Enumeration from zero quota to the actual boundary repeatedly observes the same directory, proving the cursor is
+ * independent and one member beyond the quota produces an explicit overflow; upper-layer empty and containsOnly must
+ * also see unknown regular members, and must not get a wrong empty result because a previous scan advanced a shared
+ * offset. Name sorting is used only to compare the complete set, not to truncate or filter unknown items. The three
+ * regular members have the correct mode, and the negative case comes only from the scan quota rather than another
+ * metadata rejection. The subsequent complete scan with a quota of eight thousand one hundred ninety-two must not be
+ * affected by the previous overflow. Vault's unknown temporary name keeps false and is not treated as an official list
+ * allowed for recovery. After entries(2) stops early, entries(3) must still observe all members, directly covering the
+ * independent cursor requirement. entries(0)'s names are intentionally empty, and overflow is the non-empty fact. The
+ * maximum allowed quota of eight thousand one hundred ninety-two is also executed in an actual session, distinct from
+ * only validating invalid numbers. Vault opens a separate official session to verify that this business consumer
+ * likewise connects to native enumeration rather than a path fallback.
  */
 test("bounded enumeration observes limit plus one and uses independent cursors", mac, async () =>
     nativeFixture(async (directory, session) => {
@@ -322,17 +369,18 @@ test("bounded enumeration observes limit plus one and uses independent cursors",
 );
 
 /**
- * 日志 FD 由真实原生独占创建后显式映射到子进程槽四，子进程写入和 fsync 后父层仍从原 inode 定位读取；另一个未映射子进程
- * 核对 dev/ino，证明父数字没有被默默继承为同一个日志能力。
- * Node 的子槽四不必等于父层数字，测试只使用 stdio 数组明确建立映射。
- * File 强引用贯穿同步子进程真实退出和最终读取，没有依赖垃圾回收或临时 EOF。
- * 共享写偏移已经前进，父 read 仍必须返回完整开头内容。
- * 重复创建同名日志必须 EEXIST，原字节与原 File 不会被覆盖。
- * 子进程只使用公开合成正文，不运行 C1 协议或 Chrome。
- * 子进程退出状态与 stderr 一起断言，Node 命令准备错误不能冒充 FD 不可继承。
- * 未映射检查允许那个数字被子进程内部其他文件复用，但禁止相同 dev/ino。
- * 父层再次按物理文件读取正文，和 File.read 的定位结果交叉核对。
- * finally 在任一子进程断言失败时仍明确关闭拥有者。
+ * The log FD is exclusively created by the real native layer and explicitly mapped to child slot four, and after the
+ * child writes and fsyncs, the parent still locates and reads from the original inode; another unmapped child checks
+ * dev/ino, proving the parent number is not silently inherited as the same log capability. Node's child slot four need
+ * not equal the parent number, and the test only uses the stdio array to establish the mapping explicitly. The File
+ * strong reference persists through the synchronous child's real exit and the final read, without relying on garbage
+ * collection or a temporary EOF. The shared write offset has advanced, and the parent read must still return the
+ * complete opening content. Recreating a log with the same name must yield EEXIST, and the original bytes and original
+ * File are not overwritten. The child uses only public synthetic content and does not run the C1 protocol or Chrome.
+ * The child exit status is asserted together with stderr, and a Node command preparation error cannot impersonate a
+ * non-inheritable FD. The unmapped check allows that number to be reused by another file inside the child, but forbids
+ * the same dev/ino. The parent reads the text again by physical file and cross-checks it against the positioned
+ * File.read result. finally explicitly closes the owner even when any child assertion fails.
  */
 test("exclusive regular FD reaches only explicitly mapped CLI and remains parent-owned", mac, async () =>
     nativeFixture((directory, session) => {
@@ -374,17 +422,18 @@ test("exclusive regular FD reaches only explicitly mapped CLI and remains parent
 );
 
 /**
- * 已交付 File 的关闭责任独立于目录会话，目录关闭和原日志改名之后父层仍应从同 inode 读取；旧名字换入的新文件必须保持另
- * 一份内容，不能让 File.read 按路径重新打开一个替代日志。
- * 使用二百五十五字节 ASCII 名字覆盖原生允许的单组件正边界。
- * File 强引用在整个观察期间保持，关闭目录不依赖 GC 决定日志存活。
- * 原 inode 改名后仍为单链接，未绕过 nlink 要求。
- * 已关闭 Directory 的后续读取必须明确拒绝，不自动恢复路径授权。
- * 外层 fixture 最后再次 close 目录，顺便覆盖幂等关闭。
- * retained 与 substitute 分别写进两个不同 inode，比较可以发现按旧路径重开。
- * 父层写入使用最初交付的 File.fd，未重新取得路径授权。
- * 两个文件最终都在同一个唯一 fixture 内，改名不扩大清理范围。
- * File.close 无论中途哪个断言失败都会执行，避免泄漏借用的原数字。
+ * The close responsibility of a delivered File is independent of the directory session, and after the directory closes
+ * and the original log is renamed, the parent must still read from the same inode; the new file swapped in under the
+ * old name must keep different content, and File.read must not reopen a substitute log by path. A
+ * two-hundred-fifty-five-byte ASCII name covers the positive single-component boundary allowed natively. The File
+ * strong reference is kept throughout observation, and closing the directory does not depend on GC to decide log
+ * survival. The original inode is still single-linked after renaming, without bypassing the nlink requirement.
+ * Subsequent reads on an already-closed Directory must explicitly reject and must not automatically restore path
+ * authorization. The outer fixture closes the directory one last time, incidentally covering idempotent close. retained
+ * and substitute are written to two different inodes, so comparison can detect reopening by the old path. The parent
+ * writes using the originally delivered File.fd without reacquiring path authorization. Both files ultimately reside in
+ * the same unique fixture, and renaming does not broaden the cleanup scope. File.close executes regardless of which
+ * assertion fails midway, avoiding leaking the borrowed original number.
  */
 test("a delivered file survives directory close and keeps its inode after name replacement", mac, async () =>
     nativeFixture((directory, session) => {
@@ -405,16 +454,17 @@ test("a delivered file survives directory close and keeps its inode after name r
 );
 
 /**
- * 重复关闭在内核已经复用同一个数字后仍不得触碰新文件，独立故障目标还验证 close 报错时先撤销状态；测试同步打开最小空闲
- * 描述符以确定复用，而非只断言第二次 close 没有抛异常。
- * 首次 close 故障发生在真实内核关闭之后，必须仍让 fd getter 拒绝。
- * 后开的文件由 Node 自己负责关闭，不能转交原生旧对象。
- * 写入和 fstat 验证新文件确实仍活，避免仅看返回码漏掉误关。
- * 故障计划在 finally 清空，目录收尾不继承预期 close 错误。
- * 内核按最小空闲数字分配的新文件必须确实复用旧值，避免测试没有触及复用场景。
- * getter 在故障后立即失败，证明对象状态撤销先于向宿主报告错误。
- * 新文件大小十字节只来自仍打开的替代描述符写入。
- * Node closeSync 仅关闭它自己创建的新拥有者，不借用原对象完成清理。
+ * Repeated close must not touch the new file even after the kernel has reused the same number, and the standalone fault
+ * target also verifies state revocation before a close error; the test synchronously opens the lowest free descriptor
+ * to ensure reuse rather than merely asserting that the second close threw no exception. The first close fault occurs
+ * after the real kernel close, and the fd getter must still reject. The later-opened file is closed by Node itself and
+ * cannot be handed to the old native object. Write and fstat verify the new file is really alive, avoiding missing a
+ * mistaken close by looking only at return codes. The fault plan is cleared in finally, and directory teardown does not
+ * inherit the expected close error. A new file allocated by the kernel at the lowest free number must actually reuse
+ * the old value, avoiding a test that never reaches the reuse scenario. The getter fails immediately after the fault,
+ * proving object state revocation precedes reporting the error to the host. The new file's size of ten bytes comes only
+ * from writing through the still-open substitute descriptor. Node closeSync only closes the new owner it created itself
+ * and does not use the original object for cleanup.
  */
 test("close revokes ownership before errors and repeated close preserves a reused descriptor", mac, async () =>
     faultFixture((directory, session, native) => {
@@ -437,18 +487,17 @@ test("close revokes ownership before errors and repeated close preserves a reuse
 );
 
 /**
- * 正式 Records 保留专用 staging 语法和原扫描限额，残缺临时正文只核私有元数据而不解析状态；默认 names 仍拒绝 staging，
- * 未知 controlled-stop 名字和非法 UTF8/JSON 也不能变成可信
- * 历史。
- * 最长一百字符 Attempt 形成的一百四十二字节 staging 必须保持兼容。
- * 临时成员计入和正式记录相同扫描额度，不在过滤后才计算。
- * interrupted 只定位那个 Attempt，不接受临时正文中的 STOPPED 声明。
- * 正式读取使用固定六万五千五百三十六字节限额。
- * 所有失败之后原字节保留，观察过程不删除历史或修权限。
- * names 默认入口拒绝 staging，与 journalNames 的专用接受入口分别断言。
- * 同一扫描额度只允许一个时，正式与临时两项必须产生超限。
- * 孤立 controlled-stop 名字明确不在 B 的历史白名单中。
- * 临时残缺 JSON 仍保留原字节，成功识别 interrupted 不代表解析或授权它。
+ * Official Records retain the dedicated staging syntax and original scan quota, and an incomplete temporary text only
+ * checks private metadata without parsing state; default names still reject staging, and unknown controlled-stop names
+ * and invalid UTF8/JSON also cannot become trusted history. The one-hundred-forty-two-byte staging formed by the
+ * longest one-hundred-character Attempt must remain compatible. Temporary members count toward the same scan quota as
+ * official records, not computed after filtering. interrupted locates only that Attempt and does not accept a STOPPED
+ * declaration in the temporary text. Official reading uses the fixed sixty-five-thousand-five-hundred-thirty-six-byte
+ * limit. After all failures the original bytes are retained, and the observation process does not delete history or
+ * repair permissions. The default names entry rejects staging, asserted separately from journalNames' dedicated
+ * acceptance entry. When the same scan quota allows only one, the official and temporary items must produce an
+ * over-limit. An orphan controlled-stop name is explicitly not in B's history allowlist. An incomplete temporary JSON
+ * still retains its original bytes, and successfully recognizing interrupted does not mean parsing or authorizing it.
  */
 test("formal Records preserves staging limits, strict parsing and unknown-history rejection", mac, async () =>
     fixture(async (directory) => {
@@ -480,17 +529,19 @@ test("formal Records preserves staging limits, strict parsing and unknown-histor
 );
 
 /**
- * Vault 的原有分层读取额度通过正式消费者验证，已有小成员越界不能因原生两兆能力变成可读；原生 replace 又单独证明已有额
- * 度不会误限制新正文，两个参数概念必须保持独立。
- * device 六万五千五百三十六与 local-secrets 一兆分别覆盖较小额度。
- * profile 的两兆硬上限在读取和新写入两侧都受检查。
- * 删除真实不存在成员仍幂等，其他读取错误不能映射 undefined。
- * 未知临时普通成员让 containsOnly 返回 false，空目录判断同样保留非空事实。
- * 大 Buffer 只用于本次 fixture，测试完成由 finally 删除，不留本地 cache。
- * 每个越界成员读后删除，再准备下一用途，避免早期残留改变后续拒绝原因。
- * 小原值配 existingLimit512 与两兆新正文的组合直接验证参数分离。
- * 已写大成员再用65536已有额度替换时必须拒绝，不能顺手修复越界旧文件。
- * unknown 临时成员只影响 containsOnly，未放进保险库正式用途白名单。
+ * Vault's original tiered read quota is verified through official consumers, and an existing small member exceeding the
+ * boundary cannot become readable due to the native two-megabyte capability; native replace separately proves the
+ * existing quota does not wrongly restrict new content, and the two parameter concepts must remain independent.
+ * device's sixty-five-thousand-five-hundred-thirty-six and local-secrets' one megabyte cover smaller quotas
+ * respectively. profile's two-megabyte hard limit is checked on both the read and new-write sides. Removing a genuinely
+ * nonexistent member remains idempotent, and other read errors cannot map to undefined. An unknown temporary regular
+ * member makes containsOnly return false, and the empty-directory judgment likewise retains the non-empty fact. The
+ * large Buffer is used only for this fixture and is deleted by finally when the test completes, leaving no local cache.
+ * Each over-limit member is read and then removed before preparing the next use, preventing earlier residue from
+ * changing the subsequent rejection reason. The combination of a small original value with existingLimit512 and a
+ * two-megabyte new text directly verifies parameter separation. Replacing an already-written large member with the
+ * existing 65536 quota must be rejected, and must not opportunistically repair an over-limit old file. The unknown
+ * temporary member only affects containsOnly and is not placed in the vault's official purpose allowlist.
  */
 test("formal Vault preserves layered limits and native replacement separates existing limit", mac, async () =>
     nativeFixture(async (directory, session) => {
@@ -525,16 +576,18 @@ test("formal Vault preserves layered limits and native replacement separates exi
 );
 
 /**
- * 只读失败用真实宽权限成员前后的字节、模式与名字集合比较，证明拒绝不会自动收紧权限、改写内容或清理残留；错误 uid 另在
- * 本次专用标记成员中使用 sudo 改 owner 并在 finally 恢复，绝不修改系统目录或账号。
- * 当前用户无法打开另一个 uid 的六百模式文件时 EACCES 也是正确失败关闭。
- * 权限拒绝必须不是 ENOENT，否则业务读取可能把已有秘密当成缺失。
- * 原 owner 恢复先于 fixture 删除，CI 失败也不能留下 root 拥有者残留。
- * 这里只对唯一 mkdtemp 下固定标记名字执行特权命令。
- * 宽模式快照在 sudo 之前完成，普通只读不变性与真实 uid 拒绝分别可观察。
- * root uid 与当前 runner uid 明确不同，不能在 root 执行中误把正常样本当错 owner。
- * 恢复后再次原生读取完整正文，证明特权 fixture 已回到可检查状态。
- * 没有创建账号、修改全局策略或为测试更改任何系统目录的拥有者。
+ * Read-only failure is compared with byte, mode, and name-set snapshots of a real wide-permission member before and
+ * after, proving rejection does not automatically tighten permissions, rewrite content, or clean residue; the wrong uid
+ * case separately uses sudo to change the owner of this dedicated marker member and restores it in finally, never
+ * modifying system directories or accounts. When the current user cannot open another uid's six-hundred-mode file,
+ * EACCES is also a correct fail-closed. Permission denial must not be ENOENT, otherwise business reads might treat an
+ * existing secret as missing. The original owner is restored before fixture deletion, so a CI failure cannot leave a
+ * root-owned residue. Here privileged commands are executed only on fixed marker names under the unique mkdtemp. The
+ * wide-mode snapshot is taken before sudo, so ordinary read-only invariance and the genuine uid rejection are
+ * separately observable. The root uid and the current runner uid are explicitly different, so a normal run as root
+ * cannot mistake a normal sample for a wrong owner. After restoration, the complete text is read natively again,
+ * proving the privileged fixture has returned to an inspectable state. No account is created, no global policy is
+ * changed, and the owner of any system directory is not changed for the test.
  */
 test("read-only rejection preserves bytes and modes and rejects a real wrong-owner member", mac, async () =>
     nativeFixture(async (directory, session) => {
@@ -574,17 +627,21 @@ test("read-only rejection preserves bytes and modes and rejects a real wrong-own
 );
 
 /**
- * 每个替换阶段都在同一真实实现中单独注入固定 EIO，发布前必须保留旧正文且仅清本次临时 inode，发布后必须保留新正文并明确
- * COMMIT_UNCONFIRMED；目录内另一个 staging 始终不属于当前清理授权。
- * write、文件刷新和 rename 失败发生在正式内容发布之前。
- * 父目录刷新与必要 close 失败发生在内核 rename 成功之后。
- * 断言同时检查异常代码、阶段、最终字节和完整名字集合。
- * 没有自动重试事务或把内容可读当成持久提交成功。
- * 每条参数化用例使用独立 fixture，前一阶段错误不会污染后续阶段。
- * unrelated-staging 的名字和正文在错误前后都保持，不能通过全面清目录达成无残留。
- * 发布后的 value 必须是 new，旧值出现反而说明存在不允许的回滚。
- * 发布前的 value 必须是 old，拒绝返回也不能掩盖提前写入正式成员。
- * 精确名字集合要求本次临时文件已清理或已发布，不接受额外未知残留。
+ * Each replace phase independently injects a fixed EIO in the same real implementation; before publication the old text
+ * must be retained and only this run's temporary inode cleaned, while after publication the new text must be retained
+ * with an explicit COMMIT_UNCONFIRMED; another staging in the directory is never part of the current cleanup
+ * authorization.
+ * write, file flush, and rename failures occur before official content publication.
+ * Parent directory flush and necessary close failures occur after the kernel rename succeeds.
+ * Assertions check the exception code, phase, final bytes, and complete name set together.
+ * There is no automatic transaction retry or treating readable content as a persistent commit success.
+ * Each parameterized case uses an independent fixture, so a previous phase error does not pollute subsequent phases.
+ * unrelated-staging's name and text remain before and after the error, and absence of residue cannot be achieved by
+ * wiping the whole directory.
+ * After publication value must be new, and the old value appearing instead indicates a disallowed rollback.
+ * Before publication value must be old, and a rejection return must not hide an early write to the official member.
+ * The exact name set requires this run's temporary file to be cleaned or published, and does not accept extra unknown
+ * residue.
  */
 for (const [phase, published] of [
     ["replace.write", false],
@@ -611,16 +668,17 @@ for (const [phase, published] of [
 }
 
 /**
- * 退休故障分别覆盖 unlink 前、目录刷新和必要 close，只有内核实际删除成功之后才要求不确定代码；发布后不存在仍不能升级为
- * 持久成功，发布前错误也不能删除旧文件或重写其字节。
- * 每个错误都有精确 remove 阶段，不会意外命中测试准备的打开步骤。
- * 删除后用原目录真实名字集合确认内容不被重新创建回滚。
- * 删除前仍可从同一原生会话读取原始正文。
- * 故障状态在 fixture 关闭前撤销，资源收尾不继承预期错误。
- * removed 布尔来自明确参数表，不从读取失败或异常消息猜测是否提交。
- * 删除前仍通过原生 read 核旧正文，证明未偷偷截断或覆盖。
- * 删除后通过实际枚举观察空集合，异常仍必须是不确定代码。
- * remove.close 的注入发生在真实关闭后，不把未释放 fd 作为测试替身。
+ * Retirement faults separately cover before unlink, directory flush, and necessary close, requiring the uncertain code
+ * only after the kernel actually deletes successfully; nonexistence after publication still cannot be upgraded to
+ * persistent success, and a pre-publication error must not delete the old file or rewrite its bytes. Each error has an
+ * exact remove phase, so it does not accidentally hit the test preparation's open step. After deletion, the original
+ * directory's real name set confirms the content is not recreated by a rollback. Before deletion the original text can
+ * still be read from the same native session. Fault state is revoked before the fixture closes, and resource teardown
+ * does not inherit expected errors. The removed boolean comes from an explicit parameter table, not from guessing
+ * submission from a read failure or exception message. Before deletion the old text is still checked through native
+ * read, proving it was not secretly truncated or overwritten. After deletion the empty set is observed through actual
+ * enumeration, and the exception must still be the uncertain code. The remove.close injection occurs after the real
+ * close, and does not use an unreleased fd as a test substitute.
  */
 for (const [phase, removed] of [
     ["remove.unlink", false],
@@ -642,16 +700,19 @@ for (const [phase, removed] of [
 }
 
 /**
- * 普通日志独占创建在文件或父目录刷新失败时不能交付 File，测试要求自身新成员被确切清理且既有目录仍可用；这两个失败不能
- * 靠稍后垃圾回收关闭或可见空文件冒充交付成功。
- * 失败只影响新建名字，先前存在的普通成员字节保持不变。
- * 目录刷新失败后清理还需要自身目录刷新，任何不确定都必须传播。
- * 每个阶段独立运行，故障目标与生产同一创建核心路径。
- * 成功日志 FD 的真实子进程交付由前面的独立用例检查。
- * existing 成员在新建之前存在，因此错误清理不能删除整个目录达成空结果。
- * 文件刷新与目录刷新是两个不同阶段，各自在参数化用例中触发一次。
- * native API 抛出而非返回 File，父层无法意外使用未完成刷新日志。
- * 失败后原有成员仍从同一会话读取，目录拥有者没有被一并撤销。
+ * Exclusive creation of an ordinary log must not deliver a File when file or parent directory flush fails, and the test
+ * requires that its own new member is exactly cleaned while the existing directory remains usable; these two failures
+ * must not impersonate delivery success through a later garbage-collection close or a visible empty file.
+ * Failure affects only the new name, and previously existing regular members' bytes remain unchanged.
+ * Cleanup after a directory flush failure also needs its own directory flush, and any uncertainty must propagate.
+ * Each phase runs independently, with the fault target and production sharing the same creation core path.
+ * Real child delivery of a successful log FD is checked by the earlier standalone case.
+ * The existing member exists before the new creation, so error cleanup cannot delete the entire directory to achieve an
+ * empty result.
+ * File flush and directory flush are two different phases, each triggered once in a parameterized case.
+ * The native API throws instead of returning a File, so the parent cannot accidentally use an incompletely flushed log.
+ * After failure the original member can still be read from the same session, and the directory owner has not been
+ * revoked.
  */
 for (const phase of ["create.file-sync", "create.directory-sync"]) {
     test(`exclusive file is not delivered before required durability: ${phase}`, mac, async () =>
@@ -666,17 +727,17 @@ for (const phase of ["create.file-sync", "create.directory-sync"]) {
 }
 
 /**
- * 短写、短读与一次 EINTR 使用真实文件完成剩余字节，持续中断和零进展则在固定上限后失败；测试分别核最终完整正文或旧值保
- * 留，不能通过放宽长度断言、睡眠或忽略异常获得通过。
- * short 动作把本次真实系统请求收紧为一字节，之后继续正式进展循环。
- * 一次 EINTR 不吞后续系统失败，持续六十四次中断必须终止。
- * 零写在发布之前失败并清理本次临时 inode。
- * 零读在原预期长度前遇到 EOF，必须拒绝部分正文。
- * 所有路径都使用有界公开合成内容，不做无限内存或计时压力测试。
- * 两次成功写入同一名字同时覆盖首次创建与已有成员替换。
- * 六十四次 EINTR 达到原生固定阈值，断言精确 write 阶段而非超时。
- * 零读与零写在不同阶段拒绝，不能用同一泛化错误掩盖部分返回。
- * 最终名字集合只有 value，失败没有留下无主临时成员。
+ * Short writes, short reads, and one EINTR complete the remaining bytes using real files, while persistent interruption
+ * and zero progress fail after a fixed upper bound; the test checks the final complete text or retained old value
+ * respectively, and cannot pass by loosening length assertions, sleeping, or ignoring exceptions. The short action
+ * tightens this real system request to one byte, after which the official progress loop continues. A single EINTR does
+ * not swallow subsequent system failure, and sixty-four persistent interruptions must terminate. Zero write fails
+ * before publication and cleans this run's temporary inode. Zero read encounters EOF before the originally expected
+ * length and must reject partial text. All paths use bounded public synthetic content, with no infinite memory or
+ * timing stress test. Two successful writes to the same name cover both first creation and replacement of an existing
+ * member. Sixty-four EINTRs reach the native fixed threshold, asserting the exact write phase rather than a timeout.
+ * Zero read and zero write are rejected at different phases, and the same generalized error cannot hide partial
+ * returns. The final name set contains only value, and failure leaves no ownerless temporary member.
  */
 test("short I/O and bounded EINTR preserve complete bytes and reject zero progress", mac, async () =>
     faultFixture((directory, session, native) => {
@@ -705,16 +766,18 @@ test("short I/O and bounded EINTR preserve complete bytes and reject zero progre
 );
 
 /**
- * 读取期间的真实增长、截断和同长度覆盖都在已打开 inode 上执行，原生不得返回半段或变化后的正文；名字替换则只允许读取原
- * inode 或明确变化拒绝，绝不转向新名字的替代字节。
- * 观察点位于 fstat 后和正文读完后，覆盖读取前后元数据检查。
- * 修改通过同步文件系统操作发生在同一次原生调用内，不依赖竞争时序或睡眠。
- * 变化后的文件保留供测试核对，读取失败不能自动回滚内容。
- * 新名字替代正文与旧正文不同，因此错误路径重开会被实际值比较发现。
- * overwrite 与原文同为八字节，因此只比较长度的实现不能满足这条用例。
- * 增长与截断分别改变上下边界，避免只覆盖单一方向变化。
- * 替换名字后只有 original 或明确 read.changed 合法，substitute 永远不合法。
- * 读完后追加覆盖尾字节检查，不能只核读取开始时的长度。
+ * Real growth, truncation, and same-length overwrite during reading are performed on the already-open inode, and the
+ * native layer must not return a half segment or changed text; name replacement only allows reading the original inode
+ * or an explicit change rejection, and never switches to the new name's substitute bytes. Observation points are after
+ * fstat and after the text is fully read, covering metadata checks before and after reading. Modifications occur inside
+ * the same native call through synchronous filesystem operations, without relying on racing timing or sleep. The
+ * changed file is retained for test verification, and a read failure cannot automatically roll back content. The
+ * substitute text under the new name differs from the old text, so an error path that reopens will be found by actual
+ * value comparison. overwrite and the original text are both eight bytes, so an implementation that only compares
+ * length cannot satisfy this case. Growth and truncation change the upper and lower boundaries respectively, avoiding
+ * coverage of only one direction. After replacing the name, only original or an explicit read.changed is legitimate,
+ * and substitute is never legitimate. After the read completes, append and overwrite the tail bytes for checking,
+ * rather than only verifying the length at read start.
  */
 test("reads reject real growth, truncation and overwrite and retain the opened inode", mac, async () =>
     faultFixture((directory, session, native) => {
@@ -752,16 +815,17 @@ test("reads reject real growth, truncation and overwrite and retain the opened i
 );
 
 /**
- * 发布前清理必须按本次临时 inode 身份决定是否删除，测试在真实文件刷新观察点把临时名字换成另一个文件后再注入失败；陌生
- * 替代者和旧 staging 都必须保留，原正式正文也不能被改动。
- * 原本自有 inode 被移动到 fixture 内另一个名字，不删除它来掩盖身份变化。
- * 临时替代正文是公开标记，最后读取实际路径以确认没有误删。
- * 故障发生在 rename 前，因此正式目标仍必须是旧内容。
- * 该测试不假定 POSIX 能隔离同 uid 任意恶意代码，只核明确的失败清理范围。
- * owned-saved 保留原临时 inode 及已写新正文，便于核对当前替代者确实不同。
- * 本次失败发生在 file-sync 观察点，尚无正式 rename 成功事实。
- * temporary 真实路径中的 foreign 字节必须在清理后仍可读取。
- * 最终由 fixture 清理两份公开对象，正式失败清理没有越权移除任何一份。
+ * Pre-publication cleanup must decide deletion by this run's temporary inode identity, and the test swaps the temporary
+ * name for another file at the real file-flush observation point before injecting failure; the foreign substitute and
+ * old staging must both be retained, and the original official text must not be modified. The originally owned inode is
+ * moved to another name inside the fixture, and is not deleted to mask the identity change. The temporary substitute
+ * text is a public marker, and the actual path is read at the end to confirm no mistaken deletion. The fault occurs
+ * before rename, so the official target must still be old content. This test does not assume POSIX can isolate
+ * arbitrary malicious code with the same uid, and only checks the explicit failure cleanup scope. owned-saved retains
+ * the original temporary inode and the written new text, making it easy to verify the current substitute is indeed
+ * different. This failure occurs at the file-sync observation point, with no official rename success fact yet. The
+ * foreign bytes in the temporary real path must still be readable after cleanup. The fixture finally cleans both public
+ * objects, and the official failure cleanup did not overstep to remove either.
  */
 test("failed replacement cleanup never deletes a foreign temporary-name replacement", mac, async () =>
     faultFixture((directory, session, native) => {
@@ -783,35 +847,39 @@ test("failed replacement cleanup never deletes a foreign temporary-name replacem
 );
 
 /**
- * ACL fixture 只用系统 chmod 在本次唯一目录或普通成员上设置合成条目，所有命令都以参数数组执行且 finally 清掉自有测试
- * ACL；生产实现始终只查询，不调用这个 helper 修复真实档案或系统目录。
- * ACL 的原始 ls 输出用于同一对象前后比较，不把模式位当成 ACL 内容。
- * chmod -N 的目标来自 fixture 固定路径，不能由产品输入或环境配置选择。
- * 公开权限条目仅包含测试身份和公开合成内容，没有真实凭据。
- * 未能准备 ACL 会让测试真实失败，不跳过后宣称 Mac 边界通过。
+ * The ACL fixture uses only the system chmod to set synthetic entries on this run's unique directory or regular
+ * members, and all commands are executed as argument arrays with finally clearing own test ACLs; the production
+ * implementation always only queries and never calls this helper to repair real profiles or system directories. The
+ * original ls output of the ACL is used to compare the same object before and after, not treating mode bits as ACL
+ * content. The target of chmod -N comes from the fixture's fixed path and cannot be selected by product input or
+ * environment configuration. The public permission entries contain only the test identity and public synthetic content,
+ * with no real credentials. Failure to prepare the ACL makes the test genuinely fail, rather than skipping and then
+ * claiming the Mac boundary passed.
  */
 function acl(path: string, entry?: string): void {
     execFileSync("/bin/chmod", entry ? ["+a", entry, path] : ["-N", path]);
 }
 /**
- * ACL 快照直接调用系统 ls 的扩展权限列出功能，以原始输出比较同一测试对象是否被原生只读拒绝路径修改；名字与时间在同次检
- * 查内保持，因此无需解析或丢弃任何实际条目来制造相等结果。
- * 参数数组不经过 shell，路径中的特殊字符不会变成命令。
- * 输出仅来自公开合成 fixture，不包含真实凭据正文。
- * 未知命令失败直接让测试失败，不返回空字符串冒充没有 ACL。
+ * The ACL snapshot directly invokes the system ls extended-permission listing, comparing the original output to see
+ * whether the same test object was modified by the native read-only rejection path; names and times stay within the
+ * same check, so no actual entry needs to be parsed or discarded to manufacture equality. The argument array does not
+ * pass through a shell, and special characters in the path do not become commands. Output comes only from the public
+ * synthetic fixture and contains no real credential text. An unknown command failure directly fails the test, and does
+ * not return an empty string to pretend there is no ACL.
  */
 function aclSnapshot(path: string): string {
     return execFileSync("/bin/ls", ["-lde", path], { encoding: "utf8" });
 }
 
 /**
- * 精确七百模式的目录仍可能由扩展 ACL 授予其他身份访问，因此真实 ALLOW 和 only_inherit ALLOW 都必须拒绝，失败前后 ACL
- * 与模式保持原状；只读 Records.open 同样不能把拒绝解释成目录缺失。
- * only_inherit 当前不授予目录自身访问，但可能授权后续新建临时秘密成员。
- * 两个负例分别创建新目录，不在测试之间遗留授予条目。
- * ACL 快照来自系统实际列表，比较时不自动清空以获得通过。
- * 清理仅在断言全部结束后 finally 执行，不是正式消费路径的一部分。
- * 测试目录的祖先没有被修改，用户 home 和系统 tmp ACL 保持。
+ * A directory with exact seven-hundred mode can still grant other identities access through an extended ACL, so both
+ * real ALLOW and only_inherit ALLOW must be rejected, and the ACL and mode remain unchanged before and after failure;
+ * read-only Records.open likewise cannot interpret rejection as a missing directory. only_inherit currently does not
+ * grant access to the directory itself, but may authorize subsequently created temporary secret members. The two
+ * negative cases create new directories separately, leaving no grant entry between tests. The ACL snapshot comes from
+ * the system's actual list, and comparison does not automatically clear it to pass. Cleanup runs in finally only after
+ * all assertions finish, not as part of the official consumer path. The test directory's ancestors are not modified,
+ * and the user home and system tmp ACLs remain.
  */
 for (const entry of ["everyone allow search", "everyone allow read,file_inherit,directory_inherit,only_inherit"]) {
     test(`private directory rejects extended grants unchanged: ${entry}`, mac, async () =>
@@ -834,12 +902,14 @@ for (const entry of ["everyone allow search", "everyone allow read,file_inherit,
 }
 
 /**
- * 普通六百文件上的 ACL ALLOW 即使授予当前 owner 也属于本有限政策拒绝集合，正式 Vault 不能把检查错误变成 undefined；同
- * 一 inode 的正文、模式和 ACL 在失败前后完整比较，证明读取不修复权限。
- * everyone grant 覆盖真实额外读取权限，owner grant 覆盖无需解析 principal 的保守策略。
- * File 先以六百模式创建，再由系统真实 ACL API 设置条目。
- * directory 会话在添加成员 ACL 之前已打开，成员读取仍必须每次独立核验。
- * 最终清理先移除当前测试文件的 ACL，避免 deny 或继承状态污染外层 rm。
+ * An ACL ALLOW on an ordinary six-hundred file is part of this bounded policy rejection set even if it grants the
+ * current owner, and the official Vault cannot turn a check error into undefined; the same inode's text, mode, and ACL
+ * are fully compared before and after failure, proving reading does not repair permissions. The everyone grant covers a
+ * real additional read permission, and the owner grant covers the conservative policy that needs no principal parsing.
+ * The File is first created with six-hundred mode and then entries are set through the real system ACL API. The
+ * directory session is opened before the member ACL is added, and member reads must still be verified independently
+ * each time. Final cleanup first removes the current test file's ACL, preventing deny or inheritance state from
+ * polluting the outer rm.
  */
 test("private member grants including owner ALLOW fail unchanged through native and Vault", mac, async () =>
     nativeFixture(async (directory, session) => {
@@ -882,13 +952,15 @@ test("private member grants including owner ALLOW fail unchanged through native 
 );
 
 /**
- * 无扩展 ACL 与完整 DENY-only 列表都应被有限政策接受，测试在真实目录和文件上分别设置拒绝删除条目并继续读取；继承 DENY
- * 同样不增加其他身份权限，读取仍使用实际公开 API 而不是模式位推断。
- * 对目录添加 file_inherit 后创建的成员会带真实 inherited DENY。
- * DENY 可能阻止后续删除，因此 finally 先移除所有自有对象条目再交 fixture 清理。
- * 读取成功只表示权限政策允许，不承诺该 DENY 下的每种写入操作都能成功。
- * 原始 ACL 不被原生实现清空，成功后系统列表仍应带 deny 记录。
- * 模式与 owner 检查继续生效，DENY 不用于放宽 Unix 私有要求。
+ * No extended ACL and a complete DENY-only list should both be accepted by the bounded policy, and the test sets
+ * deny-delete entries on a real directory and file respectively and continues reading; an inherited DENY likewise does
+ * not add permissions for other identities, and reading still uses the actual public API rather than inferring from
+ * mode bits. After file_inherit is added to the directory, members created afterward carry a real inherited DENY. DENY
+ * may prevent later deletion, so finally first removes all own-object entries before handing off to fixture cleanup.
+ * Successful reading only means the permission policy allows it and does not promise that every write operation under
+ * this DENY can succeed. The original ACL is not cleared by the native implementation, and the system list should still
+ * contain deny records after success. The mode and owner checks continue to apply, and DENY is not used to relax Unix
+ * privacy requirements.
  */
 test("absent ACL and inherited deny-only ACL retain the private file boundary", mac, async () =>
     fixture(async (directory) => {
@@ -916,13 +988,14 @@ test("absent ACL and inherited deny-only ACL retain the private file boundary", 
 );
 
 /**
- * 目录持有后出现继承 ALLOW 时，新临时文件必须在任何正文写入之前被拒绝，测试在真实 acl 查询观察点检查该新 inode 长度仍
- * 为零；旧正式内容保留，本次临时成员只按自有身份清理。
- * 目录会话先打开，再添加 only_inherit grant，覆盖后续新建文件继承的风险。
- * 第一次查询针对已有正式成员，第二次针对本次独占临时 inode。
- * 观察回调只读 fstat，不伪造 ACL 或元数据检查结果。
- * 拒绝发生在写入正文前，不能仅靠提交前回滚掩盖曾暴露新秘密。
- * finally 清除目录测试 ACL，正式实现本身没有修复路径。
+ * When an inherited ALLOW appears after the directory is held, the new temporary file must be rejected before any text
+ * is written, and the test checks at the real acl query observation point that the new inode length is still zero; old
+ * official content is retained, and this run's temporary member is cleaned only by its own identity. The directory
+ * session is opened first, then an only_inherit grant is added, covering the risk that subsequently created files
+ * inherit it. The first query targets an existing official member, and the second targets this run's exclusive
+ * temporary inode. The observation callback only reads via fstat and does not forge ACL or metadata check results.
+ * Rejection occurs before writing text, and a pre-commit rollback alone cannot hide that a new secret was exposed.
+ * finally clears the directory test ACL, and the official implementation itself has no repair path.
  */
 test("newly inherited ALLOW on a temporary file fails before any secret write", mac, async () =>
     faultFixture((directory, session, native) => {
@@ -951,13 +1024,14 @@ test("newly inherited ALLOW on a temporary file fails before any secret write", 
 );
 
 /**
- * ACL 查询、验证、迭代、tag 与释放都各自注入真实调用旁的阶段错误，任何错误不能被当成空 ACL 或成员缺失；测试用
- * deny-only 对象确保成功查询确实返回可迭代列表，不因缺少 ACL 而跳过被测分支。
- * 正式 addon 没有 setFault，独立模块仍执行同一公开 ACL 实现。
- * 释放阶段在真实 acl_free 后注入，验证异常清理不会再次释放同一对象。
- * 每条错误检查固定代码与精确阶段，而不是任意异常都可通过。
- * 清除故障后同一会话可以再次读取，文件正文和 ACL 未被失败路径修改。
- * 最终撤销 ACL 仅属于自有测试 fixture 收尾。
+ * ACL query, validation, iteration, tag, and release each inject a phase error beside the real call, and no error can
+ * be treated as an empty ACL or missing member; the test uses a deny-only object to ensure a successful query really
+ * returns an iterable list, and does not skip the tested branch due to lacking an ACL. The official addon has no
+ * setFault, and the standalone module still executes the same public ACL implementation. The release phase injects
+ * after the real acl_free, verifying exception cleanup does not free the same object again. Each error checks a fixed
+ * code and exact phase, rather than allowing any exception to pass. After clearing the fault, the same session can read
+ * again, and the file text and ACL were not modified by the failure path. Final ACL revocation belongs only to own
+ * fixture teardown.
  */
 for (const phase of ["acl.get", "acl.valid", "acl.entry", "acl.tag", "acl.free"]) {
     test(`ACL inspection failure stays closed: ${phase}`, mac, async () =>
@@ -979,16 +1053,18 @@ for (const phase of ["acl.get", "acl.valid", "acl.entry", "acl.tag", "acl.free"]
 }
 
 /**
- * ACL 属性缺失和真实空列表是两种独立表示，测试目标在存在且已核验的普通成员上分别选择返回；缺失 ENOENT 必须仅在内部消化
- * ，查询拒绝或未知空返回则必须抛 ACL 错误而非凭据缺失。
- * acl-empty 动作调用真实 acl_init(0)，随后执行生产相同的 acl_valid 和 Darwin 迭代规则。
- * acl-absent 动作只替换这一轮属性查询返回，文件本身始终存在且具有六百模式。
- * acl-denied 返回真实错误编号 EACCES，不能因查询为空就当作没有 ACL。
- * acl-unknown 没有 errno，仍保持失败关闭而不构造 ENOENT。
- * 第二轮读取撤销动作后重新调用实际宿主 ACL API，证明文件没有被失败路径修改。
- * 测试只验证独立调度边界，不把模拟属性表示声称为宿主文件系统实际返回类型。
- * 正式二进制不包含这四个动作分支，导出隔离由实际加载断言检查。
- * 真实默认无 ACL 与继承 DENY 样本在另一个无注入用例里直接检查。
+ * Missing ACL attributes and a real empty list are two independent representations, and the test target selects returns
+ * respectively on an existing and verified regular member; a missing ENOENT must only be absorbed internally, while a
+ * query denial or unknown empty return must throw an ACL error rather than a credential absence. The acl-empty action
+ * calls real acl_init(0) and then executes the same acl_valid and Darwin iteration rules as production. The acl-absent
+ * action only replaces this round's attribute query return, and the file itself always exists with six-hundred mode.
+ * acl-denied returns the real error number EACCES, and an empty query cannot be treated as no ACL. acl-unknown has no
+ * errno and still remains fail-closed without constructing ENOENT. After the second-round read revokes the action, the
+ * actual host ACL API is called again, proving the file was not modified by the failure path. The test only verifies
+ * the standalone scheduling boundary and does not claim the simulated attribute representation is the actual return
+ * type of the host filesystem. The official binary does not contain these four action branches, and export isolation is
+ * checked by the actual loading assertion. The real default no-ACL and inherited DENY samples are checked directly in
+ * another no-injection case.
  */
 for (const [action, accepted] of [
     ["acl-absent", true],
@@ -1009,20 +1085,23 @@ for (const [action, accepted] of [
 }
 
 /**
- * Darwin 动态模块的同名弱内联符号曾让独立故障对象静默执行生产空观察点，因此两个加载顺序都必须在全新 Node 进程中实际触
- * 发故障；只在当前已加载进程追加断言不足以排除先加载模块占用符号的影响。
- * prod-first 先加载生产模块，覆盖首轮实际四十例看到的调度失效。
- * fault-first 先加载故障模块，防止反向合并给正式模块意外授予故障能力。
- * 两模块打开同一真实 fixture 的独立目录会话，接口形状相同但原生类型身份不同。
- * 故障计划先设置，再执行正式 replace，正式写入必须成功且不能消耗故障计数。
- * 随后的故障 replace 必须在 replace.write 阶段抛固定 EIO，不能因没有 hook 而发布。
- * 原生正式导出精确包含目录、Cookie 与两个有限保留期入口，不接受调度或任意描述符采用。
- * 子进程实际退出状态与 stderr 一起检查，准备错误不算观察点正确激活。
- * 子进程最终 reset、close、rm，顺序保留故障撤销和资源拥有者责任。
- * 路径通过参数数组传入，Node eval 不拼接用户文件名或 shell 代码。
- * fixture 从系统真实 tmp 根创建，仍不让产品自动解析系统别名。
- * 原先四十例行为断言全部保留，这两例只是加载隔离的因果回归。
- * 本地 Linux 的显式 skip 不作为上述任一加载顺序通过的证据。
+ * The same-named weak inline symbol of Darwin dynamic modules once caused the standalone fault object to silently
+ * execute the production empty observation point, so both load orders must actually trigger the fault in a fresh Node
+ * process; appending an assertion only in the currently loaded process is insufficient to exclude the effect of an
+ * earlier loaded module occupying the symbol. prod-first loads the production module first, covering the scheduling
+ * failure observed in the first-round actual forty cases. fault-first loads the fault module first, preventing the
+ * reverse merge from accidentally granting fault capability to the official module. Both modules open independent
+ * directory sessions on the same real fixture, with the same interface shape but different native type identities. The
+ * fault plan is set first, then an official replace is executed, which must succeed and must not consume the fault
+ * count. The subsequent fault replace must throw a fixed EIO at the replace.write phase and must not publish because
+ * there is no hook. The native official exports exactly contain directory, Cookie, and two bounded retention entries,
+ * and do not accept scheduling or arbitrary descriptor adoption. The child's actual exit status is checked together
+ * with stderr, and a preparation error does not count as correctly activating the observation point. The child finally
+ * performs reset, close, and rm, preserving fault revocation and resource owner responsibility. The path is passed as
+ * an argument array, and Node eval does not concatenate user file names or shell code. The fixture is created from the
+ * system's real tmp root, still not letting the product automatically resolve system aliases. All the original
+ * forty-case behavior assertions are retained, and these two cases are only causal regressions for load isolation. An
+ * explicit skip on local Linux is not evidence that either load order above passed.
  */
 for (const order of ["prod-first", "fault-first"]) {
     test(`production and fault module activation stays isolated in a fresh process: ${order}`, mac, () => {
@@ -1064,10 +1143,12 @@ for (const order of ["prod-first", "fault-first"]) {
 }
 
 /**
- * 转移令牌测试只记录由现有原生 ACL 观察点借出的本次真实描述符和 inode 身份，不新增目录 fd 导出或任意数字采用接口；身份
- * 仅用于断言关闭与清理已知泄漏，不能授予正式产品访问另一个文件的能力。dev 与 ino
- * 来自观察点当时同一 fstat，避免 finally 误关后来复用的陌生对象。每个样本只持有自己的捕获值，测试间不共享数字状态。
- * Native File/Directory 仍保留正常关闭责任，测试没有构造假的 FileHandle。
+ * The transfer token test records only this run's real descriptor and inode identity borrowed from an existing native
+ * ACL observation point, and adds no directory fd export or arbitrary number adoption interface; the identity is used
+ * only to assert closure and cleanup of a known leak, and cannot grant the official product access to another file. dev
+ * and ino come from the same fstat at the observation point, avoiding finally mistakenly closing a stranger object that
+ * is later reused. Each sample holds only its own captured value, and numeric state is not shared between tests. Native
+ * File/Directory retain normal close responsibility, and the test does not construct a fake FileHandle.
  */
 interface CapturedDescriptor {
     fd: number;
@@ -1076,11 +1157,13 @@ interface CapturedDescriptor {
 }
 
 /**
- * 令牌创建失败后的描述符必须真实关闭，断言直接调用 fstat 并要求 EBADF；不是只看固定异常代码或文件仍存在就假定资源已释放
- * ，也不会把其他内核错误吞成正确关闭。捕获缺失会先让 assert 失败，
- * 防止没有执行实际原生观察点的假通过。同步 fstat 不创建新描述符，观察本身不会改变被测数字的分配。关闭状态独立于目录成员
- * 存在，文件可能已持久创建但不能留下无主活 fd。此 helper 不调用 close，
- * 因此不会由断言自己修复被测泄漏。
+ * The descriptor after token creation failure must be really closed, and the assertion directly calls fstat and
+ * requires EBADF; it does not assume the resource is released just by seeing a fixed exception code or that the file
+ * still exists, nor swallow other kernel errors into a correct close. A missing capture first makes assert fail,
+ * preventing a false pass without executing the actual native observation point. Synchronous fstat creates no new
+ * descriptor, and observation itself does not change the allocation of the measured number. The closed state is
+ * independent of directory member existence; the file may have been persistently created but must not leave an
+ * ownerless live fd. This helper does not call close, so the assertion itself does not repair the measured leak.
  */
 function assertCapturedClosed(value: CapturedDescriptor | undefined): void {
     assert.ok(value, "Native descriptor must be captured before token handoff");
@@ -1091,11 +1174,14 @@ function assertCapturedClosed(value: CapturedDescriptor | undefined): void {
 }
 
 /**
- * 首轮真实 RED 仍需清理本次确定泄漏的自有描述符，finally 只在数字的 dev/ino 仍匹配捕获对象时关闭；已经关闭或被复用的陌
- * 生对象不触碰，清理发生在失败断言之后，不能把修复结果冒充原生通过。这里只补偿两个确定性样本，
- * 不制造真实内存压力或无限重复失败。原始 Transfer 堆分配缺口仍由产品 RAII 修复，测试清理不等于修正实现。EBADF 是唯一可
- * 以忽略的清理查询错误，其他失败继续使测试失败。此路径仅属于独立测试代码，
- * 生产没有从数字接管所有权的函数。
+ * The first-round real RED still needs to clean this run's definitely leaked own descriptor, and finally closes only
+ * when the number's dev/ino still match the captured object; an already-closed or reused stranger object is not
+ * touched, and cleanup occurs after the failing assertion, so the repair result cannot be passed off as native pass.
+ * Here only two deterministic samples are compensated, without creating real memory pressure or infinitely repeating
+ * failures. The original Transfer heap allocation gap is still fixed by product RAII, and test cleanup is not the same
+ * as correcting the implementation. EBADF is the only cleanup query error that can be ignored, and other failures
+ * continue to fail the test. This path belongs only to standalone test code, and production has no function that takes
+ * ownership from a number.
  */
 function cleanupCaptured(value: CapturedDescriptor | undefined): void {
     if (!value) return;
@@ -1108,11 +1194,15 @@ function cleanupCaptured(value: CapturedDescriptor | undefined): void {
 }
 
 /**
- * 正常令牌交接后只有交付对象拥有关闭责任，明确关闭后复用同一内核数字，再次关闭旧对象必须保留新文件；至多三十二个自有空
- * 文件仅填补数字下方空槽以取得精确复用，不把测试变成描述符压力实验。每个打开的 Node 文件都记录独立 inode，
- * 反复 close 不能删除或误关这些拥有者。循环达到固定上限仍未复用就明确失败，不无限打开或降低断言。finally 关闭所有测试自
- * 己打开的数字，包含提前失败或意外异常。交付对象在复用检查期间仍强引用存活，不能靠 GC
- * 恰好没有运行来掩盖主动重复关闭。File 与 Directory 两条构造路径都执行同一单拥有者生命周期断言。
+ * After a normal token handover only the delivered object has close responsibility; after an explicit close the same
+ * kernel number is reused, and closing the old object again must preserve the new file; at most thirty-two owned empty
+ * files fill the empty slots below the number to obtain exact reuse, without turning the test into a descriptor stress
+ * experiment. Each opened Node file records an independent inode, and repeated close cannot delete or mistakenly close
+ * these owners. The loop explicitly fails if the fixed upper bound is reached without reuse, rather than opening
+ * infinitely or lowering the assertion. finally closes all descriptors the test opened itself, including those from an
+ * early failure or unexpected exception. The delivered object stays strongly referenced and alive during the reuse
+ * check, and a repeated close cannot be hidden by GC just happening not to run. Both the File and Directory
+ * construction paths execute the same single-owner lifecycle assertion.
  */
 function assertOneOwnerAfterClose(directory: string, captured: CapturedDescriptor, close: () => void): void {
     const replacements: CapturedDescriptor[] = [];
@@ -1140,17 +1230,19 @@ function assertOneOwnerAfterClose(directory: string, captured: CapturedDescripto
 }
 
 /**
- * File 已独占创建并完成刷新后，External 注册终结器之前的确定性失败必须立即释放实际文件描述符；原先裸 Transfer 在此时没
- * 有作用域拥有者，本用例先取得真实 RED，再以同一断言验证 RAII 修正。
- * 观察点捕获的是新建普通文件 fd，不使用猜测数字或 Node 内部活句柄名单。
- * 注入发生在现有 bare new 之后、External::New 之前，精确覆盖审查发现的窗口。
- * 失败后要求 EBADF，不能由 finally 的补偿清理制造成功。
- * 清空故障后正常 File 构造仍须持有有效 inode 到显式关闭。
- * 关闭后精确数字复用断言覆盖单拥有者与重复关闭，不改变正式 API。
- * 已持久创建成员保留给 fixture 清理，不以删除文件替代关闭无主描述符。
- * 预期异常必须来自 token.file-before-external，文件准备或模式错误不能充作本轮 RED。
- * 正常样本使用另一个成员名，避免 O_EXCL 重名掩盖修正后的交付行为。
- * finally 的匹配关闭只在所有关闭断言之后执行，不能改变被记录的失败结论。
+ * After File has been exclusively created and flushed, a deterministic failure before External registers the finalizer
+ * must immediately release the actual file descriptor; the original bare Transfer had no scoped owner at this point, so
+ * this case first obtains a real RED and then verifies the RAII fix with the same assertion. The observation point
+ * captures the newly created regular file fd, without using a guessed number or Node's internal live-handle list.
+ * Injection occurs after the existing bare new and before External::New, precisely covering the window found in review.
+ * After failure EBADF is required, and the compensating cleanup in finally cannot manufacture success. After clearing
+ * the fault, normal File construction must still hold a valid inode until explicit close. The exact number reuse
+ * assertion after close covers single ownership and repeated close, without changing the official API. The persistently
+ * created member is left for fixture cleanup and is not replaced by deleting the file to close the ownerless
+ * descriptor. The expected exception must come from token.file-before-external, and a file preparation or mode error
+ * cannot serve as this round's RED. The normal sample uses another member name, avoiding O_EXCL name collision masking
+ * the corrected delivery behavior. The matching close in finally executes only after all close assertions, and cannot
+ * change the recorded failure conclusion.
  */
 test("File token prehandoff failure closes its real descriptor and keeps one normal owner", mac, async () =>
     faultFixture((directory, session, native) => {
@@ -1186,17 +1278,19 @@ test("File token prehandoff failure closes its real descriptor and keeps one nor
 );
 
 /**
- * Directory 完成逐级打开与私有核验后也会进入相同的 External 前窗口，失败必须关闭实际目录 fd；不能只修 File helper 而留
- * 下目录路径的同类裸拥有者泄漏，两条路径分别独立取得真实 Mac 失败证据。
- * Directory 仍不公开 fd，测试仅借现有 ACL 观察点捕获实际原生数字。
- * 失败后没有返回会话对象，因此释放不能依赖调用者事后 close。
- * 清空故障后的正常目录拥有者必须可用并保持同一 fstat 身份。
- * 显式关闭与随后数字复用证明这里只有一个关闭责任，不会误关新的 Node 文件。
- * 首轮 RED finally 只清自己匹配的泄漏 fd，避免污染原先四十二个用例。
- * 不修改系统目录、账户或全局策略，也不使用真实 OOM 或压力循环。
- * 同一目录的正常交付安排在预期失败之后，验证拒绝没有破坏模块构造状态。
- * 捕获是存在目录的实际 inode 身份，真实 ENOENT 不可能满足这个准备条件。
- * 正式导出和上一轮加载隔离断言全部保持，两个新增样本只扩充交接失败覆盖。
+ * After Directory completes step-by-step opening and private verification it also enters the same pre-External window,
+ * and failure must close the actual directory fd; fixing only the File helper would leave a similar bare-owner leak on
+ * the directory path, and the two paths obtain real Mac failure evidence independently. Directory still does not expose
+ * fd, and the test captures the actual native number only through the existing ACL observation point. After failure no
+ * session object is returned, so release cannot depend on the caller closing afterward. After clearing the fault, the
+ * normal directory owner must be usable and keep the same fstat identity. Explicit close and the subsequent number
+ * reuse prove there is only one close responsibility here, and a new Node file is not mistakenly closed. The
+ * first-round RED finally only clears its own matched leaked fd, avoiding polluting the original forty-two cases. No
+ * system directory, account, or global policy is modified, and no real OOM or stress loop is used. Normal delivery of
+ * the same directory is arranged after the expected failure, verifying rejection did not corrupt module construction
+ * state. The capture is the actual inode identity of an existing directory, and a real ENOENT cannot satisfy this
+ * preparation condition. The official exports and the previous round's load-isolation assertions all remain, and the
+ * two added samples only extend handover-failure coverage.
  */
 test("Directory token prehandoff failure closes its real descriptor and keeps one normal owner", mac, async () =>
     fixture(async (directory) => {
@@ -1239,16 +1333,21 @@ test("Directory token prehandoff failure closes its real descriptor and keeps on
 );
 
 /**
- * 保险库正常路径直接调用已有会话的空目录判断、原子写入、读取和退休接口，确认后续实现必须连接真实业务消费者；测试仅使用
- * 公开合成正文，不启动系统凭据库、进程监督或 Chrome，也不依赖任何原生替身。
- * acquire 操作的目标是已存在的私有目录，避免用缺失目录解释当前 Mac 的打开失败。
- * 初始 empty 检查观察新目录，写入后 containsOnly 则观察同一会话内已发布的正式成员。
- * profile.json 是当前保险库白名单成员，不使用测试特权绕过用途名称或文件容量限制。
- * write 完成之后才读取完整合成字符串，后续 native 实现必须保持该调用的持久提交语义。
- * containsOnly 的允许集合仅含这次写入的名字，意外留下的临时成员不能被测试忽略。
- * remove 之后再次检查 empty，要求已发布成员确实退休，而非只让读取接口返回缺失。
- * finally 在写入、读取和删除任一阶段失败时关闭目录会话，保持父层明确拥有描述符生命周期。
- * 这里不注入故障或宣称完整边界覆盖，后续真实 Mac GREEN 后仍须补齐有界读取和提交异常矩阵。
+ * The vault normal path directly calls the existing session's empty-directory judgment, atomic write, read, and
+ * retirement interfaces, confirming that subsequent implementation must connect to the real business consumer; the test
+ * uses only public synthetic text, does not start the system credential store, process supervision, or Chrome, and does
+ * not depend on any native substitute. The acquire operation targets an existing private directory, avoiding
+ * interpreting the current Mac's open failure with a missing directory. The initial empty check observes the new
+ * directory, and after writing, containsOnly observes the official member published within the same session.
+ * profile.json is a current vault allowlist member, and no test privilege is used to bypass purpose name or file
+ * capacity limits. The complete synthetic string is read only after write completes, and the subsequent native
+ * implementation must preserve the persistent commit semantics of that call. containsOnly's allowed set contains only
+ * the name written this time, and an unexpectedly left temporary member cannot be ignored by the test. After remove,
+ * empty is checked again, requiring the published member to be genuinely retired rather than only making the read
+ * interface return missing. finally closes the directory session when any stage of writing, reading, or deletion fails,
+ * keeping explicit descriptor lifecycle ownership in the parent layer. This does not inject faults or claim complete
+ * boundary coverage, and after subsequent real Mac GREEN the bounded read and commit exception matrix still need to be
+ * filled in.
  */
 test("VaultFiles acquires a private directory and commits and removes a normal member", async () =>
     fixture(async (directory) => {
@@ -1266,10 +1365,12 @@ test("VaultFiles acquires a private directory and commits and removes a normal m
     }));
 
 /**
- * Cookie 夹具只在当前测试自有临时根下建立两个已知分区布局，最终存储目录固定七百而中间目录显式七百五十五，以捕获错误收
- * 紧 Electron 既有目录模式的兼容性回归。
- * 普通成员由各测试用六百模式创建，夹具不启动 Electron、Chrome 或任何系统凭据存储。
- * 故障模块仍使用同一真实目录和原生实现，finally 清空调度后再清理本次临时文件。
+ * The Cookie fixture establishes two known partition layouts under the current test's owned temporary root, with the
+ * final storage directory fixed at seven hundred while the intermediate directory is explicitly seven hundred
+ * fifty-five, to catch a compatibility regression from incorrectly tightening Electron's existing directory mode.
+ * Regular members are created by each test with six-hundred mode, and the fixture does not start Electron, Chrome, or
+ * any system credential store. The fault module still uses the same real directory and native implementation, and
+ * finally clears scheduling before cleaning this run's temporary files.
  */
 async function cookieFixture(
     network: boolean,
@@ -1289,10 +1390,12 @@ async function cookieFixture(
 }
 
 /**
- * 每个允许的布局与成员都由真实普通文件分别证明检查不改字节、退役删除确切名字及缺失幂等，旁边的无关成员始终保留，从而捕
- * 获错误扩大删除集合或只返回布尔值的空实现。
- * 两个布局各覆盖四个精确大小写名字，不从产品解析函数生成期望集合。
- * 第二次退休返回 false 只描述本次没有对象，不证明先前提交刷新或物理介质擦除。
+ * Each allowed layout and member is proven separately with real regular files that checking does not change bytes,
+ * retirement deletes the exact name, and missing is idempotent, while an unrelated member alongside is always retained,
+ * thereby catching an erroneous implementation that widens the deletion set or only returns booleans. The two layouts
+ * each cover four exact case-sensitive names, without generating the expected set from a product parsing function. A
+ * second retirement returning false only describes that there is no object this time, and does not prove prior commit
+ * flush or physical media erasure.
  */
 for (const network of [false, true]) {
     for (const name of ["Cookies", "Cookies-wal", "Cookies-shm", "Cookies-journal"]) {
@@ -1321,10 +1424,12 @@ for (const network of [false, true]) {
 }
 
 /**
- * Cookie 的六十四兆仅用于真实稀疏文件的元数据检查和退役，超过两兆仍须成功但一般目录读取与删除额度不能随之扩大，边界外
- * 对象则保持原 inode 和大小而拒绝任何退休。
- * truncate 创建公开空洞，不下载或分配六十四兆正文，也不读取 Cookie 内容。
- * 零长度、两兆加一和六十四兆整分别检验有效边界，六十四兆加一必须关闭失败。
+ * Cookie's sixty-four megabytes are used only for metadata checking and retirement of a real sparse file, and content
+ * over two megabytes must still succeed, but the general directory read and delete quota must not widen accordingly,
+ * while objects outside the boundary retain their original inode and size and reject any retirement. truncate creates a
+ * public hole, without downloading or allocating sixty-four megabytes of text, and does not read Cookie content. Zero
+ * length, two megabytes plus one, and sixty-four megabytes exactly verify the valid boundaries respectively, and
+ * sixty-four megabytes plus one must fail closed.
  */
 test("cookie metadata has a separate 64 MiB ceiling without enlarging general file operations", mac, async () =>
     cookieFixture(true, async (_root, directory, native) => {
@@ -1368,10 +1473,12 @@ test("cookie metadata has a separate 64 MiB ceiling without enlarging general fi
 );
 
 /**
- * 缺失只有经过完整原始路径白名单后遇到真实 ENOENT 才返回 false，故意缺少的布局与最终成员分别覆盖，非法后缀即使前段不存
- * 在也必须抛错，避免提前缺失掩盖路径穿越输入。
- * 所有反例使用当前唯一临时根，双斜杠和点段保持原始文本，不让 join 预先规范化。
- * 不能把任意私有目录下同名 Cookies、未知成员或大小写近似名字升级为专用能力。
+ * Missing returns false only after going through the complete original path allowlist and encountering a real ENOENT;
+ * the intentionally missing layout and final member are covered separately, and an illegal suffix must throw even if
+ * the earlier segment does not exist, preventing an early miss from masking a path traversal input. All negative
+ * examples use this run's unique temporary root, and double slashes and dot segments keep their original text without
+ * join pre-normalizing them. A same-named Cookies, unknown member, or case-approximate name under an arbitrary private
+ * directory cannot be promoted to a dedicated capability.
  */
 test("cookie paths validate the complete raw finite namespace before treating absence as idempotent", mac, async () =>
     fixture(async (root) => {
@@ -1403,10 +1510,13 @@ test("cookie paths validate the complete raw finite namespace before treating ab
 );
 
 /**
- * 公共入口要求恰好两个真正类型参数，数字、对象、缺少布尔值和孤立代理码元不能触发隐式转换或文件操作，防止错误调用因默认
- * 退休选项而意外删除原来存在的有限成员。
- * 这里绕过 TypeScript 仅为了调用真实 Node-API 的运行时边界，产品类型本身仍保持严格签名。
- * 每次拒绝后都核对真实合成成员尚存，不能只接受任意异常而忽略副作用。
+ * The public entry requires exactly two genuine type parameters, and a number, object, missing boolean, or isolated
+ * surrogate code unit cannot trigger implicit conversion or file operations, preventing an incorrect call from
+ * accidentally deleting an originally existing bounded member due to the default retirement option.
+ * Bypassing TypeScript here is only to exercise the real Node-API runtime boundary, and the product type itself still
+ * keeps a strict signature.
+ * After each rejection, verify the real synthetic member still exists, rather than accepting any exception and
+ * ignoring side effects.
  */
 test("cookie arguments reject coercion, missing flags, NUL and invalid Unicode without changing files", mac, async () =>
     cookieFixture(false, async (_root, directory, native) => {
@@ -1434,11 +1544,12 @@ test("cookie arguments reject coercion, missing flags, NUL and invalid Unicode w
 );
 
 /**
- * 链接、硬链接、目录、FIFO 与 Unix socket 都用真实成员占用固定 Cookie 名字，两个操作必须及时拒绝且保留该对象，捕获跟随
- * 链接、阻塞打开或只按后缀允许未知类型的错误实现。
- * socket 单独在解析后的 /tmp 下建立自有短目录并核对 bind 路径少于一百零四字节，避免 TMPDIR 过长使类型夹具在调用原生接口
- * 之前失败。
- * 所有异常对象按项清理，源普通文件的公开字节独立核验，没有权限修复或账户变更。
+ * Links, hard links, directories, FIFOs, and Unix sockets occupy the fixed Cookie name with real members, and both
+ * operations must reject promptly and retain that object, catching an erroneous implementation that follows links,
+ * blocks on open, or allows unknown types by suffix only. The socket separately establishes its own short directory
+ * under the resolved /tmp and verifies the bind path is less than one hundred four bytes, avoiding a too-long TMPDIR
+ * causing the type fixture to fail before calling the native interface. All exception objects are cleaned per item, and
+ * the source regular file's public bytes are independently verified, with no permission repair or account change.
  */
 test("cookie metadata rejects real unsafe file types, links and wide modes without retiring them", mac, async () =>
     cookieFixture(false, async (root, directory, native) => {
@@ -1495,10 +1606,12 @@ test("cookie metadata rejects real unsafe file types, links and wide modes witho
 );
 
 /**
- * 中间目录只允许真实 owner 且无组或其他写入的普通权限，七百五十五正常布局必须可用，最终文件目录仍要求七百；逐项宽写、
- * 特殊位和符号链接拒绝可以发现只检查最终 Network 的遗漏。
- * 上层系统祖先仍沿用 B 的真实目录无链接策略，不要求根或系统临时目录属于当前用户。
- * 每次失败后恢复的是夹具自有目录，产品入口不能修复权限再继续退休。
+ * Intermediate directories allow only ordinary permissions with the real owner and no group or other write, the
+ * seven-hundred-fifty-five normal layout must be usable, and the final file directory still requires seven hundred;
+ * rejecting per-item wide write, special bits, and symbolic links can find an omission that only checks the final
+ * Network directory. The upper system ancestors still follow B's real no-link directory policy, and do not require the
+ * root or system temporary directory to belong to the current user. After each failure, only the fixture's own
+ * directory is restored, and the product entry cannot repair permissions and continue retiring.
  */
 test(
     "cookie layout accepts owner 0755 intermediates but rejects writable or linked parents and nonprivate final dire" +
@@ -1552,10 +1665,11 @@ test(
 );
 
 /**
- * 同一六百成员及有限布局目录的真实 ALLOW ACL 都必须拒绝且保持原样，查询失败不能当作成员缺失；测试复用已有公开 chmod 夹
- * 具，生产代码既不清 ACL 也不调用任何凭据服务。
- * 逐个目录授权覆盖只检查最终存储目录而遗漏中间布局的错误。
- * ACL 故障使用独立模块原有调度接口，不新增生产导出或模拟文件元数据。
+ * A real ALLOW ACL on the same six-hundred member and bounded layout directory must both be rejected and remain
+ * unchanged, and a query failure cannot be treated as a missing member; the test reuses the existing public chmod
+ * fixture, and production code neither clears the ACL nor calls any credential service. Per-directory granting covers
+ * the error of checking only the final storage directory and missing intermediate layouts. The ACL fault uses the
+ * standalone module's existing scheduling interface, without adding production exports or simulating file metadata.
  */
 test("cookie ACL grants and failed ACL inspection remain errors rather than absence", mac, async () => {
     const native = createRequire(import.meta.url)(
@@ -1605,10 +1719,13 @@ test("cookie ACL grants and failed ACL inspection remain errors rather than abse
 });
 
 /**
- * 已验证成员在观察点遭到真实换名、改模式或增长后必须拒绝检查与退役，文件身份和授权需要在观察之后从原 fd 再核，不能先核
- * 一次再删除当前同名的另一个 inode。
- * 不声称隔离任意同 UID 恶意写者，断言只覆盖这些实际可观察的检查和操作窗口。
- * 替换样本核对新旧两个对象都保留，防止误删陌生对象后只报告失败。
+ * After a verified member undergoes real renaming, mode change, or growth at the observation point, checking and
+ * retirement must be rejected, and file identity and authorization must be re-verified from the original fd after
+ * observation, not verified once and then deleting another inode currently under the same name.
+ * It does not claim to isolate arbitrary malicious writers with the same UID, and assertions only cover these actually
+ * observable check and operation windows.
+ * The substitute sample verifies both old and new objects are retained, preventing a mistaken deletion of a stranger
+ * object from being reported merely as failure.
  */
 for (const change of ["replace", "mode", "grow"]) {
     test(`cookie rechecks opened identity and metadata after actual mutation: ${change}`, mac, async () => {
@@ -1649,10 +1766,14 @@ for (const change of ["replace", "mode", "grow"]) {
 }
 
 /**
- * 临界观察点改变应用根、固定布局中间目录或最终存储目录的实际模式及 ACL 后必须拒绝检查与退役，不能只在初次遍历验证父链
- * 再仅核文件身份，所有原目录描述符的授权政策都应持续成立。
- * mode 与 ACL 变化由真实系统调用产生，检查和最后一次 unlink 观察点分别覆盖。
- * 拒绝后原字节、变化后的模式或 ACL 都保留，权限恢复仅属于 finally 的自有夹具清理。
+ * Changing the actual mode and ACL of the application root, fixed layout intermediate directory, or final storage
+ * directory at the critical observation point must cause checking and retirement to be rejected, and it is insufficient
+ * to verify the parent chain only on the first traversal and then only check file identity; the authorization policy of
+ * all original directory descriptors must continue to hold.
+ * Mode and ACL changes are produced by real system calls, and checking and the last unlink observation point cover them
+ * respectively.
+ * After rejection, the original bytes, changed mode, or ACL are retained, and permission restoration belongs only to
+ * finally's own fixture cleanup.
  */
 for (const phase of ["cookie.checked", "cookie.unlink"]) {
     for (const change of ["mode", "acl"]) {
@@ -1710,10 +1831,12 @@ for (const phase of ["cookie.checked", "cookie.unlink"]) {
 }
 
 /**
- * 删除前系统失败必须保留原成员，unlink 成功后的父目录刷新和所有必要 close 失败必须保留提交不确定，不能回滚重建或返回
- * false；原有有限故障调度定位这些真实操作阶段。
- * 故障后的实际名字存在性独立于错误码核验，因此错误分类和副作用必须同时正确。
- * 后续缺失检查只说明当前不存在，不把它解释成先前未确认提交已经获得持久证明。
+ * A system failure before deletion must retain the original member, and a parent directory flush or any necessary close
+ * failure after a successful unlink must retain commit uncertainty; it cannot roll back and recreate or return false;
+ * the existing bounded fault scheduling locates these real operation phases. Actual name existence after the fault is
+ * verified independently of the error code, so error classification and side effects must both be correct. A subsequent
+ * missing check only indicates current nonexistence and does not interpret it as persistent proof for the previously
+ * unconfirmed commit.
  */
 for (const [phase, removed] of [
     ["cookie.unlink", false],
@@ -1759,10 +1882,12 @@ for (const [phase, removed] of [
 }
 
 /**
- * unlink 观察点中发生的真实换名必须在系统删除之前重新比较同名 inode，不能沿用进入观察点之前的身份判断而误删替代对象；
- * 原 inode 与替代成员均保留才能证明本次失败关闭没有扩大退休范围。
- * 这个测试专门覆盖最后一次身份检查与故障调度的相对顺序，不保证阻止任意同 UID 并发写者。
- * 同一故障模块的原有 hook 即可制造实际目录变化，无需改动正式或测试导出。
+ * A real rename occurring at the unlink observation point must re-compare the same-named inode before system deletion,
+ * and cannot reuse the identity judgment from before entering the observation point to mistakenly delete the substitute
+ * object; only if both the original inode and the substitute member are retained is it proven that this failure close
+ * did not widen the retirement scope. This test specifically covers the relative order of the last identity check and
+ * fault scheduling, and does not guarantee stopping arbitrary concurrent writers with the same UID. The same fault
+ * module's existing hook can create actual directory changes without changing official or test exports.
  */
 test("cookie retirement rechecks the name after the final pre-unlink observation", mac, async () => {
     const native = createRequire(import.meta.url)(
@@ -1791,10 +1916,12 @@ test("cookie retirement rechecks the name after the final pre-unlink observation
 });
 
 /**
- * Cookie 成员必须属于调用者真实 UID，既有 B 测试采用的自有临时文件 chown 夹具在此检验相同限制，权限拒绝也不能被转换成
- * 不存在；恢复拥有者只属于测试清理而不是产品权限修复路径。
- * 仅对本次唯一目录下的公开合成普通文件使用现有 CI sudo 能力，不修改系统文件、账户或全局策略。
- * 两种操作失败之后保留同一 inode，finally 恢复原 owner 后继续由外层清理夹具。
+ * Cookie members must belong to the caller's real UID, and the owned temporary file chown fixture used by the existing
+ * B tests verifies the same restriction here; permission denial also cannot be converted into nonexistence, and
+ * restoring owner belongs only to test cleanup rather than the product permission repair path. Only the public
+ * synthetic regular file under this run's unique directory uses the existing CI sudo capability, without modifying
+ * system files, accounts, or global policy. After both operations fail, the same inode is retained, and finally
+ * restores the original owner before the outer layer continues fixture cleanup.
  */
 test("cookie wrong-owner metadata is an error and never an absent or retired file", mac, async () =>
     cookieFixture(false, async (_root, directory, native) => {
@@ -1822,10 +1949,12 @@ test("cookie wrong-owner metadata is an error and never an absent or retired fil
 );
 
 /**
- * 同步 Cookie 调用成功或中途失败都必须关闭自己的真实文件与目录描述符，观察点捕获同一 inode 后直接要求 EBADF，不能把路
- * 径已删或垃圾回收当作资源已经释放的证据。
- * 文件关闭在真实 close 后注入失败，目录关闭同样撤销原数字，故障后不允许重试关闭后来复用的数字。
- * 捕获对象只用于检查与失败清理，正式接口仍不交付任何目录或成员 fd。
+ * A synchronous Cookie call, whether successful or failing midway, must close its own real file and directory
+ * descriptors, and the observation point captures the same inode and directly requires EBADF; it cannot use a deleted
+ * path or garbage collection as evidence that the resource was released. File close injects failure after the real
+ * close, and directory close likewise revokes the original number, and retrying close on a number reused later is not
+ * allowed after the fault. The captured object is used only for checking and failure cleanup, and the official
+ * interface still delivers no directory or member fd.
  */
 test("cookie metadata and retirement close owned descriptors on success and failure", mac, async () => {
     const native = createRequire(import.meta.url)(
@@ -1875,10 +2004,13 @@ test("cookie metadata and retirement close owned descriptors on success and fail
 });
 
 /**
- * 部分存在的 Cookie 布局必须在原目录拥有者仍活着时明确关闭后才能返回缺失，真实 Network 子目录缺少时既检查无故障 false
- * ，也检查当前目录及保留父目录关闭错误不能被外层 ENOENT 分类吞掉。
- * 三个真实目录分别是应用根、Partitions 和 veriq-host，观察同 fd 身份并验证正常与故障调用后均已关闭。
- * 关闭观察点来自既有独立调度模块，顺序验证确保一次错误之后仍明确尝试其余自有目录，而不只依赖无异常析构。
+ * A partially existing Cookie layout must explicitly close while the original directory owner is still alive before
+ * returning missing, and when the real Network subdirectory is absent it checks both the no-fault false and that close
+ * errors of the current directory and retained parent directory are not swallowed by the outer ENOENT classification.
+ * The three real directories are the application root, Partitions, and veriq-host, observing the same fd identity and
+ * verifying both are closed after normal and fault calls. The close observation point comes from the existing
+ * standalone scheduling module, and the order verifies that after one error the remaining own directories are still
+ * explicitly attempted, rather than relying only on non-throwing destruction.
  */
 for (const phase of ["cookie.directory-close", "cookie.parent-close"]) {
     for (const retire of [false, true]) {

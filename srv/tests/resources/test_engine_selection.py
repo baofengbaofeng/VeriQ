@@ -1,7 +1,10 @@
-"""真实 MySQL 集成验证引擎配置切换只改变新校验的快照与能力要求，旧预览提交必须冲突且旧 Job 的来源字节保持不变；
-未批准发行仍由既有 ApprovedEngines 边界拒绝。
+"""Real MySQL integration verifies that switching engine configuration changes only new validations' snapshots.
 
-复用现有鉴权与隔离数据库夹具，不创建第二套资源服务。校验任务可以等待 Runtime，不把排队任务当作成功回执。
+Capability requirements; an old preview submission must conflict, and the old Job's source bytes stay unchanged; an
+unapproved release is still rejected by the existing ApprovedEngines boundary.
+
+Reuse the existing authentication and isolated-database fixtures without creating a second resource service. A
+validation job may wait for the Runtime, and a queued job is not treated as a successful receipt.
 """
 
 import json
@@ -23,10 +26,14 @@ from srv.config.settings import Settings
 
 
 async def test_engine_switch_conflicts_stale_preview_and_keeps_old_job(site) -> None:
-    """通过真实 HTTP 创建资产后在同一授权服务中分别选择旧、新引擎，检查旧预览 sourceHash 被拒绝以及已排队 Job
-    的持久化快照不变，确保配置切换不能重写历史编译输入。
+    """After creating an asset through real HTTP, select the old.
 
-    安装行锁沿用资源写入事务协议。比较读取到的 Artifact 原始字节，而非只比较内存 DTO。
+    New engines respectively in the same authorized service, checking that the old preview's sourceHash is rejected and
+    the queued Job's persisted snapshot stays unchanged, ensuring a configuration switch cannot rewrite historical
+    compilation input.
+
+    The installation row lock follows the resource-write transaction protocol. Compare the raw Artifact bytes read back,
+    not only the in-memory DTO.
     """
 
     client, database = site
@@ -72,10 +79,13 @@ async def test_engine_switch_conflicts_stale_preview_and_keeps_old_job(site) -> 
 
 
 def test_unknown_engine_cannot_become_approved_by_selection(tmp_path) -> None:
-    """配置中选择一个语法合法但未批准的版本不能授予发行权威，正式发布需要的 ApprovedEngines 查询仍返回
-    ENGINE_NOT_APPROVED；该拒绝不限制原有未验证 DSL 调试流程。
+    """Selecting a syntactically valid but unapproved version in configuration cannot grant release authority.
 
-    空批准列表代表操作员尚未晋升任何候选。Settings 接受选择值与批准查询拒绝是不同责任边界。
+    The ApprovedEngines query required for formal publishing still returns ENGINE_NOT_APPROVED. This rejection does not
+    restrict the original unverified DSL debugging flow.
+
+    An empty approval list means the operator has not promoted any candidate. Settings accepting a selected value and
+    the approval query rejecting it are different responsibility boundaries.
     """
     path = tmp_path / "approved.json"
     path.write_text('{"schemaVersion":"1.0","engines":[]}')
@@ -93,11 +103,16 @@ def test_unknown_engine_cannot_become_approved_by_selection(tmp_path) -> None:
 
 
 async def test_selected_engine_publishes_through_http_with_matching_receipt(site) -> None:
-    """非默认引擎的发布必须沿用同一 HTTP 应用的配置，并精确绑定当前成功校验回执；这里复用现有发布服务夹具测试配置传递，
-    真实生产器编译与浏览器执行另由桌面完整验收证明。
+    """Publishing a non-default engine must follow the same HTTP application's configuration.
 
-    旧测试只检查新引擎不能覆盖已发布修订，错误的默认引擎回退也可能产生同样的 409。本例创建全新资源并要求 201，
-    因而漏传引擎配置会稳定失败。发布结果必须保留回执来源摘要和明确的 1.0.0 版本。
+    Bind the current successful validation receipt exactly; this reuses the existing publish-service fixture to test
+    configuration propagation, while real producer compilation and browser execution are proven separately by full
+    desktop acceptance.
+
+    The old test checked only that the new engine cannot overwrite a published revision, but a wrong default-engine
+    fallback could produce the same 409. This case creates a brand-new resource and requires 201, so omitting engine
+    configuration fails deterministically. The publish result must retain the receipt's source digest and the explicit
+    1.0.0 version.
     """
     from test_publish import completed
 

@@ -1,5 +1,6 @@
 /**
- * 后台任务按员工、工作区和会话独立读取，用户切换会话会取消轮询和写入回执，停止跟进只影响对应任务。
+ * Background tasks are read independently per employee, workspace, and session; switching sessions cancels polling
+ * and write receipts, and stopping a follow-up affects only the corresponding task.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import "../../../components/search-combobox.css";
@@ -34,7 +35,8 @@ const states = {
 } satisfies Record<Task["state"], string>;
 
 /**
- * 列表和任务写入共享本会话的取消边界，任务的运行时间独立于单次接口请求，主对话可以继续发送消息。
+ * The list and task writes share this session's cancellation boundary; task runtime is independent of a single API
+ * request, and the main conversation can keep sending messages.
  */
 export function useAgentTasks({
     runIds,
@@ -98,7 +100,8 @@ export function useAgentTasks({
         setQuery({ search: "", pages: 1 });
     }, []);
 
-    // 每张运行卡独立读取同一会话和确切运行的任务，服务端优先返回活动项，列表筛选不会改变跟进资格。
+    // Each run card independently reads tasks for the same session and exact run; the server returns active items
+    // first, and list filtering does not change follow-up eligibility.
     const latest = useQueries({
         queries: runIds.map((runId) => ({
             queryKey: [...key, "run", runId],
@@ -147,7 +150,8 @@ export function useAgentTasks({
     function follow(runId: string, analyze = false) {
         if (!canFollow(runId)) return;
         void update(() => {
-            // 请求应答丢失时沿用同一编号，服务器若已记录新的任务，后续重新跟进则登记一次新的手动委托。
+            // If the request response is lost, reuse the same ID; if the server already recorded a new task, a later
+            // re-follow registers a new manual delegation.
             const previousTaskId = status(runId)?.data?.items[0]?.id;
             const pending = requests.current.get(runId);
             const requestId =
@@ -182,7 +186,8 @@ export function useAgentTasks({
 }
 
 /**
- * 同一运行可以有多次独立跟进，历史按服务端返回的任务标识展示，只有当前活跃的任务提供停止入口。
+ * One run can have multiple independent follow-ups; history displays them by the task IDs returned by the server, and
+ * only the currently active task provides a stop entry.
  */
 export function BackgroundTasks({
     tasks,

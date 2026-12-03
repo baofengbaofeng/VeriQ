@@ -108,7 +108,8 @@ export function confirmTarget(
 }
 
 /**
- * 定位身份同时包含引擎、文本和匹配模式；新增文本方式缺省精确，旧角色方式沿用历史缺省行为。
+ * Locator identity includes the engine, text, and match mode; new text types default to exact, and the legacy role type
+ * follows the historical default behavior.
  */
 export function sameLocator(left: LocatorV1, right: LocatorV1): boolean {
     if (left.by !== right.by) return false;
@@ -140,7 +141,8 @@ export function editorStep(step: EditableStep): StepV1 {
 }
 
 /**
- * 表单以空字符串显示待补值项。调整其它配置时保留缺值状态，只有录入业务值或明确选用空字符串才能完成填写步骤。
+ * The form shows pending-value items as an empty string. Adjusting other settings preserves the missing-value state,
+ * and the fill step is completed only by entering a business value or explicitly choosing the empty string.
  */
 export function editRecordingStep(previous: EditableStep, next: StepV1): EditableStep {
     if (next.action === "fill" && next.value === "" && (previous.action !== "fill" || missingFillValue(previous))) {
@@ -159,7 +161,8 @@ export function parseDraftObject(value: string | undefined): Record<string, unkn
         const parsed: unknown = JSON.parse(value?.trim() || "{}");
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
     } catch {
-        // 自由编辑的 JSON 尚未形成合法对象时保留本地输入并返回未解析状态，让后续诊断提示问题且不丢失用户草稿。
+        // While freely edited JSON has not yet formed a valid object, keep the local input and return an unparsed
+        // state, letting later diagnostics report the problem without losing the user's draft.
     }
 }
 
@@ -315,7 +318,8 @@ export function buildCaseDraft(
 const draftId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 /**
- * 兼容迁移按当前登录范围和草稿标识读取历史浏览器正文，保留原始记录以便中断后恢复并重试。
+ * Compatible migration reads historical browser payloads by the current sign-in scope and draft identifier, retaining
+ * the original records for recovery and retry after interruption.
  */
 export function readRecordingDraft(storage: Storage, scope: string, id: string): RecordingDraft | undefined {
     if (!draftId.test(id)) return;

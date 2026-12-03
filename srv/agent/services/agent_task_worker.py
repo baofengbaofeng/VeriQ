@@ -1,4 +1,7 @@
-"""Agent 后台跟踪批次在当前 MySQL 事务中认领任务，按授权运行事实推进状态并记录审计。"""
+"""Agent background follow batches claim tasks in the current MySQL transaction.
+
+They advance state by authorized run facts and record audits.
+"""
 
 from datetime import datetime, timedelta
 
@@ -19,7 +22,10 @@ _ANALYSIS_DEADLINE = timedelta(seconds=90)
 
 
 def _current_run(alias: str, owner: AgentSessionRow, run_id: str) -> RunRow | None:
-    """后台任务沿用原员工的当前工作区查看权限和有效会话，归档会话不再产生运行或模型请求。"""
+    """Background tasks reuse the original employee's current workspace view permission and valid session.
+
+    Archived sessions no longer produce run or model requests.
+    """
     if (
         owner.archived
         or not EmployeeRow.objects.using(alias)
@@ -55,7 +61,11 @@ def _refresh_task(
     observed: datetime,
     analyze: bool,
 ) -> tuple[str, datetime | None, str | None]:
-    """过期分析封存已有预留，其他任务仅在有权读取终态运行时完成，预算窗口不足时留待下一批。"""
+    """Expired analysis seals existing reservations.
+
+    Other tasks complete only when their final run is readable; if the budget window is insufficient,
+    they wait for the next batch.
+    """
     if task.state == "ANALYZING" and task.has_analysis_attempt_id:
         if owner is not None:
             AiGenerationRow.objects.using(alias).filter(
@@ -77,7 +87,10 @@ def _refresh_task(
 
 
 def take_due(alias: str, analysis_slots: int) -> tuple[int, list[tuple[str, datetime]]]:
-    """按稳定顺序锁定有界待处理任务，将状态与领域审计一并提交，再交出有截止时间的分析领取。"""
+    """Lock bounded pending tasks in stable order and commit state with the domain audit.
+
+    Hand out analysis claims with a deadline afterward.
+    """
     observed = database_utc(alias)
     tasks = list(
         AgentTaskRow.objects.using(alias)

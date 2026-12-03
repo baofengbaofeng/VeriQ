@@ -1310,7 +1310,8 @@ it("rejects a nonstatic source as the execution matrix", () => {
 });
 
 /**
- * 模板实参按展开时的词法作用域取值。仅当同一步骤、观察方向和指针三者均相同，字段真值才直接来自被测值。
+ * Template arguments take values from the lexical scope at expansion time. A field's actual value comes
+ * directly from the measured value only when the same step, observation source, and pointer all match.
  */
 it("requires an independent expected field through nested and shadowed template parameters", () => {
     const call = (version: number, expected: string): AssertionV1 => ({
@@ -1412,7 +1413,8 @@ it("requires an independent expected field through nested and shadowed template 
 });
 
 /**
- * 观察到的行键可以选取独立数据集中的预期字段。编译后该查询仍在提取之后执行，数据集内容保有原来的类型。
+ * An observed row key can select an expected field in an independent dataset. After compilation the query
+ * still runs after extraction, and dataset content keeps its original type.
  */
 it("allows a same-observation key to select an independent expected dataset field", () => {
     const { expected: _literal, ...assertion } = business;

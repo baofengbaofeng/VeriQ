@@ -163,7 +163,10 @@ jobs:
                   import { pathToFileURL } from "node:url";
                   process.umask(0o077);
                   const meta = join(process.env.ASSET_ROOT, "metadata");
-                  // 每个独立 GitHub 步骤在首次动态加载生命周期模块之前，分别持有 helper 与永久测试的真实 FD 并核冻结 Git blob；十九份旧来源和两份 producer 的认证范围不被扩张，步骤结束前仍复验原 inode 与字节。
+                  // Before first dynamically loading the lifecycle module, each independent GitHub step separately holds
+                  // the real FDs of the helper and the permanent test and verifies the frozen Git blob; the
+                  // authentication scope of the nineteen legacy sources and two producers is not expanded, and the
+                  // original inode and bytes are still rechecked before the step ends.
                   const bindCiProcess = async stage => {
                       const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
                       const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
@@ -206,7 +209,10 @@ jobs:
                       } catch (error) { for (const item of held) await item.handle.close(); throw error; }
                   };
 
-                  // 单元阶段在任何官方下载之前登记独立 journal，真实 argv 和流与两阶段旧 steps 分开保存；只有明确的单元失败才允许把尚未启动的旧阶段写成 NOT_RUN，关闭未知始终阻止后续准入和完整收集。
+                  // The unit stage registers an independent journal before any official download, and the real argv and
+                  // streams are stored separately from the two-stage legacy steps; only a definite unit failure permits
+                  // writing the not-yet-started legacy stages as NOT_RUN, and an unknown close always blocks subsequent
+                  // admission and complete collection.
                   const execution = { step: "UNIT", status: "NOT_RUN", reason: null, admitted: false, closeConfirmed: null, truncated: false, timedOut: false, exit: null, signal: null, elapsedMs: 0, code: null, phase: null, cleanup: null, argv: null, cwd: null, error: null };
                   const journal = () => writeFile(join(meta, "unit.json"), JSON.stringify(execution), { mode: 0o600 });
                   await journal();
@@ -249,10 +255,16 @@ jobs:
                   import { join } from "node:path";
                   import { fileURLToPath, pathToFileURL } from "node:url";
                   import { ASSET_SOURCES } from "./scripts/runtime-assets-observation.ts";
-                  // 来源证据绑定实际 checkout 与本次工作流执行身份，并在两个真实 CLI 前后复验原始十九个源码字节；这些 CI 外层事实只佐证观察来源，不能替代发布者签名、批准布局或目标执行验收。
+                  // The source evidence binds the actual checkout and this workflow execution identity, and re-verifies
+                  // the original nineteen source bytes before and after both real CLIs; these CI outer facts only
+                  // corroborate the observation source and cannot replace the publisher signature, approved layout, or
+                  // target execution acceptance.
                   const root = process.env.ASSET_ROOT, meta = join(root, "metadata"), sourceRoot = join(root, "source");
                   process.umask(0o077);
-                  // 每个独立 GitHub 步骤在首次动态加载生命周期模块之前，分别持有 helper 与永久测试的真实 FD 并核冻结 Git blob；十九份旧来源和两份 producer 的认证范围不被扩张，步骤结束前仍复验原 inode 与字节。
+                  // Before first dynamically loading the lifecycle module, each independent GitHub step separately holds
+                  // the real FDs of the helper and the permanent test and verifies the frozen Git blob; the
+                  // authentication scope of the nineteen legacy sources and two producers is not expanded, and the
+                  // original inode and bytes are still rechecked before the step ends.
                   const bindCiProcess = async stage => {
                       const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
                       const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
@@ -315,7 +327,10 @@ jobs:
                       assert.equal(head(), source.commit);
                       for (const [i, s] of ASSET_SOURCES.entries()) assert.deepEqual(ref(s.path, await readFile(fileURLToPath(s.url))), files[i]);
                   };
-                  // 两个阶段顺序启动真实 CLI，每个子进程的日志按收到字节截断并明确标记，只有 close 确认之后才写稳定日志和结果；未知关闭时仅保存固定失败事实，不扫描或上传仍可能被 writer 修改的 scratch。
+                  // Two stages start the real CLI in order, each subprocess's log is truncated by received bytes and
+                  // explicitly marked, and stable logs and results are written only after close is confirmed; on an
+                  // unknown close only fixed failure facts are saved, and scratch that a writer may still be modifying is
+                  // not scanned or uploaded.
                   const steps = ["ACQUIRE", "OBSERVE"].map(step => ({ step, status: "NOT_RUN", code: null, cleanup: null, actualBytes: null }));
                   const results = {};
                   const run = async (index, script, args) => {
@@ -339,14 +354,20 @@ jobs:
                   };
                   let failure;
                   try {
-                      // 同时保留获取与观察的两份压缩副本需要真实空间预检，固定资源预算不依赖本地开发主机容量；此 CI 只扫描压缩体，不执行其中 Node、Chrome、Electron、原生插件或系统凭据与信任操作。
+                      // Keeping both the acquisition and observation compressed copies requires a real-space precheck,
+                      // and the fixed resource budget does not depend on local development host capacity; this CI only
+                      // scans the compressed bodies and does not execute the Node, Chrome, Electron, native plugins, or
+                      // system credential and trust operations within them.
                       const space = await statfs(root, { bigint: true }); assert.ok(space.bavail * space.bsize > 600n * 1024n ** 2n);
                       const acquired = await run(0, "acquire-macos-runtime-assets.mjs", ["--arch", process.arch, "--source", join(root, "source-observation.json"), "--input-root", sourceRoot, "--output-parent", join(root, "acquisition"), "--candidate", "acquired"]);
                       await run(1, "observe-macos-runtime-assets.mjs", ["--assets", join(acquired.directory, "assets-input.json"), "--input-root", acquired.directory, "--output-parent", join(root, "observation"), "--candidate", "observed"]);
                       await writeFile(join(meta, "status.json"), JSON.stringify({ status: "OBSERVED", sourceStatus: "UNREVIEWED_SOURCE", layout: "REQUIRES_LAYOUT_REVIEW", publisherSignature: "NOT_VERIFIED", results }));
                   } catch (error) { failure = error; await writeFile(join(meta, "status.json"), JSON.stringify({ status: "FAIL", code: steps.find(s => s.status === "FAIL")?.code ?? "PAYLOAD_IO", results })); }
                   finally {
-                      // 只收集已返回 committed Result 的稳定证据，原压缩包只从 observer 的 snapshots 单独上传一次；metadata 和日志各自计费，未确认关闭的暂存根、整个 checkout、缓存及用户目录都不会进入 artifact。
+                      // Collect only stable evidence for which a committed Result has already been returned, and the
+                      // original compressed package is uploaded separately only once from the observer's snapshots;
+                      // metadata and logs are charged separately, and an unconfirmed-close staging root, the entire
+                      // checkout, caches, and user directories never enter the artifact.
                       let metadataBytes = 0, logBytes = 0;
                       const copy = async (base, path, prefix) => {
                           const full = join(base, path), info = await lstat(full);
@@ -398,7 +419,10 @@ jobs:
                   const digest = bytes => createHash("sha256").update(bytes).digest("hex");
                   const reference = (path, bytes) => ({ path, sizeBytes: bytes.length, sha256: digest(bytes) });
                   const same = (a, b) => ["dev", "ino", "mode", "nlink", "size", "mtimeNs", "ctimeNs"].every(key => a[key] === b[key]);
-                  // 每个独立 GitHub 步骤在首次动态加载生命周期模块之前，分别持有 helper 与永久测试的真实 FD 并核冻结 Git blob；十九份旧来源和两份 producer 的认证范围不被扩张，步骤结束前仍复验原 inode 与字节。
+                  // Before first dynamically loading the lifecycle module, each independent GitHub step separately holds
+                  // the real FDs of the helper and the permanent test and verifies the frozen Git blob; the
+                  // authentication scope of the nineteen legacy sources and two producers is not expanded, and the
+                  // original inode and bytes are still rechecked before the step ends.
                   const bindCiProcess = async stage => {
                       const checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
                       const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
@@ -441,7 +465,10 @@ jobs:
                       } catch (error) { for (const item of held) await item.handle.close(); throw error; }
                   };
 
-                  // 包根来自完整原始成员加推导父目录，而不是仅扫描已有 manifest；显式空目录、scope 和逻辑目录别名都参与边界判断，因此遗漏一个物理实例或把链接目录当成普通叶子都会在回执比较之前失败关闭。
+                  // Package roots come from complete original members plus derived parent directories, not just
+                  // scanning an existing manifest; explicit empty directories, scopes, and logical directory aliases all
+                  // participate in boundary decisions, so omitting one physical instance or treating a linked directory
+                  // as an ordinary leaf fails closed before receipt comparison.
                   const physicalNpmIndex = (members, top, fail) => {
                       const effective = new Map(), seen = new Set();
                       for (const member of members) {
@@ -471,7 +498,10 @@ jobs:
                       return { roots: roots.map(path => `trees/node/${path}`).sort(), directories: [...effective.values()].filter(kind => kind === "directory").length + 1 };
                   };
 
-                  // bootstrap journal 在独立步骤准入之前建立，旧 observer 的 GitHub outcome 始终保留独立上传资格；非运行原因仅接受固定 setup、单元失败或 observer 失败序列，不从不存在的目录猜测生产者已成功收尾。
+                  // The bootstrap journal is established before independent step admission, and the legacy observer's
+                  // GitHub outcome always retains independent upload eligibility; non-run reasons accept only the fixed
+                  // setup, unit failure, or observer failure sequence, and a producer's successful finish is never
+                  // inferred from a non-existent directory.
                   await mkdir(base, { mode: 0o700 });
                   const execution = { step: "BOOTSTRAP", status: "NOT_RUN", reason: null, admitted: false, closeConfirmed: null, truncated: false, timedOut: false, exit: null, signal: null, elapsedMs: 0, code: null, phase: null, cleanup: null, argv: null, cwd: null, error: null };
                   const journal = () => writeFile(join(base, "execution.json"), JSON.stringify(execution), { mode: 0o600 });
@@ -483,7 +513,10 @@ jobs:
                   else if (process.env.UNIT_OUTCOME === "success" && process.env.ORCHESTRATION_OUTCOME === "failure") { execution.reason = "OBSERVER_FAILED"; await journal(); }
                   else {
                       let binding, start;
-                      // 每次小文件读取先拒绝链接、非普通文件和超限长度，再在 held FD 内核身份与原始摘要；跨 CLI 的来源身份保存在首次观察表中，关闭异常直接阻断稳定材料资格，不能凭读取成功推导关闭成功。
+                      // Each small-file read first rejects links, non-regular files, and oversized lengths, then compares
+                      // the held FD's kernel identity and original digest; cross-CLI source identities are saved in the
+                      // first-observation table, a close exception directly blocks stable-material eligibility, and a
+                      // successful read cannot be used to infer a successful close.
                       const identities = new Map();
                       const readStable = async (path, maximum = 4 * 1024 ** 2, privateMode = false, hashOnly = false) => {
                           const before = await lstat(path, { bigint: true });
@@ -565,7 +598,10 @@ jobs:
                           const result = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(stdout));
                           assert.equal(result.kind, "NODE_NPM_SOURCE_TREE_RESULT"); assert.equal(result.committed, true); assert.equal(result.directory, join(root, "bootstrap/prepared"));
                           assert.ok(["CONFIRMED", "INCOMPLETE"].includes(result.cleanup)); execution.cleanup = result.cleanup;
-                          // committed 的 INCOMPLETE 仍是实际失败事实，不准入任何候选遍历；只有关闭、诊断和事务清理均明确确认时才读取有限稳定元数据，后续核验失败也不会撤销或删除生产者保留的现场。
+                          // A committed INCOMPLETE is still an actual failure fact and does not admit any candidate
+                          // traversal; limited stable metadata is read only when close, diagnostics, and transaction
+                          // cleanup are all explicitly confirmed, and a later verification failure neither revokes nor
+                          // deletes the scene preserved by the producer.
                           assert.equal(result.cleanup, "CONFIRMED");
                           const candidate = result.directory, retained = new Map();
                           for (const path of ["node-bootstrap.json", "members/node.json", "evidence/source.json", "evidence/producer/runtime-node-bootstrap.ts", "evidence/producer/prepare-macos-node-bootstrap.mjs"]) retained.set(path, await readStable(join(candidate, path), 4 * 1024 ** 2, true));
@@ -610,7 +646,10 @@ jobs:
                           };
                           await walk("trees/node"); assert.equal(expected.size, 0);
                           for (const path of logical) { try { await lstat(join(candidate, path)); assert.fail("Logical link materialized"); } catch (error) { assert.equal(error.code, "ENOENT"); } }
-                          // 从原始普通成员和推导目录重建 npm 的物理边界，逐个完整 package.json 核原成员摘要与回执 Ref；记录所有重复实例的独立路径，但不复制包正文，也不声称进行了目标 Node resolve 或完整依赖图闭合。
+                          // Rebuild npm's physical boundary from the original regular members and derived directories,
+                          // and check the original member digest and receipt Ref for each complete package.json; record
+                          // the independent paths of all duplicate instances, but do not copy package bodies or claim to
+                          // have performed target Node resolution or complete dependency-graph closure.
                           const physical = physicalNpmIndex(members.members, top, () => assert.fail("Invalid physical npm boundary")), physicalRoots = physical.roots;
                           assert.equal(directoryCount, physical.directories); assert.deepEqual(receipt.npmPackages.map(item => item.root), physicalRoots);
                           const manifests = [];
@@ -672,7 +711,10 @@ jobs:
                   const reject = code => { throw Object.assign(Error(code), { code }); };
                   const sameRoot = (a, b) => a.dev === b.dev && a.ino === b.ino && a.mode === b.mode && a.uid === b.uid && a.gid === b.gid;
                   const same = (a, b) => sameRoot(a, b) && a.nlink === b.nlink && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
-                  // 上传根必须在本 job 已拥有的私有目录内独占创建，任何预存同名目录、链接或特殊文件都不能被接管；完成标记只在最终目录的完整集合、权限、摘要及含自身清单的实际字节预算全部复核之后发出。
+                  // The upload root must be created exclusively inside a private directory already owned by this job,
+                  // and no pre-existing directory, link, or special file with the same name may be taken over; the
+                  // completion marker is emitted only after the final directory's complete set, permissions, digests, and
+                  // actual byte budget including its own manifest are all rechecked.
                   const ownedRoot = async () => {
                       if (!root || !isAbsolute(root) || /[\r\n\0]/.test(root)) reject("ARTIFACT_BOUNDARY");
                       const info = await lstat(root, { bigint: true });
@@ -704,7 +746,10 @@ jobs:
                       } catch (error) { primary = error; throw error; }
                       finally { await closeAll([handle], primary); }
                   };
-                  // 所有来源目录先按条目数量、类型、真实长度与链接数准入，非日志正文超限时在打开之前拒绝；安装日志只读取固定有限前缀并明确附加截断标记，因此不会为决定配额而把任意巨大文件读入内存或复制进上传根。
+                  // All source directories are first admitted by entry count, type, real length, and link count, and a
+                  // non-log body over the limit is rejected before opening; install logs read only a fixed limited prefix
+                  // and explicitly append a truncation marker, so an arbitrarily huge file is never read into memory or
+                  // copied into the upload root just to determine a quota.
                   const enumerate = async base => {
                       const records = [], directories = []; let count = 0;
                       const walk = async (path, relative, depth) => {
@@ -754,7 +799,10 @@ jobs:
                       } catch (error) { primary = error; throw error; }
                       finally { await closeAll([source, output], primary); }
                   };
-                  // 只有 GitHub 明确给出前置失败且编排 skipped 的固定阶段序列，缺步骤文件才可合成 CLI 未运行事实；已有有效步骤按原字节保留，未知或已开始的编排缺证据时进入有限失败集合，不能凭目录为空猜测执行结果。
+                  // Only when GitHub explicitly provides the fixed stage sequence of a prerequisite failure and skipped
+                  // orchestration may a missing steps file synthesize a CLI-not-run fact; existing valid steps are
+                  // preserved byte for byte, and an unknown or already-started orchestration lacking evidence enters the
+                  // limited failure set, so execution results are never guessed from an empty directory.
                   const setupSteps = input => {
                       const existing = input.records.find(record => record.relative === "steps.json");
                       if (existing) {
@@ -791,7 +839,10 @@ jobs:
                       } catch (error) { primary = error; throw error; }
                       finally { await closeAll([handle], primary); }
                   };
-                  // 新增阶段的有限状态判定只接受实际已结束或明确未准入的记录，单位失败不会伪造原两阶段成功；FULL 仅表示失败证据也完整，任何 STARTED、截断、来源变化或已准入但关闭未知都会转入既有固定失败集合。
+                  // The limited state determination for the added stages accepts only records that actually ended or are
+                  // explicitly not admitted, and a unit failure never fabricates success of the original two stages;
+                  // FULL only means the failure evidence is also complete, and any STARTED, truncation, source change, or
+                  // admitted-but-unknown close falls into the existing fixed failure set.
                   const executionState = (unit, bootstrap, steps, env) => {
                       const fail = () => reject("ARTIFACT_MISSING_STEPS");
                       const keys = "admitted,argv,cleanup,closeConfirmed,code,cwd,elapsedMs,error,exit,phase,reason,signal,status,step,timedOut,truncated";
@@ -824,7 +875,10 @@ jobs:
                       if (env.ORCHESTRATION_OUTCOME !== "success" || pair !== "PASS,PASS" || bootstrap.status === "NOT_RUN" || env.BOOTSTRAP_OUTCOME !== (bootstrap.status === "PASS" ? "success" : "failure")) fail();
                       return bootstrap.status === "PASS" ? "PASS" : "BOOTSTRAP_FAILED";
                   };
-                  // 包根来自完整原始成员加推导父目录，而不是仅扫描已有 manifest；显式空目录、scope 和逻辑目录别名都参与边界判断，因此遗漏一个物理实例或把链接目录当成普通叶子都会在回执比较之前失败关闭。
+                  // Package roots come from complete original members plus derived parent directories, not just
+                  // scanning an existing manifest; explicit empty directories, scopes, and logical directory aliases all
+                  // participate in boundary decisions, so omitting one physical instance or treating a linked directory
+                  // as an ordinary leaf fails closed before receipt comparison.
                   const physicalNpmIndex = (members, top, fail) => {
                       const effective = new Map(), seen = new Set();
                       for (const member of members) {
@@ -871,7 +925,10 @@ jobs:
                       };
                       const json = async path => { try { return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await raw(path))); } catch { missing(); } };
                       const notRun = step => ({ step, status: "NOT_RUN", reason: "SETUP_FAILED", admitted: false, closeConfirmed: null, truncated: false, timedOut: false, exit: null, signal: null, elapsedMs: 0, code: null, phase: null, cleanup: null, argv: null, cwd: null, error: null });
-                      // setup 合成只延续原有显式矩阵且要求单元阶段也 skipped，真实已存在的 bootstrap journal 不被覆盖；其它缺失的新阶段一律拒绝，不能靠跳过读取把已开始执行隐藏成完整收集。
+                      // Setup synthesis only continues the original explicit matrix and requires the unit stage to be
+                      // skipped as well, and a genuinely existing bootstrap journal is not overwritten; any other
+                      // missing new stage is rejected outright, so an already-started execution cannot be hidden as a
+                      // complete collection by skipping reads.
                       if (synthesized) for (const [path, step] of [["unit.json", "UNIT"], ["bootstrap/execution.json", "BOOTSTRAP"]]) if (!facts.has(path)) {
                           const bytes = Buffer.from(JSON.stringify(notRun(step))); await writeOwned(join(draft, path), bytes);
                           const fact = { path, sizeBytes: bytes.length, sha256: digest(bytes) }; files.push(fact); facts.set(path, fact);
@@ -919,7 +976,10 @@ jobs:
                       const required = ["bootstrap/execution.json", "bootstrap/source-binding.json", "bootstrap/launch-space.json", "bootstrap/result.stdout.json", "bootstrap/prepare.log"];
                       if (bootstrap.status === "FAIL") {
                           if (bootstrapPaths.length !== required.length || required.some(path => !facts.has(path))) missing();
-                          // 正常零退出但清理不完整必须保留原始 committed JSON 的真实 cleanup，非零退出只承认实际诊断；固定 UNKNOWN 允许强制退出没有事务阶段，任何相互矛盾的流与 journal 都不能变成完整证据。
+                          // A normal zero exit with incomplete cleanup must preserve the original committed JSON's real
+                          // cleanup, and a non-zero exit recognizes only actual diagnostics; the fixed UNKNOWN allows
+                          // forced exit without a transaction phase, and any contradictory stream and journal can never
+                          // become complete evidence.
                           if (bootstrap.exit === 0 && !bootstrap.timedOut && bootstrap.signal === null) {
                               let result; try { result = JSON.parse(stdout); } catch { missing(); }
                               if (result.kind !== "NODE_NPM_SOURCE_TREE_RESULT" || result.committed !== true || result.cleanup !== "INCOMPLETE" || bootstrap.cleanup !== "INCOMPLETE" || result.directory !== join(root, "bootstrap/prepared")) missing();
@@ -956,7 +1016,10 @@ jobs:
                       compare(validation.modes, { files: "0600", directories: "0700" }); compare(validation.receipt, result.receipt); compare(validation.archive, receipt.archive); compare(validation.members, receipt.members); compare(validation.source, receipt.source.evidence); compare(validation.producerFiles, receipt.producerFiles);
                       compare(validation.manifests, receipt.npmPackages.map(item => ({ root: item.root, packageJson: item.packageJson, memberMatched: true })));
                   };
-                  // 清单自身没有循环自摘要，但其真实编码长度仍计入最终 metadata 配额，随后全部输出按 held FD 再流读核验；目录枚举必须恰好等于本次已登记集合，任何缺项、额外成员、链接或未确认关闭都会阻止上传资格产生。
+                  // The manifest itself has no circular self-digest, but its real encoded length still counts toward
+                  // the final metadata quota, and then all output is re-read and verified through held FDs; the
+                  // directory enumeration must equal exactly this run's registered set, and any missing entry, extra
+                  // member, link, or unconfirmed close prevents upload eligibility from being produced.
                   const audit = async (base, facts) => {
                       const expected = new Map(facts.map(f => [f.path, f])); let metadata = 0, logs = 0, entries = 0;
                       const walk = async (dir, relative) => {
@@ -1006,7 +1069,10 @@ jobs:
                       await audit(destination, expected); await ownedRoot();
                       await appendFile(process.env.GITHUB_OUTPUT, `ready=true\nupload_root=${destination}\ncollection=${collection}\nmanifest_sha256=${digest(manifest)}\n`);
                   };
-                  // 完整收集失败只会生成独立的固定微型失败集合，不遍历原始未检查树、猜测旧步骤结果或读取活跃 writer；若连失败集合也无法独占创建、写入、校验或发布，就不写 ready 标记并诚实使该步骤失败，绝不上传旧目录。
+                  // A complete-collection failure only generates an independent fixed miniature failure set, without
+                  // traversing the original unchecked tree, guessing legacy step results, or reading an active writer;
+                  // if even the failure set cannot be exclusively created, written, verified, or published, it does not
+                  // write the ready marker and honestly fails the step, never uploading an old directory.
                   const abandonDraft = async () => {
                       if (!draft || closureUnconfirmed) return;
                       try { await ownedRoot(); if (!sameRoot(draftIdentity, await lstat(draft, { bigint: true }))) reject("ARTIFACT_BOUNDARY"); await rm(draft, { recursive: true }); draft = undefined; }
@@ -1032,7 +1098,10 @@ jobs:
                       const code = ["ARTIFACT_LIMIT", "ARTIFACT_BOUNDARY"].includes(error.code) ? error.code : "ARTIFACT_IO", cleanup = closureUnconfirmed ? "INCOMPLETE" : "CONFIRMED";
                       const reason = error.code === "ARTIFACT_MISSING_STEPS" ? "MISSING_EXECUTION_EVIDENCE" : null;
                       try {
-                          // 上一代关闭未知的 scratch 永远保留，cleanup 事实已经冻结在失败记录中；新失败集合使用另一个独占目录和独立关闭状态，不能因为旧 writer 尚未确认而删除旧根，也不能把它扫描进这份有限上传。
+                          // Scratch from a previous generation with an unknown close is always retained, and the cleanup
+                          // fact is already frozen in the failure record; the new failure set uses another exclusive
+                          // directory and independent close state, and the old root is neither deleted because the old
+                          // writer is not yet confirmed nor scanned into this limited upload.
                           await createDraft();
                           const failure = Buffer.from(JSON.stringify({ kind: "ASSET_EVIDENCE_COLLECTION_FAILURE", status: "FAIL", code, cleanup, reason, steps: [{ step: "METADATA_COLLECTION", status: "FAIL", code, cleanup }, { step: "FULL_ARTIFACT_PROMOTION", status: "NOT_RUN", code: null, cleanup: null }] }));
                           await writeOwned(join(draft, "failure.json"), failure);
@@ -1203,7 +1272,8 @@ jobs:
               timeout-minutes: 2
               with:
                   node-version: 24.22.1
-            # 两种 env 工具只接收固定无凭据环境并运行有界内建模块探针，输出布尔与计数而不输出路径或环境值。
+            # Both env tools receive only a fixed credential-free environment and run bounded built-in module probes,
+            # outputting booleans and counts rather than paths or environment values.
             - name: Compare bounded clean-environment launch probes
               timeout-minutes: 1
               continue-on-error: true
@@ -1282,7 +1352,9 @@ jobs:
                       }
                   }
                   NODE
-            # 启动 Node 之前先丢弃全部继承环境，只保留原生工具路径与明确的本次运行标识；生产模式和浏览器下载抑制在此固定，宿主构建继承同一白名单而不依赖后续修改全局环境补救。
+            # Before starting Node, discard all inherited environment, keeping only native tool paths and the explicit
+            # identifier for this run; production mode and browser download suppression are fixed here, and the host
+            # build inherits the same whitelist without relying on later global-environment edits as a remedy.
             - name: Materialize real project entry inputs and retain bounded metadata
               id: entry
               timeout-minutes: 24

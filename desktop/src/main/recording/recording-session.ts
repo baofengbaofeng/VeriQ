@@ -30,7 +30,8 @@ function networkURL(input: string, base?: string): URL {
 }
 
 /**
- * 目标路径以已发布环境的基准 URL 解析，调用者提供的 URL 不能自行扩张已授权来源。
+ * The target path is resolved against the published environment's base URL, and a caller-provided URL cannot expand
+ * the authorized origin on its own.
  */
 export function recordingTarget(base: string, origins: readonly string[], input = base): URL {
     try {
@@ -141,7 +142,8 @@ function validatedTable(input: unknown): RecordingTable | undefined {
 }
 
 /**
- * 本记录能力只属于创建时的 WebContents，导航开始即撤销前一文档，当前主 frame 加载完成后方可继续收集。
+ * This recording capability belongs only to the WebContents at creation time; navigation start revokes the previous
+ * document, and collection may continue only after the current main frame finishes loading.
  */
 export class RecordingSession {
     readonly id = randomUUID();

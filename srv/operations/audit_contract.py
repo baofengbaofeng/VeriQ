@@ -1,4 +1,7 @@
-"""原生及兼容审计入口共用筛选和补传规则，使同一认证主体提交的客户端事件能够稳定识别与重放。"""
+"""Native and compatibility audit entries share filtering and replay rules.
+
+Client events submitted by the same authenticated subject can be reliably identified and replayed.
+"""
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -35,7 +38,10 @@ def _date(args: QueryArguments, parameter: str) -> date | None:
 
 @dataclass(frozen=True)
 class AuditFilters:
-    """保存审计流的主体、结果、来源和日期条件，调用方用授权范围内的记录应用同一筛选组合。"""
+    """Save the subject, outcome, source, and date conditions of the audit stream.
+
+    Callers apply the same filter combination to records within the authorized scope.
+    """
 
     actor_id: str | None = None
     source: str | None = None
@@ -45,7 +51,10 @@ class AuditFilters:
 
     @classmethod
     def read(cls, args: QueryArguments) -> "AuditFilters":
-        """从请求解析已知来源和结果，并拒绝逆序日期窗口，保证列表和流程统计使用一致的筛选值。"""
+        """Parse known sources and outcomes from the request and reject reversed date windows, ensuring lists.
+
+        Flow statistics use consistent filter values.
+        """
         start, end = _date(args, "from"), _date(args, "to")
         if start is not None and end is not None and start >= end:
             raise Problem(400, "INVALID_FILTER", "The audit date range must be increasing")
@@ -58,7 +67,10 @@ class AuditFilters:
         )
 
     def daily_range(self, observed: datetime) -> tuple[date, date]:
-        """按观测日截断日统计的结束边界，将起日限制在结束日前最多三十天，同时尊重显式请求的起日。"""
+        """Truncate the daily statistics end boundary by the observation day.
+
+        Limit the start day to at most thirty days before the end, while respecting an explicitly requested start day.
+        """
         end = min(self.end or date.max, observed.date() + timedelta(days=1))
         start = max(self.start or date.min, end - timedelta(days=min(30, end.toordinal() - 1)))
         return start, end
@@ -67,7 +79,11 @@ class AuditFilters:
 def client_event_record_ids(
     events: list[dict[str, Any]], source: str, actor_id: str
 ) -> dict[str, str]:
-    """按提交顺序处理客户端事件，使用认证主体、事件来源与原编号派生可重放的持久化标识并拒绝重复编号。"""
+    """Process client events in submission order.
+
+    Derive a replayable persistent identifier from the authenticated subject, event source, and original ID, and reject
+    duplicate IDs.
+    """
     ids = {}
     for event in events:
         identifier = str(UUID(event["id"]))
@@ -81,7 +97,10 @@ def client_event_record_ids(
 
 @dataclass(frozen=True)
 class ClientAuditEvent:
-    """保存准入后的客户端动作、发生时间与可选工作区，用于与实际已落库记录比较补传内容。"""
+    """Save the admitted client action, occurrence time.
+
+    Optional workspace for comparison with actually persisted records during replay.
+    """
 
     action: str
     occurred_at: datetime
@@ -89,7 +108,10 @@ class ClientAuditEvent:
 
     @classmethod
     def read(cls, event: dict[str, Any], source: str, latest: datetime) -> "ClientAuditEvent":
-        """把客户端时间统一为数据库使用的 UTC 值并拒绝未来时间，工作区仅从网页事件的固定标识读取。"""
+        """Normalize client time to the UTC value used by the database and reject future times.
+
+        The workspace is read only from the fixed identifier of web events.
+        """
         try:
             timestamp = datetime.fromisoformat(event["occurredAt"]).astimezone(UTC)
         except ValueError:
@@ -111,7 +133,10 @@ class ClientAuditEvent:
         occurred_at: datetime,
         workspace: str | None,
     ) -> None:
-        """对补传记录复核认证主体、动作、原发生时间和已存工作区，内容冲突时保留原审计事件。"""
+        """For replay records, re-check the authenticated subject, action, original occurrence time.
+
+        Stored workspace; keep the original audit event on content conflict.
+        """
         if (stored_actor, action, occurred_at) != (actor_id, self.action, self.occurred_at) or (
             workspace is not None and workspace != self.workspace
         ):

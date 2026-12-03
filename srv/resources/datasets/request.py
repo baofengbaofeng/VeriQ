@@ -1,4 +1,8 @@
-"""服务端从批准连接构造唯一请求目标与签名字节，跨页共享总时限、网络预算和并发槽，失败不返回部分行。"""
+"""The server builds one request target and signature bytes from the approved connection.
+
+Pages share the total deadline, network budget, and concurrency slot; failure returns no partial
+rows.
+"""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -40,7 +44,8 @@ def _hide_wire_record(_record: logging.LogRecord) -> bool:
     return not _WIRE_ACTIVE.get()
 
 
-# HTTP 栈的调试事件包括上游响应头；只屏蔽当前数据集读取上下文，其它异步任务保留原有日志等级。
+# HTTP stack debug events include upstream response headers; mask only the current dataset read
+# context, while other async tasks keep their original log level.
 for _name in ("httpcore.http11", "httpcore.connection"):
     logging.getLogger(_name).addFilter(_hide_wire_record)
 
@@ -62,7 +67,11 @@ def build_request(
     page_number: int = 1,
     cursor: str | None = None,
 ) -> httpx.Request:
-    """请求 URL 使用批准的数字地址，TLS 名称与 Host 来自同一个部署源；签名复用最终发送的查询及正文。"""
+    """The request URL uses the approved numeric address.
+
+    TLS name and Host come from the same deployment source; signatures reuse the finally sent query
+    and body.
+    """
     source, target = config.document["source"], config.connection
     types = source["parameters"]
     if (
@@ -73,7 +82,8 @@ def build_request(
         raise unavailable()
     if any(not Draft202012Validator.TYPE_CHECKER.is_type(v, types[k]) for k, v in args.items()):
         raise unavailable()
-    # 查询与表达式使用同一份类型化实参投影：字符串保留原文，其它 JSON 类型先规范化，再执行所选的传输编码。
+    # Queries and expressions use the same typed argument projection: strings keep their original
+    # text, other JSON types are normalized first, then the selected transport encoding runs.
     strings: dict[str, str] = {
         k: v if type(v) is str else canonical_bytes(v).decode() for k, v in args.items()
     }
@@ -84,7 +94,8 @@ def build_request(
     def ordered(entries: list[dict[str, Any]]) -> list[tuple[str, str]]:
         return [(pair["name"], value(pair["value"])) for pair in entries]
 
-    # 分页参数也是本次请求的一部分，必须在签名之前加入有序序列，使每页摘要覆盖真正发送的分页位置。
+    # Pagination parameters are part of this request and must join the ordered sequence before
+    # signing, so each page digest covers the pagination position actually sent.
     pairs = ordered(source["query"])
     paging = source.get("pagination")
     if paging:
@@ -108,14 +119,17 @@ def build_request(
     if len(query) > 8192 or len(content) > 65536:
         raise unavailable()
     origin = urlsplit(target.origin)
-    # 连接地址与 TLS 身份分开传递：传输层只连接批准的数字地址，证书校验和 HTTP Host 保留经登记的域名。
+    # Connection address and TLS identity are passed separately: the transport connects only to the
+    # approved numeric address, while certificate validation and HTTP Host keep the registered
+    # domain.
     url = httpx.URL(
         scheme="https",
         host=target.address,
         port=origin.port,
         raw_path=path + (b"?" + query if query else b""),
     )
-    # 同一次请求只生成一个时间值，Header 插值与表达式读取同一个秒值，以免跨秒构造造成签名无法验证。
+    # Generate one time value per request; header interpolation and expressions read the same second
+    # value, so a cross-second build cannot make the signature unverifiable.
     timestamp = str(int(now_utc.timestamp()))
     headers = {"Host": origin.netloc, "Accept-Encoding": "identity"}
     for header, template in source["headers"].items():
@@ -159,11 +173,14 @@ def build_request(
 async def _page(
     transport: httpx.AsyncBaseTransport, wire: httpx.Request, remaining: int
 ) -> tuple[object, int]:
-    # 调试过滤器使用任务局部状态保护整次读取，连接失败和异常取消也会恢复调用方的原始日志上下文。
+    # The debug filter protects the whole read with task-local state; connection failure and
+    # cancellation also restore the caller's original log context.
     token = _WIRE_ACTIVE.set(True)
     try:
         with outbound("http", "dataset.request", uri="dataset.read", method=wire.method) as call:
-            # 仅在头部预算允许且不覆盖已有字段时注入链路标识，读取结束后移除，保留后续重试的原始签名字节。
+            # Inject the trace ID only when the header budget allows and it does not overwrite an
+            # existing field; remove it after the read, preserving the original signature bytes for
+            # later retries.
             headers = trace_headers(call.span)
             size = sum(len(name) + len(value) + 4 for name, value in wire.headers.raw)
             size += sum(len(name) + len(value) + 4 for name, value in headers.items())
@@ -190,7 +207,8 @@ async def _read_page(
             raise Problem(502, "DATASET_UPSTREAM_REJECTED", "Dataset upstream rejected the read")
         if response.headers.get("content-encoding", "identity") != "identity":
             raise invalid()
-        # 按原始传输分块扣除剩余预算，避免根据上游自报的长度预分配内存或在解压后发现响应已经超限。
+        # Deduct the remaining budget by raw transport chunks, avoiding memory preallocation from
+        # upstream-reported length or discovering oversize only after decompression.
         raw = bytearray()
         async for part in response.aiter_raw():
             if len(raw) + len(part) > remaining:
@@ -207,11 +225,15 @@ async def _read_page(
 def verify_signature(
     config: BoundDataset, args: dict[str, Any], secret: SecretResolver, probe: dict[str, str]
 ) -> dict[str, bool]:
-    """在固定 UTC 时间构造相同的请求字节并恒时比较签名，只返回匹配状态且不会为验证操作发起请求。"""
+    """Build identical request bytes at a fixed UTC time and compare the signature in constant time.
+
+    Return only the match state and never issue a request for the verification operation.
+    """
     auth = config.document["source"]["auth"]
     if auth.get("algorithm") != "HMAC_SHA256":
         raise unavailable()
-    # 日期时间契约允许小写的分隔符与 UTC 后缀，标准库解析前统一其大小写以支持同一时刻的等价写法。
+    # The datetime contract allows lowercase separators and a UTC suffix; normalize case before
+    # standard-library parsing to support equivalent spellings of the same instant.
     try:
         at = datetime.fromisoformat(probe["at"].upper())
     except ValueError:
@@ -225,8 +247,12 @@ def verify_signature(
 
 
 def open_transport() -> httpx.AsyncHTTPTransport:
-    """为一次有界读取建立独立且启用证书校验的连接池，不读取环境代理或跨读取复用旧授权连接。"""
-    # 显式创建校验对端证书和主机名的 TLS 客户端上下文，不从环境变量开启会话密钥记录或代理。
+    """Create an independent certificate-validating connection pool for one bounded read.
+
+    It does not read environment proxies or reuse old authorized connections across reads.
+    """
+    # Explicitly create a TLS client context that validates peer certificates and hostnames; do not
+    # enable session-key logging or proxies from environment variables.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_default_certs()
     return httpx.AsyncHTTPTransport(verify=context, trust_env=False, retries=0)
@@ -235,7 +261,8 @@ def open_transport() -> httpx.AsyncHTTPTransport:
 def _retryable_connect(error: BaseException | None) -> bool:
     if isinstance(error, httpx.ConnectTimeout):
         return True
-    # 仅在异常链中找到明确的暂时性套接字错误时重试，证书失败与原因未知的连接错误不能通过重试掩盖。
+    # Retry only when the exception chain contains a clear transient socket error; certificate
+    # failures and connection errors with unknown causes must not be masked by retries.
     for _ in range(8):
         if error is None:
             break
@@ -262,7 +289,11 @@ async def fetch_rows(
     transport: httpx.AsyncBaseTransport | None = None,
     recheck: Callable[[], Awaitable[None]] | None = None,
 ) -> list[dict[str, Any]]:
-    """一次逻辑读取只占用一个并发槽；仅部署允许的 GET 连接失败重试一次，并共享分页与重试的十秒期限。"""
+    """One logical read occupies one concurrency slot.
+
+    Only a deployment-allowed GET connection failure retries once, sharing the ten-second deadline
+    for paging and retries.
+    """
     if SLOTS.locked():
         raise Problem(429, "DATASET_BUSY", "Dataset request capacity exhausted")
     deadline = time.monotonic() + 10
@@ -290,7 +321,9 @@ async def fetch_rows(
                     try:
                         page, size = await _page(client, wire, budget)
                     except (httpx.ConnectError, httpx.ConnectTimeout) as fault:
-                        # 只有建立连接阶段失败时才复用已签名的 GET 请求；已发出的请求或未声明幂等的 POST 都不重复发送。
+                        # Reuse the signed GET request only when connection establishment failed;
+                        # never resend an already-sent request or a POST without declared
+                        # idempotency.
                         if (
                             not config.connection.retry_reads
                             or source["method"] != "GET"
@@ -336,7 +369,11 @@ async def fetch_rows(
 
 
 def masked_preview(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """预览公开行数和前十行实际存在的声明字段名，连行键也可能携带业务信息，因此不把键或值放入管理响应。"""
+    """Preview exposes the row count and the declared field names actually present in the first ten rows.
+
+    Even row keys may carry business information, so keys and values are kept out of management
+    responses.
+    """
     return {
         "rowCount": len(rows),
         "sample": [{"fields": sorted(row["values"])} for row in rows[:10]],

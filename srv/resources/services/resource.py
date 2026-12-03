@@ -1,7 +1,9 @@
-"""资源领域服务：创建资源与草稿、乐观修订更新、校验预览与 VALIDATE 任务投递，身份引用经注册表冻结，
-本文件注释描述专属不变量。check_document 按 kind 跑契约；snapshot 冻结依赖与身份；发布由
+"""Resource domain service: resource and draft creation, optimistic revision updates, and validation.
 
-PublishService 接续。所有突变要求 Workspace 编辑权限并持安装护栏至提交。
+Validation preview and VALIDATE job dispatch are included. Identity references are frozen through the
+registry, and this file's comments describe dedicated invariants. check_document runs contracts by
+kind; snapshot freezes dependencies and identity; publishing continues through PublishService. Every
+mutation requires Workspace edit permission and holds the installation guard until commit.
 """
 
 from __future__ import annotations
@@ -54,7 +56,11 @@ _RETRYABLE_VALIDATION_ERRORS = frozenset(
 
 
 def validation_can_retry(job: JobRow, resource_id: str) -> bool:
-    """只有本资源已关闭租约的服务端故障或授权失效可重试，保留源码诊断与旧设备终态的原有幂等语义。"""
+    """Only a server failure with a closed lease for this resource or an authorization failure may retry.
+
+    The original idempotent semantics of source diagnostics and the old device's terminal state are
+    preserved.
+    """
     if (job.kind, job.state, job.outcome, job.subject_id) != (
         "VALIDATE",
         "FINISHED",
@@ -76,19 +82,25 @@ def validation_can_retry(job: JobRow, resource_id: str) -> bool:
 
 
 def document_hash(content: dict[str, Any]) -> str:
-    """对资源文档做规范哈希，供草稿修订与校验键比对使用，document_hash 遵守本文件边界，失败返回稳定 Problem。"""
+    """Compute a canonical hash of the resource document for draft revision and validation key comparison.
+
+    document_hash follows this file's boundary and returns a stable Problem on failure.
+    """
     return sha256(canonical_bytes(content)).hexdigest()
 
 
 def _forbidden_header() -> Problem:
-    """草稿写入与结构校验共用不含头名或值的诊断，避免通过保存失败回显用户凭证或部署方的认证配置。"""
+    """Draft writes and structural validation share diagnostics without header names or values.
+
+    Save failures cannot echo user credentials or the deployment's authentication configuration.
+    """
     return Problem(
         422, "DATASET_HEADER_FORBIDDEN", "Authentication headers must use a credential binding"
     )
 
 
 def read_resource_write(size: int, read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-    """超出普通包络时，只接受契约通过且声明为数据集的写入。"""
+    """When exceeding the ordinary envelope, accept only contract-valid writes declared as datasets."""
     if size <= RESOURCE_BODY_LIMIT:
         return read()
     try:
@@ -103,7 +115,10 @@ def read_resource_write(size: int, read: Callable[[], dict[str, Any]]) -> dict[s
 def check_draft_document(
     workspace_id: str, user_id: str, kind: str, content: dict[str, Any], config: Settings | None
 ) -> None:
-    """入库前校验文档和当前连接绑定，拒绝在请求头中持久化认证资料。"""
+    """Validate the document and current connection binding before persistence.
+
+    Persisting authentication material in request headers is rejected.
+    """
     check_document(kind, content)
     source = content["document"].get("source", {}) if kind == "DATASET" else {}
     if source.get("kind") == "HTTP" and source["headers"] and source["connectionRef"]:
@@ -119,7 +134,10 @@ def check_draft_document(
 
 
 def check_document(kind: str, content: dict[str, Any]) -> None:
-    """按资源 kind 选择契约校验文档，失败抛出带问题列表的 Problem，check_document 遵守本文件边界。"""
+    """Select a contract by resource kind to validate the document.
+
+    Failure raises a Problem with a problem list; check_document follows this file's boundary.
+    """
     if validate_schema("ResourceDocumentV1", content) or content["kind"] != kind:
         raise Problem(
             422, "INVALID_RESOURCE_DOCUMENT", "Document must match the immutable resource kind"
@@ -143,7 +161,7 @@ def check_document(kind: str, content: dict[str, Any]) -> None:
 
 
 def asset_references(content: dict[str, Any]) -> list[tuple[str, str]]:
-    """提取依赖资源引用，供快照解析同一工作区的版本。"""
+    """Extract dependency resource references for snapshots to resolve versions in the same workspace."""
     kind, doc = content["kind"], content["document"]
     result: list[tuple[str, str]] = []
     if kind == "CASE":
@@ -181,8 +199,10 @@ def asset_references(content: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def job_dto(row: JobRow) -> dict[str, Any]:
-    """导出校验或任务 Job 的对外字段与当前状态，job_dto 遵守本文件边界，失败返回稳定 Problem，并在事务提交前完成全部不变
-    量检查。
+    """Export the public fields and current state of a validation or task Job.
+
+    job_dto follows this file's boundary and returns a stable Problem on failure, completing all
+    invariant checks before the transaction commits.
     """
     result = {
         "id": validation_business_id(row),
@@ -200,7 +220,10 @@ def job_dto(row: JobRow) -> dict[str, Any]:
 
 
 def job_detail_dto(job: JobRow, attempt_facts: dict[str, Any] | None) -> dict[str, Any]:
-    """调用方已按尝试及作业范围读取事实，投影公开诊断并过滤其他字段。"""
+    """The caller has read facts within the attempt and job scope.
+
+    Project public diagnostics and filter other fields.
+    """
     result = job_dto(job)
     facts = attempt_facts or {}
     if (
@@ -222,7 +245,10 @@ def job_detail_dto(job: JobRow, attempt_facts: dict[str, Any] | None) -> dict[st
 
 
 def dataset_copy_document(document: dict[str, Any]) -> dict[str, Any]:
-    """冻结复制正文并清除只能由源工作区解释的连接和凭据引用。"""
+    """Freeze a copy of the body and clear connection and credential references.
+
+    Those references are interpretable only in the source workspace.
+    """
     content = deepcopy(document)
     source = content["document"].get("source", {})
     if source.get("kind") == "HTTP":
@@ -234,7 +260,7 @@ def dataset_copy_document(document: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class SnapshotTarget:
-    """指定需要冻结的草稿及其工作区。"""
+    """Specify the draft to freeze and its workspace."""
 
     workspace_id: str
     resource_id: str
@@ -244,7 +270,7 @@ class SnapshotTarget:
 
 
 class SnapshotDependency(Protocol):
-    """发布快照需要的不可变资源字段。"""
+    """Immutable resource fields needed by a publish snapshot."""
 
     resource_id: str
     kind: str
@@ -260,7 +286,10 @@ async def validation_snapshot(
     verify_dataset: Callable[[dict[str, Any]], Awaitable[None]],
     freeze_identities: Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]],
 ) -> dict[str, Any]:
-    """按稳定顺序冻结草稿、已发布依赖和身份引用，返回经限额校验的编译输入。"""
+    """Freeze the draft, published dependencies, and identity references in stable order.
+
+    Return limit-checked compilation input.
+    """
     check_document(target.kind, target.content)
     root_id = str(
         uuid5(
@@ -359,6 +388,9 @@ async def validation_snapshot(
 
 
 def require_draft_revision(draft: ResourceDraftRow, revision: int) -> None:
-    """断言草稿 revision 匹配请求，防止丢失更新写入，使编辑器和自动化确认使用同一冲突判断。"""
+    """Assert that the draft revision matches the request, preventing lost-update writes.
+
+    The editor and automated confirmation use the same conflict decision.
+    """
     if draft.revision != revision:
         raise Problem(409, "STALE_REVISION", "Draft revision changed; reload the draft")

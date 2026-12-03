@@ -7,7 +7,8 @@ export type Activity = (action: UiAction, outcome?: Outcome, workspaceId?: strin
 export const BrowserAudit = createContext<Activity>(() => {});
 
 /**
- * 本机宿主之外的 Web 页面观察；共享原生组件没有此 Provider 时不执行网络操作。
+ * Observation for Web pages outside the local host; shared native components perform no network operations when
+ * this Provider is absent.
  */
 export const useUiAudit = () => useContext(BrowserAudit);
 

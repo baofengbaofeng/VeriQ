@@ -1,5 +1,6 @@
 /**
- * 消息先定位后端最新页，只有用户向上滚动时读取更早的页，保持历史正文和排序由服务端负责。
+ * Messages first locate the backend's latest page, reading earlier pages only when the user scrolls up, keeping
+ * history bodies and ordering the responsibility of the server.
  */
 import { useEffect, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";

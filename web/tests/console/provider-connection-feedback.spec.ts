@@ -1,6 +1,7 @@
 import { test } from "../editor-fixture";
 /**
- * 正常设置路由使用真实 Provider 控件与共享反馈层，浏览器拦截边界只控制本地响应，避免调用真实模型或写开发数据库。
+ * The normal settings route uses real Provider controls and the shared feedback layer; the browser interception
+ * boundary controls only local responses, avoiding calls to a real model or writes to the development database.
  */
 import { expect, type Page, type Route } from "@playwright/test";
 import { acknowledgeBrowserAudit } from "../support/browser-audit";
@@ -38,7 +39,8 @@ const provider = {
 };
 
 /**
- * 测试独立控制连接 POST 的响应时点，其余查询提供固定摘要，工作区、权限和路由仍经实际管理台初始化。
+ * The test independently controls when the connection POST responds while other queries provide fixed
+ * summaries; the workspace, permissions, and route still initialize through the actual admin console.
  */
 async function providerSettings(page: Page, edit = true, providers: (typeof provider)[] = [provider]) {
     await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
@@ -108,7 +110,8 @@ async function providerSettings(page: Page, edit = true, providers: (typeof prov
 }
 
 /**
- * 用两个实际筛选维度检查组合结果，并测量工具栏和新增图标布局；还原不改变操作者选定的每页条数。
+ * Check combined results with two real filter dimensions and measure the toolbar and add-icon layout;
+ * restoring does not change the page size the operator selected.
  */
 test("provider directory groups filters and aligns the labeled create action", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -197,7 +200,8 @@ test("provider directory groups filters and aligns the labeled create action", a
 });
 
 /**
- * 配置表单集中在弹窗内，目录不受打开表单影响；连接、预算和操作在窄容器内保留可访问控件。
+ * The configuration form is concentrated in a modal and the directory is unaffected by opening the form;
+ * connection, budget, and actions keep accessible controls in a narrow container.
  */
 test("new provider opens a centered form without moving the directory", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -231,7 +235,8 @@ test("new provider opens a centered form without moving the directory", async ({
 });
 
 /**
- * 生成摘要只包含测试所需的终态和稳定错误码，工作区配置、账单和诊断数据由原有页面独立呈现。
+ * The generated summary contains only the terminal states and stable error codes the test needs; workspace
+ * configuration, billing, and diagnostic data are presented separately by the original pages.
  */
 function generation(status: "RUNNING" | "SUCCEEDED" | "FAILED") {
     return {
@@ -248,7 +253,8 @@ function generation(status: "RUNNING" | "SUCCEEDED" | "FAILED") {
 }
 
 /**
- * 测量已保存提供方的三个实际操作框，窄视口保持同行的等宽等高排版，主题切换和悬停仍可分辨各个操作。
+ * Measure the three actual action boxes of a saved provider; the narrow viewport keeps equal-width, equal-height
+ * layout on one row, and theme switching and hover still distinguish each action.
  */
 test("provider actions have matching dimensions and a green connection button", async ({ page }) => {
     const { trigger } = await providerSettings(page);
@@ -307,7 +313,8 @@ test("provider actions have matching dimensions and a green connection button", 
 });
 
 /**
- * 展开等待对话框后才完成网络请求，核对原有对话框节点、原表格位置以及关闭结果后返回的真实操作焦点。
+ * Complete the network request only after the waiting dialog expands, checking the original dialog node, the
+ * original table position, and the real action focus returned after closing the result.
  */
 for (const outcome of ["success", "failure", "network", "running"] as const) {
     test(`connection feedback updates one dialog in place for ${outcome}`, async ({ page }) => {
@@ -346,7 +353,8 @@ for (const outcome of ["success", "failure", "network", "running"] as const) {
 }
 
 /**
- * 用户可在等待网络时关闭浮层，随后到达的响应不应恢复已关闭的操作或发布第二份结果。
+ * The user can close the overlay while waiting for the network; a response arriving later must not restore
+ * the closed operation or publish a second result.
  */
 test("dismissed connection feedback ignores late results", async ({ page }) => {
     const { trigger, posted, posts } = await providerSettings(page);
@@ -365,7 +373,8 @@ test("dismissed connection feedback ignores late results", async ({ page }) => {
 });
 
 /**
- * 浏览器后退只切换设置标签，共享反馈层仍挂载，验证请求作用域撤销会主动清除等待框并拒绝过时的客户端结果。
+ * Browser back only switches settings tabs and the shared feedback layer stays mounted; verify that
+ * request-scope cancellation actively clears the waiting box and rejects stale client results.
  */
 test("leaving provider settings dismisses its pending connection feedback", async ({ page }) => {
     const { trigger, posted, posts } = await providerSettings(page);

@@ -1,14 +1,18 @@
 /**
- * 这些可移植回归只驱动真实异步结算与共用诊断编解码，不启动 Mac 控制器或模拟系统授权；如果结算丢失原错误、遗漏清理、接
- * 受私有字段或覆盖首个观察边界，以下行为断言必须直接失败。
+ * These portable regressions drive only real asynchronous settlement and the shared diagnostic
+ * codec and do not start a Mac controller or simulate system authorization; if settlement loses the
+ * original error, omits cleanup, accepts private fields, or overwrites the first observation boundary,
+ * the following behavioral assertions must fail directly.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as vault from "./fixtures/darwin-vault.ts";
 
 /**
- * 动态读取新增 API 使旧源码在红灯阶段产生明确缺失断言，而不会在模块加载时提前退出；真实实现就绪后所有测试仍调用同一个
- * 夹具函数，不使用替身结算器或复制生产算法。
+ * Dynamic access to the newly added API makes old source produce an explicit missing assertion
+ * during the red-light phase instead of exiting early at module load; once the real implementation
+ * is ready, every test still calls the same fixture function without a substitute settler or a copy
+ * of the production algorithm.
  */
 const settle = (...args: Parameters<typeof vault.settleDarwinCase>) => {
     assert.equal(typeof vault.settleDarwinCase, "function");
@@ -19,8 +23,10 @@ const collect = (summary: unknown) =>
     vault.collectDarwinDiagnostics([Buffer.from("# VERIQ_D1_DIAGNOSTICS " + JSON.stringify(summary) + "\n")]);
 
 /**
- * 四个组合分别检查原对象身份及执行顺序，清理只由结算器调用一次且密钥必须先覆盖；观察器在 body 结束后已经得到状态，因此
- * 后续清理不能反向掩盖原来的断言失败。
+ * The four combinations separately check original object identity and execution order, cleanup is
+ * called by the settler only once, and the key must be wiped first; the observer already has the
+ * state after the body ends, so later cleanup cannot retroactively mask the original assertion
+ * failure.
  */
 for (const bodyFails of [false, true]) {
     for (const cleanupFails of [false, true]) {
@@ -74,8 +80,9 @@ for (const bodyFails of [false, true]) {
 }
 
 /**
- * JavaScript 允许抛出非真值，结算状态必须由独立标志决定而不能靠异常对象真值判断；这些探针保留 undefined、null、false
- * 的身份并确认失败之后仍执行覆盖与清理。
+ * JavaScript allows throwing falsy values, and settlement status must be determined by an
+ * independent flag rather than the truthiness of the thrown object; these probes retain the identity
+ * of undefined, null, and false and confirm that wiping and cleanup still run after failure.
  */
 for (const primary of [undefined, null, false]) {
     test(`settlement retains falsy thrown ${String(primary)}`, async () => {
@@ -107,8 +114,10 @@ for (const primary of [undefined, null, false]) {
 }
 
 /**
- * 覆盖回调失败不能中止剩余密钥或清理，而观察器及异常对象上的恶意访问器都不能影响原结果；测试只验证有限来源分类，不允许
- * 读取异常文字、构造器或堆栈来生成诊断。
+ * A wipe callback failure must not abort the remaining keys or cleanup, and hostile accessors on
+ * the observer and exception object must not affect the original result; the test verifies only the
+ * finite source classification and does not read exception text, constructors, or stacks to generate
+ * diagnostics.
  */
 for (const bodyFails of [false, true]) {
     test(`wipe failure with observer isolation body=${bodyFails}`, async () => {
@@ -162,8 +171,10 @@ for (const bodyFails of [false, true]) {
 }
 
 /**
- * 失败上下文只接收有限操作与已返回的 helper 事实，后续退出或清理拒绝不能替换首个观察；有效领域拒绝仍然是合法 V1 回复，
- * 只有断言失败才以明确的 body 边界来源引用它。
+ * The failure context receives only finite operations and already-returned helper facts, and later
+ * exit or cleanup refusals cannot replace the first observation; a valid domain refusal still
+ * remains a legal V1 reply, and only an assertion failure references it with an explicit body-boundary
+ * source.
  */
 test("first operation retains observed exit2 empty response across cleanup", () => {
     const filter = vault.createDarwinDiagnosticFilter();
@@ -205,8 +216,10 @@ test("valid domain refusal is only a body assertion boundary", () => {
 });
 
 /**
- * 非法参数与观察器访问器只降低完整性而不泄漏输入或向业务抛错，命令计数耗尽后继续运行调用者代码；这些测试覆盖实际共享过
- * 滤器，而非由测试拼装另一个相似的导出实现。
+ * Invalid arguments and observer accessors only reduce completeness without leaking input or
+ * throwing into the business code, and caller code keeps running after the command counter is
+ * exhausted; these tests exercise the actual shared filter rather than having the test assemble
+ * another similar exported implementation.
  */
 test("unknown operations getters and ordinal exhaustion stop metadata safely", () => {
     const filter = vault.createDarwinDiagnosticFilter();
@@ -247,8 +260,10 @@ test("unknown operations getters and ordinal exhaustion stop metadata safely", (
 });
 
 /**
- * 旧概要继续有效且未知字段必须在真实收集器中拒绝，有限 Node 来源与原生记录保持独立；每个畸形输入均通过公开 JSON 路径送
- * 入验证器，避免只测试某个私有校验函数而遗漏导出通路。
+ * Legacy summaries remain valid and unknown fields must be rejected in the real collector, with
+ * finite Node sources and native records kept independent; every malformed input is fed to the
+ * validator through the public JSON path, avoiding testing only some private validation function and
+ * missing the exported route.
  */
 test("strict optional case and operation schema roundtrips and rejects private facts", () => {
     const filter = vault.createDarwinDiagnosticFilter();
@@ -300,8 +315,10 @@ test("strict optional case and operation schema roundtrips and rejects private f
 });
 
 /**
- * 摘要使用既有五百一十二字节预留且两个正常五十四记录夹具仍在十六 KiB 总预算内；原生单行、单夹具和条数上限保持原值，超
- * 额输入必须保留拒绝或不完整标记而不能扩大预算。
+ * The summary uses the existing five-hundred-twelve-byte reserve, and two normal
+ * fifty-four-record fixtures still fit within the sixteen-KiB total budget; native single-line,
+ * single-fixture, and record-count limits keep their original values, and over-limit input must
+ * retain a rejection or incomplete marker without expanding the budget.
  */
 test("worst finite summaries and healthy54 records retain original caps", () => {
     const summaries = [1, 2].map((ordinal) => {
@@ -347,8 +364,10 @@ test("worst finite summaries and healthy54 records retain original caps", () => 
 });
 
 /**
- * 有效退出码的上下界与三个已有回复形状都经实际收集器往返，无法取得 helper 退出值的控制器拒绝保持未知；恶意超长行与第九
- * 十七条记录分别触发原上限，不能靠一个限额掩盖另一限额失效。
+ * The inclusive bounds of valid exit codes and all three existing reply shapes round-trip through
+ * the actual collector, and controller refusals that cannot obtain a helper exit value remain unknown;
+ * a malicious oversized line and the ninety-seventh record each trigger their original limit, so one
+ * limit cannot mask the failure of another.
  */
 test("finite returned facts and independent line record fixture caps", () => {
     for (const code of [0, 2, 255, "UNKNOWN"]) {
@@ -377,8 +396,10 @@ test("finite returned facts and independent line record fixture caps", () => {
 });
 
 /**
- * helper 事实只能附属于实际 run 调用，其他控制器操作没有可借用的子进程退出值或回复形状；生产过滤器必须在导出之前拒绝这
- * 种矛盾组合，不能等工作流消费者发现之后才把它视作不完整。
+ * Helper facts may attach only to an actual run call, and other controller operations have no
+ * child-process exit value or reply shape they can borrow; the production filter must reject this
+ * contradictory combination before export rather than waiting for a workflow consumer to discover it
+ * and treat it as incomplete.
  */
 test("producer rejects helper metadata on a non-helper operation", () => {
     const filter = vault.createDarwinDiagnosticFilter();
@@ -392,9 +413,10 @@ test("producer rejects helper metadata on a non-helper operation", () => {
 });
 
 /**
- * 工作流消费者必须独立拒绝非 run 操作夹带的 helper 退出值和回复形状，即使来源类别不是 HELPER 也不能借此通过；每个负例
- * 通过真实 JSON 收集器，合法未知上下文仍须往返保留，防止只加强生产端而留下消费端证据矛
- * 盾。
+ * Workflow consumers must independently reject helper exit values and reply shapes carried by
+ * non-run operations, and a source category other than HELPER cannot be used to slip through;
+ * every negative case goes through the real JSON collector, and a legal unknown context must still
+ * round-trip, preventing producer hardening from leaving consumer-side evidence contradictions.
  */
 for (const operation of [
     "lock",
@@ -455,8 +477,10 @@ for (const operation of [
 }
 
 /**
- * 原生操作使用独立 OP 命名空间保存当前子阶段，不能借用 Node 的命令序号或 helper 退出字段；这些样本直接经过流过滤、概要
- * 导出与工作流收集，记录缺失只表示尚未观察而不推断任何系统调用结果。
+ * Native operations use an independent OP namespace to record the current substage and cannot
+ * borrow the Node command ordinal or helper exit fields; these samples pass directly through stream
+ * filtering, summary export, and workflow collection, and a missing record only means not yet observed
+ * rather than implying any system call result.
  */
 const seedStages = [
     "input",
@@ -553,8 +577,10 @@ test("native entered-only remains incomplete with unknown terminal and helper", 
 });
 
 /**
- * 数值事实只能出现在实际执行对应调用的子阶段，布尔值只对应原谓词而事件分类不携带读到的字节；边界值和可缺失事实均通过真
- * 实收集器验证，确保消费者不会用类型强制转换或旧阶段状态补齐未知。
+ * Numeric facts may appear only in the substage that actually executed the corresponding call,
+ * booleans correspond only to their original predicates, and event classifications do not carry read
+ * bytes; boundary values and omittable facts are verified through the real collector, ensuring
+ * consumers do not fill unknown with type coercion or stale-stage state.
  */
 test("native optional returned facts accept exact finite boundaries", () => {
     const records = [
@@ -622,8 +648,10 @@ test("native codec rejects incompatible states stages facts and coerced values",
 });
 
 /**
- * 原生失败与 Node 正文和清理事实各自保留，最后一次成功操作不得借用前一阶段的状态码；这里用实际导出结果检查字段缺失与标
- * 准重建次序，同时确认诊断观察没有把合法领域拒绝转换成 helper 故障。
+ * Native failures and Node body and cleanup facts are preserved separately, and the last
+ * successful operation must not borrow the status code of an earlier stage; the test uses actual
+ * export results to check missing fields and the canonical rebuild order, while confirming diagnostic
+ * observation did not turn a valid domain refusal into a helper fault.
  */
 test("native facts remain separate from primary body secondary cleanup and canonical output", () => {
     const filter = vault.createDarwinDiagnosticFilter();
@@ -690,8 +718,10 @@ test("native privacy rejects every unapproved field on both codec paths", () => 
 });
 
 /**
- * 两个健康专用用例分别增加十六条和四条观察，旧创建清理记录与最大有限概要一起经过共享预算；这里只证明合成记录的编码上限
- * ，不代表 Objective-C++ 生产者或真实钥匙串操作已经在本机执行。
+ * Two healthy dedicated cases add sixteen and four observations respectively, and old
+ * creation/cleanup records pass through the shared budget together with the maximum finite summary;
+ * this proves only the encoding limits of synthetic records and does not mean the Objective-C++
+ * producer or real keychain operations have executed on this machine.
  */
 test("native legal worst case74 and case62 fit unchanged fixture and job caps", () => {
     const stages = [
@@ -764,8 +794,9 @@ test("native legal worst case74 and case62 fit unchanged fixture and job caps", 
         for (let index = 0; index < (fixture === 1 ? 8 : 2); index++) {
             const operation = fixture === 2 && index === 1 ? "read-denial" : "seed";
             push(nativeRecord(operation, operation === "seed" ? "input" : "baseline", "entered"));
-            // 最长失败终态用于预算压力，即使真实健康终态只含 done，仍须在原预算内保留全部记录而不能依赖正常输出较短来掩
-            // 盖失败时的截断或事实丢失。
+            // The longest failure terminal state is used for budget pressure; even though the real healthy
+            // terminal state only contains done, all records must still be retained within the original budget,
+            // and shorter normal output must not be relied upon to mask truncation or fact loss on failure.
             push(
                 operation === "seed"
                     ? nativeRecord(operation, "helper-frame", "failed", {
@@ -841,8 +872,10 @@ test("native legal worst case74 and case62 fit unchanged fixture and job caps", 
 });
 
 /**
- * 不同原生操作的边界必须独立结算，后到的 seed 终态不能闭合先前缺失的拒绝观察终态；创建阶段也不能闭合操作阶段，因此进程
- * 突然退出后即使出现其他合法记录仍然明确保留不完整事实。
+ * Boundaries of different native operations must be settled independently, and a later seed
+ * terminal state cannot close an earlier missing denial observation terminal; the creation phase also
+ * cannot close the operation phase, so after a sudden process exit, incomplete facts are still
+ * explicitly retained even if other legal records appear.
  */
 test("native terminal cannot close another operation entered boundary", () => {
     const filter = vault.createDarwinDiagnosticFilter();
@@ -857,8 +890,10 @@ test("native terminal cannot close another operation entered boundary", () => {
 });
 
 /**
- * helper 读取事实必须经过真实共享过滤器和工作流消费器，来源固定且仅接纳首次选中调用；合成状态只验证数值约定与隐私拒绝
- * ，不能被解释为本机已经执行系统查询或证明真实授权成功。
+ * Helper read facts must pass through the real shared filter and workflow consumer, with a fixed
+ * source and acceptance of only the first selected call; synthetic states verify only numeric
+ * conventions and privacy rejection and cannot be interpreted as this machine having executed a
+ * system query or proving real authorization succeeded.
  */
 const helperRecord = (read = "inspection", helper: object | null = { phase: "entry" }, transport = "AVAILABLE") => ({
     schemaVersion: 1,
@@ -1033,8 +1068,10 @@ test("helper admission rejects duplicates and maintains primary cleanup truth", 
 });
 
 /**
- * 合成读取成功和不同拒绝错误都只作为真实字段数值传递，控制器不得把非拒绝状态改写成通过；分块、超长和额外来源还必须经过
- * 同一个导出过滤器，原始候选缓冲在所有路径被覆盖。
+ * Synthetic read successes and different denial errors are passed only as real field values, and
+ * the controller must not rewrite a non-denial status into a pass; chunking, oversized input, and
+ * extra sources must also pass through the same export filter, and the original candidate buffer is
+ * wiped on every path.
  */
 test("helper raw status conventions fragmentation overflow and canonical provenance", () => {
     for (const readStatus of [0, -50, -25293, -25308, -25315, -2147483648, 2147483647]) {
@@ -1075,8 +1112,10 @@ test("helper raw status conventions fragmentation overflow and canonical provena
 });
 
 /**
- * 引用锚定读取先证明元数据查询与完整唯一目标，再单独观察秘密读取状态；这些记录驱动实际共享过滤器及报告消费器，既保留旧
- * 记录兼容性，也防止元数据授权失败被误当成系统秘密读取拒绝。
+ * Reference-anchored reads first prove the metadata query and the complete unique target, then
+ * separately observe the secret read status; these records drive the actual shared filter and report
+ * consumer, preserving legacy record compatibility while preventing a metadata authorization failure
+ * from being mistaken for a system secret-read denial.
  */
 test("reference lookup evidence preserves metadata failures and actual data status separately", () => {
     const metadata = { lookupStatus: 0, array: true, unique: true };
@@ -1138,8 +1177,10 @@ test("reference lookup evidence preserves metadata failures and actual data stat
 });
 
 /**
- * 新查询路径只接受实际执行顺序的有限前缀，类型错误、缺失成功守卫和越阶段状态都必须失败关闭；显式查询事实不能与旧路径规
- * 则混用，额外秘密字段仍不得进入过滤后的记录或报告。
+ * The new query path accepts only a finite prefix in actual execution order, and type errors,
+ * missing success guards, and cross-stage states must all fail closed; explicit query facts cannot
+ * mix with legacy-path rules, and extra secret fields must still not enter filtered records or
+ * reports.
  */
 test("reference lookup codec rejects incomplete target proof and mixed read provenance", () => {
     const metadata = { lookupStatus: 0, array: true, unique: true };
@@ -1197,8 +1238,10 @@ test("reference lookup codec rejects incomplete target proof and mixed read prov
 });
 
 /**
- * 首次移除观察只保存原删除调用返回的数值，调用前失败和中途未返回都不能伪造系统状态；真实过滤器及报告消费者同时验证一次
- * 进入与最多一次终态，合成数据不被解释为已执行原生删除。
+ * The first removal observation stores only the numeric value returned by the original delete
+ * call, and neither a pre-call failure nor a mid-call non-return may fabricate a system state; the
+ * real filter and report consumer together verify one entry and at most one terminal state, and
+ * synthetic data is not interpreted as an executed native deletion.
  */
 test("first remove status preserves pre-call unknown and exact original API results", () => {
     const entered = nativeRecord("remove", "input", "entered");
@@ -1242,8 +1285,10 @@ test("first remove status preserves pre-call unknown and exact original API resu
 });
 
 /**
- * 删除状态只能出现在原调用子阶段且成功必须显式为零，布尔或字符串不能冒充系统整数；非法跨阶段字段、重复入口终态和秘密候
- * 选同时经过过滤器及直接报告消费，不能靠只检查正常路径掩盖接纳漏洞。
+ * Deletion status may appear only in the original call substage, and success must be explicitly
+ * zero; booleans or strings cannot impersonate a system integer. Illegal cross-stage fields,
+ * duplicate entry terminals, and secret candidates pass through both the filter and direct report
+ * consumption, so checking only the normal path cannot hide an admission hole.
  */
 test("first remove codec rejects false completion malformed facts and duplicate admission", () => {
     const entered = nativeRecord("remove", "input", "entered");

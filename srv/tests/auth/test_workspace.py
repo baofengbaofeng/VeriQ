@@ -1,4 +1,7 @@
-"""通过成员会话及真实数据库核对邀请的单次使用、所有者并发变更、跨工作区访问和归档后的限制。"""
+"""Verify single-use invitations, concurrent owner changes, cross-workspace access.
+
+Post-archive restrictions through member sessions and the real database.
+"""
 
 import asyncio
 from datetime import timedelta
@@ -37,7 +40,10 @@ from srv.config.settings import Settings
 
 
 async def test_workspace_isolation_roles_archival_and_owner(site):
-    """切换工作区所有者和受邀成员的会话，核对可见列表、跨工作区访问、角色提升及归档后的写入限制。"""
+    """Switch between the workspace owner's and invited member's sessions, verifying the visible list.
+
+    Cross-workspace access, role promotion, and post-archive write restrictions.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -66,7 +72,8 @@ async def test_workspace_isolation_roles_archival_and_owner(site):
     assert (
         await c.put(route, json={"role": "VIEWER", "status": "ACTIVE"})
     ).status_code == 409
-    # 现任所有者先把成员设为 ADMIN，再验证该成员自行晋升为 OWNER 和移除现任所有者均返回 403。
+    # The current owner first makes the member an ADMIN, then verifies the member's self-promotion to OWNER
+    # and removal of the current owner both return 403.
     member_route = f"/api/v1/workspaces/{ws}/members/{uid}"
     assert (
         await c.put(member_route, json={"role": "ADMIN", "status": "ACTIVE"})
@@ -92,7 +99,10 @@ async def test_workspace_isolation_roles_archival_and_owner(site):
 async def test_workspace_role_policy_updates_effective_permissions_and_collection_scope(
     site,
 ):
-    """真实工作区授权更新影响现有会话，并和页码列表共享同一权限规则。"""
+    """A real workspace authorization update affects existing sessions.
+
+    Both share the same permission rule with page listings.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -132,7 +142,10 @@ async def test_workspace_role_policy_updates_effective_permissions_and_collectio
 
 
 async def test_workspace_policy_update_and_archive_routes(site):
-    """通过真实请求验证工作区操作、直接翻页、权限及同事务业务审计。"""
+    """Verify workspace operations, direct pagination, and permissions through real requests.
+
+    Check same-transaction business audit as well.
+    """
 
     c, _ = site
     assert (await setup(c)).status_code == 201
@@ -186,7 +199,10 @@ async def test_workspace_policy_update_and_archive_routes(site):
 
 
 async def test_native_workspace_rolls_back_when_domain_audit_fails(site, monkeypatch):
-    """强制原生业务审计失败，工作区和成员写入必须回滚，独立 HTTP 结果仍可查询。"""
+    """Force native business audit to fail; workspace and member writes must roll back.
+
+    The independent HTTP result is still queryable.
+    """
     from django.db import IntegrityError
     from srv.workspaces import workspace_drf
 
@@ -210,7 +226,10 @@ async def test_native_workspace_rolls_back_when_domain_audit_fails(site, monkeyp
 
 
 async def test_native_workspace_directory_scopes_and_pages_mysql_queries(site):
-    """关闭旧 GET 后按标签和大小写不敏感匹配，分页前限制已授权的成员和邀请。"""
+    """After disabling the old GET, match case-insensitively by label.
+
+    Restrict authorized members and invitations before pagination.
+    """
 
     c, _ = site
     await setup(c)
@@ -251,7 +270,7 @@ async def test_native_workspace_directory_scopes_and_pages_mysql_queries(site):
 
 
 async def test_native_workspace_mutations_keep_roles_and_audit_in_scope(site):
-    """通过真实请求验证成员保护和撤销邀请的事务行为。"""
+    """Verify member protection and invitation-revocation transaction behavior through real requests."""
 
     c, _ = site
     await setup(c)
@@ -293,7 +312,10 @@ async def test_native_workspace_mutations_keep_roles_and_audit_in_scope(site):
 
 
 async def test_native_workspace_invites_bind_existing_and_new_accounts(site):
-    """原生签发及公开接受既保留旧账号绑定，也为首次用户创建同一事务中的角色与审计。"""
+    """Native issuance and public acceptance preserve existing account binding.
+
+    They also create the role and audit for a first-time user in the same transaction.
+    """
 
     c, db = site
     await setup(c)
@@ -329,7 +351,10 @@ async def test_native_workspace_invites_bind_existing_and_new_accounts(site):
 
 @pytest.mark.parametrize("role", ["OWNER", "ADMIN"])
 async def test_self_removal_is_rejected_even_with_another_owner(site, role):
-    """通过真实认证会话删除自身成员关系时必须拒绝，即使工作区仍有其他所有者也不能绕过当前身份保护。"""
+    """Deleting one's own membership through a real authenticated session must be rejected.
+
+    Even if the workspace has another owner, current identity protection cannot be bypassed.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -359,7 +384,10 @@ async def test_self_removal_is_rejected_even_with_another_owner(site, role):
 
 
 async def test_existing_account_invitation_never_resets_identity(site):
-    """让邀请方和匿名客户端尝试替既有账号接受邀请，最终由目标账号本人接受并验证原凭据及平台权限。"""
+    """Have the inviter and an anonymous client try to accept the invitation for an existing account.
+
+    The target account finally accepts, and the original credential and platform permission are verified.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -403,7 +431,8 @@ async def test_existing_account_invitation_never_resets_identity(site):
         email="admin@example.com"
     )
     assert admin.display_name == "Administrator" and admin.system_admin
-    # 创建一名拥有平台管理权限但未加入该 Workspace 的用户，用其独立会话读取工作区详情应返回 403。
+    # Create a user with platform-administration permission but not a member of this Workspace; their
+    # independent session reading workspace details should return 403.
     await c.post(
         "/api/v1/admin/users",
         json={
@@ -418,7 +447,10 @@ async def test_existing_account_invitation_never_resets_identity(site):
 
 
 async def test_invite_expiry_replay_revocation_and_disabled_accounts(site):
-    """在数据库中使邀请过期，另以停用账号尝试接受，并核对管理列表只提供可供撤销的公开标识。"""
+    """Expire an invitation in the database and try accepting with a disabled account.
+
+    Verify the management list exposes only public identifiers usable for revocation.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -448,7 +480,10 @@ async def test_invite_expiry_replay_revocation_and_disabled_accounts(site):
 
 
 async def test_concurrent_owner_removal_demotion_and_global_disable(site):
-    """同时提交移除成员、降低角色和全局停用请求，核对事务结束后仍有一名启用且活跃的工作区所有者。"""
+    """Submit member removal, role demotion, and global disable requests together.
+
+    Verify that one enabled and active workspace owner remains after the transactions.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -459,7 +494,8 @@ async def test_concurrent_owner_removal_demotion_and_global_disable(site):
     assert (
         await c.put(f"{route}/{uid}", json={"role": "OWNER", "status": "ACTIVE"})
     ).status_code == 200
-    # 另建一名未加入该 Workspace 的平台管理员，由其会话发起与移除成员及所有者降级并发的全局停用请求。
+    # Create another platform administrator who is not a member of this Workspace, and have their session
+    # issue the global disable concurrently with member removal and owner demotion.
     r = await c.post(
         "/api/v1/admin/users",
         json={
@@ -476,8 +512,10 @@ async def test_concurrent_owner_removal_demotion_and_global_disable(site):
             c.put(f"{route}/{owner}", json={"role": "VIEWER", "status": "ACTIVE"}),
             operator.patch(f"/api/v1/admin/users/{owner}", json={"disabled": True}),
         )
-        # 降级和停用针对同一人，三项并发请求结束后，数据库须恰好保留一名账号已启用且成员状态为 ACTIVE 的所有者。
-        # 全局停用先提交时，随后获得锁的成员请求须以已撤销的会话结束。
+        # Demotion and disable target the same person; after the three concurrent requests, the database must
+        # retain exactly one owner whose account is enabled and whose member status is ACTIVE.
+        # If global disable commits first, the member request that acquires the lock afterward must end with a
+        # revoked session.
         assert 1 <= sum(r.status_code == 200 for r in results) <= 2
         for response in results:
             assert response.status_code in {200, 401, 403, 409}
@@ -492,7 +530,10 @@ async def test_concurrent_owner_removal_demotion_and_global_disable(site):
 
 
 async def test_disabled_owner_not_counted_and_disable_rejected(site):
-    """以工作区以外的平台管理员请求停用唯一所有者，核对服务返回保留最后一名所有者的专用错误。"""
+    """Have a platform administrator outside the workspace request disabling the sole owner.
+
+    The service must return the dedicated last-owner error.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -514,7 +555,7 @@ async def test_disabled_owner_not_counted_and_disable_rejected(site):
 
 
 async def test_workspace_member_and_invite_pages_keep_limits_and_scope(site):
-    """验证工作区页码、邀请的工作区隔离和三个列表的单页上限。"""
+    """Verify workspace page numbers, invitation workspace isolation, and the single-page cap of three lists."""
     c, _ = site
     await setup(c)
     await login(c)
@@ -552,7 +593,10 @@ async def test_workspace_member_and_invite_pages_keep_limits_and_scope(site):
 
 
 async def test_scoped_policy_denies_foreign_references_and_private_dispatch():
-    """以同一成员身份切换工作区范围，再逐项遍历公开角色，核对引用边界及内部调度权限均由策略检查。"""
+    """Switch workspace scope with the same member identity, then iterate through public roles.
+
+    Reference boundaries and internal dispatch permission must both be policy-checked.
+    """
     scope = WorkspaceScope("alpha")
     actor = Actor("user", "alpha", "VIEWER")
     Authorization.require(actor, scope, Permission.VIEW)
@@ -570,7 +614,10 @@ async def test_scoped_policy_denies_foreign_references_and_private_dispatch():
 
 
 async def test_workspace_key_contract_accepts_full_length(site):
-    """通过公开接口使用一百六十个字符的工作区键创建资源，核对持久化路径支持契约允许的最大长度。"""
+    """Create a resource through a public endpoint using a one-hundred-sixty-character workspace key.
+
+    Verifying the persistence path supports the contract's maximum length.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -578,7 +625,10 @@ async def test_workspace_key_contract_accepts_full_length(site):
 
 
 async def test_workspace_key_conflict_retains_archived_keys(site):
-    """归档工作区后复用相同业务键发起创建，核对服务保留原键占用并返回专用的工作区键冲突错误。"""
+    """After archiving a workspace, reuse the same business key to create one.
+
+    Verifying the service retains the original key occupancy and returns the dedicated workspace-key conflict error.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -589,7 +639,10 @@ async def test_workspace_key_conflict_retains_archived_keys(site):
 
 
 async def test_two_enabled_owners_cannot_both_be_disabled(site):
-    """以第三个账号并发停用两位所有者，核对其中一次返回保留最后所有者的错误并查询最终数据库状态。"""
+    """Have a third account concurrently disable two owners.
+
+    One must return the last-owner error; query the final database state.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -632,7 +685,10 @@ async def test_two_enabled_owners_cannot_both_be_disabled(site):
 
 
 async def test_workspace_member_and_invitation_never_cross_space(site):
-    """从另一工作区读取和更改已知标识的成员与邀请，核对公共列表与单条写入均限制在请求工作区。"""
+    """Read and modify members and invitations with known identifiers from another workspace.
+
+    Verifying both public lists and single-item writes stay within the requested workspace.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -658,7 +714,10 @@ async def test_workspace_member_and_invitation_never_cross_space(site):
 
 
 async def test_workspace_methods_reject_unsupported_verbs(site):
-    """对工作区集合、成员和邀请等不同路径发送不受支持的请求方法，确认路由统一返回方法不允许状态。"""
+    """Send unsupported request methods to different paths such as the workspace collection, members, and invitations.
+
+    Confirming routes uniformly return method-not-allowed.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -674,7 +733,10 @@ async def test_workspace_methods_reject_unsupported_verbs(site):
 
 
 async def test_members_and_invitations_traverse_real_bounded_pages(site):
-    """写入超过单页上限的成员和邀请，核对总量、邮箱排序、最后一页和无重复条目。"""
+    """Write members and invitations exceeding one page.
+
+    Verify totals, email ordering, the final page, and no duplicate entries.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -736,7 +798,10 @@ async def test_members_and_invitations_traverse_real_bounded_pages(site):
 
 
 async def test_invitation_concurrent_single_use_and_password_hashes(site):
-    """同时使用同一邀请令牌接受两次，核对数据库中的密码及令牌以摘要保存，并且只有一次接受成功。"""
+    """Accept twice concurrently with the same invitation token.
+
+    The database stores the password and token as digests, and only one acceptance succeeds.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -760,14 +825,18 @@ async def test_invitation_concurrent_single_use_and_password_hashes(site):
         and user.password_hash.startswith("$argon2id$")
         and not user.system_admin
     )
-    # 同一个邀请由邀请者的会话并发接受两次，随后读取当前账号，确认当前会话仍使用发出邀请的管理员身份。
+    # The same invitation is accepted twice concurrently by the inviter's session; then read the current
+    # account to confirm the session still uses the administrator identity that issued the invitation.
     assert (await c.get("/api/v1/account")).json()["data"][
         "email"
     ] == "admin@example.com"
 
 
 async def test_disabled_members_and_revoked_invites_cannot_authorize(site):
-    """停用工作区成员后继续使用原会话，同时撤销尚未消费的邀请，核对这两条访问途径均无法授权。"""
+    """After disabling a workspace member, keep using the original session.
+
+    Revoke an unconsumed invitation and verify neither access path authorizes.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -796,7 +865,10 @@ async def test_disabled_members_and_revoked_invites_cannot_authorize(site):
 
 
 async def test_inactive_owner_does_not_count_as_successor(site):
-    """把另一位所有者的成员状态改为停用，再经降级接口核对最后所有者保护。"""
+    """Set another owner's membership status to disabled.
+
+    Then verify last-owner protection through the demotion endpoint.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -815,7 +887,10 @@ async def test_inactive_owner_does_not_count_as_successor(site):
 
 
 async def test_globally_disabled_owner_does_not_count_as_successor(site):
-    """在工作区保留另一位所有者的角色，单独停用其账号，再核对最后所有者无法降级。"""
+    """Keep another owner's role in the workspace and disable their account separately.
+
+    The last owner must still be unable to demote themselves.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -834,7 +909,10 @@ async def test_globally_disabled_owner_does_not_count_as_successor(site):
 
 
 async def test_workspace_audit_preserves_scope_without_invitation_secrets(site):
-    """完成工作区创建、发出邀请与接受邀请后查询审计记录，核对事件总数及每项所属的工作区标识。"""
+    """After workspace creation, sending an invitation, and accepting it, query audit records.
+
+    Verify the event total and each event's workspace identifier.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -849,7 +927,10 @@ async def test_workspace_audit_preserves_scope_without_invitation_secrets(site):
 
 
 async def test_real_smtp_invitation_delivery_and_copyable_failure(site, caplog):
-    """通过回环邮件服务器接收真实邀请，再模拟临时投递失败，核对两种情况下可用的链接及日志中的凭据保护。"""
+    """Receive a real invitation through a loopback mail server, then simulate a temporary delivery failure.
+
+    Verifying the usable link in both cases and credential protection in logs.
+    """
     c, db = site
     await setup(c)
     await login(c)

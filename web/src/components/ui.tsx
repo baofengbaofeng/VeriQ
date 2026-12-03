@@ -1,7 +1,7 @@
 /**
- * 跨页面复用的轻量 UI 原语负责告警、原生表单字段、异步动作反馈和带标题的 Panel 容器，组件沿用全局 style.css 并让各页面
- * 继续拥有其业务数据。
- * 不绑定 Workspace；错误文案优先展示 ApiError.message。
+ * Reusable lightweight UI primitives provide alerts, native form fields, asynchronous action feedback, and a titled
+ * Panel container. The components rely on the global style.css and let each page keep owning its business data.
+ * They are not bound to a Workspace; error text prefers to display ApiError.message.
  */
 
 import { useState, useCallback, useEffect, useRef, type FormEvent, type ReactNode } from "react";
@@ -13,9 +13,11 @@ import { useOperationFeedback } from "./operation-feedback";
 type CompleteAction = (message: ReactNode, onDismiss?: () => void) => boolean;
 type WaitingAction = { waitingFrom: HTMLElement | null; signal?: AbortSignal; dismissible?: boolean };
 /**
- * 按 role=alert/status 分别展示传入的错误和成功消息，使登录、账户与管理员表单拥有一致且可被辅助技术识别的反馈区域，并
- * 保持消息文本由调用页面决定。
- * 仅渲染传入字符串，不做 i18n；调用方负责把 ApiError 转成可读文本。
+ * Render the passed error and success messages under role=alert and role=status respectively, giving login, account,
+ * and administrator forms a consistent feedback region that assistive technology can identify, while keeping the
+ * message text determined by the calling page.
+ * It renders only the passed strings and does no i18n; the caller is responsible for turning an ApiError into
+ * readable text.
  */
 export function Notice({ error, message }: { error?: string; message?: string }) {
     return (
@@ -26,10 +28,12 @@ export function Notice({ error, message }: { error?: string; message?: string })
     );
 }
 /**
- * 带 label 的非受控输入字段保留浏览器必填及长度校验，并按字段类型选择 maxLength 与 autocomplete；hint 为短
- * 提示直接内联展示，longHint 折叠为「?」图标悬停展示，使普通认证与账户表单获得一致的操作提示。字段结构复用组件库的
- * Field 与 Input，避免重复实现标签、提示与聚焦样式。
- * 用于认证、账户与管理表单；资源 DSL 编辑请改用 features/resources/fields 的 RHF 字段。
+ * An uncontrolled input field with a label keeps the browser's required and length validation and selects maxLength
+ * and autocomplete by field type; a short hint is shown inline, and longHint is collapsed into a "?" icon shown on
+ * hover, giving ordinary authentication and account forms consistent operation hints. The field structure reuses the
+ * component library's Field and Input to avoid reimplementing label, hint, and focus styles.
+ * It is used for authentication, account, and management forms; for resource DSL editing, use the RHF fields in
+ * features/resources/fields instead.
  */
 export function Field({
     name,
@@ -69,7 +73,8 @@ export function Field({
     );
 }
 /**
- * 统一管理查询和写入的异步状态，只有当前挂载中的最新动作能够发布结果，调用方在服务端确认写入后决定成功文案。
+ * Manage the asynchronous state of queries and writes in a unified way; only the latest action in the current mount
+ * can publish results, and the caller decides the success copy after the server confirms the write.
  */
 export function useAction() {
     const feedback = useOperationFeedback();
@@ -87,8 +92,11 @@ export function useAction() {
         };
     }, []);
     /**
-     * 每次动作立即执行。仅当前代次可发布已确认结果，查询继续以就地错误来保留重试；结果已确认后的刷新异常归查询区处理。
-     * 结果关闭时仅在相同动作仍有归属的情况下继续交付，离开页面或启动新动作后不会恢复旧界面。
+     * Each action executes immediately. Only the current generation may publish a confirmed result, while queries
+     * continue to use inline errors to preserve retries; refresh failures after a result is confirmed are handled by
+     * the query area.
+     * When a result closes, delivery continues only while the same action still owns it; leaving the page or starting
+     * a new action does not restore the old interface.
      */
     const execute = useCallback(
         async (fn: (complete: CompleteAction) => Promise<void>, dialog: boolean, options?: WaitingAction) => {
@@ -129,7 +137,8 @@ export function useAction() {
                         (() => {
                             if (current() && !options?.signal?.aborted) onDismiss();
                         });
-                    // 在原等待条目上呈现成功结果并附上关闭后执行的动作，避免重开弹窗造成焦点和表单输入状态闪动。
+                    // Present the success result on the original waiting entry with the action to run after closing,
+                    // avoiding focus and form input flicker caused by reopening the dialog.
                     if (waiting) waiting.complete("success", message, undefined, continuation);
                     else feedback.showSuccess(message, continuation);
                     return true;
@@ -156,16 +165,18 @@ export function useAction() {
     return { busy, error, run, submit };
 }
 /**
- * 阻止浏览器默认提交并在本次提交时读取 FormData，转成普通认证及管理表单使用的字符串记录，保留非受控字段的当前值而不在
- * 输入过程中发起请求或提交状态。不校验字段；必填与长度由 Field 的原生
- * required/minLength 承担。
+ * Prevent the browser's default submit and, during this submit, read FormData into the string record used by ordinary
+ * authentication and management forms, preserving the current values of uncontrolled fields without issuing requests
+ * or submit state during input. It does not validate fields; required and length are handled by Field's native
+ * required/minLength.
  */
 export function values(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     return Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
 }
 /**
- * 面板保留用于路由聚焦的一级标题。有页面级操作时将其与标题并排，事件、授权和操作状态仍由页面拥有。
+ * The panel keeps the level-one heading used for route focus. When there is a page-level action, place it next to the
+ * heading; events, authorization, and action state remain owned by the page.
  */
 export function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
     const heading = <h1 tabIndex={-1}>{tx(title)}</h1>;

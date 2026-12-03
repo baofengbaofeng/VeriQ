@@ -1,4 +1,8 @@
-"""在现行领取事务内核验已排队测试的冻结来源，历史候选在任何新设备租约产生前生成独立联网投影。"""
+"""Verify the frozen source of queued tests within the current claim transaction.
+
+Historical candidates generate an independent connected projection before any new device lease is
+created.
+"""
 
 import json
 from collections.abc import Iterable
@@ -29,14 +33,22 @@ from srv.resources.models import ValidationReceiptRow
 
 @dataclass(frozen=True)
 class CandidateSources:
-    """限定同一工作区的数据库读取和制品写入，异常只影响调用方为当前候选建立的独立事务保存点。"""
+    """Limit database reads and artifact writes to the same workspace.
+
+    An exception affects only the independent transaction savepoint the caller created for the current
+    candidate.
+    """
 
     alias: str
     actor: str
     workspace_id: str
 
     def frozen(self, digest: str, schema: str | None = None) -> dict[str, Any]:
-        """验证不可变制品的字节、JSON 对象及可选结构，解码异常进入永久溯源错误，保留连接的原始失败。"""
+        """Validate the immutable artifact's bytes, JSON object, and optional structure.
+
+        Decode errors become permanent provenance errors, preserving the connection's original
+        failure.
+        """
         artifact = read_native_artifact(self.alias, self.workspace_id, digest)
         try:
             data = json.loads(artifact.content)
@@ -48,11 +60,17 @@ class CandidateSources:
         return data
 
     def store(self, data: bytes) -> str:
-        """在当前候选所在的工作区按固定字节写入联网投影，生成的内容摘要能用于作业和尝试的冻结关联。"""
+        """Write the connected projection as fixed bytes in the current candidate's workspace.
+
+        The generated content digest supports frozen association with jobs and attempts.
+        """
         return store_native_artifact(self.alias, self.workspace_id, data, self.actor)
 
     def job(self, job_id: str) -> JobRow:
-        """按当前工作区与业务编号查找冻结依赖，跨空间或缺失作业使用同一错误，禁止根据编号取得其他作业。"""
+        """Find the frozen dependency by current workspace and business ID.
+
+        Cross-space or missing jobs use the same error; an ID must not fetch another job.
+        """
         row = (
             JobRow.objects.using(self.alias)
             .filter(workspace_id=self.workspace_id, business_id=job_id)
@@ -63,7 +81,10 @@ class CandidateSources:
         return row
 
     def case(self, job: JobRow) -> CaseExecutionRow | None:
-        """从当前工作区按明确的用例关联定位原始快照，没有冻结用例的作业不会读取任何其他用例作为替代。"""
+        """Locate the original snapshot from the current workspace through an explicit case association.
+
+        A job without a frozen case never reads any other case as a substitute.
+        """
         if not job.has_case_execution_id:
             return None
         return (
@@ -73,7 +94,10 @@ class CandidateSources:
         )
 
     def run(self, job: JobRow) -> RunRow | None:
-        """只读取当前作业所属空间中的可选 Run，保留无运行的清理或校验任务与既有运行的不同生命周期。"""
+        """Read an optional Run only in the current job's space.
+
+        Cleanup or validation tasks without a run keep a lifecycle distinct from existing runs.
+        """
         if not job.has_run_id:
             return None
         return (
@@ -83,7 +107,11 @@ class CandidateSources:
         )
 
     def receipt(self, job_id: str) -> ValidationReceiptRow | None:
-        """按当前工作区与验证作业读取唯一回执，调用方还必须校验原资源、编译来源和冻结快照的内容摘要。"""
+        """Read the unique receipt by current workspace and validation job.
+
+        The caller must also verify the original resource, compilation source, and frozen snapshot
+        content digest.
+        """
         return (
             ValidationReceiptRow.objects.using(self.alias)
             .filter(workspace_id=self.workspace_id, job_id=job_id)
@@ -91,7 +119,11 @@ class CandidateSources:
         )
 
     def _legacy_source(self, job: JobRow) -> dict[str, Any] | None:
-        """旧任务未携带能力标记时检查服务器保留的原始源，避免升级前派发的租约继续从普通附件入口下载完整数据正文。"""
+        """When an old task lacks the capability marker, check the server-retained original source.
+
+        A lease dispatched before the upgrade must not keep downloading full data bodies through the
+        ordinary attachment entry.
+        """
         if job.kind not in {"TEST", "VALIDATE"} or job.required_capabilities.get(
             "connectedDatasets"
         ):
@@ -113,14 +145,19 @@ class CandidateSources:
         pending: str | None = None,
         compiled: str | None = None,
     ) -> None:
-        """旧调度器在有容量前可能已经写入最终包；用原验证、组键和投影清单查证替代关系，包摘要只用于选择候选。"""
+        """An old scheduler may have written the final bundle before capacity became available.
+
+        Use the original validation, group key, and projection manifest to verify the substitution;
+        the bundle digest only selects candidates.
+        """
         invalid = Problem(
             409, "COMPILED_PROVENANCE_REQUIRED", "Invalid historical validation redirect"
         )
         run = self.run(job)
         if not run or run.workspace_id != job.workspace_id:
             raise invalid
-        # 同一旧验证以后可被新设备接手，领用时追加的 HTTP 能力不会改变静态代次写入的键或验证来源。
+        # The same old validation may later be taken over by a new device; the HTTP capability
+        # appended at claim time does not change the static-generation key or validation source.
         group = revalidation_group(
             original.business_id,
             job.initiator_user_id,
@@ -225,7 +262,11 @@ class CandidateSources:
         manifest: dict[str, Any],
         expected: dict[str, Any],
     ) -> str:
-        """历史测试清单只能是已编译或等待原验证的两种形状；逐项绑定用例、运行、原快照与回执，再允许写入新投影。"""
+        """A historical test manifest has only two shapes: compiled or awaiting original validation.
+
+        Bind case, run, original snapshot, and receipt item by item before allowing a new projection
+        write.
+        """
         invalid = Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Invalid historical test assignment")
         case = self.case(job)
         if (
@@ -285,11 +326,17 @@ class CandidateSources:
         return validation_id
 
     def upgrade_queued(self, job: JobRow) -> bool:
-        """已排队的历史任务只在任何新租约产生之前更换传输投影；原始验证源和既有尝试的不可变清单始终保留。"""
+        """A queued historical task changes its transfer projection only before any new lease exists.
+
+        The original validation source and the immutable manifest of existing attempts are always
+        retained.
+        """
         if job.required_capabilities.get("connectedDatasets") and not job.required_capabilities.get(
             "httpDatasets"
         ):
-            # 早期 V2 任务只记录静态通道能力。原始闭包可辨认当时尚未投入执行的 HTTP 定义，避免旧设备抢先取得租约。
+            # Early V2 tasks record only static-channel capability. The original closure can identify
+            # HTTP definitions not yet put into execution at the time, preventing an old device from
+            # claiming the lease first.
             digest = job.snapshot_hash
             if job.kind == "TEST":
                 case = self.case(job)

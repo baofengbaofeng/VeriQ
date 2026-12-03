@@ -158,7 +158,8 @@ test(
                 await page.locator("#authStep").click();
                 const authStep = await app.evaluate(() => Reflect.get(globalThis, "recordedEdits").at(-1));
                 assert.equal(JSON.stringify(authStep).includes("synthetic-private-marker"), false);
-                // 不为文本计数遍历未授权控件的初始正文；无法安全读取 textarea 时保留不完整哨兵，避免误报唯一匹配。
+                // Do not traverse an unauthorized control's initial body for text counting; keep the incomplete
+                // sentinel when the textarea cannot be read safely, so a unique match is not falsely reported.
                 await page.evaluate(() => {
                     document.body.insertAdjacentHTML(
                         "beforeend",

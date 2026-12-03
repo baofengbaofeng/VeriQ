@@ -1,4 +1,7 @@
-"""按私有任务持有者的当前权限读取运行报告，单笔预留模型费用并核对迟到响应的交付资格。"""
+"""Read run reports under the private task owner's current permissions.
+
+Each analysis reserves a single model charge and checks late-response delivery eligibility.
+"""
 
 from __future__ import annotations
 
@@ -24,9 +27,14 @@ async def analyze_task(
     task_id: str,
     expected_deadline: datetime | None = None,
 ) -> None:
-    """完成当前领取的分析；报告只读阶段、预留和结算各自使用短事务，上游等待之前释放全部数据库锁。"""
+    """Complete the currently claimed analysis.
+
+    The read-only report phase, reservation, and settlement each use short transactions, releasing
+    all database locks before waiting on the upstream.
+    """
     alias = orm_alias(db.settings)
-    # 独立工作器在此初始化 Django 后才加载物理表映射，和生产 ASGI 使用相同的登记顺序。
+    # The standalone worker initializes Django here before loading physical table mappings, using
+    # the same registration order as production ASGI.
     from srv.agent.services import task_analysis_orm as store
 
     if expected_deadline is None:

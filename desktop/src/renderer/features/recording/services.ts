@@ -34,7 +34,8 @@ function waitForPoll(signal: AbortSignal): Promise<void> {
 }
 
 /**
- * 录制编写操作统一绑定当前选定工作区并经桌面类型化云传输发送，资源和报告适配器共享同一空间范围。
+ * Recording authoring operations are uniformly bound to the currently selected workspace and sent through the desktop
+ * typed cloud transport, and resource and report adapters share the same workspace scope.
  */
 export function createRecordingServices(workspaceId: string) {
     const resources = new CloudResourceAdapter(workspaceId);
@@ -77,7 +78,8 @@ export function createRecordingServices(workspaceId: string) {
             return await resources.save(resourceId, { revision, content: input.content }, signal);
         } catch (error) {
             signal?.throwIfAborted();
-            // 保存失败后重新读取草稿，只有修订号恰好递增一次且文档摘要一致才恢复已提交结果，避免重复应用同一编辑。
+            // After a save failure, re-read the draft; restore the committed result only when the revision number
+            // increments exactly once and the document digest matches, avoiding applying the same edit twice.
             const saved = await resources.draft(resourceId, signal).catch(() => null);
             if (saved?.revision === revision + 1 && saved.documentHash === hash) {
                 return saved;

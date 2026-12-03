@@ -1,7 +1,8 @@
 export { privateDirectory, readPrivate, updatePrivate, removePrivate } from "../host/private-files.ts";
 
 /**
- * 在已绑定的原生宿主上检查或退役旧 Cookie 文件，Linux 文件检查继续使用桌面的现有实现。
+ * Checks or retires legacy cookie files on the bound native host; the Linux file check continues to use the desktop's
+ * existing implementation.
  */
 export async function privateCookieFile(path: string, retire: boolean): Promise<boolean> {
     switch (process.platform) {

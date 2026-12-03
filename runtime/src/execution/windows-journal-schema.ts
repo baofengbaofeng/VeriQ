@@ -95,7 +95,8 @@ function unsupported(): never {
 }
 
 /**
- * 旧版按已发布的对象结构逐项比对，当前版核对固定表、索引和审计触发器的名称及完整定义。
+ * The old version compares the published object structure item by item, and the current version checks the names and
+ * complete definitions of fixed tables, indexes, and audit triggers.
  */
 export function requireJournalSchema(db: DatabaseSync, version: number): void {
     if (version === 3 || version === windowsJournalVersion) {
@@ -126,7 +127,9 @@ export function requireJournalSchema(db: DatabaseSync, version: number): void {
 }
 
 /**
- * 迁移继承原 Claim、停机事实、时间和请求正文。未标记版本只允许初始化空日志。
+ * Migration inherits the original Claim, stop facts, time, and request body. An unmarked version only allows
+ * initializing
+ * an empty journal.
  */
 export function upgradeJournal(db: DatabaseSync, directory: { validate(): void }): void {
     db.exec("BEGIN IMMEDIATE");

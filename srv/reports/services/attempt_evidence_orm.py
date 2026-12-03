@@ -1,4 +1,4 @@
-"""投影已授权 Attempt 的事件历史和证据读取。"""
+"""Project event history and evidence reads for authorized Attempts."""
 
 import json
 from collections.abc import Callable
@@ -127,7 +127,10 @@ def attempt_history(
     *,
     offline_source: bool | None = None,
 ) -> dict[str, Any]:
-    """读取已授权工作区尝试的有界历史，普通读取与报告流共享投影。"""
+    """Read bounded history for an authorized workspace attempt.
+
+    Ordinary reads and report streams share the projection.
+    """
     offline = (
         _offline_attempt(alias, workspace.business_id, attempt_id)
         if offline_source is not False
@@ -176,7 +179,10 @@ def attempt_display(
     *,
     check_report: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """只展示属于当前运行的尝试信息，在线标签来自冻结制品，离线导入仅投影允许的脱敏字段。"""
+    """Show only attempt data belonging to the current run.
+
+    Online labels come from frozen artifacts; offline imports project only permitted redacted fields.
+    """
     run_id = run.business_id
     if run.source == "OFFLINE_IMPORT":
         offline = _offline_attempt(alias, workspace.business_id, attempt_id)
@@ -260,7 +266,10 @@ def attempt_display(
 def failure_event_page(
     attempt_id: str, metadata: dict[str, Any], history: dict[str, Any]
 ) -> dict[str, Any]:
-    """只输出失败步骤与失败断言的公开编号和固定标签，使用原有事件页水位便于读取后续批次。"""
+    """Emit only public IDs and fixed labels of failed steps and failed assertions.
+
+    The original event-page watermark supports reading later batches.
+    """
     steps = {step["id"]: step for step in (metadata["display"] or {}).get("steps", [])}
     failures = []
     for event in history["items"]:

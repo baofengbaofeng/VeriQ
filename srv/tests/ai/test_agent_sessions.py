@@ -1,4 +1,7 @@
-"""通过真实 HTTP 员工会话与 MySQL 验证对话归属、归档、页码查询和 Provider 设置。"""
+"""Verify conversation ownership, archival, page queries, and Provider settings.
+
+Use real HTTP employee sessions and MySQL.
+"""
 
 from datetime import datetime, timedelta
 from uuid import uuid4
@@ -39,7 +42,10 @@ async def _provider(c, workspace_id, **updates):
 
 
 async def test_native_conversation_crud_preserves_private_history(site):
-    """通过生产 Django 入口验证私有会话的创建、直接分页、详情、手工改名和归档，检查读取始终保留相同会话归属。"""
+    """Verify private session creation, direct paging, detail, renaming, and archival.
+
+    Use the production Django entry point and check that reads always preserve the same session ownership.
+    """
 
     c, _ = site
     workspace_id = await _scope(c)
@@ -62,8 +68,13 @@ async def test_native_conversation_crud_preserves_private_history(site):
 
 
 async def test_session_creation_archival_and_retained_history(site):
-    """创建后使用独立登录读取同一会话，归档仍能查看历史但从默认列表移除，再次归档也不改变持久化结果。"""
-    # 使用相同员工的第二份真实登录 Cookie 读取会话，证明存储不会绑定单个浏览器状态或者一次性的身份凭据。
+    """After creation, read the same session with an independent login.
+
+    Archival still allows viewing history but removes it from the default list, and repeated archival does
+    not change persisted results.
+    """
+    # Read the session with a second real login cookie for the same employee, proving storage is not
+    # bound to a single browser state or a one-time identity credential.
     c, _ = site
     workspace_id = await _scope(c)
     created = await _create(c, workspace_id, "Login regression")
@@ -83,7 +94,8 @@ async def test_session_creation_archival_and_retained_history(site):
         }
         assert (await another_client.delete(route)).status_code == 200
 
-    # 归档后第一个客户端重放相同请求，验证工作区仍能通过详情读取真实历史而默认活跃列表没有保留该条目。
+    # After archiving, the first client replays the same request; the workspace can still read real
+    # history through the detail while the default active list no longer keeps the entry.
     assert (await c.delete(route)).status_code == 200
     assert (await c.get(route)).json()["data"] == {**created, "archived": True}
     assert (await c.get(route + "/turns")).json()["data"]["items"] == []
@@ -95,8 +107,12 @@ async def test_session_creation_archival_and_retained_history(site):
 
 
 async def test_member_and_workspace_scopes_protect_private_sessions(site):
-    """同一空间的所有者和会话创建者仍拥有各自的私有历史，即使知道完整标识也不能查看或归档对方的内容。"""
-    # 在两个工作区都保持有效成员关系，跨空间否定只能由会话归属检查触发；同一空间再尝试另一员工的会话。
+    """The workspace owner and the session creator still have their own private histories.
+
+    Even knowing the full identifier, they cannot view or archive each other's content.
+    """
+    # Keep valid membership in both workspaces so cross-workspace denial can only come from the session
+    # ownership check; then try another employee's session within the same workspace.
     c, _ = site
     workspace_id = await _scope(c)
     other_id = await workspace(c, "beta")
@@ -122,7 +138,8 @@ async def test_member_and_workspace_scopes_protect_private_sessions(site):
         assert rejected.status_code == 404
         assert (await member.post(f"{route}/turns/{uuid4()}/confirm")).status_code == 404
         assert (await c.get(f"{collection}/{own['id']}")).status_code == 404
-        # 先证明成员自己的会话已存在，再撤销成员资格；保留的登录 Cookie 不能继续授权已撤销空间的读取。
+        # First prove the member's own session exists, then revoke membership; the retained login cookie
+        # cannot continue authorizing reads of the revoked workspace.
         revoked = await c.delete(f"/api/v1/workspaces/{workspace_id}/members/{member_id}")
         assert revoked.status_code == 200
         assert (await member.get(f"{collection}/{own['id']}")).status_code == 403
@@ -132,7 +149,10 @@ async def test_member_and_workspace_scopes_protect_private_sessions(site):
 
 
 async def test_session_pages_scope_employee_workspace_and_archived_filter(site):
-    """按创建时间逆序返回当前员工和工作区的会话，归档筛选、指定页码与匹配总数都复用同一授权范围。"""
+    """Return current employee and workspace sessions in reverse creation order.
+
+    Archived filtering, explicit page numbers, and matching totals all reuse the same authorization scope.
+    """
     c, _ = site
     workspace_id = await _scope(c)
     other_id = await workspace(c, "beta")
@@ -153,7 +173,11 @@ async def test_session_pages_scope_employee_workspace_and_archived_filter(site):
 
 
 async def test_provider_settings_prefer_explicit_and_inherit_when_cleared(site):
-    """工作区初始不依赖模型，绑定专用 Provider 优先，清空后继承默认值，普通成员可看解析状态但不能写入。"""
+    """The workspace initially does not depend on a model.
+
+    A bound dedicated Provider takes precedence, clearing inherits the default, and ordinary members can
+    view resolution status but not write.
+    """
     c, _ = site
     workspace_id = await _scope(c)
     route = _agent(workspace_id) + "/settings"
@@ -166,7 +190,8 @@ async def test_provider_settings_prefer_explicit_and_inherit_when_cleared(site):
     response = await c.get(route)
     assert response.status_code == 200, response.text
     assert response.json()["data"] == empty
-    # 配置不同的默认和专用标识，分别检查专用优先级、清空回退和不暴露现有供应商的其他字段，包括密钥配置。
+    # Configure different default and dedicated identifiers, checking dedicated precedence, fallback on
+    # clearing, and that no other existing provider fields, including key configuration, are exposed.
     default, _, _ = await _provider(c, workspace_id)
     dedicated, _, _ = await _provider(c, workspace_id)
     selected = {"defaultProviderId": default, "agentProviderId": dedicated}
@@ -189,7 +214,11 @@ async def test_provider_settings_prefer_explicit_and_inherit_when_cleared(site):
 
 
 async def test_provider_settings_reject_foreign_and_disabled_ids_and_revalidate_selection(site):
-    """错误的 Provider 不得写入，已绑定供应商随后被停用或删除时立即报告不可用并保留选择供管理员修复。"""
+    """An invalid Provider selection must not be written.
+
+    When a bound provider is later disabled or deleted, immediately report unavailability and keep the
+    selection for the administrator to repair.
+    """
 
     c, _ = site
     workspace_id = await _scope(c)
@@ -202,7 +231,8 @@ async def test_provider_settings_reject_foreign_and_disabled_ids_and_revalidate_
     default, _, _ = await _provider(c, workspace_id)
     enabled, providers, config = await _provider(c, workspace_id)
     selection = {"defaultProviderId": default, "agentProviderId": enabled}
-    # 非法尝试携带有效的默认配置，可以观察失败是否错误提交了一半。在完整选择随后失效时也不能自动回退到它。
+    # An invalid attempt carries a valid default configuration, exposing whether the failure commits half
+    # of it. When the full selection later becomes invalid it also must not fall back to that default.
     for invalid, status, code in (
         (foreign, 404, "AI_PROVIDER_NOT_FOUND"),
         (disabled, 409, "AI_PROVIDER_DISABLED"),
@@ -220,18 +250,24 @@ async def test_provider_settings_reject_foreign_and_disabled_ids_and_revalidate_
 
 
 async def test_turn_history_is_bounded_scoped_and_excludes_private_columns(site):
-    """对话历史只返回私有会话的公开轮次字段，同一微秒的轮次用标识稳定排序，另外检查原始思考内容始终不可读。"""
+    """Conversation history returns only public turn fields of the private session.
+
+    Turns in the same microsecond sort stably by identifier, and raw thinking content is checked to remain
+    unreadable.
+    """
     c, db = site
     workspace_id = await _scope(c)
     conversation = await _create(c, workspace_id, "History")
     unrelated = await _create(c, workspace_id, "Unrelated")
-    # 保持真实数据库查询的同时用固定时间构造并列顺序，把不相关轮次放在两个可见轮次之间检验归属和排序。
+    # Use a fixed time to construct ties while keeping real database queries, placing an unrelated turn
+    # between two visible turns to check ownership and ordering.
     ids = sorted(str(uuid4()) for _ in range(3))
     created_at = datetime(2026, 11, 18, 1, 2, 3, 456789)
     alias = orm_alias(db.settings)
 
     def seed_turns():
-        # 历史思考正文字段不映射到生产 Django 行，夹具使用绑定参数直接写入物理列再验证 HTTP 投影。
+        # The historical thinking body field is not mapped to the production Django row; the fixture writes
+        # the physical column directly with bound parameters, then verifies the HTTP projection.
         with connections[alias].cursor() as cursor:
             cursor.executemany(
                 "INSERT INTO veriq_agent_turns "
@@ -288,7 +324,10 @@ async def test_turn_history_is_bounded_scoped_and_excludes_private_columns(site)
 
 
 async def test_turn_history_reconciles_expired_attempt_without_settling_active_stream(site):
-    """读取历史发现普通逾期轮次时释放其调用尝试，已预留的流式轮次依自身更长期限继续等待真实结算。"""
+    """Release the call attempt of an ordinary overdue turn when reading history discovers it.
+
+    An already reserved streaming turn keeps waiting for real settlement under its own longer deadline.
+    """
     c, db = site
     workspace_id = await _scope(c)
     provider_id, _, _ = await _provider(c, workspace_id)

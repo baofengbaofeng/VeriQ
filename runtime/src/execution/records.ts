@@ -1,6 +1,8 @@
 /**
- * 执行历史观察只允许固定目录内的有限私有 JSON 成员，Linux 逐级持有无符号链接目录并在同一文件描述符上检查拥有者与读取字
- * 节；Windows 沿用实际原生私有句柄规则，缺失、畸形和超限都不能冒充可信停止证明。
+ * Execution history observation allows only bounded private JSON members inside fixed directories; Linux holds
+ * symlink-free directories level by level and checks the owner and reads bytes on the same file descriptor; Windows
+ * follows the actual native private handle rules, and missing, malformed, and over-limit content cannot pass as trusted
+ * stop proof.
  */
 import { constants } from "node:fs";
 import { open, opendir, mkdir, rename, unlink, type FileHandle } from "node:fs/promises";
@@ -10,7 +12,8 @@ import { randomUUID } from "node:crypto";
 import type { WindowsAttemptRecord } from "./windows-journal.ts";
 import type { DarwinPrivateDirectory } from "../native/darwin.ts";
 
-// 重试时停止时间可以更新，只有两份记录中的原始认领、设备主体及本机核验的停止范围相符才可合并。
+// The stop time may be updated on retry, and the two records can merge only when their original claim, device subject,
+// and locally verified stop scope agree.
 export function sameSettledAttempt(active: WindowsAttemptRecord, archived: WindowsAttemptRecord): boolean {
     return (
         !!active.stop?.processStopped &&
@@ -26,8 +29,9 @@ export function sameSettledAttempt(active: WindowsAttemptRecord, archived: Windo
 }
 
 /**
- * 在线日志临时成员只允许原 writer 产生的 Attempt 名称与小写 UUIDv4 后缀，不能把任意点号文件或原生记录临时名称纳入恢
- * 复；名称本身仅定位不确定 Attempt，永远不等于提交成功或停止证明。
+ * An online journal temporary member allows only the Attempt name and lowercase UUIDv4 suffix produced by the original
+ * writer, and an arbitrary dot file or native record temporary name cannot enter recovery; the name only locates an
+ * uncertain Attempt and never equals a successful commit or stop proof.
  */
 function stagedAttempt(name: string): string | undefined {
     return /^([a-zA-Z0-9_-]{1,100})\.json\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.exec(
@@ -36,8 +40,10 @@ function stagedAttempt(name: string): string | undefined {
 }
 
 /**
- * 只读记录会话不创建或收紧已有目录，不删除历史与临时文件；每个成员必须经过固定字符约束，目录扫描和文件读取各有硬上限，
- * 调用方用 finally 关闭持有句柄以明确观察生命周期。
+ * A read-only record session does not create or tighten existing directories and does not delete history or temporary
+ * files; each member must satisfy fixed character constraints, directory scans and file reads each have hard limits,
+ * and
+ * the caller closes held handles in finally to make the observation lifecycle explicit.
  */
 export class ProcessRecords {
     private constructor(
@@ -46,8 +52,10 @@ export class ProcessRecords {
         private darwin?: DarwinPrivateDirectory,
     ) {}
     /**
-     * 打开只读记录目录时逐级拒绝 Linux 符号链接，最终目录必须属于当前用户且保持七百权限；Windows 使用同一原生当前 SID
-     * 政策，不因迁移需要而接受管理员拥有者或重新配置原有访问控制。
+     * Opening the read-only record directory rejects Linux symbolic links level by level, and the final directory must
+     * belong to the current user with seven-hundred permissions; Windows uses the same native current-SID policy and
+     * does
+     * not accept an administrator owner or reconfigure existing access control just because migration needs it.
      */
     static async open(directory: string): Promise<ProcessRecords | undefined> {
         directory = resolve(directory);
@@ -59,8 +67,10 @@ export class ProcessRecords {
                 return new ProcessRecords(directory);
             }
             /**
-             * Darwin 使用独立原生目录拥有者保持无链接祖先链及最终私有身份，避免落入 Linux 的 proc 路径；
-             * 只读打开不创建或修改历史，真实 ENOENT 继续由外层按既有缺失语义处理。
+             * Darwin uses an independent native directory owner to keep a link-free ancestor chain and the final
+             * private
+             * identity, avoiding falling into the Linux proc path; a read-only open does not create or modify history,
+             * and a real ENOENT continues to be handled by the outer layer with the existing missing semantics.
              */
             if (process.platform === "darwin") {
                 const { darwinNative } = await import("../native/darwin.ts");
@@ -94,16 +104,20 @@ export class ProcessRecords {
         return this.handle ? `/proc/self/fd/${this.handle.fd}/${name}` : join(this.directory, name);
     }
     /**
-     * 历史枚举至多返回约定数量的普通文件，额外成员、链接或子目录立即阻止观察；不排序后丢弃、不只挑选看似可识别的记录，
-     * 避免孤立进程日志或未知残留被过滤成可安全迁移的空目录。
+     * History enumeration returns at most the agreed number of regular files, and an extra member, link, or
+     * subdirectory
+     * immediately blocks observation; it does not sort and discard, or select only apparently recognizable records,
+     * avoiding an orphaned process journal or unknown residue being filtered into a safely migratable empty directory.
      */
     async names(limit?: number): Promise<string[]> {
         return this.listNames(limit, false);
     }
     private async listNames(limit: number | undefined, journalStaging: boolean): Promise<string[]> {
         /**
-         * Darwin 枚举使用独立目录游标并观察限额外的首个成员，非普通或不私有项由原生拒绝；此层仍逐项执行正式或 staging
-         * 名称语法，不把未知历史或超额扫描过滤成可迁移集合。
+         * Darwin enumeration uses an independent directory cursor and observes the first member beyond the limit, and a
+         * non-regular or non-private entry is rejected natively; this layer still applies the formal or staging name
+         * syntax
+         * item by item and does not filter unknown history or an over-limit scan into a migratable set.
          */
         if (this.darwin) {
             const names: string[] = [];
@@ -135,8 +149,10 @@ export class ProcessRecords {
         }
     }
     /**
-     * 在线恢复只在此专用入口识别有界私有 staging，原生证明与历史迁移仍使用严格 names/read；
-     * 临时内容可能因中断只写了一半，因此只核验同 fd 类型、owner、模式和字节上限并标记未知，不解析或授权其状态。
+     * Online recovery recognizes bounded private staging only through this dedicated entry, while native proof and
+     * history migration still use strict names/read; temporary content may be only half written due to interruption, so
+     * only same-fd type, owner, mode, and the byte limit are verified and it is marked unknown, without parsing or
+     * authorizing its state.
      */
     async journalNames(limit?: number): Promise<{ names: string[]; interrupted: Set<string> }> {
         const names: string[] = [],
@@ -151,8 +167,10 @@ export class ProcessRecords {
         return { names, interrupted };
     }
     /**
-     * 私有记录读取固定上限内的严格 UTF8 JSON，Linux 不按检查前的文件路径重新打开或无限读取增长文件；权限、类型、
-     * 拥有者与长度都在同一描述符核验，Windows 由既有原生有限接口执行同类约束。
+     * A private record read is strict UTF8 JSON within a fixed limit, and Linux does not reopen by the pre-check path
+     * or
+     * read an unbounded growing file; permissions, type, owner, and length are all verified on the same descriptor, and
+     * Windows enforces the same constraints through the existing bounded native interface.
      */
     async read(name: string, limit: number): Promise<unknown> {
         return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await this.bytes(name, limit)));
@@ -162,8 +180,10 @@ export class ProcessRecords {
         let bytes: Buffer;
         if (this.darwin) {
             /**
-             * 名称检查与原生字节读取分别保持用途和文件身份边界，staging 仅允许该专用调用且仍受六万五千五百三十六字节限
-             * 额；返回字节仍交既有严格 UTF8 和 JSON 解码，不授权任何停止状态。
+             * The name check and the native byte read keep the purpose and file identity boundaries respectively, and
+             * staging is allowed only for this dedicated call and is still bounded to sixty-five thousand five hundred
+             * thirty-six bytes; the returned bytes still go through the existing strict UTF8 and JSON decoding and
+             * authorize no stop state.
              */
             this.path(name, journalStaging);
             bytes = this.darwin.read(name, limit);
@@ -198,7 +218,8 @@ export class ProcessRecords {
         }
         return bytes;
     }
-    // 持有档案排他锁时归档已经确认的认领，原生进程证明留在原位，维护时仍逐项与归档认领进行核对。
+    // While holding the profile exclusive lock, archive the confirmed claims; the native process proof stays in place,
+    // and maintenance still checks it against the archived claims item by item.
     async archiveAttempt(record: WindowsAttemptRecord): Promise<void> {
         const name = record.claim.attemptId + ".json";
         const source = this.path(name);
@@ -257,8 +278,9 @@ export class ProcessRecords {
     }
 
     /**
-     * 结束会话只释放本次打开的目录描述符，不尝试清理历史或修复访问模式；观察失败后的再次执行必须重新读取实际文件，
-     * 不能复用已经失效的目录身份或先前解析所得的停止结论。
+     * Ending the session releases only the directory descriptor opened this time and does not try to clean history or
+     * repair access modes; re-running after a failed observation must re-read the actual files and cannot reuse an
+     * invalidated directory identity or a previously parsed stop conclusion.
      */
     async close(): Promise<void> {
         this.darwin?.close();

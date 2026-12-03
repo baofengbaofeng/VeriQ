@@ -5,8 +5,9 @@ import test from "node:test";
 import { verifyRuntimePayloadInputs as verify, RuntimePayloadError } from "../scripts/runtime-payload-inputs.ts";
 import { fixture, model, bytes, rehashPackages } from "./fixtures/runtime-payload.ts";
 /**
- * 图反例始终保留真实包文件与正确外层摘要，只修改需要核对的关系记录；缺少逐声明边覆盖、实例身份、解析归属或 bin 包归属
- * 检查时，这些输入会被错误接受。
+ * Graph counterexamples always retain real package files and correct outer digests, changing only the relation
+ * records that need checking; without per-declaration edge coverage, instance identity, resolution ownership, or bin
+ * package ownership checks, these inputs are wrongly accepted.
  */
 const failure = (e: unknown) => e instanceof RuntimePayloadError;
 const changes: Record<string, (f: ReturnType<typeof model>) => void> = {
@@ -27,8 +28,9 @@ for (const [name, change] of Object.entries(changes))
         }));
 
 /**
- * 每个包声明的 bin 都应有明确归属计划，不能通过删掉整个 bins 数组让实际 CLI 入口从审核中消失；此测试保留 tsx 真实
- * package.json 的 bin 声明，要求缺计划时拒绝。
+ * Every bin declared by a package must have an explicit ownership plan, and deleting the entire bins array must not
+ * make an actual CLI entry disappear from review; this test retains the bin declaration of tsx's real package.json
+ * and requires rejection when the plan is missing.
  */
 test("package-declared bins cannot disappear from the graph", async () =>
     fixture(async (f) => {
@@ -40,8 +42,9 @@ test("package-declared bins cannot disappear from the graph", async () =>
     }));
 
 /**
- * optional 覆盖普通依赖，optional peer 的缺失与 npm alias 原始 requested 文本分别保留；两个 peer 上下文仍是不同实例，
- * 测试要求有效选择成功并拒绝缺失或串换的决定证据。
+ * optional overrides an ordinary dependency, and a missing optional peer and an npm alias's original requested
+ * text are preserved separately; the two peer contexts remain distinct instances, and the test requires a valid
+ * selection to succeed while rejecting missing or swapped decision evidence.
  */
 test("optional overrides optional peers and npm alias edges stay explicit", async () =>
     fixture(async (f) => {
@@ -95,8 +98,9 @@ test("optional overrides optional peers and npm alias edges stay explicit", asyn
     }));
 
 /**
- * 原始 bin alias 可以是明确记录的逻辑链接，但只能指向同 owner 的真实原目标，读取阶段不会追随它；正确链接通过后再串换
- * target，必须由 alias 映射检查拒绝。
+ * The original bin alias may be an explicitly recorded logical link, but it may only point to the real original
+ * target under the same owner, and the read stage does not follow it; after a correct link passes, swapping the
+ * target must be rejected by the alias mapping check.
  */
 test("bin sourceAlias logical link is checked without dereferencing", async () =>
     fixture(async (f) => {
@@ -118,8 +122,9 @@ test("bin sourceAlias logical link is checked without dereferencing", async () =
     }));
 
 /**
- * 第三方 native bin 使用独立检查声明而非挤进两个产品输出，目标字节只是普通合成数据且绝不执行；成功报告必须列出检查记录
- * 和实际 evidence，架构或 minOS 串换则拒绝。
+ * The third-party native bin uses an independent check declaration rather than squeezing into the two product
+ * outputs, and the target bytes are ordinary synthetic data that is never executed; a success report must list the
+ * check record and actual evidence, while a swapped architecture or minOS is rejected.
  */
 test("third party native bins bind inspection hash arch minOS and evidence", async () =>
     fixture(async (f) => {
@@ -205,8 +210,9 @@ test("third party native bins bind inspection hash arch minOS and evidence", asy
     }));
 
 /**
- * 静态源码使用独立于 JSON 的十六 MiB 单文件预算，声明超限必须在真实成员正文读取之前拒绝；fixture 只修改小文件的声明长
- * 度，不生成大文件来浪费共享工作区剩余磁盘。
+ * Static source uses a sixteen-MiB single-file budget independent of JSON, and a declaration over the limit must be
+ * rejected before the actual member body is read; the fixture changes only the declared length of a small file and
+ * does not generate a large file that would waste the shared workspace's remaining disk.
  */
 test("AST declarations above sixteen MiB reject before physical body read", async () =>
     fixture(async (f) => {
@@ -218,8 +224,9 @@ test("AST declarations above sixteen MiB reject before physical body read", asyn
     }));
 
 /**
- * JS 文件不能通过把角色声明成 asset 来隐藏实际外部导入，asset 的空 imports 仍须与其可解析代码事实一致；新增文件和库存
- * 摘要全部真实绑定，避免把拒绝归因于漏文件或 hash 错误。
+ * A JS file must not hide actual external imports by declaring its role as asset, and the asset's empty imports must
+ * still match the fact of its parseable code; new files and inventory digests are all really bound, avoiding
+ * attributing rejection to a missing file or hash error.
  */
 test("JavaScript assets cannot hide literal imports", async () =>
     fixture(async (f) => {
@@ -232,8 +239,9 @@ test("JavaScript assets cannot hide literal imports", async () =>
     }));
 
 /**
- * 完整生产闭包不允许无引用的物理孤立包，bin 也不能自己建立新的 root；这里提供全部正确包字节与摘要，只缺从根消费者沿依
- * 赖边可达的关系，单纯端点检查无法发现该问题。
+ * The complete production closure does not allow physically isolated packages without references, and a bin cannot
+ * establish a new root by itself; this case provides all correct package bytes and digests and omits only the
+ * relation reachable from the root consumer along dependency edges, which a naive endpoint check cannot detect.
  */
 test("physical package instances must be reachable from consumers", async () =>
     fixture(async (f) => {
@@ -255,8 +263,9 @@ test("physical package instances must be reachable from consumers", async () =>
     }));
 
 /**
- * npm 原归档图虽未核包正文，也不能容纳自报的孤立实例或缺失明确 npm-cli 根消费者；测试只要求内部声明闭合，固定 ARCHIVE
- * 与 npm 内容 pending 在有效样本成功后仍必须保留。
+ * Although the npm original archive graph does not verify package bodies, it must not contain self-reported isolated
+ * instances or lack an explicit npm-cli root consumer; the test requires only that internal declarations close, and
+ * the fixed ARCHIVE and npm content pending must remain after a valid sample succeeds.
  */
 test("npm declaration graph requires reachable instances and explicit npm-cli root", async () => {
     for (const orphan of [true, false])
@@ -282,8 +291,9 @@ test("npm declaration graph requires reachable instances and explicit npm-cli ro
 });
 
 /**
- * 完整 AST 能区分静态 export、字面动态 import 与字符串注释中的伪导入，同时保留非字面运行期加载边界；真实相对目标必须在
- * 库存中且 dynamic 标记准确，测试不会执行这些合成模块。
+ * The complete AST distinguishes static export, literal dynamic import, and pseudo-imports inside string comments,
+ * while retaining the non-literal runtime loading boundary; a real relative target must be in the inventory with an
+ * accurate dynamic marker, and the test does not execute these synthetic modules.
  */
 test("AST checks literal exports dynamic imports and ignores comment strings", async () =>
     fixture(async (f) => {
@@ -311,8 +321,9 @@ test("AST checks literal exports dynamic imports and ignores comment strings", a
     }));
 
 /**
- * 合计 AST 预算覆盖入口与八个执行成员，而不是给每个文件独立分配六十四 MiB；测试只改九个小文件的声明长度并重写库存证据
- * ，要求在实际内容尺寸不符之前先稳定报告 LIMIT。
+ * The combined AST budget covers the entry and eight execution members rather than allocating sixty-four MiB to each
+ * file independently; the test changes only the declared lengths of nine small files and rewrites the inventory
+ * evidence, requiring a stable LIMIT report before the actual content size mismatch.
  */
 test("AST cumulative declarations share sixty-four MiB budget", async () =>
     fixture(async (f) => {

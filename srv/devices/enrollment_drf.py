@@ -1,4 +1,7 @@
-"""Runtime 登记通过独立机器凭据和员工审批推进，在现行 MySQL 表上保留令牌及审计事务。"""
+"""Runtime enrollment advances through an independent machine credential and employee approval, preserving tokens.
+
+Audit transactions on current MySQL tables.
+"""
 
 from base64 import b32encode
 from collections.abc import Callable
@@ -115,10 +118,16 @@ def _create_binding(
 
 
 class EnrollmentRequest(NativeMachineAPIView):
-    """接受本地设备的登记请求，分别签发用于员工审批与设备轮询的限时秘密，数据库保存两者摘要。"""
+    """Accept enrollment requests from local devices, issue time-limited secrets separately for employee approval.
+
+    Device polling, and store both digests in the database.
+    """
 
     def post(self, request: Request) -> Response:
-        """按连接来源在十分钟内限流，保存审批码和轮询凭据摘要并返回验证页面与建议轮询间隔。"""
+        """Rate-limit by connection source within ten minutes, save the approval code and polling credential digests.
+
+        Return the verification page and recommended polling interval.
+        """
         data = self.body(request, "EnrollmentRequest", _EnrollmentRequest)
         state = native_state(request)
         observed = now()
@@ -159,20 +168,32 @@ class EnrollmentRequest(NativeMachineAPIView):
 
 
 class EnrollmentInspection(NativeAPIView):
-    """员工在批准前凭审批码查询待处理的登记，核对登记仍在有效期内并返回设备名称与申报能力。"""
+    """Before approval, an employee queries a pending enrollment by approval code.
+
+    Verifying the enrollment is still valid and returning the device name and declared capabilities.
+    """
 
     def post(self, request: Request) -> Response:
-        """校验当前员工请求所带的审批码，返回登记编号、设备名称和能力供负责人确认登记来源。"""
+        """Validate the approval code in the current employee's request and return the enrollment ID, device name.
+
+        Capabilities for the owner to confirm the source.
+        """
         data = self.body(request, "EnrollmentInspect", _Inspection)
         row = _enrollment_for_user(request, data["userCode"])
         return Response({"id": row.business_id, "name": row.name, "capabilities": row.capabilities})
 
 
 class EnrollmentApproval(NativeAPIView):
-    """当前员工批准设备归属、工作区共享与显式受众，绑定、领域审计和表单回执在同一事务生效。"""
+    """The current employee approves device ownership, workspace sharing, and explicit audience; binding, domain audit.
+
+    Form receipt take effect in the same transaction.
+    """
 
     def post(self, request: Request, enrollment_id: str) -> Response:
-        """核对审批码与路径登记编号、员工执行权限和共享成员状态，再创建供设备单次领取的绑定。"""
+        """Verify the approval code against the path enrollment ID, employee execution permission.
+
+        Shared member state, then create a binding for the device to claim once.
+        """
         data = self.body(request, "EnrollmentApprove", _Approval)
         users: list[str] = data["sharedWithUserIds"]
         private = data["private"]
@@ -232,10 +253,17 @@ async def _approval_pending() -> HttpResponseBase | None:
 
 
 class EnrollmentPoll(NativeMachineAPIView):
-    """设备使用独立轮询凭据等待审批，待审批状态先提交节流时刻，已批准登记在发证时原子消费。"""
+    """The device waits for approval with an independent polling credential.
+
+    The pending state first commits the throttle time, and an approved enrollment is atomically consumed when issuing
+    the token.
+    """
 
     def post(self, request: Request) -> Response:
-        """核对未消费且未过期的轮询凭据，审批完成后复核工作区和设备所有者仍有资格，再签发设备令牌。"""
+        """Verify the unconsumed, unexpired polling credential; after approval, re-check that the workspace.
+
+        Device owner are still eligible, then issue the device token.
+        """
         data = self.body(request, "EnrollmentPoll", _Poll)
         state = native_state(request)
         observed = now()
@@ -274,10 +302,17 @@ class EnrollmentPoll(NativeMachineAPIView):
 
 
 class ServiceEnrollment(NativeMachineAPIView):
-    """云端设备凭单次服务登记令牌建立工作区绑定，所属服务账号与目标工作区均须当前可用。"""
+    """A cloud device with a single-use service enrollment token establishes a workspace binding.
+
+    Both the owning service account and target workspace must be currently usable.
+    """
 
     def post(self, request: Request) -> Response:
-        """核对令牌用途、期限及消费状态，在安装锁内消费登记令牌并写入设备绑定、凭据和领域审计。"""
+        """Verify the token purpose, lifetime, and consumption state.
+
+        Consume the enrollment token within the installation lock, and write the device binding, credential, and domain
+        audit.
+        """
         data = self.body(request, "ServiceEnrollmentRequest", _ServiceRequest)
         secret = request.headers.get("Authorization", "")
         if not secret.startswith("Bearer ") or not 43 <= len(secret[7:]) <= 128:
@@ -340,7 +375,10 @@ class ServiceEnrollment(NativeMachineAPIView):
 
 
 def enrollment_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """注册本地登记与轮询、员工检查与批准及服务账号登记的生产回调，分别保留机器和员工认证。"""
+    """Register production callbacks for local enrollment and polling, employee inspection and approval.
+
+    Service account enrollment, preserving machine and employee authentication respectively.
+    """
     return {
         ("enrollment-request", "POST"): EnrollmentRequest.as_view(),
         ("enrollment-inspect", "POST"): EnrollmentInspection.as_view(),

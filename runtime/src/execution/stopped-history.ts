@@ -1,6 +1,11 @@
 /**
- * 凭据迁移对在线历史只做有限只读核验，不运行网络对账或进程恢复；未派生记录必须满足正式 Claim 契约且没有进程成员，
- * 已派生记录必须具备同一 Attempt 的完整持久身份和真实排空证明，孤立文件一律阻止迁移。
+ * Credential migration performs only bounded read-only verification of online history and runs no network
+ * reconciliation
+ * or process recovery; a non-derived record must satisfy the formal Claim contract and have no process member, a
+ * derived
+ * record must have the complete persistent identity of the same Attempt and real drain proof, and an orphaned file
+ * always
+ * blocks migration.
  */
 import { join } from "node:path";
 import { validateSchema } from "@veriq/contracts";
@@ -11,8 +16,10 @@ import { matchesControlledClaim } from "./darwin-proof.ts";
 import type { WindowsAttemptJournal, WindowsAttemptRecord } from "./windows-journal.ts";
 
 /**
- * 可选回执只作为已保存的客户端事实接受严格结构校验，不能取代下方实际进程成员与内核证明；旧回执不补范围，
- * 未派生范围只能配对白名单状态，平台不适用的受控声明也不会变成迁移授权。
+ * An optional receipt is accepted only as a saved client fact with strict structural validation and cannot replace the
+ * actual process members and kernel proof below; an old receipt does not backfill scope, a non-derived scope can pair
+ * only with allowlisted states, and a controlled declaration not applicable to the platform does not become migration
+ * authorization.
  */
 function validStop(value: unknown, id: string, state: string): boolean {
     if (value === undefined) return true;
@@ -40,7 +47,8 @@ function validStop(value: unknown, id: string, state: string): boolean {
 }
 
 /**
- * 调用者持有档案所有权时，一并核查活动和归档的 Attempt 及其进程证明。孤立成员和未经证实的停止仍阻止维护。
+ * While the caller holds profile ownership, check the active and archived Attempts and their process proof together. An
+ * orphaned member and an unproven stop still block maintenance.
  */
 export async function requireStoppedHistory(root: string): Promise<void> {
     let archived: ProcessRecords | undefined, attempts: ProcessRecords | undefined, records: ProcessRecords | undefined;
@@ -95,9 +103,10 @@ export async function requireStoppedHistory(root: string): Promise<void> {
                 )
                     throw new Error("UNPROVED_PROCESS_HISTORY");
                 /**
-                 * Darwin 在线历史必须继续绑定服务端原有 fencingToken，不能让另一个合法私有过程证明替代本次 Claim
-                 * 的代际；这里仅观察已经提交的源记录，未接入业务写入流程前不补造 nonc
-                 * e 或修改旧代记录。
+                 * Darwin online history must continue to bind the server's original fencingToken and cannot let another
+                 * legitimate private process proof substitute for this Claim's generation; here only already committed
+                 * source records are observed, and no nonce is fabricated or old-generation record modified before
+                 * integrating with the business write flow.
                  */
                 if (process.platform === "darwin") {
                     const processRecord = await records!.read(`${id}.process.json`, 65536);
@@ -107,9 +116,9 @@ export async function requireStoppedHistory(root: string): Promise<void> {
             }
         };
         if (process.platform === "win32") {
-            // Windows 旧 JSON 从未取得新 SQLite 提交权威，因此即使内容声称 ALLOCATED 或已有停止回执也不能借迁移守卫补造
-            // 可信历史；任何 legacy、staging 或孤立进程成员保持恢复拒绝
-            // ，不自动导入或删除。
+            // A legacy Windows JSON never obtained the new SQLite commit authority, so even if the content claims
+            // ALLOCATED or already has a stop receipt, migration guards cannot fabricate trusted history; any legacy,
+            // staging, or orphaned process member keeps recovery rejected and is not automatically imported or deleted.
             if (attemptNames.length) throw new Error("WINDOWS_LEGACY_JOURNAL_RECOVERY_REQUIRED");
             const { WindowsAttemptJournal } = await import("./windows-journal.ts");
             windowsJournal = await WindowsAttemptJournal.openExisting(root);
@@ -127,9 +136,10 @@ export async function requireStoppedHistory(root: string): Promise<void> {
                 }
             }
         } else {
-            // Linux 与 Darwin 继续只读核原有 JSON 与同一 Attempt 的真实进程证明，不迁移到 Windows 数据库、
-            // 不改旧来源或扩大停止范围；公共核验函数只复用原有 Claim、工作路径、状态和已
-            // 确认排空条件。
+            // Linux and Darwin continue to read-only verify the original JSON and the real process proof of the same
+            // Attempt, without migrating to the Windows database, changing old sources, or expanding the stop scope;
+            // the
+            // public verifier reuses only the original Claim, work path, state, and confirmed drain conditions.
             archived = await ProcessRecords.open(join(root, "settled-attempts"));
             const active = new Set(attemptNames);
             for (const [directory, names] of [

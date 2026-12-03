@@ -1,4 +1,7 @@
-"""把对话中的资源配置约束为有界、可审阅的草稿，候选与确认都复用当前空间授权及资源领域服务。"""
+"""Constrain conversation resource configuration to bounded, reviewable drafts.
+
+Both candidates and confirmation reuse current workspace authorization and resource domain services.
+"""
 
 from typing import Any
 
@@ -18,21 +21,31 @@ MAX_DRAFT_PROJECTION_BYTES = 2500
 
 
 def _invalid() -> Problem:
-    """模型输入不符合资源配置工具支持的形状时返回稳定错误，不把无效文档或未知字段的值传回供应商。"""
+    """Return a stable error when model input does not match the resource configuration tool shape.
+
+    Invalid documents or unknown-field values are never sent back to the provider.
+    """
     return Problem(
         422, "AGENT_RESOURCE_INVALID", "Choose a supported draft and review its full configuration"
     )
 
 
 def draft_content_is_model_safe(content: dict[str, Any]) -> bool:
-    """连接数据集含凭据及端点，其他文档中敏感字段也可能承载原始业务数据，所以由资源编辑器单独处理。"""
+    """Connected datasets contain credentials and endpoints.
+
+    Sensitive fields elsewhere may also carry raw business data, so the resource editor handles them
+    separately.
+    """
     return bool(
         content["document"].get("source", {}).get("kind") != "HTTP" and sanitize(content) == content
     )
 
 
 def _candidate_ids(context: dict[str, Any]) -> tuple[set[str], set[str]]:
-    """仅用已投影的资源元数据和员工主动点名的标识确认选择，其他轮次留存全文不能扩大供应商的候选范围。"""
+    """Confirm choices only from projected resource metadata and IDs the employee explicitly named.
+
+    Full text retained from other turns cannot expand the provider's candidate scope.
+    """
     explicit = {match.lower() for match in UUID_IN_TEXT.findall(context.get("request", ""))}
     catalog = context.get("configurationCatalog", {})
     resources = {item["resourceId"] for item in catalog.values()}
@@ -44,7 +57,10 @@ def _candidate_ids(context: dict[str, Any]) -> tuple[set[str], set[str]]:
 
 
 def _draft_projection(content: dict[str, Any]) -> dict[str, Any]:
-    """精确查找只投影配置结构，套件成员可完整分享；数据表行值、用例参数和其他草稿字段仍留在领域服务。"""
+    """Exact lookup projects only configuration structure; suite members may be shared fully.
+
+    Dataset row values, case parameters, and other draft fields stay in domain services.
+    """
     kind, doc = content["kind"], content["document"]
     if kind == "SUITE" and len(canonical_bytes(content)) <= MAX_DRAFT_PROJECTION_BYTES:
         return {"content": content}
@@ -66,7 +82,10 @@ def _draft_projection(content: dict[str, Any]) -> dict[str, Any]:
 def _exact_draft_projection(
     alias: str, workspace_id: str, rid: str, context: dict[str, Any], protected: set[str]
 ) -> dict[str, Any]:
-    """对精确选中的草稿重新核对工作区及受保护值，仅在当前允许的投影限额内交付配置结构。"""
+    """Recheck the workspace and protected values for the exactly selected draft.
+
+    Configuration structure is delivered only within the currently allowed projection limit.
+    """
     from srv.resources.services.resource_queries import get_workspace_draft
     from srv.resources.resource_references_orm import require_active_draft_references
 
@@ -91,7 +110,10 @@ def find_configuration(
     context: dict[str, Any],
     protected: set[str],
 ) -> dict[str, Any]:
-    """按已授权工作区、类型和字面关键词读取有界目录，只记住模型实际看到的脱敏资源及发布标识。"""
+    """Read a bounded catalog by authorized workspace, kind, and literal keyword.
+
+    Only the redacted resources and published IDs actually shown to the model are remembered.
+    """
     from django.db.models import OuterRef, Q, Subquery
     from srv.resources.models import ResourceDraftRow
     from srv.resources.services.resource_queries import workspace_resources
@@ -157,7 +179,7 @@ def find_configuration(
 
 
 def validate_draft_candidate(value: object, context: dict[str, Any] | None) -> dict[str, Any]:
-    """核对待审草稿契约、文档形状和模型实际看到的引用。"""
+    """Validate the pending draft contract, document shape, and references the model actually saw."""
     if not isinstance(value, dict) or value.get("type") != RESOURCE_ACTION:
         raise _invalid()
     try:

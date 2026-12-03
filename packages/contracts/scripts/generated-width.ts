@@ -2,9 +2,10 @@ import ts from "typescript";
 
 const maximumWidth = 120;
 
-// 宽字符区间来自 Python 3.12 的 Unicode 15.0 East_Asian_Width 数据，保留未分配码点的同一属性值，
-// 避免终端 Emoji 规则替代源码列宽。
-// 区间只供显示列宽计算，组合标记和格式控制字符另按零列处理，不参与契约内容生成或字段值变换。
+// Wide character ranges come from the Unicode 15.0 East_Asian_Width data in Python 3.12, retaining the same
+// property values for unassigned code points, so terminal Emoji rules do not replace source column width.
+// The ranges are only used for display width calculation; combining marks and format control characters are handled
+// separately as zero columns and do not participate in contract content generation or field value transformation.
 const wideRanges: readonly (readonly [number, number])[] = [
     [0x1100, 0x115f],
     [0x231a, 0x231b],
@@ -130,8 +131,11 @@ const wideRanges: readonly (readonly [number, number])[] = [
 ];
 
 /**
- * 显示列宽逐码点累计，中文和全角字符依 Unicode 宽属性占两列，组合标记与格式控制占零列，其余字符占一列。
- * 不按 Emoji 序列合并宽度，因此与仓库静态检查器和固定等宽字体的源码列定义保持一致。
+ * Display column width accumulates per code point; Chinese and full-width characters occupy two columns according
+ * to Unicode width properties, combining marks and format controls occupy zero columns, and other characters
+ * occupy one column.
+ * Emoji sequences are not merged for width, so this stays consistent with the repository static checker and the
+ * source column definition of the fixed monospace font.
  */
 function displayWidth(text: string): number {
     let columns = 0;
@@ -148,8 +152,11 @@ function displayWidth(text: string): number {
 }
 
 /**
- * 生成器统一将真实块注释的边界独占一行，并仅在显示列宽超限时拆分正文或类型声明，字符串等词法单元始终保留。
- * 保持普通生成行的原有格式，使只读生成检查和源码发行得到相同结果。
+ * The generator uniformly puts real block comment boundaries on their own lines and splits the body or type
+ * declarations only when the display column width exceeds the limit; lexical units such as strings are always
+ * preserved.
+ * Keeps the original formatting of ordinary generated lines so the read-only generation check and source
+ * distribution produce the same result.
  */
 export function limitGeneratedWidth(content: string): string {
     const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, content);
@@ -222,8 +229,10 @@ export function limitGeneratedWidth(content: string): string {
 }
 
 /**
- * 按现有空白拆分生成文档的说明文字，中文片段逐字测量显示宽度，完整词能够放下时保持技术名称和链接的连续性。
- * 这只改变生成注释的物理换行，不参与 Schema 或业务值的计算。
+ * Splits generated documentation prose by existing whitespace, measuring Chinese fragments character by character
+ * for display width and keeping technical names and links continuous when a complete word fits.
+ * This only changes the physical line wrapping of generated comments and does not participate in Schema or
+ * business value computation.
  */
 function wrapWords(text: string, width: number): string[] {
     const rows: string[] = [];

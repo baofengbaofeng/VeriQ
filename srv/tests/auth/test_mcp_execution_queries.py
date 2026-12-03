@@ -1,4 +1,7 @@
-"""使用员工授权和实际 HTTP 路由查询执行计划、设备和运行报告，核对分页、授权与结果字段范围。"""
+"""Query execution plans, devices, and run reports with employee authorization and actual HTTP routes.
+
+Verifying pagination, authorization, and result-field scope.
+"""
 
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -35,7 +38,10 @@ oauth_fixture = test_employee_oauth_http.oauth_fixture
 async def mcp_queries(
     web, db, deployment, user_id, *, manifest_dir=None, token=None, compiler_settings=None
 ):
-    """以真实员工令牌启动 MCP 应用并交出工具调用入口，支持指定清单目录和跨实例复用同一令牌。"""
+    """Start the MCP application with a real employee token and hand out a tool-call entry point.
+
+    Supporting a specified manifest directory and cross-instance reuse of the same token.
+    """
     deployment.configuration.subjects["member"] = user_id
     endpoint = "http://127.0.0.1:18891/mcp"
     oauth = deployment.configuration.model_dump()
@@ -80,7 +86,10 @@ async def mcp_queries(
 
 
 async def test_plan_and_runtime_queries_share_rest_visibility(oauth_deployment, site):
-    """用同一普通成员身份比较 REST 与 MCP 的计划和运行设备可见性，验证分页及工作区归属。"""
+    """Compare plan and runtime-device visibility between REST and MCP with the same ordinary member identity.
+
+    Verifying pagination and workspace ownership.
+    """
     web, db = site
     _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     chosen = await workspace(web, "execution")
@@ -185,7 +194,10 @@ async def test_plan_and_runtime_queries_share_rest_visibility(oauth_deployment, 
 
 
 async def test_run_queries_use_authoritative_results(oauth_deployment, site):
-    """将执行详情和工件写入专用库，再通过 MCP 对照运行结果、断言、分页以及元数据过期边界。"""
+    """Write execution details and artifacts to the dedicated database, then use MCP to compare run results, assertions.
+
+    Pagination, and metadata-expiry boundaries.
+    """
     web, db = site
     _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     chosen = await workspace(web, "reports")
@@ -494,7 +506,10 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):
 
 
 def test_case_projection_caps_attempt_history():
-    """按时间顺序提交五次执行尝试，核对用例投影只返回最后三次尝试并省略只有内部诊断使用的错误字段。"""
+    """Submit five execution attempts in time order, verifying the case projection returns only the last three attempts.
+
+    Omits error fields used only for internal diagnostics.
+    """
     attempts = [
         {
             "id": str(uuid4()),

@@ -3,80 +3,105 @@ name: veriq-frontend-workflow
 description: >-
     Use when planning, adjusting, implementing, or optimizing VeriQ's Web console, Electron renderer, or shared UI,
     including the frontend portion of mixed tasks.
-    适用于 VeriQ 网页管理台、Electron 渲染层和共享界面的方案设计、调整、实现与优化。
+    Applies to the design, adjustment, implementation, and optimization of the VeriQ web console, Electron renderer,
+    and shared UI.
 ---
 
-# VeriQ 前端工作流
+# VeriQ Frontend Workflow
 
-## 复用已确认的偏好
+## Reuse Confirmed Preferences
 
-先读[已确认的界面偏好](references/user-preferences.md)。同类功能覆盖情况见[界面一致性记录](references/consistency-coverage.md)。用户已授权一致性改造时，从已确认模式推导同类页面并直接实施，
-不要逐页重复选型。不同代码实现方式不构成新的产品取舍；只有结果或业务语义存在实质差异时才适用下节。
+First read [Confirmed UI Preferences](references/user-preferences.md). For coverage of similar features, see the
+[UI Consistency Record](references/consistency-coverage.md). When the user has authorized consistency changes, derive
+similar pages from confirmed patterns and implement them directly; do not repeat the option selection page by page.
+Different code implementations do not constitute a new product trade-off; the next section applies only when results
+or business semantics differ materially.
 
-## 多方案先请用户选择
+## Ask the User to Choose Among Multiple Options First
 
-有两个或更多实质不同的可行方案时，先比较，再直接请用户选一项。保留用户提出的所有可行选项。
-有明确约束使某项不可行时，说明依据。推荐某项、改动量较小或工期紧都不影响其它方案的可行性。
+When there are two or more materially different feasible options, compare them first, then ask the user directly to
+choose one. Retain all feasible options the user raises. If a clear constraint makes an option infeasible, state the
+basis. Recommending one option, a smaller change, or a tight schedule does not affect the feasibility of the others.
 
-「两种都能接受」「都行」「请直接继续」和沉默都不构成选择。用户须明确选定一项。在此之前只做
-只读调研和比较，暂缓修改文件或派发实现任务。
-把选型确认作为其它通用技能和实施流程的前置步骤。当前环境只读时，照常比较并请用户选择。
-需要写入权限时，等方案已定且实施获授权后再处理。
+"Either is acceptable", "whatever works", "just go ahead", and silence do not constitute a choice. The user must
+explicitly select one option. Until then, do only read-only research and comparison, and defer file changes or
+dispatching implementation tasks. Make option confirmation a prerequisite for other general skills and implementation
+workflows. When the current environment is read-only, still compare and ask the user to choose. When write permission
+is needed, wait until the option is settled and implementation is authorized.
 
-用简表逐项说明做法与关键取舍，给出一个推荐和理由。用直接的选择题结束本轮答复。以记录详情为例。
+Use a concise table to explain each approach and its key trade-offs, and give one recommendation with the reason.
+End the reply with a direct multiple-choice question. Use record details as an example.
 
-| 选项 | 做法 | 主要取舍 |
+| Option | Approach | Main trade-offs |
 | --- | --- | --- |
-| A | 在当前列表的抽屉中展示详情 | 保留列表上下文，详情可用空间随抽屉宽度变化 |
-| B | 在独立页面展示详情 | 能容纳更多内容和直接链接，返回时需要恢复列表状态 |
+| A | Show details in a drawer on the current list | Retains list context; detail space varies with drawer width |
+| B | Show details on a separate page | Fits more content and direct links; returning requires restoring list state |
 
-推荐 A，因为这项工作需要在列表中来回核对记录。你选 A（抽屉）还是 B（独立页面）？
+We recommend A because this work requires checking records back and forth in the list. Do you choose A (drawer) or
+B (separate page)?
 
-## 核对现状并准备方案
+## Review the Current State and Prepare a Plan
 
-阅读仓库根 `AGENTS.md`、`README.md`、任务简报以及相关页面、组件、样式和测试。
-通过规则及文档索引查找适用规范、契约与平台资料。
-涉及依赖、桌面渲染边界或公共行为时核对相关 ADR。[规则索引][规则] · [文档索引][文档]
+Read the repository root `AGENTS.md`, `README.md`, the task brief, and the relevant pages, components, styles, and
+tests. Use the rule and documentation indexes to find applicable standards, contracts, and platform material. When
+dependencies, desktop rendering boundaries, or public behavior are involved, check the relevant ADRs.
+[Rule index][rules] · [Documentation index][docs]
 
-- 设计或评审界面时，读取字号、视口、布局、交互、本地化和权限规则。[界面规范][规范]
-- 所有徽章均不显示前置圆点，也不保留圆点的占位或额外间距，状态和角色等徽章遵循同一规则；
-  使用文字、文字颜色和背景色表达状态，Web、Electron 与共享视图保持一致。[界面规范][规范]
-- 实现表单时，按字段的必填规则在标签文案左侧标红色星号，已有默认值的必填字段同样标记。10px 输入
-  提示置于控件下方。[字段规范][字段]
-- 列表工具栏中的搜索和筛选省略 `?` 帮助入口，下拉选值和选项字号与相邻文字一致。[字段规范][字段]
-- 下拉菜单宽度随触发控件和选项内容调整，单行选项与收起的触发控件等高。鼠标悬停用轻微底色，
-  键盘焦点用独立背景色。[下拉规范][字段]
-- Web、Electron 和共享视图统一复用 `DataTable`，表身和页脚沿用 Data Table 3。页面、详情、对话框、
-  编辑抽屉及消息中的表格都适用，保留原字号、空态和业务列。[数据表格规范][表格]
-- 表格工具栏按 Basic Table 5 组织，左侧放每页数量，右侧依次放常显搜索、筛选、查看全部和下载。
-  其他筛选条件集中在筛选入口，无业务筛选的表格省略该按钮。[表格工具栏规范][表格]
-- 所有弹窗的内容区左右留白必须等宽；标题、正文、表单与操作区沿用对称的横向边界。纵向滚动条
-  使用两侧等宽预留，避免出现一侧宽、一侧窄；Web、Electron 与共享弹窗一致。[弹窗留白][规范]
-- 提交用蓝色按钮，删除用红色按钮。用户主动发起且需要等待的操作在同一个共享 Dialog 显示进度和
-  最终结果，保持背景布局稳定。[操作规范][操作]
-- Web 和桌面控件通常用背景色表示焦点和选中。普通输入框和文本域聚焦时保留 TailAdmin 默认底色，
-  用自身品牌色边框提示焦点。Tabs 采用 Line Variant，横向页签以底部品牌色下划线标记当前项。
-  省略额外的灰色外框或阴影描边。[焦点规范][字段]
-- 选择组件时，按用户要完成的动作查索引。已有做法覆盖时，核对该条的 VeriQ 源码和本次调用。
-  需要新适配或有疑问时，才打开对应的 TailAdmin React Free 固定提交源文件和许可证。
-  [组件索引][组件]
-- 规划验收或准备交付时，按受影响的真实入口选择 Web、组件或 Electron 验证。[验收指南][验收]
+- When designing or reviewing UI, read the rules for font size, viewport, layout, interaction, localization, and
+  permissions. [UI standards][standards]
+- No badge shows a leading dot, and no badge reserves space or extra spacing for the dot; badges such as status and
+  role follow the same rule. Use text, text color, and background color to convey status, consistently across Web,
+  Electron, and shared views. [UI standards][standards]
+- When implementing forms, mark a red asterisk to the left of the label text according to the field's required rule;
+  required fields that already have default values are marked the same way. Place 10px input hints below the control.
+  [Field standards][fields]
+- Search and filters in list toolbars omit the `?` help entry, and the font size of dropdown values and options
+  matches adjacent text. [Field standards][fields]
+- Dropdown menu width adjusts to the trigger control and option content, and single-line options are the same height
+  as the collapsed trigger control. Use a subtle background tint on mouse hover and a separate background color for
+  keyboard focus. [Dropdown standards][fields]
+- Web, Electron, and shared views all reuse `DataTable`, with the table body and footer following Data Table 3. This
+  applies to tables on pages, details, dialogs, editing drawers, and messages, preserving the original font size,
+  empty state, and business columns. [Data table standards][tables]
+- Organize table toolbars according to Basic Table 5: page size on the left, then always-visible search, filter, see
+  all, and download on the right in that order. Other filters are collected in the filter entry; tables without
+  business filters omit that button. [Table toolbar standards][tables]
+- All dialogs must have equal left and right padding in the content area; the title, body, form, and action area
+  follow symmetric horizontal boundaries. Reserve equal space on both sides for the vertical scrollbar so one side is
+  not wider than the other; Web, Electron, and shared dialogs are consistent. [Dialog padding][standards]
+- Use a blue button to submit and a red button to delete. Operations initiated by the user that require waiting show
+  progress and the final result in the same shared Dialog, keeping the background layout stable.
+  [Operation standards][operations]
+- Web and desktop controls usually indicate focus and selection with background color. When ordinary inputs and text
+  areas are focused, keep the TailAdmin default background and indicate focus with their own brand-color border.
+  Tabs use the Line Variant, and horizontal tabs mark the current item with a brand-color underline at the bottom.
+  Omit extra gray outer borders or shadow outlines. [Focus standards][fields]
+- When choosing a component, look it up in the index according to the action the user wants to complete. When an
+  existing approach covers it, check the VeriQ source for that entry and this invocation. Only when a new adaptation
+  is needed or there is doubt should you open the corresponding TailAdmin React Free pinned-commit source file and
+  license. [Component index][components]
+- When planning acceptance or preparing a delivery, choose Web, component, or Electron verification according to the
+  actual entry points affected. [Verification guide][verification]
 
-向用户说明改动范围、页面布局、可复用组件及其来源、关键交互、拟改动文件和验证方式。按实际任务
-控制篇幅。调整已有方案时，只需说明本次影响。
+Explain to the user the scope of changes, page layout, reusable components and their sources, key interactions, files
+to change, and verification approach. Control length according to the actual task. When adjusting an existing plan,
+explain only the impact of this change.
 
-- 仅有一条合理路径，或用户已明确选择且范围无实质变化时，实施已获授权即可在简要方案可见后推进。
-  发现新的实质性取舍时，按上文比较并等待选择。
-- 只要求方案、评估或设计调整意见时，在会话里交付，保持仓库只读。取得实施授权后再进入实现。
+- When there is only one reasonable path, or the user has already chosen explicitly and the scope has not changed
+  materially, implementation is authorized and may proceed once a brief plan is visible. When a new material
+  trade-off emerges, compare options as above and wait for a choice.
+- When only a plan, assessment, or design adjustment opinion is requested, deliver it in the conversation and keep the
+  repository read-only. Enter implementation only after implementation authorization is obtained.
 
-实现遵循根 `AGENTS.md` 的分工。交付时记录实际验证的界面、语言、视口、状态与交互，并注明因环境
-或夹具缺失未能核验的项目。
+Implementation follows the division of labor in the root `AGENTS.md`. In delivery, record the actually verified UI,
+language, viewport, states, and interactions, and note items that could not be verified due to missing environments or
+fixtures.
 
-[规则]: ../../policy/README.md
-[文档]: ../../../docs/README.md
-[规范]: references/ui-standards.md
-[字段]: references/ui-standards.md#字段键盘和本地化
-[表格]: references/ui-standards.md#数据表格
-[操作]: references/ui-standards.md#操作状态和授权
-[组件]: references/component-catalog.md
-[验收]: references/verification.md
+[rules]: ../../policy/README.md
+[docs]: ../../../docs/README.md
+[standards]: references/ui-standards.md
+[fields]: references/ui-standards.md#fields-keyboard-and-localization
+[tables]: references/ui-standards.md#data-tables
+[operations]: references/ui-standards.md#operations-states-and-authorization
+[components]: references/component-catalog.md
+[verification]: references/verification.md

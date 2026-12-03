@@ -1,4 +1,7 @@
-"""映射现行 Agent 私有会话、轮次、任务、回执和模型选择表，保留工作区及员工的业务身份。"""
+"""Map the current Agent private session, turn, task, receipt, and model-selection tables.
+
+Workspace and employee business identities are preserved.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +12,10 @@ from srv.persistence.optional_values import ABSENT_TIME
 
 
 class AgentSessionRow(AttributedRow):
-    """Agent 会话由工作区和员工共同限定，保留会话标题、人工锁定状态与归档标志供历史读取。"""
+    """Agent sessions are scoped by both workspace and employee.
+
+    The session title, manual lock state, and archive flag are kept for history reads.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -20,13 +26,20 @@ class AgentSessionRow(AttributedRow):
     archived: models.BooleanField[bool, bool] = models.BooleanField()
 
     class Meta(AttributedRow.Meta):
-        """会话表以唯一业务编号供轮次关联，调用者仍需同时核对所属员工与工作区才能读取私有历史。"""
+        """The session table exposes a unique business ID for turn relations.
+
+        Callers must also check both the owning employee and workspace to read private history.
+        """
 
         db_table = "veriq_agent_sessions"
 
 
 class AgentTurnRow(PublishedRow):
-    """通知与表单回执从该轻量轮次投影检查会话归属、结算状态及轮次冻结的工作区能力标识。"""
+    """Notifications and form receipts use this lightweight turn projection.
+
+    They check session ownership, settlement state, and the workspace capability identifier frozen
+    onto the turn.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     session: models.ForeignKey[AgentSessionRow, AgentSessionRow] = models.ForeignKey(
@@ -40,13 +53,20 @@ class AgentTurnRow(PublishedRow):
     workspace_capability: models.CharField[str, str] = models.CharField(max_length=48)
 
     class Meta(PublishedRow.Meta):
-        """轮次授权查询与历史投影共用原有物理行，通过会话业务编号恢复通知和表单回执的私有归属。"""
+        """Turn authorization queries and history projection share the original physical rows.
+
+        Private ownership of notifications and form receipts is recovered through the session
+        business ID.
+        """
 
         db_table = "veriq_agent_turns"
 
 
 class AgentHistoryTurnRow(AttributedRow):
-    """历史轮次保存消息、回复、提议和回执，保留模型尝试、供应商修订与关联运行的存在标志。"""
+    """History turns store messages, replies, proposals, and receipts.
+
+    They keep presence flags for model attempts, provider revisions, and related runs.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     session_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -78,13 +98,20 @@ class AgentHistoryTurnRow(AttributedRow):
     has_workspace_capability: models.BooleanField[bool, bool] = models.BooleanField()
 
     class Meta(AttributedRow.Meta):
-        """历史投影与轻量轮次复用物理表，保存的摘要与关联信息由会话授权和回执策略共同裁决。"""
+        """History projection and lightweight turns reuse the physical table.
+
+        Stored summaries and correlation data are governed jointly by session authorization and
+        receipt policy.
+        """
 
         db_table = "veriq_agent_turns"
 
 
 class AgentTaskRow(AttributedRow):
-    """后台任务以私有会话、关联运行与请求号恢复处理，记录分析请求、尝试编号和下一次检查时刻。"""
+    """Background tasks resume processing via private session, related run, and request ID.
+
+    They record the analysis request, attempt ID, and next check time.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     session_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -107,18 +134,29 @@ class AgentTaskRow(AttributedRow):
     has_next_check_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
     class Meta(AttributedRow.Meta):
-        """任务映射沿用私有会话和运行的业务编号，待分析任务可凭状态与检查时刻恢复后台处理。"""
+        """The task mapping reuses private session and run business IDs.
+
+        Pending analysis tasks resume background processing by state and check time.
+        """
 
         db_table = "veriq_agent_tasks"
 
     @property
     def error_code(self) -> str | None:
-        """按存在标志恢复私有任务的错误码，列表与后台接续可区分还未记录错误及已记录的失败原因。"""
+        """Recover the private task's error code via its presence flag.
+
+        Lists and background resumption can distinguish not-yet-recorded errors from recorded
+        failure reasons.
+        """
         return self.error_code_value if self.has_error_code else None
 
 
 class FormReceiptRow(AttributedRow):
-    """保存轮次确认后的固定操作与目标编号，可选修订让回执重放仍能指向当时实际完成的版本。"""
+    """Store the fixed action and target ID confirmed for a turn.
+
+    The optional revision lets receipt replay still point at the version actually completed at the
+    time.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     turn_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -129,13 +167,20 @@ class FormReceiptRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
     class Meta(AttributedRow.Meta):
-        """回执按轮次业务编号关联已结算操作，持久化目标与修订供原会话的幂等重放和历史投影读取。"""
+        """A receipt links the settled operation by turn business ID.
+
+        The persisted target and revision serve idempotent replay and history projection reads for
+        the original session.
+        """
 
         db_table = "veriq_agent_form_receipts"
 
 
 class AgentSettingsRow(AttributedRow):
-    """保存工作区默认模型及 Agent 专用模型的独立选择，存在标志区分显式配置与缺省选择。"""
+    """Store the workspace default model and independent Agent-dedicated model selection.
+
+    Presence flags distinguish explicit configuration from default selection.
+    """
 
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     default_provider_id: models.CharField[str, str] = models.CharField(max_length=36)
@@ -144,6 +189,9 @@ class AgentSettingsRow(AttributedRow):
     has_agent_provider_id: models.BooleanField[bool, bool] = models.BooleanField()
 
     class Meta(AttributedRow.Meta):
-        """每个工作区设置行独立映射两类供应商编号，当前授权与供应商可用性仍由模型领域核对。"""
+        """Each workspace settings row maps both provider IDs independently.
+
+        Current authorization and provider availability are still verified by the model domain.
+        """
 
         db_table = "veriq_agent_settings"

@@ -6,7 +6,8 @@ type Context = { id: string; revision: number };
 type Page<Row = { name: string }> = { items: { id: string; value: Row }[]; total: number; totalPages: number };
 
 /**
- * 查询发出后切换工作区必须撤销未发布结果，回到相同所有者也不能读取切换前的查询上下文。
+ * Switching the workspace after a query is issued must revoke unpublished results, and returning to the same owner
+ * must not read the query context from before the switch.
  */
 test("clearing the workspace rejects an in-flight search and prevents reuse of its handle", async (t) => {
     const tables = new LocalTableClient(new URL("../src/main/local/local-table-worker.ts", import.meta.url));
@@ -57,7 +58,8 @@ test("clearing the workspace rejects an in-flight search and prevents reuse of i
 });
 
 /**
- * 宿主以可转移字节提交完整工作副本，工作线程拒绝损坏的替换后仍返回原修订的多语言输入记录。
+ * The host submits a complete working copy as transferable bytes, and after the worker rejects a corrupted
+ * replacement it still returns the multilingual input records of the previous revision.
  */
 test("transferred row bytes commit once and malformed replacements preserve the previous revision", async (t) => {
     const tables = new LocalTableClient(new URL("../src/main/local/local-table-worker.ts", import.meta.url));

@@ -19,11 +19,14 @@ import {
 } from "./runtime-release-builds.ts";
 
 /**
- * 五树生产任务只接收独立来源材料、真实工具路径和原始资产配方，原配方不包含尚未产生的五树或 Expected；外层必须对本次产出
- * 的配方另行审核，不能将新摘要自动升级为 trusted Expected。seedRoot 保存原始
- * Node/Chrome 归档、工具及来源证据，sourceRoot 是具有冻结依赖和真实构建工具的独占源码工作视图。workParent 必须位于源码
- * 根之外且由调用者独占，构建脚本自身的原生输出及 engineOutput
- * 仍留在明确源码 work 范围内。
+ * The five-tree production job receives only independent source material, real tool paths, and
+ * the original asset recipe; the original recipe contains neither the not-yet-produced five trees
+ * nor Expected. The outer layer must separately review the recipe produced this run and cannot
+ * automatically upgrade a new digest to trusted Expected. seedRoot holds the original Node/Chrome
+ * archives, tools, and source evidence; sourceRoot is an exclusive source working view with frozen
+ * dependencies and real build tools. workParent must lie outside the source root and be exclusively
+ * owned by the caller, and the build script's own native output and engineOutput remain inside the
+ * explicit source work scope.
  */
 export type MacRuntimeProductionJob = Readonly<{
     sourceRoot: string;
@@ -44,9 +47,12 @@ export type MacRuntimeProductionJob = Readonly<{
 }>;
 
 /**
- * 产出描述只指向真实五树材料、配方原字节和各 producer 的清理结算，状态明确停留在等待独立审核；它不含 Expected 文档、
- * ready、签名或安装完成字段，不能直接充当 desktop 的 trustedRuntime。
- * 失败保留本轮独占根，已有 SDD 证据和其他候选目录均不被覆盖或清理。
+ * The output description points only at the real five-tree material, the recipe raw bytes, and each
+ * producer's cleanup settlement, and its state explicitly remains awaiting independent review. It
+ * contains no Expected document, ready, signature, or installation-complete field and cannot
+ * directly serve as the desktop's trustedRuntime.
+ * Failure retains this run's exclusive root; existing SDD evidence and other candidate directories
+ * are neither overwritten nor cleaned up.
  */
 export type RuntimeProductionResult = Readonly<{
     kind: "MAC_RUNTIME_INPUTS_PRODUCED";
@@ -58,9 +64,12 @@ export type RuntimeProductionResult = Readonly<{
 }>;
 
 /**
- * 来源材料从独立绑定读取且在整个生产窗口前后复验，全部源码副本保持原始相对路径；此函数不遍历源码根的 node_modules 或
- * .git，也不把 Git 提交声明解释为已获得发布来源批准。
- * 跨树相同源码只复制一次，最初 seedRoot 若已有副本则由合并过程核字节完全一致而不是覆盖。
+ * Source material is read from the independent binding and re-verified before and after the whole
+ * production window, and every source copy keeps its original relative path. This function never
+ * walks node_modules or .git in the source root and never interprets a Git commit declaration as
+ * obtained release-source approval.
+ * Identical source shared across trees is copied once, and if seedRoot initially already has a
+ * copy, the merge verifies exact byte equality instead of overwriting it.
  */
 async function sourceSnapshot(
     sourceRoot: string,
@@ -90,10 +99,14 @@ async function sourceSnapshot(
 }
 
 /**
- * 每个 producer 都有单独事务和单独空构建根，回调只把只读视图复制到调用者第三 intake 根；只有完整返回并完成自己的 reader
- * 收尾后，后续 producer 才能继续修改该 intake，避免 D04
- * 的活视图被自身写入污染。真实进程通过调用者提供的既有有界管理器执行，命令观察不可被预制收据替代，未知关闭时不再读取构
- * 建输出。此函数只生产材料，不调用 stage，因此时间戳和真实构建证据不会被自派生 Expected 的循环信任掩盖。
+ * Each producer has its own transaction and its own empty build root, and the callback copies only
+ * a read-only view into the caller's third intake root. Only after it returns completely and
+ * finishes its own reader finalization may a later producer continue modifying that intake, keeping
+ * D04's live view from being polluted by its own writes. Real processes run through the
+ * caller-provided existing bounded manager; command observation cannot be replaced by a
+ * prefabricated receipt, and build output is not read after an unknown close. This function only
+ * produces material and never calls stage, so timestamps and real build evidence are not hidden by
+ * circular trust in a self-derived Expected.
  */
 export async function produceMacRuntimeInputs(
     jobInput: MacRuntimeProductionJob,
@@ -168,8 +181,10 @@ export async function produceMacRuntimeInputs(
         run,
         ...(job.nativeSigning ? { nativeSigning: job.nativeSigning } : {}),
     };
-    // Node/npm bootstrap 单独消费外层独立资产输入，保存原有 UNREVIEWED_SOURCE 和 pending，不把原始树提取结果冒充可执行
-    // 布局；正式 stage 稍后仍重新消费原归档及独立 receipt。
+    // The Node/npm bootstrap consumes the outer independent asset input separately and preserves the
+    // original UNREVIEWED_SOURCE and pending states; the raw tree extraction result never impersonates
+    // an executable layout. The official stage later still re-consumes the original archive and the
+    // independent receipt.
     if (job.nodeBootstrapAssets) {
         const assets = await seed.ref(job.nodeBootstrapAssets, true);
         const bootstrapParent = join(owned, "bootstrap");
@@ -243,8 +258,9 @@ export async function produceMacRuntimeInputs(
             targetNode: job.targetNode,
         },
         async (root, trees) => {
-            // 依赖生产器仍持有 consumers reader，因此回调阶段只能写到另一份 snapshot；其收尾完成后才允许把依赖及生成来
-            // 源证据合并到第三 intake 根。
+            // The dependency producer still holds the consumers reader, so the callback phase may only
+            // write to another snapshot; only after its finalization completes may dependency and
+            // generated-source evidence be merged into the third intake root.
             await mergeReleaseView(root, dependencySnapshot, true);
             dependencyTrees = structuredClone(trees);
         },
@@ -284,9 +300,13 @@ export async function produceMacRuntimeInputs(
 }
 
 /**
- * 独立 stage 调用只接收审核方给出的 Expected 并直接委托原有五树核验器，不生成或修正任何可信值；输出保留原始清理状态，调
- * 用者不能把成功提交但收尾未知的候选标为可发布。
- * 生产输入与 stage 分开使审核者能在所有真实命令证据形成之后批准精确配方摘要，避免生产器同时扮演发行批准者。
+ * The independent stage invocation receives only the Expected supplied by the reviewer and
+ * delegates directly to the existing five-tree verifier, generating or correcting no trusted
+ * value. The output preserves the original cleanup state, and callers cannot mark a candidate that
+ * committed successfully but has unknown finalization as releasable.
+ * Keeping production input separate from stage lets the reviewer approve the exact recipe digest
+ * after all real command evidence exists, preventing the producer from also acting as release
+ * approver.
  */
 export async function stageProducedMacRuntime(
     recipe: Uint8Array,

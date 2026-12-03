@@ -1,10 +1,12 @@
 /**
- * 生产引擎候选生成器将真实 SDK 与合同源码编译成可安装包，并收集当前冻结依赖的实际字节，输出独立版本的完整库存；此命令
- * 没有签发者配置，也不会把候选自动晋升为批准发行。
- * 编译器归档保留 Runtime compile-entry 当前要求的 src/index.ts 路径。
- * npm 负责生成锁文件，tar 负责固定排序、时间与所有者的归档。
- * 已存在的同版本目录禁止覆盖，旧签名包的发行身份必须保留。
- * 所有临时复制仅发生于 work 下，不修改共享 node_modules 文件。
+ * The production engine candidate generator compiles real SDK and contract source into installable packages.
+ * It collects the actual bytes of current frozen dependencies and outputs a complete inventory of an independent
+ * version; this command has no issuer configuration and never promotes a candidate into an approved release.
+ * The compiler archive preserves the src/index.ts path currently required by Runtime compile-entry.
+ * npm generates the lock file, and tar handles archives with fixed ordering, time, and owner.
+ * Existing directories for the same version cannot be overwritten, and the release identity of old signed packages is
+ * preserved.
+ * All temporary copies happen only under work and do not modify shared node_modules files.
  */
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
@@ -34,8 +36,9 @@ const version = process.argv[2];
 if (!version || !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version))
     throw new Error("Explicit engine version required");
 const output = resolve(process.argv[3] ?? join(root, "work/engines", version));
-// 输出目录及全部现有父级必须是真实目录，词法上位于 work 内的符号链接仍可能指向外部状态，因此在创建临时目录和写入任何候
-// 选字节前逐级拒绝链接组件。
+// The output directory and all existing parents must be real directories; a symlink that is lexically under work may
+// still point to external state, so reject linked components level by level before creating a temporary directory or
+// writing any candidate bytes.
 for (let ancestor = output; dirname(ancestor) !== ancestor; ancestor = dirname(ancestor)) {
     if (lstatSync(ancestor, { throwIfNoEntry: false })?.isSymbolicLink()) {
         throw new Error("Linked engine output path is forbidden");
@@ -50,9 +53,10 @@ const release = join(work, "release");
 mkdirSync(release);
 
 /**
- * 源文件集合只包含生产 TypeScript 输入，声明文件随编译输出归档，测试夹具不进入引擎；递归前确认节点类型，避免把链接到工
- * 作区外的源码作为可信发行输入。编译器自身仍由 Runtime 的 Node24 类型剥离路径加载。SDK
- * 与合同输出普通 JavaScript，供生成的 Playwright 测试导入。
+ * The source file set contains only production TypeScript inputs; declaration files are archived with compiler output,
+ * and test fixtures do not enter the engine. Confirm node types before recursion so source linked outside the
+ * workspace cannot become trusted release input. Runtime's Node24 type-stripping path still loads the compiler
+ * itself. SDK and contract output ordinary JavaScript for generated Playwright tests to import.
  */
 function sources(path: string): string[] {
     return readdirSync(path, { withFileTypes: true }).flatMap((entry) => {
@@ -104,9 +108,12 @@ try {
     >();
 
     /**
-     * 依赖解析复用 Node 对已冻结安装树的定位结果，遇到同名不同版本即失败而不自行选择版本；这份发行仅支持已审定的单版本
-     * 闭包，未来多版本需求必须另行设计与验证。工作区 SDK 与合同换成刚编译的目录，并保留实际版本号。
-     * 第三方文件只复制，不改变其元数据或许可证。对 workspace 引用的替换使用被引用包实际版本，不硬编码产品号。
+     * Dependency resolution reuses Node's location results for the frozen installation tree and fails on same-name
+     * different-version conflicts instead of choosing a version itself; this release supports only audited
+     * single-version closures, and future multi-version requirements need separate design and verification. Workspace
+     * SDK and contracts switch to the just-compiled directories and retain actual version numbers.
+     * Third-party files are copied without changing metadata or licenses. Workspace reference replacement uses the
+     * actual version of the referenced package and never hardcodes a product number.
      */
     function collect(name: string, from: string): void {
         const local =
@@ -158,9 +165,10 @@ try {
             return;
         }
         /**
-         * 当前引擎闭包没有原生可选依赖，平台相关的 tsx 与 esbuild 属于外层 Runtime；未来依赖若增加 optionalDependencies
-         * 必须先明确跨平台收集策略，
-         * 不能静默遗漏后仍宣称同一库存可离网执行。
+         * The current engine closure has no native optional dependencies; platform-specific tsx and esbuild belong to
+         * the outer Runtime. Future dependencies that add optionalDependencies must first define a cross-platform
+         * collection strategy and cannot silently omit them while still claiming the same inventory can execute
+         * offline.
          */
         if (Object.keys(pkg.optionalDependencies ?? {}).length)
             throw new Error("Engine optional dependencies require an explicit target closure");

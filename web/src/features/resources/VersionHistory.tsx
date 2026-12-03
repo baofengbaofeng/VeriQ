@@ -14,7 +14,8 @@ import { GeneratedSources } from "./GeneratedSources";
 import { pretty } from "./editor-support";
 
 /**
- * * 已发布版本的选择器先读资源内的轻量摘要，只在用户选择基础版或比较版时下载对应的不可变正文。
+ * * The published-version selector first reads the resource's lightweight summaries, downloading the corresponding
+ * immutable body only when the user chooses a base or comparison version.
  */
 export function VersionHistory({
     resource,

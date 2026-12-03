@@ -1,4 +1,7 @@
-"""从已结束尝试的冻结夹具与凭据版本恢复补偿清理，保留原设备、工作区授权和可重放的作业身份。"""
+"""Recover compensating cleanup from a finished attempt's frozen fixture and credential version.
+
+The original device, workspace authorization, and replayable job identity are retained.
+"""
 
 import json
 from datetime import datetime
@@ -18,7 +21,11 @@ from srv.workspaces.models import ServiceTokenRow
 def _reauthorize(
     alias: str, actor: str, job: JobRow, token: ServiceTokenRow, current: datetime
 ) -> bool:
-    """确认当前服务账号与原账号相同且旧令牌已失效后，接管尚未派发的清理作业并记录新的投递身份。"""
+    """After confirming the service account and token, take over the undispatched cleanup job.
+
+    The current account must match the original and the old token must be invalid; the new delivery
+    identity is recorded.
+    """
     if (
         job.state != "QUEUED"
         or job.fence != 0
@@ -66,7 +73,10 @@ def _reauthorize(
 def _cleanup_snapshot(
     workspace_id: str, snapshot: dict[str, Any], execution: dict[str, Any]
 ) -> dict[str, Any]:
-    """从原尝试确认确有使用的夹具命名空间、适配器和凭据版本，限定后续补偿操作实际可访问的对象。"""
+    """Confirm from the original attempt the fixture namespaces, adapters, and credential versions actually used.
+
+    This bounds what later compensation operations can actually access.
+    """
     identity = execution.get("environment", {}).get("fixtureIdentity")
     if (
         not identity
@@ -116,7 +126,11 @@ def reconcile_fixture_cleanups(
     limit: int,
     cursor: str,
 ) -> tuple[int, bool, str | None]:
-    """扫描当前工作区的已结束尝试，在同一安装事务内写入冻结清理快照、可重放作业和授权交接记录。"""
+    """Scan finished attempts in the current workspace.
+
+    The same installation transaction writes the frozen cleanup snapshot, replayable job, and
+    authorization handover record.
+    """
     workspace_id = batch.workspace_id
     attempts = list(
         AttemptRow.objects.using(alias)

@@ -1,4 +1,8 @@
-"""按声明的 JSON 指针映射返回数组，字段缺失与空值彼此独立，树结构须在所有分页拼接完成后检查。"""
+"""Return arrays mapped by declared JSON pointers.
+
+Missing fields and empty values are independent, and tree structure must be checked after all pages
+are joined.
+"""
 
 from dataclasses import dataclass
 import time
@@ -12,20 +16,32 @@ MISSING = object()
 
 
 def invalid() -> Problem:
-    """映射错误仅公开稳定分类，原始行键、响应片段或上游错误消息不会经异常正文返回给编辑器。"""
+    """Mapping errors expose only stable categories.
+
+    Raw row keys, response fragments, or upstream error messages never return to the editor through
+    the exception body.
+    """
     return Problem(422, "DATASET_RESPONSE_INVALID", "Dataset response is invalid or incomplete")
 
 
 @dataclass
 class MappingBudget:
-    """跨页记录投影后的规范字节与剩余行数，同时检查 CPU 映射用时，以防响应别名放大或同步计算超时。"""
+    """Track canonical bytes and remaining rows across pages after projection.
+
+    Also check CPU mapping time to prevent response-alias amplification or synchronous computation
+    timeout.
+    """
 
     remaining: int = 2 * 1024 * 1024 - 2
     rows: int = 10000
     deadline: float = float("inf")
 
     def charge(self, size: int) -> None:
-        """每次写入行或字段之前扣划实际规范字节，超限发生在构造完整超大结果之前，调用者须放弃本次读取。"""
+        """Deduct actual canonical bytes before each row or field write.
+
+        The limit triggers before constructing a full oversized result; the caller must abandon this
+        read.
+        """
         self.remaining -= size
         if self.remaining < 0 or self.rows < 0:
             raise Problem(422, "DATASET_RESPONSE_LIMIT", "Dataset response exceeds the budget")
@@ -34,7 +50,11 @@ class MappingBudget:
 
 
 def pointer(document: Any, path: str) -> Any:
-    """逐段解码 JSON 指针并按实际容器选择字典键或规范数组索引，显式空值仍是成功获取的值。"""
+    """Decode JSON pointers segment by segment.
+
+    Choose a dictionary key or canonical array index by the actual container; an explicit null is
+    still a successfully fetched value.
+    """
     value = document
     for token in path.split("/")[1:]:
         key = token.replace("~1", "/").replace("~0", "~")
@@ -57,13 +77,17 @@ def pointer(document: Any, path: str) -> Any:
 def map_response(
     dataset: dict[str, Any], document: object, *, budget: MappingBudget | None = None
 ) -> list[dict[str, Any]]:
-    """映射当前单页并校验必填、空值、字段类型与行契约，忽略未选取的响应字段而不留存原始文档。"""
+    """Map the current page and validate required fields, nulls, field types, and the row contract.
+
+    Unselected response fields are ignored and the raw document is not retained.
+    """
     budget = budget or MappingBudget()
     mapping = dataset["source"]["mapping"]
     items = pointer(document, mapping["rows"])
     if not isinstance(items, list):
         raise invalid()
-    # 行数和映射字节均跨页累计，一个很短的响应也可能把同一大型对象投影到多个字段，因此网络限额不能代替结果限额。
+    # Row count and mapped bytes accumulate across pages; a very short response may project the
+    # same large object into several fields, so the network limit cannot replace the result limit.
     budget.rows -= len(items)
     budget.charge(0)
     rows = []
@@ -93,8 +117,12 @@ def map_response(
 
 
 def complete_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """汇总后验证全局行键唯一及父节点关系，允许子节点在前页出现而父节点在下一页出现的树形数据。"""
-    # 先拼接所有页再建立全局键索引，允许树父节点出现在下一页，同时能够拒绝跨页重复、孤儿或环。
+    """After aggregation, verify global row-key uniqueness and parent relations.
+
+    Tree data may have children on an earlier page and parents on a later page.
+    """
+    # Join all pages before building the global key index; this allows tree parents on a later page
+    # while rejecting cross-page duplicates, orphans, or cycles.
     by_key = {row["key"]: row for row in rows}
     if len(by_key) != len(rows):
         raise invalid()

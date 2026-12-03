@@ -1,73 +1,106 @@
-# VeriQ 前端验收指南
+# VeriQ Frontend Verification Guide
 
-## 真实入口和夹具
+## Real Entry Points and Fixtures
 
-- 从相应 Web 路由进入实际页面。资源列表、菜单、抽屉和写入可从 `/resources/datasets` 或改动的资源
-  路由核对。工作区成员、邀请和权限从 `/workspaces` 的实际页签核对。管理表格和独立登录分别从
-  `/admin/users` 和 `/login` 核对。用真实页面、已登录且授权适当的角色和隔离的 MySQL 夹具。
-  [Web 路由][路由] · [Playwright 业务配置][业务配置] · [开发指南][开发]
-- 无法或无需启动完整业务时，独立组件夹具可验证生产组件的渲染、拖动、字段帮助、嵌套关闭和焦点。
-  组件夹具仅证明实际测到的组件交互。持久化、权限、业务回执和真实路由使用完整业务套件核验。
-  [组件测试配置][组件配置] · [组件交互用例][组件交互]
-- 共享视图影响桌面，或改动 Electron 渲染层时，从桌面真实窗口走受影响的交互。`@veriq/web/desktop`
-  暴露共享视图，Electron 渲染入口使用 `AppLocaleProvider`，后者挂载共享结果弹窗。核对实际窗口的
-  默认和最小尺寸、宿主焦点、关闭及共享反馈。涉及生产工作流时按桌面指南准备匹配引擎和浏览器等夹具。
-  [Web 共享入口][共享] · [Electron 渲染入口][渲染] · [窗口尺寸][窗口] · [桌面指南][桌面]
+- Enter the actual page through the corresponding Web route. Resource lists, menus, drawers, and writes can be
+  verified from `/resources/datasets` or the changed resource route. Workspace members, invitations, and permissions
+  are verified from the actual tabs at `/workspaces`. Admin tables and standalone login are verified from
+  `/admin/users` and `/login` respectively. Use real pages, a logged-in role with appropriate authorization, and
+  isolated MySQL fixtures.
+  [Web routes][routes] · [Playwright business config][business-config] · [Development guide][development]
+- When a full business stack cannot or need not be started, standalone component fixtures can verify rendering,
+  dragging, field help, nested closing, and focus of production components. Component fixtures only prove the
+  component interactions actually tested. Persistence, permissions, business receipts, and real routes are verified
+  with the full business suite.
+  [Component test config][component-config] · [Component interaction cases][component-interactions]
+- When a shared view affects desktop, or the Electron renderer is changed, walk the affected interactions from a real
+  desktop window. `@veriq/web/desktop` exposes shared views, and the Electron renderer entry uses
+  `AppLocaleProvider`, which mounts the shared result dialog. Check the actual window's default and minimum sizes,
+  host focus, closing, and shared feedback. When production workflows are involved, prepare fixtures such as the
+  matching engine and browser according to the desktop guide.
+  [Web shared entry][shared] · [Electron renderer entry][renderer] · [Window sizes][window] · [Desktop guide][desktop]
 
-## 浏览器证据
+## Browser Evidence
 
-- Web 在 1280 × 800 CSS 像素下验证简体中文和英文。在相关用例设置
-  `await page.setViewportSize({ width: 1280, height: 800 })`。用长文案和长数据读取实际计算字号、
-  按钮点击尺寸和页面及表格容器的滚动范围。核对菜单 14px、正文和表格 12px、文字最大 16px。
-  现有紧凑字号回归可帮助定位断点，验收本次区域时以当前字号规范为准。
-  [布局用例][布局] · [界面规范][规范]
-- 表单中核对必填标记及语义包含已有默认值的必填控件，例如邀请弹窗中预选角色的下拉框。红色星号
-  位于标签文案左侧，可选字段和可选筛选控件省略星号。短提示和长帮助入口均位于相应控件下方。
-  验证控件的可访问名称为标签文案，短提示可作为描述读取，长帮助可通过键盘打开。核对短提示和
-  展开后的输入说明文案的实际计算字号均为 10px。[字段规范][字段]
-- 在 Workspace settings 的 Members 列表等受影响的工具栏中，核对搜索和筛选均省略 `?` 帮助入口，
-  并验证搜索框的可访问名称、占位提示及筛选标签与控件的对齐。读取下拉控件的选值、展开后的选项及
-  相邻标签或正文的实际计算字号，确认一致。[字段规范][字段]
-- 逐一盘点页面、详情、弹窗、抽屉和消息内的表格，包括桌面共享入口。在现有字号和深浅主题下，验证
-  Basic Table 5 工具栏左侧只有每页数量，右侧依次放常显搜索、筛选、查看全部和下载。核对邀请加号
-  位于 Invitations 区块标题右侧、下载图标和文字垂直居中。用键盘操作筛选面板并核对关闭后的焦点。
-  带搜索和筛选换页后，点查看全部，核对回到第一页、搜索与筛选已清空、每页数量和授权范围仍然有效。
-- 核对 Data Table 3 表身和页脚的原字号、页脚左侧的记录范围及右侧的页码。改变每页数量、搜索或翻页
-  时比对可见行和计数，游标表核对末页和总数未定时的真实范围。检查列标题语义、键盘访问截断值及表身
-  内部横向滚动。[数据表格规范][数据表格] · [表格与资源菜单][资源菜单] · [工作区表格][工作区表格]
-- 实际点下载并读取 CSV 文本，核对它与当前页可见授权列、行顺序一致，逗号、引号及换行不破坏列结构，
-  公式文本保持为普通值。验证空结果、加载或失去权限时的下载状态。[组件交互用例][组件交互]
-- 分别验证没有记录和筛选无匹配。两种情况下核对表头仍可见且保留列标题语义，`tbody` 的空态单元格
-  跨越当前所有可见列，提示文字在单元格内居中且符合当前状态。[表格空态][空态]
-- 在默认字号、可用字号档位及浏览器缩放下，比较上一页、页码、下一页与正文的实际计算字号。核对当前
-  页按钮框随文字行高和纵向内边距自然撑开，文字完整显示，并用 Tab 和 Enter 验证可见焦点和换页。
-  [数据表格规范][数据表格]
-- 核对提交为蓝色、删除入口与确认删除为红色。验证修改动作的成功、拒绝或失败、取消及适用快捷键。
-  延迟业务响应，确认同一个共享 Dialog 从进行中切换为最终结果，受理或排队仍显示进度，结果只出现
-  一次。比较弹窗前后背景表单、工具栏和列表的位置及尺寸，核对失败保留输入，列表加载独立播报状态。
-  [结果用例][操作结果] · [资源写入用例][资源结果]
-- 用角色、可访问名称和标签定位控件。用 Tab、方向键、Enter、Space 和 Escape 检查相关帮助、选值、
-  菜单导航和最上层弹层关闭，核对焦点回到原入口或合理后备位置。抽屉还需验证直角、一开始占视口
-  三分之一、左缘拖动、全宽往返及草稿保留。[抽屉宽度用例][抽屉] · [组件交互用例][组件交互]
-- 在浅色、深色和系统强制配色下，通过键盘和指针核对常规控件选中、聚焦以及已选中时再聚焦的背景变化。
-  核对普通输入框和文本域在聚焦前后的 TailAdmin 默认底色一致，自身边框颜色显示焦点。确认控件内容
-  可读，省略额外的灰色外框或阴影描边，常态边界和校验反馈仍可辨识。[焦点规范][字段]
-- 用键盘操作横向 Tabs，核对当前页签的底部品牌色下划线与焦点背景可分别辨认。同时选中和聚焦时，
-  两种提示同时可见。焦点离开时恢复常态背景并保留下划线。核对无额外灰色外框。
-  [工作区页签与角色][工作区权限] · [焦点规范][字段]
-- 在默认和紧凑视口下测量触发控件与下拉菜单的宽度。用短文案核对菜单贴合触发控件和选项所需宽度，
-  用长文案核对菜单随内容拓宽并限制在视口可用宽度内。核对单行选项与收起的触发控件等高、文字垂直
-  居中，菜单上下边缘及选项间距紧凑。达到宽度上限时，换行选项自然增高且文字完整。[下拉规范][字段]
-- 分别用鼠标悬停和方向键聚焦下拉选项，核对悬停有轻微底色变化，键盘焦点有独立背景色。已选中
-  选项在悬停或聚焦时仍可辨认，三种状态可区分。[下拉规范][字段]
-- 涉及权限时，以适当的已授权角色和受限角色验证可见菜单、可操作项和真实业务响应。工作区切换、
-  归档或失去访问权后，核对旧数据和旧操作不会出现在当前视图。状态徽标还需确认文字和主题下的对比。
-  [工作区页签与角色][工作区权限] · [状态徽标][徽标]
+- Verify Web in Simplified Chinese and English at 1280 × 800 CSS pixels. In the relevant case, set
+  `await page.setViewportSize({ width: 1280, height: 800 })`. Use long copy and long data to read the actual computed
+  font sizes, button click dimensions, and scroll ranges of the page and table containers. Verify menus at 14px,
+  body and table text at 12px, and text at most 16px. Existing compact font-size regressions can help locate
+  breakpoints, but use the current font-size standard as authority when verifying these areas.
+  [Layout case][layout] · [UI standards][standards]
+- In forms, verify required marks and that semantics include required controls that already have default values, such
+  as a dropdown with a preselected role in the invitation dialog. The red asterisk is to the left of the label text,
+  and optional fields and optional filter controls omit the asterisk. Both short hints and long help entries are
+  below the corresponding control. Verify that the control's accessible name is the label text, that the short hint
+  can be read as a description, and that long help can be opened with the keyboard. Check that the actual computed
+  font size of both short hints and expanded input instruction copy is 10px. [Field standards][fields]
+- In affected toolbars such as the Members list in Workspace settings, verify that both search and filter omit the
+  `?` help entry, and verify the search box's accessible name, placeholder, and the alignment of the filter label
+  with its control. Read the actual computed font sizes of the dropdown value, expanded options, and adjacent label
+  or body text, and confirm they are consistent. [Field standards][fields]
+- Inventory tables in pages, details, dialogs, drawers, and messages one by one, including desktop shared entries.
+  Under existing font sizes and light/dark themes, verify that the Basic Table 5 toolbar has only the page size on the
+  left and, in order, always-visible search, filter, see all, and download on the right. Verify that the invitation
+  plus button is to the right of the Invitations block title and that the download icon and text are vertically
+  centered. Operate the filter panel with the keyboard and check focus after closing. After changing pages with
+  search and filters active, click see all and verify that it returns to the first page, that search and filters are
+  cleared, and that page size and authorization scope remain in effect.
+- Verify the original font sizes of the Data Table 3 body and footer, the record range on the left of the footer, and
+  the page numbers on the right. Compare visible rows and counts when changing page size, search, or page, and for
+  cursor tables verify the actual range at the last page and when the total is undetermined. Check column header
+  semantics, keyboard access to truncated values, and horizontal scrolling inside the table body.
+  [Data table standards][data-tables] · [Table and resource menus][resource-menus] · [Workspace table][workspace-table]
+- Actually click download and read the CSV text; verify that it matches the current page's visible authorized columns
+  and row order, that commas, quotes, and newlines do not break the column structure, and that formula-like text
+  remains a plain value. Verify the download state for empty results, loading, or loss of permission.
+  [Component interaction cases][component-interactions]
+- Verify no records and no filter matches separately. In both cases, verify that the header remains visible and
+  retains column header semantics, that the empty-state cell in `tbody` spans all currently visible columns, and that
+  the hint text is centered within the cell and consistent with the current state. [Table empty state][empty-state]
+- At the default font size, available font-size steps, and browser zoom, compare the actual computed font sizes of
+  previous page, page numbers, next page, and body text. Verify that the current page button box grows naturally with
+  the text line height and vertical padding, that text is fully displayed, and use Tab and Enter to verify visible
+  focus and page changes. [Data table standards][data-tables]
+- Verify that submit is blue and delete entries and delete confirmation are red. Verify success, rejection or failure,
+  cancellation, and applicable shortcuts for modification actions. Delay business responses and confirm that the same
+  shared Dialog switches from in progress to the final result, that acceptance or queuing still shows progress, and
+  that the result appears only once. Compare the position and size of background forms, toolbars, and lists before
+  and after the dialog, verify that input is preserved on failure, and that list loading announces its state
+  independently. [Result cases][operation-results] · [Resource write cases][resource-results]
+- Locate controls by role, accessible name, and label. Use Tab, arrow keys, Enter, Space, and Escape to check the
+  relevant help, value selection, menu navigation, and topmost floating layer closing, and verify that focus returns
+  to the original entry or a reasonable fallback position. For drawers, also verify square corners, initial one-third
+  viewport width, left-edge dragging, round trips to full width, and draft preservation.
+  [Drawer width case][drawer] · [Component interaction cases][component-interactions]
+- Under light, dark, and system forced colors, verify with keyboard and pointer the background changes for control
+  selection, focus, and re-focus while selected. Verify that ordinary inputs and text areas keep the same TailAdmin
+  default background before and after focus, with their own border color showing focus. Confirm that control content
+  is readable, that extra gray outer borders or shadow outlines are omitted, and that normal-state boundaries and
+  validation feedback remain distinguishable. [Focus standards][fields]
+- Operate horizontal Tabs with the keyboard and verify that the current tab's bottom brand-color underline and focus
+  background can be distinguished separately. When selected and focused at the same time, both cues are visible. When
+  focus leaves, restore the normal background and keep the underline. Verify that there is no extra gray outer
+  border. [Workspace tabs and roles][workspace-permissions] · [Focus standards][fields]
+- Measure the width of the trigger control and dropdown menu at default and compact viewports. Use short copy to
+  verify that the menu fits the trigger control and the width required by the options, and long copy to verify that
+  the menu widens with content and is limited to the viewport's available width. Verify that single-line options are
+  the same height as the collapsed trigger control with text vertically centered, and that the menu's top and bottom
+  edges and option spacing are compact. At the width limit, wrapped options grow naturally in height with text fully
+  displayed. [Dropdown standards][fields]
+- Use mouse hover and arrow-key focus on dropdown options separately, and verify that hover has a subtle background
+  change and keyboard focus has a separate background color. Selected options remain distinguishable on hover or
+  focus, and the three states can be distinguished. [Dropdown standards][fields]
+- When permissions are involved, verify visible menus, operable items, and real business responses with an
+  appropriately authorized role and a restricted role. After switching workspaces, archiving, or losing access,
+  verify that old data and old operations do not appear in the current view. For status badges, also confirm contrast
+  under the text and theme.
+  [Workspace tabs and roles][workspace-permissions] · [Status badges][badges]
 
-## 运行入口与交付
+## Run Entry Points and Delivery
 
-在仓库根目录运行和任务相关的命令。先以现有用例定位，再选择对应的完整套件。以下用资源菜单
-举例，组件用例单独配置。[Web 包命令][Web 包] · [测试规范][测试规范]
+Run task-related commands from the repository root. Locate with existing cases first, then choose the corresponding
+full suite. The following uses the resource menu as an example; component cases are configured separately.
+[Web package commands][web-package] · [Testing standard][testing-standard]
 
 ```sh
 pnpm --filter @veriq/web check
@@ -76,8 +109,9 @@ pnpm --filter @veriq/web exec playwright test --config playwright.interactions.c
 pnpm --filter @veriq/web test:e2e
 ```
 
-涉及桌面时，按桌面指南准备已锁定的工具链、测试数据库和宿主环境，再运行适用的桌面命令。
-[桌面包命令][桌面包] · [桌面指南][桌面]
+When desktop is involved, prepare the pinned toolchain, test database, and host environment according to the desktop
+guide, then run the applicable desktop commands.
+[Desktop package commands][desktop-package] · [Desktop guide][desktop]
 
 ```sh
 pnpm --filter @veriq/desktop check
@@ -85,30 +119,31 @@ pnpm --filter @veriq/desktop build
 pnpm desktop:test
 ```
 
-交付时记录实际命令、环境、入口、CSS 视口、语言、角色和观察到的状态。逐项报告通过、失败与阻塞。
-缺少匹配浏览器、数据库、引擎或桌面宿主夹具时，说明受影响的验收项。涉及敏感数据时保留脱敏证据。
+In delivery, record actual commands, environment, entry points, CSS viewport, language, role, and observed states.
+Report pass, fail, and blocked items one by one. When matching browsers, databases, engines, or desktop host fixtures
+are missing, state the affected acceptance items. Keep redacted evidence when sensitive data is involved.
 
-[规范]: ui-standards.md
-[字段]: ui-standards.md#字段键盘和本地化
-[数据表格]: ui-standards.md#数据表格
-[开发]: ../../../../docs/开发指南.md#测试与夹具环境
-[桌面]: ../../../../docs/桌面工作台指南.md
-[测试规范]: ../../../policy/testing-standard.md
-[路由]: ../../../../web/src/app/ConsoleApp.tsx
-[共享]: ../../../../web/src/desktop.ts
-[渲染]: ../../../../desktop/src/renderer/src.tsx
-[窗口]: ../../../../desktop/src/main/index.ts
-[Web 包]: ../../../../web/package.json
-[桌面包]: ../../../../desktop/package.json
-[业务配置]: ../../../../web/playwright.config.ts
-[组件配置]: ../../../../web/playwright.interactions.config.ts
-[组件交互]: ../../../../web/tests/interactions.spec.ts
-[布局]: ../../../../web/tests/console/admin-layout.spec.ts
-[资源菜单]: ../../../../web/tests/console/resource-menus.spec.ts
-[工作区表格]: ../../../../web/tests/console/workspace-table-views.spec.ts
-[空态]: ../../../../web/tests/console/table-empty.spec.ts
-[操作结果]: ../../../../web/tests/console/operation-feedback.spec.ts
-[资源结果]: ../../../../web/tests/console/resource-operation-feedback.spec.ts
-[抽屉]: ../../../../web/tests/console/sheet-width.spec.ts
-[工作区权限]: ../../../../web/tests/console/workspace-tabs.spec.ts
-[徽标]: ../../../../web/tests/console/workspace-status-badges.spec.ts
+[standards]: ui-standards.md
+[fields]: ui-standards.md#fields-keyboard-and-localization
+[data-tables]: ui-standards.md#data-tables
+[development]: ../../../../docs/开发指南.md#测试与夹具环境
+[desktop]: ../../../../docs/桌面工作台指南.md
+[testing-standard]: ../../../policy/testing-standard.md
+[routes]: ../../../../web/src/app/ConsoleApp.tsx
+[shared]: ../../../../web/src/desktop.ts
+[renderer]: ../../../../desktop/src/renderer/src.tsx
+[window]: ../../../../desktop/src/main/index.ts
+[web-package]: ../../../../web/package.json
+[desktop-package]: ../../../../desktop/package.json
+[business-config]: ../../../../web/playwright.config.ts
+[component-config]: ../../../../web/playwright.interactions.config.ts
+[component-interactions]: ../../../../web/tests/interactions.spec.ts
+[layout]: ../../../../web/tests/console/admin-layout.spec.ts
+[resource-menus]: ../../../../web/tests/console/resource-menus.spec.ts
+[workspace-table]: ../../../../web/tests/console/workspace-table-views.spec.ts
+[empty-state]: ../../../../web/tests/console/table-empty.spec.ts
+[operation-results]: ../../../../web/tests/console/operation-feedback.spec.ts
+[resource-results]: ../../../../web/tests/console/resource-operation-feedback.spec.ts
+[drawer]: ../../../../web/tests/console/sheet-width.spec.ts
+[workspace-permissions]: ../../../../web/tests/console/workspace-tabs.spec.ts
+[badges]: ../../../../web/tests/console/workspace-status-badges.spec.ts

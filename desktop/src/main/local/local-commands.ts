@@ -9,23 +9,27 @@ interface LocalCommandHost {
 }
 
 /**
- * 本机命令白名单是 renderer 到后台之间的第二道有限能力边界，不能把后台内部的停止、证据导出或查看器保活命令原样透传；主
- * 进程先处理必须原生确认的业务动作，再连接固定档案的 Agent。
- * 输入先限制为普通对象，不能以数组或异常原型模拟操作信封。
- * operation 必须是明确列举的业务名，不接受命令行程序名。
- * 后台还会逐项核验参数，因此这个白名单不替代 Node 的校验。
- * 清理缓存可能删除离线可用资源，必须先向用户展示影响。
- * 解绑撤销的是设备身份，不等同普通员工登出。
- * 原生确认取消时不会先向后台发送删除或解绑命令。
- * 运行参数中的环境覆盖再次用有限路由解析器校验。
- * 确认内容包含实际覆盖 URL，使用户知道业务请求和凭证将发向哪里。
- * 空覆盖对象沿用签名环境，不弹出没有实际变化的确认。
- * 已经确认的覆盖值仍由 Node 校验，并由 Runtime 标记 dirty。
- * 本方法不接受本机任意文件、目录或 executable 参数。
- * 后台未启动时调用受控 ensureAgent，不能由页面选择另一套 Node。
- * 最终只转交这个经过白名单和必要原生授权的命令对象。
- * 回执错误直接返回给页面，不自动重放可能已产生副作用的请求。
- * 正在准备执行的取消使用独立 startupId，真实 Run 取消仍使用 RunID。
+ * The local command allowlist is the second limited capability boundary between the renderer and the Agent, and Agent-
+ * internal stop, evidence export, or viewer keepalive commands must not pass through unchanged; the main process first
+ * handles business actions that require native confirmation, then connects to the Agent of the fixed profile.
+ * Input is first limited to a plain object and cannot simulate an operation envelope with an array or an unusual
+ * prototype.
+ * operation must be an explicitly listed business name, never a command-line program name.
+ * The Agent also verifies parameters item by item, so this allowlist does not replace Node's validation.
+ * Clearing the cache may delete offline-available resources, so the impact must first be shown to the user.
+ * Unbind revokes device identity and is not equivalent to ordinary employee logout.
+ * When native confirmation is cancelled, no deletion or unbind command is sent to the Agent first.
+ * Environment overrides in run parameters are validated again with the limited routing parser.
+ * The confirmation content includes the actual override URL so the user knows where business requests and credentials
+ * will be sent.
+ * An empty override object follows the signed environment and does not pop up a confirmation with no actual change.
+ * Already confirmed override values are still validated by Node and marked dirty by the Runtime.
+ * This method accepts no arbitrary local file, directory, or executable parameters.
+ * When the Agent is not started, the controlled ensureAgent is called; the page cannot choose another Node.
+ * Ultimately only this command object, after the allowlist and necessary native authorization, is forwarded.
+ * Receipt errors are returned directly to the page, without automatically replaying a request that may already have
+ * side effects.
+ * Cancelling a preparation uses a separate startupId, while cancelling a real Run still uses RunID.
  */
 export async function runLocalCommand(input: unknown, host: LocalCommandHost) {
     if (host.sourceWorkbench) throw new Error("INSTALLED_RUNTIME_REQUIRED");
@@ -70,8 +74,10 @@ export async function runLocalCommand(input: unknown, host: LocalCommandHost) {
     )
         throw new Error("USER_CANCELLED");
     /**
-     * 保留期清理在确认前展示本次实际工作区和全部有限预算，拒绝 renderer 路径或隐藏字段；用户取消不会发送后台清理，确认
-     * 之后仍必须由 Agent 核对当前空间、独占空闲和持久停止历史，不能把对话框当成文件授权。
+     * Retention cleanup shows the actual current workspace and all limited budgets before confirmation, rejecting
+     * renderer paths or hidden fields; user cancellation sends no Agent cleanup, and after confirmation the Agent must
+     * still verify the current workspace, exclusive idleness, and persistent stop history, so the dialog cannot be
+     * treated as file authorization.
      */
     if (command.operation === "pruneCache") {
         const policy = parseLocalRetentionCommand(command);

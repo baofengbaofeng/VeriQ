@@ -9,11 +9,15 @@ import {
 } from "../../../shared/retention-policy";
 
 /**
- * 本机保留期表单只发送有限工作区与数字预算，路径和文件选择始终留在可信后台；同步请求门闩防止双击在 React 忙碌状态刷新
- * 前重放，退出页面或关闭窗口不会被误呈现为原生清理已经撤销或回滚。操作前由 main 显示真正原生确认，
- * renderer 不能直接提交 confirmed 标记。当前工作区变化只影响之后的操作，已开始操作始终保留其实际工作区标识。没有取消按
- * 钮，因为持久退休不支持通过关闭 UI 保证撤销。结果仅显示后端返回的有限计数，
- * 不把请求完成等同为整个档案已经清空。
+ * The local retention form sends only the limited workspace and numeric budgets, and paths and file selection always
+ * stay in the trusted Agent; a synchronous request latch prevents a double click from replaying before React refreshes
+ * the busy state, and leaving the page or closing the window is not misrepresented as a native cleanup already undone
+ * or rolled back. Before the operation, main shows a real native confirmation,
+ * and the renderer cannot submit a confirmed flag directly. Current workspace changes affect only later operations,
+ * and an operation already started always retains its actual workspace identifier. There is no cancel
+ * button because persistent retirement does not support guaranteeing undo by closing the UI. Results show only the
+ * limited counters returned by the Agent,
+ * and request completion is not equated with the entire profile having been cleared.
  */
 export function RetentionPanel({
     workspaceId,
@@ -29,11 +33,14 @@ export function RetentionPanel({
     const { showPending } = useOperationFeedback();
     const pendingFeedback = useRef<ReturnType<typeof showPending>>();
     /**
-     * 请求中状态使用同步 ref 而不是只依赖下一次 React render，两个快速提交不能在 disabled 生效前发出两份原生请求；
-     * mount 标记只控制迟到UI更新，绝不把组件卸载当成后台操作的取消或事务回滚。
-     * 参数输入仍保留用户刚填写的值，不因轮询状态重置表单。工作区由父层真实 Agent 状态提供，后台还会重新核对。禁用输入
-     * 不会改变已经发出的命令或猜测已完成文件删除。StrictMode 清理后重新挂载会重新启用 UI 更新，
-     * 资源没有全局监听泄漏。
+     * The in-request state uses a synchronous ref rather than relying only on the next React render, so two quick
+     * submissions cannot send two native requests before disabled takes effect; the mount marker only controls late UI
+     * updates and never treats component unmount as cancellation of a background operation or transaction rollback.
+     * Parameter input retains the value the user just entered and is not reset by polling state. The workspace is
+     * provided by the parent's real Agent state, and the Agent re-checks it. Disabling input
+     * does not change an already sent command or guess that file deletion completed. Remounting after StrictMode
+     * cleanup re-enables UI updates,
+     * and resources leak no global listeners.
      */
     const running = useRef(false);
     const mounted = useRef(true);
@@ -52,11 +59,14 @@ export function RetentionPanel({
         { name: "batchSize", label: "本次批量上限 / Batch limit" },
     ];
     /**
-     * 一次提交先解析有限数字并只调用明确的 pruneCache 能力，得到真实结果后再刷新界面；如果结果已经返回而刷新失败，提示
-     * 必须区分这两件事，不能让用户误以为清理失败从而重放同一批次。结果弹窗
-     * 只存有限计数与原来工作区，不保存宿主路径或异常对象。原生确认取消通过已知错误码说明未发出保护操作。真正维护一旦开
-     * 始，不提供会假称撤销的 AbortController 或取消按钮。finally 释放 UI
-     * 请求门闩不表示后台未知请求已经终结。后续批次只能由用户重新提交，hasMore 不驱动自动定时清理。
+     * A submission first parses the limited numbers and calls only the explicit pruneCache capability, refreshing the
+     * interface after obtaining the real result; if the result returned but refresh failed, the message must
+     * distinguish these two facts, so the user does not mistake cleanup for failed and replay the same batch. The
+     * result dialog stores only limited counters and the original workspace, not host paths or exception objects.
+     * Native confirmation cancellation indicates through a known error code that the protected operation was not sent.
+     * Once real maintenance starts, no AbortController or cancel button is provided that would falsely claim undo.
+     * finally releasing the UI request latch does not mean an unknown Agent request has terminated. Later batches can
+     * only be resubmitted by the user, and hasMore does not drive automatic timed cleanup.
      */
     async function prune() {
         if (running.current || !workspaceId) return;
@@ -106,13 +116,17 @@ export function RetentionPanel({
         }
     }
     /**
-     * 所有保留期选项使用关联label与原生number约束，disabled fieldset 同时覆盖键盘和鼠标提交；结果以双语计数表呈现，并
-     * 明确保留项和后续批次，不能把空数组或成功HTTP状态画成档案已经清空。
-     * 工作区缺失时仍显示原因，用户无需猜测为什么按钮不可用。
-     * 忙碌状态包含原生确认等待，因此一份请求不会被用户双击重放。
-     * 结果区域保留最初命令的Workspace，切换空间也不会重标旧结果归属。
-     * 共享结果弹窗播报进度和最终结果，失败不只靠颜色表达。
-     * 不渲染任何任意文件浏览器或命令参数输入。
+     * All retention options use associated labels and native number constraints, and the disabled fieldset covers both
+     * keyboard and mouse submission; results are presented as bilingual counter tables and explicitly retain retained
+     * items and later batches, and an empty array or successful HTTP status cannot be painted as the profile being
+     * cleared.
+     * When the workspace is missing, the reason is still shown, so the user need not guess why the button is
+     * unavailable.
+     * Busy state includes waiting for native confirmation, so a double click cannot replay a request.
+     * The result area retains the Workspace of the original command, and switching workspaces does not relabel old
+     * results.
+     * The shared result dialog announces progress and final results, and failure is not expressed by color alone.
+     * No arbitrary file browser or command argument input is rendered.
      */
     return (
         <section className="panel" aria-busy={pending}>
@@ -174,7 +188,8 @@ export function RetentionPanel({
 }
 
 /**
- * 清理结果只展示可信后台返回的有限计数与原命令工作区，刷新故障仍保留已完成结果并提示不要重放本批维护。
+ * Cleanup results show only the limited counters and original command workspace returned by the trusted Agent, and a
+ * refresh failure still keeps the completed result and warns not to replay this batch of maintenance.
  */
 function RetentionOutcome({
     workspaceId,

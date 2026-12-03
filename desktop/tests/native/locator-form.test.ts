@@ -8,7 +8,8 @@ import electronPath from "electron";
 import { build } from "vite";
 
 let directory = "";
-// 构建夹具独立于 GUI 预算；60 秒仅用于真实窗口启动和交互，不通过提高 UI 超时掩盖失败。
+// The fixture build is independent of the GUI budget; the 60 seconds are only for real window startup and
+// interaction, and failures are not masked by raising the UI timeout.
 before(async () => {
     directory = await mkdtemp(join(tmpdir(), "veriq-locator-form-"));
     await build({

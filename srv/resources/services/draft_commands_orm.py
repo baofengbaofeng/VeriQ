@@ -1,4 +1,7 @@
-"""以同一工作区写事务创建和更新资源草稿，用当前员工标识保存业务审计及修订来源。"""
+"""Create and update resource drafts in the same workspace write transaction.
+
+Business audit and revision source are stored with the current employee ID.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +21,11 @@ if TYPE_CHECKING:
 def create_resource_draft(
     alias: str, user_id: str, workspace_id: str, data: dict[str, Any], config: Settings | None
 ) -> tuple[ResourceRow, ResourceDraftRow | None]:
-    """在已授权工作区创建资源及首版草稿，幂等重放返回原资源且不再登记草稿或业务审计。"""
+    """Create the resource and first draft in the authorized workspace.
+
+    An idempotent replay returns the original resource without registering another draft or business
+    audit.
+    """
     from srv.operations.domain_audit_orm import record_domain_audit
     from srv.resources.models import ResourceDraftRow, ResourceRow
 
@@ -84,7 +91,10 @@ def save_resource_draft(
     content: dict[str, Any],
     config: Settings | None,
 ) -> ResourceDraftRow:
-    """在已授权空间核对活动资源及观察修订，推进编辑草稿并将关联员工审计写入同一事务。"""
+    """Check the active resource and observed revision in the authorized space.
+
+    Advance the edit draft and write the associated employee audit in the same transaction.
+    """
     from srv.operations.domain_audit_orm import record_domain_audit
 
     workspace_id, resource_id = resource.workspace_id, resource.business_id
@@ -125,7 +135,11 @@ def save_resource_draft(
 def update_resource_metadata(
     alias: str, user_id: str, resource: ResourceRow, name: str, archived: bool | None
 ) -> bool:
-    """更新已授权资源的名称或归档状态，恢复时保留发布指针并在本事务登记当前员工的审计。"""
+    """Update the authorized resource's name or archive state.
+
+    Restoration preserves the publish pointer, and the current employee's audit is registered in
+    this transaction.
+    """
     from srv.operations.domain_audit_orm import record_domain_audit
 
     previous = (resource.name, resource.status)

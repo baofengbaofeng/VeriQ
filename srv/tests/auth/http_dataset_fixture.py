@@ -1,4 +1,7 @@
-"""浏览器验收服务在专用库创建示例凭证时登记固定读取目标，实际权限判断和密钥查询仍经过正式代码。"""
+"""When the browser acceptance service creates a sample credential in the dedicated database.
+
+Register a fixed read target; actual permission decisions and secret lookups still pass through formal code.
+"""
 
 import httpx
 from django.db import transaction
@@ -9,7 +12,10 @@ from srv.resources.datasets.connection import DatasetConnection
 
 
 def install(settings):
-    """用浏览器夹具刚生成的标识配置部署注册表，只替换最外层传输并逐字检查客户端实际发出的参数与认证。"""
+    """Configure the deployment registry with identifiers the browser fixture just generated.
+
+    Replace only the outermost transport and check the parameters and authentication the client actually sends verbatim.
+    """
     from srv.credentials.models import CredentialVersionRow
     from srv.accounts.models import EmployeeRow
     from srv.workspaces.models import WorkspaceRow

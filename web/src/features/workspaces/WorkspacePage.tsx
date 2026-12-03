@@ -1,8 +1,8 @@
 import { useCollectionPage } from "../../components/collection-page";
 /**
- * Workspace 管理页：创建/重命名/归档空间，以及成员角色、邀请与接受邀请流程。归档后成员列表仍可只读查看；归档完成后成员
- * 与邀请列表仍可只读浏览。
- * 列表走 workspaceApi.workspaces；成员与邀请均嵌套在选定 workspaceId 下。
+ * Workspace management page: create/rename/archive spaces, and manage member roles, invitations, and invitation
+ * acceptance. After archiving, the member and invitation lists remain readable in read-only mode.
+ * The list goes through workspaceApi.workspaces; members and invitations are nested under the selected workspaceId.
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -38,20 +38,23 @@ const message = (error: Error | null) =>
     error instanceof ApiError ? error.message : error ? "Unable to load Workspace data. Please retry." : "";
 
 /**
- * 工作区信息与成员、邀请表共享上海时区的时间显示，表格下载沿用同一转换以便核对原始记录。
+ * Workspace information and the member and invitation tables share Shanghai-time-zone timestamp display; table
+ * downloads reuse the same conversion so original records can be cross-checked.
  */
 const workspaceTimestamp = (value: string, locale?: string) =>
     new Date(value).toLocaleString(locale, { timeZone: "Asia/Shanghai" });
 
 /**
- * 后台查询暂时失败时可以继续查看已经读取的结果；服务明确拒绝当前访问时，旧数据不得继续展示。
+ * When a background query fails temporarily, already-read results can still be viewed; when the service explicitly
+ * denies current access, stale data must not remain displayed.
  */
 function deniesWorkspaceAccess(error: Error | null) {
     return error instanceof ApiError && [401, 403, 404].includes(error.status);
 }
 
 /**
- * 每份查询在所属表格或详情区域报告加载和失败，按钮只重试该请求，已发布的写入回执由共享结果框独立管理。
+ * Each query reports loading and failure in its owning table or detail area; a button retries only that request,
+ * and published write receipts are managed independently by the shared result dialog.
  */
 function WorkspaceQueryFeedback({
     loading,
@@ -85,7 +88,8 @@ function WorkspaceQueryFeedback({
 }
 
 /**
- * 管理顶栏所选工作区的基本信息、成员与邀请，各设置页签沿用当前身份、空间授权和独立查询状态。
+ * Manages the basic information, members, and invitations of the workspace selected in the top bar; each settings
+ * tab reuses the current identity, space authorization, and its own query state.
  */
 type PageProps = {
     pinned?: SettingsTab;
@@ -139,7 +143,8 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
         if (requestedTab.current?.fromLocationKey !== location.key) requestedTab.current = undefined;
     }, [location.key]);
     function activate(next: SettingsTab) {
-        // 路由切换提交前可能收到下一次点击，沿用最近一次选择和参数，浏览器历史或切换工作区则使用实际地址。
+        // A next click may arrive before the route-switch commit; reuse the most recent selection and parameters,
+        // while browser history or workspace switching uses the actual address.
         const previous = requestedTab.current?.tab ?? tab;
         if (next === previous) return;
         const query = new URLSearchParams(requestedTab.current?.search ?? location.search);
@@ -169,7 +174,8 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
     const denied =
         accessFailure ||
         (detail.isSuccess && (!hasWorkspacePermission(detail.data, "manage_members") || detail.data.archived));
-    // 详情暂时失败时保留已签发的一次性链接，确认管理权限撤销时立即清除，并阻止较早的异步提交重新放回链接。
+    // Keep an issued one-time link while details fail temporarily, clear it immediately once revocation of
+    // management permission is confirmed, and stop an earlier async submission from putting the link back.
     useLayoutEffect(() => {
         if (denied) clearInvitation();
     }, [denied, clearInvitation]);
@@ -245,8 +251,10 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
 }
 
 /**
- * 当前空间的所有者与管理员可读取版本摘要，归档时以只读模式重建身份面板并释放旧表单和写入请求。
- * 活动标签变化时卸载面板；空间变更则由详情容器键和空间取消信号同时隔离。
+ * Owners and administrators of the current space can read version summaries; archiving rebuilds the identity
+ * panel in read-only mode and releases old forms and write requests.
+ * Changing the active tab unmounts the panel; space changes are isolated by both the detail container key and the
+ * space cancellation signal.
  */
 function WorkspaceAuthentication({ workspace }: { workspace: Workspace }) {
     const { signal } = useWorkspace();
@@ -256,7 +264,8 @@ function WorkspaceAuthentication({ workspace }: { workspace: Workspace }) {
 type SettingsProps = { ws: Workspace; refresh: () => Promise<void> };
 
 /**
- * 概览集中展示所选工作区的标识和状态，归档单独提供给所有者，名称更新和权限状态仍以服务端回读为准。
+ * The overview centralizes the selected workspace's ID and status, offers archiving only to owners, and still
+ * relies on server re-reads for name updates and permission status.
  */
 function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & { archiveOnly?: boolean }) {
     const recordAudit = useUiAudit();
@@ -273,7 +282,8 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
     const [copyState, setCopyState] = useState<"done" | "failed">();
 
     /**
-     * 只有操作系统确认写入才显示复制成功，失去当前空间后晚到的结果不更新其他空间的可访问提示。
+     * Show copy success only after the operating system confirms the write; once the current space is lost, late
+     * results do not update another space's accessibility prompt.
      */
     async function copyWorkspaceId() {
         if (signal?.aborted) return;
@@ -511,7 +521,8 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
     );
 }
 
-// 邀请徽章沿用当前列表的状态值，等待接受与主动撤销分别突出显示，已到期状态使用普通中性色。
+// Invitation badges use the current list's status values; awaiting acceptance and active revocation are highlighted
+// separately, while expired status uses a plain neutral color.
 const invitationStatusTones = {
     PENDING: "warning",
     ACCEPTED: "success",
@@ -523,7 +534,8 @@ const memberRoles = ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"] as const;
 const invitationRoles = ["ADMIN", "EDITOR", "EXECUTOR", "VIEWER"] as const;
 
 /**
- * 成员列表只在成员标签请求；同一工作区内的切页保留一次性邀请链接。管理权限或工作区身份改变时清除旧链接。
+ * The member list requests only on the members tab; paging within the same workspace preserves a one-time
+ * invitation link. Changing management permission or workspace identity clears the old link.
  */
 function WorkspaceMembers({
     ws,
@@ -599,8 +611,10 @@ function WorkspaceMembers({
     const invitationAccessDenied =
         deniesWorkspaceAccess(invites.error) || (!invites.isSuccess && invitationAccess.current.denied);
     /**
-     * 邀请目录可能先于详情发现权限撤销。立即销毁旧链接，且后续重试恢复读取时也不能交付旧代次链接。
-     * 重试尚未成功时继续保持拒绝状态，避免沿用缓存详情开放新的签发入口。
+     * The invitation directory may discover revoked permission before the details do. Destroy the old link
+     * immediately, and even when later retries restore reading, an old-generation link must not be delivered.
+     * While a retry has not yet succeeded, keep the denied state to avoid opening a new issuance entry from cached
+     * details.
      */
     useLayoutEffect(() => {
         const access = invitationAccess.current;
@@ -860,7 +874,8 @@ function WorkspaceMembers({
                                             result.delivery === "FAILED"
                                                 ? "Invitation created. Email delivery failed."
                                                 : delivery;
-                                        // Radix Dialog 归还焦点后再交付链接，回执仅存 receipt 和回调。
+                                        // Deliver the link only after the Radix Dialog restores focus; the
+                                        // receipt holds only the receipt and the callback.
                                         if (
                                             !complete(receipt, () => {
                                                 if (activeMembers.current && canDeliver()) {
@@ -1184,7 +1199,8 @@ function WorkspaceMembers({
 }
 
 /**
- * 邀请令牌由身份作用域外的组件持有，使内联登录后的同一提交得以继续；其它身份变化或离开页面会使旧提交失效。
+ * The invitation token is held by a component outside the identity scope so the same submission can continue after
+ * inline sign-in; other identity changes or leaving the page invalidate the old submission.
  */
 export function AcceptInvitation({
     entry,
@@ -1342,7 +1358,8 @@ export function AcceptInvitation({
 }
 
 /**
- * 接受邀请后刷新当前身份的目录，内联登录导致的身份切换在提交之前已经完成，令牌由外层持续持有。
+ * After accepting an invitation, refresh the current identity's directory; the identity switch caused by inline
+ * sign-in has already completed before submission, and the token is held continuously by the outer layer.
  */
 function InvitationStatus({ children }: { children: React.ReactNode }) {
     const client = useQueryClient();

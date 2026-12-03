@@ -6,8 +6,9 @@ import { chromium } from "@playwright/test";
 import { openTrace } from "../src/diagnostics/trace.ts";
 
 /**
- * 原生入口使用官方 Trace 服务器但不启动默认浏览器，测试先由匹配的真实 Chromium 生成可读取 Trace，再检查私有副本目录之
- * 外的读取被拒绝、关闭停止监听且原始证据字节不变。
+ * The native entry uses the official Trace server but does not launch the default browser; the test first
+ * generates a readable Trace with a matching real Chromium, then checks that reads outside the private copy
+ * directory are rejected, that closing stops listening, and that the original evidence bytes are unchanged.
  */
 test(
     "native trace callback owns its file root and closes without launching an OS viewer",

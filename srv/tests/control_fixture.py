@@ -1,4 +1,7 @@
-"""真实控制面测试复用生产 Django ASGI 监听与关闭路径，共同管理套接字及应用拥有的后台任务。"""
+"""Reuse the production Django ASGI listen and shutdown path for real control-plane tests.
+
+These tests jointly manage sockets and background tasks owned by the application.
+"""
 
 import asyncio
 from collections.abc import AsyncIterator, Sequence
@@ -19,7 +22,10 @@ from srv.persistence.django_orm import (
 
 
 def bind_loopback_sockets(port: int = 0, address: str = "127.0.0.1") -> list[socket]:
-    """预先占用测试服务的回环端口并交给监听器，端口为零时让系统分配，绑定或监听失败时关闭套接字。"""
+    """Pre-bind the loopback port for the test service and hand it to the listener.
+
+    When the port is zero, let the system assign one; close the socket if bind or listen fails.
+    """
     listener = socket()
     try:
         if sys.platform != "win32":
@@ -35,7 +41,10 @@ def bind_loopback_sockets(port: int = 0, address: str = "127.0.0.1") -> list[soc
 
 @asynccontextmanager
 async def hold_installation_lock(database: Database) -> AsyncIterator[None]:
-    """在独立物理连接持有安装行锁，让调用方观察并发请求在事务提交之前的行为。"""
+    """Hold the installation row lock on a separate physical connection.
+
+    Callers can then observe how concurrent requests behave before the transaction commits.
+    """
     alias = orm_alias(database.settings)
     loop = asyncio.get_running_loop()
     acquired = loop.create_future()
@@ -69,7 +78,10 @@ async def listen_control(
     *,
     tls_files: tuple[Path, Path] | None = None,
 ) -> AsyncIterator[ControlASGI]:
-    """复用测试预绑的回环端口，监听就绪后交出应用，退出时先停止接收 HTTP 请求再回收应用后台任务。"""
+    """Reuse the loopback port pre-bound by the test and yield the application once listening is ready.
+
+    On exit, stop accepting HTTP requests before reclaiming the application's background tasks.
+    """
     async with AsyncExitStack() as cleanup:
         for bound_socket in sockets:
             cleanup.callback(bound_socket.close)

@@ -1,4 +1,7 @@
-"""用真实登录、账户会话列表与撤销路由验证展示摘要、活动时间和权限范围，测试不依赖实际用户或外部服务。"""
+"""Verify display summaries, activity times, and permission scope with real login, account session listing.
+
+Revoke routes; tests depend on no actual user or external service.
+"""
 
 from asyncio import gather
 from datetime import datetime, timedelta
@@ -52,12 +55,18 @@ CHROME_ON_MAC = (
     ],
 )
 def test_session_client_hint_uses_specific_family(header, expected):
-    """浏览器兼容标记不能盖过更具体的分类，空头保留未知状况，其他输入全部收敛成有限的展示值。"""
+    """A browser compatibility marker must not override a more specific classification.
+
+    An empty header keeps the unknown status, and all other input converges to a bounded display value.
+    """
     assert classify_session_client(header) == expected
 
 
 async def test_session_summary_and_activity_follow_authenticated_use(site):
-    """浏览器摘要只公开粗粒度分类，活动更新保留到期时间；会话探测与列表读取不会把当前会话标为近期使用。"""
+    """The browser summary exposes only coarse classification, and activity updates keep the expiry time.
+
+    Session probing and list reads do not mark the current session as recently used.
+    """
     c, db = site
     assert (await setup(c)).status_code == 201
     c.headers["User-Agent"] = CHROME_ON_MAC
@@ -78,7 +87,8 @@ async def test_session_summary_and_activity_follow_authenticated_use(site):
         "lastActiveAt",
     }
 
-    # 直接把会话设为历史活动，不使用真实等待；随后通过独立请求观察服务端记录的变化与节流边界。
+    # Set the session to historical activity directly without real waiting; then observe server-recorded
+    # changes and throttling boundaries through independent requests.
     previous = now() - timedelta(minutes=2)
     await SessionRow.objects.using(orm_alias(db.settings)).filter(
         business_id=summary["id"]
@@ -100,7 +110,7 @@ async def test_session_summary_and_activity_follow_authenticated_use(site):
 
 
 async def test_account_and_session_routes_use_native_drf(site):
-    """通过真实请求验证档案、分页、自身拒绝和账户级撤销。"""
+    """Verify profile, pagination, self-rejection, and account-level revocation through real requests."""
     pytest.importorskip("MySQLdb")
     pytest.importorskip("rest_framework")
 
@@ -220,7 +230,11 @@ async def test_native_password_change_revokes_sessions_tokens_and_grants_atomica
 
 
 async def test_revoke_only_unexpired_other_sessions_owned_by_caller(site):
-    """分别登录当前、其他和外部账户会话，核对单条失效的真实认证结果、同源门禁及拒绝时不产生审计记录。"""
+    """Log in current, other, and foreign account sessions respectively.
+
+    Verify the real authentication result of a single invalidation, same-origin gating, and that a
+    rejection produces no audit record.
+    """
     c, db = site
     assert (await setup(c)).status_code == 201
     assert (await login(c)).status_code == 200
@@ -286,7 +300,8 @@ async def test_revoke_only_unexpired_other_sessions_owned_by_caller(site):
                 404,
                 "SESSION_NOT_FOUND",
             )
-        # 相同会话被两次并发撤销时，只有一个请求删除记录并成功返回，另一次保持查无有效会话的结果。
+        # When the same session is revoked concurrently twice, only one request deletes the record and succeeds;
+        # the other keeps the no-valid-session result.
         first, second = await gather(c.delete(destination), c.delete(destination))
         successful, unavailable = sorted(
             (first, second), key=lambda response: response.status_code

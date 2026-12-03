@@ -1,4 +1,7 @@
-"""对照发行包的冻结结构核对真实 MySQL 表、原生外键、派生触发器及两份迁移头记录。"""
+"""Check real MySQL tables, native foreign keys, derived triggers.
+
+The two migration-head records against the release package's frozen structure.
+"""
 
 from collections.abc import Collection
 from functools import cache
@@ -27,38 +30,58 @@ if TYPE_CHECKING:
 
 @cache
 def expected_tables() -> frozenset[str]:
-    """返回管理及备份的完整物理表名，包括应用迁移审计表，内部 Django 框架记录器单独核对。"""
+    """Return the complete physical table names managed and backed up, including the application migration audit table.
+
+    The internal Django framework recorder is checked separately.
+    """
     return frozenset(initial_inventory()["tables"]) - {RECORDER_TABLE}
 
 
 @cache
 def witness_tables() -> frozenset[str]:
-    """返回冻结的可选关系见证表名，恢复时据此区分原始业务行及由触发器重建并单独核对的派生关联行。"""
+    """Return the frozen optional-relation witness table names.
+
+    Restore uses them to distinguish original business rows from derived relation rows rebuilt by triggers and verified
+    separately.
+    """
     return frozenset(initial_inventory()["witnesses"])
 
 
 @cache
 def packaged_heads() -> tuple[str, ...]:
-    """从已注册的 Django 迁移图读取发行包当前叶节点，无需数据库即可取得原生迁移头。"""
+    """Read the current leaf nodes of the release package from the registered Django migration graph.
+
+    Obtaining native migration heads without a database.
+    """
     setup_django()
     graph = MigrationLoader(None).graph
     return tuple(f"{app}.{name}" for app, name in graph.leaf_nodes(APP_LABEL))
 
 
 def recorder_rows(cursor: "CursorWrapper") -> tuple[tuple[str, str], ...]:
-    """从同一 MySQL 会话读取 Django 已记录的迁移，保留重复行供就绪检查或初始化拒绝。"""
+    """Read the migrations Django has recorded from the same MySQL session.
+
+    Preserving duplicate rows for readiness checks or initialization rejection.
+    """
     cursor.execute(f"SELECT app, name FROM `{RECORDER_TABLE}` ORDER BY app, name")
     return tuple(cursor.fetchall())
 
 
 def audited_rows(cursor: "CursorWrapper") -> tuple[tuple[str, int], ...]:
-    """读取发行版本和逻辑删除标记，为就绪和恢复保留重复行及逻辑删除项，以便核对真实迁移记录的漂移。"""
+    """Read release versions and logical deletion flags, preserving duplicate rows.
+
+    Logically deleted entries for readiness and restore so real migration-record drift can be checked.
+    """
     cursor.execute(f"SELECT version_num, deleted FROM `{AUDITED_TABLE}` ORDER BY version_num")
     return tuple(cursor.fetchall())
 
 
 def installed_heads(connection: "BaseDatabaseWrapper") -> tuple[str, ...]:
-    """当且仅当框架及应用审计记录均等于当前发行头时返回完整迁移头，缺表和未完成安装返回空元组。"""
+    """Return the complete migration heads only when both framework.
+
+    Application audit records equal the current release heads; missing tables and incomplete installations return an
+    empty tuple.
+    """
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() "
@@ -76,7 +99,10 @@ def installed_heads(connection: "BaseDatabaseWrapper") -> tuple[str, ...]:
 
 
 def schema_session_violations(cursor: "CursorWrapper") -> set[SchemaViolation]:
-    """核对当前维护会话的外键和检查约束门禁、恢复特权开关以及派生关系依赖的数据库默认排序规则。"""
+    """Check the current maintenance session's foreign-key and check-constraint gates, restore-privilege switch.
+
+    The database default collation that derived relations depend on.
+    """
     cursor.execute(
         f"SELECT @@SESSION.foreign_key_checks, COALESCE({RESTORE_REFERENCE_VARIABLE}, 0), "
         "(SELECT default_collation_name FROM information_schema.schemata WHERE schema_name=DATABASE())"
@@ -99,7 +125,10 @@ def schema_session_violations(cursor: "CursorWrapper") -> set[SchemaViolation]:
 def inspect_schema_integrity(
     connection: "BaseDatabaseWrapper", declared_tables: Collection[str] | None = None
 ) -> set[SchemaViolation]:
-    """批量比较实际库与发行指纹，使用独立的物理定义和触发器签名识别改列、缺约束或未发布对象。"""
+    """Batch-compare the actual database with the release fingerprints, using independent physical-definition.
+
+    Trigger signatures to detect altered columns, missing constraints, or unpublished objects.
+    """
     inventory = initial_inventory()
     frozen_tables = inventory["tables"]
     frozen_triggers = inventory["triggers"]

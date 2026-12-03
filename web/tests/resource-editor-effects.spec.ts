@@ -1,7 +1,8 @@
 import { test } from "./editor-fixture";
 /**
- * VeriQ 资源回归只经真实安装、登录与空间接口建立测试前置条件；编辑器回归单独挂载实际导出的 Monaco，并通过浏览器输入和
- * 公共生命周期状态观察受控更新。
+ * The VeriQ resource regression establishes test preconditions only through real installation, sign-in, and
+ * space APIs; the editor regression separately mounts the actually exported Monaco and observes controlled
+ * updates through browser input and public lifecycle state.
  */
 import { chooseWorkspace, openWorkspaceMenu, workspaceOption, workspacePicker } from "./support/console-controls";
 import { randomUUID } from "node:crypto";
@@ -12,8 +13,9 @@ import { captureTextResponse } from "./support/capture-text-response";
 import type { editor } from "monaco-editor/editor";
 
 /**
- * 浏览器内探针仅保存测试自己拥有的真实编辑器、模型与根节点，并暴露父级重渲染和卸载动作；不替换产品组件、不修改模型内容
- * ，也不进入业务页面的运行路径。
+ * The in-browser probe stores only the real editor, model, and root node owned by the test and exposes parent
+ * re-render and unmount actions; it does not replace product components, modify model content, or enter the
+ * business page's runtime path.
  */
 interface EditorProbe {
     editor: editor.ICodeEditor;
@@ -29,8 +31,9 @@ interface EditorProbe {
 
 declare global {
     /**
-     * 测试页面在独立文档中保存自有探针以便浏览器自动化读取真实模型和订阅状态；类型声明不生成产品入口，也不向正式资源页
-     * 面增加任何调试能力或状态持久化承诺。
+     * The test page stores its own probe in a separate document so browser automation can read the real model
+     * and subscription state; type declarations generate no product entry and add no debugging capability or
+     * state-persistence promise to the formal resource page.
      */
     interface Window {
         resourceEditor: EditorProbe;
@@ -93,8 +96,9 @@ test("resources restore workspace focus on selection and retain unsaved values a
     expect(queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${first}/resources`)).toBe(true);
 
     /**
-     * 共享管理员的默认空间可能已有其它用例资源，因此只以真实首屏响应核对默认查询；空态属于本例新建的 Alpha，必须先通过
-     * 实际分页按钮载入两个已知空间，再选择自有空间进行断言。
+     * The shared administrator's default space may already contain other cases' resources, so the default query
+     * is checked only against the real first-screen response; the empty state belongs to this case's new Alpha,
+     * requiring the actual paging buttons to load two known spaces before selecting its own space for assertions.
      */
     await openWorkspaceMenu(page);
     const seenIds = new Set<string>(firstPage.items.map((row: { id: string }) => row.id));
@@ -129,8 +133,9 @@ test("resources restore workspace focus on selection and retain unsaved values a
     expect(queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${alpha}/resources`)).toBe(true);
 
     /**
-     * 离开资源入口时先等当前目录页完成真实刷新，回到入口时只暂缓同一组分页条件的响应。响应到达前选择 Beta，释放后
-     * 核对表单和选中空间仍保留。
+     * When leaving the resource entry, first wait for the current directory page's real refresh; when returning
+     * to the entry, defer only the response of the same set of paging conditions. Select Beta before the response
+     * arrives and verify the form and selected space are retained after release.
      */
     const staged = page.waitForResponse((response) => {
         const url = new URL(response.url());
@@ -253,8 +258,9 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
             __vite_plugin_react_preamble_installed__: true,
         });
         /**
-         * 从 Vite 实际转换结果取得浏览器模块地址，确保测试根节点与产品组件共用同一 React 和 Monaco 实例；这里只解析依
-         * 赖地址，不把源码字符串当成产品行为通过的依据。
+         * Obtain the browser module address from Vite's actual transform result, ensuring the test root and
+         * product components share the same React and Monaco instance; here only dependency addresses are
+         * resolved, and source strings are not used as proof of product behavior.
          */
         const source = await (await fetch("/src/features/resources/Monaco.tsx")).text();
         const reactPath = source.match(/from "([^"\n]+\/react\.js[^"\n]*)"/)?.[1];
@@ -348,7 +354,8 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
             },
         };
     });
-    // Monaco 的浏览器平台判断使用用户代理信息，光标和撤销仍由对应平台的原生键盘快捷键触发。
+    // Monaco's browser platform detection uses user-agent information; cursor and undo are still triggered by
+    // the corresponding platform's native keyboard shortcuts.
     const mac = await page.evaluate(() => navigator.userAgent.includes("Macintosh"));
     const bufferEnd = mac ? "Meta+ArrowDown" : "Control+End";
     const undo = mac ? "Meta+z" : "Control+z";
@@ -361,8 +368,9 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
     await input.pressSequentially(" beta");
     await expect.poll(() => page.evaluate(() => window.resourceEditor.model.getValue())).toBe("alpha beta");
     /**
-     * 使用编辑器公开的撤销边界固定已经通过真实键盘输入形成的早期状态，避免假设浏览器逐键事件如何合并；后续撤销必须返回
-     * 这个已观察到的内容，而不能手动设置模型来制造成功。
+     * Fix the early state already formed through real keyboard input using the editor's public undo boundary,
+     * avoiding assumptions about how the browser merges per-key events; later undo must return to this observed
+     * content rather than manually setting the model to fabricate success.
      */
     const selection = await page.evaluate(() => {
         const probe = window.resourceEditor;

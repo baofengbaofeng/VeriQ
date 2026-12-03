@@ -1,6 +1,8 @@
 /**
- * 旧 Cookie 文件必须在持久 Session 打开前经用户明确确认退役，避免仅启用 fuse 后把未重写的 SQLite 明文历史当作已加密；
- * 非秘密重置日志保留中断恢复事实，删除仅限本应用分区的两个已知布局及四个固定成员。
+ * Legacy Cookie files must be explicitly confirmed for retirement by the user before a persistent Session opens,
+ * preventing un-rewritten SQLite plaintext history from being treated as encrypted merely because the fuse is enabled;
+ * the non-secret reset log preserves interrupted-recovery facts, and deletion is limited to the two known layouts and
+ * four fixed members of this application's partition.
  */
 import { constants } from "node:fs";
 import { open, unlink, type FileHandle } from "node:fs/promises";
@@ -12,8 +14,10 @@ const limit = 64 * 1024 * 1024;
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === "ENOENT";
 
 /**
- * Linux 逐级打开并持有真实父目录描述符，文件只核验类型、拥有者、权限和大小而不读取 Cookie 内容；
- * Windows 与 Darwin 交给同等固定用途原生操作，真正不存在才返回 false，符号链接、公开对象与未知失败都不能略过。
+ * Linux opens and holds real parent directory descriptors level by level, and files are checked only for type, owner,
+ * permissions, and size without reading Cookie contents; Windows and Darwin use equally fixed-purpose native
+ * operations, returning false only when truly absent, and symbolic links, public objects, and unknown failures cannot
+ * be skipped.
  */
 async function member(directory: string, name: string, retire: boolean): Promise<boolean> {
     if (!names.includes(name)) throw new Error("COOKIE_MEMBER_INVALID");
@@ -63,9 +67,10 @@ async function member(directory: string, name: string, retire: boolean): Promise
 }
 
 /**
- * 调用方已验证当前运行二进制 fuse 和 OS 提供者并持有 Electron 单实例所有权，才可准备该档案 Cookie 分区；旧状态需要明确
- * 同意重新登录，已记录的重置可继续完成，完成标记不声称介质擦除或跨任意降级版本的保护
- * 。
+ * Only after the caller has verified the running binary's fuse and OS provider and holds Electron single-instance
+ * ownership may the profile's Cookie partition be prepared; legacy state requires explicit consent to sign in again,
+ * a recorded reset can continue to completion, and the completion marker does not claim media erasure or protection
+ * across arbitrary downgrade versions.
  */
 export async function prepareCookieStorage(
     profile: string,

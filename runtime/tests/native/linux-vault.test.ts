@@ -1,6 +1,8 @@
 /**
- * 真实 Linux 保险库验收只启动本次自有总线与非空密码的合成 keyring，所有请求经过正式库存辅助程序；每个守护进程保留创建
- * 身份并在失败路径清理，结果不冒充正常用户登录会话或正式无人值守解锁策略。
+ * Real Linux vault acceptance launches only this run's owned bus and a synthetic keyring with a non-empty password,
+ * and all requests go through the formal inventory helper; every daemon keeps its creation identity and is cleaned
+ * up on failure paths, and the result does not pose as a normal user login session or a formal unattended unlock
+ * policy.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -32,8 +34,9 @@ type Owned = {
 type VerifiedOwned = Owned & { identity: Identity };
 
 /**
- * 进程身份同时记录内核启动时刻与实际执行文件，后续清理必须重核这两个事实才发信号；单独 PID 存在或进程名称相同不能证明
- * 仍是本测试创建的守护进程，更不能授权终止登录会话中的其他服务。
+ * Process identity records both the kernel start time and the actual executable, and later cleanup must re-verify
+ * both facts before signaling; a mere PID existence or matching process name does not prove it is still the daemon
+ * created by this test, much less authorize termination of other services in the login session.
  */
 async function identity(pid: number): Promise<Identity> {
     const value = await readFile(`/proc/${pid}/stat`, "utf8");
@@ -56,8 +59,9 @@ async function until(check: () => Promise<boolean>, timeout = 5000) {
 }
 
 /**
- * 正式消费者组合在同一自有 Secret Service 会话中使用完整发行能力构造后端，迁移和重启读回经过真实 helper；合成值仅用于
- * 确认磁盘没有明文，日志只记录是否成功及生命周期，不打印业务值或系统密钥。
+ * Formal consumers combine in the same owned Secret Service session to construct a backend with full distribution
+ * capability, and migration and restart readback go through the real helper; synthetic values only confirm that no
+ * plaintext is on disk, and logs record only success and lifecycle without printing business values or system keys.
  */
 test("real private Secret Service lifecycle, prompt refusal and owned helper termination", async (t) => {
     assert.equal(process.platform, "linux");
@@ -114,8 +118,10 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
         );
 
     /**
-     * 夹具只记录实际创建进程的内核身份与有界非秘密输出，总线地址可用于本次私有会话但密码永不进入参数或证据；普通停止先
-     * 请求退出再有限升级，只有真实 exit 事件才能记为清理完成。
+     * The fixture records only the kernel identity and bounded non-secret output of the process it actually created;
+     * the bus address may be used for this private session, but the password never enters arguments or evidence. An
+     * ordinary stop first requests exit and then escalates in a bounded way, and cleanup is complete only on a real
+     * exit event.
      */
     const start = async (file: string, args: string[]): Promise<VerifiedOwned> => {
         const child = spawn(file, args, { env, stdio: ["pipe", "pipe", "pipe"] });
@@ -170,8 +176,10 @@ test("real private Secret Service lifecycle, prompt refusal and owned helper ter
             return owned as VerifiedOwned;
         } catch (error) {
             /**
-             * 子进程一经创建就先保留真实 ChildProcess 所有权，身份捕获或登记失败时只能关闭这一个新取得的句柄并等待实际
-             * 退出；未知身份不得伪造到兜底登记中，也不能在异常路径留下无法追踪的活进程。
+             * Immediately after creation, the child process retains real ChildProcess ownership; if identity capture
+             * or registration fails, only this newly acquired handle may be closed and waited on for an actual exit,
+             * and an unknown identity must not be forged into a fallback registration or leave an untracked live
+             * process on an exception path.
              */
             owned.acquisitionFailed = true;
             if (!owned.exited) {

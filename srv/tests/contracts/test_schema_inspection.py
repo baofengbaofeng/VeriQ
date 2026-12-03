@@ -1,26 +1,41 @@
-"""验证结构指纹对注释、复合关系位置和触发器执行环境的未知变动敏感，且不依赖库内业务行。"""
+"""Verify that the structure fingerprint is sensitive to unknown changes in comments, composite-relation position.
+
+Trigger execution environment, without depending on business rows in the database.
+"""
 
 from srv.persistence import schema_inspection as inspection
 
 
 class MetadataCursor:
-    """提供批量元数据查询的固定返回值，使结构签名测试完全独立于连接和具体的 MySQL 进程。"""
+    """Provide fixed return values for batch metadata queries.
+
+    Structure-signature tests are then fully independent of connections and a specific MySQL process.
+    """
 
     def __init__(self):
         self.rows = ()
         self.values = {}
 
     def execute(self, query):
-        """以生产查询为键选择对应的元数据，保留复合关系按数据库返回的已排序成员。"""
+        """Select the corresponding metadata using the production query as the key.
+
+        Preserve composite relations' database-returned sorted members.
+        """
         self.rows = self.values.get(query, ())
 
     def fetchall(self):
-        """一次返回完整对象元数据，模拟生产签名读取对当前游标的读取方式。"""
+        """Return complete object metadata at once.
+
+        This simulates how production signature reads consume the current cursor.
+        """
         return self.rows
 
 
 def test_shape_fingerprint_covers_comments_and_composite_order():
-    """验证改变列注释或复合外键成员顺序都会使指纹不同，以免门禁只核对列及约束名称。"""
+    """Verify that changing a column comment or the member order of a composite foreign key changes the fingerprint.
+
+    The gate does not check only column and constraint names.
+    """
     cursor = MetadataCursor()
     table = "veriq_example"
     columns = inspection._SHAPE_QUERIES["columns"]
@@ -57,7 +72,10 @@ def test_shape_fingerprint_covers_comments_and_composite_order():
 
 
 def test_trigger_fingerprint_covers_action_order_and_sql_mode():
-    """相同的表、时点和正文仍须保留触发器执行次序及 SQL 模式，改变其一即可识别漂移。"""
+    """The same table, timing, and body must still preserve trigger execution order and SQL mode.
+
+    Changing either one identifies drift.
+    """
     cursor = MetadataCursor()
     statement = (
         "trg_catalog_ai",

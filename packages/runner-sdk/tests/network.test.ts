@@ -27,8 +27,9 @@ beforeAll(async () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     browser = await chromium.launch({
-        // 测试默认交由已锁定 Playwright 选择匹配浏览器，仅当操作员明确指定路径时覆盖；系统安装的 Chromium
-        // 不能成为未记录的正式门禁输入。
+        // The test by default lets the locked Playwright choose a matching browser, overriding only when the operator
+        // explicitly specifies a path; a system-installed Chromium
+        // must not become an unrecorded official gate input.
         ...(process.env.VERIQ_TEST_CHROMIUM ? { executablePath: process.env.VERIQ_TEST_CHROMIUM } : {}),
         headless: true,
         args: ["--no-sandbox"],
@@ -111,7 +112,8 @@ it.each([
             { page, apiBaseURL: origin, allowedOrigins: [origin], registry },
         );
         try {
-            // 在同一次浏览器动作中发出全部候选；前一个响应的耗时不应决定下一个请求能否进入固定窗口。
+            // Send all candidates in the same browser action; the latency of the previous response should not decide
+            // whether the next request can enter the fixed window.
             await page.evaluate(async (bodies) => {
                 await Promise.all(bodies.map((body) => fetch("/save", { method: "POST", body: JSON.stringify(body) })));
             }, bodies);
@@ -151,7 +153,8 @@ it("proves zero matches over a fixed window without requiring a first response",
         const result = await h.finalize();
         expect(result.matchedCount).toBe(0);
         expect(result.durationMs).toBeGreaterThanOrEqual(100);
-        // 窗口结束后维持监听并等待 Playwright 交付同路径请求，再核对它不会改变计数。
+        // Keep listening after the window ends and wait for Playwright to deliver a same-path request, then verify it
+        // does not change the count.
         await Promise.all([page.waitForRequest(origin + "/never"), page.evaluate(() => fetch("/never"))]);
         expect((await h.finalize()).matchedCount).toBe(0);
     } finally {

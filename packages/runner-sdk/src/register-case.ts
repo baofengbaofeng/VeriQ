@@ -1,5 +1,6 @@
 /**
- * 本文件注册并执行整案：注入凭证/夹具/生命周期：编排准备清理与取消并产出 CaseResult（register-case）。
+ * This file registers and executes the whole case: injects credentials/fixtures/lifecycle: orchestrates prepare and
+ * cleanup and cancellation and produces CaseResult (register-case).
  */
 
 import { connectedDatasetResolver, type HttpDatasetReader } from "./datasets.js";
@@ -32,7 +33,8 @@ import { executeStep, skipStep } from "./execute-step.js";
 const fixtureSchemas = new Ajv2020({ strict: false, allErrors: true });
 addFormats.default(fixtureSchemas);
 /**
- * 公开接口 CredentialProvider 定义按钉选引用解析密钥的注入缝：SDK 自身不假装解析凭证（CredentialProvider）。
+ * Public interface CredentialProvider defines the injection seam for resolving secrets by pinned reference: the SDK
+ * itself does not pretend to resolve credentials (CredentialProvider).
  */
 export interface CredentialProvider {
     resolve(
@@ -41,7 +43,8 @@ export interface CredentialProvider {
     ): Promise<JsonValue>;
 }
 /**
- * 公开接口 FixtureServiceContext 描述夹具服务调用时可见的执行与凭证上下文（FixtureServiceContext）。
+ * Public interface FixtureServiceContext describes the execution and credential context visible when calling fixture
+ * services (FixtureServiceContext).
  */
 export interface FixtureServiceContext {
     execution: Pick<
@@ -56,7 +59,8 @@ export interface FixtureServiceContext {
     protect?: (value: JsonValue) => void;
 }
 /**
- * 公开接口 LifecycleContext 提供认证/准备阶段所需的 page、execution、signal 与可选 credentials。
+ * Public interface LifecycleContext provides the page, execution, signal, and optional credentials needed by the
+ * authentication/preparation phase.
  */
 export interface LifecycleContext extends FixtureServiceContext {
     page: Page;
@@ -69,7 +73,7 @@ export interface LifecycleContext extends FixtureServiceContext {
     onSsoOriginDenied?: () => void;
 }
 /**
- * 公开接口 LifecycleProvider 定义 authenticate 等生命周期钩子：必须返回非空 identityId。
+ * Public interface LifecycleProvider defines lifecycle hooks such as authenticate: must return a non-empty identityId.
  */
 export interface LifecycleProvider {
     dispose?(context: LifecycleContext): Promise<void>;
@@ -81,7 +85,8 @@ export interface LifecycleProvider {
     cleanup?(fixture: FixtureV1, token: JsonValue | undefined, context: LifecycleContext): Promise<void>;
 }
 /**
- * 公开接口 CaseResult 汇总整案业务结局与 cleanupStatus：供事件上报与完成清单使用（CaseResult）。
+ * Public interface CaseResult aggregates the whole case's business outcome and cleanupStatus: for event reporting and
+ * completion manifests (CaseResult).
  */
 export interface CaseResult {
     retrySafety?: RetrySafety;
@@ -94,18 +99,22 @@ export interface CaseResult {
     authentication?: BrowserSsoResultV1;
 }
 /**
- * 公开类型 SdkEvent 为整案执行过程中向上层报告的实时事件联合类型，专用于 SdkEvent 路径（CANCELLED）。
+ * Public type SdkEvent is the union of real-time events reported upward during whole-case execution, dedicated to the
+ * SdkEvent path (CANCELLED).
  */
 export type SdkEvent = { type: "STEP_FINISHED"; step: StepResult } | { type: "CASE_FINISHED"; result: CaseResult };
 /**
- * 公开接口 ExecutionOptions 配置 executeCase 的上下文提供者、信号、事件回调与预算相关选项。
+ * Public interface ExecutionOptions configures the context provider, signal, event callbacks, and budget-related
+ * options for executeCase.
  */
 export interface ExecutionOptions {
     datasetProtected?: boolean;
     readHttpDataset?: HttpDatasetReader;
     /**
-     * 可信回调负责关闭业务 BrowserContext，已有观察器始终结算，标记可能写入时优先返回 WRITE_POSSIBLE。
-     * 只有回调成功、观察到上下文关闭且未标记可能写入时，才返回 READ_ONLY_OBSERVED。
+     * The trusted callback is responsible for closing the business BrowserContext; existing observers are always
+     * settled, and WRITE_POSSIBLE is returned first if marked as a possible write.
+     * Only when the callback succeeds, the context is observed closed, and no possible write is marked is
+     * READ_ONLY_OBSERVED returned.
      */
     finalizeExecution?: (context: import("@playwright/test").BrowserContext) => Promise<void>;
     page: Page;
@@ -115,13 +124,15 @@ export interface ExecutionOptions {
     credentials?: CredentialProvider;
     signal?: AbortSignal;
     /**
-     * 独立传递运行时清理授权信号，即使仍在用户取消的清理宽限期内，租约失效也必须立即中断清理阶段。
+     * Passes the runtime cleanup authorization signal independently; even within the cleanup grace period after user
+     * cancellation, lease invalidation must interrupt the cleanup phase immediately.
      */
     cleanupSignal?: AbortSignal;
     files?: StepContextOptions["files"];
     downloads?: StepContextOptions["downloads"];
     /**
-     * 捕获到的下载文件由可信受限制品接收器处理，普通报告和事件回调收到的脱敏投影会移除原始路径。
+     * Captured download files are handled by the trusted restricted artifact receiver; the redacted projection
+     * received by ordinary reports and event callbacks removes the original path.
      */
     restrictedEvidence?: (evidence: RestrictedEvidence) => Promise<void>;
     onEvent?: (
@@ -158,7 +169,8 @@ async function bounded<T>(run: (signal: AbortSignal) => Promise<T>, ms: number, 
     }
 }
 /**
- * 公开函数 executeCase 按编译用例执行准备、步骤、清理全流程：取消与失败仍尽量做 cleanup：返回 CaseResult。
+ * Public function executeCase executes the full prepare, step, and cleanup flow according to the compiled case: still
+ * attempts cleanup on cancellation and failure: returns CaseResult.
  */
 export async function executeCase(
     plan: CompiledCase,
@@ -525,19 +537,21 @@ export async function executeCase(
     return evidence.redactProtocol(result as unknown as JsonValue) as unknown as CaseResult;
 }
 /**
- * 公开类型 ExecutionContextProvider 是创建浏览器上下文与生命周期依赖的工厂函数类型（ExecutionContextProvider/EXECUTION
- * _CONTEXT_PROVIDER_REQUIRED）。
+ * Public type ExecutionContextProvider is the factory function type for creating browser contexts and lifecycle
+ * dependencies (ExecutionContextProvider/EXECUTION_CONTEXT_PROVIDER_REQUIRED).
  */
 export type ExecutionContextProvider = (info: TestInfo) => Promise<Omit<ExecutionOptions, "page">>;
 let provider: ExecutionContextProvider | undefined;
 /**
- * 公开函数 configureExecution 为后续 registerCase 配置默认 ExecutionContextProvider。测试可替换。
+ * Public function configureExecution configures the default ExecutionContextProvider for subsequent registerCase
+ * calls. Tests may replace it.
  */
 export function configureExecution(contextProvider: ExecutionContextProvider): void {
     provider = contextProvider;
 }
 /**
- * 公开函数 registerCase 把编译用例登记为可被 Playwright 调度的测试入口：实际执行委托 executeCase。
+ * Public function registerCase registers the compiled case as a test entry schedulable by Playwright: actual
+ * execution delegates to executeCase.
  */
 export function registerCase(plan: CompiledCase, source: AssetSnapshotV1 | ConnectedSourceSnapshotV2): void {
     test.describe(plan.caseVersionId, () => {

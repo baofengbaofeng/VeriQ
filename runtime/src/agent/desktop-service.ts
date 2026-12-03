@@ -44,8 +44,9 @@ type CachedBundle = {
     debug: boolean;
 };
 /**
- * 后台启动配置由可信桌面入口或安装包提供，包含固定引擎与浏览器路径而不接受渲染端文件参数；控制 Origin 必须与现有设备登
- * 记匹配，防止切换平台时误送设备凭证。
+ * The background startup configuration is provided by the trusted desktop entry or installation package, contains
+ * fixed engine and browser paths, and accepts no renderer file parameters; the control Origin must match the existing
+ * device enrollment, preventing device credentials from being sent to the wrong platform after a switch.
  */
 export interface AgentConfiguration {
     origin: string;
@@ -55,8 +56,9 @@ export interface AgentConfiguration {
     browserMode?: BrowserMode;
     headedExecutable?: string;
     /**
-     * 正式安装由 main 写入唯一 Runtime 资源根，Agent 启动及准备执行时重新验证该目录；renderer 和签名业务包不能传入此字
-     * 段，开发配置没有该字段时保持已有独立工具路径。
+     * The formal installation writes a single Runtime resource root through main, and the Agent re-validates that
+     * directory at startup and when preparing execution; the renderer and signed business packages cannot supply this
+     * field, and a development configuration without it keeps the existing standalone tool paths.
      */
     distributionRoot?: string;
 }
@@ -73,8 +75,9 @@ const failure = (error: unknown) =>
     error instanceof Error && /^[A-Z_]{1,80}$/.test(error.message) ? error.message : "LOCAL_OPERATION_FAILED";
 
 /**
- * 桌面后台是已有 Runtime 的本机操作入口，执行、验签、持久化和回传都委托原实现；进程不依赖 Electron 生命周期，状态只返
- * 回无密钥摘要与明确的活动占用事实。
+ * The desktop background is the local operation entry of the existing Runtime; execution, signature verification,
+ * persistence, and reporting all delegate to the original implementation; the process does not depend on the Electron
+ * lifecycle, and status returns only secret-free summaries and explicit active-occupancy facts.
  */
 export class DesktopAgent {
     private readonly device: DeviceStore;
@@ -105,18 +108,27 @@ export class DesktopAgent {
     >();
 
     /**
-     * 后台对象把设备登记、签发者信任、本机凭证与离线执行状态分别绑定到同一私有档案，而执行状态使用独立子目录；初始化只
-     * 建立这些依赖和浏览器探测，不在构造函数中领取远程任务或运行签名包。控制 Origin
-     * 在接触任何持久设备资料前经过 Runtime 的既有地址校验。浏览器探测 Promise 在实例创建时启动，后续状态请求复用同一安
-     * 装能力事实。可见与无头探测使用两个明确配置的路径，不把 UI Chromium 当作测试浏览器。
-     * 设备存储持有长期设备身份，普通员工 Cookie 从未进入此对象。信任存储负责签发者公钥及撤销语义，不依赖资源包自报的信
-     * 任状态。凭证存储的解析接口只供执行器消费，桌面状态不包含明文值。offline 子目录存放本机
-     * SQLite、拥有者状态、工作目录和执行证据。在线 Agent 工作目录在需要领取任务时单独创建，避免混淆两种运行归属。构造
-     * 成功不代表发行或浏览器已通过自检，启动命令仍需各自验证。构造函数不发送注册请求，
-     * 失败重启不能悄悄产生额外设备身份。选定 Workspace 从经过范围检查的持久选择或设备登记恢复。执行与在线领取的
-     * Promise 是进程内所有权，不从 renderer 提交的状态重建。启动门闩覆盖异步准备窗口，运行
-     * Promise 则覆盖已经交给 Runtime 的任务。两者分开使取消启动不需要伪造一个尚未存在的 Run 标识。查看器集合只管理独立
-     * 证据服务，不计入业务执行器的 Run 槽位。
+     * The background object binds device enrollment, issuer trust, local credentials, and offline execution state to
+     * the same private profile, while execution state uses an independent subdirectory; initialization only establishes
+     * these dependencies and the browser probe, and does not claim remote tasks or run signed packages in the
+     * constructor. The control Origin goes through Runtime's existing address validation before touching any persistent
+     * device material. The browser probe Promise starts when the instance is created, and later status requests reuse
+     * the same installed-capability facts. Visible and headless probes use two explicitly configured paths and do not
+     * treat the UI Chromium as the test browser.
+     * The device store holds the long-term device identity, and ordinary employee cookies never enter this object. The
+     * trust store handles issuer public keys and revocation semantics and does not rely on the trust state a resource
+     * package reports about itself. The credential store's resolution interface is consumed only by the executor, and
+     * desktop status contains no plaintext value. The offline subdirectory holds the local SQLite database, owner
+     * state, work directory, and execution evidence. The online Agent work directory is created separately when tasks
+     * need to be claimed, avoiding confusion between the two kinds of run ownership. A successful construction does not
+     * mean the release or browser has passed self-check, and startup commands still verify each separately. The
+     * constructor sends no enrollment request, and a failed restart cannot silently produce an extra device identity.
+     * The selected Workspace is restored from a range-checked persistent selection or device enrollment. The execution
+     * and online-claim Promises are in-process ownership and are not rebuilt from state submitted by the renderer. The
+     * startup latch covers the asynchronous preparation window, while the run Promise covers the task already handed to
+     * Runtime. Keeping them separate means canceling startup need not fake a Run identifier that does not yet exist.
+     * The viewer collection manages only independent evidence services and does not count toward the business
+     * executor's Run slots.
      */
     constructor(
         readonly root: string,
@@ -136,11 +148,15 @@ export class DesktopAgent {
     }
 
     /**
-     * 资源包目录索引只是界面可列举的缓存元数据，不是签名或执行授权证明；索引缺失表示空缓存，其它读取错误必须上报，防止
-     * 损坏的本机状态被静默覆盖成一个看似干净的新档案。列表持久化只包含标识、Workspace、引擎版本、时间和
-     * DEBUG 标记。不保存设备令牌、业务凭证或指向任意外部文件的读取能力。真正选包时会再次核验安装目录内容，不能仅凭此列
-     * 表启动执行。ENOENT 是首次使用的正常情况，权限和解析错误不是。返回的数组不被调用方原地修改，
-     * 更新通过私有配置原子写入完成。目录列表允许不同 Workspace 的本机缓存并存，但读取内容必须先选定对应空间。
+     * The resource package directory index is only cache metadata the UI can enumerate, not proof of signature or
+     * execution authorization; a missing index means an empty cache, and other read errors must be reported,
+     * preventing a corrupted local state from being silently overwritten into an apparently clean new profile.
+     * The list persists only identifiers, Workspace, engine version, time, and the DEBUG marker. It stores no device
+     * token, business credential, or read capability pointing to an arbitrary external file. Selecting a package
+     * re-verifies the installation directory content and cannot start execution from this list alone. ENOENT is the
+     * normal first-use case; permission and parse errors are not. The returned array is not modified in place by the
+     * caller; updates are done through atomic private configuration writes. The directory list allows local caches of
+     * different Workspaces to coexist, but reading content must first select the corresponding space.
      */
     private async catalog(): Promise<CachedBundle[]> {
         try {
@@ -152,14 +168,18 @@ export class DesktopAgent {
     }
 
     /**
-     * 读取缓存内容必须同时匹配调用者提供的合法包标识与后台当前选定 Workspace，随后重新核验安装内容；从列表里找到一个条
-     * 目只建立候选关系，不能绕过签名、撤销或 DEBUG 策略。调用者先用 id 校验器规范检查包 UUID，
-     * 不能把路径字符串送入此处。匹配失败统一返回 BUNDLE_WORKSPACE_MISMATCH，避免提供跨空间内容。目录由私有 root、固定
-     * bundles 段和已校验 UUID 组成。签发者信任来自本机
-     * TrustStore，而不是条目的显示字段。条目的 debug 决定是否接受明确标记的调试包，不把调试包当正式批准包。
-     * reverifyInstalled 复用 Runtime 的库存、路径、哈希和签名检查。返回的
-     * checked 是实际已核验内容，后续投影从它构造。目录路径只在 Node 内流转，renderer 得到的是受限资源标识与文本。离线
-     * 签名有效不表示知道实时撤销状态，报告仍保留原有未知撤销语义。
+     * Reading cached content must simultaneously match a valid package identifier supplied by the caller and the
+     * background's currently selected Workspace, then re-verify the installation content; finding an entry in the
+     * list only establishes a candidate relationship and cannot bypass signature, revocation, or DEBUG policy. The
+     * caller first checks the package UUID with the id validator and cannot pass a path string here. A failed match
+     * uniformly returns BUNDLE_WORKSPACE_MISMATCH, avoiding offering cross-space content. The directory consists of
+     * the private root, the fixed bundles segment, and the validated UUID. Issuer trust comes from the local
+     * TrustStore rather than the entry's display fields. The entry's debug decides whether an explicitly marked
+     * debug package is accepted, and a debug package is not treated as a formally approved package. reverifyInstalled
+     * reuses Runtime's inventory, path, hash, and signature checks. The returned checked value is the content actually
+     * verified, and later projections are built from it. The directory path flows only inside Node, and the renderer
+     * receives restricted resource identifiers and text. A valid offline signature does not mean the live revocation
+     * state is known, and reports still keep the original unknown-revocation semantics.
      */
     private async selected(bundleId: string) {
         if (this.transition?.operation === "pruneCache") throw new Error("LOCAL_CACHE_MAINTENANCE_BUSY");
@@ -176,9 +196,10 @@ export class DesktopAgent {
                 debug: item.debug,
             });
             /**
-             * 只有实际通过签名及库存重验的资源访问才刷新 SQLite 生命周期，不能根据 renderer 选择或磁盘 mtime 让旧缓存
-             * 获得伪造年龄；读计数覆盖此事务，清理门闩不会在验签读取与访问登记之间删除同
-             * 一资源。
+             * Only resource access that actually passes signature and inventory re-verification refreshes the SQLite
+             * lifecycle; a renderer selection or disk mtime cannot give an old cache a forged age; the read count
+             * covers this transaction, and the cleanup latch does not delete the same resource between the
+             * signature-verifying read and the access registration.
              */
             const store = await LocalStore.open(this.executionRoot);
             try {
@@ -193,12 +214,16 @@ export class DesktopAgent {
     }
 
     /**
-     * 设备登记中的控制 Origin 与 Workspace 是下载和回传的认证目的地，必须与后台启动配置和当前本机选择同时一致；签名资
-     * 源中的业务 URL 或员工刚登录的平台会话不能改变设备令牌的发送范围。每次调用重新读取
-     * DeviceStore，解绑后不能继续使用先前缓存的令牌。配置 Origin 比较避免更换控制平台后误用旧设备身份。Workspace 比较
-     * 避免拿一个空间的设备访问另一个空间的包或导入。失败发生在构造带认证的网络请求之前。
-     * 该结果只供后台内部调用，不作为公开 status 的返回对象。状态页需要的设备 id 和 Workspace 会另外显式投影。离线执行
-     * 也使用登记的设备 id 标记来源，但不将设备 token 写入测试子进程。
+     * The control Origin and Workspace in the device enrollment are the authenticated destinations for downloads and
+     * reporting, and must simultaneously match the background startup configuration and the current local selection; a
+     * business URL in signed resources or a platform session the employee just logged into cannot change the scope in
+     * which the device token is sent. Each call re-reads DeviceStore, and after unbinding the previously cached token
+     * cannot continue to be used. The configuration Origin comparison avoids misusing an old device identity after
+     * changing the control platform. The Workspace comparison avoids using a device from one space to access another
+     * space's package or import. The failure occurs before constructing an authenticated network request. This result
+     * is only for internal calls by the background and is not the object returned by the public status. The device id
+     * and Workspace needed by the status page are projected separately and explicitly. Offline execution also uses the
+     * enrolled device id to mark the source but does not write the device token into the test subprocess.
      */
     private async deviceConfig() {
         const config = await this.device.load();
@@ -208,9 +233,10 @@ export class DesktopAgent {
     }
 
     /**
-     * 设备缺席只接受当前存储路径的明确事实，保险库事务已有专用缺登记标识而后端系统错误不具备此含义；源码文件模式保留精
-     * 确 device.json 的缺文件以及 Windows 既有有限原生缺路径合同，避免未知 ENOENT
-     * 放开绑定与控制源保护。
+     * Device absence accepts only the explicit fact of the current storage path; the vault transaction already has a
+     * dedicated missing-enrollment marker, whereas a backend system error does not carry that meaning; the source file
+     * mode keeps the precise missing-file case of device.json and Windows' existing bounded native missing-path
+     * contract, avoiding unknown ENOENT widening the binding and control-origin protection.
      */
     private deviceNotEnrolled(error: unknown): boolean {
         if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) return false;
@@ -225,20 +251,28 @@ export class DesktopAgent {
     }
 
     /**
-     * 状态接口读取真实持久拥有者、历史和当前进程句柄，而不以界面忙碌状态推测执行是否结束；即使另一个请求停在签名包准备
-     * 阶段，本方法也应独立返回可观察的准备标识和取消状态。每次状态读取独立打开 LocalStore，并在
-     * finally 中关闭 SQLite 句柄。活动拥有者来自数据库，UI 崩溃后仍可恢复同一个 Run 和 Attempt。缺少活动拥有者时返回
-     * null，不构造占位 Run 或声称已经停止。在线标志来自当前领取循环
-     * Promise，不能由 renderer 写入。准备状态的 id 是控制操作标识，类型上与 Run 字段分开。准备状态只公开 run 和
-     * onlineStart，普通目录读写不冒充任务。cancelling
-     * 来自该预留控制器的真实 AbortSignal。它表示取消已经请求，不能替代 Runtime 的 processStopped 回执。设备存储不存在
-     * 时允许未绑定状态，其它读取失败不会被伪装成未绑定。恢复的 Workspace
-     * 必须仍属于设备或实际缓存列表。无法恢复旧选择时优先使用当前设备登记的 Workspace。历史查询限制为最近一百条，防止状
-     * 态轮询返回无界数据。历史只查询当前选定 Workspace，不混合其它空间的 Run。
-     * 上传错误保留稳定代码，使 UI 能显示待回传并提供显式重试。浏览器版本来源是实际安装探测，源码版本或窗口 User-Agent
-     * 都不能替代它。Node 版本与 pid 来自本进程，用于证明执行后台独立于 Electron。
-     * 错误摘要只保留白名单形式的稳定代码，不向页面泄露路径或凭证。状态不会自动拉起新的 Agent，也不会因读取历史而启动在
-     * 线领取。普通员工登出不改变设备字段，本地执行与普通 Cookie 生命周期相互独立。
+     * The status interface reads the real persistent owner, history, and current process handles instead of
+     * inferring from a UI busy state whether execution has finished; even if another request is stuck at the signed
+     * package preparation stage, this method should independently return an observable preparation identifier and
+     * cancellation state. Each status read opens LocalStore independently and closes the SQLite handle in finally.
+     * The active owner comes from the database, so the same Run and Attempt can be recovered after a UI crash. When
+     * there is no active owner it returns null, without constructing a placeholder Run or claiming it has stopped.
+     * The online flag comes from the current claim loop Promise and cannot be written by the renderer. The
+     * preparation-state id is a control-operation identifier, distinct in type from Run fields. The preparation state
+     * exposes only run and onlineStart, and ordinary directory reads and writes do not impersonate a task. cancelling
+     * comes from that reserved controller's real AbortSignal. It means cancellation has been requested and cannot
+     * replace Runtime's processStopped receipt. A missing device store permits an unbound state, while other read
+     * failures are not disguised as unbound. The recovered Workspace must still belong to the device or the actual
+     * cache list. When the old selection cannot be recovered, prefer the Workspace enrolled for the current device.
+     * History queries are limited to the latest one hundred entries, preventing status polling from returning
+     * unbounded data. History queries only the currently selected Workspace and does not mix Runs from other spaces.
+     * Upload errors keep stable codes so the UI can show pending reporting and offer an explicit retry. The browser
+     * version source is the actual installation probe, and a source version or window User-Agent cannot substitute
+     * for it. The Node version and pid come from this process and prove the execution background is independent of
+     * Electron. The error summary keeps only allowlist-style stable codes and does not leak paths or credentials to
+     * the page. Status does not automatically launch a new Agent, nor start online claiming because history is being
+     * read. Ordinary employee logout does not change device fields, and local execution and the ordinary cookie
+     * lifecycle are independent of each other.
      */
     private async state() {
         const store = await LocalStore.open(this.executionRoot);
@@ -250,8 +284,10 @@ export class DesktopAgent {
                 device = { id: config.runnerId, workspaceId: config.workspaceId };
             } catch (error) {
                 /**
-                 * 后台已能响应 IPC 并不代表凭据可用，锁定、旧格式与损坏只投影为有限失败状态；这里只处理设备读取，
-                 * SQLite、历史和缓存错误继续抛出，显式凭据操作仍由原 Runtime 约束执行。
+                 * A background that can already respond to IPC does not mean credentials are available; a lock, an old
+                 * format, or corruption is projected only as a bounded failure state. Only device reads are handled
+                 * here; SQLite, history, and cache errors continue to be thrown, and explicit credential operations are
+                 * still constrained and executed by the original Runtime.
                  */
                 if (!this.deviceNotEnrolled(error)) credentialError = credentialIssue(error);
             }
@@ -300,8 +336,9 @@ export class DesktopAgent {
     }
 
     /**
-     * 每个本机命令先拒绝未知字段并验证作用域，路径始终由配置根和已登记 UUID 构造；renderer 即使绕过静态类型，也不能调
-     * 用任意进程、文件或替换控制服务器。
+     * Every local command first rejects unknown fields and validates its scope; the path is always constructed from the
+     * configuration root and the registered UUID; even if the renderer bypasses static types, it cannot invoke an
+     * arbitrary process, file, or replacement control server.
      */
     async dispatch(input: unknown): Promise<unknown> {
         const message = commandObject(input);
@@ -349,8 +386,10 @@ export class DesktopAgent {
         if (!Object.hasOwn(permitted, operation)) throw new Error("AGENT_OPERATION_DENIED");
         commandObject(message, ["operation", ...permitted[operation]!]);
         /**
-         * 清理事务拥有 SQLite 写锁时状态接口不得新开同步写连接阻塞整个 Agent 事件循环，直接返回有限忙碌分类供宿主呈现
-         * ；这不是空历史或后台已经退出，窗口重开后也不会因此取消原来的持久维护。
+         * When the cleanup transaction holds the SQLite write lock, the status interface must not open a new
+         * synchronous write connection and block the whole Agent event loop; it returns a bounded busy classification
+         * directly for the host to present; this is not an empty history or a background that has exited, and
+         * reopening the window does not cancel the original persistent maintenance.
          */
         if (operation === "status" && this.transition?.operation === "pruneCache")
             throw new Error("LOCAL_CACHE_MAINTENANCE_BUSY");
@@ -398,13 +437,18 @@ export class DesktopAgent {
     }
 
     /**
-     * 已经通过操作白名单的请求在这里进入具体 Runtime 适配分支，启动控制器只属于该次已预留操作；每个分支仍验证自己的字
-     * 段、当前空间与资源归属，不能把统一派发校验当作业务授权已完成。私有目录创建发生在门闩预留之后，
-     * 文件系统等待不会给第二个启动留下空闲窗口。开始处理前检查取消信号，已经取消的排队准备不继续做业务工作。只读请求可
-     * 以没有 startup 控制器，并与执行准备并发。受保护的变更在 dispatch 中同步预留，execute
-     * 不建立第二条无界等待队列。所有异常回到同一个调用方，Node broker 再将不稳定异常转换成稳定错误码。本方法不接受任意
-     * 命令名、HTTP 路径或进程参数。下载与回传委托成熟 Runtime 接口，
-     * 不能通过本地适配绕过发行或设备检查。状态切换的副作用按各分支完成，不把 socket 回执丢失当作操作回滚。
+     * Requests that have passed the operation allowlist enter a concrete Runtime adaptation branch here, and the
+     * startup controller belongs only to that reserved operation; each branch still validates its own fields,
+     * current space, and resource ownership, and the unified dispatch validation cannot be treated as completed
+     * business authorization. Private directory creation happens after the latch reservation, so filesystem waits do
+     * not leave an idle window for a second startup. The cancellation signal is checked before processing begins,
+     * and an already-canceled queued preparation does not continue business work. A read-only request may have no
+     * startup controller and can run concurrently with execution preparation. Protected mutations are reserved
+     * synchronously in dispatch, and execute does not establish a second unbounded wait queue. All exceptions return
+     * to the same caller, and the Node broker then converts unstable exceptions into stable error codes. This method
+     * accepts no arbitrary command name, HTTP path, or process parameter. Downloading and reporting delegate to
+     * mature Runtime interfaces and cannot bypass release or device checks through the local adapter. Status-switch
+     * side effects are completed per branch, and a lost socket receipt is not treated as an operation rollback.
      */
     private async execute(
         operation: string,
@@ -415,11 +459,15 @@ export class DesktopAgent {
         startup?.signal.throwIfAborted();
         if (operation === "status") return this.state();
         /**
-         * GUI 保留期维护只消费共享解析器核过的有限策略并绑定当前本机工作区，原始 desktopOwner 能力由构造器保留而不经过
-         * renderer 序列化；活动执行由既有预留门闩排除，查看器和正在读取的缓存也必须先结束。
-         * 真实 helper 自己核验在线与离线停止历史、合作锁和 SQLite 事务。profileRoot 只能是当前 Agent 的固定 root，不能
-         * 使用页面字段改换档案。清理开始后 stop 会等待同一预留结束，不以
-         * AbortSignal 伪造文件操作回滚。返回的是实际持久维护计数，不自动循环处理下一批或把 retained 解释为全部清空。
+         * GUI retention maintenance consumes only the bounded policy validated by the shared parser and binds it to the
+         * current local workspace; the original desktopOwner capability is retained by the constructor and is not
+         * serialized through the renderer; active execution is excluded by the existing reservation latch, and viewers
+         * and a cache currently being read must also finish first.
+         * The real helper itself verifies online and offline stop history, the cooperation lock, and the SQLite
+         * transaction. profileRoot can only be the current Agent's fixed root and cannot be changed with a page field.
+         * After cleanup starts, stop waits for the same reservation to finish and does not use AbortSignal to fake a
+         * rollback of file operations. It returns actual persistent maintenance counts, and does not automatically loop
+         * over the next batch or interpret retained as everything cleared.
          */
         if (operation === "pruneCache") {
             const { operation: _operation, ...policy } = parseLocalRetentionCommand(message);
@@ -432,8 +480,10 @@ export class DesktopAgent {
             });
         }
         /**
-         * 维护准备复用同一个可中断预留而不是另设异步门闩，停止请求因此必须等本次持久锁取得或失败后才退出；查看器、在线
-         * 执行与未知记录仍分别拒绝，准备取消会释放实际取得的空闲资源而不伪造 ready 回执。
+         * Maintenance preparation reuses the same interruptible reservation instead of adding another asynchronous
+         * latch, so a stop request must wait until this persistent lock acquisition or failure completes before
+         * exiting; viewers, online execution, and unknown records are still rejected separately, and a preparation
+         * cancellation releases the actually acquired idle resources without faking a ready receipt.
          */
         if (operation === "prepareMaintenance") {
             if (this.viewers.size || this.resourceReads) throw new Error("DESKTOP_UPDATE_BUSY");
@@ -573,8 +623,10 @@ export class DesktopAgent {
         if (operation === "doctor") return this.diagnose(true);
         if (operation === "enroll") {
             /**
-             * 新登记必须先确认当前档案确实没有设备，锁定、旧格式或缺密钥都不能取得远端新审批码；即使 renderer 绕过禁用
-             * 按钮也保持相同拒绝，最终写入仍由 Runtime 的只创建事务防止并发覆盖。
+             * New enrollment must first confirm that the current profile truly has no device; a lock, an old format, or
+             * a missing key cannot obtain a new remote approval code; even if the renderer bypasses the disabled
+             * button, the same rejection is kept, and the final write is still protected by Runtime's create-only
+             * transaction against concurrent overwrites.
              */
             let enrolled = false;
             try {
@@ -917,32 +969,35 @@ export class DesktopAgent {
     }
 
     /**
-     * 中断路径先占用反向控制门闩，再处理被捕获的那一次启动或执行，防止等待旧启动收敛时新任务抢入并被误取消；停止、取消
-     * 启动与取消真实 Run 各自保留不同的标识和完成语义。
-     * 方法进入时立即捕获 transition，后续不重新选择一个可能已变化的启动对象。
-     * stop 在任何 await 之前把实例标成 stopped，新工作从此拒绝。
-     * interruptions 计数同时阻止新的状态变更，不影响独立 status 查询。
-     * 多个中断请求可以等待同一个已拥有对象，不创建新的执行器。
-     * startupId 与 runId 不能同时提交，否则目标语义不明确。
-     * 启动取消要求 id 等于当前预留，陈旧 id 不能命中新启动。
-     * 只有 run 和 onlineStart 属于可取消启动，不把原子配置写入伪装成 Run。
-     * 取消预留先设置 AbortSignal，再等待该预留自己的 done。
-     * done 表示准备路径退出，响应只说 requested，不生成停止回执。
-     * 真实 Run 取消先捕获当前控制器，再打开 LocalStore 检查拥有者。
-     * 数据库中的 runId 与 Workspace 必须同时匹配请求。
-     * 过去已经结束的 Run 即使属于同一空间，也不能取消当前执行。
-     * 匹配后才设置持久 cancel_requested，崩溃重连仍能看到取消意图。
-     * 控制器 abort 作用于之前捕获的实例，不能误指向后来的 Run。
-     * SQLite 句柄无论成功还是拒绝都在 finally 中关闭。
-     * 停止在线领取只撤销在线启动预留，不取消独立离线执行的准备。
-     * 已启动的在线循环需要等其 Promise 结束，关闭设备会话的 finally 才算执行过。
-     * 完全停止还撤销所有原生 Trace 查看器的私有服务。
-     * 查看器关闭与测试停止各等待自己的完成 Promise，互不冒充停止事实。
-     * 最后返回 stopped 之前，当前 Run、在线循环和查看器都已收敛。
-     * 底层 Runtime 若无法给出停止事实仍按原有隔离规则处理，本方法不伪造成功回执。
-     * 等待期间 socket 仍可能超时，调用方必须查询状态而不是猜测已经取消。
-     * interruptions 在 finally 中减少，错误请求不会永久堵塞后续合法变更。
-     * stopped 则有意不恢复，重启需要新的独立 Agent 实例。
+     * The interruption path first takes the reverse control latch, then handles the captured startup or execution,
+     * preventing a new task from slipping in and being wrongly canceled while waiting for the old startup to converge;
+     * stop, startup cancellation, and real Run cancellation each keep different identifiers and completion semantics.
+     * The method captures transition on entry and does not later re-select a startup object that may have changed.
+     * stop marks the instance as stopped before any await, and new work is rejected from then on.
+     * The interruptions count also blocks new state changes without affecting independent status queries.
+     * Multiple interruption requests may wait on the same owned object and do not create a new executor.
+     * startupId and runId cannot be submitted at the same time, or the target semantics would be ambiguous.
+     * Startup cancellation requires the id to equal the current reservation, and a stale id cannot hit a new startup.
+     * Only run and onlineStart are cancelable startups; an atomic configuration write is not disguised as a Run.
+     * Canceling a reservation sets the AbortSignal first, then waits for that reservation's own done.
+     * done means the preparation path has exited; the response only says requested and produces no stop receipt.
+     * Real Run cancellation first captures the current controller, then opens LocalStore to check the owner.
+     * The runId and Workspace in the database must both match the request.
+     * A Run that ended in the past, even in the same space, cannot cancel the current execution.
+     * Only after matching is the persistent cancel_requested set, so a crash and reconnect still see the intent.
+     * controller.abort acts on the previously captured instance and cannot mistakenly point at a later Run.
+     * The SQLite handle is closed in finally whether the operation succeeds or is rejected.
+     * Stopping online claiming only revokes the online startup reservation and does not cancel offline preparation.
+     * An already-started online loop must wait for its Promise to finish before the finally that closes the device
+     * session counts as executed.
+     * A full stop also revokes the private services of all native Trace viewers.
+     * Viewer closure and test stop each wait for their own completion Promise and do not impersonate each other.
+     * Before finally returning stopped, the current Run, online loop, and viewers have all converged.
+     * If the underlying Runtime cannot provide a stop fact, the original isolation rules still apply, and this method
+     * does not fake a success receipt.
+     * The socket may still time out during the wait, and the caller must query status rather than assume cancellation.
+     * interruptions is decremented in finally, so a bad request cannot permanently block later legitimate changes.
+     * stopped is intentionally not restored, and a restart requires a new independent Agent instance.
      */
     private async interrupt(operation: string, message: Record<string, unknown>): Promise<unknown> {
         const reservation = this.transition;
@@ -992,8 +1047,10 @@ export class DesktopAgent {
             for (const viewer of this.viewers.values()) viewer.controller.abort();
             await Promise.all([this.run, this.online, ...[...this.viewers.values()].map((viewer) => viewer.done)]);
             /**
-             * 人工升级取得的持续空闲事务只在本次后台明确停止时释放，释放异常必须让停止失败而不能交出伪造回执；随后入口
-             * 关闭 broker 并释放桌面所有权，安装器另行检查真实角色是否全部退出。
+             * The continuous idle transaction obtained by manual upgrade is released only when this background
+             * explicitly stops; a release exception must fail the stop rather than hand out a fake receipt; the entry
+             * then closes the broker and releases desktop ownership, and the installer separately checks that all real
+             * roles have exited.
              */
             await this.maintenanceRelease?.();
             this.maintenanceRelease = undefined;
@@ -1004,21 +1061,27 @@ export class DesktopAgent {
     }
 
     /**
-     * 独立发行中的 Agent 已内联编译器和 SDK 代码，不能依赖开发工作区包路径完成版本探测；这里必须先逐文件核验真实发行库
-     * 存，才把库存中的两种组件版本交给兼容的 Runtime 自检。
-     * engineVersion 来自可信安装配置，默认仍为当前桌面发行选择。
-     * loadRelease 检查目录库存、文件白名单、大小和哈希，失败直接拒绝。
-     * compilerVersion 与 runnerSdkVersion 是核验后 entry 的实际字段。
-     * 这两个字段不由 renderer 提供，也不单独充当哈希验证证明。
-     * Runtime doctor 继续检查它支持的组件版本，而不是无条件接受元数据。
-     * 浏览器检查仍启动实际已配置的匹配浏览器并渲染页面。
-     * network 为真时保留控制平台可达性检查，离线不会被展示为整体通过。
-     * 注册前的本地能力检查可以省略网络，因为注册请求本身要联系该控制平台。
-     * 附加库存检查显示真实发行版本和规范库存摘要。
-     * 编译器及 SDK 的源码版本可以与发行 engineVersion 不同。
-     * 仅当原 doctor 已形成 capabilities 时才替换其发行版本字段。
-     * 失败结果不能凭库存版本字符串制造 capabilities。
-     * CLI 与桌面现在共用此发行适配，开发源码入口仍可保留原来的包探测。
+     * The Agent in a standalone release has the compiler and SDK code inlined and cannot rely on development workspace
+     * package paths for version detection; here the real release inventory must first be verified file by file before
+     * the two component versions in the inventory are handed to the compatible Runtime self-check.
+     * engineVersion comes from the trusted installation configuration and still defaults to the current desktop release
+     * choice.
+     * loadRelease checks the directory inventory, file allowlist, size, and hash, and rejects directly on failure.
+     * compilerVersion and runnerSdkVersion are the actual fields of the verified entry.
+     * These two fields are not supplied by the renderer and do not by themselves serve as proof of hash verification.
+     * Runtime doctor continues to check the component versions it supports rather than accepting metadata
+     * unconditionally.
+     * The browser check still launches the actually configured matching browser and renders a page.
+     * When network is true the control-plane reachability check is kept, and offline is not presented as an overall
+     * pass.
+     * The local capability check before enrollment may omit the network because the enrollment request itself must
+     * contact that control plane.
+     * The additional inventory check shows the real release version and the canonical inventory digest.
+     * The source versions of the compiler and SDK may differ from the release engineVersion.
+     * The original doctor's release version field is replaced only when it has already formed capabilities.
+     * A failed result cannot fabricate capabilities from an inventory version string.
+     * The CLI and desktop now share this release adaptation, while the development source entry may still keep the
+     * original package probing.
      */
     private async diagnose(network: boolean) {
         const installed = this.config.distributionRoot
@@ -1037,9 +1100,10 @@ export class DesktopAgent {
     }
 
     /**
-     * 已安装 Darwin 执行必须先从原始库存能力取得独立 Runner 探针与私有控制目录，不能用 Electron 内置 Node 或源码
-     * Chrome 替代；能力只在本次进程内传给既有执行器，签名业务包和 rende
-     * rer 都无法构造或覆盖它。
+     * Installed Darwin execution must first obtain the independent Runner probe and private control directory from the
+     * original inventory capability and cannot substitute the Electron built-in Node or source Chrome; the capability
+     * is passed to the existing executor only within this process, and neither a signed business package nor the
+     * renderer can construct or override it.
      */
     private async darwinExecution(
         installed: RuntimeDistribution | undefined,
@@ -1052,8 +1116,9 @@ export class DesktopAgent {
     }
 
     /**
-     * 在线领取使用已绑定设备的真实会话和现有执行监管器，启动准备期间仍受同一个控制器约束；查询设备状态失败或取消会关闭
-     * 该会话，只有检查成功后才把 claimLoop 登记为活动任务。
+     * Online claiming uses the real session of the bound device and the existing execution supervisor, and remains
+     * constrained by the same controller during startup preparation; a failure to query device status or a cancellation
+     * closes that session, and claimLoop is registered as an active task only after the check succeeds.
      */
     private async startOnline(controller: AbortController) {
         if (this.online || this.run) throw new Error("AGENT_BUSY");
@@ -1102,7 +1167,8 @@ export class DesktopAgent {
             signal: this.onlineController.signal,
             onStateChange: (state) => {
                 /**
-                 * 暂停原因只作用于当前领取，撤销它不清除另一个操作的错误；已知暂存仍保留可见，等待具备权限的人工核对。
+                 * The pause reason applies only to the current claim, and revoking it does not clear another
+                 * operation's error; known scratch state remains visible, awaiting a privileged manual check.
                  */
                 this.pausedReason = state.pausedReason;
                 this.scratchCleanupPending ||= state.scratchCleanupPending === true;
@@ -1119,8 +1185,9 @@ export class DesktopAgent {
     }
 
     /**
-     * 每个查看器只有一个私有 Trace 副本和独立取消句柄，宿主心跳仅维持这个窗口的租期；宿主崩溃后租期到期回收查看器，正
-     * 常关闭会等待真实进程退出再删副本，不中止测试 Agent。
+     * Each viewer has only one private Trace copy and an independent cancellation handle, and the host heartbeat
+     * maintains only this window's lease; after a host crash the lease expires and the viewer is reclaimed; a normal
+     * close waits for the real process to exit before deleting the copy and does not abort the test Agent.
      */
     private async startViewer(path: string): Promise<{ viewerId: string; url: string; pid: number }> {
         if (this.viewers.size >= 2) throw new Error("TRACE_WINDOW_LIMIT");
@@ -1152,8 +1219,9 @@ export class DesktopAgent {
     }
 
     /**
-     * 本机原始证据要求 main 已完成原生确认并匹配当前选定工作区，随后由 LocalReports 再检查 Run 与 Attempt 归属和文件摘
-     * 要；导出副本以独占创建写入私有目录，原始证据始终保留。
+     * Local raw evidence requires main to have completed native confirmation and matched the currently selected
+     * workspace; LocalReports then checks the Run and Attempt ownership and file digests; the exported copy is written
+     * to the private directory with exclusive creation, and the raw evidence is always retained.
      */
     private async nativeArtifact(message: Record<string, unknown>) {
         const workspace = this.selectedWorkspace;

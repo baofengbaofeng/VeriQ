@@ -1,4 +1,7 @@
-"""用发布版本及其校验回执查找不可变编译制品，只在定义好的目录范围交付编译源码索引和文件。"""
+"""Use the published version and its validation receipt to find the immutable compilation artifact.
+
+Compiled source indexes and files are delivered only within the defined directory scope.
+"""
 
 from collections.abc import Callable
 from json import loads
@@ -90,14 +93,20 @@ def _migrated_receipt(
 
 
 class CompiledSource(NativeAPIView):
-    """核对资源所属工作区、冻结版本与编译回执，向当前员工返回许可文件清单或指定的纯文本源码。"""
+    """Check the resource workspace, frozen version, and compilation receipt.
+
+    Return the permitted file manifest or the specified plain-text source to the current employee.
+    """
 
     paginate = False
 
     def get(
         self, request: Request, workspace_id: str, resource_id: str, version_id: str
     ) -> Response:
-        """验证员工查看权及关联回执和制品摘要，读取允许的清单文件或按精确路径交付对应源码字节。"""
+        """Verify employee view permission, the associated receipt, and the artifact digest.
+
+        Read the permitted manifest file or deliver source bytes for an exact path.
+        """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         state = native_state(request)
         if (
@@ -190,7 +199,10 @@ class CompiledSource(NativeAPIView):
 
 
 def compiled_source_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将已发布资源的编译源码读取绑定到生产 GET 操作，保留发布版本和当前工作区的关联约束。"""
+    """Bind published resource compiled-source reads to a production GET operation.
+
+    The association constraints of published version and current workspace are preserved.
+    """
     return {
         ("compiled-files", "GET"): CompiledSource.as_view(paginate=True),
         ("compiled-source", "GET"): CompiledSource.as_view(),

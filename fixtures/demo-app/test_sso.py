@@ -1,4 +1,7 @@
-"""使用独立回环 HTTPS 监听验证员工 Demo 真实跳转和身份边界，所有账号、证书及数据库只属于当前测试实例。"""
+"""Uses independent loopback HTTPS listeners to verify the Employee Demo's real redirects and identity boundaries.
+
+All accounts, certificates, and databases belong only to the current test instance.
+"""
 
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -29,10 +32,16 @@ import pytest
 
 
 class NoRedirect(HTTPRedirectHandler):
-    """让客户端逐次观察业务入口、身份系统与回调响应；每一跳通过真实套接字，自动重定向不会略去独立断言。"""
+    """Lets the client observe the business entry, identity system, and callback responses one hop at a time.
+
+    Every hop goes over a real socket, and automatic redirects never skip an independent assertion.
+    """
 
     def redirect_request(self, *args, **kwargs):
-        """回传重定向响应的状态和位置供测试判定，保留 Cookie 处理并交给每个场景明确选择下一跳。"""
+        """Returns the redirect response's status and location for the test to judge, preserving cookie handling.
+
+        Leaving each scenario to choose the next hop explicitly.
+        """
         del args, kwargs
 
 
@@ -89,11 +98,12 @@ def _load_fixture():
     return fixture
 
 
-# 两个独立监听及各自的应用在同一作用域收尾，保留明确命名的站点资源便于核对跨站测试没有混用连接或数据库。
+# The two independent listeners and their respective applications are torn down in the same scope; explicitly named
+# site resources make it easy to check that cross-site tests do not mix connections or databases.
 @asynccontextmanager
 async def _sites(
     directory, expiry_clock=None, *, sso=True
-):  # pylint: disable=too-many-locals  # 两站共同收尾
+):  # pylint: disable=too-many-locals  # both sites are torn down together
     demo = _load_fixture()
     tls, client_context = _certificate(directory)
     async with AsyncExitStack() as stack:
@@ -145,12 +155,16 @@ async def _login(client, app_origin, idp_origin, password):
     return head["Location"]
 
 
-# 在同一真实业务事务流程中展示准备、回跳、身份与员工回读各自的响应，使失败可以定位到实际协议边界。
+# Exercises preparation, callback, identity, and employee read-back responses in the same real business transaction
+# flow, so failures can be located at the actual protocol boundary.
 @pytest.mark.asyncio
 async def test_fresh_sso_attempts_reach_employee_operations(
     tmp_path,
-):  # pylint: disable=too-many-locals  # 分别核对两次登录与员工操作
-    """两次独立 Cookie 容器都必须实际经过登录页和回调，业务页面、身份接口及持久化员工操作依赖真实登录结果。"""
+):  # pylint: disable=too-many-locals  # verify the two logins and employee operations separately
+    """Both independent cookie containers must actually go through the sign-in page and callback; the business page.
+
+    Identity interface, and persistent employee operations depend on the real sign-in result.
+    """
     async with _sites(tmp_path) as (app, idp, password, _, fixture_token, cert_context):
         client = _client(cert_context)
         namespace = str(uuid4())
@@ -206,7 +220,10 @@ async def test_fresh_sso_attempts_reach_employee_operations(
 
 @pytest.mark.asyncio
 async def test_callback_rejects_foreign_browser_replay_and_expiry(tmp_path):
-    """回调必须使用发起认证的浏览器状态，复制到其它会话、重复调用或等待签发态过期均不能建立新的业务会话。"""
+    """The callback must use the browser state that initiated authentication; copying it to another session.
+
+    Replaying it, or waiting for the issued state to expire must not establish a new business session.
+    """
     tick = 100.0
 
     def clock():
@@ -229,7 +246,10 @@ async def test_callback_rejects_foreign_browser_replay_and_expiry(tmp_path):
 
 @pytest.mark.asyncio
 async def test_idp_rejects_unexpected_origin_and_invalid_credentials(tmp_path):
-    """即使已看到有效登录页，跨来源提交或密码校验失败也不能获得回跳授权，仍须同来源完成当前表单的认证。"""
+    """Even after seeing a valid sign-in page, a cross-origin submission or failed password verification must not.
+
+    Grant callback authorization; authentication of the current form must still be completed from the same origin.
+    """
     async with _sites(tmp_path) as (app, idp, password, _, _, cert_context):
         client = _client(cert_context)
         status, head, _ = await asyncio.to_thread(_request, client, app + "/")
@@ -259,7 +279,10 @@ async def test_idp_rejects_unexpected_origin_and_invalid_credentials(tmp_path):
 
 @pytest.mark.asyncio
 async def test_default_demo_preserves_legacy_authentication(tmp_path):
-    """默认 Demo 继续直接展示业务页，原有 Bearer 身份和 HTTP_SESSION 登录仍可消费相同的真实身份接口。"""
+    """The default Demo still displays the business page directly, and the original Bearer identity.
+
+    HTTP_SESSION login can still consume the same real identity interface.
+    """
     async with _sites(tmp_path, sso=False) as (app, _, _, business_token, _, cert_context):
         client = _client(cert_context)
         assert (await asyncio.to_thread(_request, client, app + "/"))[0] == 200

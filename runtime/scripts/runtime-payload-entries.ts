@@ -33,8 +33,10 @@ import {
 } from "./runtime-payload-inputs.ts";
 
 /**
- * 宿主动作只接收已固定的真实命令参数，调用者应原样交给既有 runBoundedAssetCli，不能通过这个接口取得任意事务写入权；开始
- * 与结束时刻由生产器在实际调用边界记录而不是预先声明成功。
+ * Host actions receive only fixed real command arguments, and the caller should hand them unchanged
+ * to the existing runBoundedAssetCli; this interface grants no arbitrary transaction write
+ * authority. Start and end times are recorded by the producer at the real call boundary rather than
+ * declared successful in advance.
  */
 export type HostBuildInvocation = Readonly<{
     executable: string;
@@ -43,8 +45,10 @@ export type HostBuildInvocation = Readonly<{
     timeoutMs: number;
 }>;
 /**
- * 观察保留既有有界进程管理器的全部结算事实和原始输出，关闭未知、信号、错误、超时或截断都不能成为成功；直接子进程的
- * close 不代表任意后代清空，调用者仍拥有实际子进程与构建目录生命周期。
+ * Observation retains every settlement fact and raw output of the existing bounded process manager,
+ * and an unknown close, signal, error, timeout, or truncation can never become success. The direct
+ * child's close does not mean arbitrary descendants are empty, and the caller still owns the actual
+ * child process and build-directory lifecycle.
  */
 export type HostBuildObservation = Readonly<{
     stdout: Buffer;
@@ -59,8 +63,10 @@ export type HostBuildObservation = Readonly<{
     error: string | null;
 }>;
 /**
- * 输入沿用现有来源和构建字段，独立空目录由调用者持有且不能位于源码或事务内；动作身份与所有元数据会在首次等待前复制，宿
- * 主工具仅用于本地构建，Darwin 目标声明绝不冒充本机平台事实。
+ * The input reuses existing source and build fields, and the independent empty directory is held by
+ * the caller and must not lie inside the source or transaction. Action identity and all metadata are
+ * copied before the first wait; host tools are only for local builds, and a Darwin target declaration
+ * never impersonates a local-platform fact.
  */
 export type EntryInputOptions = Readonly<{
     source: SourceBindingV1;
@@ -97,8 +103,10 @@ type Output = {
 type Observation = { sources: string[]; outputs: Output[] };
 
 /**
- * 固定前缀只在事务引用转换为消费者引用时移除一次，长度与摘要完全保留；原始来源路径因此仍与 SourceBinding 一致，不能把树
- * 内文件或错误根目录的六百权限副本包装成合格的证据引用。
+ * The fixed prefix is removed exactly once when a transaction reference becomes a consumer
+ * reference, with length and digest fully preserved. The original source path therefore still matches
+ * SourceBinding, and an in-tree file or a six-hundred-permission copy of the wrong root directory
+ * cannot be packaged as a valid evidence reference.
  */
 function consumerRef(ref: Ref): Ref {
     if (!ref.path.startsWith("views/")) fail("PAYLOAD_PATH");
@@ -106,8 +114,10 @@ function consumerRef(ref: Ref): Ref {
 }
 
 /**
- * held 文件比较记录 inode、设备、权限、链接数、长度和纳秒时间，复制前后都要匹配；这里仅检测实际观察到的变化，不宣称普通
- * JavaScript 能阻止恶意同用户在两个观察边界之间替换父目录。
+ * Held-file comparison records inode, device, permissions, link count, length, and nanosecond time,
+ * and these must match before and after copying. This only detects actually observed changes and
+ * does not claim ordinary JavaScript can prevent a malicious same-user replacement of a parent
+ * directory between two observation boundaries.
  */
 function same(a: BigIntStats, b: BigIntStats) {
     return (
@@ -122,8 +132,10 @@ function same(a: BigIntStats, b: BigIntStats) {
 }
 
 /**
- * 来源和结算后的输出统一经单链接普通文件描述符流入现有事务，预期来源继续交给 write 核大小和摘要；每块大小沿用系统流限额
- * ，关闭失败保留首错并登记在事务上，避免错误的安全清理声明。
+ * Source and settled output flow uniformly through a single-link regular-file descriptor into the
+ * existing transaction, and the expected source is still given to write for size and digest
+ * verification. Chunk size follows the system stream limit, and a close failure preserves the first
+ * error and is recorded on the transaction, avoiding a false safe-cleanup claim.
  */
 async function copyFile(work: ArchiveTransaction, full: string, destination: string, expected?: Ref) {
     const before = await lstat(full, { bigint: true });
@@ -176,8 +188,10 @@ async function copyFile(work: ArchiveTransaction, full: string, destination: str
 }
 
 /**
- * 构建目录只接受真实绝对路径与固定七百权限，首次准入必须为空并与源码和整个事务父根互不覆盖；初始化 reader 复用逐级无链
- * 接检查，结算后只比较同一根身份而允许已授权的 Vite 新增内容。
+ * The build directory accepts only a real absolute path with fixed seven-hundred permissions, must
+ * be empty on first admission, and must not overlap the source or the whole transaction parent root.
+ * The initializing reader reuses the step-by-step no-link check, and after settlement it compares
+ * only the same root identity while allowing authorized new Vite content.
  */
 async function admitBuildRoot(work: ArchiveTransaction, root: string) {
     if (!isAbsolute(root) || resolve(root) !== root) fail("PAYLOAD_PATH");
@@ -200,8 +214,10 @@ async function admitBuildRoot(work: ArchiveTransaction, root: string) {
 }
 
 /**
- * 来源文件必须全部保持原路径，不能占用两树或元数据前缀；完整来源声明先按固定内容与总额预算准入，生产和配置引用只允许相
- * 同 SourceBinding 中的真实引用，不从自报名称推导信任。
+ * All source files must keep their original paths and must not occupy the two-tree or metadata
+ * prefixes. The complete source declaration is admitted first under fixed content and total
+ * budgets, and production and configuration references may use only real references in the same
+ * SourceBinding; trust is never derived from a self-reported name.
  */
 function sourcePolicy(
     source: SourceBindingV1,
@@ -261,8 +277,10 @@ function sourcePolicy(
 }
 
 /**
- * 内部 trace 的字段集合和输出角色严格有界，不能因它不是公共收据就接受额外协议字段、重复路径或路径逃逸；来源列表只是待交
- * 叉核验的真实模块观察，稍后还要逐项匹配已持有来源及工作区清单。
+ * The internal trace's field set and output roles are strictly bounded; because it is not a public
+ * receipt, it still cannot accept extra protocol fields, duplicate paths, or path escapes. The source
+ * list is only a real module observation awaiting cross-verification and must later match held sources
+ * and the workspace manifest item by item.
  */
 function observation(value: unknown): Observation {
     if (
@@ -310,8 +328,10 @@ function observation(value: unknown): Observation {
 }
 
 /**
- * 结算后的实际文件系统必须与 Rollup 观察完全对应，普通目录也逐个列入库存且不接受额外空目录；扫描只在已确认成功关闭后运
- * 行，链接、硬链接、特殊文件与危险权限不能通过归一化后复制混入树。
+ * The actual filesystem after settlement must correspond exactly to the Rollup observation, and
+ * regular directories are listed one by one in the inventory with no extra empty directory accepted.
+ * Scanning runs only after a confirmed successful close; links, hard links, special files, and
+ * dangerous permissions cannot enter the tree through normalized copying.
  */
 async function outputFiles(work: ArchiveTransaction, root: string, trace: Observation) {
     const files: string[] = [],
@@ -359,9 +379,12 @@ async function outputFiles(work: ArchiveTransaction, root: string, trace: Observ
 }
 
 /**
- * 工具文件通过持有的真实安装文件描述符流式核身份与字节，Vite CLI、实际 Node 模块及包清单都单独绑定；允许 pnpm 已安装工
- * 具的硬链接与私有权限，但不把这种宿主资格提升为载荷规则或传递依赖认证。
- * 私有安装的0700按实际模式保留，仅加入工具文件的精确集合；来源、输出与归档权限仍由各自门禁核验。
+ * Tool files are streamed through the held real installation descriptor to verify identity and bytes,
+ * and the Vite CLI, actual Node modules, and package manifests are bound separately. Hard links and
+ * private permissions of pnpm-installed tools are allowed, but this host qualification is not raised
+ * to a payload rule or transitive-dependency certification.
+ * The private installation's 0700 is preserved at its actual mode and only the exact set of tool
+ * files is added; source, output, and archive permissions are still verified by their own gates.
  */
 async function hostTools(work: ArchiveTransaction, source: SourceBindingV1, host: EntryInputOptions["hostBuild"]) {
     if (
@@ -387,8 +410,10 @@ async function hostTools(work: ArchiveTransaction, source: SourceBindingV1, host
             info.size > BigInt(collect ? limits.package : limits.file)
         )
             fail("PAYLOAD_LIMIT");
-        // 宿主 Node 通常大于普通脚本预算，实际身份读取采用固定文件上限且流式计算摘要；工具本身不是来源快照，不复制到输
-        // 入视图，避免把本机可执行文件冒充发行载荷。
+        // The host Node is usually larger than the ordinary script budget, so real identity reading
+        // uses a fixed file cap and streams the digest. The tool itself is not a source snapshot and
+        // is not copied into the input view, avoiding disguising a local executable as release
+        // payload.
         const handle = await open(fixed, constants.O_RDONLY | constants.O_NOFOLLOW);
         const digest = createHash("sha256"),
             chunks: Buffer[] = [];
@@ -460,8 +485,10 @@ async function hostTools(work: ArchiveTransaction, source: SourceBindingV1, host
 }
 
 /**
- * 工作区归属从真实已解析模块寻找最近物理清单并要求同路径的绑定引用，不能从绑定列表挑更远诱饵；名称和版本只从该清单原始
- * 字节读出，所有模块仍须属于受控来源，JSON 与转译前 TypeScript 同样记录。
+ * Workspace ownership finds the nearest physical manifest from the real resolved module and
+ * requires a binding reference at the same path; a farther decoy cannot be picked from the binding
+ * list. Name and version are read only from that manifest's raw bytes, all modules must still
+ * belong to controlled source, and JSON and pre-transpilation TypeScript are recorded alike.
  */
 async function embedded(
     source: SourceBindingV1,
@@ -474,8 +501,11 @@ async function embedded(
         if (!refs.has(path) || path.split("/").includes("node_modules")) fail("PAYLOAD_RECEIPT_MISMATCH");
         await reader.ref(refs.get(path)!, false, contentLimit(path), false);
         let manifest: Ref | undefined;
-        // 清单存在性由真实来源目录决定，存在但未绑定的最近清单必须立即拒绝而不能回退；上面的模块读取已观察所有父目录，
-        // 后来增删更近清单也会在这些目录的身份收尾被发现，避免只核被选清单的字节。
+        // Manifest existence is decided by the real source directories: a nearest manifest that
+        // exists but is unbound must be rejected immediately with no fallback. The module read above
+        // already observed all parent directories, so later addition or removal of a nearer manifest
+        // is also caught during those directories' identity finalization, avoiding checking only the
+        // chosen manifest's bytes.
         for (let parent = dirname(path); ; parent = dirname(parent)) {
             const candidate = parent === "." ? "package.json" : `${parent}/package.json`;
             let present = false;
@@ -516,8 +546,10 @@ async function embedded(
 }
 
 /**
- * 临时入口视图只在调用者已初始化且独占的 work 事务中存活，固定使用 views 根及两棵现有 BoundTree；本函数不会发布、清理、
- * 设置运行政策或生成 Expected，回调返回后路径是否继续有效仍由外部拥有者负责。
+ * The temporary entry view lives only in the caller-initialized and exclusively owned work
+ * transaction, using the fixed views root and the two existing BoundTrees. This function does not
+ * publish, clean up, set runtime policy, or generate Expected; whether paths remain valid after the
+ * callback returns is still the external owner's responsibility.
  */
 export async function withEntryInputViews<T>(
     work: ArchiveTransaction,
@@ -566,8 +598,10 @@ export async function withEntryInputViews<T>(
     const started = new Date().toISOString(),
         observed = await host.run(invocation),
         finished = new Date().toISOString();
-    // 未确认关闭时绝不再读取构建目录或审计输出，错误码保留动作的真实首错；观察仅由调用者负责提供，不将其直接子进程关闭
-    // 提升为任意后代清理，也不在失败路径替调用者删除 scratch。
+    // An unconfirmed close never leads to reading the build directory or audit output again, and the
+    // error code preserves the action's real first error. Observation is supplied only by the caller;
+    // its direct-child close is not raised to arbitrary-descendant cleanup, and the failure path does
+    // not delete scratch on the caller's behalf.
     if (
         observed.closeConfirmed !== true ||
         observed.admitted !== true ||
@@ -630,8 +664,10 @@ export async function withEntryInputViews<T>(
             file = { ...ref, path: output.path, mode: 0o644 as const };
         entryFiles.push(file);
     }
-    // 原始文件快照保留绑定中的完整相对路径，全部位于两树之外；八份执行文件另行记录真实进程内复制的开始和结束，固定复制
-    // 策略就在此 producer 中而不是伪称由 Vite 配置执行。
+    // The raw file snapshot keeps the complete relative paths from the binding, all outside the two
+    // trees. The eight execution files separately record the start and end of the real in-process
+    // copy; the fixed copy policy lives in this producer rather than falsely claiming execution by
+    // Vite configuration.
     const copyStarted = new Date().toISOString();
     for (const name of executionNames) {
         const ref = metadata.source.files.find((file) => file.path === `runtime/src/execution/${name}`)!;
@@ -693,8 +729,10 @@ export async function withEntryInputViews<T>(
     };
     const viewRoot = join(work.scratch, "views"),
         view = new InputReader(viewRoot, work.signal, ["entries", "execution"]);
-    // 输出导入从真实已复制字节重新分析，所有 JS 资产同样受固定脚本预算约束；先复用原分类器，再额外拒绝未嵌入的 VeriQ 工
-    // 作区外部边，外部普通包的 target 始终保持原 specifier。
+    // Output imports are re-analyzed from the real copied bytes, and all JS assets are likewise bound
+    // by the fixed script budget. The original classifier is reused first, then non-embedded external
+    // VeriQ workspace edges are additionally rejected; an external regular package's target always
+    // keeps its original specifier.
     const scripts = trace.outputs.filter((output) => output.kind !== "asset" || /\.(?:js|mjs|cjs)$/.test(output.path));
     if (
         scripts.some((output) => output.sizeBytes > limits.javascript) ||
@@ -702,8 +740,10 @@ export async function withEntryInputViews<T>(
     )
         fail("PAYLOAD_LIMIT");
     const outputs: EntriesReceipt["outputs"][number][] = [];
-    // 所有后续文档写入完成前不初始化整份视图 reader，先用只覆盖已完成入口子树的 reader 分析复制后字节；最终 reader 在完
-    // 整写入后重新核树与所有外部证据，避免把自身正常的元数据新增误判为来源变化。
+    // The whole-view reader is not initialized until all subsequent document writes finish; a reader
+    // covering only the completed entry subtree first analyzes the copied bytes. The final reader
+    // rechecks the tree and all external evidence after complete writing, avoiding mistaking its own
+    // normal metadata additions for a source change.
     const codeReader = new InputReader(join(viewRoot, "entries"), work.signal, []);
     await codeReader.initialize();
     for (const output of trace.outputs) {
@@ -800,8 +840,10 @@ export async function withEntryInputViews<T>(
     await tools.finish();
     await view.finish();
     const value = await consume(viewRoot, trees);
-    // 回调仅在活的所有权窗口内使用输入，返回值不携带持久发布能力；消费者结束后再核来源、工具、构建输出和视图全部身份，
-    // 并最后审计事务，从而拒绝消费期间发生的任何已观察替换或字节变更。
+    // The callback uses input only within the live ownership window, and the return value carries no
+    // persistent publication capability. After the consumer finishes, source, tools, build output,
+    // and the whole view identity are rechecked, and the transaction is audited last, rejecting any
+    // observed replacement or byte change during consumption.
     for (const ref of metadata.source.files) await source.ref(ref, false, contentLimit(ref.path), false);
     await source.finish();
     await outputReader.finish();

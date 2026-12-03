@@ -1,6 +1,9 @@
-"""真实恢复协议使用专用测试数据库与既有服务夹具验证普通登录和账户权限契约，独立节点进程只接收本例创建的测试凭据。
+"""The real recovery protocol uses the dedicated test database and existing service fixtures to verify ordinary login.
 
-测试通过公开接口创建备用管理员并降权原账户，再调用网页测试的实际恢复辅助函数；不启动浏览器，不改生产接口或数据库权限。
+Account-permission contracts; the independent node process receives only test credentials created by this case.
+
+The test creates a backup administrator through public endpoints and demotes the original account, then calls the web
+test's actual recovery helper; it starts no browser and changes no production endpoint or database permission.
 """
 
 import asyncio
@@ -14,11 +17,17 @@ from srv.core import validation
 
 
 async def _recover_by_node(options: dict[str, str]) -> None:
-    """通过有界子进程执行网页真实恢复辅助函数，凭据只经过标准输入管道，所有失败输出均限制为预先定义的固定诊断。
+    """Run the web's real recovery helper through a bounded child process.
 
-    超时和取消都进入同一回收路径；节点进程使用锁定依赖，既不启动浏览器，也不读取专用测试数据库连接配置。
+    Credentials pass only through the standard input pipe, and all failure output is limited to predefined fixed
+    diagnostics.
+
+    Timeouts and cancellation both enter the same reclamation path; the node process uses locked dependencies, starting
+    no browser and reading no dedicated-test-database connection configuration.
     """
-    # 固定脚本只导入仓库实际辅助函数，认证参数从标准输入读取；异常原文不写入子进程输出，防止未来底层错误携带凭据。
+    # The fixed script imports only the repository's actual helper and reads authentication arguments from
+    # standard input; exception text is not written to child output, preventing future low-level errors from
+    # carrying credentials.
     script = """
 import { restoreTestAdmin } from './web/tests/support/restore-test-admin.ts';
 let input = '';
@@ -60,9 +69,13 @@ try {
 async def test_web_recovery_uses_real_login_and_account_contract(
     site: tuple[httpx.AsyncClient, db.Database],
 ) -> None:
-    """在真实登录用户不含管理员字段的前提下恢复已知目标，并验证原客户端会话仍属于同一账户，避免合成响应误导恢复结果。
+    """Recover a known target while the real logged-in user has no administrator field.
 
-    子进程参数不携带认证正文，输入只经管道传递；超时或取消后终止并回收子进程，失败诊断只使用固定英文消息。
+    Verify the original client session still belongs to the same account, avoiding synthetic responses that mislead the
+    recovery result.
+
+    Child-process arguments carry no authentication body; input passes only through a pipe. After a timeout or
+    cancellation, terminate and reclaim the child process, and use only fixed English messages for failure diagnostics.
     """
     client = site[0]
     password = "Recovery fixture password 123!"

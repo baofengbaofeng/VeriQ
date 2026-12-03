@@ -1,4 +1,4 @@
-"""按冻结依赖选择 Linux x64 wheel，唯一的受锁源码构建用于补齐 mysqlclient 二进制。"""
+"""Select Linux x64 wheels from frozen dependencies and use the only locked source build for the mysqlclient binary."""
 
 from __future__ import annotations
 
@@ -35,7 +35,10 @@ def _digest(path: Path) -> str:
 def _requirements(
     root: Path, run_process: RunProcess, group: str | None = None
 ) -> list[Requirement]:
-    """使用冻结的 uv 依赖数据分别导出构建和运行闭包，只保留与当前宿主环境标记匹配的包项交给后续核验。"""
+    """Export build and runtime closures from frozen uv dependency data and keep host-marker matches.
+
+    Only entries matching the current host environment markers remain for later verification.
+    """
     scope = ["--only-group", group] if group else ["--no-dev"]
     exported = run_process(
         [
@@ -63,7 +66,10 @@ def _requirements(
 
 
 def _download(item: dict[str, Any], target: Path) -> str:
-    """校验锁定摘要并拒绝链接，已有文件必须逐字节匹配；新下载使用私有暂存文件，验摘要后才替换目标。"""
+    """Verify the locked digest, reject links, and replace the target only after a private download passes verification.
+
+    An existing file must match byte for byte before it is reused.
+    """
     digest = str(item["hash"]).removeprefix("sha256:")
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("Invalid locked package hash")
@@ -131,7 +137,7 @@ def _locked_wheel(
 
 
 def _write_requirements(destination: Path, entries: list[dict[str, str]]) -> None:
-    """按最终闭包记录锁定版本和已验证的 wheel 字节摘要，使离线安装继续核验与发行构建完全一致的输入。"""
+    """Record locked versions and verified wheel digests so offline installs verify the release build inputs."""
     (destination / "requirements.txt").write_text(
         "".join(
             f"{item['name']}=={item['version']} --hash=sha256:{item['sha256']}\n"
@@ -149,7 +155,7 @@ def _build_mysqlclient(
     rank: dict[Tag, int],
     run_process: RunProcess,
 ) -> dict[str, str]:
-    """在固定 Linux 构建容器里编译锁定源码，最终目录仅接纳修复后且符合目标 ABI 的驱动 wheel。"""
+    """Compile the locked source in the fixed Linux container and accept only a repaired wheel with the target ABI."""
     package = packages["mysqlclient"]
     source = package["sdist"]
     version = package["version"]
@@ -213,7 +219,7 @@ def _build_mysqlclient(
 def wheelhouse(
     root: Path, destination: Path, run_process: RunProcess = subprocess.run
 ) -> list[dict[str, str]]:
-    """先使用上游锁定 wheel，只有目标 Linux 的 mysqlclient 缺少二进制时才调用受控构建。"""
+    """Use upstream locked wheels first and build only the target Linux mysqlclient that lacks a binary."""
     requirements = _requirements(root, run_process)
     with (root / "srv/uv.lock").open("rb") as lock:
         packages: dict[str, Any] = {

@@ -1,11 +1,13 @@
 /**
- * 设置页的横向导航与认证分区的纵向导航共用手动激活规则，方向键移动焦点，回车、空格和点击才显示对应面板。
+ * The settings page's horizontal navigation and the vertical navigation of the authentication section share a
+ * manual-activation rule: arrow keys move focus, and only Enter, Space, or a click reveals the corresponding panel.
  */
 import { SettingsTabList } from "../../components/SettingsTabs";
 import { tx } from "../../i18n/locale";
 
 /**
- * 设置标签共用稳定路由值、面板标识与图标；认证配置深链接使用固定值，不受界面语言切换影响。
+ * Settings tabs share stable route values, panel IDs, and icons; the authentication configuration deep link uses
+ * fixed values and is unaffected by UI language changes.
  */
 export const settingsTabs = [
     { id: "basic", label: "Basic information", icon: "settings" },
@@ -15,12 +17,14 @@ export const settingsTabs = [
     { id: "role-policy", label: "Role permissions", icon: "admin" },
 ] as const;
 /**
- * 仅接受设置标签表中列出的路由查询值，外部链接携带其他值时由调用方退回默认的基本信息面板。
+ * Accepts only route query values listed in the settings tab table; when an external link carries another value,
+ * the caller falls back to the default basic-information panel.
  */
 export type SettingsTab = (typeof settingsTabs)[number]["id"];
 
 /**
- * 工作区一级导航保留带图标的下划线布局，接收路由选项并把激活动作交给调用方更新浏览器地址及历史记录。
+ * The workspace's top-level navigation keeps the icon-bearing underline layout, accepts route options, and hands
+ * activation to the caller to update the browser address and history.
  */
 export function SettingsTabs({
     selected,

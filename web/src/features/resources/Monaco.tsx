@@ -1,20 +1,23 @@
 /**
- * Monaco 只读/可写封装与 Diff：用于 JSON 源码模式和已发布生成 TS 的只读查看。语言模式由 props 传入。
- * 不在此执行代码；大文件由调用方限制，避免阻塞 UI 线程。
+ * Monaco read-only/editable wrapper and Diff for JSON source mode and read-only viewing of published generated TS.
+ * The language mode is passed in via props.
+ * No code is executed here; large files are limited by the caller to avoid blocking the UI thread.
  */
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { tx, useAppLocale } from "../../i18n/locale";
 /**
- * Monaco 的精简编辑器入口不会提前登记所有功能服务，语言模式的异步加载却可能随后启用这些功能；首次创建编辑器前导入官方
- * 注册集合，防止离线分包顺序产生未知服务错误。
+ * Monaco's slim editor entry does not register all feature services up front, yet asynchronous language-mode loading
+ * may later enable them; import the official registration set before the first editor is created to prevent
+ * unknown-service errors from offline chunk ordering.
  */
 import "monaco-editor/features/register.all";
 import * as monaco from "monaco-editor/editor";
 import "monaco-editor/language/json/monaco.contribution";
 /**
- * TypeScript 的语言服务只订阅语言激活事件，不会自行登记语言标识；必须同时加载同版官方语言定义，使只读生成源码真正创建
- * TypeScript 模型并启动匹配的本地语言 worker。
+ * The TypeScript language service only subscribes to language-activation events and does not register the language
+ * ID itself; also load the matching official language definitions so read-only generated source actually creates a
+ * TypeScript model and starts the matching local language worker.
  */
 import "monaco-editor/languages/definitions/typescript/register";
 import "monaco-editor/language/typescript/monaco.contribution";
@@ -30,7 +33,8 @@ import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
               : new EditorWorker(),
 };
 /**
- * 共享编辑器在带有 Web 主题标记的文档中更新配色；只更新 Monaco 的主题服务，保留正在编辑的模型、光标和撤销栈。
+ * The shared editor updates colors in documents carrying the Web theme marker; it updates only Monaco's theme
+ * service, preserving the model being edited, the cursor, and the undo stack.
  */
 function useDocumentTheme() {
     useEffect(() => {
@@ -45,7 +49,8 @@ function useDocumentTheme() {
 }
 
 /**
- * 编辑器字号由 Monaco 用于光标和排版测量。读取网页字号变量更新已有实例，保留模型、光标位置和撤销记录。
+ * Monaco uses the editor font size for cursor and layout measurement. Read the page's font-size variable to update
+ * existing instances while preserving the model, cursor position, and undo records.
  */
 function bindEditorFontSize(editor: { updateOptions: (options: { fontSize: number }) => void }, base: number) {
     const root = document.documentElement;
@@ -64,7 +69,8 @@ function bindEditorFontSize(editor: { updateOptions: (options: { fontSize: numbe
 }
 
 /**
- * 源码区域只修改当前编辑器的 Tab 焦点上下文，保留其它实例的首选项，键盘离开后下次进入源码恢复缩进。
+ * The source area only modifies the current editor's Tab focus context, preserving other instances' preferences; the
+ * next entry into the source after keyboard focus leaves restores indentation.
  */
 function bindSourceTabNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
     const tabMovesFocus = editor.createContextKey<boolean>("editorTabMovesFocus", true);
@@ -97,8 +103,10 @@ function bindSourceTabNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
 }
 
 /**
- * 草稿源码与只读生成结果共用受控编辑器，语言由调用方指定；模型独立于界面配色，在组件卸载时释放。
- * 提供底部操作的调用方在编辑期间保持传入同一布局，源码宿主与操作分占边框内的独立区域。
+ * Draft source and read-only generated results share a controlled editor, with the language specified by the caller;
+ * the model is independent of UI theming and is released on component unmount.
+ * A caller providing bottom actions keeps passing the same layout during editing, so the source host and actions
+ * occupy separate areas within the border.
  */
 export function Monaco({
     value,
@@ -128,8 +136,9 @@ export function Monaco({
         latestValue = useRef(value);
     change.current = onChange;
     /**
-     * 创建模型只随语言、只读与标签变化，文本和回调通过每次渲染更新的引用读取最新值；普通受控输入继续复用同一个模型与撤
-     * 销栈，外部文本变化仍由独立同步副作用处理。
+     * The model is created only when language, read-only, or label changes; text and callbacks read the latest value
+     * through refs updated on each render. Ordinary controlled input keeps reusing the same model and undo stack, and
+     * external text changes are still handled by a separate sync effect.
      */
     latestValue.current = value;
     useEffect(() => {
@@ -162,8 +171,9 @@ export function Monaco({
             instance.current = undefined;
         };
     }, [language, readOnly, label, automaticTabNavigation]);
-    // 界面语言只更新编辑器已有的可访问名称，不能重建模型、清空撤销栈或改变用户选区；调用方显式修改 label、只读或代码语
-    // 言时仍保留原有完整生命周期行为。
+    // The UI language only updates the editor's existing accessible name and must not rebuild the model, clear the
+    // undo stack, or change the user's selection; when the caller explicitly changes label, read-only, or code
+    // language, the original full lifecycle behavior is still preserved.
     useEffect(() => {
         instance.current?.updateOptions({ ariaLabel: localizedLabel });
     }, [localizedLabel]);
@@ -208,8 +218,9 @@ export function Monaco({
     );
 }
 /**
- * 并排展示 original/modified 文本差异，用于版本内容对比，二者皆只读。左右滚动默认联动；左右窗格皆只读并且默认保持滚动
- * 位置联动。不发起网络；字符串已由适配器加载。
+ * Shows original/modified text differences side by side for version content comparison; both sides are read-only
+ * and horizontal scrolling is linked by default. Makes no network requests; the strings are already loaded by the
+ * adapter.
  */
 export function MonacoDiff({ original, modified }: { original: string; modified: string }) {
     useAppLocale();

@@ -1,4 +1,5 @@
-# 资源测试加载认证套件的真实 HTTP 站点夹具，复用其重建专用 MySQL 库中表之前的归属检查。
+# Resource tests load the authentication suite's real HTTP site fixture, reusing its ownership checks
+# before rebuilding tables in the dedicated MySQL database.
 import sys
 from pathlib import Path
 

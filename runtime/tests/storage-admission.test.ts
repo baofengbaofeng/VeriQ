@@ -28,7 +28,8 @@ const volume = {
 } satisfies BigIntStatsFs;
 
 /**
- * 保留真实监管器、恢复日志和领取文件，只替代操作系统容量值以及远端传输；路径分别记账，以覆盖目录存在时的独立卷查询。
+ * Keeps the real supervisor, recovery journal, and claim file, replacing only the OS capacity values and remote
+ * transport; paths are accounted separately to cover independent volume queries when the directory exists.
  */
 async function fixture(t: TestContext, minimumFreeBytes?: number) {
     const root = await mkdtemp(join(tmpdir(), "vq-disk-"));
@@ -252,7 +253,8 @@ test("unknown stop stays quarantined before any disk query or claim", async (t) 
 });
 
 /**
- * 夹具以可显式释放的事件协调容量采样和业务断言，让虚拟时间只控制重试间隔，不顺便替代真实文件系统调度。
+ * The fixture coordinates capacity sampling and business assertions through an explicitly released event, letting
+ * virtual time control only the retry interval without also replacing real filesystem scheduling.
  */
 function gate() {
     let release!: () => void;
@@ -263,7 +265,9 @@ function gate() {
 }
 
 /**
- * 虚拟时钟只控制既有十秒轮询，阻塞第二次容量采样来核对同一低盘状态未重复通知；恢复时发送先前持久的原始请求标识。
+ * The virtual clock controls only the existing ten-second polling and blocks the second capacity sample to verify
+ * that the same low-disk state is not notified twice; on recovery it sends the previously persisted original
+ * request identity.
  */
 test("polling publishes pause transitions once and replays the same pending request after recovery", async (t) => {
     const f = await fixture(t);
@@ -327,7 +331,8 @@ test("cancelling a paused loop ends immediately without creating a claim", async
 
 for (const outcome of ["success", "failure"] as const) {
     /**
-     * 首轮发布低盘后把第二轮真实探针的最后一次查询留在未决状态；用事件循环让停止先收敛，再交付迟到的容量结果。
+     * After the first round publishes low disk, leave the second round's last real probe query pending; use the
+     * event loop to let the stop converge first, then deliver the late capacity result.
      */
     test(`stopping during a disk recheck ignores a late ${outcome}`, async (t) => {
         const f = await fixture(t);
@@ -383,7 +388,8 @@ for (const outcome of ["success", "failure"] as const) {
 }
 
 /**
- * 内容下载失败仍经过真实未派生证明和暂存日志收尾，领取失败继续向上传播，同时把独立的处置事实保留在本机可见状态。
+ * A content download failure still goes through the real underived proof and staging-journal finalization; the
+ * claim failure keeps propagating upward while the independent disposition fact remains in locally visible state.
  */
 test("a real failed attempt publishes scratch cleanup pending before propagating its failure", async (t) => {
     const root = await mkdtemp(join(tmpdir(), "vq-disk-attempt-"));

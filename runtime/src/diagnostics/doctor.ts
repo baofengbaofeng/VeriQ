@@ -1,5 +1,6 @@
 /**
- * 本文件对运行环境做真实自检：核对稳定独立 Node24.x、引擎包、Chromium 渲染与可选控制 Origin：结果非信任证明（doctor）。
+ * This file performs a real self-check of the runtime environment: it verifies a stable standalone Node24.x, the engine
+ * package, Chromium rendering, and an optional control Origin; the result is not trust proof (doctor).
  */
 
 import { browserReadiness } from "../browser/readiness.ts";
@@ -25,7 +26,8 @@ import type { RuntimeDistribution } from "../distribution/runtime.ts";
 import { requireDarwinSource, type DarwinSourceCapability } from "../execution/darwin-source.ts";
 
 /**
- * 公开接口 DoctorResult 保存逐项检查的 name/ok/detail 与可选 capabilities：ok 只表示探测通过而非授权（DoctorResult）。
+ * The public interface DoctorResult stores the name/ok/detail of each check and optional capabilities; ok only means
+ * the probe passed, not authorization (DoctorResult).
  */
 export interface DoctorResult {
     ok: boolean;
@@ -35,7 +37,8 @@ export interface DoctorResult {
 }
 
 /**
- * 自检与能力声明共用同一份平台、架构判断。Mac 只有通过发行库存和原生探针后才可申报实际架构。
+ * The self-check and capability declaration share the same platform and architecture judgment. Mac may report the
+ * actual architecture only after passing the release inventory and native probe.
  */
 export function doctorPlatform(os: NodeJS.Platform, architecture: string, installedMac: boolean) {
     if ((os === "linux" || os === "win32") && architecture === "x64") return { os, arch: architecture } as const;
@@ -44,8 +47,9 @@ export function doctorPlatform(os: NodeJS.Platform, architecture: string, instal
     return undefined;
 }
 /**
- * 公开函数 doctor 实测 Node 版本、引擎/SDK 包与 Chromium 启动渲染：可选探测控制 Origin 连通性（doctor）。返回
- * capabilities 仅供诊断展示。
+ * The public function doctor actually measures the Node version, engine/SDK packages, and Chromium launch rendering,
+ * and optionally probes control Origin connectivity (doctor). The returned capabilities are only for diagnostic
+ * display.
  */
 export async function doctor(
     options: {
@@ -54,14 +58,17 @@ export async function doctor(
         executablePath?: string | undefined;
         signal?: AbortSignal | undefined;
         /**
-         * 安装发行可要求实际浏览器返回精确版本，不能因为另一个浏览器也能渲染页面就申报钉选执行能力；
-         * 此要求只增加身份校验，不改变现有启动参数、沙箱策略或设备信任级别。
+         * An installed release may require the actual browser to return an exact version and cannot report the pinned
+         * execution capability just because another browser can also render the page; this requirement only adds
+         * identity validation and does not change the existing launch arguments, sandbox policy, or device trust level.
          */
         expectedBrowserVersion?: string;
         browserVersionPolicy?: ChromiumVersionPolicy;
         /**
-         * 发行上下文只接受调用方已经整体核验库存后提取的组件版本，避免打包后源码包不可解析造成误报；
-         * 此字段本身不是签名或哈希证明，未提供时仍使用原有包解析路径及兼容版本检查。
+         * The release context accepts only the component versions extracted after the caller has verified the entire
+         * inventory, avoiding false reports caused by an unparseable source package after packaging; this field is not
+         * by itself signature or hash proof, and when absent the original package resolution path and
+         * compatible-version checks are still used.
          */
         distribution?: Pick<
             EngineRelease["entry"],
@@ -73,9 +80,11 @@ export async function doctor(
             | "runnerSdkConnectedDatasets"
         >;
         /**
-         * Mac 自检只有在完整独立库存授予原生能力且固定发行 Node 的真实观察器探针成功后才开放平台分支；普通 engine
-         * 版本字段、手工对象和源码 token 都不能单独改变既有 OS 拒绝行为。
-         * 此能力不表示已安装签名、Cookie 或生产钥匙串验收，返回能力仍需要真实浏览器与后续全部检查通过。
+         * The Mac self-check opens the platform branch only after the complete standalone inventory grants the native
+         * capability and the real observer probe of the fixed release Node succeeds; an ordinary engine version field,
+         * a hand-made object, and a source token cannot separately change the existing OS rejection behavior.
+         * This capability does not mean installed signature, cookie, or production keychain acceptance has passed, and
+         * returning it still requires the real browser and all subsequent checks to pass.
          */
         runtime?: RuntimeDistribution;
         darwinSource?: DarwinSourceCapability;

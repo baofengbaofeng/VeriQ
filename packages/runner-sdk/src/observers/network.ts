@@ -1,5 +1,6 @@
 /**
- * 本文件装载网络交换观察器：按规则匹配请求响应并提取可断言数据：步骤结束时卸除全部监听，供调用方理解 network 路径。
+ * This file arms network exchange observers: matches requests and responses by rule and extracts assertable data:
+ * removes all listeners when the step ends, so callers can understand the network path.
  */
 
 import { randomUUID } from "node:crypto";
@@ -8,7 +9,8 @@ import type { Page, Request, Response, APIResponse } from "@playwright/test";
 import { canonicalBytes, type JsonValue, type NetworkObserverV1, type ObserverResultPayloadV1 } from "@veriq/contracts";
 
 /**
- * 公开接口 Exchange 表示一次匹配到的 HTTP 交换：含请求与响应摘要：供 HTTP 断言读取（Exchange）。
+ * Public interface Exchange represents one matched HTTP exchange: includes request and response digests: for HTTP
+ * assertions to read (Exchange).
  */
 export interface Exchange {
     requestId: string;
@@ -28,13 +30,15 @@ export interface Exchange {
     durationMs: number;
 }
 /**
- * 公开接口 ObserverHandle 描述单个网络观察器句柄：可捕获请求并在结束时 dispose（ObserverHandle）。
+ * Public interface ObserverHandle describes a single network observer handle: it can capture requests and is
+ * disposed when finished (ObserverHandle).
  */
 export interface ObserverHandle {
     waitFirst(): Promise<Exchange>;
     finalize(): Promise<ObserverResultPayloadV1>;
     /**
-     * 公开方法 dispose 卸除并清空全部观察器：步骤或用例结束时必须调用以防泄漏监听，供调用方理解 dispose 路径。
+     * Public method dispose removes and clears all observers: it must be called when a step or case ends to prevent
+     * listener leaks, so callers can understand the dispose path.
      */
     dispose(): void;
     captureRequest?(
@@ -43,24 +47,28 @@ export interface ObserverHandle {
     ): ((response: Exchange["response"] | Error) => void) | undefined;
 }
 /**
- * 公开类 ObserverRegistry 登记步骤内活跃的网络观察器：统一转发请求并在 dispose 时清空（ObserverRegistry）。
+ * Public class ObserverRegistry registers active network observers within a step: forwards requests uniformly and
+ * clears them on dispose (ObserverRegistry).
  */
 export class ObserverRegistry {
     private handles = new Set<Pick<ObserverHandle, "dispose" | "captureRequest">>();
     /**
-     * 公开方法 add 把观察器句柄登记进注册表：后续请求将分发给其 captureRequest，供调用方理解 add 路径。
+     * Public method add registers an observer handle in the registry: subsequent requests are dispatched to its
+     * captureRequest, so callers can understand the add path.
      */
     add(handle: Pick<ObserverHandle, "dispose" | "captureRequest">): void {
         this.handles.add(handle);
     }
     /**
-     * 公开方法 remove 从注册表移除观察器句柄：不再接收后续请求回调，供调用方理解 remove 路径上的输入与失败语义。
+     * Public method remove removes an observer handle from the registry: it no longer receives subsequent request
+     * callbacks, so callers can understand the inputs and failure semantics of the remove path.
      */
     remove(handle: Pick<ObserverHandle, "dispose" | "captureRequest">): void {
         this.handles.delete(handle);
     }
     /**
-     * 公开方法 captureRequest 把请求分发给活跃观察器：返回响应收尾回调：无匹配则忽略（captureRequest）。
+     * Public method captureRequest dispatches a request to active observers: returns a response finalization
+     * callback: unmatched observers ignore it (captureRequest).
      */
     captureRequest(url: string, data: Exchange["request"]): (response: Exchange["response"] | Error) => void {
         const callbacks = [...this.handles].map((h) => h.captureRequest?.(url, data));
@@ -69,7 +77,8 @@ export class ObserverRegistry {
         };
     }
     /**
-     * 公开方法 activeCount 返回当前仍登记的网络观察器数量：供步骤收尾断言观察器已卸除（activeCount）。
+     * Public method activeCount returns the number of network observers still registered: for end-of-step assertions
+     * that observers have been removed (activeCount).
      */
     activeCount(): number {
         return this.handles.size;
@@ -79,7 +88,8 @@ export class ObserverRegistry {
     }
 }
 /**
- * 公开接口 NetworkContext 为网络观察器提供页面/上下文与注册表等运行依赖（NetworkContext）。
+ * Public interface NetworkContext provides network observers with runtime dependencies such as the page/context
+ * and registry (NetworkContext).
  */
 export interface NetworkContext {
     page: Page;
@@ -90,7 +100,8 @@ export interface NetworkContext {
     deadline?: number;
 }
 /**
- * 公开函数 responseData 按编码读取响应体并限制体积：超限失败：供断言提取字段，供调用方理解 responseData 路径。
+ * Public function responseData reads the response body according to its encoding and limits its size: fails when
+ * exceeded: for assertions to extract fields, so callers can understand the responseData path.
  */
 export async function responseData(response: Response | APIResponse): Promise<Exchange["response"]> {
     const text = await response.text();
@@ -102,7 +113,8 @@ export async function responseData(response: Response | APIResponse): Promise<Ex
             bodyKind = "json";
         } catch {
             /*
-             * 正文无法解析为 JSON 时保留原始文本及其文本类型，使断言仍能区分非 JSON 内容、空响应和 JSON 空值。
+             * When the body cannot be parsed as JSON, the original text and its text type are retained, so assertions
+             * can still distinguish non-JSON content, an empty response, and a JSON null.
              */
         }
     }
@@ -114,7 +126,8 @@ export async function responseData(response: Response | APIResponse): Promise<Ex
     };
 }
 /**
- * 公开函数 requestData 从已捕获请求提取可断言数据视图：不回放原始流，供调用方理解 requestData 路径。
+ * Public function requestData extracts an assertable data view from a captured request: does not replay the
+ * original stream, so callers can understand the requestData path.
  */
 export function requestData(request: Request): Exchange["request"] {
     const url = new URL(request.url());
@@ -124,7 +137,8 @@ export function requestData(request: Request): Exchange["request"] {
             body = JSON.parse(body) as JsonValue;
         } catch {
             /*
-             * 请求正文解析失败时保留原始字符串，避免将非 JSON 请求体错误归类为缺失正文或 JSON 空值。
+             * When request body parsing fails, the original string is retained, avoiding misclassifying a non-JSON
+             * request body as a missing body or a JSON null.
              */
         }
     }
@@ -137,7 +151,8 @@ export function requestData(request: Request): Exchange["request"] {
     };
 }
 /**
- * 公开函数 queryParameters 解析 URL 查询参数为对象：供断言按名取值（queryParameters）。
+ * Public function queryParameters parses URL query parameters into an object: for assertions to read values by name
+ * (queryParameters).
  */
 export function queryParameters(query: Record<string, JsonValue>): URLSearchParams {
     const params = new URLSearchParams();
@@ -154,7 +169,8 @@ export function queryParameters(query: Record<string, JsonValue>): URLSearchPara
     return params;
 }
 /**
- * 公开函数 queryData 从交换中提取查询或正文数据片段：供字段级 HTTP 断言使用，供调用方理解 queryData 路径。
+ * Public function queryData extracts query or body data fragments from an exchange: for field-level HTTP
+ * assertions, so callers can understand the queryData path.
  */
 export function queryData(url: URL | URLSearchParams): Record<string, JsonValue> {
     const params = url instanceof URL ? url.searchParams : url;
@@ -176,7 +192,8 @@ function subset(actual: JsonValue, expected: JsonValue): boolean {
     );
 }
 /**
- * 公开函数 armObserver 按编译规则武装网络观察器并登记到 ObserverRegistry：步骤结束必须 dispose。
+ * Public function armObserver arms a network observer according to the compiled rule and registers it with
+ * ObserverRegistry: it must be disposed when the step ends.
  */
 export function armObserver(spec: NetworkObserverV1, ctx: NetworkContext): ObserverHandle {
     const start = Date.now(),
@@ -297,7 +314,8 @@ export function armObserver(spec: NetworkObserverV1, ctx: NetworkContext): Obser
         },
         async finalize() {
             const settled = Date.now();
-            // 普通观察器须在截止前匹配至少一个请求，但无需等响应体完成，指定精确数量的窗口则在关闭后核对计数。
+            // Ordinary observers must match at least one request before the deadline but need not wait for the
+            // response body to complete; windows specifying an exact count verify the count after closing.
             if (spec.expectedCount === undefined) {
                 const acquisitionEnd = Math.min(timeout, fixedEnd ?? Infinity);
                 while (records.length === 0) {

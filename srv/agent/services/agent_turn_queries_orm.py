@@ -1,4 +1,7 @@
-"""会话历史和新轮次接纳共用当前权限、有限表单回执和超时封存规则，防止旧结果重新进入活动状态。"""
+"""Session history and new-turn admission share permissions and timeout sealing.
+
+Bounded form receipts also apply, preventing old results from re-entering an active state.
+"""
 
 from collections import defaultdict
 from typing import Any
@@ -19,7 +22,10 @@ from srv.workspaces.services.access_orm import workspace_actor
 
 
 def expire_turn(alias: str, session: AgentSessionRow, actor: str) -> AgentHistoryTurnRow | None:
-    """按数据库时间封存失效轮次和相关未知费用，仍持有有效网络时限的调用继续占用原私有会话。"""
+    """Seal expired turns and their related unknown cost by database time.
+
+    Calls still within a valid network deadline keep occupying the original private session.
+    """
     pending = (
         AgentHistoryTurnRow.objects.using(alias)
         .filter(session_id=session.business_id, status="RUNNING")
@@ -56,7 +62,11 @@ def expire_turn(alias: str, session: AgentSessionRow, actor: str) -> AgentHistor
 def form_receipts_by_turn(
     alias: str, capabilities: dict[str, str], *, for_model: bool = False
 ) -> dict[str, list[dict[str, Any]]]:
-    """按每轮当前许可投影有限历史，模型只收到较短回执窗口，以及原员工仍允许继续使用的目标编号。"""
+    """Project bounded history by each turn's current permission.
+
+    The model receives only a shorter receipt window and target IDs the original employee may still
+    use.
+    """
     receipts: dict[str, list[dict[str, Any]]] = defaultdict(list)
     if capabilities:
         rows = (
@@ -119,7 +129,10 @@ def authorized_form_receipts(
     *,
     for_model: bool = False,
 ) -> dict[str, list[dict[str, Any]]]:
-    """先检查当前角色对已完成表单的领域权限，再按获准轮次读取有界回执以保留精确操作来源。"""
+    """First check the current role's domain permission for completed forms.
+
+    Bounded receipts are then read for approved turns, preserving the exact operation source.
+    """
     permitted: dict[str, bool] = {}
     capabilities: dict[str, str] = {}
     for turn in turns:
@@ -138,7 +151,11 @@ def authorized_form_receipts(
 def visible_form_fields(
     alias: str, workspace: WorkspaceRow, owner: AgentSessionRow, turn: AgentHistoryTurnRow
 ) -> dict[str, Any]:
-    """入口要求当前私有会话可继续使用，历史回执单独复核原员工在相关领域的权限并允许归档回看。"""
+    """The entry point requires the current private session to remain usable.
+
+    Historical receipts separately recheck the original employee's domain permission and allow
+    archived review.
+    """
     if turn.status != "COMPLETED" or not turn.has_workspace_capability:
         return {}
     details: dict[str, Any] = {}

@@ -1,5 +1,7 @@
-"""本机测试只用自己创建的空闲子进程验证 pidfd 的真实退出语义及拒绝边界，绝不把普通进程伪装成已验收 Electron；实际 UI
-故障后的恢复、Agent 连续运行与业务停止仍由完整 CI 场景证明。
+"""Local tests verify pidfd's real exit semantics and rejection boundaries using only idle subprocesses they create.
+
+They never disguise an ordinary process as an accepted Electron; recovery after an actual UI fault, continuous Agent
+operation, and business stop are still proven by the full CI scenario.
 """
 
 from collections.abc import Iterator
@@ -20,9 +22,12 @@ from pidfd import open_pidfd, send_pidfd_signal
 
 @contextmanager
 def _owned_child_fixture() -> Iterator[tuple[Path, subprocess.Popen[bytes]]]:
-    """在同一用例内保留占位文件及自建空闲子进程，身份读取或断言异常时同样先结束子进程再清理目录。
+    """Keep a placeholder file and a self-created idle subprocess within the same test case.
 
-    用例独立断言 pidfd 的投递和退出结果，清理阶段发出的终止信号只用于回收资源。
+    Identity reads or assertion exceptions also terminate the subprocess before cleaning the directory.
+
+    The case asserts pidfd delivery and exit results independently; termination signals from cleanup only
+    reclaim resources.
     """
     with tempfile.TemporaryDirectory(prefix="veriq-renderer-fault-") as directory:
         electron = Path(directory) / "electron"
@@ -42,13 +47,18 @@ def _owned_child_fixture() -> Iterator[tuple[Path, subprocess.Popen[bytes]]]:
 
 
 class RendererFaultBoundaryTests(unittest.TestCase):
-    """拒绝测试把发送函数设为可检查的替身，真实 proc/pidfd 仍读取自有子进程；任何前置不符都必须在信号边界前失败，
-    不以测试清理动作充当故障注入成功。
+    """Rejection tests set the send function to an inspectable double.
+
+    Real proc/pidfd still reads owned subprocesses; any precondition mismatch must fail before the signal
+    boundary, and test cleanup must not stand in for successful fault injection.
     """
 
     def setUp(self):
-        """每例只创建本测试拥有的空闲 Python 子进程和不可执行的身份占位文件，读取真实 UID 与启动时钟作为预期值；
-        拒绝案例随后逐项修改预期并确认目标仍存活，不能使用用户既有进程。
+        """Each case creates only an idle Python subprocess owned by this test.
+
+        It also creates a non-executable identity placeholder. Real UID and start clock are read as expected values;
+        rejection cases then modify expectations item by item and confirm the target is still alive, never using
+        the user's existing processes.
         """
         self.electron, self.child = self.enterContext(_owned_child_fixture())
         self.request = {
@@ -61,8 +71,10 @@ class RendererFaultBoundaryTests(unittest.TestCase):
         }
 
     def test_real_pidfd_signal_and_exit_observation(self):
-        """直接验证内核 pidfd 引用确实指向本次创建的进程并能观察 SIGKILL 退出；这只证明故障注入原语，不绕过 helper
-        身份检查或声称普通子进程等同 Electron renderer。
+        """Directly verify the kernel pidfd reference points to the process created here.
+
+        It observes SIGKILL exit; this proves only the fault-injection primitive, without bypassing helper identity
+        checks or claiming an ordinary subprocess equals an Electron renderer.
         """
         fd = open_pidfd(self.child.pid, 0)
         try:
@@ -82,8 +94,10 @@ class RendererFaultBoundaryTests(unittest.TestCase):
             os.close(fd)
 
     def test_owner_start_and_executable_mismatches_never_signal(self):
-        """主目标相同、错误 UID、过期启动时钟与非 UI 可执行文件必须全部拒绝，发送函数零调用且真实子进程仍存活，
-        防止失败检查后意外继续注入。
+        """An identical main target, wrong UID, stale start clock, and non-UI executable must all be rejected.
+
+        The send function is never called and the real subprocess stays alive, preventing continued injection
+        after a failure.
         """
         cases = [
             ({"mainPid": self.child.pid}, "OWNER_MISMATCH"),
@@ -109,8 +123,11 @@ class RendererFaultBoundaryTests(unittest.TestCase):
                 self.assertIsNone(self.child.poll())
 
     def test_ancestry_and_fd_mismatches_never_signal(self):
-        """受控替身仅让拒绝路径到达祖先验证，实际子进程及 pidfd 不变且发送函数仍禁止调用；窗口角色已迁至可信 Electron
-        指标层，这里的假可执行文件身份不用于成功或 UI 恢复声明。
+        """The controlled double lets only rejection paths reach ancestry verification.
+
+        The real subprocess and pidfd are unchanged and the send function is still forbidden; the window role has
+        moved to the trusted Electron metrics layer, so the fake executable identity here is not used for success
+        or UI recovery claims.
         """
         original_resolve = Path.resolve
         original_identity = renderer_fault.identity

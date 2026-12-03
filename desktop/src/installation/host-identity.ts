@@ -6,15 +6,17 @@ import { agentEnvironment } from "./agent-environment";
 import type { DesktopRelease } from "@veriq/runtime/desktop-installation";
 
 /**
- * 宿主身份能力只在同一模块的真实 Mac 布局与签名检查后签发，公开对象没有可用于反序列化的授权字段；Cookie 门闩必须再次查
- * 私有集合，普通布尔标记、克隆对象或合成单元输入均不能授权真实持久会话。
+ * The host identity capability is issued only after the real Mac layout and signature checks in the same module; the
+ * public object has no authorization field usable for deserialization. The Cookie latch must query the private set
+ * again, and a plain boolean flag, cloned object, or synthetic unit input cannot authorize a real persistent session.
  */
 export type DesktopHostIdentity = Readonly<{ platform: "darwin" }>;
 const identities = new WeakSet<object>();
 
 /**
- * Cookie 门闩只接受本进程实际验证过的原始身份对象，不能凭接口形状或平台字符串绕过安装身份检查；此能力不包含凭据、原生
- * 文件接口、进程停止证明或对 Keychain 的额外操作授权。
+ * The Cookie latch accepts only the original identity object actually verified by this process; interface shape or a
+ * platform string cannot bypass the installation identity check. This capability includes no credentials, native file
+ * interfaces, process-stop proof, or extra authorization to operate on the Keychain.
  */
 export function requireMacDesktopIdentity(identity: unknown): void {
     if (!identity || typeof identity !== "object" || !identities.has(identity))
@@ -22,12 +24,17 @@ export function requireMacDesktopIdentity(identity: unknown): void {
 }
 
 /**
- * Mac 入口在任何私有文件或原生插件装载前验证真实应用布局、最低系统与固定 Bundle ID，签名模式决定是否还必须取得原生签名
- * 验证；unsigned 明确保留开发身份，不能因恰有同名应用就被当作签名发行。
- * 发布者身份由外部期望写入安装资源，签名验证不能从当前待核应用自报 Authority 反推批准值。ad-hoc 只要求有效本机代码签名
- * 而不宣称正式发布者，生产模式则精确匹配 Developer ID Authority。
- * 所有命令为固定系统工具与参数数组，不把 renderer、环境或清单字段拼成 shell。Windows 与 Linux 的实际发行签名验收仍在独
- * 立目标门禁登记，不通过 Mac 检查冒称其它平台已验收。
+ * The Mac entry verifies the real application layout, minimum system, and fixed bundle ID before loading any private
+ * file or native plugin; the signing mode determines whether native signature verification is also required, and
+ * unsigned explicitly retains a development identity and is not treated as a signed release just because a
+ * same-named application exists.
+ * The publisher identity is written into installation resources by the external expectation, and signature verification
+ * cannot infer the approved value from the current app's self-reported Authority. ad-hoc requires only a valid local
+ * code signature without claiming an official publisher, while production mode matches the Developer ID Authority
+ * exactly.
+ * All commands use fixed system tools and argument arrays, never splicing renderer, environment, or manifest fields
+ * into a shell. Actual release signature acceptance for Windows and Linux remains registered with the independent
+ * target gates and is not claimed as accepted for other platforms through the Mac check.
  */
 export async function verifyDesktopHost(
     release: DesktopRelease,

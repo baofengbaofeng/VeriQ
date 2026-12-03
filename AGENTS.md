@@ -1,104 +1,104 @@
-# VeriQ 协作指南
+# VeriQ Collaboration Guide
 
-## 从任务定位知识
+## Locating Knowledge from a Task
 
-项目的架构、公共契约、运维步骤和验收证据保存在 VeriQ-Knowledge。优先读取有权访问的本地检出，例如与本仓并列的 `../VeriQ-Knowledge`。从知识库根目录的 [变更导航](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/README.md#change-navigation) 定位文档。只有源码可用时，从当前检出的实现与测试取证，并在交付中标明待核对的知识库内容。[VeriQ-Knowledge](https://github.com/baofengbaofeng/VeriQ-Knowledge)
+The project's architecture, public contracts, operations steps, and acceptance evidence are stored in VeriQ-Knowledge. Prefer a local checkout you have access to, for example the `../VeriQ-Knowledge` next to this repository. Locate documents from the knowledge base root's [change navigation](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/README.md#change-navigation). When only the source code is available, gather evidence from the implementation and tests in the current checkout, and note in the delivery which knowledge base content is pending verification. [VeriQ-Knowledge](https://github.com/baofengbaofeng/VeriQ-Knowledge)
 
-| 变更 | 首读知识库文档 | 本仓入口 |
+| Change | Knowledge base documents to read first | Entry points in this repository |
 | --- | --- | --- |
-| HTTP、鉴权、外部调度 | `对外接口与集成契约/平台公开接口与共享数据契约.md` 的生产 HTTP 操作索引、`对外接口与集成契约/外部调度与持续集成接入规范.md` | `packages/contracts/`、`srv/config/asgi.py`、`srv/config/routes.py` 及对应处理器、`scripts/veriq_ci.py` |
-| 资源校验、设备领取、Runtime | `项目背景与系统架构/项目背景与首版架构总览.md`、`架构设计与决策记录/README.md` 中的 ADR-005、ADR-010、ADR-021 | `srv/execution/services/jobs.py`、`srv/execution/services/server_compilation.py`、`runtime/src/agent/claim-loop.ts` |
-| 安装、迁移、恢复 | `部署发布与运维恢复/服务端发行构建与安装手册.md`、`部署发布与运维恢复/数据库迁移备份与恢复手册.md` | `srv/config/cli.py`、`deploy/`、`srv/tests/operations/` |
+| HTTP, authentication, external scheduling | The production HTTP operation index in `对外接口与集成契约/平台公开接口与共享数据契约.md`, and `对外接口与集成契约/外部调度与持续集成接入规范.md` | `packages/contracts/`, `srv/config/asgi.py`, `srv/config/routes.py` and the corresponding handlers, `scripts/veriq_ci.py` |
+| Resource validation, device claiming, Runtime | `项目背景与系统架构/项目背景与首版架构总览.md`, and ADR-005, ADR-010, and ADR-021 in `架构设计与决策记录/README.md` | `srv/execution/services/jobs.py`, `srv/execution/services/server_compilation.py`, `runtime/src/agent/claim-loop.ts` |
+| Installation, migration, recovery | `部署发布与运维恢复/服务端发行构建与安装手册.md`, `部署发布与运维恢复/数据库迁移备份与恢复手册.md` | `srv/config/cli.py`, `deploy/`, `srv/tests/operations/` |
 
-每项代码变更都要核对 VeriQ-Knowledge 的对应文档及本仓、知识库两侧的 AGENTS.md。代码改变架构、数据库约束、权限、审计、公共契约、界面行为、运维步骤或验收规则时，在同一变更中同步修订受影响的知识库正文、协作指令及其引用。已有文字仍准确时，在交付说明中注明核对范围和依据。
+Every code change must be checked against the corresponding VeriQ-Knowledge documents and the AGENTS.md on both this repository and the knowledge base side. When code changes architecture, database constraints, permissions, auditing, public contracts, interface behavior, operational steps, or acceptance rules, revise the affected knowledge base body text, collaboration instructions, and their references in the same change. When existing text is still accurate, note the verification scope and basis in the delivery description.
 
-交付说明或关联 PR 应列出双仓对应变更、实际执行的验证及待验证项，明确区分已决定的目标、当前实现和实测结果。以受影响的源码与契约测试核对业务语义，再从知识库根目录按其 `.agents/skills/kb-consistency-check/SKILL.md` 运行跨仓检查。仍有与本次变更相关的规范冲突时，该项保持待完成。
+The delivery description or associated PR should list the corresponding changes in both repositories, the verification actually performed, and the items still to be verified, clearly distinguishing decided goals, current implementation, and measured results. Verify business semantics against the affected source code and contract tests, then run the cross-repository check from the knowledge base root according to its `.agents/skills/kb-consistency-check/SKILL.md`. If specification conflicts related to this change remain, keep that item pending.
 
-每项代码变更须清除本次引入或使之失效的文件、无用代码、废弃依赖与临时产物，并同步修正注册、构建、测试、发行清单及知识库引用。删除前核对动态加载、公共入口、迁移链及运维用途；删除后复查变更和未跟踪文件，验证受影响的真实入口。仍有已确认的残留时，该项保持待完成。
+Every code change must remove files, dead code, deprecated dependencies, and temporary artifacts introduced or made obsolete by this change, and must correspondingly fix registrations, builds, tests, release manifests, and knowledge base references. Before deletion, check dynamic loading, public entry points, migration chains, and operational uses; after deletion, recheck the changes and untracked files and verify the affected real entry points. If confirmed residue remains, keep that item pending.
 
-新建领域或调整目录时，先定位状态、策略和流程的所有者。装配层可以组合多个领域，调用方通过声明的公开入口使用能力。Web 的页面组合位于 `web/src/app`，领域 API 和资源编辑器随各自功能，基础控件通过数据与回调接收业务决定。Electron 在进程内按领域组织，跨进程使用 `desktop/src/shared` 的协议和白名单。独立 Agent 与 CLI 由 Runtime 构建，桌面宿主使用 Runtime 声明的包入口。
+When creating a new domain or adjusting a directory, first locate the owner of the state, policies, and workflows. The assembly layer may combine multiple domains; callers use capabilities through declared public entry points. Web page composition lives in `web/src/app`; domain APIs and resource editors live with their respective features; base controls receive business decisions through data and callbacks. Electron is organized by domain within each process, and cross-process communication uses the protocols and allowlists in `desktop/src/shared`. Standalone Agents and the CLI are built by Runtime; the desktop host uses the package entry points declared by Runtime.
 
-修改导入边或文件归属时运行 `pnpm check:boundaries`。将发布过程的构建入口、worker、动态加载和生成产物作为独立证据复核。测试移目录前后比较实际发现的测试 ID 与平台分类。目录迁移至少从候选 Git 树验证一次受影响的构建。
+Run `pnpm check:boundaries` when changing import edges or file ownership. Review the release process's build entry points, workers, dynamic loading, and generated artifacts as separate evidence. Compare the actually discovered test IDs and platform classification before and after moving tests between directories. For directory migrations, verify the affected build at least once from the candidate Git tree.
 
-项目管理的 MySQL 与 SQLite 表首列为自增 `id`，最后五列依次为 `deleted`、`created_by`、`created_at`、`updated_by`、`updated_at`。新表首个自动值为 10000，升级保留旧行号和更高的序列水位。`deleted` 非空且默认 0，仅允许 0 和 1。所有项目表和字段有英文注释。MySQL `VARCHAR` 只用 10、16、45、100、200、255、512，超过 512 使用 `TEXT` 并保留既有接口边界。字符列保留业务所需字符集和排序规则。
+Project-managed MySQL and SQLite tables have an auto-incrementing `id` as their first column, and their last five columns are, in order, `deleted`, `created_by`, `created_at`, `updated_by`, and `updated_at`. The first auto-increment value of a new table is 10000, and upgrades preserve old row numbers and a higher sequence watermark. `deleted` is non-null with a default of 0 and accepts only 0 and 1. All project tables and fields have English comments. MySQL `VARCHAR` uses only 10, 16, 45, 100, 200, 255, and 512; values over 512 use `TEXT` while preserving existing interface boundaries. Character columns keep the character sets and collations required by the business.
 
-给真实父子关系加 `fk_` 物理外键，保留组合列顺序、工作区边界和删除动作。数据库约束优先使用原生外键、唯一索引、CHECK 和默认值。新增自定义函数或触发器须有可核对的业务职责，并经升级和恢复验收。规则见知识库 ADR-036 和数据库迁移备份与恢复手册。
+Add `fk_` physical foreign keys for real parent-child relationships, preserving composite column order, workspace boundaries, and delete actions. Database constraints should prefer native foreign keys, unique indexes, CHECK, and defaults. New custom functions or triggers must have verifiable business responsibilities and pass upgrade and restore acceptance. See knowledge base ADR-036 and the database migration, backup, and restore manual.
 
-MySQL 由 Django 的 `veriq_schema.0001_initial` 在空库安装。冻结定义包含 84 张项目表、136 个命名物理外键和 104 个派生关系触发器。`django_migrations` 和项目审计表 `veriq_schema_version` 共同核对迁移头。验收核对冻结结构、外键布局和动作、孤儿和跨工作区拒绝、插入与删除并发、中断续跑及备份恢复。就绪检查验证真实结构漂移及查询超时。SQLite 录制库和审计库 v2、Runtime 离线库 v5、Windows 日志 v4 各自验证历史升级与首个自增值，离线库 v5 核对 5 个 `fk_` 外键。HTTP 改动须通过 Django ASGI 的真实请求和契约路由检查，涉及流时核对断线与撤权。
+MySQL is installed on an empty database by Django's `veriq_schema.0001_initial`. The frozen definition contains 84 project tables, 136 named physical foreign keys, and 104 derived-relationship triggers. `django_migrations` and the project audit table `veriq_schema_version` jointly verify the migration head. Acceptance verifies the frozen structure, foreign key layout and actions, orphan and cross-workspace rejection, concurrent insert and delete, interrupted resume, and backup and restore. Readiness checks verify real structure drift and query timeouts. The SQLite recording database and audit database v2, Runtime offline database v5, and Windows logs v4 each verify historical upgrades and the first auto-increment value; offline database v5 verifies 5 `fk_` foreign keys. HTTP changes must pass real requests through Django ASGI and contract route checks; when streams are involved, verify disconnection and revocation.
 
-原生 DRF 处理器使用各领域 Django 应用的 `models.py` 映射现行 MySQL 表。数据库迁移仍使用 CLI，ORM 模型不得在运行时建表。现行路径和方法统一由 Django 注册，并用独立实库请求验收授权、关联审计和失败回滚。涉及设备、工作区或账户撤销时，验证持安装锁的数据库操作及双节点授权失效。
+Native DRF handlers use each domain's Django app `models.py` to map the current MySQL tables. Database migrations still use the CLI; ORM models must not create tables at runtime. Current paths and methods are registered uniformly by Django, and authorization, related auditing, and failure rollback are accepted with independent real-database requests. When devices, workspaces, or account revocation are involved, verify database operations that hold the installation lock and dual-node authorization invalidation.
 
-现行 HTTP、MCP 和后台 Worker 的业务阶段使用 `srv/persistence/django_orm.py` 提供的安装别名与事务约定。同一业务阶段的授权、回执、审计和通知使用同一 Django 连接。SMTP、OAuth 服务查询、模型调用、Node 编译和外置制品提交后的删除都在对应业务事务外运行。物理迁移、库结构巡检、备份恢复及实库验收共用 Django 的 MySQL 连接和发行冻结清单。安装配置使用 `mysql://`。原生迁移在维护连接上执行，由 `veriq_server migrate` 调用。
+Current HTTP, MCP, and background Worker business phases use the installation alias and transaction conventions provided by `srv/persistence/django_orm.py`. Authorization, receipts, auditing, and notifications in the same business phase use the same Django connection. SMTP, OAuth service queries, model calls, Node compilation, and deletion after submission to external artifact storage all run outside the corresponding business transaction. Physical migrations, schema inspections, backup and restore, and real-database acceptance share Django's MySQL connection and the release frozen manifest. Installation configuration uses `mysql://`. Native migrations run on the maintenance connection and are invoked by `veriq_server migrate`.
 
-模型调用验证覆盖事务外 HTTP、调用前预算预留、调用后权限与输入复核、已知及未知用量、幂等回放。`srv/tests/ai/test_generation.py` 的本地模拟器验证 OpenAI 兼容与 Anthropic 两套协议。
+Model call verification covers out-of-transaction HTTP, budget reservation before the call, permission and input recheck after the call, known and unknown usage, and idempotent replay. The local simulator in `srv/tests/ai/test_generation.py` verifies both the OpenAI-compatible and Anthropic protocols.
 
-数据集的连接、预检和复制归 `srv/resources/datasets/`。Agent 消息、资源编辑等场景共用的临时表查询归 `srv/table_queries/`。DRF 校验请求后调用 `native_queries.py` 的公开操作，领域操作按工作副本修订锁执行计数和取页，配额在取得员工行锁后读取最新提交。创建大批临时行时验证客户端断开后的未提交回滚及结果审计，快照复制和取页应在数据库内完成。
+Dataset connection, precheck, and copying belong to `srv/resources/datasets/`. Temporary table queries shared by scenarios such as Agent messages and resource editing belong to `srv/table_queries/`. DRF validates the request and then calls the public operations in `native_queries.py`; domain operations perform counting and paging under the working-copy revision lock, and quotas read the latest commit after acquiring the employee row lock. When creating large batches of temporary rows, verify uncommitted rollback and result auditing after a client disconnect; snapshot copying and paging should complete within the database.
 
-Web 临时表编辑动作等待当前数据源和页码的查询结果，保留首次加载期的禁用状态。真实浏览器回归须挂起首个取页请求，检查添加行按钮在此期间从未短暂启用，并在有效结果到达后恢复操作。
+Web temporary table editing actions wait for the query result of the current data source and page, preserving the disabled state during initial loading. Real browser regression must suspend the first page query, check that the add-row button never becomes briefly enabled during that time, and resume operations after a valid result arrives.
 
-MCP 网页审批仅接受当前员工的 Web 会话，决定请求须通过 CSRF 与 Origin。审批策略登记原协议和网页共用的领域权限，网页决定和领域审计在同一事务，实际应用仍由原员工 MCP 授权提交。
+MCP web approval accepts only the current employee's Web session; decision requests must pass CSRF and Origin. The approval policy registers the domain permissions shared by the original protocol and the web page; the web decision and domain auditing are in the same transaction, and actual application is still submitted under the original employee's MCP authorization.
 
-Agent 历史读取在同一安装锁内核对私有会话、回收过期轮次和预留预算并查询分页。验收须覆盖流断开后的已结算轮次、当前领域权限下的历史回执和原始思考字段隔离。
+Agent history reads check the private session, reclaim expired turns, and reserve budget within the same installation lock, then query paging. Acceptance must cover settled turns after a stream disconnect, history receipts under the current domain permissions, and isolation of raw thinking fields.
 
-Agent 普通发送、SSE 和显式确认使用原生 DRF 校验员工、会话和正文。跨域确认、预算和应答仍由 `ConversationalAgent` 统一结算。验证底层业务事务及领域数据访问范围时应与 HTTP 迁移分别取证。流关闭只结束投递，已发起的模型尝试继续结算，OAuth 等待和发送均复核原授权。
+Agent normal sending, SSE, and explicit confirmation use native DRF to validate the employee, session, and body. Cross-domain confirmation, budgets, and responses are still settled uniformly by `ConversationalAgent`. Verify underlying business transactions and domain data access scope separately from the HTTP migration. Closing the stream only ends delivery; an already initiated model attempt continues to settle, and both OAuth waiting and sending recheck the original authorization.
 
-设备领取通过 Django ORM 在同一安装锁事务核对设备、候选派发、围栏及容量。只有提交关闭过期未激活的原领取后，才返回带原请求编号的 `UNACTIVATED_CLAIM_CLOSED`；断线按同编号恢复。验收分别核对业务提交与响应中断的 499 审计，设备和工作区须来自当前凭据绑定。
+Device claiming checks the device, candidate dispatch, fencing, and capacity through Django ORM in the same installation-lock transaction. Only after committing the closure of the expired unactivated original claim does it return `UNACTIVATED_CLAIM_CLOSED` with the original request number; a disconnected client resumes under the same number. Acceptance separately verifies the business commit and the 499 audit of an interrupted response; the device and workspace must come from the current credential binding.
 
-Runtime 目录先在同一数据库快照限定成员、所有权和共享范围，再执行条件筛选和分页。设备凭证代际、撤销、信任和投递复用安装写锁。定向执行 `srv/tests/runtime/test_rotation.py` 与 `srv/tests/runtime/test_grants.py`，同时核对旧凭证无法继续调用设备自身接口。
+Runtime directories first restrict members, ownership, and sharing scope within the same database snapshot, then perform conditional filtering and paging. Device credential generation, revocation, trust, and delivery reuse the installation write lock. Run `srv/tests/runtime/test_rotation.py` and `srv/tests/runtime/test_grants.py` in a targeted manner, and also verify that old credentials can no longer call the device's own endpoints.
 
-原生 Attempt 激活、心跳和报告当前门禁复用设备与发起人授权。用 `srv/tests/execution/test_lease_mysql.py` 通过生产入口验证数据库 UTC、当前围栏、冻结快照、阶段推进和撤权后的清理许可。
+Native Attempt activation, heartbeat, and reporting current gates reuse device and initiator authorization. Use `srv/tests/execution/test_lease_mysql.py` to verify database UTC, current fencing, frozen snapshots, phase advancement, and cleanup permission after revocation through the production entry point.
 
-设备停止确认、租约回收、事件和完成报告用 Django ORM 写现行未托管表，安装锁覆盖容量、执行汇总、通知与回执写入。通过当前 HTTP 入口核对原围栏、隔离和释放、双节点重放及经过验证的审计归属。
+Device stop confirmation, lease reclamation, events, and completion reports write to current unmanaged tables through Django ORM; the installation lock covers capacity, execution summaries, notifications, and receipt writes. Verify the original fencing, isolation and release, dual-node replay, and verified audit attribution through the current HTTP entry point.
 
-Runtime 冻结输入核对设备、工作区、在途尝试、发起人及快照来源。HTTP 数据读取在每页、重试和返回前复核当前批准连接，并在断线时取消上游。服务维护批次须保留作用域和跨操作幂等回执。发布静态文件以安装库存和明确的 SPA 路径为界，回归 HEAD、范围、ETag、链接拒绝和 JSON 错误。
+Runtime frozen input checks the device, workspace, in-flight attempts, initiator, and snapshot source. HTTP data reads recheck the current approved connection on every page, retry, and before returning, and cancel upstream on disconnect. Service maintenance batches must preserve scope and cross-operation idempotent receipts. Publishing static files is bounded by the installation inventory and explicit SPA paths; regress HEAD, range, ETag, link rejection, and JSON errors.
 
-设备凭据解析验收使用合成凭据，核对当前激活证明、工作区、冻结身份的精确版本、受管信任、显式投递许可和撤销。成功响应禁止缓存，访问审计仅含固定操作和已核验身份。
+Device credential resolution acceptance uses synthetic credentials, checking the current activation proof, workspace, exact version of the frozen identity, managed trust, explicit delivery permission, and revocation. Successful responses must not be cached, and access auditing contains only fixed operations and verified identities.
 
-模型配置和生成历史改动覆盖 `srv/tests/ai/test_generation.py` 与 `srv/tests/ai/test_agent_sessions.py` 的工作区授权、费用聚合、供应商撤销和私有历史回归。配置读取仅返回密钥是否存在，新密钥在模型专用加密域写入。
+Model configuration and generation history changes cover workspace authorization, cost aggregation, provider revocation, and private history regression in `srv/tests/ai/test_generation.py` and `srv/tests/ai/test_agent_sessions.py`. Configuration reads return only whether a key exists; new keys are written into the model-specific encryption domain.
 
-资源校验和发布复用同一冻结规则、回执来源及制品字节核验。改动完成后验证旧回执、幂等入队、Worker 领取、同修订重放、跨工作区依赖和编译文件的内容摘要。入口为 `srv/tests/resources/test_publish.py` 和 `srv/tests/resources/test_server_compilation.py`。
+Resource validation and publishing reuse the same frozen rules, receipt source, and artifact byte verification. After changes are complete, verify old receipts, idempotent enqueueing, Worker claiming, same-revision replay, cross-workspace dependencies, and the content digest of compiled files. The entry points are `srv/tests/resources/test_publish.py` and `srv/tests/resources/test_server_compilation.py`.
 
-工作区与其成员、邀请和审计使用 `control_routers.py` 的生产 DRF 路由。修改路由时用 `test_production_workspace_routers.py` 校验真实嵌套参数和已发布的 OpenAPI 操作，并通过独立 MySQL 的实际请求回归。
+Workspaces and their members, invitations, and auditing use the production DRF routes in `control_routers.py`. When changing routes, use `test_production_workspace_routers.py` to verify real nested parameters and published OpenAPI operations, and regress with real requests against an independent MySQL.
 
-Linux 发行构建仅允许 `mysqlclient` 使用 `scripts/wheelhouse.py` 的受锁源码构建。构建输入及输出须有摘要，裸包和镜像安装只接纳已验摘要的 wheel。Compose 验收必须使用发行 wheel 连接测试 MySQL。 初始迁移使用独立的 `VERIQ_MIGRATION_CONFIG_DIRECTORY`，并验证启用二进制日志时的触发器安装权限与运行身份隔离。
+Linux release builds allow only `mysqlclient` to use the locked source build from `scripts/wheelhouse.py`. Build inputs and outputs must have digests, and bare-package and image installs accept only wheels with verified digests. Compose acceptance must use the release wheel to connect to the test MySQL. Initial migration uses an independent `VERIQ_MIGRATION_CONFIG_DIRECTORY`, and verifies trigger installation permission and runtime identity isolation when binary logging is enabled.
 
-原生 Runtime 登记用 `enrollment_drf.py`。设备登记和轮询使用机器处理器，检查和批准沿用员工认证。迁移机器端点时核对显式 Origin、凭据用途及审计主体，并复验单次消费、失败回滚和当前工作区授权。
+Native Runtime registration uses `enrollment_drf.py`. Device registration and polling use machine handlers; inspection and approval continue to use employee authentication. When migrating machine endpoints, verify explicit Origin, credential purpose, and audit subject, and re-verify single consumption, failure rollback, and current workspace authorization.
 
-本地隔离测试配置可用 `expected_mysql_version` 声明实际 MySQL 8.4 补丁版本，生产 Cookie 与物理表回归默认仍要求 8.4.13。取证须注明实测版本。
+Local isolated test configurations may use `expected_mysql_version` to declare the actual MySQL 8.4 patch version; production Cookie and physical table regression still require 8.4.13 by default. Evidence must state the measured version.
 
-工作区业务操作、列表和通知投影使用同一份当前授权策略。客户端以工作区返回的有效权限控制交互。角色策略新增或调整时同步核对五个内置角色的默认授权、所有者恢复权限、跨工作区隔离和审计可见范围。
+Workspace business operations, lists, and notification projections use the same current authorization policy. Clients control interactions with the effective permissions returned by the workspace. When role policies are added or adjusted, check in parallel the default authorization of the five built-in roles, owner recovery permissions, cross-workspace isolation, and audit visibility scope.
 
-审计变更须校验实际身份、操作结果和工作区可见范围，区分客户端观察与服务端确认。客户端事件只保留固定动作及公开标识，补传和重试沿用事件编号。严禁把原始 URL、查询条件、正文、剪贴板内容或凭据送入操作审计。
+Audit changes must verify the actual identity, operation result, and workspace visibility scope, distinguishing client observation from server confirmation. Client events retain only fixed actions and public identifiers; resubmission and retry reuse the event number. It is strictly forbidden to send raw URLs, query conditions, bodies, clipboard contents, or credentials into the operation audit.
 
-运行报告改动须核对员工完整报告、报告头、用例页及服务机器的安全摘要和 JUnit。对照在线和历史离线事实、当前设备授权、报告保留期和服务账号审计范围。显式 Bearer 失败时不得继承同行 Cookie 的员工身份。制品下载改动须模拟存储读取期间撤权，核对二次授权、私有附件响应头及成功领域审计。报告流须验证真实断线后的签名水位恢复、空闲查询列、已提交的权限与证据变化。
+Run report changes must verify the employee's full report, report header, case pages, and the service machine's safe summary and JUnit. Compare online and historical offline facts, current device authorization, report retention period, and service account audit scope. When an explicit Bearer fails, it must not inherit the employee identity from a Cookie on the same request. Artifact download changes must simulate revocation during storage reads, verifying secondary authorization, private attachment response headers, and successful domain auditing. The report stream must verify signed watermark recovery after a real disconnect, idle query columns, and committed permission and evidence changes.
 
-Web 和桌面报告流须验证连续重连失败后仍能恢复。完整报告沿签名游标续读，报告头投影重连时读取当前授权快照。停用的句柄、员工或工作区切换及撤权须终止旧订阅。区分服务端轮询故障的 500 审计和客户端主动断线的 499 审计。
+Web and desktop report streams must verify recovery after consecutive reconnection failures. Full reports continue along the signed cursor; the report header projection reads the current authorization snapshot on reconnect. A disabled handle, employee or workspace switch, and revocation must terminate the old subscription. Distinguish the 500 audit of a server-side polling failure from the 499 audit of a client-initiated disconnect.
 
-桌面报告重连同时验证 OAuth 刷新窗口内的断网和网关故障。临时故障保留当前工作区和保护库凭据，恢复后走正常轮换；明确拒绝刷新时撤销本机会话。
+Desktop report reconnection also verifies network outages and gateway failures within the OAuth refresh window. Transient failures retain the current workspace and protected-store credentials, and normal rotation resumes after recovery; an explicit refresh rejection revokes the local session.
 
-运行取消改动须覆盖已有失败历史的待重试作业、活跃尝试的心跳取消传播、独立服务范围及并发重试。终态和通知须在同一事务提交，并验证通知失败时的回滚。
+Run cancellation changes must cover pending-retry jobs with existing failure history, heartbeat cancellation propagation for active attempts, independent service scope, and concurrent retries. Terminal states and notifications must be committed in the same transaction, and rollback on notification failure must be verified.
 
-运行入队改动须在真实数据库覆盖手工草稿选择、发布矩阵、历史版本重校验、计划重放和并发序号。容量验证应区分逻辑终态和实际释放，保留受限服务主体与当前设备授权。
+Run enqueue changes must cover manual draft selection, publish matrices, historical version revalidation, plan replay, and concurrent sequence numbers against a real database. Capacity verification should distinguish logical terminal states from actual release, preserving restricted service principals and current device authorization.
 
-Agent 私有任务改动须核对工作区与会话归属、并发幂等、任务停止、原 Run 状态和后台工作器接续。列表须分别验证任务事实及受提供方和报告保留期约束的分析建议。
+Agent private task changes must verify workspace and session ownership, concurrent idempotency, task stop, original Run state, and background worker continuation. Lists must separately verify task facts and analysis suggestions constrained by the provider and report retention period.
 
-服务端审计故障恢复须保留首次事件时间、已核验主体及工作区。独立测试覆盖 MySQL 断连、进程重启、提交回执丢失、跨安装隔离和存储损坏。单个密钥的队列文件故障须保留原文件和脱敏诊断，继续处理其他健康队列。待重放记录留在服务账号私有状态目录，确认 MySQL 持久化或同内容已存在后才能清除。离线密钥轮换和数据库前置条件未通过的 `rekey` 通过同一私有队列登记，验收须验证零网络连接、原有终端输出和审计补传。
+Server-side audit failure recovery must preserve the first event time, verified subject, and workspace. Independent tests cover MySQL disconnect, process restart, lost commit receipt, cross-installation isolation, and storage corruption. A queue file failure for a single key must preserve the original file and redacted diagnostics while continuing to process other healthy queues. Records pending replay remain in the service account's private state directory and may be cleared only after confirming MySQL persistence or that identical content already exists. Offline key rotation and a `rekey` that fails database preconditions are registered through the same private queue; acceptance must verify zero network connections, unchanged terminal output, and audit resubmission.
 
-## 分页、搜索与筛选规范
+## Pagination, Search, and Filtering Rules
 
-- 所有列表及表格的分页、搜索、筛选和决定分页结果的排序必须在后端执行。范围包括业务列表、草稿字段与数据行、导入映射、消息表格、录制采集预览、录制草稿目录与动态选择器及桌面本地历史；不得以数据量小、临时数据或已有前端组件为由例外。
-- 云端数据和 Web 临时查询由服务端处理；桌面本地数据由 Electron 主进程或受控本地服务处理。前端和 renderer 只提交条件、维护交互状态并渲染当前页，不得全量拉取后以本地 `filter`、`slice` 或表格库计算替代后端查询。
-- 列表分页参数统一为 `page`、`size`：`page` 是从 1 开始的当前页码，`size` 是每页数量；默认 `page=1`、`size=25`，`size` 上限为 `100`。HTTP、IPC 与临时查询遵循同一语义；必须声明默认值、上限、非法参数和越界页行为，支持直接查询指定页。
-- 后端必须先限定当前身份与数据范围，再搜索、筛选、稳定排序和分页。返回匹配总数时，其范围与分页查询一致；禁止先分页再筛选或由前端推算完整结果。
-- 临时数据由后端维护查询上下文、版本与生命周期，分页和筛选不得隐式保存或发布草稿。遵守既有数据正文存储限制，桌面本地查询不得为分页而上传云端。
-- 上述要求是已确定的改造目标，不代表现有接口已完成迁移。现存 `cursor`、`limit` 列表须登记兼容与迁移范围；禁止把 `page`、`size` 包装成前端逐页追游标。事件流断点和维护批次按其专属协议处理。
-- 相关改造必须通过契约、后端查询、真实请求交互和桌面 IPC 行为验收；完整规则见[编码规范](.agents/policy/coding-standard.md#156-错误与分页)、[审查规范](.agents/policy/review-standard.md)和[测试规范](.agents/policy/testing-standard.md)。
+- Pagination, search, filtering, and the ordering that determines paginated results for all lists and tables must be executed in the backend. Scope includes business lists, draft fields and data rows, import mappings, message tables, recording capture previews, recording draft directories and dynamic selectors, and desktop local history; no exception may be made on the grounds of small data volume, temporary data, or an existing frontend component.
+- Cloud data and Web temporary queries are handled by the server; desktop local data is handled by the Electron main process or a controlled local service. The frontend and renderer only submit conditions, maintain interaction state, and render the current page; they must not fetch everything and replace backend queries with local `filter`, `slice`, or table-library computation.
+- List pagination parameters are uniformly `page` and `size`: `page` is the current page number starting from 1, and `size` is the number per page; the defaults are `page=1` and `size=25`, and the upper limit of `size` is `100`. HTTP, IPC, and temporary queries follow the same semantics; default values, upper limits, invalid parameter and out-of-range page behavior must be declared, and direct querying of a specified page must be supported.
+- The backend must first restrict the current identity and data scope, then search, filter, stably sort, and paginate. When returning the total match count, its scope must be consistent with the paginated query; paginating before filtering or having the frontend infer the full result is forbidden.
+- Temporary data has its query context, version, and lifecycle maintained by the backend; pagination and filtering must not implicitly save or publish drafts. Obey the existing data body storage limits, and desktop local queries must not upload to the cloud for pagination.
+- The above requirements are decided improvement goals and do not mean that the existing interfaces have completed migration. Existing `cursor` and `limit` lists must register their compatibility and migration scope; wrapping `page` and `size` as a frontend page-by-page cursor chase is forbidden. Event stream breakpoints and maintenance batches are handled by their dedicated protocols.
+- Related changes must pass contract, backend query, real request interaction, and desktop IPC behavior acceptance; see the full rules in the [coding standard](.agents/policy/coding-standard.md#156-errors-and-pagination), [review standard](.agents/policy/review-standard.md), and [testing standard](.agents/policy/testing-standard.md).
 
-## 验证入口
+## Verification Entry Points
 
-- 在源码仓根运行 `pnpm check`、`pnpm test`，按变更涉及的包选择范围。修改共享契约时核对 `pnpm contracts:generate` 的生成物，并用 `pnpm contracts:compat <baseline>` 比较实际发布契约。
-- Web 检查通过 `pnpm --filter @veriq/web check` 单独运行，默认 Web 测试入口是 `pnpm --filter @veriq/web test:e2e`。独立交互套件使用 `pnpm --filter @veriq/web exec playwright test -c playwright.interactions.config.ts`。桌面端到端入口是 `pnpm desktop:test`。
-- 默认桌面组合使用 Linux X11、匹配的浏览器、系统 Cookie 保护和专用测试库。独立 MySQL 验收库使用物理迁移定义的 `utf8mb4_0900_as_cs`。macOS 源码工作台的原生 OAuth 和审计补传使用 `pnpm --filter @veriq/desktop test:e2e:oauth`。
-- 服务端测试从根目录使用 `uv run --project srv python -m pytest -c srv/pyproject.toml srv/tests`，按变更选择文件和用例。需 MySQL 的测试使用专用测试库。重建前统一核对开发库配置、专用库名称和冻结迁移表清单，遇到未知表直接终止。
-- 现行端点的回环 HTTP 测试复用 `srv/tests/control_fixture.py` 启动生产 Django ASGI，测试客户端直接连接回环地址。真实 HTTPS 浏览器测试使用回环证书。独立上游测试桩运行在 ASGI 和 Uvicorn 上。
-- 在交付中记录实际执行的命令、结果和未核验的目标环境。仓库外的临时规格、计划与运行日志留在本地。
+- At the source repository root, run `pnpm check` and `pnpm test`, selecting scope according to the packages affected by the change. When modifying shared contracts, verify the generated artifacts of `pnpm contracts:generate` and compare the actually published contract with `pnpm contracts:compat <baseline>`.
+- Web checks run separately via `pnpm --filter @veriq/web check`; the default Web test entry point is `pnpm --filter @veriq/web test:e2e`. The standalone interaction suite uses `pnpm --filter @veriq/web exec playwright test -c playwright.interactions.config.ts`. The desktop end-to-end entry point is `pnpm desktop:test`.
+- The default desktop combination uses Linux X11, a matching browser, system Cookie protection, and a dedicated test database. The independent MySQL acceptance database uses the `utf8mb4_0900_as_cs` defined by physical migrations. Native OAuth and audit resubmission in the macOS source workbench use `pnpm --filter @veriq/desktop test:e2e:oauth`.
+- Server tests run from the root with `uv run --project srv python -m pytest -c srv/pyproject.toml srv/tests`, selecting files and cases according to the change. Tests requiring MySQL use a dedicated test database. Before rebuilding, verify the development database configuration, dedicated database names, and frozen migration table list uniformly, and terminate immediately upon encountering an unknown table.
+- Loopback HTTP tests for current endpoints reuse `srv/tests/control_fixture.py` to start production Django ASGI; the test client connects directly to the loopback address. Real HTTPS browser tests use loopback certificates. The independent upstream test stub runs on ASGI and Uvicorn.
+- Record in the delivery the commands actually executed, their results, and the target environments not verified. Temporary specifications, plans, and run logs outside the repository stay local.

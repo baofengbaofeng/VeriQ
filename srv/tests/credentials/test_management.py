@@ -1,4 +1,7 @@
-"""通过工作区端点创建、轮换和撤销凭据版本，并检查编辑者的权限、适配器引用的归属和身份筛选结果。"""
+"""Create, rotate, and revoke credential versions through workspace endpoints.
+
+Check editor permissions, adapter-reference ownership, and identity-filter results.
+"""
 
 from uuid import uuid4
 
@@ -10,7 +13,10 @@ from test_workspace import workspace, new_member, client
 
 
 async def test_version_management_encrypts_never_echoes_and_revokes(site):
-    """比较创建、列表响应及数据库密文中的合成令牌，轮换后须得到不同版本，重复撤销旧版本仍可成功。"""
+    """Compare the synthetic token in creation and listing responses and in database ciphertext.
+
+    Rotation must produce a different version, and revoking the old version again must still succeed.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -51,7 +57,10 @@ async def test_version_management_encrypts_never_echoes_and_revokes(site):
 
 
 async def test_credentials_require_current_environment_manager_and_workspace(site):
-    """使用编辑者会话在所属及外部工作区尝试列出和创建凭据，并验证自报受管身份无法代替执行尝试证明。"""
+    """Use an editor session to try listing and creating credentials in its own and an external workspace.
+
+    Verify that a self-reported managed identity cannot replace execution-attempt proof.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -72,7 +81,8 @@ async def test_credentials_require_current_environment_manager_and_workspace(sit
                     },
                 )
             ).status_code == 403
-    # 请求体自报受管身份和工作区归属时仍缺少执行尝试证明，内部凭据解析应以对应错误码返回 403。
+    # When the request body self-reports a managed identity and workspace membership but still lacks
+    # execution-attempt proof, internal credential resolution must return 403 with the matching error code.
     response = await c.post(
         "/api/v1/runtime/attempts/11111111-1111-4111-8111-111111111111/credentials/resolve",
         json={"trustStatus": "MANAGED", "workspaceId": ws},
@@ -82,7 +92,11 @@ async def test_credentials_require_current_environment_manager_and_workspace(sit
 
 
 async def test_adapter_registry_rejects_code_and_cross_workspace_references(site):
-    """登记声明式适配器后绑定本工作区的凭据版本，脚本配置、跨工作区引用、未授权身份及已撤销版本均须被拒。"""
+    """After registering a declarative adapter, bind a credential version in this workspace.
+
+    Script configuration, cross-workspace references, unauthorized identities, and revoked versions
+    must all be rejected.
+    """
     from srv.core.problem import Problem
     import pytest
 
@@ -156,7 +170,10 @@ async def test_adapter_registry_rejects_code_and_cross_workspace_references(site
 
 
 async def test_management_actions_reject_unsupported_methods_before_dispatch(site):
-    """对凭据新增版本、撤销凭据和撤销适配器三个写入口发起 GET 请求，均应返回方法不受支持的状态码。"""
+    """Send GET requests to the three write entry points for adding a credential version, revoking a credential.
+
+    Revoking an adapter; all must return the method-not-supported status code.
+    """
     c, _ = site
     await setup(c)
     await login(c)
@@ -171,7 +188,10 @@ async def test_management_actions_reject_unsupported_methods_before_dispatch(sit
 
 
 async def test_identity_filter_matches_long_stored_value(site):
-    """用写接口建立超过一百六十字符但契约允许的身份，凭据列表按原字符串精确查找且保留已有身份。"""
+    """Use write endpoints to establish an identity longer than one hundred sixty characters.
+
+    Allowed by the contract; the credential list must match it exactly and preserve the existing identity.
+    """
     client, _ = site
     await setup(client)
     await login(client)

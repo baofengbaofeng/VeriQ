@@ -1,8 +1,11 @@
-"""操作员 CLI：初始化配置与安装密钥、迁移、诊断、创建管理员或启动 Django ASGI 控制服务。
+"""Operator CLI: initialize configuration and the setup secret, migrate, diagnose, create an administrator.
 
-`init` 以 0600 独占写配置与 installation-secret，并登记密钥摘要；重复 init 保留已有主密钥环字节。issuer
-子命令仅输出公钥元数据；create-admin 消费安装密钥后删除密钥文件。
-异常路径统一短错误，避免 ValidationError/Problem 字符串化泄露口令或密钥材料。
+Or start the Django ASGI control service.
+
+`init` exclusively writes the configuration and installation-secret with mode 0600 and registers the key digest; a
+repeated init preserves the existing master-key ring bytes. The issuer subcommand outputs only public key metadata;
+create-admin consumes the setup secret and then deletes the secret file. Exception paths uniformly use short errors to
+avoid stringified ValidationError/Problem leaking passwords or key material.
 """
 
 import argparse
@@ -45,10 +48,14 @@ from srv.persistence.migrate import migrate
 
 
 def secure_write(path: Path, content: str, *, replace: bool = False) -> None:
-    """将完整配置或安装密钥同步到同目录的私有文件，再原子发布文件名，避免其他进程读取到截断内容。
+    """Sync the complete configuration or setup secret to a private file in the same directory.
 
-    首次创建使用硬链接独占目标名，并发初始化只能有一个写入者成功。更新配置时使用原子替换，
-    临时文件同步成功后才切换名称。POSIX 上还需同步父目录；这一步失败时，新的完整文件可能已经可见。
+    Then atomically publish the filename so other processes cannot read truncated content.
+
+    Initial creation uses a hard link to exclusively claim the target name, so only one writer can succeed during
+    concurrent initialization. Updating configuration uses atomic replacement and switches the name only after the
+    temporary file is synced. On POSIX the parent directory must also be synced; if this step fails, the new complete
+    file may already be visible.
     """
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
@@ -72,7 +79,10 @@ def secure_write(path: Path, content: str, *, replace: bool = False) -> None:
 
 
 async def run(args: argparse.Namespace) -> None:
-    """在独立操作员作用域运行命令并记录结果，维护审计使用本次系统主体和新事件编号绑定失败或成功结果。"""
+    """Run the command in an independent operator scope and record the result.
+
+    Maintenance audits bind the failure or success result with the current system subject and a new event ID.
+    """
     settings: Settings | None = None
 
     def remember_settings(config: Settings) -> None:
@@ -111,7 +121,8 @@ async def run(args: argparse.Namespace) -> None:
                     operation=command,
                     status=status,
                 )
-            # 离线密钥操作和要求保持目标原状的失败只写本机审计队列，服务恢复后按原事件身份补传。
+            # Offline key operations and failures that require keeping the target unchanged write only to the local
+            # audit queue, and are replayed with the original event identity after the service recovers.
             if settings is not None and defer_audit:
                 await defer_operation_audit(settings, event)
             elif settings is not None:
@@ -126,7 +137,10 @@ async def run(args: argparse.Namespace) -> None:
 
 
 async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings], None]) -> None:
-    """按子命令执行 issuer、init、migrate、doctor、create-admin 或 serve，并统一管理数据库生命周期。"""
+    """Execute issuer, init, migrate, doctor, create-admin, or serve by subcommand.
+
+    Uniformly manage the database lifecycle.
+    """
     overrides = {
         field: getattr(args, field, None) for field in ("public_url", "host", "port", "environment")
     }
@@ -168,12 +182,14 @@ async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings],
         if not existed:
             secure_write(args.config, json.dumps(persisted, indent=2) + "\n")
         else:
-            # 环境变量可覆盖本次运行配置，但回写仍保留磁盘已有的密钥字节，避免启动时的环境覆盖意外轮换持久化密钥。
+            # Environment variables may override this run's configuration, but writing back still keeps the key bytes
+            # already on disk, so a startup environment override does not unexpectedly rotate the persisted keys.
             persisted.update(
                 {key: stored[key] for key in ("master_key", "signing_key") if key in stored}
             )
             if "master_key" in stored:
-                # 已有主密钥字节与密钥 ID、历史密钥环一并保留，避免回写将旧标识绑定到不同字节而使既有加密数据无法解密。
+                # Keep the existing master-key bytes together with the key ID and previous key ring, so writing back
+                # does not bind the old identifier to different bytes and make existing encrypted data undecryptable.
                 persisted["master_key_id"] = stored.get("master_key_id", "primary")
                 persisted["previous_master_keys"] = stored.get("previous_master_keys", {})
             if persisted != stored:
@@ -181,7 +197,10 @@ async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings],
         await migrate(settings)
 
         def secret_from_file() -> str:
-            """仅在安装未完成时创建权限受限的密钥文件，重复运行引导复用原始文件以便完成同一次初始化。"""
+            """Create the restricted-permission secret file only while installation is incomplete.
+
+            A repeated bootstrap reuses the original file so the same initialization can complete.
+            """
             secret_path = Path(args.config).with_suffix(".installation-secret")
             if not secret_path.exists():
                 secure_write(secret_path, secrets.token_urlsafe(32) + "\n")
@@ -250,7 +269,11 @@ async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings],
             root = Path(settings.artifact_directory)
 
             def bind() -> None:
-                """验证或登记本机实际挂载卷，在安装事务提交前核对卷标识，避免把错误挂载发布给其他服务节点。"""
+                """Verify or register the actually mounted local volume.
+
+                Check the volume identifier before the installation transaction commits, preventing a wrong mount from
+                being published to other service nodes.
+                """
                 identifier = bind_native_volume(
                     alias, root, audit_actor(), adopt=args.command == "bind-file-volume"
                 )
@@ -350,7 +373,10 @@ async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings],
 
 
 async def _serve_web(db: Database, settings: Settings) -> None:
-    """运行控制面监听器，结束时先回收请求和后台组件，再由调用者关闭本地 Worker 和数据库。"""
+    """Run the control-plane listener and reclaim requests and background components on exit.
+
+    Leaving the caller to close local workers and the database.
+    """
     from srv.agent.services.agent_tasks import serve_agent_tasks
     from srv.config.asgi import control_server, make_asgi_app
 
@@ -391,7 +417,10 @@ def _run_command(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    """解析 veriq_server 子命令并运行异步入口；敏感校验失败时只打印固定短错误信息不回显输入。"""
+    """Parse veriq_server subcommands and run the async entry point; on sensitive validation failure.
+
+    Print only a fixed short error message and do not echo the input.
+    """
     parser = argparse.ArgumentParser(prog="veriq", description="VeriQ control service")
     parser.add_argument("--config", type=Path, default=Path("veriq.json"))
     parser.add_argument("--public-url")
@@ -455,7 +484,8 @@ def main() -> None:
                 raise OSError("VeriQ process identity could not be set")
         _run_command(parser.parse_args())
     except (ValidationError, ValueError, Problem, OSError):
-        # 校验异常可能携带密钥等原始输入，终端仅返回固定失败提示，禁止把异常转换成字符串后回显给操作者。
+        # Validation exceptions may carry raw input such as keys; the terminal returns only a fixed failure notice, and
+        # converting the exception to a string for the operator is forbidden.
         parser.exit(
             1, "VeriQ command failed. Check configuration, file permissions and command inputs.\n"
         )

@@ -2,9 +2,9 @@ import { EditorChoices, StepIndex, useNetworkDefault } from "../editor-choices";
 import { VersionSelection, useVersionSource } from "../version-selection";
 import { useOperationFeedback } from "../../../components/operation-feedback";
 /**
- * 用例/流程步骤编辑器：动作参数、观察者、前后断言与数据集/变量绑定。callFlow 只引用已发布流程版本；callFlow 动作只允许
- * 引用已发布的流程版本。
- * flow=true 时编辑参数声明而非 caseKey；版本引用保持固定 UUID。
+ * Case/flow step editor: action parameters, observers, before/after assertions, and dataset/variable bindings. The
+ * callFlow action may reference only published flow versions.
+ * When flow=true, edit parameter declarations instead of caseKey; version references keep fixed UUIDs.
  */
 
 import { ResourceSelectField, ResourceSelectItem } from "../ResourceSelect";
@@ -28,7 +28,8 @@ import {
 } from "../fields";
 import { AssertionEditor, type NetworkSourcePages } from "../assertions/AssertionEditor";
 /**
- * 将别名作为对象自有键整体写回，避免点号被表单解释成嵌套路径；用户只能从当前空间已发布版本中选择。
+ * Writes aliases back as whole own keys of an object, preventing dots from being interpreted by the form as nested
+ * paths; users can choose only from published versions in the current space.
  */
 function DatasetBindingsEditor() {
     const path = "content.document.datasetBindings";
@@ -57,7 +58,8 @@ function DatasetBindingsEditor() {
             set(path, { ...getValues(path), [name]: id });
             return;
         }
-        // 同一数据集别名的重选和删除都会结束旧读取，迟到响应不能覆盖新选择、恢复已删别名或清除其他版本的断言参数。
+        // Re-selecting or deleting the same dataset alias ends the old read; a late response must not overwrite the
+        // new selection, restore a deleted alias, or clear another version's assertion parameters.
         const request = new AbortController();
         pending.current.set(name, request);
         const signal = AbortSignal.any([request.signal, source.signal]);
@@ -75,7 +77,8 @@ function DatasetBindingsEditor() {
             selected?.kind === "DATASET" &&
             (selected.document.schemaVersion === "1.0" || selected.document.source.kind === "STATIC")
         ) {
-            // 只清理本用例直接编写的断言，流程与模板来自不可变版本，控件不应改写引用资源或同名的其它参数。
+            // Clear only assertions written directly in this case; flows and templates come from immutable versions,
+            // and the control must not rewrite referenced resources or other parameters with the same name.
             const steps = getValues("content.document.steps") ?? [];
             steps.forEach((step, index) => {
                 for (const phase of ["beforeAssertions", "afterAssertions"] as const) {
@@ -171,8 +174,9 @@ const actionDefaults = (action: string) =>
                     ? { versionId: "" }
                     : {};
 /**
- * 工厂：默认 goto / 的步骤，id 含短 UUID，供步骤 List 新增行。后续由 action 切换填充默认参数。actionDefaults 在类型切
- * 换时填充，避免缺字段导致保存失败。
+ * Factory: a default goto-/ step whose ID contains a short UUID, used when the step List adds a row. Subsequent
+ * action switches fill default parameters. actionDefaults fill on type switch, avoiding save failures from missing
+ * fields.
  */
 export const newStep = (): StepV1 => ({
     id: "step_" + crypto.randomUUID().slice(0, 8),
@@ -180,7 +184,8 @@ export const newStep = (): StepV1 => ({
     path: "/",
 });
 /**
- * 维护步骤和变量编辑，并根据固定的数据集版本提示夹具可用的列或字段。提示只显示声明名称，不在表单读取数据行正文。
+ * Maintains step and variable editing and hints fixture-available columns or fields from the fixed dataset version.
+ * Hints show only declared names and never read data-row bodies into the form.
  */
 export function CaseEditor({ versions, flow = false }: { versions: VersionOption[]; flow?: boolean }) {
     useAppLocale();

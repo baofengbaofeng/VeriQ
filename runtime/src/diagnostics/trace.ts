@@ -1,10 +1,11 @@
 /**
- * 本文件把本机 Trace zip 复制进 mode-0600 临时目录：再用钉选 Playwright CLI 本机查看（trace）。
- * 禁止远程 URL。
+ * This file copies a local Trace zip into a mode-0600 temporary directory and then views it locally with the pinned
+ * Playwright CLI (trace). Remote URLs are forbidden.
  */
 
 /**
- * 本机查看器使用私有临时目录中的 Trace 副本，嵌入模式限制文件服务只访问该目录，两种入口均绑定回环地址。
+ * The local viewer uses the Trace copy in a private temporary directory, and embedded mode restricts the file server
+ * to that directory; both entries bind to the loopback address.
  */
 import { captureDiagnostics } from "./log.ts";
 import { spawn } from "node:child_process";
@@ -13,8 +14,8 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 /**
- * 公开函数 openTrace 校验本地 Trace 后复制到私有临时目录：启动钉选 Playwright 查看器并限制服务根（openTrace）。
- * 结束后强制删除临时副本。
+ * The public function openTrace validates the local Trace and copies it to a private temporary directory, starts the
+ * pinned Playwright viewer, and restricts the served root (openTrace). The temporary copy is forcibly deleted on exit.
  */
 export async function openTrace(
     path: string,

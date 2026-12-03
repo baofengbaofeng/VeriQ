@@ -55,7 +55,10 @@ def test_resource_create_accepts_client_draft_id():
 
 
 async def test_recorded_draft_create_retry_and_revision_conflict(site):
-    """通过生产 HTTP 和真实 MySQL 创建草稿，再核对请求重放和并发写入共同受当前草稿修订约束。"""
+    """Create a draft through production HTTP and real MySQL.
+
+    Verify that request replay and concurrent writes are both constrained by the current draft revision.
+    """
 
     c, db = site
     await setup(c)
@@ -98,7 +101,11 @@ async def test_recorded_draft_create_retry_and_revision_conflict(site):
     ],
 )
 async def test_validate_retries_only_operational_server_compiler_failure(site, code, retryable):
-    """原修订的安装故障可以重新校验并保留失败历史，源码语义错误继续复用原作业，避免重复消耗编译资源。"""
+    """An installation failure on the original revision can be revalidated while retaining failure history.
+
+    A source semantic error continues to reuse the original job, avoiding duplicate consumption of
+    compilation resources.
+    """
     c, db = site
     await setup(c)
     await login(c)
@@ -148,7 +155,11 @@ async def test_validate_retries_only_operational_server_compiler_failure(site, c
 
 
 async def completed(db, job_id, *, connected=False, source_paths=()):
-    """为已通过真实 HTTP 入队的校验作业保存合成编译字节、设备尝试和精确回执，发布仍由生产入口复核。"""
+    """Save synthetic compilation bytes, a device attempt.
+
+    An exact receipt for a validation job already queued through real HTTP; publishing is still rechecked by the
+    production entry point.
+    """
     alias = orm_alias(db.settings)
 
     def complete():
@@ -196,7 +207,8 @@ async def completed(db, job_id, *, connected=False, source_paths=()):
 
                 retained = project_source(retained)
             else:
-                # 内联模式沿用同一冻结快照摘要，联网能力仅供明确构建连接数据集编译证明的测试使用。
+                # Inline mode reuses the same frozen-snapshot digest; connected capability is only for tests that
+                # explicitly build a compilation proof for connected datasets.
                 manifest = json.loads(
                     read_native_artifact(alias, workspace_id, job.manifest_hash).content
                 )
@@ -538,7 +550,8 @@ async def test_publication_rejects_tampered_provenance(site, tamper):
             assert artifacts.filter(sha256=digest).update(content=b"corrupted") == 1
 
     if tamper == "attempt":
-        # 当前物理外键拒绝引用不存在的尝试，保留 MySQL 的具体错误码供发布来源守护回归。
+        # The current physical foreign key rejects a reference to a nonexistent attempt; the exact MySQL error
+        # code is retained for the publish-origin guard regression.
         with pytest.raises(IntegrityError) as rejected:
             await run_orm_transaction(alias, tamper_proof, lock_installation=True)
         assert rejected.value.args[0] == 1452
@@ -751,7 +764,10 @@ async def test_version_pages_receipt_polling_and_current_membership(site):
 
 
 async def test_native_job_diagnostics_receipt_history_and_scope(site):
-    """核对编译诊断、设备回执、作用域和历史回执各自的发布边界，同时验证旧作业查看入口已停用。"""
+    """Verify the publication boundaries of compilation diagnostics, device receipts, scope, and historical receipts.
+
+    Confirm the old job-view entry point is disabled.
+    """
 
     c, db = site
     await setup(c)
@@ -924,11 +940,14 @@ async def test_dependency_limit_counts_root_and_pending_ancestors(site, monkeypa
 
 
 async def test_engine_change_cannot_republish_same_immutable_revision(site):
-    """通过真实第二个应用实例使用新引擎配置重新校验同一修订，必须生成不同来源的任务并拒绝覆盖旧发布版本；
-    测试不再修改模块常量，因为 HTTP 服务已由显式 Settings 注入选择。
+    """Use a real second application instance with the new engine configuration to revalidate the same revision.
 
-    两个应用共享隔离数据库，但分别拥有确定的运行配置。新预览与新 Job 的差异在创建回执前明确验证。旧版本仍由原应用读取，
-    确认历史响应没有被新配置改写。
+    It must generate a job with a different source and refuse to overwrite the old published version. The test no longer
+    modifies module constants because the HTTP service already receives the selection through explicit Settings.
+
+    The two applications share the isolated database but each has its own determined runtime configuration. The new
+    preview's and new Job's differences are explicitly verified before creating the receipt. The old version is still
+    read by the original application, confirming the historical response was not rewritten by the new configuration.
     """
     import httpx
     from control_fixture import bind_loopback_sockets, listen_control

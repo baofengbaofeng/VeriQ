@@ -43,7 +43,8 @@ test("SQLite upgrades the old journal, resumes claim IDs and durably rotates set
         windowsNative().privatePath(active, true);
     } else {
         await mkdir(active);
-        // 在其他平台上使用临时目录替代专用原生访问控制句柄，仍用真实磁盘数据库验证与平台无关的事务及恢复逻辑。
+        // On other platforms, use a temporary directory in place of the dedicated native access-control handle,
+        // still using a real on-disk database to verify platform-independent transaction and recovery logic.
         t.mock.method(WindowsAttemptJournal, "open", async (base: string, prefix?: string) => {
             const path = prefix ? join(base, "settled-journals", prefix) : join(base, "journal");
             await mkdir(path, { recursive: true });
@@ -147,7 +148,9 @@ test("SQLite upgrades the old journal, resumes claim IDs and durably rotates set
             audited.close();
         }
         await journal.archive(record);
-        // 模拟归档已提交、活动记录仍在时的恢复点，再次处理仍只保留同一原始认领，其他活动记录不会被误删。
+        // Simulate the recovery point when the archive has been committed but the activity record still exists;
+        // reprocessing still retains only the same original claim and does not mistakenly delete other activity
+        // records.
         const duplicate = makeRecord(root, 1);
         journal.save(duplicate);
         journal.save(record);

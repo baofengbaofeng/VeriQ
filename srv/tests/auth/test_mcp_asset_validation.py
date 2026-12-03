@@ -1,4 +1,7 @@
-"""让真实 Worker 编译通过 MCP 提交的草稿，并从模型和浏览器核对预览、审批发布及过期回执。"""
+"""Have a real Worker compile a draft submitted through MCP, and verify preview, approval publication.
+
+Expired receipts from both the model and browser.
+"""
 
 import asyncio
 import json
@@ -26,7 +29,10 @@ CATALOG = {
 
 
 async def compiler_settings():
-    """准备真实候选引擎，将生成的批准库存写入当前测试实例的专用配置，供 MCP 生命周期启动本地 Worker。"""
+    """Prepare a real candidate engine and write the generated approval inventory into the current test instance's.
+
+    Dedicated configuration so the MCP lifecycle can start a local Worker.
+    """
     build = await asyncio.create_subprocess_exec("node", "web/tests/prepare-editor-agent.mjs")
     assert await build.wait() == 0
     release = Path(".superpowers/cache/t11/release").resolve()
@@ -50,7 +56,10 @@ async def compiler_settings():
 
 @pytest.mark.usefixtures("enable_mcp_review")
 async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, site):
-    """对照 Worker 与网页返回的验证回执，验证 MCP 只能发布匹配草稿修订和有效验证任务的资源。"""
+    """Compare validation receipts returned by the Worker and the web UI.
+
+    Verifying that MCP can publish only resources matching the draft revision and a valid validation job.
+    """
     web, db = site
     _, owner = await test_employee_oauth_http.authorize(web, oauth_deployment)
     ws = await workspace(web, "compile-mcp")
@@ -68,7 +77,10 @@ async def test_validation_and_publish_reuse_worker_receipt(oauth_deployment, sit
     ) as call:
 
         async def wait_for_validation(job_id):
-            """只通过正式 MCP 工具轮询指定作业的终态与回执，使测试能验证服务生命周期自身的领取和编译流程。"""
+            """Poll the specified job's terminal state and receipt only through formal MCP tools.
+
+            This lets the test verify the service lifecycle's own claim and compilation flow.
+            """
             state = "UNOBSERVED"
             try:
                 async with asyncio.timeout(30):

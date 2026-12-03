@@ -1,7 +1,8 @@
 import { useCollectionPage, type CollectionView } from "../../components/collection-page";
 /**
- * 服务端外壳只为本次登录维护一份成员空间目录。选中项的取消信号和查询缓存仍由原有作用域提供，
- * 因此普通换页保留选择，切换账户则随 Provider 一并销毁目录及目标授权结果。
+ * The server shell maintains a single member-space directory for the current login. The selected item's
+ * cancellation signal and query cache are still provided by the existing scope, so ordinary page changes keep the
+ * selection, while switching accounts destroys the directory and target authorization results with the Provider.
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,7 +31,8 @@ type Directory = {
 const DirectoryContext = createContext<Directory | null>(null);
 
 /**
- * Web 页面从同一目录读取经过成员接口确认的空间对象，桌面仍可直接向共享业务视图传入自己的适配器。
+ * Web pages read space objects confirmed by the members API from the same directory, while the desktop can still
+ * pass its own adapter directly to shared business views.
  */
 export function useWorkspaceDirectory() {
     const value = useContext(DirectoryContext);
@@ -39,7 +41,8 @@ export function useWorkspaceDirectory() {
 }
 
 /**
- * 普通选择沿用已加载的目录页；深链接另取目标详情，避免在尚未判明成员身份时挂载旧空间的业务视图。
+ * Ordinary selection reuses the already-loaded directory page; a deep link separately fetches the target's
+ * details, avoiding mounting an old space's business view before membership is established.
  */
 export function WorkspaceDirectory({
     children,
@@ -114,10 +117,12 @@ export function WorkspaceDirectory({
     }, [requested, location.key, authorized, select, selected, first, user?.id, client, invalidTarget]);
     let workspace = listed ?? (retained.isSuccess ? retained.data : undefined);
     if (requested) workspace = selected === requested ? authorized : undefined;
-    // 凭证和数据集详情的无效目标不能回退到目录首项，避免刷新分享链接时短暂显示无关工作区的数据。
+    // An invalid target for credential and dataset details must not fall back to the directory's first item,
+    // avoiding briefly showing data from an unrelated workspace when a shared link is refreshed.
     if (invalidTarget) workspace = undefined;
 
-    // 先标记此历史条目的选中意图已失效，再更新作用域并清理目标参数；慢响应不能在地址替换提交前抢回选择。
+    // Mark this history entry's selection intent as superseded before updating the scope and clearing target
+    // parameters; a slow response must not reclaim the selection before the address replacement commits.
     function choose(id: string) {
         const targetKeys = credentialTab
             ? ["workspaceId", "fromAgentForm"]
@@ -138,7 +143,8 @@ export function WorkspaceDirectory({
         }
         select(id);
     }
-    // 站内信跳转先调用工作区详情接口核验目标，随后把同一个授权对象写入目录，避免目标位于未加载的目录页时展示旧空间。
+    // Notification jumps first verify the target through the workspace detail API, then write the same authorized
+    // object into the directory, avoiding showing an old space when the target lies on an unloaded directory page.
     function selectAuthorized(item: Workspace) {
         client.setQueryData(["directory-entry", user?.id, item.id], item);
         choose(item.id);
@@ -174,7 +180,8 @@ export function WorkspaceDirectory({
 }
 
 /**
- * 工作区页面共用加载、失败与空目录反馈，重试仍指向实际失败的成员目录或目标授权请求。
+ * Workspace pages share loading, failure, and empty-directory feedback, and a retry still targets the member
+ * directory or target authorization request that actually failed.
  */
 export function WorkspaceStatus() {
     const { workspace, loading, error, retry } = useWorkspaceDirectory();
@@ -193,7 +200,8 @@ export function WorkspaceStatus() {
 }
 
 /**
- * 卡片已经按私有轮次核验访问权；打开领域页前再读取当前成员详情。内嵌目录不会把工作区选择同步到会话或导航外壳。
+ * The card has already verified access by private round; read the current member details again before opening the
+ * domain page. The embedded directory never syncs the workspace selection to the session or navigation shell.
  */
 export function PinnedFormDirectory({
     id,

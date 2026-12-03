@@ -34,13 +34,15 @@ import type {
 } from "./runtime-payload-inputs.ts";
 
 /**
- * 校验器仅检查已经有界解码的 JSON 值，不转换类型、不填充默认值或删除未知字段；组合器保持精确字段合同，最终唯一类型断言
- * 只发生在完整结构校验成功之后。
+ * A validator checks only already bounded-decoded JSON values and performs no type conversion,
+ * default filling, or unknown-field removal. The combinator keeps the exact field contract, and the
+ * single final type assertion happens only after complete structural validation succeeds.
  */
 type Check = (value: unknown) => void;
 /**
- * 精确对象必须是普通 JSON 对象并拥有规定的全部字段，继承属性和未知字段不能被用来补齐合同；其子校验器仍逐个运行，以防浅
- * 层形状正确却藏有错误的嵌套 Ref。
+ * An exact object must be a plain JSON object with all specified fields, and inherited properties and
+ * unknown fields cannot be used to complete the contract. Its sub-validators still run one by one,
+ * preventing a shallowly correct shape from hiding a wrong nested Ref.
  */
 function object(shape: Record<string, Check>): Check {
     return (value) => {
@@ -64,8 +66,9 @@ function object(shape: Record<string, Check>): Check {
     };
 }
 /**
- * 数组声明先核固定计数上限再检查成员，避免大列表进入更昂贵的路径或图闭包阶段；可空性由具体语义决定，结构检查不能自动把
- * 缺失字段替换为空数组。
+ * An array declaration checks the fixed count cap before its members, keeping a large list out of a
+ * more expensive path or graph-closure stage. Nullability is decided by specific semantics, and
+ * structural checking never automatically replaces a missing field with an empty array.
  */
 function array(check: Check, max: number = limits.entries): Check {
     return (value) => {
@@ -75,19 +78,21 @@ function array(check: Check, max: number = limits.entries): Check {
     };
 }
 /**
- * 字符串按 UTF8 字节约束而非 JavaScript 字符数量计费，控制字符与空字符串默认拒绝；实际版本、包名和路径另用专门谓词，不
- * 能用通用字符串检查替代相应合同。
+ * Strings are charged by UTF8 bytes rather than JavaScript character count, and control characters
+ * and empty strings are rejected by default. Actual versions, package names, and paths use dedicated
+ * predicates; a generic string check cannot replace the corresponding contract.
  */
 function text(max = 2048): Check {
     return (value) => {
-        // biome-ignore lint/suspicious/noControlCharactersInRegex: 有意拒绝控制字符与 DEL 路径输入的安全校验
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: reject control characters and DEL path input
         if (typeof value !== "string" || !value || /[\x00-\x1f\x7f]/.test(value)) fail("PAYLOAD_INPUT_INVALID");
         if (Buffer.byteLength(value) > max) fail("PAYLOAD_LIMIT");
     };
 }
 /**
- * 枚举采用严格值比较，布尔值、数字与字符串之间不做转换，null 只在明确列出的可空字段允许；这使所有 kind 与固定平台标记在
- * 解码后仍保持可判别类型。
+ * Enums use strict value comparison with no conversion among booleans, numbers, and strings, and
+ * null is allowed only in explicitly listed nullable fields. This keeps every kind and fixed platform
+ * marker in a distinguishable type after decoding.
  */
 function one(...values: unknown[]): Check {
     return (value) => {
@@ -95,8 +100,9 @@ function one(...values: unknown[]): Check {
     };
 }
 /**
- * 正则检查仅用于明确的有限标记语法，不承担 JavaScript 导入分析或归档解析；全串锚点拒绝尾随换行，长度预算先执行，防止超
- * 大声明浪费解析与匹配资源。
+ * Regex checks are used only for explicit finite marker syntax and do not perform JavaScript import
+ * analysis or archive parsing. Whole-string anchors reject trailing newlines, and the length budget
+ * runs first, preventing an oversized declaration from wasting parse and match resources.
  */
 function match(pattern: RegExp, max = 2048): Check {
     return (value) => {
@@ -105,8 +111,9 @@ function match(pattern: RegExp, max = 2048): Check {
     };
 }
 /**
- * 可空字段必须真实写出 null，不能省略后由程序猜测不存在；非空值仍经过原校验器检查，特别是 native bin inspection 与
- * optional edge 不能借 null 绕过 kind 约束。
+ * A nullable field must literally contain null; omission cannot be guessed as absence by the
+ * program. A non-null value still passes the original validator, and in particular native bin
+ * inspection and optional edge cannot bypass their kind constraints through null.
  */
 function nullable(check: Check): Check {
     return (value) => {
@@ -239,8 +246,9 @@ const archive = object({
 });
 const bound = object({ root: path, inventory: ref, buildReceipt: ref });
 /**
- * 具体 schema 覆盖配方、来源与每种 receipt 的全部必填字段，嵌套对象均拒绝未知成员；图数组只表达静态声明，后续闭包与真实
- * 包正文核验仍在专门模块执行。
+ * The concrete schema covers all required fields of the recipe, source, and each receipt kind, and
+ * nested objects reject unknown members. Graph arrays express static declarations only; later closure
+ * and real package-body verification still run in dedicated modules.
  */
 export const schemas = {
     expected: object({
@@ -401,37 +409,43 @@ export const schemas = {
     }),
 };
 /**
- * 已有类型唯一转换点先执行完整精确 schema，再冻结解码对象，调用者不能把未经验证的复制品当成解析结果；普通 package.json
- * 刻意不走这个封闭 DTO 入口，因为 npm 允许其它合法字段。
+ * The single conversion point for existing types runs the complete exact schema first and then
+ * freezes the decoded object; a caller cannot treat an unverified copy as a parse result. An ordinary
+ * package.json deliberately does not use this closed DTO entry because npm allows other valid fields.
  */
 export function checked<T>(value: unknown, check: Check): T {
     check(value);
     return freeze(value) as T;
 }
 /**
- * 引用文件必须先经过真实逐字节读取与摘要匹配，随后才能作为对应 kind JSON 解码；不同 kind 即使字段相近也无法交换，且过大
- * 的声明在分配正文之前就被拒绝。
+ * A referenced file must first pass a real byte-by-byte read and digest match, and only then may it
+ * be decoded as JSON of the corresponding kind. Different kinds cannot be exchanged even with
+ * similar fields, and an oversized declaration is rejected before allocating a body.
  */
 export async function document<T>(reader: InputReader, ref: Ref, check: Check): Promise<T> {
     return checked<T>(decode(await reader.ref(ref, true)), check);
 }
 /**
- * 结构等价使用已有 JCS 实现消除对象键顺序差异，同时保留数组的明确顺序；它仅比较语义内容，不能替代原始文件摘要，特别不能
- * 混淆 engine inventory 与 entry 两种身份。
+ * Structural equivalence uses the existing JCS implementation to remove object key-order
+ * differences while preserving explicit array order. It compares semantic content only and cannot
+ * replace the raw file digest, and in particular must not confuse engine inventory and entry
+ * identities.
  */
 export const equal = (a: unknown, b: unknown) =>
     a !== undefined && b !== undefined && Buffer.from(canonicalBytes(a)).equals(Buffer.from(canonicalBytes(b)));
 /**
- * 集合比较拒绝重复值并忽略工具列表的合法排列顺序，适用于冻结合同规定的精确名称集合；数组里重复同一工具仍然失败，不能靠
- * Set 去重静默修复不合法输入。
+ * Set comparison rejects duplicate values and ignores legal ordering of the tool list, fitting the
+ * exact name set specified by the frozen contract. A repeated tool in the array still fails; Set
+ * deduplication must not silently repair illegal input.
  */
 export function setEqual(a: readonly string[], b: readonly string[]) {
     return new Set(a).size === a.length && a.length === b.length && a.every((v) => b.includes(v));
 }
 
 /**
- * 配方结构核验完成后同步绑定所有独立 expected 字段，树根与证据路径不能重叠或制造自哈希；此步骤完全不做 I/O，适合在
- * verify 首次 await 前固定来源政策。
+ * After recipe structure verification, all independent expected fields are bound synchronously; tree
+ * roots and evidence paths must not overlap or create a self-hash. This step performs no I/O at all,
+ * making it suitable for fixing source policy before verify's first await.
  */
 export function recipePolicy(recipe: Recipe, expected: ExpectedPayloadInputs) {
     if (
@@ -469,8 +483,10 @@ export function recipePolicy(recipe: Recipe, expected: ExpectedPayloadInputs) {
 }
 
 /**
- * 收据读取与核验共享同一 reader，将来源副本、工具证据和原归档摘要绑定到配方，不能只相信外部自报 hash；opaque evidence
- * 内容只证明真实读取一致，不证明工具实际执行或来源身份。
+ * Receipt reading and verification share the same reader, binding the source copy, tool evidence,
+ * and original archive digest to the recipe; an externally self-reported hash is not trusted alone.
+ * Opaque evidence content proves only that real reads agree, not that the tool actually executed or
+ * the source identity.
  */
 export async function verifyReceipts(recipe: Recipe, reader: InputReader) {
     const source = await document<SourceBindingV1>(reader, recipe.source.binding, schemas.source);
@@ -575,8 +591,10 @@ export async function verifyReceipts(recipe: Recipe, reader: InputReader) {
         dependencies = await load<DependenciesReceipt>("dependencies", schemas.dependencies),
         native = await load<NativeReceipt>("native", schemas.native),
         engine = await load<EngineReceipt>("engine", schemas.engine);
-    // 所有库存声明先统一核总成员、链接和普通内容预算，不能给五棵树各分配一次完整额度；此预检只读取有界 JSON，不会为超额
-    // 声明创建目录或等待后面的物理树失败。
+    // All inventory declarations first check total member, link, and regular-content budgets
+    // uniformly; the five trees are not each granted a full allowance. This precheck reads only
+    // bounded JSON and creates no directory for an over-budget declaration or waits for a later
+    // physical-tree failure.
     const inventories = [
         entries.inventory,
         execution.inventory,
@@ -591,8 +609,9 @@ export async function verifyReceipts(recipe: Recipe, reader: InputReader) {
         inventories.reduce((n, i) => n + i.files.reduce((sum, f) => sum + f.sizeBytes, 0), 0) > limits.total
     )
         fail("PAYLOAD_LIMIT");
-    // 先核所有 AST 文件声明与跨树总预算，再读取任何树的正文，避免把大 JS 当四 MiB JSON 或等到分配后才拒绝；asset 中的
-    // JS 也需要检查字面导入，不能通过角色标记绕开图完整性。
+    // All AST file declarations and the cross-tree total budget are checked before any tree body is
+    // read, avoiding treating large JS as four-MiB JSON or rejecting only after allocation. JS inside
+    // an asset also needs literal-import checking; a role marker cannot bypass graph integrity.
     const codeOutputs = entries.receipt.outputs.filter((o) => o.kind !== "asset" || /\.(?:js|mjs|cjs)$/.test(o.path));
     reader.planScripts(
         recipe.entries,
@@ -813,8 +832,10 @@ export async function verifyReceipts(recipe: Recipe, reader: InputReader) {
 }
 
 /**
- * 第三方原生 bin 使用独立检查 DTO，不能冒充 VeriQ 两个正式原生产物；这里绑定真实检查记录、目标摘要和最小系统声明，但不
- * 执行 MachO 或认证外部检查工具的真实性。
+ * Third-party native bins use an independent inspection DTO and cannot impersonate VeriQ's two
+ * official native artifacts. This binds the real inspection record, target digest, and minimum
+ * system declaration, but executes no MachO and does not certify the authenticity of the external
+ * inspection tool.
  */
 export async function nativeBin(reader: InputReader, ref: Ref, recipe: Recipe, path: string, hash: string) {
     const info = await document<NativeBinInspection>(reader, ref, schemas.nativeBin);

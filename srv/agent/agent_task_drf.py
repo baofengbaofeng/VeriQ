@@ -1,4 +1,7 @@
-"""私有 Agent 任务在已授权会话内跟踪当前工作区的运行，支持数据库分页、幂等创建和停止跟踪。"""
+"""Private Agent tasks track current workspace runs within authorized sessions.
+
+They support database paging, idempotent creation, and stop tracking.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -100,7 +103,10 @@ class _TaskCollection(NativeAPIView):
     config: Settings | None = None
 
     def get(self, request: Request, workspace_id: str, session_id: str) -> Response:
-        """在私有会话和关联运行的范围内筛选任务并分页，对当前页另按供应商与报告权限投影分析建议。"""
+        """Filter and page tasks within the private session and related-run scope.
+
+        Analysis suggestions are projected for the current page by provider and report permissions.
+        """
         session = owned_agent_session(request, workspace_id, session_id)
         args = DjangoQueryArguments(request.query_params)
         statuses = enums(args, "status", {*ACTIVE_TASK_STATES, "COMPLETED", "STOPPED", "FAILED"})
@@ -157,7 +163,10 @@ class _TaskCollection(NativeAPIView):
         return Response(page.result(items, total))
 
     def post(self, request: Request, workspace_id: str, session_id: str) -> Response:
-        """核对活动会话及运行权限，按请求编号回放已有任务，满足配额后登记新的跟踪或分析请求。"""
+        """Check the active session and run permission, and replay an existing task by request ID.
+
+        After quota is satisfied, a new tracking or analysis request is registered.
+        """
         session = owned_agent_session(request, workspace_id, session_id, write=True, active=True)
         data = self.body(request, "AgentTaskCreate", _CreateTask)
         _, run = authorized_run(request, workspace_id, data["runId"].lower())
@@ -174,7 +183,10 @@ class _TaskCollection(NativeAPIView):
 
 class _StopTask(NativeAPIView):
     def post(self, request: Request, workspace_id: str, session_id: str, task_id: str) -> Response:
-        """锁定指定私有任务并关闭其待处理检查和关联分析尝试，保留原运行状态及已有的终态结果。"""
+        """Lock the given private task and close its pending checks and related analysis attempt.
+
+        The original run state and any existing terminal result are preserved.
+        """
         session = owned_agent_session(request, workspace_id, session_id, write=True, active=True)
         if request._request.body:
             raise Problem(400, "INVALID_REQUEST", "The stop operation does not take a request body")
@@ -213,7 +225,10 @@ class _StopTask(NativeAPIView):
 
 
 def agent_task_views(config: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
-    """绑定任务目录、新建和停止操作的发布方法，向目录注入当前配置以复核分析内容的访问范围。"""
+    """Bind the published methods for the task directory, creation, and stop operations.
+
+    The directory receives the current configuration to recheck access scope for analysis content.
+    """
     collection = _TaskCollection.as_view(config=config)
     return {
         ("agent-tasks", "GET"): collection,

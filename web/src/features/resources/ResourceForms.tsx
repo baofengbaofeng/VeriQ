@@ -1,6 +1,8 @@
 /**
- * 按 ResourceKind 分发的图形表单与 newDocument 工厂，写入 content.document 供草稿保存。
- * CASE/FLOW 委托 CaseEditor；断言模板等走专用字段，不在此执行编译。
+ * Graphical forms dispatched by ResourceKind plus the newDocument factory, writing to content.document for draft
+ * saving.
+ * CASE/FLOW delegate to CaseEditor; assertion templates and similar use dedicated fields, and no compilation runs
+ * here.
  */
 
 import { ResourceSelectItem, ResourceSelect } from "./ResourceSelect";
@@ -29,8 +31,9 @@ import {
 } from "./fields";
 import { Button, Section } from "@veriq/ui";
 /**
- * 创建资源下拉可用的 kind 枚举顺序，与契约 ResourceKind 对齐且不含已废弃值。顺序变更需同步创建表单测试。
- * EnvironmentPage 可子集过滤；顺序影响默认选中项。
+ * The kind enum order available in the create-resource dropdown, aligned with the contract ResourceKind and
+ * containing no deprecated values. Order changes must be synced to create-form tests.
+ * EnvironmentPage may filter to a subset; the order affects the default selection.
  */
 export const resourceKinds: ResourceKind[] = [
     "CASE",
@@ -44,7 +47,8 @@ export const resourceKinds: ResourceKind[] = [
 ];
 const placeholder = "00000000-0000-4000-8000-000000000000";
 /**
- * 四种手动新建格式共用同一份展示名称、形状与来源映射，切换选项后按对应构造器填充草稿的初始字段。
+ * The four manual creation formats share one display-name, shape, and source mapping; after switching the option,
+ * the corresponding constructor fills the draft's initial fields.
  */
 export const datasetCreationFormats = {
     TABLE: { label: "Static table", shape: "TABLE", source: "STATIC" },
@@ -54,18 +58,21 @@ export const datasetCreationFormats = {
 } as const;
 
 /**
- * 格式类型由新建下拉的取值推导，表单与草稿构造函数共用此联合类型，历史版本只从存量文档读取。
+ * The format type is derived from the create dropdown's values; forms and draft constructors share this union type,
+ * and historical versions read only from stored documents.
  */
 export type DatasetCreationFormat = keyof typeof datasetCreationFormats;
 
 /**
- * 新建及重置表单统一回到静态表格，对已经存储的草稿则仍按其自身版本渲染对应编辑器，保留原有值。
+ * New and reset forms uniformly return to the static table, while already stored drafts still render the matching
+ * editor for their own version, preserving existing values.
  */
 export const defaultDatasetCreationFormat = "TABLE" satisfies DatasetCreationFormat;
 
 /**
- * 按 kind/key/name 构造空 ResourceDocumentV1，供创建表单写入草稿初始 content。各 kind 默认字段集不同。不访问网络；调用
- * 方随后 CloudResourceAdapter.create。
+ * Builds an empty ResourceDocumentV1 from kind/key/name for the create form to write as the draft's initial content.
+ * Default field sets differ by kind. Makes no network requests; the caller subsequently invokes
+ * CloudResourceAdapter.create.
  */
 export function newDocument(
     kind: ResourceKind,
@@ -154,8 +161,10 @@ export function newDocument(
     }
 }
 /**
- * 按资源类型渲染草稿字段并传递固定版本选项。环境字段可以展示云端编辑器提供的管理入口，其他宿主无需配置该入口。
- * 数据集导入代次只由独立导入页签提供，图形表单据此刷新数据行并省略嵌入式导入入口。
+ * Renders draft fields by resource kind and passes fixed version options. Environment fields may show the
+ * management entry provided by the cloud editor; other hosts need not configure that entry.
+ * Dataset import generations are provided only by the separate import tab, and the graphical form refreshes data
+ * rows from it while omitting the embedded import entry.
  */
 export function ResourceForms({
     kind,

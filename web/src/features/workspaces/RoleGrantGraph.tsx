@@ -2,7 +2,8 @@ import { Position, ReactFlow, type Edge, type Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
 /**
- * 授权矩阵提供实际操作，图形只投影当前角色的授权并使用固定节点位置，切换角色时重新绘制关系。
+ * The permission matrix provides the actual operations; the graph only projects the current role's grants and uses
+ * fixed node positions, redrawing the relationships when the role changes.
  */
 export default function RoleGrantGraph({ role, grants }: { role: string; grants: string[] }) {
     const nodes: Node[] = [

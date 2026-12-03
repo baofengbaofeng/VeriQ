@@ -1,4 +1,7 @@
-"""验证工具清单只能为已登记操作缩减参数和输出范围，目录不能覆盖业务操作声明的访问与变更策略。"""
+"""Verify that the tool manifest can only narrow the parameters and output scope of registered operations.
+
+The catalog cannot override the access and mutation policy declared by the business operation.
+"""
 
 from importlib import import_module
 
@@ -10,7 +13,10 @@ from srv.config.settings import Settings
 
 
 def build_catalog(effect="query", *, eligible=True, manifest_overrides=None, duplicate=False):
-    """用已有 OpenAPI 操作名构造独立目录，并保留一个禁止公开的字段供输出投影验证。"""
+    """Build an independent catalog with an existing OpenAPI operation name.
+
+    Retain a field that must not be exposed for output-projection verification.
+    """
     catalog = import_module("srv.mcp_api.catalog")
     domain = import_module("srv.mcp_api.operations")
     common = dict(
@@ -49,7 +55,11 @@ def build_catalog(effect="query", *, eligible=True, manifest_overrides=None, dup
 
 
 def test_manifest_projects_only_allowed_fields():
-    """请求经过工具清单投影的业务操作，核对内部字段在调用响应和对模型公开的结果结构中均不可读取。"""
+    """Call the business operation projected through the tool manifest.
+
+    Verify that the internal field is unreadable in both the call response and the result structure
+    exposed to the model.
+    """
     tool = build_catalog()["read_workspace"]
     assert tool.project({"id": "alpha", "internal": "private"}) == {"id": "alpha"}
     assert tool.output_schema["type"] == "object"
@@ -70,14 +80,21 @@ def test_manifest_projects_only_allowed_fields():
     ],
 )
 def test_manifest_fails_closed_for_unapproved_binding(options, error):
-    """分别向候选清单加入不符合授权规则的绑定，核对目录装载失败并返回对应绑定条件的错误说明。"""
+    """Add a binding that violates authorization rules to each candidate manifest.
+
+    Verify that catalog loading fails with an error describing the corresponding binding condition.
+    """
     with pytest.raises(ValueError, match="(?i)" + error):
         build_catalog(**options)
 
 
 @pytest.mark.parametrize("field", ["operationId", "approvalUrl"])
 def test_approval_alias_retains_required_handoff_fields(field):
-    """从已发布资产变更清单派生别名，分别移除审批链接或操作标识，核对目录拒绝无法进入可信审批流程的工具。"""
+    """Derive an alias from the published asset-change manifest.
+
+    Remove the approval link or operation identifier respectively, and verify that the catalog
+    rejects a tool that cannot enter the trusted approval flow.
+    """
     settings = Settings(
         database_url="mysql://local:local@127.0.0.1:1/veriq",
         public_url="https://veriq.example.com",

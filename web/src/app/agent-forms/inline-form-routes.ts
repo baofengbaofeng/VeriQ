@@ -1,5 +1,6 @@
 /**
- * 内嵌页只接受当前能力的产品路径与明确支持的查询参数，忽略浏览器全局历史。数据集返回列表时补回固定工作区。
+ * The embedded page accepts only product paths of the current capability and explicitly supported query parameters,
+ * ignoring the browser's global history. When the dataset returns to the list, the fixed workspace is restored.
  */
 import { resourcePageAt } from "../../features/resources/resource-routes";
 import { datasetListPath } from "../../features/resources/datasets/dataset-routes";

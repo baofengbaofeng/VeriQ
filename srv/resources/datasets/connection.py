@@ -1,4 +1,7 @@
-"""将可编辑的 HTTP 数据集与部署方登记的固定路由配对，凭证和传输只接收完成授权后的配置。"""
+"""Pair editable HTTP datasets with deployment-registered fixed routes.
+
+Credentials and transport receive only configuration after authorization completes.
+"""
 
 from ipaddress import ip_address, ip_network
 import re
@@ -29,7 +32,11 @@ RESERVED = {
 
 
 def safe_header(name: str) -> bool:
-    """普通与签名请求头共用名称检查，传输以及代理控制头始终保留给托管客户端或专用认证节点。"""
+    """Ordinary and signature request headers share name checks.
+
+    Transport and proxy control headers always remain reserved for the managed client or dedicated
+    authentication nodes.
+    """
     lower = name.lower()
     return (
         bool(HEADER.fullmatch(name))
@@ -39,7 +46,10 @@ def safe_header(name: str) -> bool:
 
 
 def literal_header(name: str) -> bool:
-    """用户请求头不能保存平台或常见鉴权的明文值，受控鉴权头只有服务端绑定版本化凭证后才产生。"""
+    """User request headers cannot store plaintext values of platform or common authentication.
+
+    Controlled auth headers are produced only after the server binds a versioned credential.
+    """
     return safe_header(name) and name.lower() not in {
         "api-key",
         "x-api-key",
@@ -49,7 +59,11 @@ def literal_header(name: str) -> bool:
 
 
 def safe_path(path: str) -> bool:
-    """只允许已经编码无歧义的绝对路径，排除网络路径、点段和二次解码以固定批准时的资源边界。"""
+    """Allow only already-encoded, unambiguous absolute paths.
+
+    Exclude network paths, dot segments, and double decoding to fix the resource boundary at approval
+    time.
+    """
     return (
         bool(re.fullmatch(r"/[a-zA-Z0-9/_~.\-]*", path))
         and "//" not in path
@@ -58,7 +72,10 @@ def safe_path(path: str) -> bool:
 
 
 class CredentialGrant(BaseModel):
-    """将单一不可变凭证版本限制在指定算法或鉴权方式，防止签名专用密钥被直接作为令牌传给上游。"""
+    """Restrict a single immutable credential version to the specified algorithm or auth scheme.
+
+    A signature-only key is prevented from being sent upstream directly as a token.
+    """
 
     model_config = ConfigDict(extra="forbid")
     version_id: str
@@ -66,7 +83,10 @@ class CredentialGrant(BaseModel):
 
 
 class DatasetConnection(BaseModel):
-    """每个版本由部署方固定租户、环境、读取路径、授权用户与凭证范围，普通草稿只能选用这个登记项。"""
+    """The deployment fixes tenant, environment, read path, authorized users, and credential scope per version.
+
+    Ordinary drafts may select only this registered entry.
+    """
 
     model_config = ConfigDict(extra="forbid")
     workspace_id: str
@@ -88,7 +108,11 @@ class DatasetConnection(BaseModel):
 
     @model_validator(mode="after")
     def verify_target(self) -> Self:
-        """服务启动时核对静态地址和 TLS 主机名，企业私网须单独批准而回环与链路本地地址始终关闭。"""
+        """Check static addresses and TLS hostnames at service startup.
+
+        Enterprise private networks require separate approval; loopback and link-local addresses are
+        always closed.
+        """
         url = urlsplit(self.origin)
         if (
             url.scheme != "https"
@@ -97,7 +121,9 @@ class DatasetConnection(BaseModel):
             or self.origin != "https://" + url.hostname + (f":{url.port}" if url.port else "")
         ):
             raise ValueError("Expected an HTTPS DNS origin without credentials, path or query")
-        # 固定数值地址取消取数时的 DNS 解析；企业私有网段只能通过显式策略放行，链路本地和转换前缀始终排除。
+        # Fixed numeric addresses remove DNS resolution during data fetching; enterprise private
+        # ranges pass only by explicit policy, and link-local and translation prefixes are always
+        # excluded.
         address = ip_address(self.address)
         private = any(address in network for network in PRIVATE)
         if (not address.is_global and not (private and self.allow_private)) or (

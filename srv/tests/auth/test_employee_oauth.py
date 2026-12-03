@@ -1,4 +1,7 @@
-"""用真实签名令牌及受控的标准 HTTP 响应核对员工资源鉴权，错误令牌不能借 Cookie 或缓存恢复访问。"""
+"""Verify employee resource authorization with real signed tokens and controlled standard HTTP responses.
+
+A bad token cannot regain access through a cookie or cache.
+"""
 
 import json
 import time
@@ -17,7 +20,10 @@ from srv.core.problem import Problem
 
 
 def configuration(**changes):
-    """只使用专用夹具身份和公开示例地址构造适配器，不依赖本机真实账号、企业密钥或任何生产配置。"""
+    """Construct the adapter using only fixture-specific identities and public example addresses.
+
+    Depending on no real local account, enterprise key, or production configuration.
+    """
     return EmployeeOAuthSettings(
         **{
             "issuer": "https://identity.example",
@@ -35,7 +41,10 @@ def configuration(**changes):
 
 @pytest.fixture
 def issuer():
-    """使用实际 RSA 密钥签发资源 JWT，HTTP 替身只模拟授权服务响应，不绕过被测签名或声明验证。"""
+    """Sign resource JWTs with actual RSA keys; the HTTP stand-in only simulates authorization-service responses.
+
+    Does not bypass the signature or claim verification under test.
+    """
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
     jwk.update(kid="first", alg="RS256", use="sig")
@@ -117,7 +126,11 @@ def test_adapter_configuration_rejects_untrusted_endpoint_and_account_mapping():
 
 
 async def test_signature_and_symmetric_algorithm_are_rejected_before_introspection(issuer):
-    """伪造签名即使声明完全匹配也不能取得员工身份，资源端只接纳选定的非对称算法，不把公钥当作对称密钥。"""
+    """A forged signature cannot obtain an employee identity even with exactly matching claims.
+
+    The resource side accepts only the selected asymmetric algorithm and does not treat the public key as a symmetric
+    key.
+    """
     forged = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     verifier = OAuthVerifier(configuration(), client=issuer["client"])
     for key, algorithm in [(forged, "RS256"), (b"synthetic-hmac-key-with-32-bytes!!", "HS256")]:
@@ -129,7 +142,10 @@ async def test_signature_and_symmetric_algorithm_are_rejected_before_introspecti
 
 
 async def test_jwks_rotation_fetches_unknown_key_after_rate_limit(issuer, monkeypatch):
-    """授权服务发布新公钥后新 kid 会触发受频率限制的读取，测试推进验证器时钟而不直接改写其私有缓存状态。"""
+    """After the authorization service publishes a new public key, a new kid triggers a rate-limited fetch.
+
+    The test advances the verifier clock rather than directly rewriting its private cache state.
+    """
     clock = [100.0]
     monkeypatch.setattr(
         oauth_module, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time)
@@ -152,7 +168,10 @@ async def test_jwks_rotation_fetches_unknown_key_after_rate_limit(issuer, monkey
 
 
 async def test_upstream_failure_never_uses_cached_positive_introspection(issuer):
-    """公钥已缓存时身份服务故障仍使资源请求失败，上一轮成功的 introspection 不成为当前轮授权依据。"""
+    """When the public key is cached, an identity-service failure still fails the resource request.
+
+    A previous successful introspection does not become authorization evidence for the current round.
+    """
     verifier = OAuthVerifier(configuration(), client=issuer["client"])
     token = jwt.encode(issuer["claims"], issuer["key"], algorithm="RS256", headers={"kid": "first"})
     await verifier.verify("Bearer " + token)
@@ -163,7 +182,10 @@ async def test_upstream_failure_never_uses_cached_positive_introspection(issuer)
 
 
 async def test_upstream_document_size_is_bounded(issuer):
-    """授权服务返回超大文档时按固定上限拒绝解析，不能因为端点受信任便允许响应无限占用资源服务内存。"""
+    """When the authorization service returns an oversized document, reject parsing at a fixed limit.
+
+    A trusted endpoint cannot allow a response to consume resource-service memory without bound.
+    """
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(
             lambda _: httpx.Response(200, content=b" " * (256 * 1024 + 1))

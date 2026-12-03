@@ -1,4 +1,7 @@
-"""在向模型供应商发送内容或披露已有生成结果前，核对运营方批准的协议、主机、有效端口和完整路径。"""
+"""Check the operator-approved scheme, host, effective port, and full path.
+
+The check runs before sending model content or disclosing existing generation results.
+"""
 
 from ipaddress import ip_address
 import re
@@ -7,7 +10,8 @@ from urllib.parse import unquote_to_bytes
 
 import httpx
 
-# 单独校验原始协议和授权部分，避免解析器忽略空凭据、空端口、空查询或片段，导致畸形输入与已授权地址相同。
+# Validate the raw scheme and authority separately so the parser cannot ignore empty credentials, an
+# empty port, an empty query, or a fragment and make malformed input equal an authorized address.
 _ENDPOINT = re.compile(
     r"https?://(?:\[[0-9a-f:.]+\]|[^:@%/?#\\\[\]]+)(?::[0-9]+)?(?P<path>/[^?#\\]*)?",
     re.ASCII | re.IGNORECASE,
@@ -18,7 +22,10 @@ _ESCAPE = re.compile(rb"%[a-fA-F0-9]{2}")
 
 
 def _valid_path(path: str) -> bool:
-    """拒绝编码错误、控制字节、点路径段和隐藏的分隔符，普通百分号编码仍按客户端真正发出的路径匹配。"""
+    """Reject encoding errors, control bytes, dot path segments, and hidden separators.
+
+    Ordinary percent encoding still matches the path the client actually sends.
+    """
     if _INVALID_ESCAPE.search(path):
         return False
     for part in path.split("/"):
@@ -31,7 +38,10 @@ def _valid_path(path: str) -> bool:
 
 
 def _allowed_host(url: httpx.URL, development: bool) -> str | None:
-    """使用客户端已完成国际化转换的主机名校验域名或地址，仅对开发配置开放明确列入清单的回环明文端点。"""
+    """Validate the domain or address using the client's already internationalized hostname.
+
+    Only development configurations may use an explicitly listed loopback plaintext endpoint.
+    """
     host = url.raw_host.decode("ascii")
     if ":" in host:
         host = ip_address(host).compressed
@@ -47,7 +57,10 @@ def _allowed_host(url: httpx.URL, development: bool) -> str | None:
 
 
 def endpoint_key(value: object, development: bool) -> tuple[str, str, int, bytes] | None:
-    """使用模型客户端相同的解析器规范化主机和有效端口，路径保留大小写，拒绝会改变目标的路径折叠。"""
+    """Normalize the host and effective port with the same parser as the model client.
+
+    Paths keep their case, and path folding that would change the target is rejected.
+    """
     if not isinstance(value, str) or len(value) > 2048 or not (match := _ENDPOINT.fullmatch(value)):
         return None
     if not value.isprintable() or any(character.isspace() for character in value):
@@ -66,7 +79,11 @@ def endpoint_key(value: object, development: bool) -> tuple[str, str, int, bytes
 
 
 def public_provider_config(config: dict[str, Any]) -> dict[str, Any]:
-    """保留可供管理员修复的正常地址和冻结的模型费率，旧地址含凭据或无法安全解析时仅返回遮蔽标志。"""
+    """Keep normal addresses admins can fix and frozen model rates.
+
+    When an old address contains credentials or cannot be parsed safely, only a redaction marker is
+    returned.
+    """
     public = {key: value for key, value in config.items() if key != "apiKey"}
     if "baseURL" in config and endpoint_key(config["baseURL"], development=True) is None:
         public["baseURL"] = "[REDACTED]"

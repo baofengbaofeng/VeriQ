@@ -1,5 +1,7 @@
 /**
- * 在打包的桌面渲染器中复核十四种原生表单与聊天共存；仅用确定性的 preload 边界提供账户、会话和业务响应。
+ * Recheck fourteen native forms coexisting with chat in the packaged desktop renderer.
+ *
+ * Deterministic preload boundaries alone provide accounts, sessions, and business responses.
  */
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";

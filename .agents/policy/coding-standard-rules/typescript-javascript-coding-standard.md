@@ -1,89 +1,119 @@
 # TypeScript and JavaScript Coding Standard
 
-## 1. 引言
+## 1. Introduction
 
-### 1.1 术语说明
+### 1.1 Terminology
 
-本风格指南在使用 must、must not、should、should not 和 may 时采用 RFC 2119 的术语。prefer 和 avoid 分别对应 should 和 should not。祈使句和陈述句是规定性的，对应 must。正文里的编码规则写成必须或禁止。
+This style guide uses RFC 2119 terminology for must, must not, should, should not, and may. Prefer and avoid
+correspond to should and should not, respectively. Imperative and declarative sentences are normative and
+correspond to must. Coding rules in the body text are written as must or must not.
 
-### 1.2 指南说明
+### 1.2 About this guide
 
-所给示例都不是规范性的，只用来说明风格指南的规范性文字。示例中的可选格式选择不得被当作规则强制执行。
+The examples given are not normative; they only illustrate the normative text of the style guide. Optional
+formatting choices in the examples must not be enforced as rules.
 
-## 2. VeriQ 格式规则
+## 2. VeriQ formatting rules
 
-这些规则是规范性的，与 Google 原文不一致时以这里为准。
+These rules are normative and take precedence where they differ from the original Google text.
 
-- 块使用 4 个空格缩进。禁止使用 Tab。嵌套块每层增加 4 个空格。续行必须与开分隔符对齐，或相对语句起点悬挂缩进 4 个空格。
-- 代码和导入语句均须遵守[显示列宽硬上限](../coding-standard.md#11-显示列宽的统一计算)。Prettier 的 `printWidth` 按[编码规范总则](../coding-standard.md#1-格式与工具)设置排版目标。
-- 普通字符串字面量使用双引号，与 Prettier 的 `singleQuote: false` 一致。见字符串字面量一节。
-- 注释和 JSDoc 使用中文，均须遵守[正文长度](../coding-standard.md#12-注释正文长度)与[显示列宽](../coding-standard.md#11-显示列宽的统一计算)要求。
-- 产品名 VeriQ 和技术标识允许在中文注释里保持原文。
-- 固定工具词元须满足[工具语法计量 ADR](../../../docs/decisions/0028-工具语法计量.md)确认的拼法与 AST 位置。合格词元贡献 `C=0`，所在非空物理行保留在 `K`，继续检查显示列宽和同行普通说明。
+- Blocks use 4-space indentation. Tabs are forbidden. Nested blocks add 4 spaces per level. Continuation lines
+  must align with the opening delimiter, or be indented 4 spaces hanging relative to the statement start.
+- Code and import statements must obey the
+  [hard display-column limit](../coding-standard.md#11-unified-display-column-width-calculation). Prettier's `printWidth` sets the
+  layout target per the [general coding standard](../coding-standard.md#1-format-and-tools).
+- Ordinary string literals use double quotes, consistent with Prettier's `singleQuote: false`. See the string
+  literals section.
+- Comments and JSDoc must be written in English and must obey the
+  [body length](../coding-standard.md#12-comment-body-length) and
+  [display width](../coding-standard.md#11-unified-display-column-width-calculation) requirements.
+- The product name VeriQ and technical identifiers may remain as-is in English comments.
+- Fixed tool tokens must use the spelling and AST position confirmed by the
+  [tool syntax measurement ADR](../../../docs/decisions/0028-工具语法计量.md). A qualifying token contributes
+  `C=0`, its non-empty physical line remains in `K`, and display width and same-line ordinary explanations are
+  still checked.
 
-## 3. 源文件基础
+## 3. Source file basics
 
-### 3.1 文件编码：UTF-8
+### 3.1 File encoding: UTF-8
 
-源文件必须使用 UTF-8 编码。
+Source files must use UTF-8 encoding.
 
-除行终止序列外，ASCII 水平空格字符（0x20）是源文件中唯一允许的空白字符。字符串字面量中的所有其他空白字符必须转义。
+Apart from line terminator sequences, the ASCII horizontal space character (0x20) is the only whitespace
+character permitted in source files. All other whitespace characters in string literals must be escaped.
 
-对任何有特殊转义序列的字符（`\'`、`\"`、`\\`、`\b`、`\f`、`\n`、`\r`、`\t`、`\v`），必须使用该序列，禁止对应的数字转义（例如 `\x0a`、`\u000a` 或 `\u{a}`）。禁止旧式八进制转义。
+For any character with a special escape sequence (`\'`, `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`), that
+sequence must be used, and the corresponding numeric escape (for example `\x0a`, `\u000a`, or `\u{a}`) is
+forbidden. Legacy octal escapes are forbidden.
 
-其余可打印的非 ASCII 字符必须使用实际的 Unicode 字符（例如 `∞`）。不可打印字符必须使用等价的十六进制或 Unicode 转义，并附上说明性注释。
+Other printable non-ASCII characters must use the actual Unicode character (for example `∞`). Non-printable
+characters must use the equivalent hexadecimal or Unicode escape, with an explanatory comment.
 
 ```
-// 直接写出微秒符号 μs，读者不用对照转义表，这种可打印字符不必再额外加注释，本例就是这样。
+// Write the microsecond symbol μs directly; readers need not consult an escape table, and such printable
+// characters need no extra comment. This example does exactly that.
 const units = "μs";
 
-// 不可打印字符用转义写出来，并在旁边说明它是什么，避免文件里留下看不见的码位，本例就是这样。
-const output = "\ufeff" + content;  // 这里的转义是字节顺序标记。不写明的话，读者只能看到一串十六进制，不知道该不该留。
+// Write non-printable characters as escapes and explain beside them what they are, so the file does not
+// contain invisible code points. This example does exactly that.
+const output = "\ufeff" + content;  // This escape is a byte order mark. Without a note, readers would see
+                                    // only a run of hexadecimal digits and not know whether to keep it.
 ```
 
 
-## 4. 源文件结构
+## 4. Source file structure
 
-文件必须按下列顺序组成：版权信息（如果有）、带 `@fileoverview` 或其他文件级 JSDoc 的 JSDoc（如果有）、导入（如果有）、文件的实现。每个存在的节之间恰好空一行。
+Files must be composed in the following order: license information (if any), JSDoc with `@fileoverview` or
+other file-level JSDoc (if any), imports (if any), and the file implementation. Exactly one blank line
+separates each section that exists.
 
-许可证或版权信息必须放在文件顶部的 JSDoc 里。
+License or copyright information must be placed in JSDoc at the top of the file.
 
-文件允许有顶层 `@fileoverview` JSDoc。有的话，它必须描述文件内容、用途或依赖。换行后的行禁止缩进。
+A file may have top-level `@fileoverview` JSDoc. If present, it must describe the file's content, purpose, or
+dependencies. Lines after a line break must not be indented.
 
 ```
 /**
- * 文件概览要写这个模块负责什么、谁会导入它，不要用占位的拉丁文把概览凑长，本例就是这样。
+ * A file overview should say what this module is responsible for and who imports it; do not pad the
+ * overview with placeholder Latin text to make it longer. This example does exactly that.
  *
- * 换行后的概览不要再缩进，保持和第一行说明同一列。
+ * Do not indent the overview after a line break; keep it in the same column as the first line.
  */
 ```
 
 
-### 4.1 导入
+### 4.1 Imports
 
-命名空间导入也称模块导入。具名导入也称解构导入。
+Namespace imports are also called module imports. Named imports are also called destructuring imports.
 
-| 导入类型 | 形式 | 用途 |
+| Import type | Form | Purpose |
 | --- | --- | --- |
-| 模块 | `import * as foo from "...";` | TypeScript 导入 |
-| 具名 | `import {SomeThing} from "...";` | TypeScript 导入 |
-| 默认 | `import SomeThing from "...";` | 用于外部模块或工具接口提供的默认导出 |
-| 副作用 | `import "...";` | 仅用于导入加载时产生副作用的库（例如自定义元素） |
+| Module | `import * as foo from "...";` | TypeScript imports |
+| Named | `import {SomeThing} from "...";` | TypeScript imports |
+| Default | `import SomeThing from "...";` | Used for default exports provided by external modules or tool interfaces |
+| Side-effect | `import "...";` | Only for libraries with load-time side effects (for example custom elements) |
 
 ```
-// 需要调用文件系统模块的多个方法时保留模块名，读取同包解析器时直接导入此处使用的单个函数。
+// When multiple methods of the filesystem module are needed, keep the module name; when reading a parser
+// from the same package, import directly the single function used here.
 import * as fs from "node:fs/promises";
 import { parse } from "./parse.js";
 
-// 工具配置入口需要默认导出，测试复用同一份配置时按默认导入读取，避免再维护一份配置副本。
+// The tool configuration entry point needs a default export; when tests reuse the same configuration, read
+// it through the default import instead of maintaining another copy.
 import config from "./tool.config.js";
 
-// 这些导入是为了加载时的副作用，例如注册自定义元素，不是为了使用它们导出的符号，本例就是这样。
+// These imports are for load-time side effects, such as registering custom elements, not for using the
+// symbols they export. This example does exactly that.
 import "./register_elements.js";
 ```
 
 
-同包导入使用相对路径，并按所属 `tsconfig` 的模块解析方式书写。NodeNext ESM 的相对路径必须带扩展名。输出供 Node 加载时使用实际产物扩展名，例如 `.js`；由 TypeScript 直接加载、且项目配置允许时可以使用 `.ts`。Web 的 Bundler 解析允许省略扩展名。跨包依赖使用公开的包名及其声明的子路径。
+Same-package imports use relative paths and are written according to the module resolution of the owning
+`tsconfig`. Relative paths in NodeNext ESM must include the extension. When the output is loaded by Node, use
+the actual artifact extension, such as `.js`; when TypeScript loads it directly and the project configuration
+allows it, `.ts` may be used. Web's Bundler resolution may omit extensions. Cross-package dependencies use the
+public package name and its declared subpaths.
 
 ```
 import { validateSchema } from "@veriq/contracts";
@@ -92,10 +122,13 @@ import { parse } from "./parse.js";
 ```
 
 
-命名空间导入和具名导入都允许。对名称清楚的常用符号（例如 Vitest 的 `describe` 和 `it`）使用具名导入，必要时用 `as` 明确含义。大量使用同一 API，或需要区分 `Model`、`Controller` 等常见名称时，使用命名空间导入。
+Both namespace imports and named imports are allowed. For common symbols with clear names (for example Vitest's
+`describe` and `it`), use named imports, and use `as` to clarify meaning when necessary. When an API is used
+extensively, or when common names such as `Model` and `Controller` need to be distinguished, use namespace
+imports.
 
 ```
-// 正例直接具名导入 describe、it 和 expect，调用点不再重复模块名。
+// Positive example: import describe, it, and expect by name so call sites do not repeat the module name.
 import { describe, expect, it } from "vitest";
 
 describe("foo", () => {
@@ -108,37 +141,47 @@ describe("foo", () => {
 
 
 ```
-// 正例导入整个模块，再用模块名访问 Item，避免在导入行里排列一长串别名，本例就是这样。
+// Positive example: import the whole module, then access Item through the module name, avoiding a long list
+// of aliases on the import line. This example does exactly that.
 import * as tableview from "./tableview";
 
 let item: tableview.Item|undefined;
 ```
 
 
-名字冲突必须通过命名空间导入或重命名导出本身解决。需要时允许 `import {SomeThing as SomeOtherThing}`。必须重命名的情况是：避免与其他导入符号冲突、导入的符号名是生成的、导入的符号本身名字不清楚（例如把 RxJS 的 `from` 重命名为 `observableFrom`）。
+Name collisions must be resolved through namespace imports or by renaming the export itself. When needed,
+`import {SomeThing as SomeOtherThing}` is allowed. Renaming is mandatory when: avoiding a collision with
+another imported symbol, the imported symbol name is generated, or the imported symbol name itself is unclear
+(for example renaming RxJS's `from` to `observableFrom`).
 
-### 4.2 导出
+### 4.2 Exports
 
-手写模块 API 使用具名导出。Vite、Playwright 等工具的配置或加载接口要求默认导出时，入口可以使用默认导出。使用文件作用域组织模块成员，禁止把常量和辅助函数塞进类里以便一起导出。
+Hand-written module APIs use named exports. When the configuration or loading interface of a tool such as Vite
+or Playwright requires a default export, the entry point may use a default export. Use file scope to organize
+module members; do not stuff constants and helper functions into a class just so they can be exported together.
 
 ```
 export const SOME_CONSTANT = ...
 export function someHelpfulFunction()
 export class Foo {
-    // 这个类体只放属于类的成员，文件里的其他函数不要塞进类里，免得实例上出现无用字段。
+    // The class body holds only members that belong to the class; do not stuff other file functions into
+    // the class, or instances will carry useless fields.
 }
 ```
 
 
 ```
-// 模块使用具名导出，导入方必须写出同一个名字，重命名不会悄悄指向另一份实现，本例就是这样。
+// The module uses named exports, so importers must spell the same name and a rename cannot silently point at
+// another implementation. This example does exactly that.
 export class Foo { ... }
 ```
 
 
-只导出模块外部会使用的符号。必须尽量缩小模块导出的 API 表面。
+Export only symbols that will be used outside the module. Minimize the module's exported API surface.
 
-禁止 `export let`。外部可访问且可变的绑定必须改用显式的读取函数。有条件地导出两个值之一时，必须先做条件判断，再 `export const`。模块主体执行完毕后，所有导出都必须是最终的。
+`export let` is forbidden. Externally accessible mutable bindings must be replaced with explicit getter
+functions. When conditionally exporting one of two values, first perform the conditional check, then
+`export const`. After the module body finishes executing, all exports must be final.
 
 ```
 function pickApi() {
@@ -153,14 +196,17 @@ export const SomeApi = pickApi();
 let foo = 3;
 window.setTimeout(() => {
     foo = 4;
-// 延时的单位是毫秒。只写 1000 时，读者无法判断 setTimeout 的第二个参数是秒还是毫秒。
+// The delay unit is milliseconds. With only 1000 written, readers cannot tell whether setTimeout's second
+// argument is seconds or milliseconds.
 }, 1000);
-// 可变状态留在模块内部，对外只提供读取函数，导入方就不会依赖一个随后会变的绑定，本例就是这样。
+// Keep mutable state inside the module and expose only a getter, so importers do not depend on a binding
+// that will change later. This example does exactly that.
 export function getFoo() { return foo; };
 ```
 
 
-禁止为了做命名空间而创建带静态方法或静态属性的容器类。必须导出单独的常量和函数。
+Creating container classes with static methods or static properties just to form a namespace is forbidden.
+Export standalone constants and functions.
 
 ```
 export const FOO = 1;
@@ -168,9 +214,11 @@ export function bar() { return 1; }
 ```
 
 
-### 4.3 导入类型与导出类型
+### 4.3 Import type and export type
 
-导入的符号只当作类型使用时，必须使用 `import type`。值必须使用普通导入。同一语句中允许 `import {type Foo, Bar}`。需要强制为副作用做运行时加载时，必须使用 `import "...";`。
+When an imported symbol is used only as a type, `import type` must be used. Values must use ordinary imports.
+`import {type Foo, Bar}` is allowed in the same statement. When a runtime load is required to force a side
+effect, `import "...";` must be used.
 
 ```
 import type {Foo} from "./foo";
@@ -180,55 +228,74 @@ import {type Foo, Bar} from "./foo";
 ```
 
 
-再导出类型时必须使用 `export type`。禁止用 `export type` 假装某个值符号没有被导出；必须把类型用法和值用法拆成不同符号。
+When re-exporting types, `export type` must be used. Do not use `export type` to pretend that a value symbol
+was not exported; split type usage and value usage into different symbols.
 
 ```
 export type {AnInterface} from "./foo";
 ```
 
 
-禁止在类型注解里使用 `import()`。必须改用 `import type`。
+Using `import()` in type annotations is forbidden. Use `import type` instead.
 
 ```
 import type {Foo} from "./foo";
 ```
 
 
-禁止使用命名空间。代码必须用 `import {foo} from "bar";` 引用其他文件中的代码。禁止 `namespace Foo { ... }`，也禁止旧式 `module Foo { ... }`。只有必须与外部第三方代码对接时才允许 `namespace`。要用语义上的命名空间组织代码，必须使用单独的文件。禁止 `import x = require("...")`，也禁止三斜线 `reference`。必须使用 ES6 模块语法。
+Namespaces are forbidden. Code must reference code in other files with `import {foo} from "bar";`.
+`namespace Foo { ... }` is forbidden, as is the legacy `module Foo { ... }`. `namespace` is allowed only when
+integration with external third-party code requires it. To organize code with a semantic namespace, use
+separate files. `import x = require("...")` is forbidden, as are triple-slash `reference`s. ES6 module syntax
+must be used.
 
-本风格指南没有讨论的语言特性允许使用，本指南不另加限制。
+Language features not discussed in this style guide are allowed; this guide imposes no additional
+restrictions.
 
-## 5. 语言特性
+## 5. Language features
 
-### 5.1 局部变量声明
+### 5.1 Local variable declarations
 
-必须用 `const` 或 `let` 声明变量。默认必须使用 `const`，除非变量需要被重新赋值。禁止 `var`。变量禁止在声明之前使用。每条局部变量声明只允许声明一个变量。
+Variables must be declared with `const` or `let`. `const` must be used by default unless the variable needs to
+be reassigned. `var` is forbidden. Variables must not be used before their declaration. Each local variable
+declaration may declare only one variable.
 
 ```
-const foo = otherValue;  // foo 在初始化之后不再赋值，所以用 const，读者可以把它当成这份模块里的稳定绑定。
-let bar = someValue;  // bar 后面还会被重新赋值，必须用 let，不能为了省事写成初始化之后不能再改的 const。
+const foo = otherValue;  // foo is never assigned after initialization, so use const; readers can treat it
+                         // as a stable binding in this module.
+let bar = someValue;  // bar will be reassigned later, so let is mandatory; do not write const to save effort
+                      // when it can no longer change after initialization.
 ```
 
-### 5.2 数组字面量
+### 5.2 Array literals
 
-禁止使用 `Array()` 构造函数，无论有没有 `new`。必须用方括号记法初始化数组，或用 `Array.from` 初始化特定大小的数组。禁止先建空数组再改 `length` 来制造空槽。需要固定长度的填充数组时必须使用 `Array.from` 再 `fill`。
+The `Array()` constructor is forbidden, with or without `new`. Arrays must be initialized with bracket
+notation, or with `Array.from` for an array of a specific size. Creating an empty array and then changing
+`length` to manufacture empty slots is forbidden. When a fixed-length filled array is needed, `Array.from`
+followed by `fill` must be used.
 
 ```
 const a = [2];
 const b = [2, 3];
 
-// 先建空数组再改 length，效果和只传长度的构造函数一样，数组里留下的仍是空槽。
+// Creating an empty array and then changing length has the same effect as the constructor that takes only a
+// length; the array still holds empty slots.
 const c = [];
 c.length = 2;
 
-// 需要固定长度的零填充数组时，用 Array.from 再 fill，不要依赖构造函数的长度参数。
+// When a fixed-length zero-filled array is needed, use Array.from followed by fill; do not rely on the
+// constructor's length parameter.
 Array.from<number>({length: 5}).fill(0);
 ```
 
 
-禁止在数组上定义或使用非数字属性（`length` 除外）。必须改用 `Map` 或 `Object`。
+Defining or using non-numeric properties on arrays (except `length`) is forbidden. Use `Map` or `Object`
+instead.
 
-赋值左侧允许数组解构。剩余元素的 `...` 与变量名之间禁止空格。未使用的元素必须省略。解构的数组参数如果可选，必须把 `[]` 指定为默认值，并在左侧提供默认值。禁止 `function badDestructuring([a, b] = [4, 2])`。
+Array destructuring is allowed on the left side of an assignment. No space is allowed between the rest
+element's `...` and the variable name. Unused elements must be omitted. If a destructured array parameter is
+optional, `[]` must be specified as the default and defaults provided on the left.
+`function badDestructuring([a, b] = [4, 2])` is forbidden.
 
 ```
 function destructured([a = 4, b = 2] = []) { … }
@@ -241,31 +308,39 @@ let [, b,, d] = someArray;
 ```
 
 
-把多个值装进或拆出函数的参数或返回值时，必须使用对象解构，禁止使用数组解构，以便给各个元素命名并为每个元素指定不同的类型。
+When packing multiple values into or unpacking them from a function's parameters or return value, object
+destructuring must be used; array destructuring is forbidden, so that each element can be named and given a
+distinct type.
 
-### 5.3 对象字面量
+### 5.3 Object literals
 
-禁止使用 `Object` 构造函数。必须使用对象字面量（`{}` 或 `{a: 0, b: 1, c: 2}`）。
+The `Object` constructor is forbidden. Object literals must be used (`{}` or `{a: 0, b: 1, c: 2}`).
 
-禁止未过滤的 `for (... in ...)`。必须用 `if` 显式过滤，或使用 `for (... of Object.keys(...))`、`Object.entries`。
+Unfiltered `for (... in ...)` is forbidden. Filter explicitly with `if`, or use
+`for (... of Object.keys(...))` or `Object.entries`.
 
 ```
 for (const x in someObj) {
     if (!Object.hasOwn(someObj, x)) continue;
-    // 过滤掉原型链上的键之后，循环变量才确定是 someObj 自己的属性，而不是继承来的名字。
+    // Only after filtering out prototype chain keys is the loop variable guaranteed to be a property of
+    // someObj itself rather than an inherited name.
 }
-// 这里是 for-of，不是 for-in，遍历的是键的列表而不是对象的枚举协议。
+// This is for-of, not for-in; it iterates the list of keys, not the object's enumeration protocol.
 for (const x of Object.keys(someObj)) {
-    // 过滤掉原型链上的键之后，循环变量才确定是 someObj 自己的属性，而不是继承来的名字。
+    // Only after filtering out prototype chain keys is the loop variable guaranteed to be a property of
+    // someObj itself rather than an inherited name.
 }
-// 这里是 for-of，不是 for-in，遍历的是键的列表而不是对象的枚举协议。
+// This is for-of, not for-in; it iterates the list of keys, not the object's enumeration protocol.
 for (const [key, value] of Object.entries(someObj)) {
-    // Object.entries 只给出对象自己的键值对，这里的 key 不会来自原型链上的可枚举属性。
+    // Object.entries yields only the object's own key-value pairs; key here cannot come from enumerable
+    // properties on the prototype chain.
 }
 ```
 
 
-对象初始化中的展开语法允许。同一键上后面的值替换前面的值。禁止展开原型不是 `Object` 原型的对象（类定义、类实例、函数、数组）。
+Spread syntax in object initialization is allowed. A later value on the same key replaces the earlier one.
+Spreading objects whose prototype is not `Object.prototype` (class definitions, class instances, functions,
+arrays) is forbidden.
 
 ```
 const options = {foo: 1, bar: 2};
@@ -293,19 +368,25 @@ foo3.num === 1;
 ```
 
 
-计算属性名允许，并且必须视为字典式（加引号的）键，禁止与不加引号的键混用。例外：计算属性是符号（例如 `[Symbol.iterator]`）时允许。
+Computed property names are allowed and must be treated as dictionary-style (quoted) keys; do not mix them
+with unquoted keys. Exception: allowed when the computed property is a symbol (for example
+`[Symbol.iterator]`).
 
-对象解构允许。作为函数参数时必须只有一层不加引号的简写属性。禁止更深的嵌套和计算属性。默认值必须写在左侧（`{str = "some default"} = {}`）。解构的对象本身可选时，必须默认为 `{}`。
+Object destructuring is allowed. As a function parameter, it must have only one level of unquoted shorthand
+properties. Deeper nesting and computed properties are forbidden. Defaults must be written on the left
+(`{str = "some default"} = {}`). When the destructured object itself is optional, it must default to `{}`.
 
 ```
 interface Options {
     /**
-     * 这个可选数字表示同一操作要重复的次数，不传时由调用方的默认逻辑决定重复几次，本例就是这样。
+     * This optional number is how many times the same operation should repeat; when omitted, the caller's
+     * default logic decides the repetition count. This example does exactly that.
      */
     num?: number;
 
     /**
-     * 这个可选字符串是被处理的文本，缺省时使用参数初始化器里的默认文本，而不是空串，本例就是这样。
+     * This optional string is the text being processed; when absent, use the default text from the parameter
+     * initializer rather than an empty string. This example does exactly that.
      */
     str?: string;
 }
@@ -314,19 +395,23 @@ function destructured({num, str = "default"}: Options = {}) {}
 ```
 
 
-### 5.4 类
+### 5.4 Classes
 
-类声明禁止以分号结尾。包含类表达式的语句必须以分号结尾。类体大括号内侧的空行没有统一要求，同一类内禁止混用有空行和没空行。
+Class declarations must not end with a semicolon. Statements containing class expressions must end with a
+semicolon. There is no uniform requirement about blank lines inside the class body braces, but a single class
+must not mix the presence and absence of blank lines.
 
 ```
-// 类体大括号内侧不留空行是允许的，成员可以紧跟在括号后面，不必为了透气再插空行，本例就是这样。
+// Leaving no blank line inside the class body braces is allowed; members may follow the brace directly
+// without inserting a blank line for breathing room. This example does exactly that.
 class Baz {
     method(): number {
         return this.x;
     }
 }
 
-// 类体大括号内侧各留一个空行也可以，但不要在同一个类里混用有空行和没空行两种密度。
+// Leaving one blank line inside each side of the class body braces is also fine, but do not mix the two
+// densities within the same class.
 class Foo {
 
     method(): number {
@@ -342,7 +427,8 @@ export const Baz = class extends Bar {
     method(): number {
         return this.x;
     }
-};  // 把类表达式赋给常量属于语句，末尾的分号必须保留，单独写出的类声明才不需要分号，本例就是这样。
+};  // Assigning a class expression to a constant is a statement, so the trailing semicolon must remain;
+    // only a standalone class declaration does not need one. This example does exactly that.
 ```
 
 
@@ -352,18 +438,21 @@ class Foo {
 ```
 
 
-只在构造函数中使用的变量必须改成构造函数体里的局部变量。只在构造期间使用的状态同样必须改成构造函数的局部变量。
+Variables used only in the constructor must become local variables in the constructor body. State used only
+during construction must likewise become constructor locals.
 
 ```
 class MyClass {
     private readonly otherDataStructure = ...;
     constructor(
-        // 正例把服务写成普通构造参数，构造函数结束时它们就会被丢掉，实例上不留下无用字段。
+        // Positive example: write services as ordinary constructor parameters; they are discarded when the
+        // constructor ends, leaving no useless fields on the instance.
         serviceA: ServiceA,
         serviceB: ServiceB,
         serviceC: ServiceC,
     ) {
-        // 正例用构造函数里的局部常量保存中间结果，实例字段只留下构造完成之后还要读的数据。
+        // Positive example: use local constants in the constructor for intermediate results, leaving only
+        // data that must still be read after construction as instance fields.
         const onlyUsedInCtor =
             someFunctionOf(serviceA.getA(), serviceB.getB(), serviceC.getC());
         this.otherDataStructure = computeOther(onlyUsedInCtor);
@@ -372,7 +461,8 @@ class MyClass {
 ```
 
 
-类方法声明之间禁止用分号分隔。方法声明必须与周围代码用一个空行隔开。
+Class method declarations must not be separated by semicolons. Method declarations must be separated from
+surrounding code by one blank line.
 
 ```
 class Foo {
@@ -396,13 +486,18 @@ class Foo {
 ```
 
 
-允许覆盖 `toString`，但它必须始终成功，并且禁止有可见的副作用。禁止从 `toString` 调用可能再次进入 `toString` 的方法。
+Overriding `toString` is allowed, but it must always succeed and must not have visible side effects. Do not
+call methods from `toString` that might re-enter `toString`.
 
-不影响可读性时，必须使用模块局部函数，禁止私有静态方法。
+When readability is not affected, module-local functions must be used; private static methods are forbidden.
 
-静态方法通过声明该方法的类调用。只有外部接口明确约定静态多态时，才通过构造器变量或子类进行调用。
+Static methods are called through the class that declares them. Only when an external interface explicitly
+specifies static polymorphism may they be called through a constructor variable or subclass.
 
-构造函数调用必须使用圆括号，即使不传递参数。禁止空构造函数，也禁止只委托给父类的构造函数。带参数属性或可见性修饰符的构造函数即使函数体为空也必须保留。用于禁止实例化的私有构造函数必须保留。构造函数上下都必须与周围代码用一个空行隔开。
+Constructor calls must use parentheses even when no arguments are passed. Empty constructors are forbidden, as
+are constructors that only delegate to the parent class. Constructors with parameter properties or visibility
+modifiers must be kept even if the body is empty. Private constructors used to prohibit instantiation must be
+kept. A blank line must separate constructors from surrounding code above and below.
 
 ```
 class Foo {
@@ -436,7 +531,7 @@ const x = new Foo();
 ```
 
 
-禁止私有字段（`#ident`）。必须使用 TypeScript 的可见性注解（`private`）。
+Private fields (`#ident`) are forbidden. TypeScript visibility annotations (`private`) must be used.
 
 ```
 class Clazz {
@@ -445,9 +540,11 @@ class Clazz {
 ```
 
 
-构造函数之外不再重新赋值的属性必须用 `readonly` 标记。它们不必是深度不可变的。
+Properties that are not reassigned after the constructor must be marked `readonly`. They need not be deeply
+immutable.
 
-禁止把显而易见的初始化再赋给类成员。必须使用 TypeScript 参数属性。参数属性的文档必须使用 `@param`。
+Reassigning obvious initialization to a class member is forbidden. TypeScript parameter properties must be
+used. Parameter properties must be documented with `@param`.
 
 ```
 class Foo {
@@ -456,14 +553,19 @@ class Foo {
 ```
 
 
-初始化类成员不依赖构造函数参数或参数属性时，必须在声明处初始化。禁止从字段初始化器引用参数属性。构造函数结束后，禁止再向实例添加或移除属性。以后可能填上的可选字段必须显式初始化为 `undefined`。
+When initializing a class member does not depend on constructor parameters or parameter properties, it must be
+initialized at the declaration. Field initializers must not reference parameter properties. After the
+constructor finishes, properties must not be added to or removed from the instance. Optional fields that may
+be filled in later must be explicitly initialized to `undefined`.
 
 ```
 class Foo {
-    // 正例把 userList 的类型先声明出来，真正的赋值放在构造函数里，此时参数 state 已经可用。
+    // Positive example: declare the type of userList first and do the actual assignment in the constructor,
+    // when the state parameter is already available.
     private readonly userList: string[];
 
-    // 状态只在构造函数里用来计算 userList，就可以写成普通参数，不必变成实例上的参数属性。
+    // State is used only in the constructor to compute userList, so it can be an ordinary parameter instead
+    // of a parameter property on the instance.
     constructor(state: InitialState) {
         this.userList = initializeUserList(state);
     }
@@ -478,9 +580,14 @@ class Foo {
 ```
 
 
-从包含类的词法作用域之外使用的属性，应按实际调用边界使用 `protected` 或 `public`。禁止用 `obj["foo"]` 绕过可见性。
+Properties used from outside the lexical scope of the containing class should use `protected` or `public`
+according to the actual call boundary. Do not bypass visibility with `obj["foo"]`.
 
-允许读取器和设置器。读取器必须是纯函数：结果一致，禁止改变可观察状态。被隐藏的属性必须用完整单词作前缀或后缀，例如 `internal` 或 `wrapped`。使用这些私有属性时必须通过访问器取值。一个属性至少要有一个并非平凡的访问器。禁止只为了隐藏属性而定义直通访问器；必须把属性公开，或做成 `readonly`。禁止用 `Object.defineProperty` 定义读取器和设置器。
+Getters and setters are allowed. Getters must be pure functions: consistent results and no observable state
+changes. Hidden properties must use a full word as a prefix or suffix, for example `internal` or `wrapped`.
+Values must be read through the accessor when using such private properties. A property must have at least one
+non-trivial accessor. Defining pass-through accessors solely to hide a property is forbidden; make the property
+public or `readonly` instead. Using `Object.defineProperty` to define getters and setters is forbidden.
 
 ```
 class Foo {
@@ -511,27 +618,43 @@ class Foo {
 ```
 
 
-只有当属性是符号时，类中才允许计算属性。禁止字典式属性（加引号的或计算的非符号键）。逻辑上可迭代的类必须定义 `[Symbol.iterator]`。除此之外必须少用 `Symbol`，禁止把它当作普通字符串键的替代。禁止依赖编译器不会 polyfill 的其他内置符号（例如 `Symbol.isConcatSpreadable`）。
+Computed properties are allowed in classes only when the property is a symbol. Dictionary-style properties
+(quoted or computed non-symbol keys) are forbidden. Classes that are logically iterable must define
+`[Symbol.iterator]`. Apart from that, `Symbol` must be used sparingly and must not be used as a substitute for
+ordinary string keys. Do not depend on other built-in symbols that the compiler will not polyfill (for example
+`Symbol.isConcatSpreadable`).
 
-必须限制属性、方法和类型的可见性。私有方法必须转换成同一文件中、任何类之外的非导出函数；私有属性必须移到单独的、非导出的类里，除非这样做会损害可读性。除了声明非只读的公开参数属性之外，禁止使用 `public` 修饰符。
+Visibility of properties, methods, and types must be restricted. Private methods must be converted into
+non-exported functions outside any class in the same file; private properties must be moved into a separate,
+non-exported class unless doing so would hurt readability. Except for declaring non-readonly public parameter
+properties, the `public` modifier is forbidden.
 
 ```
 class Foo {
-    bar = new Bar();  // 正例不写 public，字段保持默认的公开可见性，读者不会多看到一个无意义的修饰符。
+    bar = new Bar();  // Positive example: omit public and keep the field's default public visibility;
+                      // readers do not see a meaningless extra modifier.
 
-    // 非只读的参数属性必须写出 public，否则它只是构造参数，不会变成实例上的字段。
+    // A non-readonly parameter property must write public; otherwise it is only a constructor parameter and
+    // does not become an instance field.
     constructor(public baz: Baz) {}
 }
 ```
 
 
-禁止直接操作 `prototype` 或修改内置对象的原型，优先使用组合或正常继承。确需对接外部框架协议时，须明确接口要求并限定影响范围，内置对象原型仍不得修改。
+Directly manipulating `prototype` or modifying the prototypes of built-in objects is forbidden; prefer
+composition or normal inheritance. When integration with an external framework protocol truly requires it,
+state the interface requirements explicitly and limit the impact scope; built-in object prototypes still must
+not be modified.
 
-### 5.5 函数
+### 5.5 Functions
 
-术语与 MDN 一致：函数声明是使用 `function` 关键字的声明；函数表达式是使用 `function` 关键字的表达式；箭头函数使用 `=>`；块体是带花括号的箭头函数右侧；简洁体是不带花括号的箭头函数右侧。本节不讨论方法和构造函数。
+Terminology matches MDN: a function declaration is a declaration using the `function` keyword; a function
+expression is an expression using the `function` keyword; an arrow function uses `=>`; a block body is the
+right side of an arrow function with braces; a concise body is the right side of an arrow function without
+braces. This section does not discuss methods and constructors.
 
-定义具名函数时必须使用函数声明，禁止箭头函数或函数表达式。需要显式类型注解时允许箭头函数。
+Named functions must be defined with function declarations; arrow functions and function expressions are
+forbidden. Arrow functions are allowed when an explicit type annotation is needed.
 
 ```
 function foo() {
@@ -548,75 +671,98 @@ const fooSearch: SearchFunction = (source, subString) => { ... };
 ```
 
 
-嵌套在其他方法或函数中的函数允许使用函数声明或箭头函数。方法体里必须使用箭头函数，以便访问外层的 `this`。
+Functions nested inside other methods or functions may use function declarations or arrow functions. Method
+bodies must use arrow functions so they can access the outer `this`.
 
-禁止函数表达式，必须改用箭头函数。例外：必须动态重新绑定 `this` 时，或用于没有箭头语法的生成器函数时，允许函数表达式。新代码禁止动态重新绑定 `this`。
+Function expressions are forbidden; use arrow functions instead. Exception: function expressions are allowed
+when `this` must be dynamically rebound, or for generator functions that have no arrow syntax. New code must
+not dynamically rebind `this`.
 
 ```
 bar(() => { this.doSomething(); })
 ```
 
 
-只有当返回值真的被使用时，才允许简洁体。返回值不被使用时必须使用块体。必须留在表达式体里时，必须用 `void` 运算符丢掉返回值。
+A concise body is allowed only when the return value is actually used. When the return value is unused, a
+block body must be used. When it must remain an expression body, the `void` operator must be used to discard
+the return value.
 
 ```
-// 文件顶层的具名函数用函数声明，不要写成赋给变量的函数表达式，调用点才能按名字提升。
+// A named function at file scope uses a function declaration, not a function expression assigned to a
+// variable, so call sites can rely on name hoisting.
 function someFunction() {
-    // 箭头函数的函数体需要多条语句时，用花括号块体，并把结果显式 return 出去。
+    // When an arrow function body needs multiple statements, use a brace block and explicitly return the
+    // result.
     const receipts = books.map((b: Book) => {
         const receipt = payMoney(b.price);
         recordTransaction(receipt);
         return receipt;
     });
 
-    // 返回值会被外层使用时，箭头函数可以写成不带花括号的表达式体，结果就是该表达式的值。
+    // When the return value is used by the caller, the arrow function may use an expression body without
+    // braces; the result is the expression's value.
     const longThings =
             myValues.filter((v) => v.length > 1000).map((v) => String(v));
 
     function payMoney(amount: number) {
-        // 嵌套的函数声明可以用来拆小步骤，但它没有外层的 this，不要在里面读取实例字段。
+        // A nested function declaration can break out a step, but it has no outer this; do not read instance
+        // fields inside it.
     }
 
-    // 需要保留外层 this 的短函数可以赋给 const，不要为了起名改回函数声明。
+    // A short function that needs the outer this can be assigned to a const; do not switch back to a
+    // function declaration just to give it a name.
     const computeTax = (amount: number) => amount * 0.12;
 }
 ```
 
 ```
-// 返回值不会被使用时写成块体，块体的完成值是 void，不会把内部表达式泄漏出去。
+// When the return value is unused, write a block body; a block body completes with void and does not leak
+// inner expressions.
 myPromise.then((v) => {
     console.log(v);
 });
-// 即使最后会返回值，中间步骤变长时也可以用块体，把中间量写成局部常量再返回，本例就是这样。
+// Even if a value is ultimately returned, a block body may be used once intermediate steps grow long; write
+// intermediates as local constants and then return. This example does exactly that.
 const transformed = [1, 2, 3].map((v) => {
     const intermediate = someComplicatedExpr(v);
     const more = acrossManyLines(intermediate);
     return worthWrapping(more);
 });
-// 必须留在表达式体里时，用 void 运算符丢掉返回值，避免把日志函数的结果传给 then。
+// When it must remain an expression body, use the void operator to discard the return value and avoid
+// passing the logging function's result to then.
 myPromise.then((v) => void console.log(v));
 ```
 
 
-函数需要使用外层接收者时，使用捕获 `this` 的箭头函数或显式参数。对接明确传入动态接收者的外部 API 时，可使用显式 `this` 类型。
+When a function needs the outer receiver, use an arrow function that captures `this` or an explicit parameter.
+When integrating with an external API that explicitly passes a dynamic receiver, an explicit `this` type may
+be used.
 
 ```
-// 正例用箭头函数直接写 document.body，不依赖调用时绑定的 this。
+// Positive example: use an arrow function to write document.body directly, without relying on this bound at
+// call time.
 document.body.onclick = () => { document.body.textContent = "hello"; };
-// 这里的箭头函数接收显式 DOM 参数，bind 固定的是第一个参数，调用时无须读取动态接收者。
+// Here the arrow function receives an explicit DOM parameter; bind fixes the first argument, and the call
+// does not need to read a dynamic receiver.
 const setTextFn = (e: HTMLElement) => { e.textContent = "hello"; };
 document.body.onclick = setTextFn.bind(null, document.body);
 ```
 
 
-除非两个函数的调用签名都稳定，禁止把具名回调直接传给高阶函数。必须传递显式转发参数的箭头函数。尤其必须挡住较少使用的可选参数。局部函数的参数就是回调会收到的元素时，允许直接传递该函数。
+Unless the call signatures of both functions are stable, do not pass a named callback directly to a
+higher-order function. Pass an arrow function that explicitly forwards arguments. In particular, guard against
+rarely used optional parameters. When a local function's parameter is the element the callback receives,
+passing that function directly is allowed.
 
 ```
-// 正例用箭头函数只把数值传进格式化函数，数组下标不会再占据那个可选的小数位参数，本例就是这样。
+// Positive example: the arrow function passes only the number into the formatting function, so the array
+// index can no longer occupy that optional decimal-places parameter. This example does exactly that.
 const strs = [1.23, 4.56, 7.89].map((n) => formatNumber(n));
-// 正例保留原来的小数，因为格式化函数只收到数值，没有收到 map 附带的数组下标。
+// Positive example: the decimal is preserved because the formatting function receives only the number, not
+// the array index that map supplies.
 
-// 这个局部函数的参数就是回调会收到的元素，可以安全地直接交给 filter，不必再包一层。
+// This local function's parameter is exactly the element the callback receives, so it is safe to hand it to
+// filter directly without another wrapper.
 function dayFilter(element: string|null|undefined) {
     return element != null && element.endsWith("day");
 }
@@ -625,13 +771,17 @@ const days = ["tuesday", undefined, "juice", "wednesday"].filter(dayFilter);
 ```
 
 
-类禁止包含初始化为箭头函数的属性。必须在调用点用箭头函数调用实例方法。禁止取得或传递实例方法的引用。例外：模板里绑定函数，以及下面的事件处理函数。
+Classes must not contain properties initialized to arrow functions. Instance methods must be called at the
+call site with an arrow function. Do not obtain or pass references to instance methods. Exception: binding
+functions in templates, and the event handlers below.
 
 ```
-// 正例在调用点用箭头函数包一层，this 的绑定出现在 setTimeout 旁边，而不是藏在字段里。
+// Positive example: wrap with an arrow function at the call site, so this binding appears next to setTimeout
+// instead of being hidden in a field.
 class DelayHandler {
     constructor() {
-        // 能在调用点写箭头函数就不要再做一个实例属性，这个定时器回调只在这一处被使用，本例就是这样。
+        // If an arrow function can be written at the call site, do not create another instance property;
+        // this timer callback is used only here. This example does exactly that.
         setTimeout(() => {
             this.patienceTracker();
         }, 5000);
@@ -643,15 +793,19 @@ class DelayHandler {
 ```
 
 
-不需要卸载处理函数时，事件处理函数必须使用箭头函数。需要卸载时，必须使用属性箭头函数，以捕获 `this` 并提供稳定引用。禁止在安装事件处理函数的表达式里使用 `bind`。
+When an event handler does not need to be removed, it must use an arrow function. When removal is needed, a
+property arrow function must be used to capture `this` and provide a stable reference. Using `bind` in the
+expression that installs an event handler is forbidden.
 
 ```
 /**
- * 组件在监听期间将自身的点击标为待保存，并在退出页面时阻止默认行为，卸载时会解除两处监听。
+ * While listening, the component marks its own clicks as pending save and prevents the default behavior when
+ * the page is exited; both listeners are removed on detach.
  */
 class Component extends EventTarget {
     /**
-     * 绑定自身的点击和窗口退出处理器，每个事件保留固定引用，重复绑定同一实例不会增加监听数量。
+     * Bind the component's own click and the window exit handler; each event keeps a fixed reference, so
+     * binding the same instance again does not add more listeners.
      */
     onAttached() {
         this.addEventListener("click", this.listener);
@@ -659,7 +813,8 @@ class Component extends EventTarget {
     }
 
     /**
-     * 使用绑定时的两个函数引用移除监听，让组件可以停止跟踪点击，也避免窗口继续持有已卸载的组件。
+     * Remove listeners using the two function references from binding, so the component can stop tracking
+     * clicks and the window no longer holds a detached component.
      */
     onDetached() {
         this.removeEventListener("click", this.listener);
@@ -681,7 +836,9 @@ class Component extends EventTarget {
 ```
 
 
-可选参数允许使用简单且无外部副作用的默认初始化器。禁止复用共享可变对象作默认值；`[]` 或 `{}` 会在每次使用默认值时重新创建。多个无自然顺序的可选参数使用对象解构。
+Optional parameters may use simple default initializers without external side effects. Reusing shared mutable
+objects as defaults is forbidden; `[]` or `{}` are recreated each time the default is used. Multiple optional
+parameters with no natural order use object destructuring.
 
 ```
 function process(name: string, extraContext: string[] = []) {}
@@ -689,14 +846,18 @@ function activate(index = 0) {}
 ```
 
 
-必须使用剩余参数，禁止访问 `arguments`。禁止把局部变量或参数命名为 `arguments`。必须使用函数展开语法，禁止 `Function.prototype.apply`。
+Rest parameters must be used; accessing `arguments` is forbidden. Do not name a local variable or parameter
+`arguments`. Function spread syntax must be used; `Function.prototype.apply` is forbidden.
 
 ```
 function variadic(array: string[], ...numbers: number[]) {}
 ```
 
 
-函数体的开头和结尾禁止空行。函数体内允许少量使用一个空行来形成逻辑分组。生成器使用 `function* foo()` 和 `yield* iter`。按 Prettier 的 `arrowParens: "always"` 给单参数箭头函数加圆括号。剩余参数或展开语法中的 `...` 后面禁止空格。
+Function bodies must not start or end with a blank line. A small number of blank lines may be used inside a
+function for logical grouping. Generators use `function* foo()` and `yield* iter`. Add parentheses to
+single-parameter arrow functions per Prettier's `arrowParens: "always"`. No space is allowed after `...` in
+rest parameters or spread syntax.
 
 ```
 function myFunction(...elements: number[]) {}
@@ -704,17 +865,28 @@ myFunction(...array, ...iterable, ...generator());
 ```
 
 
-必须编写小而专注的函数和类方法。函数和方法长度没有硬性上限。超过大约 40 行时必须拆开，除非拆开会损害程序结构。有好几层嵌套、由几块各自需要注释的代码组成、必须在不同地方处理不同类型的异常，或不能一次全部放进屏幕时，必须拆开。只使用一次的私有辅助方法或类允许存在。
+Write small, focused functions and class methods. There is no hard upper limit on function or method length.
+Above roughly 40 lines they must be split unless splitting would harm program structure. Split when there are
+several levels of nesting, when the code consists of blocks that each need comments, when different exception
+types must be handled in different places, or when the function cannot fit on screen at once. Private helper
+methods or classes used only once are allowed.
 
 ### 5.6 this
 
-只允许在类构造函数和方法、声明了显式 `this` 类型的函数（例如 `function func(this: ThisType, ...)`），或定义在可以使用 `this` 的作用域中的箭头函数里使用 `this`。禁止用 `this` 指代全局对象、`eval` 的上下文、事件的目标，或不必要地被 `call()` 或 `apply()` 的函数。
+`this` may be used only in class constructors and methods, in functions with an explicit `this` type (for
+example `function func(this: ThisType, ...)`), or in arrow functions defined in a scope where `this` is
+available. Do not use `this` to refer to the global object, the `eval` context, the event target, or a function
+unnecessarily invoked through `call()` or `apply()`.
 
-### 5.7 原始字面量
+### 5.7 Primitive literals
 
-普通字符串字面量必须用双引号（`"`）界定，与 Prettier 的 `singleQuote: false` 一致。字符串包含双引号字符时，允许用单引号界定，以避免转义该引号。
+Ordinary string literals must be delimited with double quotes (`"`), consistent with Prettier's
+`singleQuote: false`. When a string contains a double quote character, single quotes may be used as delimiters
+to avoid escaping that quotation mark.
 
-禁止在普通字符串字面量或模板字符串字面量中使用反斜杠续行。需要断行时可使用拼接，保持运行时字符串内容，并遵守[显示列宽硬上限](../coding-standard.md#11-显示列宽的统一计算)。
+Backslash line continuations are forbidden in ordinary string literals or template literals. When a line
+break is needed, use concatenation, keep the runtime string content, and obey the
+[hard display-column limit](../coding-standard.md#11-unified-display-column-width-calculation).
 
 ```
 const LONG_STRING = "This is a very very very very very very long string. " +
@@ -725,7 +897,9 @@ const SINGLE_STRING =
 ```
 
 
-涉及多个字符串字面量时必须使用模板字面量。模板字面量允许跨越多行。跨行时不必遵循外围块的缩进；多出来的空白无关紧要时允许遵循。
+When multiple string literals are involved, template literals must be used. Template literals may span
+multiple lines. When spanning lines, they need not follow the surrounding block's indentation; when extra
+whitespace does not matter, following it is allowed.
 
 ```
 function arithmetic(a: number, b: number) {
@@ -738,9 +912,14 @@ ${a} / ${b} = ${a / b}`;
 ```
 
 
-数字允许用十进制、十六进制、八进制或二进制。十六进制、八进制和二进制必须精确使用小写前缀 `0x`、`0o` 和 `0b`。除非紧跟着 `x`、`o` 或 `b`，禁止前导零。
+Numbers may be written in decimal, hexadecimal, octal, or binary. Hexadecimal, octal, and binary must use
+exactly the lowercase prefixes `0x`, `0o`, and `0b`. Leading zeros are forbidden unless immediately followed
+by `x`, `o`, or `b`.
 
-允许用 `String()` 和 `Boolean()`（禁止 `new`）、字符串模板字面量或 `!!` 做强制转换。枚举类型的值（包括枚举与其他类型的联合）禁止用 `Boolean()` 或 `!!` 转换成布尔值，必须用比较运算符显式比较。禁止用字符串拼接转换成字符串。
+Coercion with `String()` and `Boolean()` (no `new`), string template literals, or `!!` is allowed. Values of
+enum types (including unions of an enum and other types) must not be converted to boolean with `Boolean()` or
+`!!`; compare explicitly with comparison operators. String concatenation must not be used for string
+conversion.
 
 ```
 const bool = Boolean(0);
@@ -764,7 +943,10 @@ enabled = maybeLevel !== undefined && maybeLevel !== SupportLevel.NONE;
 ```
 
 
-必须检查任何数值强制转换的输出，并显式处理任何不抛异常的失败（包括 `NaN`）。禁止用一元加号（`+str`）或 `parseFloat` 把字符串转成数字。必须使用 `Number`。禁止使用 `parseInt`，除非需要非十进制基数。此时必须在解析前检查输入字符串的全部字符都是有效数字，并且必须对照 `NaN` 检查输出。
+The output of any numeric coercion must be checked, and any failure that does not throw (including `NaN`)
+must be handled explicitly. Do not use unary plus (`+str`) or `parseFloat` to convert a string to a number.
+Use `Number`. Do not use `parseInt` unless a non-decimal radix is needed. In that case, first verify that
+every character of the input string is a valid digit, and check the output against `NaN`.
 
 ```
 const x = Number(y);
@@ -772,12 +954,17 @@ if (!isFinite(x)) throw new Error(...);
 ```
 
 
-禁止在 `if`、`for` 和 `while` 的条件里使用显式布尔强制转换。枚举类型的值（包括联合）禁止被隐式强制转换成布尔值，必须用比较运算符显式比较。其他类型允许隐式布尔强制转换，也允许用比较运算符显式比较。
+Explicit boolean coercion is forbidden in the conditions of `if`, `for`, and `while`. Values of enum types
+(including unions) must not be implicitly coerced to boolean; compare explicitly with comparison operators.
+Other types may be implicitly coerced to boolean, and explicit comparison with comparison operators is also
+allowed.
 
 ```
-// 长度需要和零比较时可以写成大于零，读者不用记住空数组在布尔上下文里算真还是算假。
+// When length needs to be compared with zero, write greater than zero so readers do not have to remember
+// whether an empty array is truthy or falsy in a boolean context.
 if (arr.length > 0) {...}
-// 数组长度也可以直接放进条件里，零是假值，非零是真值，和显式大于零的写法都允许，本例就是这样。
+// An array length may also go directly into the condition: zero is falsy and nonzero is truthy; both this and
+// the explicit greater-than-zero form are allowed. This example does exactly that.
 if (arr.length) {...}
 ```
 
@@ -802,9 +989,11 @@ if (maybeLevel !== undefined && maybeLevel !== SupportLevel.NONE) {...}
 ```
 
 
-### 5.8 控制结构
+### 5.8 Control structures
 
-控制流语句始终为所含代码使用花括号块，即使主体只有一条语句。非空块的第一条语句必须从自己的一行开始。例外：能放在一行的 `if` 语句允许省略块。
+Control-flow statements always use brace blocks for the code they contain, even when the body is a single
+statement. The first statement of a non-empty block must start on its own line. Exception: an `if` statement
+that fits on one line may omit the block.
 
 ```
 for (let i = 0; i < x; i++) {
@@ -821,36 +1010,46 @@ if (x) x.doFoo();
 ```
 
 
-禁止在控制语句内部给变量赋值。确实必须在控制语句内部赋值时，必须把赋值放进额外的圆括号。
+Assigning to a variable inside a control statement is forbidden. When assignment inside a control statement is
+truly necessary, wrap the assignment in extra parentheses.
 
 ```
 x = someFunction();
 if (x) {
-    // 这里省掉了和本条规则无关的语句，读者只需要看留下的那几行就能判断写法是否符合要求。
+    // Statements unrelated to this rule are omitted here; readers only need the remaining lines to judge
+    // whether the style meets the requirement.
 }
 ```
 
 ```
 while ((x = someFunction())) {
-    // 必须在循环条件里赋值时，用双层括号标明这是有意的赋值，而不是把等于号写成了赋值。
+    // When assignment in the loop condition is necessary, use double parentheses to mark it as intentional
+    // rather than a typo that wrote equals instead of assignment.
 }
 ```
 
 
-迭代数组优先使用 `for`-`of`，也允许 `forEach` 和计数循环。迭代字典式对象优先使用 `Object.keys`、`Object.values` 或 `Object.entries`。确需使用 `for`-`in` 时，以 `Object.hasOwn` 排除原型属性，避免空原型或同名自有属性影响判断。
+Prefer `for`-`of` for iterating arrays; `forEach` and counted loops are also allowed. Prefer `Object.keys`,
+`Object.values`, or `Object.entries` for iterating dictionary-style objects. When `for`-`in` is truly needed,
+exclude prototype properties with `Object.hasOwn` to avoid confusion from a null prototype or same-named own
+properties.
 
 ```
 for (const x of someArr) {
-    // for-of 里的 x 是数组元素本身，不是下标，需要下标时应改用 entries 或计数循环。
+    // In for-of, x is the array element itself, not the index; when an index is needed, switch to entries or
+    // a counted loop.
 }
 
 for (let i = 0; i < someArr.length; i++) {
-    // 只有确实需要下标时才写计数循环，否则用 for-of，避免多维护一个只为取元素的索引。
+    // Write a counted loop only when the index is truly needed; otherwise use for-of and avoid maintaining an
+    // extra index used only to fetch the element.
     const x = someArr[i];
-    // 这里省掉了和本条规则无关的语句，读者只需要看留下的那几行就能判断写法是否符合要求。
+    // Statements unrelated to this rule are omitted here; readers only need the remaining lines to judge
+    // whether the style meets the requirement.
 }
 for (const [i, x] of someArr.entries()) {
-    // 需要同时拿到下标和元素时，用 entries 解构，不必再手写从零开始的计数器。
+    // When both index and element are needed, destructure from entries; do not hand-write a counter starting
+    // at zero.
 }
 ```
 
@@ -871,29 +1070,43 @@ for (const [key, value] of Object.entries(obj)) {
 ```
 
 
-只有当作者和评审者都认为，不加括号代码也不会被误读，而且加上括号也不会让代码更好读时，才允许省略可选的分组括号。禁止在 `delete`、`typeof`、`void`、`return`、`throw`、`case`、`in`、`of` 或 `yield` 后面的整个表达式外再加不必要的括号。
+Optional grouping parentheses may be omitted only when both author and reviewer agree the code cannot be
+misread without them and adding them would not make the code more readable. Do not add unnecessary
+parentheses around the entire expression after `delete`, `typeof`, `void`, `return`, `throw`, `case`, `in`,
+`of`, or `yield`.
 
-意外执行故障通常以 `Error` 传播，需要稳定分类时使用具体错误类型。函数或传输契约可使用带判别字段的成功和失败结果，例如 Runtime IPC 的 `{ ok: false, error: "ATTEMPT_IPC_FAILED" }`。调用方必须检查判别字段，且失败关闭路径不得返回成功结果。
+Unexpected execution failures usually propagate as `Error`; use specific error types when stable
+classification is needed. Function or transport contracts may use success and failure results with a
+discriminant field, for example Runtime IPC's `{ ok: false, error: "ATTEMPT_IPC_FAILED" }`. Callers must check
+the discriminant field, and fail-closed paths must not return a successful result.
 
-实例化异常时使用 `new Error()` 或具体子类。抛出异常、调用 `Promise.reject` 或显式传入中止原因时，使用 `Error` 或其子类的实例。实例方法 `AbortController#abort` 和静态方法 `AbortSignal.abort` 均可省略参数，此时 `reason` 是名称为 `AbortError` 的 `DOMException`。
+Use `new Error()` or a specific subclass when instantiating an exception. When throwing, calling
+`Promise.reject`, or explicitly passing an abort reason, use an instance of `Error` or a subclass. The instance
+method `AbortController#abort` and the static method `AbortSignal.abort` may omit the argument; in that case
+`reason` is a `DOMException` named `AbortError`.
 
 ```
 throw new Error("Foo is not a valid bar.");
 ```
 
 ```
-// 只抛出 Error。捕获方可以读取 message 和栈，字符串做不到这两件事。
+// Throw only Error. A catcher can read message and the stack; a string cannot do either.
 throw new Error("oh noes!");
-// 可以抛出 Error 的子类，调用方仍然能按 Error 处理，同时保留更具体的类型。
+// You may throw a subclass of Error; callers can still handle it as an Error while keeping a more specific
+// type.
 class MyError extends Error {}
 throw new MyError("my oh noes!");
-// 下面几行把同一条抛出规则用在 Promise 上，拒绝原因必须是 Error，不能是字符串。
-// 这个 Promise 只解决、不拒绝，因此不必为了形式再写一个 reject 参数。
+// The next few lines apply the same throw rule to promises: the rejection reason must be an Error, not a
+// string.
+// This promise only resolves and never rejects, so there is no need to add a reject parameter for form's
+// sake.
 new Promise((resolve) => resolve());
 new Promise((resolve, reject) => void reject(new Error("oh noes!")));
 Promise.reject(new Error("oh noes!"));
-// 下面几行把同一条规则用在中止信号上，原因必须是 Error，或者不传原因，不要传字符串。
-// 此处只有取消动作，没有其他故障；省略原因后，接收方可以按标准 AbortError 区分这次取消。
+// The next few lines apply the same rule to abort signals: the reason must be an Error, or omitted; do not
+// pass a string.
+// Here there is only a cancellation action and no other failure; with the reason omitted, receivers can
+// recognize this cancellation by the standard AbortError.
 new AbortController().abort();
 AbortSignal.abort();
 new AbortController().abort(new Error("my custom abort error"));
@@ -901,13 +1114,17 @@ AbortSignal.abort(new Error("my other custom abort error"));
 ```
 
 
-捕获值按 `unknown` 处理，只有收窄后才读取错误属性。只就地处理已知错误。其余 `Error` 可原样传播，非 `Error` 捕获值通过新异常的 `cause` 保留。需要记录或转换为失败结果时，遵守[失败关闭规则](../coding-standard.md#5-错误处理与失败关闭)。
+Caught values are treated as `unknown`; read error properties only after narrowing. Handle only known errors
+in place. Other `Error` values may propagate unchanged, and non-`Error` caught values are preserved through
+the `cause` of a new exception. When recording or converting to a failure result, follow the
+[fail-closed rules](../coding-standard.md#5-error-handling-and-fail-closed).
 
 ```
 try {
     badApiThrowingStrings();
 } catch (error: unknown) {
-    // 此外部接口可能抛出字符串。保留原有 Error 的栈，并把其他失败值放进 cause 供上层诊断。
+    // This external interface may throw strings. Preserve the original Error stack and put other failure
+    // values in cause for upper layers to diagnose.
     if (error instanceof Error) {
         throw error;
     }
@@ -923,7 +1140,8 @@ function parseInput(input: string): ParseResult {
     try {
         return { ok: true, value: parseNumber(input) };
     } catch (error: unknown) {
-        // 只有已知的输入错误才转换成失败结果，其他故障保留原因并中止解析，避免误报成调用方输入有误。
+        // Convert only known input errors into a failure result; keep the cause of other failures and abort
+        // parsing to avoid falsely reporting caller input errors.
         if (error instanceof InvalidInputError) {
             return { ok: false, code: "INVALID_INPUT" };
         }
@@ -933,13 +1151,16 @@ function parseInput(input: string): ParseResult {
 ```
 
 
-只有在明确识别可恢复失败后才允许回退，并记录触发条件与降级语义。测试用 `expect(fn).toThrow()` 或 `await expect(promise).rejects.toThrow()` 检验实际失败。
+Fallback is allowed only after a clearly identified recoverable failure, and the trigger condition and
+degraded semantics must be recorded. Tests use `expect(fn).toThrow()` or
+`await expect(promise).rejects.toThrow()` to verify actual failure.
 
 ```
 try {
     return handleNumericResponse(response);
 } catch (error: unknown) {
-    // 只有响应明确采用文本格式时才能切换解析器，其他失败带上原始原因交给调用方继续处理。
+    // Switch parsers only when the response is explicitly in text format; pass other failures with the
+    // original cause to the caller for further handling.
     if (!(error instanceof TextResponseError)) {
         throw new Error("Numeric response could not be parsed", { cause: error });
     }
@@ -949,7 +1170,9 @@ return handleTextResponse(response);
 ```
 
 
-包装异常时用 `{ cause: error }` 保留原始捕获值。`ErrorOptions.cause` 接受 `unknown`，包括外部抛出的非 `Error` 值。对外日志和响应仅包含已知安全的信息。
+When wrapping an exception, use `{ cause: error }` to preserve the original caught value.
+`ErrorOptions.cause` accepts `unknown`, including non-`Error` values thrown externally. External logs and
+responses contain only information known to be safe.
 
 ```
 try {
@@ -960,7 +1183,9 @@ try {
 ```
 
 
-所有 `switch` 语句都必须包含 `default`，并且 `default` 必须放在最后，即使里面没有代码。每个非空语句组必须用 `break`、`return` 或抛出异常终止。禁止贯穿。空语句组允许贯穿。
+Every `switch` statement must include `default`, and `default` must be last, even if it contains no code.
+Every non-empty statement group must terminate with `break`, `return`, or a thrown exception. Fall-through is
+forbidden. Empty statement groups may fall through.
 
 ```
 switch (x) {
@@ -968,7 +1193,8 @@ switch (x) {
     case Y:
         doSomething();
         break;
-    default:  // 这个分支没有业务动作。空的 default 或空的 catch 必须说明为什么可以什么都不做。
+    default:  // This branch has no business action. An empty default or empty catch must explain why doing
+              // nothing is acceptable.
 }
 ```
 
@@ -979,40 +1205,48 @@ switch (x) {
         doSomethingElse();
         break;
     default:
-        // 这个分支没有业务动作。空的 default 或空的 catch 必须说明为什么可以什么都不做。
+        // This branch has no business action. An empty default or empty catch must explain why doing nothing
+        // is acceptable.
 }
 ```
 
 
-必须使用 `===` 和 `!==`。例外：与字面量 `null` 比较时，允许 `==` 和 `!=`，以便同时覆盖 `null` 和 `undefined`。
+`===` and `!==` must be used. Exception: when comparing with the literal `null`, `==` and `!=` are allowed so
+that both `null` and `undefined` are covered.
 
 ```
 if (foo == null) {
-    // foo == null 同时覆盖 null 和 undefined，这是严格相等之外少数允许的宽松比较。
+    // foo == null covers both null and undefined; this is one of the few loose comparisons allowed besides
+    // strict equality.
 }
 ```
 
 
 ```
 if (foo === "bar" || baz !== bam) {
-    // 正例用严格相等，null 和 undefined 不会被悄悄转成别的值，比较结果就是这两个值本身。
+    // Positive example: use strict equality; null and undefined are not silently converted into other
+    // values, and the comparison result reflects those two values themselves.
 }
 ```
 
 
-类型断言（`x as SomeType`）和不可空性断言（`y!`）禁止使用，除非有明显或明确的理由。必须改成执行该检查的运行时检查。断言安全只是因为局部性质时，必须加上说明。理由很明显时允许不加注释。
+Type assertions (`x as SomeType`) and non-null assertions (`y!`) are forbidden unless there is an obvious or
+explicit reason. Replace them with a runtime check that performs the same check. When the assertion is safe
+only because of a local property, add an explanation. When the reason is obvious, a comment may be omitted.
 
 ```
-// 这里把 x 断言成 Foo。断言会绕过检查，所以前面的理由必须写清楚，不能只留下省略号。
+// Here x is asserted to be Foo. Assertions bypass checks, so the preceding reason must be stated clearly;
+// do not leave only an ellipsis.
 (x as Foo).foo();
 
-// 非空断言表示 y 在这里不可能是 null 或 undefined，注释要写出这个前提从哪来。
+// The non-null assertion says y cannot be null or undefined here; the comment must state where that premise
+// comes from.
 y!.bar();
 ```
 
 
 ```
-// 下面的示例假定 Foo 是一个类，instanceof 才能用来收窄 x 的类型。
+// The example below assumes Foo is a class, so instanceof can be used to narrow the type of x.
 if (x instanceof Foo) {
     x.foo();
 }
@@ -1023,7 +1257,9 @@ if (y) {
 ```
 
 
-类型断言必须使用 `as` 语法，禁止尖括号语法。双重断言必须经由 `unknown`，禁止经由 `any` 或 `{}`。对象字面量的类型必须用类型注解（`: Foo`），禁止用类型断言（`as Foo`）。
+Type assertions must use `as` syntax; angle-bracket syntax is forbidden. Double assertions must go through
+`unknown`; going through `any` or `{}` is forbidden. Object literal types must use a type annotation
+(`: Foo`), not a type assertion (`as Foo`).
 
 ```
 interface Foo {
@@ -1033,108 +1269,146 @@ interface Foo {
 
 const foo: Foo = {
     bar: 123,
-    bam: "abc",  // 正例给对象标上 Foo 类型，bam 不是 Foo 的字段，编译器会在这里报错。
+    bam: "abc",  // Positive example: annotate the object with type Foo; bam is not a field of Foo, and the
+                 // compiler reports an error here.
 };
 
 function func(): Foo {
     return {
         bar: 123,
-        bam: "abc",  // 正例给对象标上 Foo 类型，bam 不是 Foo 的字段，编译器会在这里报错。
+        bam: "abc",  // Positive example: annotate the object with type Foo; bam is not a field of Foo, and the
+                     // compiler reports an error here.
     };
 }
 ```
 
 
 ```
-// 双重断言会绕过中间类型的检查，更要写明 x 为什么在这里可以当成 Foo，而不是别的类型。
+// A double assertion bypasses checks on the intermediate type, so it is even more important to explain why x
+// can be treated as Foo here rather than another type.
 (x as unknown as Foo).fooMethod();
 ```
 
 
 ```
-// 把 z 断言成 Foo 后再读 length。注释要说明为什么 z 在这里一定是 Foo。
+// Assert z as Foo before reading length. The comment must explain why z is definitely Foo here.
 const x = (z as Foo).length;
 ```
 
 
-必须限制 `try` 块里的代码量。不会抛出的行必须移出 `try`/`catch`。不会抛异常的内联调用允许留在里面。例外：`try` 块在循环内部时，允许把 `try` 块加宽到覆盖整个循环。
+The amount of code in a `try` block must be limited. Lines that cannot throw must be moved out of
+`try`/`catch`. Inline calls that cannot throw may remain inside. Exception: when the `try` block is inside a
+loop, the `try` block may be widened to cover the entire loop.
 
 ```
 let result: Awaited<ReturnType<typeof methodThatMayThrow>>;
 try {
     result = await methodThatMayThrow();
 } catch (error: unknown) {
-    // 输出只在调用成功后交给后续步骤。错误路径保留上游原因，并在使用结果前明确结束当前操作。
+    // Output is handed to later steps only after a successful call. The error path preserves the upstream
+    // cause and explicitly ends the current operation before using the result.
     throw new Error("Could not load result", { cause: error });
 }
 use(result);
 ```
 
 
-### 5.9 装饰器
+### 5.9 Decorators
 
-优先使用框架或工具提供的装饰器。使用前确认框架和所属 `tsconfig` 支持同一套语义。仓库 TypeScript 5.9 配置未开启旧式 `experimentalDecorators`，标准装饰器不支持参数装饰器。装饰器和被装饰的声明必须相邻，中间禁止空行。
+Prefer decorators provided by the framework or tooling. Before using them, confirm that the framework and the
+owning `tsconfig` support the same semantics. The repository's TypeScript 5.9 configuration does not enable
+legacy `experimentalDecorators`, and standard decorators do not support parameter decorators. Decorators and
+the decorated declaration must be adjacent, with no blank line between them.
 
 ```
 /**
- * 文档注释要写在装饰器前面，这样编辑器在装饰器元数据旁边也能显示这段说明，本例就是这样。
+ * Documentation comments go before the decorator so editors can show the description next to the decorator
+ * metadata. This example does exactly that.
  */
 @registered
 class RegisteredComponent {}
 ```
 
 
-### 5.10 不允许的特性
+### 5.10 Disallowed features
 
-禁止实例化原始类型 `String`、`Boolean` 和 `Number` 的包装类。允许把包装类当作函数调用做强制转换，或用来创建符号。
+Instantiating the wrapper classes for the primitive types `String`, `Boolean`, and `Number` is forbidden.
+Wrapper classes may be called as functions for coercion, or used to create symbols.
 
-禁止依赖自动分号插入。必须用分号显式结束所有语句。
+Relying on automatic semicolon insertion is forbidden. All statements must end explicitly with a semicolon.
 
-禁止 `const enum`。必须改用普通的 `enum`。
+`const enum` is forbidden. Use an ordinary `enum` instead.
 
-生产代码禁止包含 `debugger` 语句。
+Production code must not contain `debugger` statements.
 
-禁止 `with`。
+`with` is forbidden.
 
-禁止 `eval` 或 `Function(...string)` 构造函数。代码加载器除外。
+`eval` or the `Function(...string)` constructor is forbidden. Code loaders are exempt.
 
-禁止非标准的 ECMAScript 或 Web 平台特性。这包括已弃用或已移除的旧特性、尚未标准化的新 ECMAScript 特性、当前 TC39 工作草案或仍在提案过程中的特性、尚未完成的 WHATWG 提案，以及非标准的语言扩展。只允许使用当前 ECMA-262 规范中定义的 ECMAScript 特性。针对特定 JavaScript 运行时的项目（仅最新 Chrome、Chrome 扩展、Node.JS、Electron）允许使用那些 API。专有且只在部分浏览器中实现的 API 必须先确认是否有公共库能把它抽象掉，否则禁止使用。
+Non-standard ECMAScript or Web platform features are forbidden. This includes deprecated or removed legacy
+features, new ECMAScript features that are not yet standardized, current TC39 working drafts or features still
+in the proposal process, unfinished WHATWG proposals, and non-standard language extensions. Only ECMAScript
+features defined in the current ECMA-262 specification are allowed. Projects targeting a specific JavaScript
+runtime (latest Chrome only, Chrome extensions, Node.js, Electron) may use those APIs. Proprietary APIs
+implemented in only some browsers must first be confirmed to have a public library that abstracts them;
+otherwise they are forbidden.
 
-禁止修改内置类型，无论是往构造函数上还是往原型上添加方法。禁止依赖会这样做的库。除非第三方 API 要求，禁止往全局对象上添加符号。
+Modifying built-in types is forbidden, whether by adding methods to constructors or prototypes. Depending on
+libraries that do so is forbidden. Adding symbols to the global object is forbidden unless a third-party API
+requires it.
 
-## 6. 命名
+## 6. Naming
 
-标识符只能使用 ASCII 字母、数字、下划线（用于常量和结构化的测试方法名），以及很少的 `$`。
+Identifiers may use only ASCII letters, digits, underscores (for constants and structured test method names),
+and the rare `$`.
 
-名字禁止再装饰类型里已经包含的信息。禁止为私有属性或方法使用前导或尾随下划线。禁止为可选参数使用 `opt_` 前缀。禁止给接口做 `I` 前缀或 `Interface` 后缀，除非这在它所处的环境里是惯用做法。为类引入接口时，名字必须表达该接口当初为何存在（例如 `class TodoItem` 和 `interface TodoItemStorage`）。给 `Observable` 加 `$` 后缀是否使用由项目规定，项目内部必须一致。
+Names must not repeat information already contained in the type. Do not use leading or trailing underscores
+for private properties or methods. Do not use the `opt_` prefix for optional parameters. Do not give
+interfaces an `I` prefix or an `Interface` suffix unless that is idiomatic in their environment. When
+introducing an interface for a class, the name must express why the interface exists (for example
+`class TodoItem` and `interface TodoItemStorage`). Whether to use a `$` suffix on `Observable` is a project
+decision, and it must be consistent within the project.
 
-名字必须对新读者具有描述性并且清楚。禁止对项目外读者含糊或陌生的缩写，也禁止删掉单词内部的字母来缩写。例外：作用域不超过 10 行的变量，包括不属于导出 API 的参数，允许使用短名字（例如单个字母）。
+Names must be descriptive and clear to new readers. Avoid abbreviations that are vague or unfamiliar to
+readers outside the project, and avoid deleting letters inside words to abbreviate. Exception: variables whose
+scope does not exceed 10 lines, including parameters that are not part of an exported API, may use short names
+(for example a single letter).
 
 ```
-// 正例的名字按完整单词拼写，常见缩写只保留读者不用查表就能懂的那几个，其余单词写全。
-errorCount  // errorCount 不删字母，读者不用猜 error 和 count 各自被砍掉了哪一部分。
-dnsConnectionIndex  // DNS 是读者公认的缩写，可以留在 dnsConnectionIndex 里，后面的单词仍然写全。
-referrerUrl  // URL 同样是公认缩写，referrerUrl 里保留它，不要展开成一长串单词。
-customerId  // Id 在这个代码库里就是标识，customerId 不会被读成别的意思，不必改成 Identifier。
+// Positive example: names are spelled with full words; keep only common abbreviations a reader understands
+// without a reference table and spell out the rest.
+errorCount  // errorCount drops no letters, so readers need not guess which part of error and count was cut.
+dnsConnectionIndex  // DNS is a widely recognized abbreviation, so it may stay in dnsConnectionIndex, while
+                    // later words are still spelled out.
+referrerUrl  // URL is likewise a recognized abbreviation; keep it in referrerUrl rather than expanding it
+             // into a long chain of words.
+customerId  // Id means identifier in this codebase, so customerId is not read as something else and need not
+            // become Identifier.
 ```
 
 
-缩写必须当作完整单词处理，因此必须使用 `loadHttpUrl`，禁止 `loadHTTPURL`，除非平台名要求这样做（例如 `XMLHttpRequest`）。
+Abbreviations must be treated as whole words, so use `loadHttpUrl`, not `loadHTTPURL`, unless a platform name
+requires it (for example `XMLHttpRequest`).
 
-标识符禁止使用 `$`，除非第三方框架的命名约定要求这样做。`Observable` 的 `$` 后缀见上文。
+Identifiers must not use `$` unless a third-party framework's naming convention requires it. See the
+`Observable` `$` suffix above.
 
-| 风格 | 类别 |
+| Style | Category |
 | --- | --- |
-| `UpperCamelCase` | 类、接口、类型、枚举、装饰器、类型参数、TSX 中的组件函数、JSXElement 类型参数 |
-| `lowerCamelCase` | 变量、参数、函数、方法、属性、模块别名 |
-| `CONSTANT_CASE` | 全局常量值，包括枚举值 |
-| `#ident` | 私有标识符禁止使用 |
+| `UpperCamelCase` | Classes, interfaces, types, enums, decorators, type parameters, TSX components, JSXElement params |
+| `lowerCamelCase` | Variables, parameters, functions, methods, properties, module aliases |
+| `CONSTANT_CASE` | Global constant values, including enum values |
+| `#ident` | Private identifiers are forbidden |
 
-类型参数允许单个大写字符（`T`），也允许 `UpperCamelCase`。
+Type parameters may be a single uppercase character (`T`) or `UpperCamelCase`.
 
-xUnit 风格测试方法名允许用 `_` 分隔，例如 `testX_whenY_doesZ()`。
+xUnit-style test method names may be separated by `_`, for example `testX_whenY_doesZ()`.
 
-下划线前缀只表示语法上必需、但不会被使用的标识符。允许在下划线后面提供有意义的名字，也允许单独一个 `_`。禁止对尾部未使用的参数使用这种风格，那些参数必须省略。专门打算被覆盖的方法允许保留尾部未使用的参数。标识符禁止使用 `_` 作为后缀。解构时必须用空位跳过中间元素，禁止再给被跳过的值命名。
+An underscore prefix identifies only an identifier that is syntactically required but will not be used. A
+meaningful name may follow the underscore, and a lone `_` is also allowed. Do not use this style for trailing
+unused parameters; those parameters must be omitted. Methods specifically intended to be overridden may keep
+trailing unused parameters. Identifiers must not use `_` as a suffix. When destructuring, skip intermediate
+elements with a hole; do not name the skipped values.
 
 ```
 [].filter(element => !element.hasSomeProperty());
@@ -1154,14 +1428,20 @@ using _cleanupFoo = foo();
 ```
 
 
-模块命名空间导入必须使用 `lowerCamelCase`，文件必须使用 `snake_case`。例外：jquery 使用 `$` 前缀，threejs 使用 `THREE` 前缀。
+Module namespace imports must use `lowerCamelCase`, and files must use `snake_case`. Exception: jquery uses a
+`$` prefix, and threejs uses a `THREE` prefix.
 
 ```
 import * as fooBar from "./foo_bar";
 ```
 
 
-`CONSTANT_CASE` 表示值意图不被更改，也允许用于技术上仍能被修改、但使用者不得修改的值。常量允许是类的 `static readonly` 属性。只有模块级声明的符号、模块级类的静态字段，以及模块级枚举的值，才允许 `CONSTANT_CASE`。程序生命周期内可以被实例化不止一次的值必须使用 `lowerCamelCase`。局部作用域别名必须使用现有标识符的格式。实现某个接口的箭头函数允许声明为 `lowerCamelCase`。
+`CONSTANT_CASE` means the value is intended not to change, and it may also be used for values that are
+technically mutable but must not be modified by users. Constants may be `static readonly` properties of a
+class. `CONSTANT_CASE` is allowed only for module-level declared symbols, static fields of module-level
+classes, and values of module-level enums. Values that may be instantiated more than once during the program's
+lifetime must use `lowerCamelCase`. Local-scope aliases must use the format of the existing identifier. Arrow
+functions implementing an interface may be declared as `lowerCamelCase`.
 
 ```
 class Foo {
@@ -1179,11 +1459,14 @@ const UNIT_SUFFIXES = {
     "milliseconds": "ms",
     "seconds": "s",
 };
-// JavaScript 里这个对象仍然可以改，全大写是在告诉调用方不要修改单位后缀表。
+// This object is still mutable in JavaScript; all uppercase tells callers not to modify the unit suffix
+// table.
 ```
 
 
-局部别名必须与来源的现有命名和格式一致。变量的局部别名必须使用 `const`，类字段必须使用 `readonly`。为了暴露给框架模板而创建的别名必须加上合适的访问修饰符。
+Local aliases must match the existing naming and format of the source. Local aliases for variables must use
+`const`, and class fields must use `readonly`. Aliases created to expose values to framework templates must
+have an appropriate access modifier.
 
 ```
 const {BrewStateEnum} = SomeType;
@@ -1196,35 +1479,50 @@ class Teapot {
 ```
 
 
-覆盖、实现或收窄基类或接口成员的属性与方法，以及按上下文确定类型的对象字面量中的属性与方法，必须与现有声明的名字和大小写一致。大小写规则只适用于成员的原始声明。原始声明必须遵守这些规则，除非外部契约另有要求。可能时必须修正原始声明的名字。必须跟着外部契约走时，只允许在最初的声明上抑制命名检查，并且必须写明原因。
+Properties and methods that override, implement, or narrow base class or interface members, as well as
+properties and methods in object literals typed by context, must match the name and capitalization of the
+existing declaration. Capitalization rules apply only to the original declaration. The original declaration
+must follow these rules unless an external contract requires otherwise. Correct the name of the original
+declaration when possible. When an external contract must be followed, suppress the naming check only on the
+original declaration and state the reason.
 
 ```
-// 名字必须跟着外部契约走时，只在最初的声明上抑制命名检查，并写明为什么不能改成驼峰。
+// When a name must follow an external contract, suppress the naming check only on the original declaration
+// and state why it cannot be changed to camelCase.
 declare interface ServerResponse {
-    // 外部响应的字段名固定为 error_code，保留原名让解析结果可直接按该契约校验，避免引入额外转换。
+    // The external response's field name is fixed as error_code; keeping the original name lets parsing
+    // results be validated directly against that contract without introducing an extra conversion.
     error_code: number;
 }
 
-// 扩展或实现已经声明过的契约时，可以沿用它的下划线字段，不必在子类上再抑制一次命名检查。
+// When extending or implementing an already declared contract, you may reuse its underscore field without
+// suppressing the naming check again on the subclass.
 interface ErrorResponse extends ServerResponse {
     error_code: 400 | 500;
 }
 ```
 
 
-## 7. 类型系统
+## 7. Type system
 
-所有类型表达式允许依赖 TypeScript 编译器的类型推断。未导出的变量或参数初始化为 `string`、`number` 或 `boolean` 字面量时，必须省去类型注解。为了与 `isolatedDeclarations` 兼容而必须写出的导出符号类型注解，不得省去。显式泛型类型与类型注解重复时必须省去。更复杂的表达式是否加注解由代码评审者决定；评审者要求时必须加上。
+All type expressions may rely on TypeScript compiler type inference. When an unexported variable or parameter
+is initialized to a `string`, `number`, or `boolean` literal, the type annotation must be omitted. Type
+annotations on exported symbols that are mandatory for `isolatedDeclarations` compatibility must not be
+omitted. Explicit generic types that duplicate a type annotation must be omitted. Whether to annotate more
+complex expressions is decided by the code reviewer; add annotations when the reviewer requires them.
 
 ```
-// 左侧写成 string 数组之后，读者不用打开 transform 的实现也知道 value 里是什么。
+// Once the left side is written as a string array, readers know what is in value without opening transform's
+// implementation.
 const value: string[] = await rpc.getSomeValue().transform();
 ```
 
 
 ```
-const x = new Set<string>();  // 局部变量优先让构造函数的类型参数推断元素类型，不必在左侧再写 Set<string>。
-// 导出的绑定需要显式类型，右侧可以省略类型参数，由左侧的 Set<string> 约束。
+const x = new Set<string>();  // For a local variable, prefer letting the constructor's type parameter infer
+                              // the element type; do not write Set<string> again on the left.
+// Exported bindings need an explicit type; the right side may omit the type parameter, constrained by
+// Set<string> on the left.
 export const y: Set<string> = new Set();
 ```
 
@@ -1232,24 +1530,31 @@ export const y: Set<string> = new Set();
 ```
 let count = 0;
 
-// 正例给导出的常量写上 string，隔离声明可以不看初始值就发出类型，模板怎么拼不影响声明。
+// Positive example: write string on the exported constant so isolated declarations can emit the type without
+// reading the initial value; how the template is assembled does not affect the declaration.
 export const PATH: string = `/users/${id}`;
 ```
 
 
 ```
-const x = 15;  // 局部变量的类型可以从 15 推断出来，不必在左侧再写一遍 number，注解在这里是重复的。
+const x = 15;  // The type of a local variable can be inferred from 15, so do not write number again on the
+               // left; the annotation is redundant here.
 ```
 
 
-函数和方法是否包含返回类型注解由代码作者决定。评审者可以要求加上注解，以说清难以理解的复杂返回类型。项目允许有本地策略始终要求返回类型，但这不是一般的 TypeScript 风格要求。
+Whether a function or method includes a return type annotation is decided by the code author. Reviewers may
+require an annotation to clarify a hard-to-understand complex return type. A project may have a local policy
+that always requires return types, but that is not a general TypeScript style requirement.
 
-允许用 `undefined` 或 `null` 表示值的缺失。没有统一要求必须优先哪一个；必须跟随所调用 API 的上下文。
+`undefined` or `null` may be used to represent a missing value. There is no uniform requirement about which to
+prefer; follow the context of the API being called.
 
-类型别名禁止在联合类型中包含 `|null` 或 `|undefined`。只允许在别名真正被使用的位置加上它们。必须在 null 值产生的附近处理它们。
+Type aliases must not include `|null` or `|undefined` in a union type. Add them only where the alias is
+actually used. They must be handled near where the null value arises.
 
 ```
-// 正例让返回类型在方法上写成可能缺失，类型别名本身只表示确实存在的咖啡种类，本例就是这样。
+// Positive example: let the method's return type express possible absence; the type alias itself represents
+// only coffee varieties that actually exist. This example does exactly that.
 type CoffeeResponse = Latte|Americano;
 
 class CoffeeService {
@@ -1258,7 +1563,8 @@ class CoffeeService {
 ```
 
 
-提供基于结构的实现时，必须在符号的声明处显式写上类型。定义结构类型必须用接口，禁止用类。
+When providing a structural implementation, the type must be explicitly written at the symbol's declaration.
+Use interfaces, not classes, to define structural types.
 
 ```
 interface Foo {
@@ -1281,7 +1587,8 @@ const foo: Foo = {
 ```
 
 
-为对象声明类型时必须使用接口，禁止使用对象字面量表达式的类型别名。
+Use interfaces when declaring types for objects; type aliases for object literal expression types are
+forbidden.
 
 ```
 interface User {
@@ -1291,7 +1598,10 @@ interface User {
 ```
 
 
-对只包含字母数字字符和点的简单类型，必须使用 `T[]` 或 `readonly T[]`，禁止 `Array<T>` 或 `ReadonlyArray<T>`。简单类型的多维非 `readonly` 数组必须使用 `T[][]` 这种语法糖。任何更复杂的类型必须使用 `Array<T>`。这些规则适用于每一层嵌套：嵌在更复杂类型里的简单 `T[]` 仍然必须写成 `T[]`。
+For simple types containing only alphanumeric characters and dots, use `T[]` or `readonly T[]`, not `Array<T>`
+or `ReadonlyArray<T>`. Multi-dimensional non-`readonly` arrays of simple types must use the `T[][]` sugar. Any
+more complex type must use `Array<T>`. These rules apply at every nesting level: a simple `T[]` nested inside a
+more complex type must still be written as `T[]`.
 
 ```
 let a: string[];
@@ -1301,13 +1611,16 @@ let d: string[][];
 let e: Array<{n: number, s: string}>;
 let f: Array<string|number>;
 let g: ReadonlyArray<string|number>;
-let h: InjectionToken<string[]>;  // 内层已经是数组时仍用 T[] 这种写法，不要再套一层 Array，阅读嵌套类型时更短。
+let h: InjectionToken<string[]>;  // When the inner type is already an array, still use the T[] form; do not
+                                  // wrap another Array, which makes nested types shorter to read.
 let i: ReadonlyArray<string[]>;
 let j: Array<readonly string[]>;
 ```
 
 
-索引签名必须为键提供有意义的标签。必须使用 ES6 的 `Map` 和 `Set`，除非索引签名才能表达该结构。键是静态已知的一组时，必须使用 `Record<Keys, ValueType>`，禁止把它写成关联数组。
+Index signatures must provide meaningful labels for keys. Use ES6 `Map` and `Set` unless only an index signature
+can express the structure. When the set of keys is statically known, use `Record<Keys, ValueType>`; do not
+write it as an associative array.
 
 ```
 const fileSizes: {[fileName: string]: number} = {};
@@ -1319,7 +1632,9 @@ const users: {[userName: string]: number} = ...;
 ```
 
 
-必须使用能够表达代码的最简单类型构造。能用接口扩展表达时必须使用接口扩展，禁止用映射类型或条件类型换取简短。在最简单构造仍然不够时，允许映射类型与条件类型。
+Use the simplest type construct that can express the code. When interface extension can express it, use
+interface extension; do not trade it for mapped or conditional types just to be brief. Mapped and conditional
+types are allowed when the simplest construct is still insufficient.
 
 ```
 interface FoodPreferences {
@@ -1329,19 +1644,25 @@ interface FoodPreferences {
 ```
 
 ```
-// 这里的 FoodPreferences 与上面选出的两种食物字段相同，示例不再把字段重复写一遍。
+// FoodPreferences here has the same fields as the two food fields selected above; the example does not
+// repeat the fields.
 interface FoodPreferences { }
 interface User extends FoodPreferences {
     shoeSize: number;
-    // User 扩展了食物偏好，因此除了鞋码还包含冰淇淋和巧克力这两个字段，调用方能直接读取。
+    // User extends food preferences, so in addition to shoe size it contains the ice cream and chocolate
+    // fields, which callers can read directly.
 }
 ```
 
 
-优先使用具体类型或 `unknown` 配合收窄，避免用 `any` 绕过已知的静态错误。确无可表达类型的第三方边界应把 `any` 限制在最小范围并说明理由。测试替身优先实现被测对象实际依赖的窄接口。
+Prefer concrete types or `unknown` with narrowing; avoid using `any` to bypass known static errors. At
+third-party boundaries where no type can be expressed, limit `any` to the smallest scope and state the reason.
+Test doubles should implement the narrow interface that the subject actually depends on.
 
 ```
-// 读取书目只依赖 get 方法，替身按同一窄接口声明，签名改变时类型检查会指出测试和接口的差异。
+// Reading the bibliography depends only on the get method; declare the double against the same narrow
+// interface so type checking points out differences between the test and the interface when the signature
+// changes.
 const mockBookService: Pick<BookService, "get"> = {
     get() {
         return mockBook;
@@ -1351,48 +1672,60 @@ const mockBookService: Pick<BookService, "get"> = {
 
 
 ```
-// unknown 可以接住任何值，包括 null 和 undefined，但在收窄或断言之前不能读取它的属性。
+// unknown can accept any value, including null and undefined, but its properties cannot be read before
+// narrowing or assertion.
 const val: unknown = value;
 ```
 
 
 ```
-// 服务端 JSON 用声明合并的接口描述，后来加上的字段可以补在另一个同名声明里。
+// Describe server JSON with a declaration-merged interface; fields added later can be added in another
+// declaration with the same name.
 declare interface MyUserJson {
     name: string;
     email: string;
 }
 
-// 重复出现的联合可以用类型别名命名。这里的别名不是对象字面量，不必改成接口，本例就是这样。
+// A recurring union may be named with a type alias. This alias is not an object literal, so it need not
+// become an interface. This example does exactly that.
 type MyType = number|string;
 
-// 只在这一处返回的对象可以写在返回类型里，不必为了这一次返回再去声明一个接口，本例就是这样。
+// An object returned only at this one place may be written in the return type; no need to declare an
+// interface just for this one return. This example does exactly that.
 function getTwoThings(): {something: number, other: string} {
-    // 这里省掉了和本条规则无关的语句，读者只需要看留下的那几行就能判断写法是否符合要求。
+    // Statements unrelated to this rule are omitted here; readers only need the remaining lines to judge
+    // whether the style meets the requirement.
     return {something, other};
 }
 
-// 库函数不关心元素的具体类型时用类型参数，不要写成 any，调用方才能把元素类型带回去。
+// When a library function does not care about the element's concrete type, use a type parameter instead of
+// any, so callers can carry the element type back.
 function nicestElement<T>(items: T[]): T {
-    // 函数体在这些元素里选出最合适的一个。需要限制元素种类时，把约束写在 T 上，例如要求它是 HTMLElement。
+    // The function body selects the most suitable element among these. When the kinds of elements need to be
+    // constrained, put the constraint on T, for example requiring it to be an HTMLElement.
 }
 ```
 
 
-大多数用例禁止 `{}`。必须改用 `unknown`（任何值，包括 `null` 或 `undefined`）、`Record<string, T>`（字典式对象）或 `object`（排除原始类型，只留下非空的函数和对象）。
+`{}` is forbidden in most use cases. Use `unknown` (any value, including `null` or `undefined`),
+`Record<string, T>` (dictionary-style objects), or `object` (excludes primitive types, leaving only non-empty
+functions and objects) instead.
 
-禁止为了成对值去声明 `Pair` 接口，必须使用元组类型。需要有意义的属性名时必须使用接口；接口过重时必须使用内联对象字面量类型。
+Do not declare a `Pair` interface for paired values; use tuple types. Use an interface when meaningful
+property names are needed; when an interface is too heavy, use an inline object literal type.
 
 ```
 function splitHostPort(address: string): {host: string, port: number} {
     ...
 }
 
-// 调用方按元组的位置拆开返回值，左边是前半段，右边是后半段，顺序必须和声明一致，本例就是这样。
+// The caller unpacks the return value by tuple position: the left is the first half and the right is the
+// second half; the order must match the declaration. This example does exactly that.
 const address = splitHostPort(userAddress);
 use(address.port);
 
-// 也可以按字段名解构主机和端口，效果接近元组，但调用方不用记住两个位置谁先谁后，本例就是这样。
+// You can also destructure host and port by field name; the effect is close to a tuple, but callers need not
+// remember which position comes first. This example does exactly that.
 const {host, port} = splitHostPort(userAddress);
 ```
 
@@ -1403,75 +1736,103 @@ function splitInHalf(input: string): [string, string] {
     return [x, y];
 }
 
-// 调用方按元组的位置拆开返回值，左边是前半段，右边是后半段，顺序必须和声明一致，本例就是这样。
+// The caller unpacks the return value by tuple position: the left is the first half and the right is the
+// second half; the order must match the declaration. This example does exactly that.
 const [leftHalf, rightHalf] = splitInHalf("my string");
 ```
 
 
-禁止使用包装类型 `String`、`Boolean`、`Number` 和 `Object`。必须使用 `string`、`boolean`、`number`。用 `{}` 表示除 `null` 和 `undefined` 以外的一切，或用小写 `object` 进一步排除 `string`、`boolean`、`number`、`symbol` 和 `bigint`。禁止把包装类型当作构造函数调用。
+Do not use the wrapper types `String`, `Boolean`, `Number`, and `Object`. Use `string`, `boolean`, and
+`number`. Use `{}` to mean everything except `null` and `undefined`, or lowercase `object` to further exclude
+`string`, `boolean`, `number`, `symbol`, and `bigint`. Do not call wrapper types as constructors.
 
-禁止创建只有返回类型泛型的 API。使用已有的、只有返回类型泛型的 API 时，必须显式指定泛型。
+Do not create APIs that are generic only in the return type. When using an existing API that is generic only
+in the return type, explicitly specify the generic.
 
-## 8. 工具链要求
+## 8. Toolchain requirements
 
-按所属包的 `tsc` 项目执行类型检查，并通过仓库的 Biome 和 Prettier 检查。遵循各包的实际检查范围，例如 Web 的包级门禁对测试运行 lint，默认 `tsconfig` 只纳入 `src` 和 `vite.config.ts`。需要证明其它文件的类型时，使用覆盖相应文件的类型检查项目。
+Run type checking according to the owning package's `tsc` project, and pass the repository's Biome and Prettier
+checks. Follow each package's actual check scope; for example, the Web package-level gate runs lint on tests,
+while the default `tsconfig` includes only `src` and `vite.config.ts`. When types of other files must be
+proven, use a type-checking project that covers those files.
 
-生产代码禁止用 `@ts-ignore`、`@ts-expect-error` 和 `@ts-nocheck` 跳过类型检查。修正类型、声明或运行时校验。需要验证编译器拒绝特定用法的单元测试，可以在目标行使用 `@ts-expect-error` 并说明预期失败原因；应确认该用例确实由 `tsc` 检查。
+Production code must not use `@ts-ignore`, `@ts-expect-error`, or `@ts-nocheck` to skip type checking. Fix the
+type, declaration, or runtime validation. A unit test that needs to verify the compiler rejects a particular
+usage may use `@ts-expect-error` on the target line and state the expected failure reason; confirm that the
+case is actually checked by `tsc`.
 
-工具指令是否被编译器或排版器识别，与注释审计是否按功能代码计量分别判定。现行 TypeScript/JavaScript 计量仅支持符合动态导入位置及拼法要求的 `/* @vite-ignore */`，其他真实注释继续按普通规则处理。见[工具语法计量 ADR](../../../docs/decisions/0028-工具语法计量.md)。
+Whether a tool directive is recognized by the compiler or formatter is judged separately from whether the
+comment audit counts it as functional code. Current TypeScript/JavaScript measurement supports only
+`/* @vite-ignore */` that meets the dynamic import position and spelling requirements; other real comments
+continue to be handled by the ordinary rules. See the
+[tool syntax measurement ADR](../../../docs/decisions/0028-工具语法计量.md).
 
-## 9. 注释与文档
+## 9. Comments and documentation
 
-用开闭分隔符各自独占一行的 JSDoc 块编写供代码使用者阅读的文档。用 `//` 行注释做实现注释。每条注释都用中文。产品名 VeriQ 和技术标识允许保持原文。每行须遵守[显示列宽要求](../coding-standard.md#11-显示列宽的统一计算)，超出部分必须换行。
+Write documentation intended for code users as JSDoc blocks whose opening and closing delimiters each occupy
+their own line. Use `//` line comments for implementation comments. Every comment must be written in English.
+The product name VeriQ and technical identifiers may remain as-is. Each line must obey the
+[display-width requirement](../coding-standard.md#11-unified-display-column-width-calculation); anything beyond it must be wrapped.
 
-多行实现注释必须与周围代码缩进在同一层级，并且必须使用多条 `//`，禁止 `/* */`。禁止用星号或其他字符把注释画成方框。
+Multi-line implementation comments must be indented at the same level as the surrounding code and must use
+multiple `//` lines; `/* */` is forbidden. Do not draw boxes around comments with asterisks or other
+characters.
 
 ```
-// 多行实现注释用连续的双斜线，每行单独成注释，不要改成会把说明包成一块的块注释，本例就是这样。
+// Multi-line implementation comments use consecutive double slashes, one comment per line; do not switch to
+// a block comment that wraps the explanation into one piece. This example does exactly that.
 ```
 
 
-JSDoc 必须始终把 `/**` 和 `*/` 各自放在独占行，正文从下一行的 ` * ` 开始。即使原先能放进单行也必须展开。
-JSDoc 首行有效正文和续行按[注释正文长度](../coding-standard.md#12-注释正文长度)计算。
+JSDoc must always place `/**` and `*/` each on its own line, with the body starting on the next line with
+` * `. Expand it even if it could fit on a single line.
+JSDoc's first effective body line and continuation lines are measured per the
+[comment body length](../coding-standard.md#12-comment-body-length).
 
 ```
 /**
- * 多行文档按普通句子换行，参数标签各自独占一行，不要把说明和标签挤在同一行里，本例就是这样。
- * @param arg 交给函数处理的数字，调用方要保证它是有限数值。
+ * Multi-line documentation wraps at ordinary sentence boundaries, and each parameter tag occupies its own
+ * line; do not squeeze the description and tags onto the same line. This example does exactly that.
+ * @param arg The number handed to the function for processing; callers must ensure it is a finite value.
  */
 function doSomething(arg: number) { … }
 ```
 
 
-JSDoc 必须用 Markdown 书写，允许包含 HTML。列表必须写成 Markdown 列表。
+JSDoc must be written in Markdown and may contain HTML. Lists must be written as Markdown lists.
 
 ```
 /**
- * 重量由下面三项一起决定，列表必须写成 Markdown，文档工具才会保留项目符号。
+ * Weight is determined by the following three items together; lists must be written in Markdown so
+ * documentation tools preserve the bullet points.
  *
- * - 发出的件数
- * - 收到的件数
- * - 最后一次的时间戳
+ * - Number of items sent
+ * - Number of items received
+ * - Timestamp of the last occurrence
  */
 ```
 
 
 ```
 /**
- * 这个函数按参数完成一次转换，文档要说明转换结果交给谁，而不是只把函数名再说一遍。
+ * This function performs one transformation based on its argument; documentation should say who receives the
+ * result, not merely restate the function name.
  */
 function doSomething(arg: number) { … }
 ```
 
 
-大多数 JSDoc 标签必须独占一行，并且位于行首。换行后的块标签必须缩进四个空格。换行后的描述文字禁止与前面几行做水平对齐。换行 `@desc` 或 `@fileoverview` 描述时禁止缩进。
+Most JSDoc tags must occupy their own line and be at the start of the line. Block tags after a line break must
+be indented four spaces. Description text after a line break must not be horizontally aligned with the
+preceding lines. When wrapping an `@desc` or `@fileoverview` description, do not indent.
 
 ```
 /**
- * 按每箱五件换算全部货箱的件数，调用方应先排除未装满的货箱，返回值仅用于满箱货物的汇总。
- * @param boxCount 已装满的货箱数量。
- *     未装满的货箱应单独盘点，再把相应件数加到结果中。
- * @return 满箱货物对应的总件数。
+ * Convert all boxes to piece counts at five items per box; callers should first exclude incomplete boxes, and
+ * the return value is only for summarizing full boxes.
+ * @param boxCount Number of filled boxes.
+ *     Incomplete boxes should be counted separately and their piece counts added to the result.
+ * @return Total piece count for full boxes.
  */
 export function countBoxedItems(boxCount: number): number {
     return boxCount * 5;
@@ -1481,31 +1842,44 @@ export function countBoxedItems(boxCount: number): number {
 
 ```
 /**
- * 参数标签必须各自独占一行，不能把两个 @param 写在同一行，解析器无法拆开两段说明。
- * @param left 加法的左操作数，调用方传入已经对齐单位的数字。
- * @param right 加法的右操作数，单位必须和左操作数相同。
+ * Parameter tags must each occupy their own line; do not write two @param tags on the same line, because the
+ * parser cannot separate the two descriptions.
+ * @param left Left operand of the addition; callers pass a number with units already aligned.
+ * @param right Right operand of the addition; its unit must match the left operand.
  */
 function add(left: number, right: number) { ... }
 ```
 
 
-为顶层导出、公开方法、公开类、公开接口以及类型定义提供符合总则的中文 JSDoc。工具加载入口同样适用。说明接口行为或边界，避免复述名字。关键内部路径也须留下必要说明。
+Provide English JSDoc that conforms to the general rules for top-level exports, public methods, public
+classes, public interfaces, and type definitions. Tool loading entry points are also covered. Describe
+interface behavior or boundaries; avoid restating names. Key internal paths must also retain necessary
+documentation.
 
-类的 JSDoc 必须说明何时使用该类和正确使用所需的条件。公开构造函数按公开 API 要求提供符合总则的中文说明。
+A class's JSDoc must explain when to use the class and the conditions needed for correct use. Public
+constructors must provide English documentation conforming to the general rules, as required for public APIs.
 
-方法提供中文说明，并遵守[正文长度](../coding-standard.md#12-注释正文长度)与[显示列宽](../coding-standard.md#11-显示列宽的统一计算)要求。参数和返回值标签只在增加类型签名未提供的信息时使用。
+Methods must provide English descriptions and obey the [body length](../coding-standard.md#12-comment-body-length)
+and [display width](../coding-standard.md#11-unified-display-column-width-calculation) requirements. Parameter and return tags are
+used only when they add information not already provided by the type signature.
 
-参数属性必须用 JSDoc 的 `@param` 注解写文档。禁止在 `@param` 或 `@return` 里声明类型。禁止在已经使用 `implements`、`enum`、`private`、`override` 等关键字的代码上再写对应的 JSDoc 标签。
+Parameter properties must be documented with JSDoc's `@param` annotation. Do not declare types in `@param` or
+`@return`. Do not write the corresponding JSDoc tag on code that already uses keywords such as `implements`,
+`enum`, `private`, or `override`.
 
 ```
 /**
- * 这个类演示参数属性的文档写在构造函数的参数标签上，而不是写在类体里的字段旁边，本例就是这样。
+ * This class demonstrates that parameter property documentation goes on the constructor's parameter tags,
+ * not beside the fields in the class body. This example does exactly that.
  */
 class ParamProps {
     /**
-     * 参数属性同时声明构造参数和实例字段，说明写在对应的参数标签上，字段旁不再重复，本例就是这样。
-     * @param percolator 用来冲煮的渗滤壶，构造之后仍可通过同名字段读取。
-     * @param beans 这次要冲煮的咖啡豆，构造函数会把它保存为实例字段。
+     * A parameter property declares both a constructor parameter and an instance field; the description goes
+     * on the corresponding parameter tag and is not repeated beside the field. This example does exactly
+     * that.
+     * @param percolator Percolator used for brewing, still readable through the same-named field after
+     *     construction.
+     * @param beans Coffee beans to brew this time; the constructor stores them as an instance field.
      */
     constructor(
         private readonly percolator: Percolator,
@@ -1515,11 +1889,13 @@ class ParamProps {
 
 ```
 /**
- * 这个类演示普通字段的文档直接写在字段上方，而不是写进构造函数的参数列表里，本例就是这样。
+ * This class demonstrates that documentation for ordinary fields goes directly above the field, not in the
+ * constructor's parameter list. This example does exactly that.
  */
 class OrdinaryClass {
     /**
-     * 下一次调用 brew 时会使用的咖啡豆。替换这个字段，就会改变下一次冲煮所用的原料。
+     * Coffee beans used the next time brew is called. Replacing this field changes the ingredient used for the
+     * next brew.
      */
     nextBean: CoffeeBean;
 
@@ -1530,54 +1906,76 @@ class OrdinaryClass {
 ```
 
 
-禁止只复述参数名和类型的注释。`@param` 和 `@return` 只在增加信息时才允许出现，否则必须省略。
+Comments that merely restate parameter names and types are forbidden. `@param` and `@return` are allowed only
+when they add information; otherwise they must be omitted.
 
 ```
 /**
- * 向冲煮服务发送启动请求，并按升数准备这一壶咖啡，调用方传入的升数不能超过壶的容量。
- * @param amountLitres 本次冲煮的升数，必须能装进当前壶的容量，超出时调用方要先减少用量。
+ * Send a start request to the brewing service and prepare this pot of coffee by litre; the litre count passed
+ * by the caller cannot exceed the pot's capacity.
+ * @param amountLitres Litres for this brew, which must fit in the current pot's capacity; callers must reduce
+ *     the amount when it exceeds the capacity.
  */
 brew(amountLitres: number, logger: Logger) {
-    // 这里省掉了和本条规则无关的语句，读者只需要看留下的那几行就能判断写法是否符合要求。
+    // Statements unrelated to this rule are omitted here; readers only need the remaining lines to judge
+    // whether the style meets the requirement.
 }
 ```
 
 
-方法名和参数值不足以传达参数含义时，必须使用参数名注释。添加之前必须把方法重构为接受一个接口并解构它，除非这样做不可行。参数名注释放在参数值之前，包含参数名和 `=` 后缀。同一文件内已有把注释放在参数值之后并省略 `=` 的遗留风格时，允许在该文件内继续使用这种风格。
+When method names and parameter values are insufficient to convey parameter meaning, parameter name comments
+must be used. Before adding one, refactor the method to accept and destructure an interface unless doing so is
+infeasible. A parameter name comment is placed before the parameter value and contains the parameter name and
+an `=` suffix. When a file already has a legacy style of placing comments after parameter values with the `=`
+omitted, that style may continue within that file.
 
 ```
-// 调用点在值前面或值后面重复参数名，因为只看 true 和字符串看不出它们对应 shouldRender 还是 name。
+// The call site repeats the parameter name before or after the value, because true and a string alone do not
+// show whether they correspond to shouldRender or name.
 someFunction(obviousParam, true /* shouldRender */, "hello" /* name */);
 ```
 
 
 ```
-// 调用点在值前面或值后面重复参数名，因为只看 true 和字符串看不出它们对应 shouldRender 还是 name。
+// The call site repeats the parameter name before or after the value, because true and a string alone do not
+// show whether they correspond to shouldRender or name.
 someFunction(obviousParam, /* shouldRender= */ true, /* name= */ "hello");
 ```
 
 
-类、方法或属性同时有装饰器和 JSDoc 时，JSDoc 必须写在装饰器之前。禁止把 JSDoc 写在装饰器和被装饰语句之间。
+When a class, method, or property has both a decorator and JSDoc, the JSDoc must be written before the
+decorator. Do not write JSDoc between the decorator and the decorated statement.
 
 ```
 /**
- * 这个组件在加载阶段登记到组件注册表，调用方在创建实例前可查询登记结果，由注册表决定何时创建实例。
+ * This component registers itself with the component registry during the loading phase; callers can query the
+ * registration result before creating an instance, and the registry decides when to create the instance.
  */
 @registered
 export class RegisteredComponent {}
 ```
 
 
-## 10. 策略
+## 10. Policy
 
-本规范没有明确解决的风格问题，必须按同一文件中其他代码已经在做的方式去做。这样仍不能解决时，必须仿照同一目录中的其他文件。
+For style questions not explicitly resolved by this standard, follow what other code in the same file already
+does. When that still does not resolve it, mirror other files in the same directory.
 
-全新文件必须使用本指南的风格，无论同一包中其他文件做了什么。往一个不符合本指南的文件里添加新代码时，必须先重新格式化现有代码。不做这种重新格式化时，新代码必须尽可能与同一文件中的现有代码保持一致，但禁止违反本指南。
+Brand-new files must use this guide's style regardless of what other files in the same package do. When adding
+new code to a file that does not conform to this guide, first reformat the existing code. When such
+reformatting is not done, new code must match the existing code in the same file as closely as possible, but
+must not violate this guide.
 
-不要求把所有现有代码都改成符合当前风格。对一个文件做了重大修改时，该文件必须符合本指南。与变更焦点无关的大量风格修改必须拆到单独的变更里。
+There is no requirement to convert all existing code to the current style. When a file receives a significant
+change, that file must conform to this guide. Large style-only changes unrelated to the focus of a change must
+be split into a separate change.
 
-已弃用的方法、类或接口必须用 `@deprecated` 标记。弃用注释必须包含简单、清楚的说明，告诉人们如何修复调用点。
+Deprecated methods, classes, or interfaces must be marked with `@deprecated`. Deprecation comments must include
+a simple, clear explanation telling people how to fix call sites.
 
-生成源码遵守总则的显示列宽、适用的块注释排版和公开契约命名要求。修改生成器并重新生成。由外部契约决定的标识符保持契约规定的拼写。注释覆盖率排除范围以总则的实际审计规则为准。
+Generated source follows the general rules for display width, applicable block comment layout, and public
+contract naming. Modify the generator and regenerate. Identifiers determined by external contracts keep the
+spelling required by the contract. Comment coverage exclusion scope is governed by the general rules' actual
+audit rules.
 
-代码必须导入它使用的库。
+Code must import the libraries it uses.

@@ -1,5 +1,6 @@
 /*
- * 全局用户页以紧凑筛选和目录为主体。字段按可用宽度换行，长用户资料或行操作仅撑开表格内部滚动区。
+ * The global users page centers on compact filters and a directory. Fields wrap to the available width,
+ * and long user profiles or row actions only widen the table's internal scroll area.
  */
 .vq-admin-user-filters {
     display: flex;
@@ -20,7 +21,8 @@
 }
 
 /*
- * 列表加载、失败和空表均使用表格区域，错误重试同行显示。单行列值保留原文，只在本地滚动时移出视野。
+ * Loading, failure, and empty states all use the table area, with the error retry shown on the same line.
+ * Single-line cell values keep their original text and leave view only through local scrolling.
  */
 .vq-admin-user-list {
     min-height: 42px;
@@ -58,7 +60,8 @@
 }
 
 /*
- * 操作组不依赖全局相邻按钮外边距，抽屉和重置交付区可以紧凑排列，表格动作留在同一行便于横向扫描。
+ * The action group does not rely on global adjacent-button margins; the drawer and reset delivery areas
+ * can pack tightly, and table actions stay on one row for horizontal scanning.
  */
 .vq-admin-user-actions {
     display: flex;
@@ -78,7 +81,8 @@
 }
 
 /*
- * 会话日期和设备摘要保持单行，长内容由表格区域横向滚动，单条吊销按钮沿用普通行操作的紧凑尺寸。
+ * Session dates and device summaries stay on one line, long content scrolls horizontally within the table
+ * area, and each revoke button keeps the compact size of ordinary row actions.
  */
 .vq-account-sessions-table.vq-user-table :is(th, td) {
     white-space: nowrap;

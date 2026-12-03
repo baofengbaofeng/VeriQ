@@ -10,8 +10,10 @@ import { desktopErrorMessage } from "../src/shared/desktop-errors.ts";
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 
 /**
- * 保留期协议只允许实际维护器支持的工作区和有限数字策略，测试验证正常能力与超限、分数、路径扩张的拒绝结果；不靠扫描源码
- * 关键字，也不把纯协议测试冒充 SQLite、原生文件或真实删除已经执行。
+ * The retention protocol only permits workspaces and bounded numeric policies supported by the actual maintainer,
+ * and the test verifies normal capability and rejection of over-limit, fractional and path-expansion values; it
+ * does not rely on scanning source keywords, nor pass off a pure protocol test as proof that SQLite, native files
+ * or actual deletion have run.
  */
 test("retention policy permits bounded commands and refuses filesystem extensions", () => {
     const command = { operation: "pruneCache", workspaceId, ...localRetentionDefaults };
@@ -30,8 +32,9 @@ test("retention policy permits bounded commands and refuses filesystem extension
 });
 
 /**
- * 用户提示保留有限机器错误码但必须解释忙碌或未确认结果，并去除异常中的宿主私有路径和系统堆栈；中英文都提供后续动作，未
- * 知错误也不能因为没有词条就回显未经筛选的原生异常正文。
+ * User messages keep bounded machine error codes but must explain busy or unconfirmed results and strip
+ * host-private paths and system stack traces from exceptions; both Chinese and English provide next actions, and
+ * an unknown error cannot echo the unfiltered raw exception body just because it has no entry.
  */
 test("desktop errors provide actionable languages without exposing raw host messages", () => {
     assert.match(desktopErrorMessage(new Error("AGENT_BUSY"), "en"), /Wait for completion/);
@@ -52,8 +55,10 @@ test("desktop errors provide actionable languages without exposing raw host mess
 });
 
 /**
- * 清理回执必须保留实际非负计数而且只包含受限协议字段，不能将缺少结果、未知路径或未确认计数转成空成功；结果解析位于真实
- * 维护之后，所以本测试只覆盖投影边界，不声明原生退休已经回滚或完成。
+ * A cleanup receipt must keep the actual non-negative counts and contain only restricted protocol fields, and must
+ * not turn a missing result, unknown path or unconfirmed count into an empty success; result parsing happens after
+ * the real maintenance, so this test covers only the projection boundary and does not claim that native retirement
+ * has rolled back or completed.
  */
 test("retention outcome rejects empty success and unexpected filesystem data", () => {
     const outcome = {

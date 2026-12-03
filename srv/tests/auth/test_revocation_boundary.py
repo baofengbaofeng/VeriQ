@@ -1,4 +1,7 @@
-"""使用真实 HTTP 和事务证明本人撤销参与安装护栏，并且仅成功提交后才清除浏览器会话。"""
+"""Use real HTTP and transactions to prove self-revocation participates in the installation guard.
+
+Clears the browser session only after a successful commit.
+"""
 
 import asyncio
 
@@ -14,7 +17,10 @@ from test_auth import login, setup
 
 
 async def test_revoke_own_waits_for_installation_boundary(site, monkeypatch):
-    """另一事务持有安装锁时本人撤销必须排队，释放后才提交撤销；旧凭据重新发送仍被拒绝，成功响应清除浏览器会话。"""
+    """When another transaction holds the installation lock, self-revocation must queue and commit only after release.
+
+    The old credential replayed is still rejected, and a successful response clears the browser session.
+    """
     client, db = site
     await setup(client)
     await login(client)
@@ -25,7 +31,11 @@ async def test_revoke_own_waits_for_installation_boundary(site, monkeypatch):
     trace_id = "a" * 32
 
     def observe(cursor, statement, params=None):
-        """只观察实际驱动开始执行的安装行锁查询，以等待信号确定请求已进入数据库护栏，不用固定睡眠猜测调度顺序。"""
+        """Observe only the installation-row-lock query that the actual driver starts executing.
+
+        A wait signal confirms the request entered the database guard instead of guessing scheduling order
+        with fixed sleeps.
+        """
         trace = current_trace()
         if (
             trace is not None
@@ -70,7 +80,10 @@ async def test_revoke_own_waits_for_installation_boundary(site, monkeypatch):
 async def test_self_revocation_clears_cookie_only_after_commit(
     site, monkeypatch, operation
 ):
-    """注入事务内失败时保留原会话及 Cookie；成功提交时两个入口均撤销旧会话并清除 Cookie。"""
+    """When an in-transaction failure is injected, keep the original session and Cookie.
+
+    On successful commit, both entry points revoke the old session and clear the Cookie.
+    """
     from srv.accounts import account_drf
     from srv.transport.native_control import native_state
 
@@ -88,13 +101,19 @@ async def test_self_revocation_clears_cookie_only_after_commit(
     )
 
     def reject_commit():
-        """在真正提交阶段拒绝事务，使测试能区分审计后提前清 Cookie 与提交后清 Cookie。"""
+        """Reject the transaction at the actual commit stage.
+
+        The test can distinguish clearing the Cookie early after audit from clearing it after commit.
+        """
         raise IntegrityError("Synthetic commit failure")
 
     original_audit = account_drf._record_revocation
 
     def audit_then_reject(request, action, target):
-        """先写领域审计，再只拒绝这个请求所在 Django 连接的事务提交。"""
+        """Write the domain audit before rejecting the commit.
+
+        Reject only the transaction commit on the Django connection used by this request.
+        """
         original_audit(request, action, target)
         injection.setattr(
             connections[native_state(request).alias], "_commit", reject_commit
@@ -125,7 +144,10 @@ async def test_self_revocation_clears_cookie_only_after_commit(
 async def test_non_account_integrity_error_has_generic_private_response(
     site, monkeypatch
 ):
-    """非建号事务的完整性异常走真实错误处理器，只公开通用冲突，不含账户专用含义或底层私密文本。"""
+    """An integrity error outside account creation goes through the real error handler.
+
+    Exposing only a generic conflict without account-specific meaning or underlying private text.
+    """
     from srv.accounts import account_drf
 
     client, _ = site
@@ -133,7 +155,10 @@ async def test_non_account_integrity_error_has_generic_private_response(
     await login(client)
 
     def fail(*_args):
-        """在真实业务事务内注入带合成私密标记的数据库完整性异常，验证公开错误映射不包含底层文本或账户专属含义。"""
+        """Inject a database integrity exception with a synthetic private marker inside the real business transaction.
+
+        Verifying the public error mapping contains neither underlying text nor account-specific meaning.
+        """
         raise IntegrityError("SYNTHETIC_DB_SECRET")
 
     monkeypatch.setattr(account_drf, "_record_revocation", fail)

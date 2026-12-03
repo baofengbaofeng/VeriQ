@@ -1,5 +1,6 @@
 /**
- * 表格空态回归使用实际工作区和筛选结果，再读取浏览器计算的文字边界与列表可用宽度，覆盖正常页面入口。
+ * The table empty-state regression uses the real workspace and filter results, then reads browser-computed
+ * text boundaries and available list width, covering the normal page entry.
  */
 import { randomUUID } from "node:crypto";
 import { expect, test as browserTest, type Locator, type Page } from "@playwright/test";
@@ -19,7 +20,8 @@ const test = browserTest.extend<{ workspaceId: string }>({
 });
 
 /**
- * 加载各自的正常路由后用实际工作区目录选中新空间，避免复用管理员临时偏好或上一用例留下的列表范围。
+ * After loading their normal routes, select a new space with the real workspace directory, avoiding reuse
+ * of an administrator's temporary preference or a list scope left by the previous case.
  */
 async function openEmptyWorkspace(page: Page, path: string, workspaceId: string) {
     await page.goto(path);
@@ -27,7 +29,8 @@ async function openEmptyWorkspace(page: Page, path: string, workspaceId: string)
 }
 
 /**
- * 核对真实表头、跨列单元格和文字坐标，排除表外提示或仅将背景占满整行却仍把文字靠左的布局。
+ * Check real headers, cross-column cells, and text coordinates, ruling out hints outside the table or a
+ * layout that fills the row background yet leaves the text left-aligned.
  */
 async function expectEmptyTable(message: Locator) {
     await expect(message).toBeVisible();

@@ -28,7 +28,8 @@ const api = astToString(
         inject:
             'import type { JsonValue as ContractJsonValue, BindingJsonValue as ContractBindingJsonValue } from "' +
             './types.generated.js";',
-        // 递归 JSON 通过同一规范 Schema 生成的合同类型表达，索引访问递归属性不能覆盖任意 JSON 值，因此复用该类型。
+        // Recursive JSON is expressed through contract types generated from the same canonical schema; indexed
+        // access to recursive properties cannot cover arbitrary JSON values, so this type is reused.
         transform(_schema, { path }) {
             if (path?.endsWith("/JsonValue")) return ts.factory.createTypeReferenceNode("ContractJsonValue");
             if (path?.endsWith("/BindingJsonValue"))
@@ -42,7 +43,8 @@ const outputs = new Map([
 ]);
 for (const [name, content] of outputs) {
     const file = new URL(name, directory);
-    // 生成类型统一整理块注释边界并按显示列宽拆行，完整保留合同类型和说明文字，只读生成检查仍逐字比较输出结果。
+    // Generated types uniformly normalize block comment boundaries and wrap lines by display column width, fully
+    // preserving contract types and explanatory text; the read-only generation check still compares output verbatim.
     const formatted = limitGeneratedWidth(content);
     if (process.argv.includes("--check")) {
         if ((await readFile(file, "utf8")) !== formatted)

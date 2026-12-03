@@ -21,8 +21,11 @@ type Observation = {
 };
 
 /**
- * 进程目录可能在窗口枚举后正常消失，因此读取某一已观察 PID 的字段只把内核报告的消失当作候选失效；权限错误和其它 I/O
- * 失败继续抛出，避免在取证循环中把真正的宿主问题静默重试。
+ * The process directory may disappear normally after window enumeration, so reading fields of an observed PID
+ * treats only kernel-reported disappearance as candidate invalidation.
+ *
+ * Permission errors and other I/O failures keep propagating, avoiding silently retrying real host problems in
+ * the evidence loop.
  */
 async function processField(pid: number, field: "stat" | "environ" | "cmdline"): Promise<string | undefined> {
     try {
@@ -34,16 +37,23 @@ async function processField(pid: number, field: "stat" | "environ" | "cmdline"):
 }
 
 /**
- * 原生窗口树同时包含根窗口、父窗口元数据和子窗口记录，枚举器只提供 XID 候选而不证明窗口可见或进程归属；
- * 调用方仍必须执行实际 xprop、IsViewable、二进制及祖先链验证，不能用文本匹配代替真实窗口检查。
+ * A native window tree contains root-window, parent-window metadata, and child-window records together.
+ *
+ * The enumerator only supplies XID candidates and does not prove visibility or process ownership; callers must
+ * still run actual xprop, IsViewable, binary, and ancestry-chain checks rather than substituting text matching
+ * for real window checks.
  */
 export function x11WindowIds(tree: string): string[] {
     return (tree.match(/0x[0-9a-f]+/gi) ?? []).filter((id) => BigInt(id) !== 0n);
 }
 
 /**
- * 业务响应被夹具暂缓期间，从真实 X11 窗口反查完整浏览器及监管器后代关系，并读取该 Attempt 的实际生成配置与 worker
- * 显示环境；所有观察都来自本轮拥有的同一 Attempt，执行目录由测试宿主选定，不能另起示例浏览器代替实际 Run 的接线证明。
+ * While business responses are held back by the fixture, reverse-look up the full browser and guardian descendant chain
+ * from real X11 windows.
+ *
+ * Read the Attempt's actual generated configuration and the worker display environment; all observations come
+ * from the same Attempt owned by this round, the execution directory is chosen by the test host, and a separate
+ * sample browser must not stand in for proof of the actual Run's wiring.
  */
 export async function observeHeadedRun(
     profile: string,
@@ -89,8 +99,10 @@ export async function observeHeadedRun(
                         const window = (await command("xwininfo", ["-id", windowId])).stdout;
                         if (!/Map State:\s*IsViewable/.test(window)) continue;
                     } catch (error) {
-                        // 枚举和读取窗口属性不是原子操作，正常销毁的窗口或刚退出进程可从候选集合移除；只接受
-                        // 这些明确的失效信号，其余显示连接、权限或命令失败必须终止验收而不能吞掉。
+                        // Enumeration and window-property reads are not atomic, so normally destroyed windows or
+                        // just-exited processes can be removed from the candidate set; accept only these explicit
+                        // invalidation signals, while other display-connection, permission, or command failures must
+                        // terminate acceptance rather than be swallowed.
                         const failure = error as NodeJS.ErrnoException & { stderr?: string };
                         if (
                             ["ENOENT", "ESRCH"].includes(failure.code ?? "") ||
@@ -162,8 +174,11 @@ export async function observeHeadedRun(
 }
 
 /**
- * 可见运行结束后同时核对平台报告的停止事实、本机监管器终态及真实窗口消失，再确认该次拥有的 PID 已退出；
- * 先前的窗口截图只证明加载，不能单独证明浏览器和 worker 已被原停止路径收敛。
+ * After a headed run ends, verify the platform-reported stop fact, the local guardian's final state, and window
+ * disappearance together.
+ *
+ * Then confirm the PIDs owned by that run have exited; an earlier window screenshot proves only loading and
+ * cannot alone prove the browser and worker were converged by the original stop path.
  */
 export async function assertHeadedStopped(
     profile: string,

@@ -1,4 +1,4 @@
-"""映射由 Django 安装迁移建立的现行物理表。"""
+"""Map the current physical tables created by the Django installation migration."""
 
 from __future__ import annotations
 
@@ -10,7 +10,10 @@ from srv.workspaces.models import WorkspaceRow
 
 
 class NotificationEventRow(AttributedRow):
-    """工作区通知事件按业务编号记录一种领域变更，保留事件类别、来源对象、发生时间与限定载荷。"""
+    """Workspace notification events record one domain change by business ID, preserving the event category.
+
+    Source object, occurrence time, and limited payload.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     workspace: models.ForeignKey[WorkspaceRow, WorkspaceRow] = models.ForeignKey(
@@ -27,13 +30,19 @@ class NotificationEventRow(AttributedRow):
     payload = models.JSONField()
 
     class Meta(AttributedRow.Meta):
-        """事件的工作区关联使用工作区业务编号，收件投影引用本表事件编号并使用当前工作区策略。"""
+        """Event workspace relations use the workspace business ID.
+
+        Recipient projections reference this table's event ID and use the current workspace policy.
+        """
 
         db_table = "veriq_notification_events"
 
 
 class NotificationRow(AttributedRow):
-    """将事件投影给指定员工，记录投递时刻与可选序号，并区分已读、被抑制及尚未投递等状态。"""
+    """Project an event to a specified employee, record delivery time and optional sequence, and distinguish read.
+
+    Suppressed, and not-yet-delivered states.
+    """
 
     business_id: models.CharField[str, str] = models.CharField(max_length=36)
     event: models.ForeignKey[NotificationEventRow, NotificationEventRow] = models.ForeignKey(
@@ -56,19 +65,28 @@ class NotificationRow(AttributedRow):
     has_suppressed_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
     class Meta(AttributedRow.Meta):
-        """收件记录按原事件业务编号保留来源，个人序号及读取状态独立于工作区事件的全局记录。"""
+        """Recipient records preserve the source by the original event business ID; personal sequence.
+
+        Read state are independent of the workspace event's global record.
+        """
 
         db_table = "veriq_notifications"
 
 
 class InboxRow(AttributedRow):
-    """按员工保存唯一收件箱状态，以当前投递序号和修订为通知列表、增量投递与客户端同步提供水位。"""
+    """Save unique inbox state per employee, providing the watermark for notification lists, incremental delivery.
+
+    Client sync via the current delivery sequence and revision.
+    """
 
     user_id: models.CharField[str, str] = models.CharField(max_length=36, unique=True)
     sequence: models.BigIntegerField[int, int] = models.BigIntegerField()
     revision: models.BigIntegerField[int, int] = models.BigIntegerField()
 
     class Meta(AttributedRow.Meta):
-        """收件箱状态按员工业务编号定位单行，通知交付更新序号与修订时无需改写共享事件内容。"""
+        """Inbox state is located as a single row by employee business ID; notification delivery updates the sequence.
+
+        Revision without rewriting shared event content.
+        """
 
         db_table = "veriq_notification_inbox_states"

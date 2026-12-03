@@ -1,4 +1,7 @@
-"""持安装写锁处理真实停机证明和有界过期回收，使租约、池计数、运行汇总及维护回执一并提交。"""
+"""Handle real stop proof and bounded expired reclamation under the installation write lock.
+
+Lease, pool count, run summary, and maintenance receipt commit together.
+"""
 
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -37,7 +40,11 @@ def confirm_stop(
     attempt_id: str,
     facts: dict[str, Any],
 ) -> dict[str, Any]:
-    """接受当前设备的原围栏停止事实，未知状态继续隔离，确认停机可释放历史容量并记录当前领域审计。"""
+    """Accept the current device's original-fence stop fact.
+
+    Unknown state keeps isolation; confirmed stop can release historical capacity and record the
+    current domain audit.
+    """
     attempt = (
         AttemptRow.objects.using(alias)
         .select_for_update()
@@ -96,7 +103,8 @@ def confirm_stop(
             attempt.finished_at_value, attempt.has_finished_at = database_utc(alias), True
             fields.extend(["finished_at_value", "has_finished_at"])
 
-    # 本次确认没有声明保证范围时，复核不能继承前一次更强的声明；原业务与清理结果继续保留。
+    # When this confirmation declares no guaranteed scope, recheck must not inherit a stronger
+    # earlier declaration; the original business and cleanup results are retained.
     retained = {key: value for key, value in attempt.facts.items() if key != "processStopScope"}
     retained.update({"stopConfirmation": facts, "processStopped": stopped})
     if "processStopScope" in facts:
@@ -218,7 +226,8 @@ def _reap(
         ).update(content=b"", updated_by=actor)
     count += min(len(attempts), limit)
     more |= len(attempts) > limit
-    # 超过保留期限后仅删除未关联尝试的空回执，曾经领取到工作的原请求编号仍可用于核对历史关闭证明。
+    # After retention expires, delete only empty receipts with no linked attempt; an original
+    # request ID that once claimed work can still verify historical close proof.
     receipts = ClaimReceiptRow.objects.using(alias).filter(
         workspace_id=workspace.business_id,
         has_attempt_id=False,
@@ -238,7 +247,11 @@ def reap_expired(
     limit: int,
     cursor: str,
 ) -> dict[str, Any]:
-    """只为当前服务工作区执行新批次，相同键和摘要读取已提交结果，跨操作或改参数的重放明确拒绝。"""
+    """Run a new batch only for the current service workspace.
+
+    The same key and digest read the committed result; replay across operations or with changed
+    parameters is explicitly rejected.
+    """
     if not key or len(key) > 160:
         raise Problem(400, "IDEMPOTENCY_KEY_REQUIRED", "Bounded idempotency key required")
     request_hash = sha256(canonical_bytes(["expired-leases/reap", limit, cursor])).hexdigest()

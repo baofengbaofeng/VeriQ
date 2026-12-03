@@ -1,5 +1,6 @@
 /**
- * 对话状态使用有限的业务代号提供中英文说明。未知错误保留标准代号，避免桌面将宿主路径或异常堆栈放进私有线程。
+ * Conversation states use a limited set of business codes with Chinese/English descriptions. Unknown errors keep
+ * their standard codes, preventing the desktop from placing host paths or exception stacks into a private thread.
  */
 import { tx } from "../../i18n/locale";
 import { agentErrorCode } from "./adapters";
@@ -25,7 +26,8 @@ const messages: Record<string, string> = {
 };
 
 /**
- * 提交、轮次和配置都使用同一业务代号表，未知服务端错误仍保留代号供用户与维护人员定位当前失败。
+ * Submission, turns, and configuration share the same business code table; unknown server errors still keep their
+ * code so users and maintainers can locate the current failure.
  */
 export function agentProblem(code: string): string {
     const label = messages[code];
@@ -33,7 +35,8 @@ export function agentProblem(code: string): string {
 }
 
 /**
- * 会话写入沿用业务代号说明，未知错误仅显示通用提示，不把异常的内部信息放到用户可以复制的结果弹窗。
+ * Session writes reuse business code descriptions; unknown errors show only a generic prompt, never placing internal
+ * exception information into a result dialog the user can copy.
  */
 export function agentOperationError(error: unknown): string {
     const code = agentErrorCode(error);
@@ -41,7 +44,8 @@ export function agentOperationError(error: unknown): string {
 }
 
 /**
- * 查询失败始终提供显式重试入口，父级在身份或工作区切换后卸载此组件，旧异常不会出现在新对话中。
+ * Query failures always provide an explicit retry entry; the parent unmounts this component after an identity or
+ * workspace switch, so old exceptions never appear in the new conversation.
  */
 export function AgentError({ error, retry }: { error: unknown; retry?: () => void }) {
     if (!error) return null;

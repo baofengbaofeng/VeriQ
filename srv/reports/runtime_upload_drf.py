@@ -1,4 +1,4 @@
-"""建立活跃尝试的有界证据上传，并保留重复声明的上传标识。"""
+"""Establish bounded evidence uploads for active attempts and keep upload IDs for repeated declarations."""
 
 import json
 from collections.abc import Callable
@@ -46,7 +46,10 @@ class _UploadRequest(RequestSerializer[dict[str, Any]]):
 
 
 def _protected(alias: str, scope: AttemptAuthority) -> bool:
-    """用当前尝试冻结的编译快照识别测试用例是否使用受保护数据集，无效快照直接拒绝声明或写入证据。"""
+    """Use the current attempt's frozen compilation snapshot to identify protected datasets.
+
+    An invalid snapshot rejects declaration or evidence writes outright.
+    """
     if scope.job.kind != "TEST":
         return False
     snapshot = read_native_artifact(alias, scope.workspace.business_id, scope.attempt.snapshot_hash)
@@ -61,12 +64,19 @@ def _protected(alias: str, scope: AttemptAuthority) -> bool:
 
 
 class CreateUpload(NativeMachineAPIView):
-    """确认当前租约拥有上传权，限制文件和累计大小，同一声明重放原回执。"""
+    """Confirm the current lease has upload rights and limit file count and cumulative size.
+
+    The same declaration replays the original receipt.
+    """
 
     body_limit = CHUNK_BYTES
 
     def post(self, request: Request, attempt_id: str) -> Response:
-        """读取租约声明并验证围栏和制品元数据，相同元数据重放原上传标识，新声明则受尝试的文件数及总字节预算限制。"""
+        """Read the lease declaration and validate the fence and artifact metadata.
+
+        Identical metadata replays the original upload ID; a new declaration is subject to the
+        attempt's file-count and total-byte budget.
+        """
         data = self.body(request, "ArtifactUploadRequest", _UploadRequest)
         proof = CredentialProofTransport.parse(
             request.headers.get("Authorization", ""), data["leaseToken"], str(data["fencingToken"])
@@ -112,7 +122,10 @@ class CreateUpload(NativeMachineAPIView):
 
 @dataclass(frozen=True)
 class _StagedUpload:
-    """冻结首次授权事务看到的上传前缀、完成状态和物理存储身份，跨存储调用后据此发现并发写入及实例变化。"""
+    """Freeze the upload prefix, completion state, and physical storage identity from the first authorization.
+
+    After cross-storage calls, they reveal concurrent writes and instance changes.
+    """
 
     prefix: bytes
     complete: bool
@@ -122,7 +135,11 @@ class _StagedUpload:
 
 
 def _require_upload(alias: str, scope: AttemptAuthority, identifier: str) -> AttemptUploadRow:
-    """用已授权尝试及工作区定位登记的上传标识，只允许在保留期内继续上传，避免跨尝试读取或重放其他证据。"""
+    """Locate the registered upload ID using the authorized attempt and workspace.
+
+    Uploads continue only within retention, preventing cross-attempt reads or replay of other
+    evidence.
+    """
     upload = (
         AttemptUploadRow.objects.using(alias)
         .filter(
@@ -140,7 +157,10 @@ def _require_upload(alias: str, scope: AttemptAuthority, identifier: str) -> Att
 
 
 def _verify_chunk(content: bytes, declared: AttemptUploadRow) -> None:
-    """将完整缓冲区与首次声明的长度和摘要比对，内容不一致时统一返回上传冲突，避免正文进入错误响应。"""
+    """Compare the full buffer with the first-declared length and digest.
+
+    A mismatch uniformly returns an upload conflict, keeping the body out of error responses.
+    """
     try:
         verify(content, declared.sha256, declared.size_bytes)
     except ValueError:
@@ -152,7 +172,11 @@ def _verify_chunk(content: bytes, declared: AttemptUploadRow) -> None:
 def _protected_manifest(
     content: bytes, offset: int, upload: AttemptUploadRow, scope: AttemptAuthority
 ) -> None:
-    """受保护测试只允许一次提交规范化完成清单，清单绑定原尝试及作业摘要，并必须声明空证据和空必需证据。"""
+    """Protected tests allow one submission of a normalized completion manifest.
+
+    The manifest binds the original attempt and job digest and must declare empty evidence and empty
+    required evidence.
+    """
     try:
         manifest = json.loads(content) if len(content) <= 65536 else None
     except (ValueError, RecursionError):
@@ -175,13 +199,21 @@ def _protected_manifest(
 
 
 class WriteUpload(NativeMachineAPIView):
-    """验证偏移与摘要。存储外部字节后重核租约和实例围栏，再提交发布记录。"""
+    """Validate the chunk offset and digest before storing external bytes.
+
+    After storing external bytes, recheck the lease and instance fence before committing the publish
+    record.
+    """
 
     configuration: Settings | None = None
     body_limit = CHUNK_BYTES
 
     def put(self, request: Request, attempt_id: str, upload_id: str) -> Response:
-        """验证二进制请求、连续偏移及当前租约，外部内容存储完成后重新验证授权和原上传状态，再发布本次写入。"""
+        """Validate the binary request, contiguous offset, and current lease.
+
+        After external content storage, revalidate authorization and the original upload state before
+        publishing this write.
+        """
         settings = self.configuration
         assert settings is not None
         if request.headers.get("Content-Type") != "application/octet-stream":
@@ -250,7 +282,11 @@ class WriteUpload(NativeMachineAPIView):
         offset: int,
         content: bytes,
     ) -> _StagedUpload:
-        """选择现有或配置要求的物理存储，最终分片的摘要核验通过后登记待发布实例，为跨事务存储调用建立身份围栏。"""
+        """Choose the existing or configured physical storage.
+
+        After the final shard's digest verifies, register the pending-publish instance, establishing
+        an identity fence for cross-transaction storage calls.
+        """
         artifacts = ArtifactRow.objects.using(alias).filter(
             workspace_id=upload.workspace_id, sha256=upload.sha256
         )
@@ -336,7 +372,11 @@ class WriteUpload(NativeMachineAPIView):
         content: bytes,
         external: bytes | None,
     ) -> dict[str, Any]:
-        """在最终授权事务内核对分片重放与连续偏移，累计至声明字节数时验证整件摘要，并提交内容及上传完成记录。"""
+        """Recheck shard replay and contiguous offset in the final authorization transaction.
+
+        On reaching the declared byte count, verify the whole-file digest and commit content and the
+        upload completion record.
+        """
         retained = upload.content
         if upload.complete:
             retained = (
@@ -378,7 +418,10 @@ class WriteUpload(NativeMachineAPIView):
     def commit_publication(
         alias: str, actor: str, upload: AttemptUploadRow, staged: _StagedUpload
     ) -> None:
-        """确认外部内容对应的制品仍处于原工作区、摘要和存储实例，发布未被清理撤销后才把其状态更新为已提交。"""
+        """Confirm the artifact for external content is still in its original workspace, digest, and storage.
+
+        Its state becomes committed only after the publish was not revoked by cleanup.
+        """
         artifacts = ArtifactRow.objects.using(alias).filter(
             workspace_id=upload.workspace_id,
             sha256=upload.sha256,
@@ -397,7 +440,10 @@ class WriteUpload(NativeMachineAPIView):
 
 
 def runtime_upload_views(settings: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
-    """为 Runtime 客户端登记证据声明与分片写入视图，两条路由都从尝试租约校验机器身份和允许的上传范围。"""
+    """Register evidence declaration and shard-write views for Runtime clients.
+
+    Both routes validate machine identity and allowed upload scope from the attempt lease.
+    """
     return {
         ("upload-create", "POST"): CreateUpload.as_view(),
         ("upload-chunk", "PUT"): WriteUpload.as_view(configuration=settings),

@@ -15,9 +15,10 @@ import {
 } from "./runtime-payload-archive.ts";
 
 /**
- * tar framing guard 只用成熟公开 Header 解释数字和校验和，把真实流分成有界 header、正文及 padding；它同时要求双零终止和
- * 有限零尾，不能因为 Parser 提前看到 EOF 就忽略后续 gz
- * ip trailer 损坏或非零垃圾。
+ * The tar framing guard uses only the mature public Header to interpret numbers and checksums and
+ * splits the real stream into bounded header, body, and padding. It also requires double-zero
+ * termination and a bounded zero tail; a Parser seeing EOF early must not cause a damaged gzip
+ * trailer or nonzero garbage to be ignored.
  */
 class TarFrames {
     bytes = 0;
@@ -33,8 +34,10 @@ class TarFrames {
     private index = 0;
     private context: Omit<ArchiveRejectionFacts, "reason"> | undefined;
     /**
-     * 每个 framing 拒绝都复用刚读到的成熟 Header 上下文，只在原本要抛错的位置附加诊断；捕获内部失败由弱表入口吸收，仍抛
-     * 原先相同分类的异常，不继续解析或等待后续成员。
+     * Every framing rejection reuses the mature Header context just read and only attaches
+     * diagnostics where an error would already be thrown. An internal capture failure is absorbed by
+     * the weak-table entry, which still throws the same original classification without continuing
+     * to parse or waiting for later members.
      */
     private unsupported(
         reason: ArchiveRejectionFacts["reason"],
@@ -58,15 +61,18 @@ class TarFrames {
                     },
                 });
         } catch {
-            // 这里的可选上下文合并与未知键摘要同样属于诊断而非归档准入，捕获或分配失败时仍必须抛下方原异常；不能让辅助
-            // 事实构造遮蔽真实成员类型、元数据或权限拒绝。
+            // The optional context merge and unknown-key digest here are likewise diagnostics, not
+            // archive admission; a capture or allocation failure must still throw the original
+            // exception below. Auxiliary fact construction must not obscure the real member type,
+            // metadata, or permission rejection.
         }
         throw error;
     }
     /**
-     * 每个输入块只保留不足一个 header 或最多六十四 KiB 元数据，普通正文直接流过不累计；guard 在普通帧结束处向协调器报告
-     * 边界，让下一成员必须等待当前正文、摘要及私有输出句柄全部完成后才进入成熟 Parser
-     * 。
+     * Each input chunk retains only less than one header or at most sixty-four KiB of metadata, and
+     * ordinary body bytes flow through without accumulation. At the end of a regular frame the guard
+     * reports the boundary to the coordinator, so the next member enters the mature Parser only after
+     * the current body, digest, and private output handle have all completed.
      */
     *feed(input: Buffer, scan: ArchiveScan): Generator<{ bytes: Buffer; boundary: boolean }> {
         this.bytes += input.length;
@@ -168,9 +174,10 @@ class TarFrames {
         }
     }
     /**
-     * PAX 支持限于明确单行 ASCII 字段，raw 检查只识别 key 与记录存在性而不解码长度或数值；每条都交公开 Pax.parse 且必须
-     * 保留有效事实，再经 encodeField 与 parse 往返核解释一致
-     * ，静默丢弃或未知扩展不会被忽略。
+     * PAX support is limited to explicit single-line ASCII fields, and the raw check only identifies
+     * keys and record existence without decoding length or value. Every record goes through public
+     * Pax.parse and must preserve valid facts, then round-trips through encodeField and parse to
+     * confirm consistent interpretation; silent drops or unknown extensions are never ignored.
      */
     private metadata() {
         const meta = this.meta!,
@@ -277,8 +284,10 @@ class TarFrames {
         };
     }
     /**
-     * 完整解压流结束时必须正好处于帧边界并且看到两个终止零块，不能用 gzip 成功替代 tar 完整性；残余 header、正文或
-     * padding 都是截断，尾部元数据没有实际成员消费也不能得到成功回执。
+     * When the complete decompressed stream ends, it must be exactly at a frame boundary and have
+     * seen the two terminating zero blocks; gzip success never substitutes for tar integrity. A
+     * residual header, body, or padding means truncation, and trailing metadata with no actual member
+     * consumption cannot yield a success receipt.
      */
     finish() {
         if (this.pending.length || this.body || this.padding || this.meta || this.zeros < 2 || this.afterMeta)
@@ -287,9 +296,10 @@ class TarFrames {
 }
 
 /**
- * 有界 tar 适配器从当前私有快照 held FD 完整消费 gzip，并用公开 Parser 应用已验证元数据后才交公共路径表；逐帧背压与成员
- * 任务串行保证只有当前正文在读取，所有失败会中止流、Parser 和当前 ReadE
- * ntry 并等待它们结束。
+ * The bounded tar adapter fully consumes gzip from the current private snapshot's held FD and only
+ * hands over the public path table after applying verified metadata through the public Parser.
+ * Per-frame backpressure and serial member tasks ensure only the current body is being read, and any
+ * failure aborts the stream, Parser, and current ReadEntry and waits for them to finish.
  */
 export async function scanTar(path: string, scan: ArchiveScan): Promise<number> {
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -352,9 +362,11 @@ export async function scanTar(path: string, scan: ArchiveScan): Promise<number> 
             scan.tx.check();
             for (const frame of framing.feed(Buffer.from(value), scan)) {
                 if (failure) throw failure;
-                // 成熟 Parser 的正文循环仍以五百一十二字节为最小推进单位，不能先喂入非整块正文再单独等待短 padding；这
-                // 里只延迟最多五百一十一字节并合并下一帧，成员边界必然全部交付后才等待消费者结束，背压仍
-                // 逐次遵守。
+                // The mature Parser's body loop still advances in five-hundred-twelve-byte minimum
+                // units, so a partial body block cannot be fed first and then short padding awaited
+                // separately. This delays at most five hundred eleven bytes and merges the next frame;
+                // the member boundary is always fully delivered before waiting for the consumer to
+                // finish, and backpressure is still honored each time.
                 const bytes = parserTail.length ? Buffer.concat([parserTail, frame.bytes]) : frame.bytes;
                 const aligned = bytes.length - (bytes.length % 512);
                 parserTail = Buffer.from(bytes.subarray(aligned));
@@ -374,9 +386,11 @@ export async function scanTar(path: string, scan: ArchiveScan): Promise<number> 
         await pumping;
         if (failure) throw failure;
         framing.finish();
-        // 所有普通成员已经在完整块边界结束，最后不足一块的剩余只可能是 guard 已逐字证明的有限零尾；仍交给原 Parser 并遵
-        // 守返回的背压，完整 gzip trailer 和 tar 终止检查不会因小缓存被跳过或提前宣布
-        // 成功。
+        // All regular members have ended on complete block boundaries, so any remainder shorter than
+        // one block can only be the bounded zero tail already proven byte by byte by the guard. It is
+        // still given to the original Parser with returned backpressure honored, and the complete gzip
+        // trailer and tar termination checks are never skipped or declared successful early because of
+        // a small cache.
         if (parserTail.length) {
             const accepted = parser.write(parserTail);
             if (failure) throw failure;

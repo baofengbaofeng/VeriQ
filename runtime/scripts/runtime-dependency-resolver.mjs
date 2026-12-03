@@ -5,8 +5,10 @@ import { createRequire } from "node:module";
 import { resolve, relative, sep, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// 此脚本只在经过外层准入的目标 Node 中执行解析，不导入或运行任何候选包正文；两个真实 Node 解析器的结果分别记录，导出条
-// 件指向不同物理实例时交给外层明确拒绝，不自行解析 exports。
+// This script only resolves inside the target Node that passed outer admission and never imports
+// or runs any candidate package body. The results of the two real Node resolvers are recorded
+// separately; when their export conditions point at different physical instances, the outer layer
+// rejects them explicitly instead of resolving exports itself.
 const [root, requestPath, resultPath] = process.argv.slice(2);
 if (!root || !requestPath || !resultPath || !isAbsolute(root) || resolve(root) !== root || !isAbsolute(resultPath))
     throw new Error("Invalid resolver invocation");
@@ -35,9 +37,10 @@ for (const request of requests) {
         import: null,
         require: null,
     };
-    // import.meta.resolve 使用 Node24 的真实 ESM 条件和明确父 URL，createRequire 则覆盖真实 CommonJS 条件；只把标准的未
-    // 找到或未导出作为解析缺失，I/O 与其它内部错误始终
-    // 终止本次有界动作。
+    // import.meta.resolve uses the real ESM conditions of Node24 and an explicit parent URL, while
+    // createRequire covers the real CommonJS conditions. Only standard not-found or not-exported
+    // results count as resolution misses; I/O and other internal errors always terminate this
+    // bounded operation.
     for (const mode of ["import", "require"]) {
         try {
             const value =

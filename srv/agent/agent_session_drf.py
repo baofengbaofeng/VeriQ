@@ -1,4 +1,7 @@
-"""原生 Agent 会话接口通过工作区与员工限定私有范围，提供分页、创建、改名、归档以及表单入口。"""
+"""Native Agent session endpoints scope private data by workspace and employee.
+
+They provide paging, creation, rename, archive, and form entry points.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -30,13 +33,19 @@ from srv.workspaces.native_access import authorize_workspace, record_workspace_a
 
 
 class AgentSessionCreate(RequestSerializer[Any]):
-    """创建请求可提供标题以锁定人工命名，标题缺省时使用初始名称并允许后续轮次完善会话标题。"""
+    """The creation request may supply a title to lock manual naming.
+
+    When omitted, the initial name is used and later turns may refine the session title.
+    """
 
     title = serializers.CharField(trim_whitespace=False, required=False)
 
 
 class AgentSessionRename(RequestSerializer[Any]):
-    """改名请求必须提供明确标题，写入接口规范化外侧空白并锁定人工标题供后续会话轮次使用。"""
+    """The rename request must provide an explicit title.
+
+    The write endpoint normalizes outer whitespace and locks the manual title for later session turns.
+    """
 
     title = serializers.CharField(trim_whitespace=False)
 
@@ -47,12 +56,19 @@ class _Settings(RequestSerializer[dict[str, Any]]):
 
 
 class AgentProviderSettings(NativeAPIView):
-    """读取默认与专用供应商选择的解析状态，更新在同一工作区事务核对每个已选供应商当前可用性。"""
+    """Read the resolution state of the default and dedicated provider selections.
+
+    Updates verify each selected provider's current availability in the same workspace transaction.
+    """
 
     configuration: Settings | None = None
 
     def get(self, request: Request, workspace_id: str) -> Response:
-        """验证工作区查看权限，优先解析专用供应商，返回可用、未配置或不可用状态和公开能力标志。"""
+        """Verify workspace view permission and resolve the dedicated provider first.
+
+        The response returns the ready, unconfigured, or unavailable status and public capability
+        flags.
+        """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         alias = native_state(request).alias
         row = AgentSettingsRow.objects.using(alias).filter(workspace_id=workspace_id).first()
@@ -74,7 +90,11 @@ class AgentProviderSettings(NativeAPIView):
         return Response(result)
 
     def put(self, request: Request, workspace_id: str) -> Response:
-        """校验工作区管理权和写入状态，对默认与专用供应商分别复核可用性，再保存选择和领域审计。"""
+        """Check workspace management permission and write state.
+
+        Availability is rechecked for the default and dedicated providers separately before saving
+        the selection and domain audit.
+        """
         assert self.configuration is not None
         data = self.body(request, "AgentSettingsWrite", _Settings)
         workspace = authorize_workspace(
@@ -146,7 +166,10 @@ def owned_agent_session(
     permission: Permission = Permission.VIEW,
     active: bool = False,
 ) -> AgentSessionRow:
-    """在已获授权的工作区限定当前员工与指定会话编号，写入及需要活动会话的入口可启用附加检查。"""
+    """Within an authorized workspace, scope to the current employee and given session ID.
+
+    Write and active-session entry points may enable extra checks.
+    """
     row = (
         _sessions(request, workspace_id, write=write, permission=permission)
         .filter(business_id=session_id.lower())
@@ -170,10 +193,17 @@ def _payload(row: AgentSessionRow) -> dict[str, str | bool]:
 
 
 class AgentWorkspaceForm(NativeAPIView):
-    """员工重新开启表单时复核私有会话、结算轮次和当前领域能力，按表单用途判断工作区是否须可写。"""
+    """When an employee reopens a form, recheck the private session, settled turn, and domain capability.
+
+    The form's purpose determines whether the workspace must be writable.
+    """
 
     def get(self, request: Request, workspace_id: str, session_id: str, turn_id: str) -> Response:
-        """读取当前员工活动会话的已结算轮次，核对保存的表单能力及当下领域许可，返回原工作区入口。"""
+        """Read a settled turn of the current employee's active session.
+
+        The stored form capability and current domain permission are verified before returning the
+        original workspace entry point.
+        """
         session = owned_agent_session(request, workspace_id, session_id, active=True)
         turn = (
             AgentTurnRow.objects.using(native_state(request).alias)
@@ -194,10 +224,17 @@ class AgentWorkspaceForm(NativeAPIView):
 
 
 class AgentSessions(NativeAPIView):
-    """为当前员工提供工作区内的私有会话目录和创建入口，列表默认读取活动会话并支持搜索与分页。"""
+    """Provide the current employee with a private session directory and creation entry point.
+
+    The list defaults to active sessions and supports search and paging.
+    """
 
     def get(self, request: Request, workspace_id: str) -> Response:
-        """按当前员工及工作区筛选归档状态和标题，在同一查询范围计算总数并返回最新会话的目标页。"""
+        """Filter by current employee and workspace, archive state, and title.
+
+        The total is computed over the same query scope, and the target page of newest sessions is
+        returned.
+        """
         queryset = _sessions(request, workspace_id)
         args = DjangoQueryArguments(request.query_params)
         archived = bool(boolean_filter(args, "archived"))
@@ -217,7 +254,11 @@ class AgentSessions(NativeAPIView):
         return Response(page.result([_payload(row) for row in rows], count))
 
     def post(self, request: Request, workspace_id: str) -> Response:
-        """在当前员工可写工作区创建私有会话，标题按契约提供或采用默认值，并登记人工标题锁定状态。"""
+        """Create a private session in the current employee's writable workspace.
+
+        The title comes from the contract or uses the default, and the manual title lock state is
+        recorded.
+        """
         data = self.body(request, "AgentSessionCreate", AgentSessionCreate)
         queryset = _sessions(request, workspace_id, write=True)
         actor = native_state(request).actor
@@ -237,14 +278,23 @@ class AgentSessions(NativeAPIView):
 
 
 class AgentSessionDetails(NativeAPIView):
-    """会话详情、改名与归档都以当前员工和工作区为边界，写入沿用工作区状态及原始会话标识。"""
+    """Session details, rename, and archive are bounded by the current employee and workspace.
+
+    Writes reuse the workspace state and original session ID.
+    """
 
     def get(self, request: Request, workspace_id: str, session_id: str) -> Response:
-        """按当前员工在目标工作区的查看权限读取私有会话资料，返回公开标题、归档状态和创建时间。"""
+        """Read private session data under the current employee's view permission in the target workspace.
+
+        The response returns the public title, archive state, and creation time.
+        """
         return Response(_payload(owned_agent_session(request, workspace_id, session_id)))
 
     def patch(self, request: Request, workspace_id: str, session_id: str) -> Response:
-        """确认会话归属和工作区可写后保存规范化标题，启用人工标题锁定以保留员工的命名决定。"""
+        """After confirming session ownership and workspace writability, save the normalized title.
+
+        The manual title lock is enabled to preserve the employee's naming decision.
+        """
         data = self.body(request, "AgentSessionRename", AgentSessionRename)
         row = owned_agent_session(request, workspace_id, session_id, write=True)
         if row.title != data["title"].strip() or not row.title_locked:
@@ -255,7 +305,10 @@ class AgentSessionDetails(NativeAPIView):
         return Response(_payload(row))
 
     def delete(self, request: Request, workspace_id: str, session_id: str) -> Response:
-        """在当前员工所属且工作区可写的会话上登记归档状态，原会话保留记录，重复操作返回空对象。"""
+        """Record archive state on a session owned by the current employee in a writable workspace.
+
+        The original session keeps its record, and repeated operations return an empty object.
+        """
         row = owned_agent_session(request, workspace_id, session_id, write=True)
         if not row.archived:
             row.archived = True
@@ -265,7 +318,10 @@ class AgentSessionDetails(NativeAPIView):
 
 
 def agent_session_views(settings: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
-    """装配工作区模型选择、私有会话集合与详情及表单读取方法，配置注入用于解析有效供应商。"""
+    """Assemble workspace model selection, session collection and details, and the form read method.
+
+    Configuration is injected to resolve effective providers.
+    """
     collection, detail = AgentSessions.as_view(), AgentSessionDetails.as_view()
     configuration = AgentProviderSettings.as_view(configuration=settings)
     return {

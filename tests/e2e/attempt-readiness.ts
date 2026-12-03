@@ -6,8 +6,10 @@ const states = new Set(["ALLOCATED", "ACTIVATING", "ACTIVATED", "SPAWNING", "RUN
 const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * 同一受控档案的记录通过有限只读句柄观察。编译器直接写入固定的小结果，文件刚建立且内容未写入时可继续等待。
- * 其它空记录、权限、链接和非空损坏均立即失败。
+ * Records from the same controlled profile are observed through bounded read-only handles.
+ *
+ * The compiler writes directly to a fixed small result, so a just-created file with unwritten content can
+ * still be awaited; other empty records, permissions, links, and non-empty corruption fail immediately.
  */
 async function record(path: string, allowPendingWrite = false): Promise<Record<string, unknown> | undefined> {
     let file: FileHandle;
@@ -61,7 +63,9 @@ async function processStat(pid: number): Promise<{ raw: string; uid: number } | 
 }
 
 /**
- * 同一 Attempt 的日志和同代 worker、guardian 证明进程归属。读到编译 READY 回执后开始观察业务请求。
+ * The same Attempt's journal and same-generation worker and guardian prove process ownership.
+ *
+ * Business-request observation starts after reading the compiler READY receipt.
  */
 export async function observeAttemptReadiness(
     profile: string,
@@ -132,7 +136,9 @@ export async function observeAttemptReadiness(
 }
 
 /**
- * 平台所选 Attempt 的终态独立于 Run 收束过程，任何终态证据都必须先于本机运行日志阻止后续业务观察。
+ * The platform-selected Attempt's terminal state is independent of Run convergence.
+ *
+ * Any terminal-state evidence must block later business observation before the local run journal does.
  */
 export function requireUnfinishedAttempt(attempt: {
     phase: string;

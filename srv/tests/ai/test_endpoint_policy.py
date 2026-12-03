@@ -1,4 +1,7 @@
-"""用本地部署配置和回环模拟器核对端点授权及撤销时的结果交付，测试不向外部模型供应商发出任何请求。"""
+"""Check endpoint authorization and result delivery on revocation with local deployment configuration.
+
+Use a loopback emulator; the test sends no request to an external model provider.
+"""
 
 import asyncio
 
@@ -45,7 +48,10 @@ from srv.config.settings import Settings
 def test_endpoint_authorization_compares_full_destinations(
     environment, registered, candidate, permitted
 ):
-    """检查标准端口和主机名能够规范化匹配，大小写敏感的路径、端口边界和回环地址开发例外各自得到执行。"""
+    """Check that standard ports and host names match after normalization.
+
+    Case-sensitive paths, port boundaries, and the loopback development exception are each enforced.
+    """
     settings = Settings.model_construct(environment=environment, ai_allowed_base_urls=[registered])
     assert endpoint_allowed(settings, candidate) is permitted
 
@@ -71,14 +77,22 @@ def test_endpoint_authorization_compares_full_destinations(
     ],
 )
 def test_invalid_endpoint_cannot_be_authorized_by_an_invalid_deployment_entry(value):
-    """即使部署清单错误地包含相同字符串，含凭据、参数或歧义字符的地址也必须拒绝且不能授权其他非法值。"""
+    """Reject addresses with credentials, parameters, or ambiguous characters.
+
+    Even if the deployment manifest wrongly contains the same string, such a value cannot authorize other
+    illegal values.
+    """
     settings = Settings.model_construct(environment="development", ai_allowed_base_urls=[value])
     assert not endpoint_allowed(settings, value)
 
 
 @pytest.mark.parametrize("usage", [True, False], ids=["verified", "unknown"])
 async def test_endpoint_revoked_during_generation_settles_without_exposing_output(site, usage):
-    """回环服务已收到请求后撤销运营授权，确认事务只记录可核实的费用与失败状态，不能保存或交付模型正文。"""
+    """Revoke operational authorization after the loopback service receives the request.
+
+    Confirm the transaction records only verifiable cost and failure state, and saves or delivers no model
+    body text.
+    """
     client, db = site
     async with emulator() as model:
         _, base, provider = await ai_setup(client, model.base_url)
@@ -140,14 +154,21 @@ async def test_endpoint_revoked_during_generation_settles_without_exposing_outpu
 
 @pytest.mark.parametrize("adapter", ["OPENAI_COMPATIBLE", "ANTHROPIC"])
 async def test_vendor_sdk_refuses_redirect_before_second_request(adapter, caplog):
-    """本机监听器返回指向另一条本机路径的跳转，确认两种真实供应商客户端都只提交一次请求并报告跳转状态。"""
+    """A local listener returns a redirect to another local path.
+
+    Confirm that both real provider clients submit only one request and report the redirect status.
+    """
     calls = []
     outbound_ids = []
     trace_id, span_id = "a" * 32, "b" * 16
     trace = inbound_trace({"x-trace-id": trace_id, "x-cspanid": span_id}, "provider-request")
 
     async def redirect(request):
-        """记录真实 SDK 的每次请求，首个目的地返回跳转，独立目标路径用于确认客户端是否跟随重定向。"""
+        """Record every outbound request made by the real SDK.
+
+        The first destination returns a redirect, and the separate target path shows whether the client
+        follows it.
+        """
         if request.method != "POST":
             return httpx.Response(405)
         calls.append(request.url.path)
@@ -177,7 +198,11 @@ async def test_vendor_sdk_refuses_redirect_before_second_request(adapter, caplog
 
 
 async def test_provider_config_assignments_keep_public_search_url_in_sync(site):
-    """新增及更新供应商配置时，合法地址和历史遮蔽值必须与公开列表的搜索投影一致，撤销网络授权不应改变公开地址本身。"""
+    """Match valid addresses and historical masked values to the public list's search projection.
+
+    When creating and updating provider configuration, revoking network authorization must not change the
+    public address itself.
+    """
     client, _ = site
     first = "https://api.openai.com/v1"
     second = "https://api.anthropic.com/v1"
@@ -200,7 +225,11 @@ async def test_provider_config_assignments_keep_public_search_url_in_sync(site):
 
 
 async def test_malformed_legacy_config_and_price_receipt_remain_safe_to_read_and_repair(site):
-    """模拟早期记录中含凭据的旧地址，确认列表与历史收据均隐藏敏感地址，同时仍可停用、修复并读取冻结费率。"""
+    """Simulate legacy records with credential-bearing old addresses.
+
+    Confirm that lists and historical receipts both hide sensitive addresses while disable, repair, and frozen
+    rate reads still work.
+    """
     client, db = site
     async with emulator() as model:
         _, base, provider = await ai_setup(client, model.base_url)

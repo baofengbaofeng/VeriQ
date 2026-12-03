@@ -4,33 +4,36 @@ import { request } from "../../transport/api";
 
 type Schemas = PlatformComponents["schemas"];
 /**
- * 账户与导航使用的 AdminUserDTO 投影，含 systemAdmin 以决定管理入口是否可见。密码哈希永不出现在此类型。来自 /account
- * 或管理端用户列表，不包含会话令牌或密码哈希。
+ * AdminUserDTO projection used by account and navigation, including systemAdmin to decide whether the admin entry
+ * is visible. Password hashes never appear in this type. Sourced from /account or the admin user list; it contains
+ * no session tokens or password hashes.
  */
 export type User = Schemas["AdminUserDTO"];
 /**
- * 登录成功后返回的 SessionDTO，仅表示服务端已建立 Cookie 会话，不含 Workspace 列表。与 account() 结果分离。前端用
- * session() 探活；真正资料展示依赖 account() 拉取的
- * User。
+ * SessionDTO returned after a successful login; it only indicates that the server has established a Cookie
+ * session and does not include the Workspace list. Kept separate from the account() result. The frontend uses
+ * session() for liveness checks; actual profile display relies on the User fetched by account().
  */
 export type Session = Schemas["SessionDTO"];
 /**
- * * 当前账户活跃会话分页信封，包含可用的设备摘要与活动时间，不暴露 Cookie 或会话凭证。
+ * * Pagination envelope for the current account's active sessions; it includes available device summaries and
+ * * activity times, and exposes neither cookies nor session credentials.
  */
 export type AccountSessions = Schemas["AccountSessionsDTO"];
 /**
- * 管理员签发的一次性重置链接 DTO，短时有效且仅在 AdminUsers 页展示给操作者。复制后即视为已暴露给管理员；链接只短暂展示
- * 且禁止写入 localStorage。
- * 前端不得把链接写入日志或持久化到 localStorage。
+ * One-time reset link DTO issued by an administrator; valid only briefly and shown to the operator solely on the
+ * AdminUsers page. Copying it is treated as exposure to the administrator; the link is displayed only briefly.
+ * The frontend must not write the link to logs or persist it in localStorage.
  */
 export type ResetLink = Schemas["ResetLinkDTO"];
 /**
- * 系统管理员用户列表的页码与过滤查询形状，绑定 GET /admin/users 的 OpenAPI 参数。email 过滤为前缀匹配语义。
- * page/size 变更会触发 AdminUsers 重新拉取，避免跨页状态串扰。
+ * Page and filter query shape for the system administrator user list, bound to the GET /admin/users OpenAPI
+ * parameters. The email filter uses prefix-matching semantics.
+ * Changing page/size triggers an AdminUsers refetch, avoiding cross-page state bleed.
  */
 export type UserListQuery = NonNullable<PlatformPaths["/api/v1/admin/users"]["get"]["parameters"]["query"]>;
 /**
- * * 账户会话列表查询形状，绑定 GET /account/sessions，支持 page、size 和搜索。
+ * * Account session list query shape, bound to GET /account/sessions, supporting page, size, and search.
  */
 export type SessionListQuery = NonNullable<PlatformPaths["/api/v1/account/sessions"]["get"]["parameters"]["query"]>;
 

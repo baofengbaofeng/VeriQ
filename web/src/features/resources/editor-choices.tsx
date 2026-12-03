@@ -1,5 +1,6 @@
 /**
- * 同一用例或流程的选择器共享一个有修订号的私有工作副本，按字段和所在步骤查询可用项及页外选中值。
+ * Selectors within the same case or flow share one private, revisioned working copy, querying available items and
+ * out-of-page selected values by field and containing step.
  */
 import {
     createContext,
@@ -147,7 +148,8 @@ export function EditorChoices({ source, children }: { source: string; children: 
 }
 
 /**
- * 用户添加提取或切换到网络断言时才读取本步骤的第一个监听器，先前修订以及被后续操作取代的回执不会写入表单。
+ * Read the step's first listener only when the user adds an extraction or switches to a network assertion; prior
+ * revisions and receipts superseded by later operations are never written into the form.
  */
 export function useNetworkDefault(provided?: string[]) {
     const reader = useContext(Current);
@@ -202,7 +204,8 @@ export function useNetworkDefault(provided?: string[]) {
 }
 
 /**
- * 用户进入字段时才读取对应步骤的候选，焦点离开控件及其弹层后停止订阅，后续编辑不会触发该字段的查询。
+ * Read the candidates for the corresponding step only when the user enters the field; stop the subscription after
+ * focus leaves the control and its popup, and later edits do not trigger a query for that field.
  */
 export function EditorChoiceSelect({
     field,

@@ -8,8 +8,10 @@ import { decode, fail, limits, relative, sha, freeze } from "./runtime-payload-t
 import type { Ref, SourceBindingV1 } from "./runtime-payload-inputs.ts";
 
 /**
- * 生成包记录明确区分原始 Git 来源、原清单和输出清单，所有 JS 与声明文件来自本次真实 TypeScript 发射；消费者只能将输出文
- * 件当作生成材料，不能把它们倒写入 SourceBinding 冒充已存在的源码。
+ * The generated-package record explicitly separates original Git source, the original manifest,
+ * and the output manifest, and every JS and declaration file comes from this run's real TypeScript
+ * emit. Consumers may treat output files only as generated material and must not write them back
+ * into SourceBinding to impersonate pre-existing source.
  */
 export type GeneratedWorkspacePackage = Readonly<{
     name: string;
@@ -23,8 +25,10 @@ export type GeneratedWorkspacePackage = Readonly<{
 }>;
 
 /**
- * 编译宿主文件保留实际绝对路径供后续同机材料复核，区别于 SourceBinding 中相对源码根的 Ref；第三方声明、标准库和编译器实
- * 现都属于宿主观察，不能借同形摘要结构被解释为原始 Git 文件。
+ * Compiler host files retain their actual absolute paths for later same-machine material
+ * re-verification, unlike the source-root-relative Refs in SourceBinding. Third-party declarations,
+ * the standard library, and compiler implementation all belong to host observation and must not be
+ * interpreted as original Git files through a similarly shaped digest structure.
  */
 export type WorkspaceCompilerFile = Readonly<{
     absolutePath: string;
@@ -33,8 +37,10 @@ export type WorkspaceCompilerFile = Readonly<{
 }>;
 
 /**
- * 编译证据记录真实工具版本、选项、读取文件摘要和全部输出，原始源码与生成包路径保持不同根语义；它描述本次宿主操作而不扩
- * 展现有收据的来源认证强度，也不签发引擎批准或最终发行状态。
+ * Compilation evidence records the real tool version, options, digests of files read, and all
+ * outputs, and original source and generated-package paths keep distinct root semantics. It
+ * describes this run's host operation without expanding the source-authentication strength of
+ * existing receipts, and it issues neither engine approval nor final release status.
  */
 export type WorkspaceGenerationEvidence = Readonly<{
     typescriptVersion: string;
@@ -45,8 +51,10 @@ export type WorkspaceGenerationEvidence = Readonly<{
 }>;
 
 /**
- * 递归源集合先确认每个真实节点类型和路径预算，再与绑定中对应子树完全比较，遗漏的源码或资产都会失败；链接、测试目录和共
- * 享 node_modules 不会通过扫描进入生产工作区生成包。
+ * The recursive source set first confirms every real node type and path budget, then compares
+ * fully with the corresponding subtree in the binding; any missing source or asset fails. Links,
+ * test directories, and shared node_modules never enter the production workspace generated package
+ * through scanning.
  */
 async function sourceMembers(root: string, prefix: string, files: DependencyFiles): Promise<string[]> {
     const output: string[] = [];
@@ -66,9 +74,10 @@ async function sourceMembers(root: string, prefix: string, files: DependencyFile
 }
 
 /**
- * 包 exports 保留原有条件与全部子路径，只把指向已发射 TypeScript 模块的字符串转换为对应 JavaScript；schemas 通配符和其
- * 它资产路径逐字保留，不能用只有点入口的简化清单丢掉 contracts
- * 的 openapi 或 schema 导出。
+ * Package exports preserve the original conditions and all subpaths, converting only strings that
+ * point at emitted TypeScript modules into the corresponding JavaScript. The schemas wildcard and
+ * other asset paths are kept verbatim; a simplified manifest with only dot entries must not drop
+ * contracts' openapi or schema exports.
  */
 function emittedExports(value: unknown): unknown {
     if (typeof value === "string") return value.replace(/(?<!\.d)\.ts$/, ".js");
@@ -80,9 +89,10 @@ function emittedExports(value: unknown): unknown {
 }
 
 /**
- * 生产工作区使用仓库已声明 TypeScript API 发射 contracts 与 SDK 的真实 JS 和声明文件，并保存全部原清单与资产；引擎
- * compiler 的 TS 归档与显式 tsx 调用完全由既有引擎生产器负责
- * ，此函数不安装全局加载器。
+ * The production workspace uses the repository's declared TypeScript API to emit real JS and
+ * declaration files for contracts and the SDK, preserving every original manifest and asset. The
+ * engine compiler's TS archive and explicit tsx invocation are entirely owned by the existing
+ * engine producer, and this function installs no global loader.
  */
 export async function materializeRuntimeWorkspacePackages(
     options: Readonly<{
@@ -154,8 +164,10 @@ export async function materializeRuntimeWorkspacePackages(
         rootDir: join(sourceRoot, "packages"),
         typeRoots: [join(sourceRoot, "packages/runner-sdk/node_modules/@types")],
     };
-    // 编译器的同步宿主只记录已实际读取的字节，读取来源包时必须存在独立绑定；第三方声明和 TypeScript 标准库也保留摘要，
-    // 后续验证可识别真实宿主工具输入而不会误称它们是 Git 原源码。
+    // The compiler's synchronous host records only bytes actually read, and an independent binding
+    // must exist when reading a source package. Third-party declarations and the TypeScript standard
+    // library also keep digests, so later verification can identify real host tool input without
+    // falsely calling them original Git source.
     const host = ts.createCompilerHost(compilerOptions);
     const originalRead = host.readFile.bind(host);
     const compilerReads = new Map<string, WorkspaceCompilerFile>();
@@ -236,8 +248,10 @@ export async function materializeRuntimeWorkspacePackages(
             files: outputRefs,
         });
     }
-    // emit 结束后重新持有编译器实际读取的全部源文件、声明和工具文件，避免同步读取记录在等待写出之后失效；文本输入要求
-    // UTF8 原字节一致，带 BOM 或编码变化不能通过 TypeScript 的解码宽容掩盖。
+    // After emit, all source, declaration, and tool files actually read by the compiler are re-held,
+    // so synchronous read records do not go stale after waiting for output. Text input requires
+    // identical raw UTF8 bytes, and a BOM or encoding change must not be masked by TypeScript's
+    // decoding leniency.
     for (const ref of compilerReads.values()) {
         const bytes = await files.read(ref.absolutePath, limits.javascript);
         if (bytes.length !== ref.sizeBytes || sha(bytes) !== ref.sha256) fail("PAYLOAD_SOURCE_CHANGED");

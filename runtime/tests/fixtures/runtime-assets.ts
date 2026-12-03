@@ -10,8 +10,10 @@ import type { Ref } from "../../scripts/runtime-payload-inputs.ts";
 import { tarBytes, zipBytes } from "./runtime-payload-archives.ts";
 
 /**
- * 微型夹具只为真实扫描器和流校验器提供可独立计算的普通字节，从不将它们伪装成固定官方归档；来源清单始终读取真实十九个宿
- * 主文件并复制其原字节，测试不会改动仓库源码或官方摘要。
+ * The miniature fixture provides independently computable ordinary bytes only to the real scanner and stream
+ * verifier, never passing them off as the fixed official archive; the source manifest always reads the real
+ * nineteen host files and copies their original bytes, and the test does not modify repository source or official
+ * digests.
  */
 export function fact(path: string, bytes: Uint8Array): Ref {
     return {
@@ -21,8 +23,9 @@ export function fact(path: string, bytes: Uint8Array): Ref {
     };
 }
 /**
- * 每个测试独占两个互不覆盖的私有目录，源清单及证据都使用真实六百权限普通文件；finally 只清除本次夹具的目录，未知事务资
- * 源必须先由测试明确结束后才能进入夹具收尾。
+ * Each test exclusively owns two non-overlapping private directories, and the source manifest and evidence both
+ * use real regular files with 0600 permissions; finally clears only this fixture's directories, and an unknown
+ * transaction resource must be explicitly ended by the test before fixture finalization can begin.
  */
 export async function assetsFixture<T>(
     run: (value: {
@@ -72,8 +75,9 @@ export async function assetsFixture<T>(
     }
 }
 /**
- * 两种归档均由已锁 tar 编码器及成熟 Python zipfile 生成真实压缩体，Framework 和外部链接特意同时存在以检验候选分类；归
- * 档成员不会被落地提取或作为 Node、Chrome 及其它目标程序执行。
+ * Both archives use the locked tar encoder and mature Python zipfile to generate real compressed bodies; a
+ * Framework and an external link are deliberately both present to test candidate classification; archive members
+ * are never extracted to disk or executed as Node, Chrome, or other target programs.
  */
 export function tinyAssets(arch: "x64" | "arm64" = "x64") {
     const nodeTop = `node-v24.22.1-darwin-${arch}`,
@@ -97,9 +101,10 @@ export function tinyAssets(arch: "x64" | "arm64" = "x64") {
 }
 
 /**
- * 工作流回归通过已锁开发环境中的成熟 PyYAML 读取实际提交的 YAML，而不是另写解析器或复制生产收集算法；缓存固定在测试自
- * 有目录并显式 offline/no-sync，不安装依赖，也不将 Python 变成资产工具运行时
- * 的产品依赖。
+ * Workflow regression uses the mature PyYAML in the locked development environment to read the actually committed
+ * YAML, rather than writing another parser or copying the production collection algorithm; the cache is fixed in a
+ * test-owned directory with explicit offline/no-sync, installs no dependencies, and does not turn Python into a
+ * product dependency of the asset tool runtime.
  */
 export function assetWorkflowSteps(cacheRoot: string): readonly Record<string, unknown>[] {
     const project = fileURLToPath(new URL("../../../srv", import.meta.url));
@@ -128,8 +133,10 @@ export function assetWorkflowSteps(cacheRoot: string): readonly Record<string, u
 }
 
 /**
- * 收集器夹具明确标为合成输入，只描述失败分支所需的完整协议字节及来源引用，不执行工具或生成原生成功回执。
- * 进程日志均带 SYNTHETIC 标记，源码引用绑定真实只读宿主字节，失败状态不能解释为官方资产或平台验收。
+ * The collector fixture is explicitly marked as synthetic input and describes only the complete protocol bytes and
+ * source references needed by the failure branch; it executes no tool and generates no native success receipt.
+ * Process logs carry a SYNTHETIC marker, source references bind real read-only host bytes, and a failure state
+ * cannot be interpreted as official asset or platform acceptance.
  */
 export async function syntheticCollectorEvidence(root: string, observerFailed = false) {
     const workspace = join(root, "synthetic-checkout");
@@ -149,7 +156,8 @@ export async function syntheticCollectorEvidence(root: string, observerFailed = 
         files[path] = Buffer.from(JSON.stringify(value));
     };
     const processRefs: Ref[] = [];
-    // 两个被绑定文件沿用真实仓库原字节与摘要，夹具只增加收集输入，不能替换永久进程测试或扩大源码库存。
+    // The two bound files reuse the real repository's original bytes and digests; the fixture only adds
+    // collection input and must not replace the permanent process test or expand the source inventory.
     for (const [index, path] of [
         "runtime/scripts/runtime-assets-ci-process.mjs",
         "runtime/tests/runtime-assets-ci-process.test.mjs",
@@ -232,7 +240,8 @@ export async function syntheticCollectorEvidence(root: string, observerFailed = 
     };
     json("ci-process/observe-executions.json", [acquire, observerFailed ? null : observe]);
     if (observerFailed) {
-        // 已有失败步骤必须保留原始字节，后续阶段用明确未准入记录结束，不能将观察失败改写成成功执行结果。
+        // An existing failed step must retain its original bytes, and later stages end with an explicit
+        // not-admitted record; an observation failure must not be rewritten as a successful execution result.
         json("bootstrap/execution.json", {
             ...completed,
             step: "BOOTSTRAP",
@@ -249,7 +258,8 @@ export async function syntheticCollectorEvidence(root: string, observerFailed = 
             cwd: null,
         });
     } else {
-        // 完整收集使用显式失败的 bootstrap 分支，故只需失败诊断，不制造成员树、成功回执或可执行布局证明。
+        // Full collection uses an explicitly failing bootstrap branch, so only failure diagnostics are needed; it
+        // produces no member tree, success receipt, or executable layout proof.
         const producerRefs: Ref[] = [];
         for (const path of [
             "runtime/scripts/runtime-node-bootstrap.ts",
@@ -361,8 +371,10 @@ d61a585824e5504e1dfa0ceb7ad6981176f59531500303a97b790ccfe248a2c1  win-x64/node_p
 `;
 
 /**
- * 已保存的官方校验文本以完整三千一百七十一原字节进入提交夹具，调用者每次获得独立可变副本而不会污染下一次核验；此材料只
- * 支持固定 HTTPS 文本一致性测试，不提供发布签名、目标归档正文或任何网络获取行为。
+ * The saved official checksum text enters the commit fixture as the complete original 3,171 bytes, and each caller
+ * receives an independent mutable copy so the next verification is not polluted; this material supports only fixed
+ * HTTPS text consistency tests and provides no release signature, target archive body, or any network retrieval
+ * behavior.
  */
 export function officialNodeChecksumFixture(): Buffer {
     return Buffer.from(officialChecksumText, "ascii");

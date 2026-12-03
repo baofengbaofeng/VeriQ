@@ -1,4 +1,8 @@
-"""来自私有轮次的表单请求在验证员工、空间与领域权限后随业务事务保存精简回执，普通请求不关联对话。"""
+"""Form requests from private turns save a lean receipt with the business transaction.
+
+The employee, workspace, and domain permissions are verified; ordinary requests are not linked to a
+conversation.
+"""
 
 import re
 from datetime import datetime
@@ -24,7 +28,11 @@ def form_receipt_dto(
     *,
     for_model: bool = False,
 ) -> dict[str, Any]:
-    """生成轮次的业务回执投影，模型上下文仅对特定表单保留目标编号与修订，员工历史保留回执身份。"""
+    """Generate the turn's business receipt projection.
+
+    Model context keeps the target ID and revision only for specific forms, while employee history
+    keeps the receipt identity.
+    """
     item: dict[str, Any] = {
         "action": action,
         "capability": capability,

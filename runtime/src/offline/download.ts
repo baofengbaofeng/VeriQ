@@ -1,5 +1,6 @@
 /**
- * 本文件仅从精确 Origin 以 Bearer 拉取离线包：禁止重定向与 Cookie：并限制流式下载体积上限（download）。
+ * This file fetches an offline bundle only from the exact Origin with Bearer, forbids redirects and cookies, and bounds
+ * the streaming download size (download).
  */
 
 import { diagnosticFetch } from "../diagnostics/log.ts";
@@ -8,8 +9,9 @@ import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { controlOrigin, type DeviceConfig } from "../agent/enrollment.ts";
 /**
- * 历史函数 downloadBundle 向已登记控制 Origin 发起 Bearer 下载，仅限制体积；签名与内容哈希须由 verifyBundle 校验。
- * 失败时不留下半截归档，当前发行不开放历史下载操作。
+ * The legacy function downloadBundle issues a Bearer download to the registered control Origin and only limits the
+ * size; the signature and content hash must be verified by verifyBundle. On failure it leaves no half-written archive,
+ * and the current release does not expose the legacy download operation.
  */
 export async function downloadBundle(
     config: DeviceConfig,
@@ -47,7 +49,8 @@ export async function downloadBundle(
         await fd.sync();
         await fd.close();
         fd = undefined;
-        // 可信宿主提供最终路径，下载文件同步后才创建同目录硬链接，目标名称已存在时会失败而不会覆盖原文件。
+        // The trusted host provides the final path; the same-directory hard link is created only after the downloaded
+        // file is synced, and an existing target name fails rather than overwriting the original file.
         const { link } = await import("node:fs/promises");
         await link(temporary, destination);
         await unlink(temporary);

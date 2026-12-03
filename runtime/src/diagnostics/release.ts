@@ -4,8 +4,9 @@ import type { RuntimeDistribution } from "../distribution/runtime.ts";
 import { doctor } from "./doctor.ts";
 
 /**
- * CLI、云端与桌面使用同一发行自检流程，必须先完整装载选定引擎才向已有浏览器探测提供组件版本；只有所有实际检查成功才申
- * 报库存 engineVersion，不能把 SDK 包号当成运行发行身份。
+ * The CLI, cloud, and desktop use the same release self-check flow and must fully load the selected engine before
+ * providing component versions to the existing browser probe; the inventory engineVersion is reported only after all
+ * actual checks succeed, and an SDK package number cannot be treated as the running release identity.
  */
 export async function diagnoseRelease(options: {
     engineDirectory: string;
@@ -15,9 +16,11 @@ export async function diagnoseRelease(options: {
     server?: string;
     signal?: AbortSignal;
     /**
-     * Mac 发行诊断必须显式借用原始库存对象和真实观察器能力，不能通过版本文本推断可执行平台；该上下文只改变已核安装路径
-     * 的自检分支，来源批准及签名安装仍由外层发行任务负责。
-     * 其它平台保留既有行为，未提供上下文的 Darwin 仍按旧路径失败关闭。
+     * Mac release diagnostics must explicitly borrow the original inventory object and the real observer capability,
+     * and cannot infer an executable platform from version text; this context only changes the self-check branch of
+     * already verified installation paths, and source approval and signed installation remain the responsibility of the
+     * outer release job.
+     * Other platforms keep the existing behavior, and Darwin without the context still fails closed along the old path.
      */
     runtime?: RuntimeDistribution;
     darwinSource?: import("../execution/darwin-source.ts").DarwinSourceCapability;

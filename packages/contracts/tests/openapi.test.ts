@@ -5,7 +5,8 @@ import { expect, test } from "vitest";
 
 test("OpenAPI source remains strict JSON with the same YAML document values", async () => {
     /**
-     * 共享源文件还由服务端标准库直接读取，严格解析并比较完整对象可阻止格式化引入只被宽松解析器接受的语法。
+     * The shared source file is also read directly by the server standard library; strict parsing and comparing the
+     * full object prevents formatting from introducing syntax accepted only by lenient parsers.
      */
     const source = new URL("../openapi/platform.yaml", import.meta.url);
     const document = JSON.parse(await readFile(source, "utf8"));
@@ -46,7 +47,8 @@ test("validation receipts are retrievable through authorized job results", async
     const api = await SwaggerParser.validate(fileURLToPath(new URL("../openapi/platform.yaml", import.meta.url)));
     const operation = api.paths!["/api/v1/workspaces/{workspaceId}/jobs/{jobId}/validation-receipt"]?.get;
     expect(operation).toBeDefined();
-    // 当前回执读取只接受员工会话授权，自动化身份尚未实现，契约不得提前声明能够使用服务令牌读取。
+    // The current receipt read accepts only employee session authorization; automated identities are not yet
+    // implemented, so the contract must not declare in advance that service tokens can read it.
     expect(operation!.security).toEqual([{ WebSession: [] }, { EmployeeOAuth: ["veriq:employee"] }]);
     expect(operation!.responses).toHaveProperty("200");
     expect(operation!.responses).toHaveProperty("409");

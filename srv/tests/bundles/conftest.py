@@ -1,4 +1,7 @@
-"""历史包元数据与报告读取复用真实生产 ASGI 夹具，测试在隔离数据库中预置已保存的业务事实。"""
+"""Bundle metadata and report reads reuse the real production ASGI fixture.
+
+Tests preseed saved business facts in an isolated database.
+"""
 
 import runpy
 import sys

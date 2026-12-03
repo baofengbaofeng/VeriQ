@@ -1,4 +1,7 @@
-"""从私有会话读取轮次历史，持有安装锁结算过期预算，并按当前工作区领域权限装配表单及历史回执。"""
+"""Read turn history from private sessions and settle expired budgets under the installation lock.
+
+Forms and history receipts are assembled by current workspace domain permissions.
+"""
 
 from collections.abc import Callable
 from typing import Any
@@ -65,14 +68,22 @@ def _visible_turns(
 
 
 class AgentTurnHistory(NativeAPIView):
-    """历史查询与模型结算共用安装锁，授权后可在同一事务回收过期轮次并返回经过领域权限裁剪的结果。"""
+    """History queries and model settlement share the installation lock.
+
+    After authorization, expired turns can be reclaimed in the same transaction and results trimmed
+    by domain permissions.
+    """
 
     lock_installation_on_read = True
 
     def get(
         self, request: Request, workspace_id: str, session_id: str, turn_id: str | None = None
     ) -> Response:
-        """校验私有会话归属并封存过期轮次，读取单条记录或在数据库内搜索分页，再按当前权限投影回执。"""
+        """Verify private session ownership and seal expired turns.
+
+        Read a single record, or search and page in the database, then project receipts by current
+        permissions.
+        """
         session = owned_agent_session(request, workspace_id, session_id)
         state = native_state(request)
         expire_turn(state.alias, session, state.actor)
@@ -109,6 +120,9 @@ class AgentTurnHistory(NativeAPIView):
 
 
 def agent_history_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """将轮次详情和历史目录绑定到同一生产读取视图，保留嵌套工作区与会话参数和统一结算边界。"""
+    """Bind turn details and the history directory to the same production read view.
+
+    Nested workspace and session parameters and the unified settlement boundary are preserved.
+    """
     view = AgentTurnHistory.as_view()
     return {("agent-turn", "GET"): view, ("agent-turns", "GET"): view}

@@ -1,12 +1,14 @@
 /**
- * 工作区列表的单值筛选共用成员页的行内标签、紧凑触发器和跨层菜单，避免不同标签页各自维护筛选尺寸。
+ * Single-value filters in workspace lists share the member page's inline label, compact trigger, and cross-layer
+ * menu, so different tabs do not each maintain their own filter sizing.
  */
 import { useId } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Button, Field } from "../../components";
 
 /**
- * 调用方持有筛选值和翻译后的选项。可见标签标识筛选类别，当前选择通过按钮文字和可访问描述同步更新。
+ * The caller owns the filter value and translated options. The visible label identifies the filter category, and
+ * the current selection updates in sync through the button text and accessible description.
  */
 export function ChoiceFilter({
     label,
@@ -80,7 +82,8 @@ export function ChoiceFilter({
 }
 
 /**
- * 单选和多选筛选使用相同尺寸的箭头，图标不参与按钮名称计算，避免读屏重复朗读可展开的信息。
+ * Single-select and multi-select filters use the same-sized chevron, and the icon does not participate in computing
+ * the button name, avoiding screen readers announcing the expandable state twice.
  */
 export function FilterChevron() {
     return (

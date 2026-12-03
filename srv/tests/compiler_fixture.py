@@ -1,4 +1,7 @@
-"""在测试工作目录构造已批准的编译器发行、摘要和版本探测程序，供设备及 Worker 用例共享。"""
+"""Build an approved compiler release, digests, and version-probe program in the test working directory.
+
+Device and Worker test cases share the resulting fixtures.
+"""
 
 from hashlib import sha256
 
@@ -16,12 +19,19 @@ _ENGINE_IDENTITY = {
 
 
 def descriptor(path, content):
-    """按实际二进制构造测试描述符，修改一个文件后可以独立验证长度和散列是否仍受编译结果约束。"""
+    """Construct a test descriptor from the actual binary.
+
+    After changing one file, independently verify whether its length and hash are still
+    constrained by the compilation result.
+    """
     return {"path": path, "sizeBytes": len(content), "sha256": sha256(content).hexdigest()}
 
 
 def compiler_settings(tmp_path, version="0.1.0"):
-    """建立可通过批准库存校验的临时发行与工具目录，用只回答版本探测的程序检验空闲槽的运行状态。"""
+    """Create a temporary release and tool directory that passes approved-inventory validation.
+
+    Use a program that only answers version probes to inspect the idle-slot runtime state.
+    """
     inventory = tmp_path / "inventory.json"
     fixed = ("package.json", "package-lock.json", "dependencies.json", "engine/compiler.tgz")
     files = []
@@ -56,7 +66,10 @@ def compiler_settings(tmp_path, version="0.1.0"):
 
 
 def claim_in_worker(settings, ready):
-    """在新进程打开独立真实数据库连接并登记一次 Worker 领取，退出前归还进程持有的数据库资源。"""
+    """Open an independent real database connection in a new process and register one Worker claim.
+
+    Return the database resources held by the process before exiting.
+    """
     import asyncio
     import os
 

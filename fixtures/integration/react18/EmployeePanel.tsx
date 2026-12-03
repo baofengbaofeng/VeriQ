@@ -6,8 +6,9 @@ import DOMPurify from "dompurify";
 import { VeriqButton } from "./VeriqButton";
 
 /**
- * 持久化记录只包含公开业务标识和展示名称，测试行键使用服务端 id，不使用数组位置、姓名或任何认证 token；React key 与
- * DOM recordKey 同时设置但承担不同职责。
+ * Persisted records contain only public business identifiers and display names; test row keys use the server id, never
+ * the array position, the name, or any authentication token. React key and DOM recordKey are both set but serve
+ * different purposes.
  */
 export interface Employee {
     id: string;
@@ -15,10 +16,12 @@ export interface Employee {
 }
 
 async function employees(code: string, signal: AbortSignal): Promise<Employee[]> {
-    // 查询遵守当前正常应用会话，不从组件属性接收高权限 fixture token；AbortSignal 交给 fetch，旧数据范围卸载时可以取消
-    // 请求，避免旧响应覆盖新的业务范围。Query key 同时包含 code，
-    // 使每个独立夹具的缓存隔离，不共享上一轮测试记录。失败仅抛固定诊断，原始请求头、业务响应和会话 Cookie
-    // 不进入异常文本。示例结果来自真正 HTTP GET，页面不会把 mutation 参数伪装成持久化数据。
+    // The query uses the current normal application session and never accepts a high-privilege fixture token from
+    // component props; AbortSignal is passed to fetch so a request can be cancelled when the old data scope unmounts,
+    // preventing stale responses from overwriting a new business scope. The query key also includes code, isolating the
+    // cache of each independent fixture so it never shares records from a previous test round. Failures throw only a
+    // fixed diagnostic; raw request headers, business responses, and session cookies never enter exception text.
+    // Example results come from a real HTTP GET, and the page never disguises mutation parameters as persisted data.
     const response = await fetch(`/employees?${new URLSearchParams({ code })}`, { signal });
     if (!response.ok) throw new Error("Employee query failed");
     const body: { items: Employee[] } = await response.json();
@@ -26,11 +29,14 @@ async function employees(code: string, signal: AbortSignal): Promise<Employee[]>
 }
 
 /**
- * 该集成组件接收公开夹具 code 与普通富文本说明，由应用提供 QueryClientProvider 和 i18nextProvider；code
- * 仅关联受控数据，不包含清理令牌，所有网络请求走正常业务会话。
- * 示例文件用于接入现有 Vite6/Tailwind3 项目，不创建第二套前端包或锁文件。
- * descriptionHtml 是不可信展示内容，清洗后仍放在固定业务锚点内。
- * 实际测试环境的语言和时区由发布环境固定，组件不偷偷修改全局设置。
+ * This integration component receives a public fixture code and ordinary rich-text description, with
+ * QueryClientProvider and i18nextProvider supplied by the application; code only associates controlled data and
+ * contains no cleanup token, and all network requests use the normal business session.
+ * The example file integrates with an existing Vite 6 / Tailwind 3 project and creates no second frontend package or
+ * lock file.
+ * descriptionHtml is untrusted display content and stays inside a fixed business anchor after sanitization.
+ * The language and time zone of the actual test environment are fixed by the release environment; the component never
+ * secretly changes global settings.
  */
 export function EmployeePanel({
     code,
@@ -58,11 +64,15 @@ export function EmployeePanel({
             return response.json() as Promise<{ id: string; status: string }>;
         },
         onSuccess: async () => {
-            // 保存成功后等待当前夹具范围的真实 GET 更新，表格不提前插入尚未读取的乐观行；成功提示只表达写接口结果，
-            // 持久化验收还必须刷新和检查服务端记录。
-            // mutation 禁止自动重试，连接丢失时保留结果未知，不再重复提交业务副作用。
-            // invalidateQueries 使用精确 key，后台其它夹具查询不会冒充本次业务关联请求。
-            // 网络观察器仍应匹配 method、path 和 code，不能仅凭 GET 出现就判断保存完成。
+            // After a successful save, wait for a real GET scoped to the current fixture to update the table; no
+            // optimistic row that has not yet been read is inserted early. The success notice only expresses the write
+            // interface result; persistence acceptance must still refresh and check the server record.
+            // The mutation disables automatic retries, keeping the result unknown when the connection drops rather than
+            // resubmitting the business side effect.
+            // invalidateQueries uses an exact key, so other background fixture queries cannot pose as this business
+            // request.
+            // A network observer should still match method, path, and code and must not judge a save complete merely
+            // because a GET appeared.
             await cache.invalidateQueries({ queryKey: ["employee", code], exact: true });
         },
     });

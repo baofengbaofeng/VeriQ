@@ -1,4 +1,7 @@
-"""PowerShell 注释验收只调用固定官方 Parser API，使用真实输入证明字符串边界与拒绝合同，任何待测语句都不得执行。"""
+"""PowerShell comment acceptance calls only the pinned official Parser API.
+
+It uses real input to prove string boundaries and rejection contracts, and no statement under test may execute.
+"""
 
 import importlib
 import hashlib
@@ -20,13 +23,19 @@ BLOCKS = importlib.import_module("comment_blocks")
 
 
 def syntax() -> Any:
-    """延迟读取正式注释接口，让尚未提供的 PowerShell 适配能力产生真实红测而不依赖测试替身实现语法判断。"""
+    """Read the official comment interface lazily so missing PowerShell adapter capability produces a real red test.
+
+    Grammar decisions do not depend on test doubles.
+    """
     return importlib.import_module("comment_syntax")
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 def test_official_powershell_parser_keeps_real_ranges(newline: str) -> None:
-    """官方语法必须区分普通字符串与双种 here-string，中文和补充字符之后的范围仍精确对应未归一化原文。"""
+    """Official syntax must distinguish plain strings from both here-string forms.
+
+    Ranges after Chinese and supplementary characters still correspond exactly to the unnormalized original text.
+    """
     source = newline.join(
         [
             '$x = "😀#伪 <#伪#>" #真实中文😀',
@@ -69,7 +78,10 @@ def test_official_powershell_parser_keeps_real_ranges(newline: str) -> None:
     ],
 )
 def test_real_invalid_powershell_rejects_entire_file(source: str) -> None:
-    """真实官方解析错误须拒绝整份结果，即使错误之前已经有可用注释，也不能生成部分注释或暴露待测源码文字。"""
+    """A real official parse error must reject the entire result.
+
+    Even if usable comments precede the error, partial comments must not be produced or source text under test exposed.
+    """
     with pytest.raises(syntax().CommentSyntaxError) as error:
         syntax().comment_ranges(source.encode(), "powershell", "bad\n" + "x" * 300)
     assert "未闭合" not in str(error.value)
@@ -78,7 +90,10 @@ def test_real_invalid_powershell_rejects_entire_file(source: str) -> None:
 
 
 def test_powershell_parse_api_does_not_execute_side_effects(tmp_path: Path) -> None:
-    """含写文件和主动抛异常的合法语句只能作为解析数据，任何执行入口替代 Parser API 都必须被本例发现并阻断。"""
+    """Legal statements that write files or throw deliberately are only parse data.
+
+    Any execution entry point replacing the Parser API must be caught and blocked by this case.
+    """
     target = tmp_path / "must-not-exist.txt"
     source = f"Set-Content -LiteralPath '{target}' -Value 'unexpected'\nthrow 'do not run'\n#真实"
     assert [
@@ -99,11 +114,18 @@ def test_powershell_parse_api_does_not_execute_side_effects(tmp_path: Path) -> N
 def test_powershell_invalid_input_is_rejected_before_tool(
     source: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """非法编码、零字节和超量输入在接触运行时前拒绝，输入保护不能等到第三方解析之后再凭碰巧出现的错误生效。"""
+    """Invalid encoding, NUL bytes, and oversized input are rejected before touching the runtime.
+
+    Input protection must not wait for the third-party parser and rely on an incidental error.
+    """
     adapter = importlib.import_module("comment_powershell")
 
     def forbidden() -> str:
-        """工具构造在非法输入测试中不可达，若保护顺序退化须直接报测试失败以防工具状态掩盖真正的输入保护缺失。"""
+        """Tool construction is unreachable in invalid-input tests.
+
+        If protection ordering regresses, fail the test directly so tool state does not mask a real
+        input-protection gap.
+        """
         pytest.fail("runtime reached for invalid input")
 
     monkeypatch.setattr(adapter, "runtime_path", forbidden)
@@ -114,7 +136,10 @@ def test_powershell_invalid_input_is_rejected_before_tool(
 def test_powershell_runtime_unavailable_is_not_empty_success(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """显式配置缺失工具时必须失败关闭，不能回退到缓存或系统工具使错误配置得到与可用运行时相同的成功结果。"""
+    """When the explicit configuration points to a missing tool, the result must fail closed.
+
+    It must not fall back to cache or system tools, giving a misconfiguration the same success as a usable runtime.
+    """
     monkeypatch.setenv("VERIQ_POWERSHELL_PATH", str(tmp_path / "missing-pwsh"))
     with pytest.raises(syntax().CommentSyntaxError, match="runtime unavailable"):
         syntax().comment_ranges(b"#real", "powershell", "a.ps1")
@@ -123,7 +148,11 @@ def test_powershell_runtime_unavailable_is_not_empty_success(
 def test_powershell_valid_json_cannot_hide_protocol_faults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """受控回包须绑定输入和真实范围，版本漂移、诊断、重复字段、代理中位、重叠或伪原文均不能靠合法 JSON 放行。"""
+    """A controlled reply must bind to the input and real ranges.
+
+    Version drift, diagnostics, duplicate fields, surrogate midpoints, overlaps, or fake original text must not
+    pass on legal JSON alone.
+    """
     adapter = importlib.import_module("comment_powershell")
     source = "'😀';#真实".encode()
     valid: dict[str, Any] = {
@@ -138,7 +167,8 @@ def test_powershell_valid_json_cannot_hide_protocol_faults(
         "errorCount": 0,
         "comments": [[5, 8, "#真实"]],
     }
-    # 独立给出补充字符坐标和长度预期，避免把实现的坐标算法抄入协议故障测试而掩盖同源偏移错误。
+    # Independently state supplementary-character coordinates and length expectations, avoiding copying the
+    # implementation's coordinate algorithm into protocol-fault tests and masking same-origin offset errors.
     monkeypatch.setattr(adapter, "runtime_path", lambda: "/trusted/pwsh")
     monkeypatch.setattr(adapter, "_run", lambda _runtime, _source: json.dumps(valid).encode())
     assert syntax().comment_ranges(source, "powershell", "a.ps1")[0]["text"] == "#真实"
@@ -177,7 +207,11 @@ def test_powershell_valid_json_cannot_hide_protocol_faults(
 
 
 def test_powershell_audit_and_block_consumer_keep_denominator(tmp_path: Path) -> None:
-    """真实消费者须接入 PowerShell 而保留原生阻断；空块和空行不计正文，字符串内标记及未注释代码始终进入代码分母。"""
+    """Real consumers must include PowerShell while keeping native blocking.
+
+    Empty blocks and empty lines do not count as body; markers inside strings and uncommented code always enter
+    the code denominator.
+    """
 
     root = tmp_path / "repo"
     root.mkdir()
@@ -201,7 +235,11 @@ def test_powershell_audit_and_block_consumer_keep_denominator(tmp_path: Path) ->
 
 
 def test_actual_windows_powershell_uses_both_consumers(tmp_path: Path) -> None:
-    """本轮 Windows 独立脚本必须经正式适配生成区间并完成块工具处理，不能用排除路径或把代码藏入配置规避源码审计。"""
+    """This round's Windows standalone script must generate ranges through official adaptation.
+
+    It must complete block-tool processing and must not use exclusion paths or hide code in configuration to
+    evade source audit.
+    """
 
     path = Path(".github/scripts/windows-native-user.ps1")
     assert path.is_file()
@@ -216,7 +254,10 @@ def test_actual_windows_powershell_uses_both_consumers(tmp_path: Path) -> None:
 
 
 def test_powershell_process_timeout_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """真实运行时启动超出明确预算时须被终止并给出固定错误类别，不能返回空注释也不能把超时误报为成功解析的结果。"""
+    """A real runtime startup exceeding the explicit budget must be terminated with a fixed error category.
+
+    It must not return empty comments or misreport a timeout as a successful parse result.
+    """
     adapter = importlib.import_module("comment_powershell")
     monkeypatch.setattr(adapter, "TIMEOUT_SECONDS", 0.001)
     with pytest.raises(syntax().CommentSyntaxError, match="parser timeout"):
@@ -226,7 +267,11 @@ def test_powershell_process_timeout_is_bounded(monkeypatch: pytest.MonkeyPatch) 
 def test_powershell_process_output_budget_is_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """真实运行时输出超限时必须终止且整份拒绝，进程输出预算与 JSON 解码前的回包预算均不能被合法输入产生的大回包绕过。"""
+    """Oversized real runtime output must terminate the process and reject everything.
+
+    Neither the process output budget nor the pre-JSON-decode reply budget may be bypassed by a large reply from
+    legal input.
+    """
     adapter = importlib.import_module("comment_powershell")
     monkeypatch.setattr(adapter, "MAX_OUTPUT_BYTES", 128)
     with pytest.raises(syntax().CommentSyntaxError, match="output budget"):
@@ -250,13 +295,20 @@ def test_powershell_process_output_budget_is_bounded(
 def test_powershell_raw_boundaries_and_protocol_text_remain_data(
     source: bytes, expected: list[str]
 ) -> None:
-    """空输入与伪回包注释保持原字节身份和坐标，未经批准的 requires 和解释器标记仍按普通注释规则交给质量审计。"""
+    """Empty input and pseudo-reply comments keep their original byte identity and coordinates.
+
+    Unapproved requires and interpreter markers are still handed to quality audit under ordinary comment rules.
+    """
     spans = syntax().comment_ranges(source, "powershell", "a.ps1")
     assert [span["text"] for span in spans] == expected
 
 
 def test_powershell_consumer_uses_actual_nonempty_body(tmp_path: Path) -> None:
-    """PowerShell 正文标点本身也属于非空说明，块分隔符不能被计入正文，独立代码行与字符串中的伪说明继续增加代码分母。"""
+    """PowerShell body punctuation itself also counts as a non-empty explanation.
+
+    Block delimiters must not count as body, while standalone code lines and pseudo-explanations inside strings keep
+    increasing the code denominator.
+    """
 
     root = tmp_path / "repo"
     root.mkdir()
@@ -270,7 +322,10 @@ def test_powershell_consumer_uses_actual_nonempty_body(tmp_path: Path) -> None:
 def test_powershell_tool_discovery_preserves_explicit_and_cache_priority(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """工具发现仅按显式配置、项目固定版本缓存和系统路径依次选择，缺失显式工具不能悄悄回退，完全缺失也必须明确失败。"""
+    """Tool discovery selects only from explicit configuration, the pinned-version cache, and the system path.
+
+    A missing explicit tool must not silently fall back, and total absence must fail explicitly.
+    """
     adapter = importlib.import_module("comment_powershell")
     monkeypatch.setattr(adapter, "__file__", str(tmp_path / "scripts/comment_powershell.py"))
     monkeypatch.setattr(adapter.platform, "machine", lambda: "x86_64")
@@ -310,7 +365,11 @@ def test_powershell_tool_discovery_preserves_explicit_and_cache_priority(
 def test_powershell_expandable_string_subexpression_uses_official_nested_tokens(
     source: str, expected: list[str]
 ) -> None:
-    """可展开字符串的子表达式含真实语法，官方嵌套 token 的注释须与外部说明一并计数，普通字符串内容仍保持数据身份。"""
+    """Expandable-string subexpressions contain real syntax.
+
+    Comments from official nested tokens must be counted together with external explanations, while plain string content
+    keeps its data identity.
+    """
     spans = syntax().comment_ranges(source.encode(), "powershell", "nested.ps1")
     assert [span["text"] for span in spans] == expected
 
@@ -321,7 +380,10 @@ repository_fixture = SUPPORT.repository_fixture
 def test_powershell_missing_tool_cli_emits_no_partial_report(
     repository: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """真实审计进程遇到缺失 PowerShell 工具须拒绝整份报告，即便此前的 Python 文件已计量成功也不能发布部分覆盖结果。"""
+    """When the real audit process encounters a missing PowerShell tool, it must reject the entire report.
+
+    Even if earlier Python files were counted successfully, a partial coverage result must not be published.
+    """
     (repository / "a.py").write_bytes(b"x = 1\n")
     (repository / "b.ps1").write_bytes(b"#real\nWrite-Host 1\n")
     monkeypatch.setenv("VERIQ_POWERSHELL_PATH", str(tmp_path / "missing-pwsh"))
@@ -334,7 +396,11 @@ def test_powershell_missing_tool_cli_emits_no_partial_report(
 
 
 def test_powershell_using_module_parse_does_not_execute_module(tmp_path: Path) -> None:
-    """官方解析入口处理 using module 时也不得执行被引用模块，模块内写文件语句只作为辅助反例用于发现任何运行入口替换。"""
+    """When the official parse entry handles using module, it must not execute the referenced module.
+
+    File-writing statements inside the module serve only as auxiliary counterexamples to detect an
+    execution-entry replacement.
+    """
     marker = tmp_path / "side-effect"
     module = tmp_path / "example.psm1"
     module.write_text(
@@ -352,11 +418,19 @@ def test_powershell_using_module_parse_does_not_execute_module(tmp_path: Path) -
 def test_powershell_temporary_io_failure_stays_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """临时文件系统故障也属于解析不确定性，异常中携带的任意路径或多行私有文字都不能穿过统一诊断进入审计进程日志。"""
+    """Temporary filesystem faults are also parse uncertainty.
+
+    Arbitrary paths or multi-line private text carried in the exception must not pass through unified
+    diagnostics into the audit log.
+    """
     adapter = importlib.import_module("comment_powershell")
 
     def unavailable(**_kwargs: Any) -> Any:
-        """受控故障仅替代临时目录创建边界，禁止传播私有错误正文，实际语法与正常进程测试继续使用正式文件系统和运行时。"""
+        """The controlled fault replaces only the temporary-directory creation boundary.
+
+        Private error text must not propagate; actual grammar and normal process tests keep using the official
+        filesystem and runtime.
+        """
         raise OSError("private\n" + "x" * 300)
 
     monkeypatch.setattr(adapter.tempfile, "mkdtemp", unavailable)
@@ -369,7 +443,10 @@ def test_powershell_temporary_io_failure_stays_bounded(
 def test_powershell_inherited_output_child_cannot_extend_deadline(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """真实控制进程先退出后仍须回收继承输出的子进程，完整解析期限不能被输出管道的 EOF 等待悄悄延长。"""
+    """After the real controlling process exits first, a child that inherited output must still be reaped.
+
+    The full parse deadline must not be silently extended while waiting for EOF on the output pipe.
+    """
     adapter = importlib.import_module("comment_powershell")
     child = tmp_path / "child.py"
     parent = tmp_path / "parent.py"
@@ -394,7 +471,11 @@ def test_powershell_inherited_output_child_cannot_extend_deadline(
     original: Callable[[list[str], Path, float, int], bytes] = adapter.run_parser
 
     def controlled(_arguments: list[str], directory: Path, timeout: float, limit: int) -> bytes:
-        """只替换启动命令为快速受控父子进程，正式进程管理与完整回包校验均保持真实，避免冷启动抖动掩盖生命周期缺陷。"""
+        """Replace only the launched command with a fast controlled parent and child.
+
+        Official process management and full reply validation remain real, preventing cold-start jitter from
+        masking lifecycle defects.
+        """
         return original(control, directory, timeout, limit)
 
     monkeypatch.setattr(adapter, "run_parser", controlled)
@@ -407,7 +488,8 @@ def test_powershell_inherited_output_child_cannot_extend_deadline(
     assert elapsed < 5, f"three-second parser budget took {elapsed:.3f} seconds"
     pid = int(child_pid.read_text(encoding="utf-8"))
     if os.name == "posix":
-        # 进程组终止后，容器的一号进程可能尚未回收僵尸记录；只允许已退出且无法继续使用输出文件的子进程。
+        # After process-group termination, the container's PID 1 may not have reaped the zombie record yet;
+        # only a child that has exited and can no longer use its output file is allowed.
         state = subprocess.run(
             ["/bin/ps", "-o", "stat=", "-p", str(pid)],
             capture_output=True,
@@ -439,7 +521,11 @@ def test_powershell_inherited_output_child_cannot_extend_deadline(
 def test_powershell_retains_files_when_cleanup_cannot_be_confirmed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cleanup_complete: bool
 ) -> None:
-    """运行器无法确认成员全部终止时须保留临时文件，避免删除仍可能被运行时使用的源码；确认终止的失败则正常清理目录。"""
+    """When the runner cannot confirm all members terminated, it must keep temporary files.
+
+    This avoids deleting source the runtime may still use; a failure that confirms termination cleans the
+    directory normally.
+    """
     adapter = importlib.import_module("comment_powershell")
     runner = importlib.import_module("comment_powershell_process")
     directory = tmp_path / "parser"
@@ -447,7 +533,11 @@ def test_powershell_retains_files_when_cleanup_cannot_be_confirmed(
     monkeypatch.setattr(adapter.tempfile, "mkdtemp", lambda **_kwargs: str(directory))
 
     def failed(*_args: Any) -> bytes:
-        """只在进程管理边界注入无法确认的终止状态，文件创建与清理仍走正式路径，避免用被测输出推导预期目录策略。"""
+        """Inject an unconfirmed-termination state only at the process-management boundary.
+
+        File creation and cleanup still use the official path, avoiding deriving the expected directory policy
+        from tested output.
+        """
         raise runner.ProcessBudgetError("PowerShell parser cleanup unconfirmed", cleanup_complete)
 
     monkeypatch.setattr(adapter, "run_parser", failed)

@@ -1,4 +1,7 @@
-"""设备目录的可见范围按已核验成员、绑定和授予限定，员工 REST 与 MCP 共用筛选和在线状态。"""
+"""The device directory's visible scope is limited by verified members, bindings, and grants; employee REST.
+
+MCP share filtering and online status.
+"""
 
 from __future__ import annotations
 
@@ -35,7 +38,10 @@ RUNTIME_ONLINE_WINDOW = timedelta(seconds=60)
 
 
 def runtime_presence(runtime: RuntimeRow, observed: datetime) -> str:
-    """在同一观测时刻返回设备的当前在线状态或明确撤销状态，缺少上报时间的设备处于离线状态。"""
+    """Return the device's current online status or explicit revoked status at the same observation time.
+
+    Devices lacking a report time are offline.
+    """
     if runtime.trust_status == "REVOKED":
         return "REVOKED"
     if runtime.has_last_seen_at and runtime.last_seen_at > observed - RUNTIME_ONLINE_WINDOW:
@@ -46,7 +52,10 @@ def runtime_presence(runtime: RuntimeRow, observed: datetime) -> str:
 def workspace_runtime_rows(
     alias: str, employee_id: str, workspace: WorkspaceRow
 ) -> tuple[QuerySet[RuntimeBindingRow], QuerySet[RuntimeGrantRow], Q]:
-    """限定工作区内员工当前直接所有、获得授予或共享的设备，并标识可以管理的绑定。"""
+    """Limit to devices currently directly owned by the employee, granted to them, or shared within the workspace.
+
+    Mark which bindings they can manage.
+    """
     from srv.devices.models import RuntimeBindingRow, RuntimeGrantRow
     from srv.workspaces.models import ServiceAccountRow
 
@@ -86,7 +95,10 @@ def runtime_directory_page(
     observed: datetime,
     excluded: Sequence[str],
 ) -> tuple[list[RuntimeBindingRow], int]:
-    """先应用调用员工可见范围，再按同一个观测时刻匹配状态及文字，并在数据库内直接分页。"""
+    """First apply the calling employee's visible scope, then match status and text at the same observation time.
+
+    Paginate directly in the database.
+    """
     rows = rows.filter(visibility)
     if excluded:
         status = Case(

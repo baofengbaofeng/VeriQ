@@ -1,10 +1,16 @@
-"""凭据应用在 Django 注册密钥引用、凭据版本与认证适配器，实际加解密继续通过领域服务完成。"""
+"""The credentials app registers key references, credential versions, and auth adapters in Django; actual encryption.
+
+Decryption continue through the domain service.
+"""
 
 from django.apps import AppConfig
 
 
 class CredentialsConfig(AppConfig):
-    """凭据模型所属的 Django 应用标签，供数据库映射和路由引用定位表元数据与现行版本记录。"""
+    """The Django app label for credential models, used by database mappings.
+
+    Route references to locate table metadata and current version records.
+    """
 
     name = "srv.credentials"
     label = "veriq_credentials"

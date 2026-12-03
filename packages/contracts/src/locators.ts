@@ -1,11 +1,13 @@
 /**
- * 从当前共享契约公开角色选项并检查固定选择器的引擎边界，使编辑器、编译器与执行器保持一致的取值约束。
+ * Exposes role options from the current shared contract and checks the engine boundary of fixed selectors,
+ * keeping value constraints consistent across the editor, compiler, and executor.
  */
 import schema from "../schemas/platform-v1.schema.json" with { type: "json" };
 import type { LocatorV1 } from "./types.generated.js";
 
 /**
- * 所有角色来自锁定 Playwright 的支持集合，契约测试核对工具链升级后的变化，避免手工维护子集遗漏有效角色。
+ * All roles come from the locked Playwright support set; contract tests verify changes after toolchain
+ * upgrades, avoiding a hand-maintained subset that misses valid roles.
  */
 export const ariaRoles = Object.freeze(schema.$defs.LocatorV1.oneOf[1]!.properties.role!.enum) as readonly Extract<
     LocatorV1,
@@ -13,7 +15,8 @@ export const ariaRoles = Object.freeze(schema.$defs.LocatorV1.oneOf[1]!.properti
 >["role"][];
 
 /**
- * 固定选择器禁止模板绑定和未被引号保护的跨引擎连接符，字符串内的相同字符按选择器字面量保留而不执行。
+ * Fixed selectors forbid template bindings and unquoted cross-engine combinators; identical characters inside
+ * strings are retained as selector literals and are not executed.
  */
 export function isStaticLocatorSelector(value: string): boolean {
     if (!value.trim() || value.length > 4096 || value.includes("{{")) return false;

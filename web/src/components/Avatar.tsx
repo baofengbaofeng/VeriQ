@@ -1,12 +1,15 @@
 /**
- * 头像组件用姓名首字生成圆形占位头像：当前账户数据不含头像字段，因此以 displayName 的首字符作为视觉标识。统一大小、文字
- * 颜色与背景由全局样式提供，调用方只传入要展示的姓名和可选尺寸。
+ * The avatar component generates a circular placeholder avatar from the first character of the name: the current
+ * account data has no avatar field, so the first character of displayName serves as the visual identifier. Consistent
+ * size, text color, and background are provided by global styles, and the caller passes only the name to display and
+ * an optional size.
  */
 
 import type { CSSProperties } from "react";
 
 /**
- * 头像公开属性：name 取首字符渲染，size 以像素控制圆直径，默认 32。空名称回退为问号占位，避免渲染出空圆。
+ * Avatar public props: name renders its first character, and size controls the circle diameter in pixels, defaulting to
+ * 32. An empty name falls back to a question-mark placeholder to avoid rendering an empty circle.
  */
 export function Avatar({
     name,

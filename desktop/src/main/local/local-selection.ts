@@ -1,7 +1,8 @@
 import { object } from "../../shared/ipc-payload.js";
 
 /**
- * 本地授权切换在发起和结束时均撤销窗口私有表，异步授权前后不能创建可在返回旧工作区时复用的上下文。
+ * Local authorization switching revokes window-private tables both at start and end, so no context created before or
+ * after asynchronous authorization can be reused when returning to an old workspace.
  */
 export async function scopedLocalCommand(
     input: unknown,

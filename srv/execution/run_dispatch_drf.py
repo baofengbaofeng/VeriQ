@@ -1,4 +1,7 @@
-"""员工手工运行与受限计划触发复用原生执行准入和冻结入队，在同一工作区事务登记原请求及回执。"""
+"""Employee manual runs and restricted plan triggers reuse native execution admission and frozen enqueue.
+
+The original request and receipt are registered in the same workspace transaction.
+"""
 
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
@@ -58,7 +61,11 @@ class _DispatchView(ExecutionRunView):
         bearer: ExecutionBearer | None = None,
         plan: ExecutionPlanRow | None = None,
     ) -> RunQueue:
-        """构建使用当前事务连接的入队用例，传入已验证主体、可选计划权限和提交后通知编译工作的回调。"""
+        """Build the enqueue use case on the current transaction connection.
+
+        Pass the verified principal, optional plan permission, and the post-commit callback that
+        notifies compilation work.
+        """
         assert self.database is not None
         state = native_state(request)
 
@@ -72,7 +79,11 @@ class _DispatchView(ExecutionRunView):
 
 class _CreateRun(_DispatchView):
     def post(self, request: Request, workspace_id: str) -> Response:
-        """验证员工执行权限与幂等键，匹配请求摘要时回放已有运行，否则按当前选择冻结并创建运行。"""
+        """Verify employee execute permission and the idempotency key.
+
+        On a matching request digest, replay the existing run; otherwise freeze the current selection
+        and create a run.
+        """
         data = self.body(request, "RunCreate", _RunCreate)
         if isinstance(request.user, ExecutionBearer):
             raise Problem(403, "PLAN_REQUIRED", "Service token must trigger an authorized plan")
@@ -124,7 +135,11 @@ def _receipt(run: RunRow, decision: Literal["ENQUEUED", "REUSED", "SKIPPED"]) ->
 
 class _TriggerPlan(_DispatchView):
     def post(self, request: Request, workspace_id: str, plan_id: str) -> Response:
-        """校验员工或计划资格并验证重放请求，复核资源与设备后按重叠策略分配计划序号并记录运行结果。"""
+        """Check employee or plan eligibility and validate the replay request.
+
+        After rechecking resources and devices, allocate the plan sequence by overlap policy and
+        record the run result.
+        """
         input_data = self.body(request, "TriggerRequest", _Trigger)
         subject = request.user
         bearer = subject if isinstance(subject, ExecutionBearer) else None
@@ -164,7 +179,10 @@ class _TriggerPlan(_DispatchView):
 
 
 def run_dispatch_views(db: Database) -> dict[tuple[str, str], Callable[..., Response]]:
-    """将员工手工入队和计划触发装配到生产方法，向两个入口传递用于提交后通知工作的数据库依赖。"""
+    """Assemble employee manual enqueue and plan trigger into production methods.
+
+    Both entry points receive the database dependency used to notify work after commit.
+    """
     return {
         ("runs", "POST"): _CreateRun.as_view(database=db),
         ("plan-trigger", "POST"): _TriggerPlan.as_view(database=db),

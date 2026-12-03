@@ -729,7 +729,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 通过 VeriQ Web 审阅待确认的操作
+         * Review pending operations through VeriQ Web
          */
         get: operations["getMcpOperation"];
         put?: never;
@@ -750,7 +750,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 批准或拒绝冻结的 MCP 操作
+         * Approve or reject a frozen MCP operation
          */
         post: operations["decideMcpOperation"];
         delete?: never;
@@ -2520,7 +2520,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 分页查询报告用例
+         * Paginated query of report cases
          */
         get: operations["listRunReportCases"];
         put?: never;
@@ -4302,9 +4302,9 @@ export interface components {
             validationOnly?: boolean;
         } & unknown;
         /**
-         * @description VeriQ
-         * Runtime能力合同仅允许linux/x64、win32/x64、darwin/x64及darwin/arm64；Mac目标最低系统为macOS15，但合同接受不代
-         * 表设备通过原生执行、进程监督、凭据或安装验收。
+         * @description The VeriQ Runtime capability contract allows only linux/x64, win32/x64, darwin/x64, and
+         * darwin/arm64; the minimum OS for Mac targets is macOS15, but contract acceptance does not mean the device
+         * passes native execution, process supervision, credential, or installation acceptance.
          */
         RuntimeCapabilitiesV1: {
             engineVersion: components["schemas"]["Version"];

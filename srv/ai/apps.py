@@ -1,10 +1,18 @@
-"""模型接入应用登记供应商与结构化生成记录，供配置接口和工作区生成历史读取现有数据库表。"""
+"""The model integration app registers providers and structured generation records.
+
+Configuration endpoints and workspace generation history read the existing database tables through
+them.
+"""
 
 from django.apps import AppConfig
 
 
 class AiConfig(AppConfig):
-    """生成请求及模型供应商的注册入口，把配置和费用记录归属模型域并与会话任务的模型分开。"""
+    """Registration entry point for generation requests and model providers.
+
+    Configuration and cost records belong to the model domain and stay separate from conversation
+    task models.
+    """
 
     name = "srv.ai"
     label = "veriq_ai"

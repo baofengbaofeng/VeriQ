@@ -1,12 +1,14 @@
 /**
- * 本文件管理离线包签发者信任根与指纹撤销：公钥绑定独立于设备登出：显式删档才会清除信任（trust/INVALID_ISSUER）。
+ * This file manages the offline bundle issuer trust root and fingerprint revocation; the public key binding is
+ * independent of device logout, and only explicit profile deletion clears the trust (trust/INVALID_ISSUER).
  */
 
 import { createHash, createPublicKey } from "node:crypto";
 import { controlOrigin, RuntimeClient, type DeviceConfig } from "../agent/enrollment.ts";
 import { readPrivate, updatePrivate } from "../host/private-files.ts";
 /**
- * 公开类型 IssuerKey 描述签发者公钥条目：含 keyId、指纹与撤销标记：供验签路径选用（IssuerKey/INVALID_ISSUER）。
+ * The public type IssuerKey describes an issuer public key entry with keyId, fingerprint, and revocation marker for the
+ * signature verification path to select (IssuerKey/INVALID_ISSUER).
  */
 export type IssuerKey = {
     keyId: string;
@@ -16,7 +18,8 @@ export type IssuerKey = {
     revoked: boolean;
 };
 /**
- * 公开类型 IssuerTrust 描述某 issuer 的信任材料：含修订号与密钥列表：须经 validateIssuer 规范化。
+ * The public type IssuerTrust describes trust material for an issuer with a revision number and key list, and must be
+ * normalized by validateIssuer.
  */
 export type IssuerTrust = {
     issuerId: string;
@@ -32,7 +35,8 @@ type Cache = {
 };
 const keyPattern = /^[A-Za-z_][A-Za-z0-9_-]{0,159}$/;
 /**
- * 公开函数 publicKey 从 IssuerKey 构造可用于验签的公钥对象：拒绝无法识别的算法或损坏材料（publicKey/INVALID_ISSUER）。
+ * The public function publicKey constructs a public key object usable for signature verification from an IssuerKey,
+ * rejecting unrecognized algorithms or damaged material (publicKey/INVALID_ISSUER).
  */
 export function publicKey(key: IssuerKey) {
     const raw = Buffer.from(key.publicKey, "base64");
@@ -49,7 +53,8 @@ export function publicKey(key: IssuerKey) {
     });
 }
 /**
- * 公开函数 validateIssuer 校验 IssuerTrust 结构并深拷贝：发现重复 keyId 或非法密钥立即失败。
+ * The public function validateIssuer validates the IssuerTrust structure and deep-copies it, failing immediately on a
+ * duplicate keyId or an invalid key.
  */
 export function validateIssuer(value: IssuerTrust): IssuerTrust {
     if (
@@ -77,13 +82,14 @@ export function validateIssuer(value: IssuerTrust): IssuerTrust {
     return structuredClone(value);
 }
 /**
- * 公开类 TrustStore 在私有目录持久化签发者信任：支持 bind/refresh：登出设备不会自动清空公钥根（
- * TrustStore/ISSUER_NOT_TRUSTED）。
+ * The public class TrustStore persists issuer trust in the private directory and supports bind/refresh; logging out a
+ * device does not automatically clear the public key root (TrustStore/ISSUER_NOT_TRUSTED).
  */
 export class TrustStore {
     constructor(readonly directory: string) {}
     /**
-     * 公开方法 issuer 读取并校验已绑定的签发者材料：应用本地撤销指纹：缺失则抛出 ISSUER_NOT_TRUSTED。
+     * The public method issuer reads and validates the bound issuer material, applies local revocation fingerprints,
+     * and throws ISSUER_NOT_TRUSTED when missing.
      */
     async issuer(id: string): Promise<IssuerTrust> {
         try {
@@ -98,20 +104,22 @@ export class TrustStore {
         }
     }
     /**
-     * 公开方法 bind 仅在用户给定指纹完全匹配的未撤销密钥上建立信任，标签只作当前设备的本地别名。
-     * 未签名修订无权威（bind/FINGERPRINT_MISMATCH）。
+     * The public method bind establishes trust only on a non-revoked key whose fingerprint exactly matches the one the
+     * user provided, and the label is only a local alias for the current device.
+     * An unsigned revision has no authority (bind/FINGERPRINT_MISMATCH).
      */
     async bind(value: IssuerTrust, origin: string, fingerprint: string): Promise<void> {
         const issuer = validateIssuer(value),
             server = controlOrigin(origin);
-        // 仅把匹配该指纹的未撤销密钥交给接受流程，标签只作本地别名，未签名修订或兄弟密钥不能获信任。
+        // Only a non-revoked key matching the fingerprint is handed to the acceptance flow; the label is only a local
+        // alias, and an unsigned revision or sibling key cannot gain trust.
         const key = issuer.keys.find((k) => !k.revoked && k.fingerprint === fingerprint);
         if (!key) throw new Error("FINGERPRINT_MISMATCH");
         await this.accept({ issuerId: issuer.issuerId, revision: 1, keys: [key] }, server, true);
     }
     /**
-     * 公开方法 refresh 经已注册设备令牌从 HTTPS 控制面刷新签发者材料：拒绝非 HTTPS
-     * Origin（refresh/AUTHENTICATED_HTTPS_REQUIRED）。
+     * The public method refresh refreshes issuer material from the HTTPS control plane with the registered device
+     * token, rejecting a non-HTTPS Origin (refresh/AUTHENTICATED_HTTPS_REQUIRED).
      */
     async refresh(config: DeviceConfig, signal?: AbortSignal): Promise<void> {
         const server = controlOrigin(config.server);
@@ -129,7 +137,8 @@ export class TrustStore {
     }
     private async accept(value: IssuerTrust, origin: string, explicit: boolean) {
         await updatePrivate<Cache>(this.directory, "trust.json", (old) => {
-            // 旧缓存无法认证签发者，迁移时仅保守保留已知撤销指纹，避免用户显式重绑时重新启用这些失效密钥。
+            // The old cache cannot authenticate the issuer, so migration conservatively keeps only known revocation
+            // fingerprints, preventing these invalid keys from being re-enabled on an explicit user rebind.
             const cache: Cache =
                 old?.version === 2
                     ? old

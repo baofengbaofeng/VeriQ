@@ -1,4 +1,7 @@
-"""网页审批以当前员工会话、领域权限和冻结摘要决定待办，实际业务提交继续归原 MCP 授权。"""
+"""Web approval decides pending work from the current employee session, domain permission, and frozen digest.
+
+Actual business submission still belongs to the original MCP authorization.
+"""
 
 from collections.abc import Callable, Mapping
 from datetime import datetime
@@ -60,7 +63,10 @@ def _save(request: Request, row: McpReviewRow, *fields: str) -> None:
 
 
 class McpReview(NativeAPIView):
-    """仅用员工浏览器会话审阅本人工作区操作，决定须匹配冻结摘要并与领域审计共同写入同一事务。"""
+    """Review only the employee's own workspace operations using the browser session.
+
+    A decision must match the frozen digest and is written with the domain audit in one transaction.
+    """
 
     lock_installation_on_read = True
     reject_authorization = (
@@ -72,7 +78,10 @@ class McpReview(NativeAPIView):
     decision: dict[str, Any]
 
     def initial(self, request: Request, *args: Any, **kwargs: Any) -> None:
-        """在通用 DRF 认证流程前校验决定正文，随后由平台按浏览器会话和写请求来源核对该请求。"""
+        """Validate the decision body before the generic DRF authentication flow.
+
+        The platform then checks the request by browser session and write-request origin.
+        """
         if request.method == "POST":
             self.decision = self.body(request, "McpOperationDecision", _Decision)
         super().initial(request, *args, **kwargs)
@@ -124,7 +133,11 @@ class McpReview(NativeAPIView):
         return status
 
     def get(self, request: Request, workspace_id: str, operation_id: str) -> Response:
-        """读取本人工作区审批记录并结算有效期，待办按当前领域许可复核后返回冻结摘要及脱敏差异。"""
+        """Read the employee's workspace approval records and settle validity.
+
+        Pending items are rechecked under current domain permission before returning the frozen digest
+        and redacted diffs.
+        """
         workspace, row = _operation(request, workspace_id, operation_id)
         status = self._status(request, workspace, row, database_utc(native_state(request).alias))
         return Response(
@@ -139,7 +152,10 @@ class McpReview(NativeAPIView):
         )
 
     def post(self, request: Request, workspace_id: str, operation_id: str) -> Response:
-        """比较请求摘要与冻结载荷并复核当前权限，写入有效的批准或拒绝及决定时间，返回公开状态。"""
+        """Compare the request digest with the frozen payload and recheck current permission.
+
+        A valid approval or rejection and decision time are written, and public state is returned.
+        """
         workspace, row = _operation(request, workspace_id, operation_id)
         if not compare_digest(row.payload_hash, self.decision["payloadHash"]):
             raise Problem(409, "OPERATION_STALE", "Operation summary has changed")
@@ -160,6 +176,10 @@ class McpReview(NativeAPIView):
 def mcp_review_views(
     bindings: Mapping[str, ApprovalBinding],
 ) -> dict[tuple[str, str], Callable[..., Response]]:
-    """装配网页读取和决定方法，同一视图复用原协议登记的审批绑定、工作区权限与审计边界。"""
+    """Assemble the Web read and decision methods for approval review.
+
+    The same view reuses approval bindings, workspace permissions, and audit boundaries registered by
+    the original protocol.
+    """
     view = McpReview.as_view(bindings=bindings)
     return {("mcp-review", "GET"): view, ("mcp-decision", "POST"): view}

@@ -1,5 +1,6 @@
 /**
- * 从工作区真实路由核对列表摘要，更新来自实际保存回执，切换语言后继续显示同一套字段和状态。
+ * Verify the list summary from the real workspace route; updates come from actual save receipts, and the
+ * same set of fields and status keeps displaying after switching language.
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -9,7 +10,8 @@ import { chooseLanguage } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
 /**
- * 同一列表同时验证静态表、静态树和动态数据，确认编辑器保存回执反映在列表的规模、时间和状态中。
+ * The same list verifies static tables, static trees, and dynamic data at once, confirming that editor save
+ * receipts are reflected in the list's size, time, and status.
  */
 test("shows dataset format, saved size, time and pending publication", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -53,7 +55,8 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
         },
     ];
     for (const { key, name, shape, source } of fixtures) {
-        // 通过创建 API 写入互相独立的草稿，正常列表加载不得需要预览或外部 HTTP 配置，即可区分这些数据集的来源。
+        // Write mutually independent drafts through the creation API; a normal list load must not require a
+        // preview or external HTTP configuration, so the datasets' origins can be distinguished.
         const response = await page.request.post(`/api/v1/workspaces/${workspaceId}/resources`, {
             headers,
             data: {
@@ -105,7 +108,8 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     await expect(flat.getByRole("cell", { name: "Static table", exact: true })).toHaveCSS("font-size", cellSize);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 
-    // 编辑器新行仅在保存成功后进入摘要，时间元素保留服务提供的 UTC 时间供调用方读取和比较。
+    // New editor rows enter the summary only after a successful save, and the time element retains the
+    // server-provided UTC time for callers to read and compare.
     await flat.getByRole("link", { name: "Details for Flat dataset (flat)" }).click();
     await page.getByRole("main").getByRole("button", { name: "Add row" }).click();
     const adding = page.getByRole("dialog", { name: "Add row", exact: true });
@@ -118,7 +122,8 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     await expect(flat.getByRole("cell", { name: /Draft.*Unpublished changes/ })).toBeVisible();
     await expect(flat.locator("time")).toHaveAttribute("datetime", saved.updatedAt);
 
-    // 导出仍沿用当前页的可见列和顺序，状态提示跟随状态一起导出，不把行操作或草稿正文混入下载。
+    // Export still uses the visible columns and order of the current page; the status hint is exported with
+    // the status, and row actions or draft bodies are not mixed into the download.
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download", exact: true }).click();
     const download = await downloading;
@@ -131,7 +136,8 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
         await download.delete();
     }
 
-    // 在同一视口切换中文，验证列名和计数语义一并切换，时间仍用与草稿读取一致的值和上海时区展示。
+    // Switch to Chinese in the same viewport, verifying that column names and count semantics switch together,
+    // while time still uses the same value as draft reads and is shown in the Shanghai time zone.
     await chooseLanguage(page, "zh");
     const chinese = page.getByRole("region", { name: "资源列表" }).getByRole("table");
     await expect(chinese.getByRole("columnheader")).toHaveText([

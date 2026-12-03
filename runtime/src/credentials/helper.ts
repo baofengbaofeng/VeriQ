@@ -1,6 +1,8 @@
 /**
- * 保险库宿主后端只执行完整发行库存授予的固定平台辅助程序，用单次有界私有输入输出隔离可能无限等待的系统库；
- * 取消必须等到自有进程实际退出，未知修改结果不冒充回滚或自动选择明文回退。
+ * The vault host backend executes only the fixed platform helper granted by the complete release inventory, isolating a
+ * system library that may wait indefinitely with a single bounded private input/output exchange; cancellation must wait
+ * for its own process to actually exit, and an unknown mutation result is not passed off as a rollback or automatic
+ * selection of plaintext fallback.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { verifiedVaultHelper, type RuntimeDistribution } from "../distribution/runtime.ts";
@@ -14,8 +16,9 @@ type ProbeResult = { status: "ready" } | VaultBackendFailure;
 type Result = ReadResult | ProbeResult | VaultMutationResult;
 
 /**
- * 自有辅助进程观察只记录实际 PID、退出码、信号和停止原因，不包含协议载荷或原始标准错误；退出未被确认时必须保留该事实，
- * 不能把已请求终止当成资源释放或业务工作进程的停止证明。
+ * The self-owned helper process observation records only the actual PID, exit code, signal, and stop reason, and
+ * contains no protocol payload or raw stderr; when exit is unconfirmed that fact must be kept, and a requested
+ * termination cannot be treated as resource release or proof that the business work process stopped.
  */
 export type VaultHelperObservation = {
     pid: number | undefined;
@@ -26,8 +29,10 @@ export type VaultHelperObservation = {
 };
 
 /**
- * 辅助程序仅继承真实用户会话所需环境，所有动态加载、Node 注入及任意模块搜索配置均不透传；系统命令搜索路径固定且程序通
- * 过绝对库存路径启动，因此档案与业务环境不能替换执行器或依赖库。
+ * The helper inherits only the environment required by the real user session, and all dynamic loading, Node injection,
+ * and arbitrary module search configuration are not passed through; the system command search path is fixed and the
+ * program starts through an absolute inventory path, so a profile and business environment cannot replace the executor
+ * or dependency libraries.
  */
 function environment(): NodeJS.ProcessEnv {
     if (process.platform === "win32") {
@@ -88,8 +93,10 @@ function response(bytes: Buffer, operation: Operation): Result | undefined {
 }
 
 /**
- * 有限后端把每个操作交给一个独立拥有的辅助进程，默认五秒且内部测试期限只能为五十至五千毫秒；观察回调只接收非秘密生命周
- * 期事实，不提供任意程序路径、系统属性或通用命令的授权入口。
+ * The bounded backend hands each operation to an independently owned helper process, with a default of five seconds and
+ * an internal test deadline of only fifty to five thousand milliseconds; the observation callback receives only
+ * non-secret lifecycle facts and offers no authorization entry for an arbitrary program path, system attribute, or
+ * general command.
  */
 export class VaultHelperBackend implements VaultKeyBackend {
     private readonly executable: string;
@@ -109,8 +116,10 @@ export class VaultHelperBackend implements VaultKeyBackend {
     }
 
     /**
-     * 读取只接受精确档案与密钥版本并返回独立字节缓冲区，缺失、锁定和服务失败保持后端原始分类；取消或无效输入不会创建新
-     * 密钥，所有操作均不从档案配置获取可执行程序路径或秘密命令参数。
+     * Reads accept only the exact profile and key version and return an independent byte buffer, while missing, locked,
+     * and service failures keep the backend's original classification; cancellation or invalid input does not create a
+     * new key, and no operation obtains an executable program path or secret command argument from the profile
+     * configuration.
      */
     async get(scope: VaultKeyScope, signal: AbortSignal): Promise<ReadResult> {
         if (!validScope(scope)) return { status: "failed" };
@@ -118,8 +127,10 @@ export class VaultHelperBackend implements VaultKeyBackend {
     }
 
     /**
-     * 写入只传递三十二字节随机材料且不修改调用方缓冲区，已使用版本的冲突由辅助程序明确拒绝；请求发出后的异常退出或取消
-     * 必须保留提交不确定状态，而非自动重试或假定旧值已经恢复。
+     * Writes pass only thirty-two bytes of random material and do not modify the caller's buffer, and a conflict on an
+     * already used version is rejected explicitly by the helper; an abnormal exit or cancellation after the request is
+     * sent must keep the uncertain-commit state rather than automatically retry or assume the old value has been
+     * restored.
      */
     async set(scope: VaultKeyScope, key: Buffer, signal: AbortSignal): Promise<VaultMutationResult> {
         if (!validScope(scope) || !Buffer.isBuffer(key) || key.length !== 32) return { status: "failed" };
@@ -131,8 +142,10 @@ export class VaultHelperBackend implements VaultKeyBackend {
     }
 
     /**
-     * 删除仅针对同一产品命名空间下指定档案和密钥版本，不提供清空集合或按属性泛查的接口；调用者仍须持有档案所有权并维护
-     * 恢复日志，才能确定删除不会破坏其他仍引用此版本的密文。
+     * Deletion targets only the specified profile and key version under the same product namespace and provides no
+     * interface to clear a set or perform a generic lookup by attribute; the caller must still hold profile ownership
+     * and maintain a recovery journal to be sure the deletion does not break other ciphertext still referencing this
+     * version.
      */
     async delete(scope: VaultKeyScope, signal: AbortSignal): Promise<VaultMutationResult> {
         if (!validScope(scope)) return { status: "failed" };
@@ -144,16 +157,20 @@ export class VaultHelperBackend implements VaultKeyBackend {
     }
 
     /**
-     * 可用性探测由对应平台的真实系统服务决定而不读取业务载荷，返回准备就绪不等同于跨重启持久化验收；Linux 集合锁定与
-     * Windows 无登录会话保持各自实际分类，不打开提示、不自动解锁，也不改变桌面默认后端。
+     * The availability probe is decided by the real system service of the corresponding platform and reads no business
+     * payload, and a ready result is not equivalent to cross-restart persistence acceptance; Linux collection locking
+     * and Windows no-logon-session each keep their actual classification, opening no prompt, not auto-unlocking, and
+     * not changing the desktop default backend.
      */
     async probe(signal: AbortSignal): Promise<ProbeResult> {
         return (await this.run("probe", "V1 probe\n", signal)) as ProbeResult;
     }
 
     /**
-     * 控制输入写完单帧后保持打开直到实际退出，避免 EOF 死亡监视误杀正常请求；期限、取消或输出越界只终止本次真实 child
-     * 并额外等待至多一秒，未确认退出的观察会保留而不虚报清理成功。
+     * After writing the single frame of control input, it stays open until the actual exit, preventing the EOF death
+     * monitor from killing a normal request; a deadline, cancellation, or out-of-bounds output only terminates this
+     * real child and additionally waits at most one second, and an observation of unconfirmed exit is retained rather
+     * than falsely reporting cleanup success.
      */
     private async run(operation: Operation, frame: string, signal: AbortSignal): Promise<Result> {
         if (!(signal instanceof AbortSignal) || signal.aborted || ownedHelpers.has(this.executable))
@@ -210,8 +227,10 @@ export class VaultHelperBackend implements VaultKeyBackend {
                     });
                 } catch {
                     /*
-                     * 生命周期观察者只接收非秘密的进程事实，其自身异常不能转发为系统库错误或改变已经确认的退出状态，
-                     * 也不能把已提交或不确定的写入伪装为回滚，因此这里保留原操作结果而不重放请求。
+                     * The lifecycle observer receives only non-secret process facts, and its own exception cannot be
+                     * forwarded as a system library error or change an already confirmed exit status, nor disguise a
+                     * committed or uncertain write as a rollback; therefore the original operation result is kept here
+                     * and the request is not replayed.
                      */
                 }
                 resolve(result);
@@ -255,8 +274,10 @@ export class VaultHelperBackend implements VaultKeyBackend {
             });
             child.once("close", () => {
                 /**
-                 * 只有实际退出或明确未创建进程才释放共享所有权，超时返回仍保留句柄与阻断状态；迟到的退出事实可以解除阻
-                 * 断，但不会重跑已返回不确定结果的修改操作或触发替代子进程。
+                 * Shared ownership is released only on an actual exit or an explicit failure to create the process, and
+                 * a timeout return still keeps the handle and blocking state; a late exit fact may clear the block but
+                 * does not rerun a mutation that already returned an uncertain result or trigger a replacement child
+                 * process.
                  */
                 if ((exitConfirmed || child.pid === undefined) && ownedHelpers.get(this.executable) === ownership)
                     ownedHelpers.delete(this.executable);
@@ -271,8 +292,10 @@ export class VaultHelperBackend implements VaultKeyBackend {
                         });
                     } catch {
                         /*
-                         * 迟到的真实退出已按身份解除共享阻断，观察回调异常不能恢复一个已退出进程的所有权或改写先前返回
-                         * 的不确定结果；后续调用仍由当前阻断状态决定，绝不在观察路径中自动启动替代程序。
+                         * A late real exit has already cleared the shared block by identity, and an observation
+                         * callback exception cannot restore ownership of an exited process or rewrite the previously
+                         * returned uncertain result; subsequent calls are still decided by the current blocking state,
+                         * and a replacement program is never started automatically in the observation path.
                          */
                     }
                     return;

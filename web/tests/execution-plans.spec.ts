@@ -1,6 +1,7 @@
 /**
- * 使用真实数据库、编译 Agent 与浏览器表单验证计划和服务令牌管理，所有资源由实际发布接口产生，测试不拦截 API 或注入假
- * UI 数据；令牌只在一次性显示区域读取且不写入测试日志。
+ * Use the real database, compilation Agent, and browser forms to verify plan and service-token management; all
+ * resources are produced by actual issuance endpoints, and the test does not intercept APIs or inject fake
+ * UI data; tokens are read only in the one-time display area and never written to test logs.
  */
 import { randomUUID } from "node:crypto";
 import { chooseLanguage, chooseWorkspace } from "./support/console-controls";
@@ -8,7 +9,8 @@ import { installed } from "./support/install-console";
 import { test, expect } from "@playwright/test";
 import { acknowledgeOperation, editorScope, managedCompiler } from "./editor-fixture";
 
-// 令牌只存在于本次浏览器上下文和实际接口响应中，禁用自动网络跟踪、录像和截图，保留关闭令牌后的人工布局证据。
+// Tokens exist only in this browser context and actual API responses; automatic network tracing, video, and
+// screenshots are disabled, retaining manual layout evidence after the token is closed.
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
 test("plan lifecycle, scoped tokens and report history through actual GUI", async ({ page }, testInfo) => {
@@ -17,7 +19,8 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
     const scope = await editorScope(page, `t16-plans-${randomUUID()}`);
     const base = `/api/v1/workspaces/${scope.workspaceId}`;
 
-    // 编译任务已迁入服务端，测试独立通过注册接口准备实际持久化的云端设备；不启动测试浏览器引擎或伪造运行结果。
+    // Compilation tasks have moved to the server; the test independently prepares an actually persisted cloud
+    // device through the registration API, without starting a test browser engine or forging run results.
     const enrollmentAccount = await page.request.post(base + "/service-accounts", {
         headers: scope.headers,
         data: { name: "Enrollment fixture" },
@@ -226,7 +229,8 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: testInfo.outputPath("browser-plan.png") });
 
-        // 同一真实运行应可按本地化词和平台原值定位，切换语言时保持当前选择，关闭报告后再检查真实取消与归档。
+        // The same real run should be locatable by localized word and platform raw value; keep the current
+        // selection when switching language, and after closing the report check the real cancel and archive.
         await page.getByRole("tab", { name: "Plan list", exact: true }).click();
         await triggerStatus.getByRole("link", { name: "Run report", exact: true }).click();
         const search = page.getByRole("searchbox", { name: "Search run history", exact: true });

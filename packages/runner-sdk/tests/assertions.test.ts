@@ -653,7 +653,8 @@ it.each(["WARN", "BLOCK"] as const)("reports a pre-sampling deadline as ERROR fo
 });
 
 /**
- * 直接调用静态查询时按解析后的实参类型匹配声明，数字与整数维持兼容，显式空值仍只匹配允许为空的字段。
+ * Direct static query calls match declarations against the resolved argument type; numbers and integers remain
+ * compatible, and an explicit null still matches only fields that allow null.
  */
 it("checks resolved static filter operands before reporting an empty match", async () => {
     const { staticDatasetResolver } = await import("../src/index.js");

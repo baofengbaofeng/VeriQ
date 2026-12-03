@@ -1,4 +1,7 @@
-"""HTTP 数据集预览在短事务核对编辑与连接权限，出站读取脱离原事务并在各页与交付时再次核验。"""
+"""HTTP dataset preview checks edit and connection permission in a short transaction.
+
+Outbound reads leave the original transaction and are revalidated on each page and at delivery.
+"""
 
 from collections.abc import Callable
 from hmac import digest
@@ -63,7 +66,11 @@ def _authorized(
 
 
 class HttpDatasetPreview(NativeAPIView):
-    """预览返回映射后的行数与脱敏样本，样本页面凭私有上下文及同一输入摘要读取，签名模拟独立返回。"""
+    """Preview returns the mapped row count and redacted samples.
+
+    Sample pages are read through a private context and the same input digest; signature simulation
+    returns separately.
+    """
 
     configuration: Settings | None = None
     body_limit = RESOURCE_BODY_LIMIT
@@ -71,7 +78,10 @@ class HttpDatasetPreview(NativeAPIView):
     read_committed = True
 
     def post(self, request: Request, workspace_id: str, resource_id: str) -> Response:
-        """校验当前资源和连接授权后读取脱敏样本或验证签名，也可凭上下文编号和修订直接读取已有样本页。"""
+        """After validating current resource and connection authorization, read redacted samples or verify signatures.
+
+        An existing sample page may also be read directly by context ID and revision.
+        """
         assert self.configuration is not None
         settings = self.configuration
         data = self.body(request, "HttpDatasetPreviewRequest", _HttpPreview)
@@ -140,5 +150,8 @@ class HttpDatasetPreview(NativeAPIView):
 
 
 def http_preview_views(settings: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
-    """将接受数据集定义和参数的预览操作注册到生产 Django 的 POST 路径，并注入当前连接配置。"""
+    """Register the preview operation accepting dataset definitions and parameters on the production Django POST path.
+
+    The current connection configuration is injected.
+    """
     return {("http-preview", "POST"): HttpDatasetPreview.as_view(configuration=settings)}

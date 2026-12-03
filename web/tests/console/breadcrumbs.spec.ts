@@ -1,11 +1,13 @@
 /**
- * 浏览器从真实登录入口访问各菜单和访客页，核对面包屑可导航、随路径及语言变化，并在内容画布上统一呈现。
+ * The browser accesses each menu and guest page from the real sign-in entry, verifying that breadcrumbs are
+ * navigable, change with path and language, and are presented uniformly on the content canvas.
  */
 import { expect, test, type Page } from "@playwright/test";
 import { installed } from "../support/install-console";
 
 /**
- * 检查可访问导航和当前项，SVG 仅供视觉辨识；首页仍是站内链接，不将整条路径合并成不可点击的标签。
+ * Check the accessible navigation and current item, with the SVG only for visual identification; the home
+ * page remains an in-site link, and the whole path is not merged into a non-clickable label.
  */
 async function expectBreadcrumb(page: Page, current: string, label = "Breadcrumb", home = "Home") {
     const breadcrumb = page.getByRole("navigation", { name: label, exact: true });
@@ -20,7 +22,8 @@ async function expectBreadcrumb(page: Page, current: string, label = "Breadcrumb
 }
 
 /**
- * 通过键盘打开个人设置后，读取主标题的裁切状态、焦点及资料卡间距，确认面包屑仍显示当前页面名称。
+ * After opening personal settings by keyboard, read the main heading's clipping state, focus, and profile-card
+ * spacing, confirming that the breadcrumb still shows the current page name.
  */
 test("the profile breadcrumb remains visible without a second heading row", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -59,7 +62,8 @@ test("all console routes share the icon breadcrumb below the header", async ({ p
     await expectBreadcrumb(page, "Profile");
 
     /**
-     * 用真实地址验证直接访问，覆盖普通页、资源子菜单以及没有独立侧栏入口的邀请和错误页面。
+     * Verify direct access with real addresses, covering ordinary pages, resource submenus, and invitation and
+     * error pages without an independent sidebar entry.
      */
     const routes = [
         ["/admin/users", "Users"],

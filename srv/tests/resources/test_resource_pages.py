@@ -1,4 +1,7 @@
-"""资源页查询经真实 HTTP 检验搜索先于分页、总数与权限范围，并覆盖统一页码契约。"""
+"""Resource-page queries use real HTTP to verify that search precedes pagination, the total, and the permission scope.
+
+Covering the unified page contract.
+"""
 
 import pytest
 from employee_fixture import client, login, new_member, setup, workspace
@@ -9,7 +12,10 @@ from srv.resources.models import ResourceRow
 
 
 async def test_resource_pages_filter_before_offset_and_count_only_authorized_matches(site):
-    """直接请求第二页仍在完整匹配范围内计算总数，其他工作区、种类和状态均不能挤占结果或泄露计数。"""
+    """Requesting the second page directly still computes the total over the full match set.
+
+    Other workspaces, kinds, and statuses cannot crowd out results or leak counts.
+    """
     owner, db = site
     await setup(owner)
     await login(owner)
@@ -76,7 +82,10 @@ async def test_resource_pages_filter_before_offset_and_count_only_authorized_mat
 
 
 async def test_resource_page_search_treats_sql_wildcards_as_literal_text_and_rejects_cursor(site):
-    """名称中的百分号、下划线、转义符和引号只按字面匹配，旧游标和旧页容量返回统一错误码。"""
+    """Percent signs, underscores, escape characters, and quotes in names match only literally.
+
+    Legacy cursors and old page sizes return the unified error code.
+    """
     owner, db = site
     await setup(owner)
     await login(owner)
@@ -155,7 +164,10 @@ async def test_resource_page_search_treats_sql_wildcards_as_literal_text_and_rej
     ],
 )
 async def test_resource_pages_reject_invalid_or_mixed_queries(site, params, code):
-    """页码和大小的非法值及游标混用返回稳定错误，完整筛选校验也不能被新增分页入口绕过。"""
+    """Invalid page and size values and cursor mixing return stable errors.
+
+    The complete filter validation cannot be bypassed by the new pagination entry point.
+    """
     owner, _ = site
     await setup(owner)
     await login(owner)
