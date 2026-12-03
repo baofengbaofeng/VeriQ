@@ -28,7 +28,8 @@ import {
     type StepContext,
     type StepResult,
 } from "./context.js";
-import { apiRequest, authorizedURL } from "./http.js";
+import { apiRequest } from "./http.js";
+import { authorizedURL } from "./request-origin.js";
 import { assertionExpectedSource, runAssertion } from "./assertions/http.js";
 /**
  * 公开函数 executeStep 按 ResolvedStep 执行动作、观察器与断言：预算耗尽或取消时中断：子步骤递归推进。

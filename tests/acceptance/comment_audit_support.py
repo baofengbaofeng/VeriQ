@@ -95,7 +95,12 @@ def run_audit_cli(
     调用临时仓库里的发布审计脚本并保留实际退出码及文本输出，让测试独立指定工作目录和报告文件路径。
     """
     return subprocess.run(
-        [sys.executable, str(root / "scripts/comment_audit.py"), "--output", str(output)],
+        [
+            sys.executable,
+            str(root / "scripts/comment_audit.py"),
+            "--output",
+            str(output),
+        ],
         cwd=cwd,
         capture_output=True,
         check=False,

@@ -1,4 +1,4 @@
-import { test, expect, _electron, chromium } from "../../apps/desktop/tests/fixtures";
+import { test, expect, _electron, chromium } from "../../desktop/tests/fixtures";
 import type { PlatformComponents } from "../../packages/contracts/src/index.ts";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, appendFile, readFile, mkdir, writeFile, realpath, readdir } from "node:fs/promises";
@@ -15,17 +15,17 @@ import { testEngine } from "./engine";
 import { observeAttemptReadiness, requireUnfinishedAttempt } from "./attempt-readiness";
 import { observeHeadedRun, assertHeadedStopped } from "./headed";
 import { terminateRenderer, reconnectRenderer } from "./renderer-fault";
-import type { RecordingEvent } from "../../apps/desktop/src/shared/recording";
+import type { RecordingEvent } from "../../desktop/src/shared/recording";
 let engine: Awaited<ReturnType<typeof testEngine>>;
 test.beforeAll(async () => {
-    engine = await testEngine(resolve("../.."));
+    engine = await testEngine(resolve(".."));
     const desktopRequire = createRequire(resolve("package.json"));
     Object.assign(applicationEnvironment, {
         VERIQ_TEST_COMPILER_NODE: process.execPath,
         VERIQ_TEST_COMPILER_NPM: await realpath(resolve(dirname(process.execPath), "npm")),
         VERIQ_TEST_COMPILER_TSX: await realpath(desktopRequire.resolve("tsx")),
     });
-    await mkdir(resolve("../..", process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19"), {
+    await mkdir(resolve("..", process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19"), {
         recursive: true,
     });
 });
@@ -64,7 +64,7 @@ async function enrollSharedDesktopDevice(page: DesktopPage, workspaceId: string)
 }
 
 async function requireWorkflow(): Promise<WorkflowFixture> {
-    const evidence = resolve("../..", process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
+    const evidence = resolve("..", process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
     const manifest = await readFile(resolve(evidence, "connected-workflow-fixture.json"), "utf8").catch((error) => {
         if (error.code === "ENOENT")
             throw new Error(
@@ -131,7 +131,7 @@ async function teardownDesktop(
  * DISPLAY 都不能代替这个产品行为测试的结果。
  */
 test("bundled desktop opens offline with strict renderer and independent Node24", async () => {
-    const root = resolve("../.."),
+    const root = resolve(".."),
         profile = await desktopTestProfile("/tmp/veriq-t19-gui-");
     const log = resolve(
         root,
@@ -274,7 +274,7 @@ test("bundled desktop opens offline with strict renderer and independent Node24"
  */
 test("production candidate completes the real connected desktop workflow", async ({ request }) => {
     test.setTimeout(420000);
-    const root = resolve("../..");
+    const root = resolve("..");
     const evidence = resolve(root, process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
     const profile = await desktopTestProfile("/tmp/veriq-t19-full-");
     const fixture = await mkdtemp(resolve(evidence, "service-"));
@@ -286,7 +286,7 @@ test("production candidate completes the real connected desktop workflow", async
                 "-n",
                 "-F",
                 "/tmp/veriq-t12-db.lock",
-                resolve(root, "apps/srv/.venv/bin/python"),
+                resolve(root, "srv/.venv/bin/python"),
                 resolve(root, "tests/e2e/desktop_server.py"),
                 fixture,
             ],
@@ -667,7 +667,7 @@ test("production candidate completes the real connected desktop workflow", async
                     id: "open",
                     action: "goto",
                     path: "/",
-                    // 平台取消经下一次心跳送达，测试夹具主动挂起的导航须覆盖完整心跳间隔。
+                    // 平台取消经下一次心跳送达，测试夹具挂起的导航至少覆盖一个间隔，让执行保持可被真实取消。
                     timeoutMs: 30_000,
                     afterAssertions: [
                         {
@@ -751,7 +751,7 @@ test("production candidate completes the real connected desktop workflow", async
 const recoveryTitle = "connected reports and runs survive UI recovery and preserve stop evidence";
 recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
     test.setTimeout(180000);
-    const root = resolve("../..");
+    const root = resolve("..");
     const evidence = resolve(root, process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
     const saved = await requireWorkflow();
     const { profile, fixture, workspaceId } = saved;
@@ -765,7 +765,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
                 "-n",
                 "-F",
                 "/tmp/veriq-t12-db.lock",
-                resolve(root, "apps/srv/.venv/bin/python"),
+                resolve(root, "srv/.venv/bin/python"),
                 resolve(root, "tests/e2e/desktop_server.py"),
                 fixture,
                 "--resume",
@@ -1290,7 +1290,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
  * 这里的合成旧格式记录只验证授权读取兼容，实际新 Run 证据来自前例真实联网执行，不将夹具数据当作执行或发布回执。
  */
 test("retained historical compatibility reports remain read-only while disconnected", async ({ request }) => {
-    const root = resolve("../.."),
+    const root = resolve(".."),
         evidence = resolve(root, process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
     const { profile, workspaceId } = await requireWorkflow();
     await expect(request.get(`${desktopApiOrigin}/api/v1/setup`)).rejects.toThrow();
@@ -1430,7 +1430,7 @@ test("retained historical compatibility reports remain read-only while disconnec
  */
 test("shared cloud editor publishes through the desktop host transport", async ({ request }) => {
     test.setTimeout(120000);
-    const root = resolve("../.."),
+    const root = resolve(".."),
         evidence = resolve(root, process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19");
     const { profile, fixture } = await requireWorkflow();
     const { spawn } = await import("node:child_process");
@@ -1442,7 +1442,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
                 "-n",
                 "-F",
                 "/tmp/veriq-t12-db.lock",
-                resolve(root, "apps/srv/.venv/bin/python"),
+                resolve(root, "srv/.venv/bin/python"),
                 resolve(root, "tests/e2e/desktop_server.py"),
                 fixture,
                 "--resume",
@@ -1665,7 +1665,7 @@ test("shared cloud editor publishes through the desktop host transport", async (
         await acknowledge("Compilation validated");
         await article.getByRole("button", { name: "Publish version", exact: true }).click();
         await acknowledge("Version published");
-        // 页面展示版本标识，发布摘要由当前员工通过宿主读取同一个不可变版本。
+        // 页面展示已发布的版本标识，当前员工再通过桌面宿主查到对应资源，以核对同一个不可变版本的摘要。
         const publishedResources = (await page.evaluate(
             ({ workspaceId, key }) =>
                 window.veriq.cloud({ operation: "listResources", params: { workspaceId }, query: { key } }),
@@ -1927,7 +1927,7 @@ test("component-only startup projection cancels its exact reservation", async ()
 test("production Cookie session persists protected rows and restores after restart", async () => {
     const { DatabaseSync } = await import("node:sqlite");
     const { stat, writeFile } = await import("node:fs/promises");
-    const root = resolve("../..");
+    const root = resolve("..");
     const profile = await desktopTestProfile("/tmp/veriq-cookie-gui-");
     const value = "VeriQ-public-synthetic-cookie-check-2026";
     let electron: Awaited<ReturnType<typeof _electron.launch>> | undefined;

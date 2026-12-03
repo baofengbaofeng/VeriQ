@@ -12,7 +12,7 @@ import {
     type JsonValue,
 } from "@veriq/contracts";
 import type { LifecycleContext, FixtureServiceContext } from "../register-case.js";
-import { authorizedURL } from "../http.js";
+import { authorizedURL } from "../request-origin.js";
 import { authenticateBrowserSso } from "./browser-sso.js";
 const headers = new WeakMap<BrowserContext, { origin: string; token: string }>();
 /**

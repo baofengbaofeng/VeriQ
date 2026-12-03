@@ -1,0 +1,206 @@
+import { useState } from "react";
+import { FormDialog, type Workspace } from "@veriq/web/desktop";
+import type { PlatformComponents } from "@veriq/contracts";
+import type { AgentState } from "../../../shared/bridge";
+import { credentialGuidance } from "../../../shared/credential-status";
+import { desktopEnumLabel } from "../../presentation/desktop-enums";
+
+type S = PlatformComponents["schemas"];
+const bridge = window.veriq;
+
+/**
+ * 工作台切换页签时保留设备登记会话、设备名称、共享选择及最近一次授权状态，重新打开登记面板时继续使用同一登记回执。
+ */
+export function useDeviceManagement() {
+    const [deviceName, setDeviceName] = useState("VeriQ Desktop");
+    const [enrollmentOpen, setEnrollmentOpen] = useState(false);
+    const [enrollment, setEnrollment] = useState<Omit<S["EnrollmentDTO"], "deviceCode">>();
+    const [shared, setShared] = useState(false),
+        [device, setDevice] = useState<S["RuntimeDTO"]>();
+    return {
+        deviceName,
+        setDeviceName,
+        enrollmentOpen,
+        setEnrollmentOpen,
+        enrollment,
+        setEnrollment,
+        shared,
+        setShared,
+        device,
+        setDevice,
+    };
+}
+
+interface DeviceManagementProps {
+    management: ReturnType<typeof useDeviceManagement>;
+    agent: AgentState | undefined;
+    workspace: Workspace | undefined;
+    language: "zh" | "en";
+    busy: boolean;
+    action(work: () => Promise<unknown>, showResult?: boolean): Promise<void>;
+}
+
+/**
+ * 设备身份由独立后台保存，授权提交仍使用当前员工已选择的工作区，并在服务端确认后轮询登记结果。
+ */
+export function DeviceManagement({ management, agent, workspace, language, busy, action }: DeviceManagementProps) {
+    const {
+        deviceName,
+        setDeviceName,
+        enrollmentOpen,
+        setEnrollmentOpen,
+        enrollment,
+        setEnrollment,
+        shared,
+        setShared,
+        device,
+        setDevice,
+    } = management;
+    return (
+        <>
+            <p>
+                {agent?.device
+                    ? `设备 / Device ${agent.device.id} · Workspace ${agent.device.workspaceId}`
+                    : agent?.credentialError
+                      ? "设备凭据暂不可读。 / Device credentials are not readable."
+                      : "尚未绑定设备。 / Device is not enrolled."}
+            </p>
+            {agent?.credentialError && (
+                <p role="alert" data-testid="credential-status">
+                    {agent.credentialError} · {credentialGuidance[agent.credentialError]}
+                </p>
+            )}
+            <button type="button" disabled={busy || !!agent?.credentialError} onClick={() => setEnrollmentOpen(true)}>
+                绑定设备 / Enroll device
+            </button>
+            <FormDialog
+                open={enrollmentOpen}
+                onOpenChange={setEnrollmentOpen}
+                title="设备绑定 / Device enrollment"
+                busy={busy}
+            >
+                <form
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        void action(async () =>
+                            setEnrollment(
+                                (await bridge.local({
+                                    operation: "enroll",
+                                    name: deviceName,
+                                })) as typeof enrollment,
+                            ),
+                        );
+                    }}
+                >
+                    <fieldset disabled={busy}>
+                        <label>
+                            <span className="field-required" aria-hidden="true">
+                                *
+                            </span>
+                            设备名称 / Device name
+                            <input
+                                required
+                                value={deviceName}
+                                onChange={(event) => setDeviceName(event.target.value)}
+                            />
+                        </label>
+                        <button
+                            type="submit"
+                            className="vq-btn vq-btn-primary"
+                            disabled={busy || !deviceName.trim() || !!agent?.credentialError}
+                        >
+                            发起绑定 / Enroll
+                        </button>
+                    </fieldset>
+                </form>
+                {enrollment && (
+                    <div className="notice">
+                        <strong data-testid="enrollment-code">{enrollment.userCode}</strong>
+                        <p>请核对设备名与当前工作区后批准。 / Verify this device and workspace.</p>
+                        <button
+                            type="button"
+                            className="vq-btn vq-btn-primary"
+                            disabled={busy || !workspace}
+                            onClick={() =>
+                                void action(async () => {
+                                    if (!workspace) return;
+                                    await bridge.cloud({
+                                        operation: "approveEnrollment",
+                                        params: { enrollmentId: enrollment.id },
+                                        data: {
+                                            workspaceId: workspace.id,
+                                            private: !shared,
+                                            sharedWithUserIds: [],
+                                            userCode: enrollment.userCode,
+                                        },
+                                    });
+                                    await bridge.local({
+                                        operation: "pollEnrollment",
+                                    });
+                                    setEnrollment(undefined);
+                                })
+                            }
+                        >
+                            批准并完成绑定 / Approve binding
+                        </button>
+                    </div>
+                )}
+            </FormDialog>
+            <div className="toolbar">
+                <label>
+                    <input type="checkbox" checked={shared} onChange={(event) => setShared(event.target.checked)} />
+                    共享给工作区 / Share with workspace
+                </label>
+                <button
+                    type="button"
+                    className="vq-btn vq-btn-primary"
+                    disabled={busy || !workspace || !agent?.device}
+                    onClick={() =>
+                        void action(async () => {
+                            if (!workspace || !agent?.device) return;
+                            await bridge.cloud({
+                                operation: "updateRuntimeGrants",
+                                params: {
+                                    workspaceId: workspace.id,
+                                    runtimeId: agent.device.id,
+                                },
+                                data: {
+                                    workspaceId: workspace.id,
+                                    userIds: [],
+                                    sharedWithWorkspace: shared,
+                                },
+                            });
+                            setDevice(
+                                (await bridge.local({
+                                    operation: "device",
+                                })) as S["RuntimeDTO"],
+                            );
+                        })
+                    }
+                >
+                    更新共享授权 / Save sharing
+                </button>
+                <button
+                    type="button"
+                    onClick={() =>
+                        void action(async () =>
+                            setDevice(
+                                (await bridge.local({
+                                    operation: "device",
+                                })) as S["RuntimeDTO"],
+                            ),
+                        )
+                    }
+                >
+                    检查设备权限 / Inspect device
+                </button>
+            </div>
+            {device && (
+                <p>
+                    {device.name} · {desktopEnumLabel(device.status, language)} ·{" "}
+                    {desktopEnumLabel(device.trustStatus, language)}
+                </p>
+            )}
+        </>
+    );
+}

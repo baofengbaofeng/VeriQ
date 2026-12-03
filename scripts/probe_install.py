@@ -20,8 +20,8 @@ import urllib.error
 import urllib.request
 
 assert all(shutil.which(name) is None for name in ("node", "pnpm", "chromium", "google-chrome"))
-package = Path(str(files("veriq_server"))).resolve()
-assert package == Path(sysconfig.get_path("purelib")).resolve() / "veriq_server"
+package = Path(str(files("srv"))).resolve()
+assert package == Path(sysconfig.get_path("purelib")).resolve() / "srv"
 for path in package.rglob("*"):
     path.chmod(0o555 if path.is_dir() else 0o444)
 package.chmod(0o555)
@@ -34,7 +34,7 @@ config = Path.cwd() / "veriq.json"
 config.write_text(
     json.dumps(
         {
-            "database_url": "mysql+asyncmy://unused:unused@127.0.0.1:1/veriq_unused",
+            "database_url": "mysql://unused:unused@127.0.0.1:1/veriq_unused",
             "public_url": "https://veriq.example.com",
             "master_key": "a" * 64,
             "signing_key": "b" * 64,
@@ -68,11 +68,16 @@ with (
         ],
         stdout=stream,
         stderr=stream,
-        env={"PATH": "", "PYTHONDONTWRITEBYTECODE": "1", "AWS_EC2_METADATA_DISABLED": "true"},
+        env={
+            "PATH": "",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "AWS_EC2_METADATA_DISABLED": "true",
+        },
     ) as process,
 ):
     try:
-        deadline = time.monotonic() + 15
+        # 独立解释器冷启动会加载冻结依赖和生产应用，为繁忙构建机保留有限等待时间，每条接口的响应期限仍按请求独立计算。
+        deadline = time.monotonic() + 60
         while True:
             if process.poll() is not None:
                 raise RuntimeError("Installed production server exited before serving liveness")
@@ -119,7 +124,14 @@ with (
                     "outsideCheckout": True,
                     "externalDependenciesReady": False,
                     "version": importlib.metadata.version("veriq-server"),
-                    "os": platform.freedesktop_os_release(),
+                    "os": (
+                        platform.freedesktop_os_release()
+                        if platform.system() == "Linux"
+                        else {
+                            "NAME": platform.system(),
+                            "VERSION_ID": platform.mac_ver()[0],
+                        }
+                    ),
                     "python": platform.python_version(),
                     "architecture": platform.machine(),
                 }

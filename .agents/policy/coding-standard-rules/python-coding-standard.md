@@ -6,7 +6,7 @@
 - 代码、导入语句和注释均须遵守[显示列宽要求](../coding-standard.md#11-显示列宽的统一计算)。
 - 注释，包括文档字符串和行内说明，使用中文。产品名 VeriQ 和技术标识允许保持原文。
 - 注释须遵守[正文长度要求](../coding-standard.md#12-注释正文长度)。说明这段代码在做什么，禁止用口号凑长度。
-- 静态检查必须使用 pylint，并配合 `apps/srv/pylintrc`。正常发行还检查 Ruff、严格 mypy、Black 和 Ruff 格式。命令和检查范围以[发行入口](../../../scripts/build_release.py)为准，工具设置见 `apps/srv/pyproject.toml` 和 `apps/srv/pylintrc`。
+- 静态检查必须使用 pylint，并配合 `srv/pylintrc`。正常发行还检查 Ruff、严格 mypy、Black 和 Ruff 格式。命令和检查范围以[发行入口](../../../scripts/build_release.py)为准，工具设置见 `srv/pyproject.toml` 和 `srv/pylintrc`。
 
 ## 1. 背景
 

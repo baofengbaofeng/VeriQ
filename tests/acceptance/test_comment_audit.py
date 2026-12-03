@@ -242,7 +242,7 @@ def test_owned_git_scope_keeps_tests_old_files_and_only_explicit_exclusions(
         _write(repository, name, f"//{LONG}\n")
     subprocess.run(["git", "add", "old.ts"], cwd=repository, check=True)
     generated = [
-        "apps/desktop/src/shared/operations.generated.ts",
+        "desktop/src/shared/operations.generated.ts",
         "packages/contracts/src/api.generated.ts",
         "packages/contracts/src/types.generated.ts",
     ]
@@ -417,7 +417,9 @@ def test_bridge_rejects_syntax_before_emitting_any_file(repository: Path, suffix
     assert marker not in result.stderr
 
 
-def test_cjs_is_counted_and_native_and_shell_fail_coverage_closed(repository: Path) -> None:
+def test_cjs_is_counted_and_native_and_shell_fail_coverage_closed(
+    repository: Path,
+) -> None:
     """即使已支持文件的观察比例达到百分之百，原生源码与可能包含文档正文的脚本仍须显式阻断全仓结论，
     不能以局部计数通过。
     """
@@ -500,7 +502,11 @@ def test_javascript_keeps_native_scriptkind_jsx_acceptance(repository: Path, suf
     """普通脚本使用官方原生方言解析，保留解析器自身接受的 JSX 行为且不自行制造语法诊断，
     标签正文中的伪注释不能抬高比例。
     """
-    _write(repository, "sample" + suffix, f"//{LONG}\nconst element = <div>/* text */</div>;\n")
+    _write(
+        repository,
+        "sample" + suffix,
+        f"//{LONG}\nconst element = <div>/* text */</div>;\n",
+    )
     report = _audit(repository)
     assert report["files"] == [{"path": "sample" + suffix, "commentLines": 1, "codeLines": 1}]
     assert report["ratio"] == 0.5
@@ -525,7 +531,9 @@ def test_python_invalid_source_cannot_return_a_ratio(repository: Path, text: str
         _audit(repository)
 
 
-def test_supported_unicode_newline_path_survives_inventory_and_bridge(repository: Path) -> None:
+def test_supported_unicode_newline_path_survives_inventory_and_bridge(
+    repository: Path,
+) -> None:
     """带空格换行和中文的合法源码路径必须原样经过 Git 库存与 Node 桥接，完整计数证明没有逐行拆分或路径引号污染。"""
     name = "空 格/换\n行.cjs"
     _write(repository, name, f"//{LONG}\nconst value = '😀';\r\n")
@@ -585,7 +593,9 @@ def test_empty_block_delimiters_cannot_raise_observed_ratio(repository: Path) ->
     assert report["passed"] is False
 
 
-def test_python_ast_docstrings_cover_class_sync_and_async_bodies(repository: Path) -> None:
+def test_python_ast_docstrings_cover_class_sync_and_async_bodies(
+    repository: Path,
+) -> None:
     """模块类及同步异步函数的首语句说明都须由 AST 确认并从代码分母扣除，函数体的普通字符串仍作为代码参与全局计数。"""
     _write(
         repository,
@@ -608,7 +618,15 @@ def test_shell_shebang_is_code_and_heredoc_hashes_are_data(repository: Path, new
         repository,
         "sample.sh",
         newline.join(
-            ["#!/bin/sh", "cat <<'EOF'", "#" + LONG, "中😀", "EOF", "printf '#数据' #" + LONG, ""]
+            [
+                "#!/bin/sh",
+                "cat <<'EOF'",
+                "#" + LONG,
+                "中😀",
+                "EOF",
+                "printf '#数据' #" + LONG,
+                "",
+            ]
         ),
     )
     report = _audit(repository)
@@ -673,7 +691,12 @@ def test_new_parser_cli_rejects_entire_report_without_source_leaks(
     _write(repository, name, text)
     output = tmp_path / "rejected.json"
     result = subprocess.run(
-        [sys.executable, str(repository / "scripts/comment_audit.py"), "--output", str(output)],
+        [
+            sys.executable,
+            str(repository / "scripts/comment_audit.py"),
+            "--output",
+            str(output),
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -710,7 +733,8 @@ def test_css_ambiguous_url_cannot_return_partial_audit(repository: Path) -> None
 
 
 @pytest.mark.parametrize(
-    ("name", "opening", "closing"), [("sample.ts", "//", ""), ("sample.css", "/*", "*/")]
+    ("name", "opening", "closing"),
+    [("sample.ts", "//", ""), ("sample.css", "/*", "*/")],
 )
 def test_typescript_hash_in_body_preserves_existing_first_line_length(
     repository: Path, name: str, opening: str, closing: str
@@ -726,8 +750,20 @@ def test_typescript_hash_in_body_preserves_existing_first_line_length(
 
 @pytest.mark.parametrize(
     "body",
-    ["/*" + "中" * 38, "中" * 38 + "*/", "*" + "中" * 39, "//" + "中" * 38, "#" + "中" * 39],
-    ids=["opening-literal", "closing-literal", "star-literal", "slash-literal", "hash-literal"],
+    [
+        "/*" + "中" * 38,
+        "中" * 38 + "*/",
+        "*" + "中" * 39,
+        "//" + "中" * 38,
+        "#" + "中" * 39,
+    ],
+    ids=[
+        "opening-literal",
+        "closing-literal",
+        "star-literal",
+        "slash-literal",
+        "hash-literal",
+    ],
 )
 def test_shell_body_keeps_literal_c_style_delimiters(repository: Path, body: str) -> None:
     """脚本井号之后的斜杠星号只是普通正文，不能继续按样式块分隔符剥离并改变恰好四十字符的真实首行边界。"""
@@ -777,7 +813,8 @@ def test_java_line_body_preserves_nonformal_markers(
 
 
 @pytest.mark.parametrize(
-    "boundary", ["\n", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+    "boundary",
+    ["\n", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"],
 )
 def test_java_effective_body_and_masks_keep_all_physical_breaks(
     repository: Path, boundary: str
@@ -825,7 +862,12 @@ def test_java_audit_cli_fails_without_partial_json(repository: Path, source: str
     _write(repository, "sample.java", source)
     output = repository / "report.json"
     result = subprocess.run(
-        [sys.executable, str(repository / "scripts/comment_audit.py"), "--output", str(output)],
+        [
+            sys.executable,
+            str(repository / "scripts/comment_audit.py"),
+            "--output",
+            str(output),
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -842,7 +884,12 @@ def test_java_bare_cr_audit_cli_rejects_without_output(repository: Path) -> None
     _write(repository, "z.java", "// hidden_secret\rclass X {}")
     output = repository / "report.json"
     result = subprocess.run(
-        [sys.executable, str(repository / "scripts/comment_audit.py"), "--output", str(output)],
+        [
+            sys.executable,
+            str(repository / "scripts/comment_audit.py"),
+            "--output",
+            str(output),
+        ],
         capture_output=True,
         text=True,
         check=False,
@@ -853,15 +900,23 @@ def test_java_bare_cr_audit_cli_rejects_without_output(repository: Path) -> None
     assert result.stderr == '"z.java": Unsupported Java bare carriage return; line 1\n'
 
 
-def test_java_same_line_code_and_effective_comment_are_both_counted(repository: Path) -> None:
+def test_java_same_line_code_and_effective_comment_are_both_counted(
+    repository: Path,
+) -> None:
     """真实说明与类声明共享物理行时分别进入分子和代码分母，空分隔符不增加比例且块首行跳过正式独占的装饰行。"""
-    _write(repository, "sample.java", "class X {} /*" + LONG + "*/\n/*\n * " + LONG + "\n */")
+    _write(
+        repository,
+        "sample.java",
+        "class X {} /*" + LONG + "*/\n/*\n * " + LONG + "\n */",
+    )
     report = _audit(repository)
     assert report["files"] == [{"path": "sample.java", "commentLines": 2, "codeLines": 1}]
     assert report["violations"] == []
 
 
-def test_html_body_preserves_literal_markers_and_physical_code_positions(repository: Path) -> None:
+def test_html_body_preserves_literal_markers_and_physical_code_positions(
+    repository: Path,
+) -> None:
     """
     只移除 HTML 开闭边界并保留正文中的星号、井号和斜杠，物理分行及真实代码注释同行都必须进入各自的计数。
     """
@@ -896,7 +951,10 @@ def test_html_literal_body_punctuation_contributes_to_unicode_length(
 @pytest.mark.parametrize(
     ("markup", "category"),
     [
-        ('<div title="<!--hidden_secret-->"></div>', "Unsupported HTML comment context"),
+        (
+            '<div title="<!--hidden_secret-->"></div>',
+            "Unsupported HTML comment context",
+        ),
         ('<script src="/x.js">hidden_secret</script>', "Unsupported inline script"),
     ],
 )
@@ -910,7 +968,12 @@ def test_html_audit_cli_fails_before_writing_partial_rows(
     _write(repository, "z.html", "<!--" + LONG + "-->" + markup)
     output = repository / "report.json"
     result = subprocess.run(
-        [sys.executable, str(repository / "scripts/comment_audit.py"), "--output", str(output)],
+        [
+            sys.executable,
+            str(repository / "scripts/comment_audit.py"),
+            "--output",
+            str(output),
+        ],
         capture_output=True,
         text=True,
         check=False,

@@ -5,7 +5,7 @@ HTTP、验证或发布实现。
 。
 """
 
-from veriq_server.examples.bootstrap import entrypoint
+from srv.examples.bootstrap import entrypoint
 
 
 if __name__ == "__main__":

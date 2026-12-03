@@ -18,7 +18,7 @@ T04 使用 `rfc8785 0.1.4` 与 `canonicalize 2.1.0` 实现 RFC 8785/JCS 规范�
 
 T05 的 Node 编译器继续使用已锁定的 TypeScript 5.9.3、Ajv 8.18.0 和 `ajv-formats` 3.0.1，并新增 Vitest V8 覆盖率工具 4.1.12，用于开发验证。新增依赖的 MIT 与 BSD-3-Clause 许可元数据收录在 npm 清单中。[ADR-006](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-006-%E7%A1%AE%E5%AE%9A%E6%80%A7%E7%BC%96%E8%AF%91%E4%B8%8E%E5%88%B6%E5%93%81%E7%94%9F%E6%88%90%E8%A7%84%E5%88%99.md)
 
-T12 新增下列存储及流式传输依赖。Moto、Flask 及相关服务端辅助组件仅用于开发环境中的模拟器。生产和开发环境的精确依赖图保存在 `apps/srv/uv.lock` 与 `pnpm-lock.yaml`。分发 `python-dateutil` 时选用 BSD-3-Clause，实际发行物须随附上游许可证文件。[ADR-014](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-014-%E6%B5%8B%E8%AF%95%E6%8A%A5%E5%91%8A%E4%B8%8E%E6%89%A7%E8%A1%8C%E8%AF%81%E6%8D%AE%E5%AD%98%E5%82%A8.md)
+T12 新增下列存储及流式传输依赖。Moto、Flask 及相关服务端辅助组件仅用于开发环境中的模拟器。生产和开发环境的精确依赖图保存在 `srv/uv.lock` 与 `pnpm-lock.yaml`。分发 `python-dateutil` 时选用 BSD-3-Clause，实际发行物须随附上游许可证文件。[ADR-014](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-014-%E6%B5%8B%E8%AF%95%E6%8A%A5%E5%91%8A%E4%B8%8E%E6%89%A7%E8%A1%8C%E8%AF%81%E6%8D%AE%E5%AD%98%E5%82%A8.md)
 
 | 依赖包 | 版本 | 许可证 |
 | --- | --- | --- |

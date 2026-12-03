@@ -26,7 +26,10 @@ _BODY_ISSUE = "Chinese comment first line must contain at least 40 characters"
 
 
 def _assert_counts(
-    report: Mapping[str, object], comments: int, code: int, issue_lines: tuple[int, ...] = ()
+    report: Mapping[str, object],
+    comments: int,
+    code: int,
+    issue_lines: tuple[int, ...] = (),
 ) -> None:
     """
     使用逐物理行推导的预期核对文件计数与首正文诊断，并确认完整报告按严格比例和独立正文问题共同判定。

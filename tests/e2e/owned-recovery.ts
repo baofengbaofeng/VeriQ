@@ -1,7 +1,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { test, expect, type _electron } from "../../apps/desktop/tests/fixtures";
+import { test, expect, type _electron } from "../../desktop/tests/fixtures";
 import { captureTestAgent, stopTestAgent } from "./agent-owner";
 import { startTestDesktopClose, trackDesktop } from "./desktop-close";
 

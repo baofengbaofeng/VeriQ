@@ -1,0 +1,409 @@
+"""将已认证请求交给同一临时查询上下文的注册、修订锁与分页。"""
+
+import json
+from dataclasses import dataclass
+from typing import Any
+from uuid import uuid4
+
+from django.db import connections
+from django.db.models import (
+    BinaryField,
+    CharField,
+    Count,
+    F,
+    Func,
+    IntegerField,
+    QuerySet,
+    Sum,
+    Value,
+)
+from django.db.models.functions import Cast, Lower
+from django.db.models.lookups import Contains
+from rest_framework.request import Request
+
+from srv.accounts.auth.authorization import Permission
+from srv.accounts.models import EmployeeRow
+from srv.core.clock import now, stamp
+from srv.core.problem import Problem
+from srv.resources.datasets.services.table_source_orm import (
+    copy_static_dataset_draft,
+    lock_static_dataset_draft,
+)
+from srv.resources.services.editor_choices import scope_filters
+from srv.table_queries.models import TableQueryContextRow, TableQueryValueRow
+from srv.table_queries.services.table_query import (
+    DRAFT_DATASET,
+    PACKED_DATASET,
+    TABLE_QUERY_BYTES,
+    TABLE_QUERY_TTL,
+    cleanup_table_queries,
+    delete_table_query_values,
+    pack_dataset_rows,
+    prepare_http_sample,
+    prepare_temporary_rows,
+)
+from srv.transport.native_control import (
+    native_employee,
+    native_state,
+)
+from srv.transport.pagination import Page
+from srv.workspaces.native_access import authorize_workspace
+
+SNAPSHOT_KINDS = {DRAFT_DATASET, PACKED_DATASET}
+
+
+@dataclass(frozen=True)
+class TableQueryFilters:
+    """保存请求已解析的选择器和行类别条件，读取时结合锁内的查询类别验证，禁止不同临时表类型混用筛选语义。"""
+
+    choice_field: str | None = None
+    step_index: int | None = None
+    exact_choice: str | None = None
+    row_type: str | None = None
+
+
+def _metadata(context: TableQueryContextRow) -> dict[str, Any]:
+    return {
+        "id": context.business_id,
+        "revision": context.revision,
+        "expiresAt": stamp(context.expires_at),
+    }
+
+
+def _quota(alias: str, user_id: str, size: int, *, replacing: str | None = None) -> None:
+    # All query producers, including HTTP-sample snapshots, take the same employee lock.
+    EmployeeRow.objects.using(alias).select_for_update().values_list("id", flat=True).get(
+        business_id=user_id
+    )
+    active = TableQueryContextRow.objects.using(alias).filter(user_id=user_id, expires_at__gt=now())
+    if replacing is not None:
+        active = active.exclude(business_id=replacing)
+    totals = active.aggregate(count=Count("id"), size=Sum("byte_count", default=0))
+    if totals["count"] >= 32 or totals["size"] + size > 128 * 1024 * 1024:
+        raise Problem(429, "TABLE_QUERY_LIMIT", "Temporary table capacity has been reached")
+
+
+def _store(request: Request, identifier: str, prepared: list[dict[str, Any]]) -> None:
+    state = native_state(request)
+    values = TableQueryValueRow.objects.using(state.alias)
+    for start in range(0, len(prepared), 500):
+        state.check_connected()
+        values.bulk_create(
+            [
+                TableQueryValueRow(
+                    query_id=identifier, created_by=state.actor, updated_by=state.actor, **row
+                )
+                for row in prepared[start : start + 500]
+            ]
+        )
+
+
+def _register(request: Request, workspace_id: str, kind: str, size: int) -> TableQueryContextRow:
+    state = native_state(request)
+    state.check_connected()
+    user_id = native_employee(request).business_id
+    cleanup_table_queries(state.alias, owner=user_id)
+    _quota(state.alias, user_id, size)
+    return TableQueryContextRow.objects.using(state.alias).create(
+        business_id=str(uuid4()),
+        user_id=user_id,
+        workspace_id=workspace_id,
+        kind=kind,
+        revision=1,
+        byte_count=size,
+        expires_at=now() + TABLE_QUERY_TTL,
+        created_by=state.actor,
+        updated_by=state.actor,
+    )
+
+
+def _from_draft(
+    request: Request, workspace_id: str, source: dict[str, Any]
+) -> TableQueryContextRow:
+    state = native_state(request)
+    resource_id = source["resourceId"]
+    revision = source["revision"]
+    size = lock_static_dataset_draft(
+        state.alias, workspace_id, resource_id, revision, TABLE_QUERY_BYTES
+    )
+    context = _register(request, workspace_id, DRAFT_DATASET, size)
+    copy_static_dataset_draft(
+        state.alias, state.actor, workspace_id, resource_id, revision, context.business_id
+    )
+    return context
+
+
+def _snapshot_page(alias: str, context: TableQueryContextRow, page: Page) -> tuple[list[Any], int]:
+    """快照正文不离开 MySQL，先搜索计数或缩小 JSON 范围，再展开当前页。"""
+    saved = context.kind == DRAFT_DATASET
+    offset = (page.page - 1) * page.size
+    columns = (
+        "position FOR ORDINALITY, value JSON PATH '$', search_text MEDIUMTEXT PATH '$.key'"
+        if saved
+        else (
+            "position FOR ORDINALITY, row_id VARCHAR(160) CHARACTER SET utf8mb4 "
+            "COLLATE utf8mb4_bin PATH '$[0]', value JSON PATH '$[1]', "
+            "search_text MEDIUMTEXT PATH '$[2]'"
+        )
+    )
+    where = "WHERE snapshot.query_id=%s AND snapshot.row_id='rows'"
+    narrowed = "snapshot.value" if page.q else "JSON_EXTRACT(snapshot.value, %s)"
+    expanded = (
+        "FROM veriq_table_query_rows AS snapshot "
+        f"JOIN JSON_TABLE({narrowed}, '$[*]' COLUMNS({columns})) AS items ON TRUE"
+    )
+    with connections[alias].cursor() as cursor:
+        if page.q:
+            where += " AND LOWER(CAST(items.search_text AS CHAR)) LIKE %s ESCAPE '/'"
+            escaped = page.q.lower().replace("/", "//").replace("%", "/%").replace("_", "/_")
+            matches = [context.business_id, f"%{escaped}%"]
+            cursor.execute(f"SELECT COUNT(*) {expanded} {where}", matches)
+            params: list[Any] = matches
+            ordinal_offset = 0
+            limit = " LIMIT %s OFFSET %s"
+            pagination = [page.size, offset]
+        else:
+            cursor.execute(
+                "SELECT JSON_LENGTH(value) FROM veriq_table_query_rows "
+                "WHERE query_id=%s AND row_id='rows'",
+                [context.business_id],
+            )
+            params = [f"$[{offset} to {offset + page.size - 1}]", context.business_id]
+            ordinal_offset = offset
+            limit = ""
+            pagination = []
+        count = cursor.fetchone()
+        total = int(count[0]) if count else 0
+        if offset >= total:
+            return [], total
+        position = "items.position + %s - 1"
+        if saved:
+            selected = (
+                f"CAST({position} AS CHAR), JSON_OBJECT('row', items.value, 'index', {position})"
+            )
+            params = [ordinal_offset, ordinal_offset, *params]
+        else:
+            selected = "items.row_id, items.value"
+        cursor.execute(
+            f"SELECT {selected} {expanded} {where} ORDER BY items.position{limit}",
+            [*params, *pagination],
+        )
+        return [
+            {"id": identifier, "value": json.loads(value)} for identifier, value in cursor
+        ], total
+
+
+def _choice_rows(
+    values: QuerySet[TableQueryValueRow], field: str | None, index: int | None, exact: str | None
+) -> QuerySet[TableQueryValueRow]:
+    categories, comparison = scope_filters(field, index)
+    scoped = values.alias(choice_category=_text_json("$[0]")).filter(choice_category__in=categories)
+    if index is not None:
+        step_count = values.filter(row_id="editor").values_list("value", flat=True).first()
+        if type(step_count) is not int or index >= step_count:
+            raise Problem(400, "INVALID_FILTER", "Step index is outside the editor revision")
+        scoped = scoped.alias(choice_position=Cast(_text_json("$[1]"), IntegerField()))
+        scoped = scoped.filter(**{f"choice_position__{comparison}": index})
+    if exact is not None:
+        scoped = scoped.alias(
+            choice_label=Func(
+                _text_json("$[2]"),
+                template="CAST(%(expressions)s AS BINARY)",
+                output_field=BinaryField(),
+            )
+        )
+        scoped = scoped.filter(choice_label=exact.encode())
+    return scoped
+
+
+def _text_json(path: str) -> Func:
+    value = Func(F("value"), Value(path), function="JSON_EXTRACT")
+    return Func(value, function="JSON_UNQUOTE", output_field=CharField())
+
+
+def _page(
+    alias: str,
+    context: TableQueryContextRow,
+    page: Page,
+    filters: TableQueryFilters,
+    *,
+    sample_binding: str | None = None,
+) -> tuple[list[Any], int]:
+    if context.kind == "HTTP_SAMPLE" or sample_binding is not None:
+        binding = (
+            TableQueryValueRow.objects.using(alias)
+            .filter(
+                query_id=context.business_id,
+                row_id="binding",
+            )
+            .values_list("value", flat=True)
+            .first()
+        )
+        if context.kind != "HTTP_SAMPLE" or sample_binding is None or binding != sample_binding:
+            raise Problem(404, "TABLE_QUERY_NOT_FOUND", "Temporary sample is unavailable")
+    row_type = filters.row_type
+    if row_type is not None and (context.kind != "FORM_ROWS" or not 1 <= len(row_type) <= 64):
+        raise Problem(
+            400, "INVALID_FILTER", "Row type requires a form-row context and 1–64 characters"
+        )
+    editor = context.kind == "EDITOR_CHOICES"
+    if not editor and any(
+        value is not None
+        for value in (filters.choice_field, filters.step_index, filters.exact_choice)
+    ):
+        raise Problem(400, "INVALID_FILTER", "Choice filters require an editor context")
+    if context.kind in SNAPSHOT_KINDS:
+        return _snapshot_page(alias, context, page)
+    values = TableQueryValueRow.objects.using(alias).filter(query_id=context.business_id)
+    if context.kind == "HTTP_SAMPLE":
+        values = values.exclude(row_id="binding")
+    if editor:
+        values = _choice_rows(
+            values, filters.choice_field, filters.step_index, filters.exact_choice
+        )
+    if row_type is not None:
+        type_value = Func(F("value"), Value("$.type"), function="JSON_EXTRACT")
+        values = (
+            values.alias(
+                row_type=_text_json("$.type"),
+                row_type_json=Func(type_value, function="JSON_TYPE", output_field=CharField()),
+            )
+            .filter(row_type=row_type)
+            .exclude(row_type_json="NULL")
+        )
+    if page.q:
+        values = values.filter(Contains(Lower(Cast("search_text", CharField())), page.q.lower()))
+    total = values.count()
+    offset = (page.page - 1) * page.size
+    if offset >= total:
+        return [], total
+    rows = values.order_by("position").values_list("row_id", "value")[offset : offset + page.size]
+    return [
+        {"id": identifier, "value": value[2] if editor else value} for identifier, value in rows
+    ], total
+
+
+def _locked_context(
+    request: Request, workspace_id: str, query_id: str, *, renew: bool = True
+) -> TableQueryContextRow:
+    authorize_workspace(request, workspace_id, Permission.VIEW)
+    context = (
+        TableQueryContextRow.objects.using(native_state(request).alias)
+        .select_for_update()
+        .filter(
+            business_id=query_id,
+            user_id=native_employee(request).business_id,
+            workspace_id=workspace_id,
+        )
+        .first()
+    )
+    if context is None:
+        raise Problem(404, "TABLE_QUERY_NOT_FOUND", "Temporary table is unavailable")
+    if context.expires_at <= now():
+        raise Problem(410, "TABLE_QUERY_EXPIRED", "Temporary table has expired")
+    if renew:
+        context.expires_at = now() + TABLE_QUERY_TTL
+    return context
+
+
+def _save(request: Request, context: TableQueryContextRow, *fields: str) -> None:
+    state = native_state(request)
+    context.updated_by = state.actor
+    context.save(using=state.alias, update_fields=[*fields, "expires_at", "updated_by"])
+
+
+def _check_revision(context: TableQueryContextRow, revision: int) -> None:
+    if context.revision != revision:
+        raise Problem(409, "STALE_TABLE_QUERY", "Temporary table revision changed")
+
+
+def create_table_query(request: Request, workspace_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """在当前工作区授权和员工配额内登记私有表，草稿在数据库复制，上传行分批写入并在提交前检查客户端连接。"""
+    authorize_workspace(request, workspace_id, Permission.VIEW)
+    if "draft" in body:
+        return _metadata(_from_draft(request, workspace_id, body["draft"]))
+    prepared, size = prepare_temporary_rows(body["kind"], body["rows"])
+    kind, prepared = pack_dataset_rows(body["kind"], prepared, size)
+    context = _register(request, workspace_id, kind, size)
+    _store(request, context.business_id, prepared)
+    return _metadata(context)
+
+
+def read_table_query(
+    request: Request,
+    workspace_id: str,
+    query_id: str,
+    revision: int,
+    page: Page,
+    filters: TableQueryFilters,
+) -> dict[str, Any]:
+    """锁定当前员工的临时查询并核对修订，计数与分页读取同一修订，最后在事务内延长上下文的有效期。"""
+    context = _locked_context(request, workspace_id, query_id)
+    _check_revision(context, revision)
+    items, total = _page(native_state(request).alias, context, page, filters)
+    _save(request, context)
+    return {**page.result(items, total), "revision": context.revision}
+
+
+def replace_table_query(
+    request: Request, workspace_id: str, query_id: str, body: dict[str, Any]
+) -> dict[str, Any]:
+    """先锁住查询修订再锁定员工核对最新配额，整批替换行、更新字节数及推进修订在同一事务内提交。"""
+    context = _locked_context(request, workspace_id, query_id)
+    _check_revision(context, body["revision"])
+    kind = "DATASET_ROWS" if context.kind in SNAPSHOT_KINDS else context.kind
+    prepared, size = prepare_temporary_rows(kind, body["rows"])
+    alias = native_state(request).alias
+    _quota(alias, context.user_id, size, replacing=context.business_id)
+    context.kind, prepared = pack_dataset_rows(kind, prepared, size)
+    delete_table_query_values(alias, [context.business_id])
+    _store(request, context.business_id, prepared)
+    context.byte_count = size
+    context.revision += 1
+    _save(request, context, "kind", "byte_count", "revision")
+    return _metadata(context)
+
+
+def delete_table_query(request: Request, workspace_id: str, query_id: str) -> None:
+    """按工作区和员工锁定待删除的临时查询，先删除该查询的行再删除上下文，保持不同查询的生命周期相互独立。"""
+    context = _locked_context(request, workspace_id, query_id, renew=False)
+    alias = native_state(request).alias
+    delete_table_query_values(alias, [context.business_id])
+    context.delete(using=alias)
+
+
+def register_native_sample(
+    request: Request,
+    workspace_id: str,
+    binding: str,
+    rows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """以当前员工的同一临时表配额登记脱敏样本。"""
+    prepared, size = prepare_http_sample(binding, rows)
+    if size > TABLE_QUERY_BYTES:
+        raise Problem(413, "BODY_TOO_LARGE", "Temporary table exceeds its size limit")
+    context = _register(request, workspace_id, "HTTP_SAMPLE", size)
+    _store(request, context.business_id, prepared)
+    return _metadata(context)
+
+
+def read_native_sample(
+    request: Request,
+    workspace_id: str,
+    identifier: str,
+    revision: int,
+    page: Page,
+    binding: str,
+) -> dict[str, Any]:
+    """对已绑定脱敏样本核对修订并直接查询指定页。"""
+    context = _locked_context(request, workspace_id, identifier)
+    _check_revision(context, revision)
+    rows, total = _page(
+        native_state(request).alias,
+        context,
+        page,
+        TableQueryFilters(),
+        sample_binding=binding,
+    )
+    _save(request, context)
+    return {**page.result(rows, total), "revision": context.revision}

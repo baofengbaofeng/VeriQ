@@ -35,14 +35,14 @@ def _digest(path: Path) -> str:
 def _requirements(
     root: Path, run_process: RunProcess, group: str | None = None
 ) -> list[Requirement]:
-    """uv 决定已冻结的依赖闭包，构建依赖和运行依赖独立导出。"""
+    """使用冻结的 uv 依赖数据分别导出构建和运行闭包，只保留与当前宿主环境标记匹配的包项交给后续核验。"""
     scope = ["--only-group", group] if group else ["--no-dev"]
     exported = run_process(
         [
             "uv",
             "export",
             "--project",
-            "apps/srv",
+            "srv",
             "--frozen",
             "--no-emit-project",
             "--format",
@@ -63,7 +63,7 @@ def _requirements(
 
 
 def _download(item: dict[str, Any], target: Path) -> str:
-    """写入候选目录前检查下载摘要；已有文件也必须是相同字节的普通文件。"""
+    """校验锁定摘要并拒绝链接，已有文件必须逐字节匹配；新下载使用私有暂存文件，验摘要后才替换目标。"""
     digest = str(item["hash"]).removeprefix("sha256:")
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("Invalid locked package hash")
@@ -90,7 +90,12 @@ def _download(item: dict[str, Any], target: Path) -> str:
 
 def _wheel_rank(tag: Tag, rank: dict[Tag, int]) -> int:
     match = re.fullmatch(r"manylinux_2_(\d+)_x86_64", tag.platform)
-    if tag.platform in {"any", "manylinux1_x86_64", "manylinux2010_x86_64", "manylinux2014_x86_64"}:
+    if tag.platform in {
+        "any",
+        "manylinux1_x86_64",
+        "manylinux2010_x86_64",
+        "manylinux2014_x86_64",
+    }:
         return rank.get(tag, len(rank))
     if match is not None and int(match[1]) <= 39:
         return rank.get(tag, len(rank))
@@ -98,7 +103,10 @@ def _wheel_rank(tag: Tag, rank: dict[Tag, int]) -> int:
 
 
 def _locked_wheel(
-    requirement: Requirement, package: dict[str, Any], destination: Path, rank: dict[Tag, int]
+    requirement: Requirement,
+    package: dict[str, Any],
+    destination: Path,
+    rank: dict[Tag, int],
 ) -> dict[str, str] | None:
     choices = []
     for item in package.get("wheels", []):
@@ -123,7 +131,7 @@ def _locked_wheel(
 
 
 def _write_requirements(destination: Path, entries: list[dict[str, str]]) -> None:
-    """记录目标平台实际装入闭包的版本和摘要，允许重复核对已修复 wheel 的字节。"""
+    """按最终闭包记录锁定版本和已验证的 wheel 字节摘要，使离线安装继续核验与发行构建完全一致的输入。"""
     (destination / "requirements.txt").write_text(
         "".join(
             f"{item['name']}=={item['version']} --hash=sha256:{item['sha256']}\n"
@@ -207,7 +215,7 @@ def wheelhouse(
 ) -> list[dict[str, str]]:
     """先使用上游锁定 wheel，只有目标 Linux 的 mysqlclient 缺少二进制时才调用受控构建。"""
     requirements = _requirements(root, run_process)
-    with (root / "apps/srv/uv.lock").open("rb") as lock:
+    with (root / "srv/uv.lock").open("rb") as lock:
         packages: dict[str, Any] = {
             canonicalize_name(item["name"]): item for item in tomllib.load(lock)["package"]
         }

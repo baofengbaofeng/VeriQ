@@ -1,4 +1,4 @@
-name: Check source line width
+name: Check source width and dependency boundaries
 on: pull_request
 permissions:
     contents: read
@@ -11,3 +11,23 @@ jobs:
               with:
                   persist-credentials: false
             - run: python3 scripts/line_width.py
+    boundaries:
+        runs-on: ubuntu-24.04
+        env:
+            ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        steps:
+            - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+              with:
+                  node-version-file: .node-version
+            - name: Install locked workspace dependencies
+              run: |
+                  npm install --prefix "$RUNNER_TEMP/veriq-node-tools" pnpm@11.25.0 --ignore-scripts
+                  echo "$RUNNER_TEMP/veriq-node-tools/node_modules/.bin" >> "$GITHUB_PATH"
+                  "$RUNNER_TEMP/veriq-node-tools/node_modules/.bin/pnpm" install --frozen-lockfile
+            - run: pnpm check:boundaries
+            - run: pnpm --filter @veriq/web exec tsc --noEmit
+            - run: pnpm --filter @veriq/web build:desktop

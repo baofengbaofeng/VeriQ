@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import patch
 
 import renderer_fault
+from pidfd import open_pidfd, send_pidfd_signal
 
 
 @contextmanager
@@ -63,10 +64,10 @@ class RendererFaultBoundaryTests(unittest.TestCase):
         """直接验证内核 pidfd 引用确实指向本次创建的进程并能观察 SIGKILL 退出；这只证明故障注入原语，不绕过 helper
         身份检查或声称普通子进程等同 Electron renderer。
         """
-        fd = os.pidfd_open(self.child.pid, 0)
+        fd = open_pidfd(self.child.pid, 0)
         try:
             renderer_fault.check_fd(fd, self.child.pid)
-            signal.pidfd_send_signal(fd, signal.SIGKILL, None, 0)
+            send_pidfd_signal(fd, signal.SIGKILL)
             poll = select.poll()
             poll.register(fd, select.POLLIN)
             self.assertTrue(any(flags & select.POLLIN for _, flags in poll.poll(3000)))
@@ -131,7 +132,7 @@ class RendererFaultBoundaryTests(unittest.TestCase):
                 with self.assertRaisesRegex(renderer_fault.FaultRejected, "ANCESTRY_MISMATCH"):
                     renderer_fault.inject(self.request)
             send.assert_not_called()
-        fd = os.pidfd_open(self.child.pid, 0)
+        fd = open_pidfd(self.child.pid, 0)
         try:
             with self.assertRaisesRegex(renderer_fault.FaultRejected, "PIDFD_IDENTITY_MISMATCH"):
                 renderer_fault.check_fd(fd, os.getpid())

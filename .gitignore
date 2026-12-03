@@ -9,16 +9,16 @@ __pycache__/
 # Distribution / packaging.
 # Ignore known artifact directories only. A future source tree named build stays trackable.
 .Python
-apps/runtime/build/
-/apps/runtime/native/darwin/build/
+runtime/build/
+/runtime/native/darwin/build/
 /_site/
-apps/srv/build/
+srv/build/
 develop-eggs/
 **/dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -216,7 +216,7 @@ node_modules/
 *.tsbuildinfo
 /output/
 /work/
-/apps/srv/src/veriq_server/release/engine-inventory.json
+/srv/release/engine-inventory.json
 /.superpowers/
 
 # Local planning, specifications, and Superpowers documents
@@ -238,10 +238,10 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-/apps/web/dist-desktop/
-/apps/desktop/out/
-/apps/desktop/out-source/
-/apps/desktop/desktop-inventory.json
+/web/dist-desktop/
+/desktop/out/
+/desktop/out-source/
+/desktop/desktop-inventory.json
 
-/apps/desktop/build/
+/desktop/build/
 .claude

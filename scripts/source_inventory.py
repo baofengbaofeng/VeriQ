@@ -51,13 +51,18 @@ SOURCE_NAMES = {"Makefile", "CMakeLists.txt", "Dockerfile"}
 SOURCE_PATHS = {"deploy/desktop/macos/scripts/preinstall"}
 
 GENERATED = {
-    "apps/desktop/src/shared/operations.generated.ts",
+    "desktop/src/shared/operations.generated.ts",
     "packages/contracts/src/api.generated.ts",
     "packages/contracts/src/types.generated.ts",
 }
 PYTHON_EXTENSIONS = {".py", ".pyi"}
 TYPESCRIPT_EXTENSIONS = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 TREE_SITTER_FILE_EXTENSIONS = {".css", ".java", ".html"}
+RANGED_FILE_LANGUAGES = {
+    **{suffix: suffix[1:] for suffix in TREE_SITTER_FILE_EXTENSIONS},
+    ".ps1": "powershell",
+    ".sql": "sql",
+}
 
 
 class SourceFile(TypedDict):
@@ -94,10 +99,8 @@ def inventory(root: Path) -> list[SourceFile]:
             language, reason = "python", None
         elif path.suffix in TYPESCRIPT_EXTENSIONS:
             language, reason = "typescript", None
-        elif path.suffix in TREE_SITTER_FILE_EXTENSIONS:
-            language, reason = path.suffix[1:], None
-        elif path.suffix == ".ps1":
-            language, reason = "powershell", None
+        elif path.suffix in RANGED_FILE_LANGUAGES:
+            language, reason = RANGED_FILE_LANGUAGES[path.suffix], None
         elif path.suffix == ".sh" or path.as_posix() in SOURCE_PATHS:
             language = "shell"
             with (root / path).open("rb") as source:

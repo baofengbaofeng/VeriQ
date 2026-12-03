@@ -43,6 +43,9 @@ services:
         restart: "no"
         ports: []
         command: ["migrate"]
+        volumes:
+            - ${VERIQ_MIGRATION_CONFIG_DIRECTORY:?Set a private migration configuration directory}:/etc/veriq:ro
+            - data:/var/lib/veriq
         depends_on:
             database:
                 condition: service_healthy
@@ -58,9 +61,12 @@ services:
         depends_on:
             database:
                 condition: service_healthy
+            migrate:
+                condition: service_completed_successfully
     database:
         image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
         restart: unless-stopped
+        command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_as_cs"]
         environment:
             MYSQL_DATABASE: veriq
             MYSQL_USER: veriq
@@ -72,7 +78,8 @@ services:
         volumes:
             - database:/var/lib/mysql
         healthcheck:
-            test: ["CMD", "mysqladmin", "ping", "--silent"]
+            # 首次初始化使用仅监听本地套接字的临时服务。等正式进程开放 TCP 后再允许依赖服务启动。
+            test: ["CMD", "mysqladmin", "ping", "--silent", "--protocol=tcp", "--host=127.0.0.1"]
             interval: 10s
             timeout: 5s
             retries: 12

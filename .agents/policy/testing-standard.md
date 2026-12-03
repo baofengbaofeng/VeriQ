@@ -13,9 +13,9 @@
 
 | 层级 | 典型位置 | 要求 |
 | --- | --- | --- |
-| 契约/单测 | `apps/srv/tests`、`packages/*/tests`、各包 `*.test.ts` | 快速、稳定；覆盖纯逻辑、校验、归约、授权判定 |
+| 契约/单测 | `srv/tests`、`packages/*/tests`、各包 `*.test.ts` | 快速、稳定；覆盖纯逻辑、校验、归约、授权判定 |
 | 组件/集成 | 服务 + MySQL、Runtime 与 native 夹具 | 使用真实协议与失败关闭路径；避免过度 mock 掉安全边界 |
-| E2E / GUI | `tests/e2e`、`apps/web` / `apps/desktop` Playwright | 关键用户路径；禁止 flaky 重试掩盖产品缺陷 |
+| E2E / GUI | `tests/e2e`、`web` / `desktop` Playwright | 关键用户路径；禁止 flaky 重试掩盖产品缺陷 |
 | 验收 / 平台 | `tests/acceptance`、目标 OS CI | 安装、进程名、停止范围、保险库等须在真实目标上证明 |
 
 不要用更低层的「绿」推导更高层已验收。
@@ -95,10 +95,10 @@ pnpm test
 pnpm check
 
 # 服务端测试（示例）
-uv run --project apps/srv python -m pytest -c apps/srv/pyproject.toml apps/srv/tests -q
+uv run --project srv python -m pytest -c srv/pyproject.toml srv/tests -q
 
 # 注释覆盖率门禁（先完成冻结的全组 Python 依赖同步）
-uv run --project apps/srv --frozen --no-sync python scripts/comment_audit.py --output /tmp/veriq-comment-audit.json
+uv run --project srv --frozen --no-sync python scripts/comment_audit.py --output /tmp/veriq-comment-audit.json
 ```
 
 根目录 `pnpm test` 运行契约、编译器、Runner SDK 与 Runtime 测试。根目录 `pnpm check` 执行上述包及桌面的 TypeScript 检查，并校验契约生成文件是否同步。服务端测试、Web 独立检查及 Web 和桌面端到端测试须分别运行对应命令。

@@ -25,8 +25,8 @@ import { dirname, join, resolve, relative } from "node:path";
 import { execFileSync } from "node:child_process";
 import ts from "../packages/compiler/node_modules/typescript/lib/typescript.js";
 import { canonicalBytes, validateSchema } from "../packages/contracts/src/index.js";
-import { archive } from "../apps/runtime/src/execution/archive.mjs";
-import { containedPath, developmentExecutionPaths } from "../apps/runtime/src/execution/paths.ts";
+import { archive } from "../runtime/src/execution/archive.mjs";
+import { containedPath, developmentExecutionPaths } from "../runtime/src/execution/paths.ts";
 import { COMPILER_VERSION } from "../packages/compiler/src/index.js";
 
 const root = resolve(import.meta.dirname, "..");

@@ -1,4 +1,4 @@
-import { _electron, chromium } from "../../apps/desktop/tests/fixtures";
+import { _electron, chromium } from "../../desktop/tests/fixtures";
 import { readFile, appendFile, realpath, open } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -357,7 +357,7 @@ export async function terminateRenderer(electron: Desktop, root: string, evidenc
         const environment = { ...process.env };
         delete environment.DEBUG;
         const result = await command(
-            join(root, "apps/srv/.venv/bin/python"),
+            join(root, "srv/.venv/bin/python"),
             [join(root, "tests/e2e/renderer_fault.py"), JSON.stringify(request)],
             { env: environment, timeout: 5000, maxBuffer: 8192 },
         );

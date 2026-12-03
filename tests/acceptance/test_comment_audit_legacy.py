@@ -92,7 +92,10 @@ def test_legacy_python_docstring_closer_retains_neighboring_code(
     ],
 )
 def test_legacy_python_docstrings_use_physical_literal_text(
-    repository: pathlib.Path, source: str, counts: tuple[int, int], violation_lines: tuple[int, ...]
+    repository: pathlib.Path,
+    source: str,
+    counts: tuple[int, int],
+    violation_lines: tuple[int, ...],
 ) -> None:
     """
     样例分别固定真实文档串的宿主与语法坐标，原文拼接按物理行聚合，内部转义和括号不能掩盖短说明或同行代码。
@@ -133,7 +136,9 @@ def test_legacy_typescript_separators_inside_literals_do_not_add_rows(
     """
     name = "sample.ts"
     comment_audit_support.write_source(
-        repository, name, f'//{LEGACY_BODY}{separator}续\nconst literal="中{separator}😀";\n\n'
+        repository,
+        name,
+        f'//{LEGACY_BODY}{separator}续\nconst literal="中{separator}😀";\n\n',
     )
     _assert_legacy_report(comment_audit_support.audit(repository), name, (1, 1), ())
 
@@ -227,7 +232,12 @@ def test_legacy_effective_body_excludes_only_syntactic_delimiters(
 @pytest.mark.parametrize(
     ("name", "source", "violation_line"),
     [
-        pytest.param("sample.py", f'"""{LEGACY_BODY}"""\n#短\nx=1\n', 2, id="python-doc-then-hash"),
+        pytest.param(
+            "sample.py",
+            f'"""{LEGACY_BODY}"""\n#短\nx=1\n',
+            2,
+            id="python-doc-then-hash",
+        ),
         pytest.param(
             "sample.ts",
             f"/*\n * {LEGACY_BODY}\n */\n//短\nconst x=1;\n",
@@ -259,7 +269,8 @@ def test_legacy_different_comment_kinds_check_their_own_first_line(
 
 
 @pytest.mark.parametrize(
-    ("name", "marker", "code"), [("sample.py", "#", "x=1"), ("sample.ts", "//", "const x=1;")]
+    ("name", "marker", "code"),
+    [("sample.py", "#", "x=1"), ("sample.ts", "//", "const x=1;")],
 )
 def test_legacy_adjacent_line_comments_keep_existing_group_boundaries(
     repository: pathlib.Path, name: str, marker: str, code: str

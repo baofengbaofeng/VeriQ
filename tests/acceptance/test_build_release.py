@@ -367,7 +367,7 @@ def test_detached_descendant_exceeding_grace_is_killed_before_unlock(tmp_path):
 
 @pytest.mark.parametrize(
     "case",
-    json.loads((ROOT / "apps/runtime/tests/fixtures/node24-versions.json").read_text()),
+    json.loads((ROOT / "runtime/tests/fixtures/node24-versions.json").read_text()),
     ids=lambda case: case["version"] or "empty",
 )
 def test_release_probes_compatible_node_and_records_actual_tools(tmp_path, monkeypatch, case):
@@ -417,12 +417,12 @@ def _python_quality_checkout(tmp_path: Path, failed_tool: str) -> tuple[Path, Pa
     """创建只包含待检查源码与轻量外部工具的临时目录，隔离安装和前端阶段，使真实检查器的失败成为唯一验证目标。"""
     checkout = tmp_path / "checkout"
     checkout.mkdir()
-    for directory in ["apps/srv", "scripts", "tests"]:
+    for directory in ["srv", "scripts", "tests"]:
         (checkout / directory).mkdir(parents=True, exist_ok=True)
     for name in ["pyproject.toml", "pylintrc"]:
-        original = ROOT / "apps/srv" / name
+        original = ROOT / "srv" / name
         if original.exists():
-            shutil.copy2(original, checkout / "apps/srv" / name)
+            shutil.copy2(original, checkout / "srv" / name)
     documentation = (
         "此模块提供发行门禁所需的最小有效源码，检查器发现错误后必须停止构建并保留原有输出产物。"
     )
@@ -489,20 +489,20 @@ def _write_namespace_imports(checkout: Path, pythonpath_case: str) -> str | None
     """
     在服务验收与根验收的命名空间各放一个真实模块，再让发行检查范围内的脚本通过完整包名引用两个模块。
 
+    临时检出保留服务端的包标记，使检查器在已有服务端安装时仍按真实检出的包结构解析服务验收命名空间。
     外部路径包含两个目录及空项，第一个目录的同名模块提供值，第二个目录提供另一项独有依赖。
     """
+    shutil.copyfile(ROOT / "srv/__init__.py", checkout / "srv/__init__.py")
     documentation = '"""\n此模块参与真实发行静态检查，常量被另一个文件通过完整包名读取以验证跨目录导入能够解析。\n"""\n'
     for directory, filename in [
-        ("apps/srv/tests", "service_peer.py"),
+        ("srv/tests", "service_peer.py"),
         ("tests/acceptance", "acceptance_peer.py"),
     ]:
         (checkout / directory).mkdir()
         (checkout / directory / filename).write_text(
             documentation + "\nVALUE = 1\n", encoding="utf-8"
         )
-    imports = (
-        "from apps.srv.tests import service_peer\nfrom tests.acceptance import acceptance_peer\n"
-    )
+    imports = "from srv.tests import service_peer\nfrom tests.acceptance import acceptance_peer\n"
     expression = "service_peer.VALUE + acceptance_peer.VALUE"
     caller_path = None if pythonpath_case == "unset" else ""
     if pythonpath_case == "external":
@@ -529,7 +529,8 @@ def _observe_release_phase_paths(
     """
     processes_type = sys.modules["release_processes"].ReleaseProcesses
     real_run = typing.cast(
-        collections.abc.Callable[..., subprocess.CompletedProcess[str | bytes]], processes_type.run
+        collections.abc.Callable[..., subprocess.CompletedProcess[str | bytes]],
+        processes_type.run,
     )
     paths: dict[tuple[str, ...], tuple[str | None, str | None]] = {}
 
@@ -541,7 +542,10 @@ def _observe_release_phase_paths(
         """
         environment = typing.cast("dict[str, str] | None", kwargs.get("env"))
         if environment is not None:
-            paths[tuple(argv)] = environment.get("PYTHONPATH"), environment.get("MYPYPATH")
+            paths[tuple(argv)] = (
+                environment.get("PYTHONPATH"),
+                environment.get("MYPYPATH"),
+            )
         return real_run(processes, argv, **kwargs)
 
     monkeypatch.setattr(processes_type, "run", run_with_paths)
@@ -551,7 +555,10 @@ def _observe_release_phase_paths(
 @pytest.mark.parametrize("pythonpath_case", ["unset", "empty", "external"])
 @pytest.mark.parametrize("skip_tests", [False, True], ids=["normal", "skip-tests"])
 def test_release_pylint_resolves_checkout_namespaces(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pythonpath_case: str, skip_tests: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pythonpath_case: str,
+    skip_tests: bool,
 ) -> None:
     """
     发行的真实 Pylint 必须解析两个仓库命名空间及调用方提供的模块，随后未排版的固定源码在 Black 阶段失败。
@@ -596,8 +603,8 @@ def test_release_pylint_resolves_checkout_namespaces(
     assert all(record["cwd"] == str(checkout) for record in records)
     assert [record["exitCode"] for record in records] == [0] * 8 + [1]
     assert records[-2]["argv"][:3] == [sys.executable, "-m", "pylint"]
-    assert records[-2]["argv"][3:5] == ["--rcfile", "apps/srv/pylintrc"]
-    assert records[-2]["argv"][5:] == ["apps/srv", "scripts", "tests"]
+    assert records[-2]["argv"][3:5] == ["--rcfile", "srv/pylintrc"]
+    assert records[-2]["argv"][5:] == ["srv", "scripts", "tests"]
     assert records[-1]["argv"][:3] == [sys.executable, "-m", "black"]
     diagnostic = (run / "black.log").read_text(encoding="utf-8")
     assert f"would reformat {checkout / 'scripts/quality_fixture.py'}" in diagnostic
@@ -609,7 +616,7 @@ def test_release_pylint_resolves_checkout_namespaces(
     assert paths == {
         tuple(record["argv"]): (
             pylint_path if record["name"] == "pylint" else caller_path,
-            os.pathsep.join([str(checkout / "apps/srv"), str(checkout / "scripts")]),
+            os.pathsep.join([str(checkout), str(checkout / "scripts")]),
         )
         for record in records
     }
@@ -623,7 +630,10 @@ def test_release_pylint_resolves_checkout_namespaces(
 @pytest.mark.parametrize("invalid_format", [False, True], ids=["valid", "invalid"])
 @pytest.mark.parametrize("skip_tests", [False, True], ids=["normal", "skip-tests"])
 def test_ruff_format_uses_service_config_and_stops_before_artifacts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, skip_tests: bool, invalid_format: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    skip_tests: bool,
+    invalid_format: bool,
 ) -> None:
     """发行格式门禁必须接受服务百列配置允许的根目录源码，并在实际格式错误时保留失败记录且阻断产物生成。
 
@@ -643,7 +653,7 @@ def test_ruff_format_uses_service_config_and_stops_before_artifacts(
     )
     (checkout / "scripts/quality_fixture.py").write_text(source, encoding="utf-8")
     implicit = subprocess.run(
-        [sys.executable, "-m", "ruff", "format", "--check", "apps/srv", "scripts", "tests"],
+        [sys.executable, "-m", "ruff", "format", "--check", "srv", "scripts", "tests"],
         cwd=checkout,
         capture_output=True,
         text=True,
@@ -684,13 +694,22 @@ def test_ruff_format_uses_service_config_and_stops_before_artifacts(
         "-m",
         "ruff",
         "check",
-        "apps/srv",
+        "srv",
         "scripts",
         "tests",
     ]
-    assert records["ruff-format"]["argv"][:4] == [sys.executable, "-m", "ruff", "format"]
-    assert records["ruff-format"]["argv"][4:7] == ["--config", "apps/srv/pyproject.toml", "--check"]
-    assert records["ruff-format"]["argv"][7:] == ["apps/srv", "scripts", "tests"]
+    assert records["ruff-format"]["argv"][:4] == [
+        sys.executable,
+        "-m",
+        "ruff",
+        "format",
+    ]
+    assert records["ruff-format"]["argv"][4:7] == [
+        "--config",
+        "srv/pyproject.toml",
+        "--check",
+    ]
+    assert records["ruff-format"]["argv"][7:] == ["srv", "scripts", "tests"]
     if invalid_format:
         assert "Would reformat: scripts/quality_fixture.py" in (run / "ruff-format.log").read_text()
     else:

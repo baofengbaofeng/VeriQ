@@ -6,7 +6,6 @@
 import hashlib
 import importlib
 from pathlib import Path
-import subprocess
 import sys
 import types
 from typing import Any
@@ -28,10 +27,18 @@ def _syntax() -> Any:
         ("shell", "#!/bin/sh\nprintf '#数据' #真实", ["#真实"]),
         ("shell", '#!/bin/sh\nx="#数据"\n#真实', ["#真实"]),
         ("shell", "#!/bin/sh\ncat <<EOF\n#数据\nEOF\n#真实", ["#真实"]),
-        ("shell", "#!/bin/sh\ncat <<'EOF'\n#数据 $(echo '#数据')\nEOF\n#真实", ["#真实"]),
+        (
+            "shell",
+            "#!/bin/sh\ncat <<'EOF'\n#数据 $(echo '#数据')\nEOF\n#真实",
+            ["#真实"],
+        ),
         ("shell", '#!/bin/sh\ncat <<"EOF"\n#数据\nEOF\n#真实', ["#真实"]),
         ("shell", "#!/bin/sh\ncat <<-EOF\n\t#数据\n\tEOF\n#真实", ["#真实"]),
-        ("shell", "#!/bin/sh\nx=$(cat <<'EOF'\n中😀# $(printf '#数据')\nEOF\n)\n#真实", ["#真实"]),
+        (
+            "shell",
+            "#!/bin/sh\nx=$(cat <<'EOF'\n中😀# $(printf '#数据')\nEOF\n)\n#真实",
+            ["#真实"],
+        ),
         ("shell", "#!/usr/bin/env bash\nx=${value#prefix}\n#真实", ["#真实"]),
         ("css", 'a { content: "/*数据*/"; } /*真实*/', ["/*真实*/"]),
         ("css", "a { content: '/*数据*/'; } /**真实*/", ["/**真实*/"]),
@@ -53,6 +60,56 @@ def test_mature_parser_ignores_literal_markers(
     for span in spans:
         assert source[span["offsetCodePoint"] : span["limitCodePoint"]] == span["text"]
         assert source.encode()[span["offsetByte"] : span["limitByte"]] == span["text"].encode()
+
+
+def test_mysql_comment_coordinates_ignore_strings_names_and_functional_hints() -> None:
+    """同时核对 MySQL 引号、负数减号和优化提示中的伪注释，真实双横线、井号和块说明必须保留原始源码位置。"""
+    source = (
+        'SELECT 9--1, \'含\\\'/*内容*/\', "双""引号#值", `列``名-- 值`; -- 中😀文\r\n'
+        "SELECT /*+ MAX_EXECUTION_TIME(50) */ 1#井号说明\r\n"
+        "/* 块说明\r\n * 区间正文\r\n */\r\n"
+    )
+    raw = source.encode()
+    spans = _syntax().comment_ranges(raw, "sql", "input.sql")
+    assert [span["text"] for span in spans] == [
+        "-- 中😀文",
+        "#井号说明",
+        "/* 块说明\r\n * 区间正文\r\n */",
+    ]
+    assert [(span["start"], span["end"]) for span in spans] == [(1, 1), (2, 2), (3, 5)]
+    for span in spans:
+        assert source[span["offsetCodePoint"] : span["limitCodePoint"]] == span["text"]
+        assert raw[span["offsetByte"] : span["limitByte"]] == span["text"].encode()
+
+
+@pytest.mark.parametrize(
+    ("source", "category"),
+    [
+        ("#可信片段\nSELECT '未闭合", "Invalid MySQL lexical input"),
+        ("#可信片段\nSELECT `未闭合", "Invalid MySQL lexical input"),
+        ("#可信片段\n/* 未闭合", "Invalid MySQL lexical input"),
+        ("#可信片段\n/* 不允许 /* 嵌套 */", "Unsupported MySQL nested comment"),
+        ("#可信片段\n/*!80413 SET SQL_MODE='' */", "Unsupported MySQL executable comment"),
+        ("#可信片段\nSET @@SESSION.`sql_mode` = 'ANSI_QUOTES'", "Unsupported MySQL lexical mode"),
+        ("#可信片段\nDELIMITER $$", "Unsupported MySQL client directive"),
+        ("#可信片段\nSELECT $$其他方言$$", "Unsupported MySQL lexical input"),
+    ],
+)
+def test_mysql_ambiguous_or_invalid_source_fails_closed(source: str, category: str) -> None:
+    """末尾词法异常必须拒绝整份文件，已有可信注释不能被提前返回，也不能借其他数据库方言吞掉业务代码。"""
+    syntax = _syntax()
+    with pytest.raises(syntax.CommentSyntaxError, match=category):
+        syntax.comment_ranges(source.encode(), "sql", "input.sql")
+
+
+def test_mysql_lexer_version_is_checked_before_measuring(monkeypatch: pytest.MonkeyPatch) -> None:
+    """词法引擎的实际冻结版本不符时，连最简单的 SQL 注释也必须拒绝，不能静默切到猜测或空结果。"""
+    import importlib.metadata
+
+    monkeypatch.setattr(importlib.metadata, "version", lambda _: "0.0.0")
+    syntax = _syntax()
+    with pytest.raises(syntax.CommentSyntaxError, match="MySQL lexer version mismatch"):
+        syntax.comment_ranges(b"# synthetic comment", "sql", "input.sql")
 
 
 @pytest.mark.parametrize(
@@ -116,7 +173,8 @@ def test_invalid_utf8_is_rejected_before_parsing() -> None:
 
 
 @pytest.mark.parametrize(
-    "package", ["tree-sitter", "tree-sitter-bash", "tree-sitter-css", "tree-sitter-java"]
+    "package",
+    ["tree-sitter", "tree-sitter-bash", "tree-sitter-css", "tree-sitter-java"],
 )
 def test_exact_version_drift_fails_closed(monkeypatch: pytest.MonkeyPatch, package: str) -> None:
     """任何已冻结解析包的版本漂移都必须阻止适配器输出范围，测试只替换发行元数据而不模拟真实语法树或注释位置。"""
@@ -142,7 +200,9 @@ def test_missing_parser_import_fails_closed(monkeypatch: pytest.MonkeyPatch, nam
     monkeypatch.setattr(importlib, "import_module", unavailable)
     with pytest.raises(ValueError, match="Parser dependency unavailable") as caught:
         _syntax().comment_ranges(
-            b"/* actual */", "java" if name == "tree_sitter_java" else "css", "sample.css"
+            b"/* actual */",
+            "java" if name == "tree_sitter_java" else "css",
+            "sample.css",
         )
     assert "hidden_secret" not in str(caught.value)
 
@@ -278,7 +338,9 @@ def test_java_bare_cr_rejects_valid_source(source: bytes) -> None:
     assert str(caught.value) == '"sample.java": Unsupported Java bare carriage return; line 1'
 
 
-def test_java_bare_cr_is_rejected_before_parser(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_java_bare_cr_is_rejected_before_parser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """完整回车换行不能掩盖同一文件稍后出现的裸回车，必须在构造任何语法解析器前拒绝这类混合输入。"""
 
     def forbidden(language: str, path: str) -> Any:
@@ -290,7 +352,11 @@ def test_java_bare_cr_is_rejected_before_parser(monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.parametrize(
-    "source", ['/* valid */ class X { String s = """\nhidden_secret', "/* valid */ /*hidden_secret"]
+    "source",
+    [
+        '/* valid */ class X { String s = """\nhidden_secret',
+        "/* valid */ /*hidden_secret",
+    ],
 )
 def test_java_malformed_tree_never_returns_partial_spans(source: str) -> None:
     """已找到真实注释之后的未闭合文本块或块注释仍使整次结果失败，成熟树恢复不能把坏输入交付给比例和排版消费者。"""
@@ -318,7 +384,12 @@ def test_exact_language_abi_is_enforced(
 
 @pytest.mark.parametrize(
     "name,count",
-    [("FixtureController", 13), ("FixtureStore", 12), ("IdentityFilter", 3), ("VeriqExample", 2)],
+    [
+        ("FixtureController", 13),
+        ("FixtureStore", 12),
+        ("IdentityFilter", 3),
+        ("VeriqExample", 2),
+    ],
 )
 def test_all_actual_java_paths_use_qualified_mature_ranges(name: str, count: int) -> None:
     """四个实际业务夹具保持原字节并由成熟语法交付已观察的真实注释数量，这只验证限定支持域而不执行或编译任何 Java。"""
@@ -330,7 +401,9 @@ def test_all_actual_java_paths_use_qualified_mature_ranges(name: str, count: int
     )
 
 
-def test_java_missing_distribution_metadata_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_java_missing_distribution_metadata_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """语法模块即使能被导入也不能替代正式发行元数据，缺少固定 Java 包身份时必须拒绝范围而不回退偶然可用的代码。"""
     metadata = importlib.import_module("importlib.metadata")
     original = metadata.version
@@ -348,12 +421,18 @@ def test_java_missing_distribution_metadata_fails_closed(monkeypatch: pytest.Mon
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ('<div title="/*伪😀*/"></div><!--真实😀-->', (31, 48, 26, 36, 1, 1, "<!--真实😀-->")),
+        (
+            '<div title="/*伪😀*/"></div><!--真实😀-->',
+            (31, 48, 26, 36, 1, 1, "<!--真实😀-->"),
+        ),
         (
             '<ul>\r\n<li>甲<li>乙</ul><br><img src="/x">😀<!--真实\r\n😀-->',
             (47, 66, 40, 52, 2, 3, "<!--真实\r\n😀-->"),
         ),
-        ('<script src="./x.js">\r\n \t</script><!--真实-->', (34, 47, 34, 43, 2, 2, "<!--真实-->")),
+        (
+            '<script src="./x.js">\r\n \t</script><!--真实-->',
+            (34, 47, 34, 43, 2, 2, "<!--真实-->"),
+        ),
     ],
 )
 def test_html_ranges_keep_raw_bytes_and_allow_void_and_implicit_closure(
@@ -399,24 +478,57 @@ def test_html_allows_only_the_documented_external_script_variants(script: str) -
 @pytest.mark.parametrize(
     ("markup", "category"),
     [
-        ('<div title="<!--hidden_secret-->"></div>', "Unsupported HTML comment context"),
-        ("<div title='<!--hidden_secret-->'></div>", "Unsupported HTML comment context"),
-        ('<!DOCTYPE html SYSTEM "<!--hidden_secret-->">', "Unsupported HTML doctype|Syntax ERROR"),
-        ('<script>const x="<!--hidden_secret-->";/*JS*/</script>', "Unsupported inline script"),
-        ('<script src="/x.js"><!--hidden_secret--></script>', "Unsupported inline script"),
-        ('<style>a{content:"<!--hidden_secret-->";/*CSS*/}</style>', "Unsupported HTML element"),
-        ('<script type="application/unknown" src="/x.js"></script>', "Unsupported script type"),
-        ('<script type="application/json" src="/x.js"></script>', "Unsupported script type"),
+        (
+            '<div title="<!--hidden_secret-->"></div>',
+            "Unsupported HTML comment context",
+        ),
+        (
+            "<div title='<!--hidden_secret-->'></div>",
+            "Unsupported HTML comment context",
+        ),
+        (
+            '<!DOCTYPE html SYSTEM "<!--hidden_secret-->">',
+            "Unsupported HTML doctype|Syntax ERROR",
+        ),
+        (
+            '<script>const x="<!--hidden_secret-->";/*JS*/</script>',
+            "Unsupported inline script",
+        ),
+        (
+            '<script src="/x.js"><!--hidden_secret--></script>',
+            "Unsupported inline script",
+        ),
+        (
+            '<style>a{content:"<!--hidden_secret-->";/*CSS*/}</style>',
+            "Unsupported HTML element",
+        ),
+        (
+            '<script type="application/unknown" src="/x.js"></script>',
+            "Unsupported script type",
+        ),
+        (
+            '<script type="application/json" src="/x.js"></script>',
+            "Unsupported script type",
+        ),
         ('<script type="MODULE " src="/x.js"></script>', "Unsupported script type"),
-        ('<script type="module" href="/x.js"></script>', "Unsupported script attribute"),
+        (
+            '<script type="module" href="/x.js"></script>',
+            "Unsupported script attribute",
+        ),
         ('<script src="/x.js" href="/y.js"></script>', "Unsupported script attribute"),
         ('<script src="/x.js" ATTR="value"></script>', "Unsupported script attribute"),
         ('<script src="/x.js" SRC="/y.js"></script>', "Duplicate script attribute"),
         ('<script src="/x.js" defer DEFER></script>', "Duplicate script attribute"),
         ('<script src=""></script>', "Unsupported external script src spelling"),
         ("<script src></script>", "Unsupported external script src spelling"),
-        ('<script src="/x&#46;js"></script>', "Unsupported external script src spelling"),
-        ('<script src="/x\\y.js"></script>', "Unsupported external script src spelling"),
+        (
+            '<script src="/x&#46;js"></script>',
+            "Unsupported external script src spelling",
+        ),
+        (
+            '<script src="/x\\y.js"></script>',
+            "Unsupported external script src spelling",
+        ),
         (
             '<script src="//example.invalid/x.js"></script>',
             "Unsupported external script src spelling",
@@ -427,7 +539,10 @@ def test_html_allows_only_the_documented_external_script_variants(script: str) -
         ),
         ('<script src="x.js"></script>', "Unsupported external script src spelling"),
         ('<script src="/x y.js"></script>', "Unsupported external script src spelling"),
-        ('<script src="/中文.js"></script>', "Unsupported external script src spelling"),
+        (
+            '<script src="/中文.js"></script>',
+            "Unsupported external script src spelling",
+        ),
         ('<script src="/x.js">\u00a0</script>', "Unsupported inline script"),
         (
             '<script src="/x.js" data-x="<!--hidden_secret-->"></script>',
@@ -438,7 +553,10 @@ def test_html_allows_only_the_documented_external_script_variants(script: str) -
         ("<title/><!--hidden_secret-->", "Unsupported title RCDATA"),
         ("< div><!--hidden_secret--></ div>", "Unsupported HTML tag boundary"),
         ("<script\vsrc=/x.js></script>", "Unsupported HTML tag boundary"),
-        ("<script src=/x.js></script\v><!--hidden_secret-->", "Unsupported HTML tag boundary"),
+        (
+            "<script src=/x.js></script\v><!--hidden_secret-->",
+            "Unsupported HTML tag boundary",
+        ),
         ('<div style="color:red"></div>', "Unsupported HTML attribute"),
         ("<textarea><!--hidden_secret--></textarea>", "Unsupported HTML element"),
         ("<xmp><!--hidden_secret--></xmp>", "Unsupported HTML element"),
@@ -451,7 +569,10 @@ def test_html_allows_only_the_documented_external_script_variants(script: str) -
         ("<svg><!--hidden_secret--></svg>", "Unsupported HTML element"),
         ("<math><!--hidden_secret--></math>", "Unsupported HTML element"),
         ("<unknown-raw><!--hidden_secret--></unknown-raw>", "Unsupported HTML element"),
-        ("<svg:svg><!--hidden_secret--></svg:svg>", "Unsupported HTML element|Syntax ERROR"),
+        (
+            "<svg:svg><!--hidden_secret--></svg:svg>",
+            "Unsupported HTML element|Syntax ERROR",
+        ),
         ("<未知>hidden_secret</未知>", "Unsupported HTML element|Syntax ERROR"),
         ('<button ONCLICK="hidden_secret()">x</button>', "Unsupported HTML attribute"),
         ('<div srcdoc="hidden_secret"></div>', "Unsupported HTML attribute"),
@@ -463,8 +584,14 @@ def test_html_allows_only_the_documented_external_script_variants(script: str) -
         ("<p><?hidden_secret?></p>", "Unsupported HTML template marker"),
         ("<p>${hidden_secret}</p>", "Unsupported HTML template marker"),
         ("<!-->hidden_secret-->", "Unsupported HTML comment delimiter|Syntax ERROR"),
-        ("<!--hidden_secret--!> still-data -->", "Unsupported HTML comment delimiter|Syntax ERROR"),
-        ("<!-- outer <!--hidden_secret-->", "Unsupported HTML comment delimiter|Syntax ERROR"),
+        (
+            "<!--hidden_secret--!> still-data -->",
+            "Unsupported HTML comment delimiter|Syntax ERROR",
+        ),
+        (
+            "<!-- outer <!--hidden_secret-->",
+            "Unsupported HTML comment delimiter|Syntax ERROR",
+        ),
     ],
 )
 def test_html_unqualified_context_cannot_return_earlier_comment(markup: str, category: str) -> None:
@@ -482,10 +609,16 @@ def test_html_unqualified_context_cannot_return_earlier_comment(markup: str, cat
     [
         (b"<!-- valid --><p>\xff</p>", "Invalid UTF-8"),
         (b"<!-- valid --><div><!--hidden_secret", "Syntax ERROR|Missing syntax node"),
-        (b'<!-- valid --><div title="hidden_secret>', "Syntax ERROR|Missing syntax node"),
+        (
+            b'<!-- valid --><div title="hidden_secret>',
+            "Syntax ERROR|Missing syntax node",
+        ),
         (b'<!-- valid --><script type="module" src="/x.js">', "Syntax ERROR"),
         (b'<!-- valid --><script src="/x.js"> </script', "Missing syntax node"),
-        (b'<!-- valid --><script src="/x.js"/>', "Unsupported script boundary|Syntax ERROR"),
+        (
+            b'<!-- valid --><script src="/x.js"/>',
+            "Unsupported script boundary|Syntax ERROR",
+        ),
     ],
 )
 def test_html_whole_tree_errors_reject_even_a_valid_prefix(source: bytes, category: str) -> None:
@@ -555,32 +688,33 @@ def test_html_parser_dependency_faults_are_named(
 
 def test_all_tracked_actual_html_keeps_original_bytes_and_no_comments() -> None:
     """
-    工作区跟踪的每个页面都以已知摘要绑定原字节，只有完整成熟语法资格通过且返回零范围才能固定无注释结论。
+    候选源码清单中的页面以已知摘要绑定原字节，只有完整语法解析通过且返回零范围才能固定无注释结论。
     """
     expected = {
-        "apps/desktop/src/renderer/index.html": "200abad5c14d5758e5601f11e0292eb8159d64adb1befbb541580daf63ceb295",
-        "apps/desktop/tests/renderer-feedback.html": (
+        "desktop/src/renderer/index.html": "200abad5c14d5758e5601f11e0292eb8159d64adb1befbb541580daf63ceb295",
+        "desktop/tests/renderer-feedback.html": (
             "bdd503b71e0f262d07b8bcb3e1727ce87b118f7479444d573911e3b2d549ead2"
         ),
-        "apps/web/index.html": "988c5af3c5d95ddb35359d25ac262049afb20d37a01d39cc310a7e15bed3037c",
-        "apps/web/tests/agent-strict-fixture.html": (
+        "web/index.html": "988c5af3c5d95ddb35359d25ac262049afb20d37a01d39cc310a7e15bed3037c",
+        "web/tests/agent-strict-fixture.html": (
             "d7a8c188fddbc1f6e9a721ccb0889cdd140a77c37a8809a1ebf0e38084f8868d"
         ),
-        "apps/web/tests/desktop-notifications-fixture.html": (
+        "web/tests/desktop-notifications-fixture.html": (
             "72b3ff7d9fe626e3efd11c1760277de542fa1ae75600c6cb1961deb935269ec4"
         ),
-        "apps/web/tests/identity-strict-fixture.html": (
+        "web/tests/identity-strict-fixture.html": (
             "73b19cb6c847410b6bfe8a122e7c8627f409f166d2f212586c33eddb0636196f"
         ),
-        "apps/web/tests/interaction-fixture.html": "dc64c3ddc545fc17404716ca3f1c925caaa99356c02c2970117a50c9397ffd7e",
-        "apps/web/tests/workspace-form-bridge-fixture.html": (
+        "web/tests/interaction-fixture.html": "dc64c3ddc545fc17404716ca3f1c925caaa99356c02c2970117a50c9397ffd7e",
+        "web/tests/workspace-form-bridge-fixture.html": (
             "faf7a08e494994ffc7e739c12dd968fc1e7351cb969f730d1b5717c2ce17b836"
         ),
         "fixtures/demo-app/index.html": "a18e94a56ac8757946e458abb46686b0dee08729d9dfd46de5417faea80e3d22",
-        "index.html": "67c01c1e0307516026197e1186cb6a1b634689c6929b3067b92b5c6329526658",
+        "index.html": "7218a7d40e1a7151b5c6255211d1d6f0c5f2624f27612c2df3d96b3a3857318a",
     }
-    paths = subprocess.check_output(["git", "ls-files", "-z", "--", "*.html"], cwd=ROOT)
-    assert paths.decode().split("\0") == [*expected, ""]
+    inventory = importlib.import_module("source_inventory").inventory(ROOT)
+    actual = {entry["path"].as_posix() for entry in inventory if entry["language"] == "html"}
+    assert actual == expected.keys()
     syntax = _syntax()
     for name, digest in expected.items():
         raw = (ROOT / name).read_bytes()
@@ -588,7 +722,9 @@ def test_all_tracked_actual_html_keeps_original_bytes_and_no_comments() -> None:
         assert syntax.comment_ranges(raw, "html", name) == []
 
 
-def test_html_root_error_flag_prevents_partial_ranges(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_html_root_error_flag_prevents_partial_ranges(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """
     即使现有子节点都可以验证，完整语法树的错误标志仍阻断结果，故障替身只改变单独节点无法解释的根状态。
     """

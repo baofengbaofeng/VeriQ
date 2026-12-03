@@ -230,8 +230,10 @@ def _is_shell(name: str) -> bool:
 
 def _comment_body(name: str, raw: str) -> str:
     """正文仅剥离所属语言的实际注释分隔符，脚本内字面的斜杠星号须保留，样式表适配继续使用既有剥离顺序。"""
-    if Path(name).suffix == ".java":
-        return _java_body(raw)
+    if Path(name).suffix in {".java", ".sql"}:
+        if raw.startswith("/*"):
+            return _block_comment_body(raw)
+        return raw[1:] if raw.startswith("#") else raw[2:]
     if Path(name).suffix == ".html":
         return raw[4:-3]
     if Path(name).suffix == ".ps1":
@@ -241,10 +243,8 @@ def _comment_body(name: str, raw: str) -> str:
     return raw.removeprefix("//").removeprefix("/*").removesuffix("*/").lstrip("* ")
 
 
-def _java_body(raw: str) -> str:
-    """行说明只移除正式双斜杠以保留前导物理分行和原始行偏移，块说明逐行去装饰星号，其他正文标记保留为文字。"""
-    if raw.startswith("//"):
-        return raw[2:]
+def _block_comment_body(raw: str) -> str:
+    """去掉已经验证过的斜杠星号边界及逐行装饰，同时保留原始正文对应的物理分行与其他字面标记。"""
     opening = 3 if raw.startswith(("/**", "/*!")) and len(raw) > 4 else 2
     rows = raw[opening:-2].splitlines()
     return "\n".join(
@@ -255,7 +255,7 @@ def _java_body(raw: str) -> str:
 
 def _first_comment_line(name: str, content: str) -> str:
     """首行跳过纯空白分隔符但保留脚本正文的字面星号，块注释续行仍沿用原有星号前缀剥离和 Unicode 长度契约。"""
-    if Path(name).suffix in {".java", ".html", ".ps1"}:
+    if Path(name).suffix in {".java", ".html", ".ps1", ".sql"}:
         return next((line.strip() for line in content.splitlines() if line.strip()), "")
     return next(
         (
@@ -270,16 +270,10 @@ def _first_comment_line(name: str, content: str) -> str:
 def _read_source(root: Path, name: str, ranges: dict[str, Sequence[_SourceCommentRange]]) -> str:
     """读取源文时保留原始换行并为新增语言装入已验证区间，保证字节定位与后续码点遮罩来自同一份未经转换的文本。"""
     suffix = Path(name).suffix
-    if (
-        suffix in source_inventory.TREE_SITTER_FILE_EXTENSIONS
-        or _is_shell(name)
-        or suffix == ".ps1"
-    ):
+    language = source_inventory.RANGED_FILE_LANGUAGES.get(suffix)
+    if language is not None or _is_shell(name):
         raw = (root / name).read_bytes()
-        language = suffix[1:] if suffix in source_inventory.TREE_SITTER_FILE_EXTENSIONS else "shell"
-        if suffix == ".ps1":
-            language = "powershell"
-        ranges[name] = comment_syntax.comment_ranges(raw, language, name)
+        ranges[name] = comment_syntax.comment_ranges(raw, language or "shell", name)
         return raw.decode("utf-8")
     with (root / name).open(encoding="utf-8", newline="") as source:
         return source.read()
@@ -287,7 +281,7 @@ def _read_source(root: Path, name: str, ranges: dict[str, Sequence[_SourceCommen
 
 def _comment_lines(name: str, start: int, content: str) -> set[int]:
     """按现有适配器的物理分行从真实正文计算覆盖，区分结构化正文与样式表和脚本已采用的空分隔符判断。"""
-    if Path(name).suffix in {".java", ".html", ".ps1"}:
+    if Path(name).suffix in {".java", ".html", ".ps1", ".sql"}:
         return {start + offset for offset, line in enumerate(content.splitlines()) if line.strip()}
     return {
         start + offset

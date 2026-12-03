@@ -26,6 +26,9 @@ import uuid
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# 直接执行和从测试文件载入时，发行组件依赖固定源码目录，须在上面的搜索路径初始化后导入。
+# pylint: disable=wrong-import-position
 from stage_web import stage_web
 from stage_examples import stage_examples
 from verify_wheel import verify_wheel, clean_install
@@ -33,7 +36,10 @@ from wheelhouse import wheelhouse
 from npm_sbom import npm_sbom
 from release_admission import EMERGENCY_STATUS, NORMAL_STATUS, read_admitted_manifest
 from release_processes import RunProcess, process_scope
-from release_support import safe_path
+from srv.release_support import safe_path
+
+# 恢复导入位置检查，临时的源码搜索路径仅服务于上面的发行组件，随后新增的导入仍遵循仓库正常规则。
+# pylint: enable=wrong-import-position
 
 
 @dataclass(frozen=True)
@@ -137,7 +143,7 @@ def _phase_environment(
     """
     environment = {
         **inherited,
-        "MYPYPATH": os.pathsep.join([str(root / "apps/srv"), str(root / "scripts")]),
+        "MYPYPATH": os.pathsep.join([str(root), str(root / "scripts")]),
     }
     if name == "pylint":
         paths = environment.get("PYTHONPATH", "").split(os.pathsep)
@@ -181,6 +187,182 @@ def _clean_commit(root: Path, run_process: RunProcess) -> str:
     if status.stdout.strip():
         raise ValueError("Normal release requires a clean committed source tree")
     return cast(str, head.stdout).strip()
+
+
+def _run_static_checks(
+    command: collections.abc.Callable[[str, list[str]], None], run: Path
+) -> None:
+    """按正常发行顺序执行语法、类型、风格和注释门禁，为当前候选的每个静态检查保留命令及结果，任一失败中止后续步骤。"""
+    command("types", ["pnpm", "check"])
+    command("lint", ["pnpm", "lint"])
+    command("format", ["pnpm", "format:check"])
+    command(
+        "pylint",
+        [
+            sys.executable,
+            "-m",
+            "pylint",
+            "--rcfile",
+            "srv/pylintrc",
+            "srv",
+            "scripts",
+            "tests",
+        ],
+    )
+    command(
+        "black",
+        [
+            sys.executable,
+            "-m",
+            "black",
+            "--config",
+            "srv/pyproject.toml",
+            "--check",
+            "srv",
+            "scripts",
+            "tests",
+        ],
+    )
+    command(
+        "ruff",
+        [sys.executable, "-m", "ruff", "check", "srv", "scripts", "tests"],
+    )
+    command(
+        "ruff-format",
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "format",
+            "--config",
+            "srv/pyproject.toml",
+            "--check",
+            "srv",
+            "scripts",
+            "tests",
+        ],
+    )
+    command(
+        "mypy",
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--config-file",
+            "srv/pyproject.toml",
+            "srv",
+        ],
+    )
+    command(
+        "build-types",
+        [
+            sys.executable,
+            "-m",
+            "mypy",
+            "--config-file",
+            "srv/pyproject.toml",
+            "scripts",
+            "srv/hatch_build.py",
+            "srv/release_support.py",
+        ],
+    )
+    command(
+        "engine-types",
+        [
+            "pnpm",
+            "--filter",
+            "@veriq/contracts",
+            "exec",
+            "tsc",
+            "--noEmit",
+            "--project",
+            "../../scripts/tsconfig.json",
+        ],
+    )
+    command(
+        "comments",
+        [
+            sys.executable,
+            "scripts/comment_audit.py",
+            "--output",
+            str(run / "comment-audit.json"),
+        ],
+    )
+
+
+def _run_required_tests(
+    command: collections.abc.Callable[[str, list[str]], None], run: Path
+) -> None:
+    """通过同一数据库锁执行要求真实环境的套件，Python 验收必须完整且达到覆盖率门槛。"""
+    command(
+        "test-conditions",
+        [
+            "flock",
+            "/tmp/veriq-t12-db.lock",
+            sys.executable,
+            "scripts/test_conditions.py",
+        ],
+    )
+    command(
+        "python-tests",
+        [
+            "flock",
+            "/tmp/veriq-t12-db.lock",
+            sys.executable,
+            "-m",
+            "pytest",
+            "-c",
+            "srv/pyproject.toml",
+            "srv/tests",
+            "tests/acceptance",
+            "--cov=srv",
+            "--cov-fail-under=75",
+            "--junitxml=" + str(run / "python-junit.xml"),
+        ],
+    )
+    if any(
+        int(suite.get("skipped", "0"))
+        for suite in ET.parse(run / "python-junit.xml").iter("testsuite")
+    ):
+        raise ValueError("Default release tests must not be skipped")
+    command("contracts-tests", ["pnpm", "--filter", "@veriq/contracts", "test"])
+    command(
+        "compiler-tests",
+        ["pnpm", "--filter", "@veriq/compiler", "test:coverage"],
+    )
+    command(
+        "sdk-tests",
+        [
+            "flock",
+            "/tmp/veriq-t12-db.lock",
+            "pnpm",
+            "--filter",
+            "@veriq/runner-sdk",
+            "test:coverage",
+        ],
+    )
+    command(
+        "runtime-tests",
+        [
+            "flock",
+            "/tmp/veriq-t12-db.lock",
+            "pnpm",
+            "--filter",
+            "@veriq/runtime",
+            "test:linux",
+        ],
+    )
+    command(
+        "web-tests",
+        [
+            "flock",
+            "/tmp/veriq-t12-db.lock",
+            "pnpm",
+            "--filter",
+            "@veriq/web",
+            "test:e2e",
+        ],
+    )
 
 
 def build_release(options: BuildOptions) -> ReleaseManifest:
@@ -264,173 +446,11 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
             examples = stage_examples(root, run / "examples-source-inventory.json")
             command(
                 "python-sync",
-                ["uv", "sync", "--project", "apps/srv", "--frozen", "--all-groups"],
+                ["uv", "sync", "--project", "srv", "--frozen", "--all-groups"],
             )
-            command("types", ["pnpm", "check"])
-            command("lint", ["pnpm", "lint"])
-            command("format", ["pnpm", "format:check"])
-            command(
-                "pylint",
-                [
-                    sys.executable,
-                    "-m",
-                    "pylint",
-                    "--rcfile",
-                    "apps/srv/pylintrc",
-                    "apps/srv",
-                    "scripts",
-                    "tests",
-                ],
-            )
-            command(
-                "black",
-                [
-                    sys.executable,
-                    "-m",
-                    "black",
-                    "--config",
-                    "apps/srv/pyproject.toml",
-                    "--check",
-                    "apps/srv",
-                    "scripts",
-                    "tests",
-                ],
-            )
-            command(
-                "ruff",
-                [sys.executable, "-m", "ruff", "check", "apps/srv", "scripts", "tests"],
-            )
-            command(
-                "ruff-format",
-                [
-                    sys.executable,
-                    "-m",
-                    "ruff",
-                    "format",
-                    "--config",
-                    "apps/srv/pyproject.toml",
-                    "--check",
-                    "apps/srv",
-                    "scripts",
-                    "tests",
-                ],
-            )
-            command(
-                "mypy",
-                [
-                    sys.executable,
-                    "-m",
-                    "mypy",
-                    "--config-file",
-                    "apps/srv/pyproject.toml",
-                    "apps/srv/src",
-                ],
-            )
-            command(
-                "build-types",
-                [
-                    sys.executable,
-                    "-m",
-                    "mypy",
-                    "--config-file",
-                    "apps/srv/pyproject.toml",
-                    "scripts",
-                    "apps/srv/hatch_build.py",
-                    "apps/srv/release_support.py",
-                ],
-            )
-            command(
-                "engine-types",
-                [
-                    "pnpm",
-                    "--filter",
-                    "@veriq/contracts",
-                    "exec",
-                    "tsc",
-                    "--noEmit",
-                    "--project",
-                    "../../scripts/tsconfig.json",
-                ],
-            )
-            command(
-                "comments",
-                [
-                    sys.executable,
-                    "scripts/comment_audit.py",
-                    "--output",
-                    str(run / "comment-audit.json"),
-                ],
-            )
+            _run_static_checks(command, run)
             if not options.skip_tests:
-                command(
-                    "test-conditions",
-                    [
-                        "flock",
-                        "/tmp/veriq-t12-db.lock",
-                        sys.executable,
-                        "scripts/test_conditions.py",
-                    ],
-                )
-                command(
-                    "python-tests",
-                    [
-                        "flock",
-                        "/tmp/veriq-t12-db.lock",
-                        sys.executable,
-                        "-m",
-                        "pytest",
-                        "-c",
-                        "apps/srv/pyproject.toml",
-                        "apps/srv/tests",
-                        "tests/acceptance",
-                        "--cov=veriq_server",
-                        "--cov-fail-under=75",
-                        "--junitxml=" + str(run / "python-junit.xml"),
-                    ],
-                )
-                if any(
-                    int(suite.get("skipped", "0"))
-                    for suite in ET.parse(run / "python-junit.xml").iter("testsuite")
-                ):
-                    raise ValueError("Default release tests must not be skipped")
-                command("contracts-tests", ["pnpm", "--filter", "@veriq/contracts", "test"])
-                command(
-                    "compiler-tests",
-                    ["pnpm", "--filter", "@veriq/compiler", "test:coverage"],
-                )
-                command(
-                    "sdk-tests",
-                    [
-                        "flock",
-                        "/tmp/veriq-t12-db.lock",
-                        "pnpm",
-                        "--filter",
-                        "@veriq/runner-sdk",
-                        "test:coverage",
-                    ],
-                )
-                command(
-                    "runtime-tests",
-                    [
-                        "flock",
-                        "/tmp/veriq-t12-db.lock",
-                        "pnpm",
-                        "--filter",
-                        "@veriq/runtime",
-                        "test:linux",
-                    ],
-                )
-                command(
-                    "web-tests",
-                    [
-                        "flock",
-                        "/tmp/veriq-t12-db.lock",
-                        "pnpm",
-                        "--filter",
-                        "@veriq/web",
-                        "test:e2e",
-                    ],
-                )
+                _run_required_tests(command, run)
             engine = run / "engine"
             command(
                 "engine",
@@ -445,7 +465,7 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
                     str(engine),
                 ],
             )
-            destination = root / "apps/srv/src/veriq_server/release/engine-inventory.json"
+            destination = root / "srv/release/engine-inventory.json"
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(engine / "inventory.json", destination)
             wheel_output = work / "server-wheel"
@@ -460,7 +480,7 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
                     "uv",
                     "run",
                     "--project",
-                    "apps/srv",
+                    "srv",
                     "--frozen",
                     "--all-groups",
                     "python",
@@ -468,7 +488,7 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
                     "build",
                     "--wheel",
                     "--no-isolation",
-                    "apps/srv",
+                    "srv",
                     "--outdir",
                     "work/server-wheel",
                 ],
@@ -509,7 +529,7 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
             ):
                 shutil.copy2(run / name, candidate / "evidence" / name)
             shutil.copy2(
-                root / "apps/srv/src/veriq_server/static/dist/static-manifest.json",
+                root / "srv/static/dist/static-manifest.json",
                 candidate / "static-manifest.json",
             )
             engine_metadata = json.loads((engine / "inventory.json").read_bytes())["engines"][0]
@@ -528,7 +548,7 @@ def build_release(options: BuildOptions) -> ReleaseManifest:
                 "engineInventorySha256": sha256(
                     (engine / "inventory.json").read_bytes()
                 ).hexdigest(),
-                "locks": {name: binding[name] for name in ("pnpm-lock.yaml", "apps/srv/uv.lock")},
+                "locks": {name: binding[name] for name in ("pnpm-lock.yaml", "srv/uv.lock")},
                 "frontendSbom": npm_metadata,
                 "sourceBindingSha256": sha256(
                     (run / "source-binding.json").read_bytes()

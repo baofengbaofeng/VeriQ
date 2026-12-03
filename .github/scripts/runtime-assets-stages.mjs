@@ -4,9 +4,9 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, statfs, writeFile, lstat } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import "../../apps/runtime/scripts/runtime-payload-inputs.ts";
-import { ASSET_SOURCES } from "../../apps/runtime/scripts/runtime-assets-observation.ts";
-import { runBoundedAssetCli } from "../../apps/runtime/scripts/runtime-assets-ci-process.mjs";
+import "../../runtime/scripts/runtime-payload-inputs.ts";
+import { ASSET_SOURCES } from "../../runtime/scripts/runtime-assets-observation.ts";
+import { runBoundedAssetCli } from "../../runtime/scripts/runtime-assets-ci-process.mjs";
 
 const env = process.env,
     root = env.ASSET_ROOT,
@@ -35,8 +35,8 @@ async function committed(path, file = resolve(env.GITHUB_WORKSPACE, path)) {
 async function bind(stage) {
     const files = [];
     for (const [i, path] of [
-        "apps/runtime/scripts/runtime-assets-ci-process.mjs",
-        "apps/runtime/tests/runtime-assets-ci-process.test.mjs",
+        "runtime/scripts/runtime-assets-ci-process.mjs",
+        "runtime/tests/runtime-assets-ci-process.test.mjs",
     ].entries()) {
         const bytes = await committed(path);
         files.push(ref(path, bytes));
@@ -235,7 +235,7 @@ async function bootstrap() {
     await bind("bootstrap");
     const refs = [];
     for (const name of ["runtime-node-bootstrap.ts", "prepare-macos-node-bootstrap.mjs"]) {
-        const path = "apps/runtime/scripts/" + name;
+        const path = "runtime/scripts/" + name;
         refs.push(ref(path, await committed(path)));
     }
     await json(join(meta, "bootstrap/source-binding.json"), {
@@ -291,7 +291,7 @@ async function bootstrap() {
 }
 const name = process.argv[2];
 assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), identity.commit);
-assert.equal(process.cwd(), join(env.GITHUB_WORKSPACE, "apps/runtime"));
+assert.equal(process.cwd(), join(env.GITHUB_WORKSPACE, "runtime"));
 assert.match(identity.commit, /^[a-f0-9]{40}$/);
 assert.match(identity.runId, /^[0-9]+$/);
 assert.ok(Number.isSafeInteger(identity.runAttempt) && identity.runAttempt >= 1);

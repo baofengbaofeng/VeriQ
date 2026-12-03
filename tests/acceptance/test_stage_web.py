@@ -25,8 +25,8 @@ def site_fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
     成功发布不会留下旧资源。
 
     """
-    source = tmp_path / "apps/web/dist"
-    target = tmp_path / "apps/srv/src/veriq_server/static/dist"
+    source = tmp_path / "web/dist"
+    target = tmp_path / "srv/static/dist"
     for path in (source / "assets", source / ".vite", target):
         path.mkdir(parents=True)
     (tmp_path / "package.json").write_text('{"name":"veriq","version":"0.1.0"}')

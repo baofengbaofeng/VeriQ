@@ -24,7 +24,7 @@ importers:
         specifier: 3.6.2
         version: 3.6.2
 
-  apps/desktop:
+  desktop:
     dependencies:
       '@electron/fuses':
         specifier: 1.8.0
@@ -37,19 +37,19 @@ importers:
         version: 5.107.1(@types/react@18.3.31)(react@18.3.1)
       '@veriq/compiler':
         specifier: workspace:*
-        version: link:../../packages/compiler
+        version: link:../packages/compiler
       '@veriq/contracts':
         specifier: workspace:*
-        version: link:../../packages/contracts
+        version: link:../packages/contracts
       '@veriq/runner-sdk':
         specifier: workspace:*
-        version: link:../../packages/runner-sdk
+        version: link:../packages/runner-sdk
       '@veriq/runtime':
         specifier: workspace:*
         version: link:../runtime
       '@veriq/ui':
         specifier: workspace:*
-        version: link:../../packages/ui
+        version: link:../packages/ui
       '@veriq/web':
         specifier: workspace:*
         version: link:../web
@@ -136,20 +136,20 @@ importers:
         specifier: 6.4.5
         version: 6.4.5(@types/node@24.10.1)(jiti@1.21.7)(tsx@4.23.15)(yaml@2.9.1)
 
-  apps/runtime:
+  runtime:
     dependencies:
       '@playwright/test':
         specifier: 1.65.0
         version: 1.65.0
       '@veriq/compiler':
         specifier: workspace:*
-        version: link:../../packages/compiler
+        version: link:../packages/compiler
       '@veriq/contracts':
         specifier: workspace:*
-        version: link:../../packages/contracts
+        version: link:../packages/contracts
       '@veriq/runner-sdk':
         specifier: workspace:*
-        version: link:../../packages/runner-sdk
+        version: link:../packages/runner-sdk
       commander:
         specifier: 14.0.3
         version: 14.0.3
@@ -193,8 +193,11 @@ importers:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+      vite:
+        specifier: 6.4.5
+        version: 6.4.5(@types/node@24.10.1)(jiti@1.21.7)(tsx@4.23.15)(yaml@2.9.1)
 
-  apps/web:
+  web:
     dependencies:
       '@dnd-kit/core':
         specifier: 6.3.1
@@ -222,10 +225,10 @@ importers:
         version: 3.14.31(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@veriq/contracts':
         specifier: workspace:*
-        version: link:../../packages/contracts
+        version: link:../packages/contracts
       '@veriq/ui':
         specifier: workspace:*
-        version: link:../../packages/ui
+        version: link:../packages/ui
       '@xyflow/react':
         specifier: 13.0.3
         version: 13.0.3(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(immer@11.2.14)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(use-sync-external-store@1.7.0(react@18.3.1))

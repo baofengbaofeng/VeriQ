@@ -1,7 +1,7 @@
 """使用独立回环 HTTPS 监听验证员工 Demo 真实跳转和身份边界，所有账号、证书及数据库只属于当前测试实例。"""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import importlib.util
 from ipaddress import IPv4Address
@@ -26,8 +26,6 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from pydantic import SecretStr
 import pytest
-from tornado.httpserver import HTTPServer
-from tornado.netutil import bind_sockets
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -79,9 +77,7 @@ def _certificate(directory):
         )
     )
     private_path.chmod(0o600)
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(public_path, private_path)
-    return context, ssl.create_default_context(cafile=public_path)
+    return (public_path, private_path), ssl.create_default_context(cafile=public_path)
 
 
 def _load_fixture():
@@ -95,36 +91,32 @@ def _load_fixture():
 
 # 两个独立监听及各自的应用在同一作用域收尾，保留明确命名的站点资源便于核对跨站测试没有混用连接或数据库。
 @asynccontextmanager
-async def _sites(directory, expiry_clock=None, *, sso=True):  # pylint: disable=too-many-locals  # 两站共同收尾
+async def _sites(
+    directory, expiry_clock=None, *, sso=True
+):  # pylint: disable=too-many-locals  # 两站共同收尾
     demo = _load_fixture()
-    server_context, client_context = _certificate(directory)
-    app_sockets = bind_sockets(0, address="127.0.0.1")
-    idp_sockets = bind_sockets(0, address="127.0.0.1")
-    app_origin = f"https://localhost:{app_sockets[0].getsockname()[1]}"
-    idp_origin = f"https://127.0.0.1:{idp_sockets[0].getsockname()[1]}"
-    business, fixture, maintenance = (secrets.token_urlsafe(24) for _ in range(3))
-    password = SecretStr(secrets.token_urlsafe(24))
-    storage = demo.Store(directory / "employees.sqlite")
-    if sso:
-        configuration = demo.DemoSso(
-            app_origin, idp_origin, "employee-demo", password.get_secret_value(), expiry_clock
-        )
-        business_app, idp_app = demo.sso_applications(
-            storage, (business, fixture, maintenance), configuration
-        )
-    else:
-        business_app = idp_app = demo.application(storage, business, fixture, maintenance)
-    app_server = HTTPServer(business_app, ssl_options=server_context)
-    idp_server = HTTPServer(idp_app, ssl_options=server_context)
-    app_server.add_sockets(app_sockets)
-    idp_server.add_sockets(idp_sockets)
-    try:
+    tls, client_context = _certificate(directory)
+    async with AsyncExitStack() as stack:
+        app_socket = stack.enter_context(demo.bind_listener())
+        idp_socket = stack.enter_context(demo.bind_listener())
+        app_origin = f"https://localhost:{app_socket.getsockname()[1]}"
+        idp_origin = f"https://127.0.0.1:{idp_socket.getsockname()[1]}"
+        business, fixture, maintenance = (secrets.token_urlsafe(24) for _ in range(3))
+        password = SecretStr(secrets.token_urlsafe(24))
+        storage = demo.Store(directory / "employees.sqlite")
+        stack.callback(storage.db.close)
+        if sso:
+            configuration = demo.DemoSso(
+                app_origin, idp_origin, "employee-demo", password.get_secret_value(), expiry_clock
+            )
+            business_app, idp_app = demo.sso_applications(
+                storage, (business, fixture, maintenance), configuration
+            )
+        else:
+            business_app = idp_app = demo.application(storage, business, fixture, maintenance)
+        await stack.enter_async_context(demo.listen(business_app, app_socket, tls=tls))
+        await stack.enter_async_context(demo.listen(idp_app, idp_socket, tls=tls))
         yield app_origin, idp_origin, password, business, fixture, client_context
-    finally:
-        app_server.stop()
-        idp_server.stop()
-        await asyncio.gather(app_server.close_all_connections(), idp_server.close_all_connections())
-        storage.db.close()
 
 
 def _client(cert_context):

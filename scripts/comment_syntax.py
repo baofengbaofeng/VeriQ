@@ -365,7 +365,14 @@ def _html_ranges(source: bytes, root: "Node", path: str) -> list[CommentRange]:
 
 
 def comment_ranges(source: bytes, language: str, path: str) -> list[CommentRange]:
-    """固定语言的完整语法树必须没有错误或缺失节点才可导出注释，Shell 首行解释器指令不作为说明范围返回给比例消费者。"""
+    """可信语言适配器整份验证源码后才返回范围，Shell 首行解释器指令不作为说明范围返回给比例消费者。"""
+    if language == "sql":
+        from comment_mysql import MySQLCommentError, comment_spans as mysql_spans
+
+        try:
+            return convert_ranges(source, mysql_spans(source), path)
+        except MySQLCommentError as error:
+            raise _failure(path, str(error), error.line) from None
     if language == "powershell":
         from comment_powershell import PowerShellError, comment_spans
 

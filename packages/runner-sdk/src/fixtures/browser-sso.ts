@@ -4,7 +4,7 @@
  */
 import type { ElementHandle, Page } from "@playwright/test";
 import { resolvePointer, type BrowserSsoAuthConfigV1, type FixtureIdentityV1, type JsonValue } from "@veriq/contracts";
-import { authorizedURL } from "../http.js";
+import { authorizedURL } from "../request-origin.js";
 import type { LifecycleContext } from "../register-case.js";
 import { guardSsoPage } from "./sso-boundary.js";
 import { identityTimeoutMs } from "./sso-lineage.js";

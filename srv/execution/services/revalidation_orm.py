@@ -1,0 +1,127 @@
+"""按原发布验证和发起范围创建持久重验证，设备领取和矩阵派发共用相同内容投影及编译器唤醒。"""
+
+from collections.abc import Awaitable, Callable
+from typing import Any
+from uuid import uuid4
+
+from django.db import transaction
+from django.db.models import CharField, IntegerField, Q
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast
+
+from srv.core.clock import now
+from srv.core.contracts import canonical_bytes
+from srv.execution.models import JobRow
+from srv.execution.services.candidate_sources_orm import CandidateSources
+from srv.execution.services.local_compiler import LOCAL_COMPILER_PREFERENCE, local_compiler_for
+from srv.persistence.db import Database
+from srv.persistence.django_orm import database_utc
+from srv.resources.datasets.services.connected_datasets import (
+    project_source,
+    required_revalidation,
+    revalidation_group,
+    revalidation_key,
+)
+from srv.resources.models import ValidationReceiptRow
+
+
+def revalidate_bundle(
+    sources: CandidateSources,
+    database: Database,
+    job: JobRow,
+    source: dict[str, Any],
+    compiled: dict[str, Any],
+    receipt: ValidationReceiptRow,
+    *,
+    initiator: str,
+    token_id: str | None,
+    plan_id: str | None,
+    after_commit: Callable[[Callable[[], Awaitable[None]]], None],
+) -> tuple[JobRow, str | None]:
+    """基于原始冻结源和批准制品选择可复用结果，必要时写复验的下一代，并仅在提交后唤醒同一节点编译器。"""
+    needed = required_revalidation(source, compiled, job.required_capabilities)
+    if needed is None:
+        return (
+            job,
+            receipt.compiled_bundle_sha256,
+        )
+    group = revalidation_group(
+        job.business_id,
+        initiator,
+        token_id,
+        plan_id,
+        needed,
+    )
+    jobs = JobRow.objects.using(sources.alias)
+    existing = (
+        jobs.filter(workspace_id=sources.workspace_id, subject_id=job.subject_id)
+        .alias(
+            source_group=Cast(
+                KeyTextTransform("revalidationGroup", "required_capabilities"), CharField()
+            ),
+            generation=Cast(
+                KeyTextTransform("revalidationGeneration", "required_capabilities"),
+                IntegerField(),
+            ),
+        )
+        .filter(Q(has_validation_key=True, validation_key=group) | Q(source_group=group))
+        .order_by("-generation", "-business_id")
+        .first()
+    )
+    generation = 0
+    if existing is not None:
+        if existing.state != "CANCEL_REQUESTED" and (
+            existing.state != "FINISHED" or existing.outcome == "PASSED"
+        ):
+            return existing, None
+        generation = existing.required_capabilities.get("revalidationGeneration", 0) + 1
+    manifest = sources.frozen(job.manifest_hash, "JobManifestV1")
+    job_id = str(uuid4())
+    manifest.update(
+        jobId=job_id, snapshotSha256=sources.store(canonical_bytes(project_source(source)))
+    )
+    preference: dict[str, Any] = {}
+    local = local_compiler_for(database, source["engineVersion"])
+    if local is not None:
+        preference = {
+            "server_compile_preferred_node": local.node_id,
+            "has_server_compile_preferred_node": True,
+            "server_compile_preferred_until": database_utc(sources.alias)
+            + LOCAL_COMPILER_PREFERENCE,
+            "has_server_compile_preferred_until": True,
+        }
+
+        async def notify() -> None:
+            local.notify_queued()
+
+    queued = jobs.create(
+        business_id=job_id,
+        workspace_id=sources.workspace_id,
+        subject_id=job.subject_id,
+        snapshot_hash=job.snapshot_hash,
+        manifest_hash=sources.store(canonical_bytes(manifest)),
+        required_capabilities={
+            "engineVersion": source["engineVersion"],
+            "compileAssets": True,
+            "connectedDatasets": "2.0",
+            **needed,
+            "publishedValidationJobId": job.business_id,
+            "revalidationGroup": group,
+            "revalidationGeneration": generation,
+            **({"revalidationPlanId": plan_id} if token_id else {}),
+        },
+        kind="VALIDATE",
+        state="QUEUED",
+        validation_key=revalidation_key(group, generation),
+        has_validation_key=True,
+        requester_service_token_id=token_id or "",
+        has_requester_service_token_id=token_id is not None,
+        initiator_user_id=initiator,
+        created_at=now(),
+        created_by=sources.actor,
+        updated_by=sources.actor,
+        **preference,
+    )
+    if local is not None:
+        transaction.on_commit(lambda: after_commit(notify), using=sources.alias)
+    return queued, None

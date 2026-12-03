@@ -1,0 +1,209 @@
+"""以独立 MySQL 连接验证迁移命名锁、等待取消、释放确认和不同连接之间的真实互斥。"""
+
+import asyncio
+from threading import Event
+from typing import cast
+
+from django.db import connections
+from django.db.backends.utils import CursorWrapper
+import pytest
+
+from srv.config.settings import Settings
+from srv.persistence import migrate as migration
+from srv.persistence.django_orm import orm_alias, run_orm_connection
+from srv.persistence.schema_integrity import installed_heads, packaged_heads
+
+_LOCK_QUERY = "SELECT CONCAT('veriq_migrate_', LEFT(SHA2(DATABASE(), 256), 48))"
+
+
+def _observed_owner(alias: str) -> int | None:
+    """用另一连接上 MySQL 自己计算的锁名观察持有者，避免复用待测试的 Python 命名计算。"""
+    with connections[alias].cursor() as cursor:
+        cursor.execute(f"SELECT IS_USED_LOCK(({_LOCK_QUERY}))")
+        return cursor.fetchone()[0]
+
+
+async def test_two_migrations_contend_on_the_same_real_lock(migration_settings, monkeypatch):
+    """暂停首次真实 Django 迁移以检查其物理连接拥有锁，第二连接立即被拒绝而等待者最终成功。"""
+    alias = orm_alias(migration_settings)
+    entry = asyncio.Event()
+    waiting = asyncio.Event()
+    proceed = Event()
+    loop = asyncio.get_running_loop()
+    owners = []
+    run = migration._migrate_initial
+    execute = CursorWrapper.execute
+
+    def observe(connection):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT CONNECTION_ID()")
+            owners.append(cursor.fetchone()[0])
+        if len(owners) == 1:
+            loop.call_soon_threadsafe(entry.set)
+            assert proceed.wait(10)
+        run(connection)
+
+    def observe_wait(cursor, sql, params=None):
+        if sql.startswith("SELECT GET_LOCK") and params[1] == 8:
+            loop.call_soon_threadsafe(waiting.set)
+        return execute(cursor, sql, params)
+
+    monkeypatch.setattr(migration, "_migrate_initial", observe)
+    monkeypatch.setattr(CursorWrapper, "execute", observe_wait)
+    first = asyncio.create_task(migration.migrate(migration_settings))
+    second = None
+    try:
+        await asyncio.wait_for(entry.wait(), 5)
+        assert await run_orm_connection(alias, lambda: _observed_owner(alias)) == owners[0]
+        with pytest.raises(RuntimeError, match="^MIGRATION_LOCK_BUSY$"):
+            await migration.migrate(migration_settings, lock_timeout_seconds=0)
+        second = asyncio.create_task(migration.migrate(migration_settings, lock_timeout_seconds=8))
+        await asyncio.wait_for(waiting.wait(), 5)
+        assert not second.done() and len(owners) == 1
+        proceed.set()
+        await asyncio.wait_for(asyncio.gather(first, second), 12)
+    finally:
+        proceed.set()
+        await asyncio.gather(first, *([second] if second else []), return_exceptions=True)
+    assert len(set(owners)) == 2
+    assert await run_orm_connection(alias, lambda: _observed_owner(alias)) is None
+    assert (
+        await run_orm_connection(alias, lambda: installed_heads(connections[alias]))
+        == packaged_heads()
+    )
+
+
+async def test_cancelled_waiter_does_not_start_ddl_when_lock_becomes_available(
+    migration_settings, monkeypatch
+):
+    """外部连接持锁时取消等待者，随后释放外部锁并验证取消会话未执行迁移且已交还实际锁。"""
+    alias = orm_alias(migration_settings)
+    locked = asyncio.Event()
+    waiting = asyncio.Event()
+    unlock = Event()
+    loop = asyncio.get_running_loop()
+    execute = CursorWrapper.execute
+
+    def external() -> None:
+        with connections[alias].cursor() as cursor:
+            cursor.execute(_LOCK_QUERY)
+            (name,) = cursor.fetchone()
+            cursor.execute("SELECT GET_LOCK(%s, 0)", (name,))
+            assert cursor.fetchone() == (1,)
+            loop.call_soon_threadsafe(locked.set)
+            assert unlock.wait(10)
+            cursor.execute("SELECT RELEASE_LOCK(%s)", (name,))
+            assert cursor.fetchone() == (1,)
+
+    def observe_wait(cursor, sql, params=None):
+        if sql.startswith("SELECT GET_LOCK") and params and len(params) == 2:
+            loop.call_soon_threadsafe(waiting.set)
+        return execute(cursor, sql, params)
+
+    monkeypatch.setattr(CursorWrapper, "execute", observe_wait)
+    holder = asyncio.create_task(run_orm_connection(alias, external))
+    waiter = None
+    try:
+        await asyncio.wait_for(locked.wait(), 5)
+        waiter = asyncio.create_task(migration.migrate(migration_settings, lock_timeout_seconds=8))
+        await asyncio.wait_for(waiting.wait(), 5)
+        waiter.cancel()
+        await asyncio.sleep(0)
+        unlock.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(waiter, 10)
+    finally:
+        unlock.set()
+        await asyncio.gather(holder, *([waiter] if waiter else []), return_exceptions=True)
+    assert await run_orm_connection(alias, lambda: _observed_owner(alias)) is None
+
+    def verify_empty() -> None:
+        with connections[alias].cursor() as cursor:
+            cursor.execute("SHOW TABLES")
+            assert not cursor.fetchall()
+
+    await run_orm_connection(alias, verify_empty)
+
+
+@pytest.mark.parametrize("has_primary", [True, False])
+async def test_killed_session_reports_unconfirmed_release_and_allows_fresh_owner(
+    migration_settings, monkeypatch, has_primary
+):
+    """从另一实际连接终止迁移会话，核对首个异常优先以及新连接确实可以重新取得并释放命名锁。"""
+    alias = orm_alias(migration_settings)
+    run = migration._migrate_initial
+    primary = RuntimeError("initial primary failure")
+
+    def disconnect(connection) -> None:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT CONNECTION_ID()")
+            (owner,) = cursor.fetchone()
+        with connections[alias].copy(alias=alias).temporary_connection() as observer:
+            observer.execute("KILL CONNECTION %s", (owner,))
+        if has_primary:
+            raise primary
+
+    with monkeypatch.context() as patch:
+        patch.setattr(migration, "_migrate_initial", disconnect)
+        expected = (
+            "initial primary failure" if has_primary else "MIGRATION_LOCK_RELEASE_UNCONFIRMED"
+        )
+        with pytest.raises(RuntimeError, match=expected) as received:
+            await migration.migrate(migration_settings)
+    if has_primary:
+        assert received.value is primary
+        assert "MIGRATION_LOCK_RELEASE_UNCONFIRMED" in primary.__notes__
+    assert await run_orm_connection(alias, lambda: _observed_owner(alias)) is None
+    assert migration._migrate_initial is run
+    await migration.migrate(migration_settings, lock_timeout_seconds=0)
+
+
+async def test_acquisition_unknown_does_not_apply_and_closes_uncertain_owner(
+    migration_settings, monkeypatch
+):
+    """模拟服务器已持锁但客户端未收到成功回执，由独立连接确认失败后没有遗留命名锁和结构变更。"""
+    alias = orm_alias(migration_settings)
+    execute = CursorWrapper.execute
+
+    def lose_reply(cursor, sql, params=None):
+        result = execute(cursor, sql, params)
+        if sql.startswith("SELECT GET_LOCK"):
+            assert cursor.fetchone() == (1,)
+            raise RuntimeError("lost response after lock acquire")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(CursorWrapper, "execute", lose_reply)
+        with pytest.raises(RuntimeError, match="^MIGRATION_LOCK_ACQUIRE_UNCONFIRMED$"):
+            await migration.migrate(migration_settings)
+    assert await run_orm_connection(alias, lambda: _observed_owner(alias)) is None
+
+    def verify_empty() -> None:
+        with connections[alias].cursor() as cursor:
+            cursor.execute("SHOW TABLES")
+            assert not cursor.fetchall()
+
+    await run_orm_connection(alias, verify_empty)
+
+
+@pytest.mark.parametrize("timeout", [-1, 61, True, 1.0, None])
+async def test_invalid_timeout_rejected_before_database_access(timeout):
+    """无效的等待时限应在读取安装配置或打开 MySQL 连接前被拒绝，限定可接受的实际整数范围。"""
+    with pytest.raises(ValueError, match="^MIGRATION_LOCK_TIMEOUT_INVALID$"):
+        await migration.migrate(cast(Settings, None), lock_timeout_seconds=timeout)
+
+
+@pytest.mark.parametrize("schema", [None, "", 17])
+def test_unknown_schema_rejected(schema):
+    """无法确定实际数据库名时拒绝猜测锁身份，避免多个未经确认的安装使用默认锁继续迁移。"""
+    with pytest.raises(RuntimeError, match="^MIGRATION_SCHEMA_UNKNOWN$"):
+        migration._migration_lock_name(schema)
+
+
+def test_schema_lock_mapping_is_stable_bounded_and_distinct():
+    """使用固定向量和多字节数据库名验证锁长度、散列输入与目标数据库之间的隔离。"""
+    assert migration._migration_lock_name("veriq_test") == (
+        "veriq_migrate_" + "48a230fc2a442dd6f0bbe2ca37ae4bff3d2b7179127332fd"
+    )
+    assert len(migration._migration_lock_name("另一个数据库")) == 62
+    assert migration._migration_lock_name("veriq_test") != migration._migration_lock_name("other")

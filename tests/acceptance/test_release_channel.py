@@ -43,7 +43,11 @@ def _checksums(root: Path) -> None:
         {"status": "VERIFIED", "testsSkipped": 0},
         {"status": "VERIFIED", "testsSkipped": "false"},
         {"status": "VERIFIED", "testsSkipped": False, "skipReason": "incident"},
-        {"status": "EMERGENCY_VERIFIED", "testsSkipped": True, "skipReason": "incident"},
+        {
+            "status": "EMERGENCY_VERIFIED",
+            "testsSkipped": True,
+            "skipReason": "incident",
+        },
     ],
 )
 def test_normal_publication_rejects_skipped_or_ambiguous_candidates(tmp_path, fields):
@@ -69,7 +73,11 @@ def test_emergency_publication_uses_its_own_immutable_directory(tmp_path):
     previous.mkdir(parents=True)
     (previous / "release.json").write_bytes(b"existing")
     (output / "server").symlink_to(previous.name)
-    fields = {"status": "EMERGENCY_VERIFIED", "testsSkipped": True, "skipReason": "incident"}
+    fields = {
+        "status": "EMERGENCY_VERIFIED",
+        "testsSkipped": True,
+        "skipReason": "incident",
+    }
     candidate = _candidate(tmp_path / "candidate", fields)
     _checksums(candidate)
 
@@ -88,9 +96,15 @@ def test_emergency_publication_uses_its_own_immutable_directory(tmp_path):
         publish(repeated, output, emergency=True)
 
 
-def test_normal_installer_rejects_valid_emergency_checksums_before_creating_venv(tmp_path):
+def test_normal_installer_rejects_valid_emergency_checksums_before_creating_venv(
+    tmp_path,
+):
     """运行真实离线安装入口，带合法摘要的应急候选须在创建虚拟环境前被拒绝并保留可辨识的拒绝原因。"""
-    fields = {"status": "EMERGENCY_VERIFIED", "testsSkipped": True, "skipReason": "incident"}
+    fields = {
+        "status": "EMERGENCY_VERIFIED",
+        "testsSkipped": True,
+        "skipReason": "incident",
+    }
     candidate = _candidate(tmp_path / "candidate", fields)
     (candidate / "deploy").mkdir()
     shutil.copy2(ROOT / "deploy/install.sh", candidate / "deploy/install.sh")

@@ -10,13 +10,14 @@
     },
     "scripts": {
         "test": "pnpm --filter @veriq/contracts test && pnpm --filter @veriq/compiler test && pnpm --filter @veriq/runner-sdk test && pnpm --filter @veriq/runtime test",
-        "check": "pnpm --filter @veriq/contracts check && pnpm --filter @veriq/compiler check && pnpm --filter @veriq/runner-sdk check && pnpm --filter @veriq/runtime check && pnpm --filter @veriq/desktop check",
+        "check": "pnpm check:boundaries && pnpm --filter @veriq/contracts check && pnpm --filter @veriq/compiler check && pnpm --filter @veriq/runner-sdk check && pnpm --filter @veriq/runtime check && pnpm --filter @veriq/desktop check",
+        "check:boundaries": "python3 scripts/check_python_boundaries.py && node scripts/check_ts_boundaries.mjs",
         "contracts:generate": "pnpm --filter @veriq/contracts generate",
         "contracts:compat": "python3 -B scripts/check_openapi_compatibility.py",
-        "lint": "pnpm lint:width && pnpm lint:comments && biome lint apps packages scripts tests",
+        "lint": "pnpm lint:width && pnpm lint:comments && biome lint desktop runtime srv web packages scripts tests",
         "lint:width": "python3 scripts/line_width.py",
-        "lint:comments": "uv run --project apps/srv --frozen --no-sync python scripts/comment_blocks.py",
-        "format:check": "prettier --check apps packages scripts tests biome.json",
+        "lint:comments": "uv run --project srv --frozen --no-sync python scripts/comment_blocks.py",
+        "format:check": "prettier --check desktop runtime srv web packages scripts tests biome.json",
         "release": "./build.sh",
         "desktop:test": "pnpm --filter @veriq/desktop test:e2e"
     },

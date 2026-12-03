@@ -10,7 +10,7 @@ export async function startDemo() {
     fixtureToken = randomBytes(24).toString("hex"),
     maintenanceToken = randomBytes(24).toString("hex");
   const child = spawn(
-    fileURLToPath(new URL("../../apps/srv/.venv/bin/python", import.meta.url)),
+    fileURLToPath(new URL("../../srv/.venv/bin/python", import.meta.url)),
     [fileURLToPath(new URL("server.py", import.meta.url))],
     {
       env: {

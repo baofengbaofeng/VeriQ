@@ -1,0 +1,482 @@
+"""在隔离 MySQL 与回环 S3 上验证当前物理模式的备份恢复，保留行号、引用关系和外部制品对象。"""
+
+import asyncio
+import json
+import shutil
+from contextlib import closing
+from datetime import datetime
+from hashlib import sha256
+from threading import Event
+
+import boto3
+import pytest
+from database_safety import reset_isolated_tables
+from moto.server import ThreadedMotoServer
+from django.db import connections, transaction
+
+from srv.accounts.auth.role_policy import RolePolicy
+from srv.persistence import recovery
+from srv.persistence.db import Database
+from srv.persistence.django_orm import orm_alias, run_orm_connection
+from srv.persistence.migrate import migrate
+from srv.persistence.schema_integrity import packaged_heads, witness_tables
+from srv.migrations.mysql_initial import AUDITED_TABLE
+from srv.persistence.recovery import (
+    _require_valid_snapshot_references,
+    backup,
+    installed_tables,
+    restore,
+)
+from srv.config.settings import Settings
+from srv.resources.snapshot_io import encode_value, file_digest
+
+_USER = "a678849e-8699-437d-b11b-73a3a595f1dd"
+_WORKSPACE = "c58b28d5-bc72-415c-a0c7-487e28daa4e3"
+_RUNTIME = "99c4a51c-271b-4458-854e-f08c13715f18"
+_GENERATION = "0d71ca64-c1aa-4dba-b71f-74321c1c90cd"
+_TOMBSTONE = "0fa257dc-aa2e-4e80-8bf2-14a7a35a9111"
+_CREATED = datetime(2024, 12, 31, 22, 55, 1, 456789)
+_UPDATED = datetime(2025, 1, 9, 18, 16, 3, 198765)
+_LIVE_BYTES = b"active S3 round-trip\x00"
+_EXPIRED_BYTES = b"expired S3 physical bytes\x00"
+_LIVE_HASH = sha256(_LIVE_BYTES).hexdigest()
+_EXPIRED_HASH = sha256(_EXPIRED_BYTES).hexdigest()
+_TOMBSTONE_HASH = sha256(b"historic S3 object").hexdigest()
+_LIVE_KEY = f"{_WORKSPACE}/{_LIVE_HASH}.{_GENERATION}"
+_EXPIRED_KEY = f"{_WORKSPACE}/{_EXPIRED_HASH}.{_GENERATION}"
+_TOMBSTONE_KEY = f"{_WORKSPACE}/{_TOMBSTONE_HASH}"
+_SOURCE_BUCKET = "veriq-recovery-source"
+_TARGET_BUCKET = "veriq-recovery-target"
+_REJECTED_BUCKET = "veriq-recovery-rejected"
+_CANCELLED_BUCKET = "veriq-recovery-cancelled"
+_SOURCE_NEXT_IDS = {
+    AUDITED_TABLE: 21000,
+    "veriq_users": 22000,
+    "veriq_runtime_user_owners": 23000,
+}
+_TARGET_USER_NEXT_ID = 24000
+_AGENT_SESSION = "25525211-0d4c-4aa7-8550-fc03a55f0c80"
+_SQL_NULL_TURN = "c93d06f1-399f-43df-9d05-6a14f4e12b0a"
+_JSON_NULL_TURN = "59bace3e-1af2-44dc-96d3-9f269b14def0"
+
+
+@pytest.fixture(autouse=True)
+def use_isolated_database(site_environment, django_db_blocker):
+    """允许当前模块连接已由测试环境核验的专用库，函数返回后恢复 pytest-django 原有连接门禁。"""
+    with django_db_blocker.unblock():
+        yield
+
+
+@pytest.fixture
+def recovery_storage(monkeypatch):
+    """在独立本地进程端口提供三个空桶，恢复来源与两个目标隔离，所有测试客户端均指向此显式回环端点。"""
+    for key, value in {
+        "AWS_ACCESS_KEY_ID": "synthetic-test",
+        "AWS_SECRET_ACCESS_KEY": "synthetic-test",
+        "AWS_EC2_METADATA_DISABLED": "true",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
+    server = ThreadedMotoServer(ip_address="127.0.0.1", port=0, verbose=False)
+    server.start()
+    try:
+        host, port = server.get_host_and_port()
+        endpoint = f"http://{host}:{port}"
+        with closing(boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1")) as client:
+            for bucket in (_SOURCE_BUCKET, _TARGET_BUCKET, _REJECTED_BUCKET, _CANCELLED_BUCKET):
+                client.create_bucket(Bucket=bucket)
+            yield endpoint, client
+    finally:
+        server.stop()
+
+
+def _seed_snapshot(connection):
+    """填充具备高自增水位、精确微秒审计、派生所有权和物理 JSON 空值区别的可备份源数据库。"""
+    with transaction.atomic(using=connection.alias), connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO veriq_users (id, business_id, email) VALUES (211, %s, %s)",
+            [_USER, "recovery@example.invalid"],
+        )
+        policy = RolePolicy.load({}).storage()
+        policy["version"] = 2
+        policy["roles"]["EDITOR"].remove("edit")
+        cursor.execute(
+            "INSERT INTO veriq_workspaces (id, business_id, `key`, role_policy) "
+            "VALUES (307, %s, 'backup', CAST(%s AS JSON))",
+            [_WORKSPACE, json.dumps(policy)],
+        )
+        cursor.execute(
+            "INSERT INTO veriq_runtimes "
+            "(id, business_id, owner_user_id, has_owner_user_id, capabilities) "
+            "VALUES (419, %s, %s, 1, JSON_OBJECT())",
+            [_RUNTIME, _USER],
+        )
+        cursor.execute(
+            "UPDATE veriq_runtime_user_owners "
+            "SET id=721, deleted=1, created_at=%s, updated_at=%s, "
+            "created_by='SYSTEM:WITNESS_CREATED', updated_by='SYSTEM:WITNESS_REPAIRED' "
+            "WHERE source_row_id=419",
+            [_CREATED, _UPDATED],
+        )
+        cursor.execute(
+            f"UPDATE {AUDITED_TABLE} "
+            "SET id=823, created_at=%s, updated_at=%s, "
+            "created_by='SYSTEM:ORIGINAL_RELEASE', updated_by='SYSTEM:VERSION_REPAIRED'",
+            [_CREATED, _UPDATED],
+        )
+        cursor.executemany(
+            "INSERT INTO veriq_artifacts "
+            "(workspace_id, sha256, size_bytes, storage_backend, storage_incarnation, "
+            "has_storage_incarnation) VALUES (%s, %s, %s, 'S3', %s, 1)",
+            [
+                (_WORKSPACE, digest, len(raw), _GENERATION)
+                for digest, raw in ((_LIVE_HASH, _LIVE_BYTES), (_EXPIRED_HASH, _EXPIRED_BYTES))
+            ],
+        )
+        cursor.execute(
+            "UPDATE veriq_artifacts SET expired_at=%s, has_expired_at=1 WHERE sha256=%s",
+            [_UPDATED, _EXPIRED_HASH],
+        )
+        cursor.execute(
+            "INSERT INTO veriq_artifact_deletions (business_id, workspace_id, sha256, storage_backend) "
+            "VALUES (%s, %s, %s, 'S3')",
+            [_TOMBSTONE, _WORKSPACE, _TOMBSTONE_HASH],
+        )
+        cursor.execute(
+            "INSERT INTO veriq_agent_sessions (business_id, workspace_id, user_id) VALUES (%s,%s,%s)",
+            [_AGENT_SESSION, _WORKSPACE, _USER],
+        )
+        cursor.execute(
+            "INSERT INTO veriq_agent_turns (business_id, session_id, request_id, status, text, proposal) "
+            "VALUES (%s,%s,%s,'COMPLETED','SQL null',NULL), (%s,%s,%s,'COMPLETED','JSON null',CAST('null' AS JSON))",
+            [
+                _SQL_NULL_TURN,
+                _AGENT_SESSION,
+                _SQL_NULL_TURN,
+                _JSON_NULL_TURN,
+                _AGENT_SESSION,
+                _JSON_NULL_TURN,
+            ],
+        )
+
+
+def _read_row(connection, statement):
+    with connection.cursor() as cursor:
+        cursor.execute(statement)
+        row = cursor.fetchone()
+        assert row is not None
+        return dict(zip((column[0] for column in cursor.description), row, strict=True))
+
+
+def _read_next_ids(connection):
+    with connection.cursor() as cursor:
+        cursor.execute("SET SESSION information_schema_stats_expiry=0")
+        cursor.execute(
+            "SELECT TABLE_NAME,AUTO_INCREMENT FROM INFORMATION_SCHEMA.TABLES "
+            "WHERE TABLE_SCHEMA=DATABASE()"
+        )
+        return dict(cursor.fetchall())
+
+
+def _settings(site_environment, **overrides):
+    return Settings(
+        database_url=site_environment["mysql_dsn"],
+        public_url="http://127.0.0.1:18889",
+        master_key="a" * 64,
+        signing_key="b" * 64,
+        environment="development",
+        **overrides,
+    )
+
+
+def _archive_with_inconsistent_owner(source, target):
+    """产生一份字节完整但关系载荷与 Runtime 来源不一致的独立测试归档，物理摘要仍可在恢复前通过。"""
+    shutil.copytree(source, target)
+    manifest_path = target / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    filename = manifest["tables"]["veriq_runtime_user_owners"]["file"]
+    payload = target / filename
+    owner = json.loads(payload.read_text(encoding="utf-8"))
+    owner["owner_user_id"] = encode_value(_WORKSPACE)
+    payload.write_text(json.dumps(owner) + "\n", encoding="utf-8")
+    manifest["files"][filename] = {"size": payload.stat().st_size, "sha256": file_digest(payload)}
+    manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+    return file_digest(manifest_path)
+
+
+@pytest.mark.parametrize("relation", ["runtime_binding", "table_query"])
+async def test_restored_data_checks_physical_references_and_schema_drift(
+    site_environment, relation
+):
+    """验证恢复拒绝运行设备孤儿和新增临时查询孤儿，也拒绝多余物理表及已被拆除的正式外键。"""
+    settings = _settings(site_environment)
+    database = Database(settings)
+    alias = orm_alias(settings)
+    try:
+        await reset_isolated_tables(database)
+        await migrate(settings)
+
+        def check() -> None:
+            connection = connections[alias]
+            with connection.cursor() as cursor:
+                with transaction.atomic(using=alias):
+                    cursor.execute("SET SESSION foreign_key_checks=0")
+                    try:
+                        cursor.execute(
+                            "INSERT INTO veriq_workspaces (business_id, `key`) VALUES (%s, 'scope')",
+                            [_WORKSPACE],
+                        )
+                        if relation == "runtime_binding":
+                            cursor.execute(
+                                "INSERT INTO veriq_runtime_bindings (runtime_id, workspace_id) VALUES (%s,%s)",
+                                [_RUNTIME, _WORKSPACE],
+                            )
+                        else:
+                            cursor.execute(
+                                "INSERT INTO veriq_table_queries (business_id, user_id, workspace_id, kind) "
+                                "VALUES (%s,%s,%s,'DATASET')",
+                                [_SQL_NULL_TURN, _USER, _WORKSPACE],
+                            )
+                    finally:
+                        cursor.execute("SET SESSION foreign_key_checks=1")
+                    with pytest.raises(ValueError, match="BACKUP_FOREIGN_KEY_INVALID"):
+                        _require_valid_snapshot_references(connection, witness_tables())
+                    transaction.set_rollback(True, using=alias)
+                verified = installed_tables(connection)
+                assert {"veriq_table_queries", "veriq_table_query_rows"} <= set(verified)
+                cursor.execute("CREATE TABLE unexpected_backup_table (id BIGINT PRIMARY KEY)")
+                try:
+                    with pytest.raises(ValueError, match="SCHEMA_TABLE_SET_INCOMPATIBLE"):
+                        installed_tables(connection)
+                finally:
+                    cursor.execute("DROP TABLE unexpected_backup_table")
+                cursor.execute(
+                    "ALTER TABLE veriq_table_queries DROP FOREIGN KEY fk_table_queries_user_id"
+                )
+                with pytest.raises(ValueError, match="SCHEMA_DEFINITION_INCOMPATIBLE"):
+                    installed_tables(connection)
+
+        await run_orm_connection(alias, check)
+    finally:
+        await database.close()
+
+
+async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
+    site_environment, static_package, recovery_storage, tmp_path, monkeypatch
+):
+    endpoint, s3 = recovery_storage
+    settings = _settings(
+        site_environment,
+        artifact_backend="S3",
+        artifact_s3_endpoint=endpoint,
+        artifact_s3_bucket=_SOURCE_BUCKET,
+        artifact_directory=str(tmp_path / "source-files"),
+    )
+    database = Database(settings)
+    alias = orm_alias(settings)
+    archive = tmp_path / "backup"
+    configuration = tmp_path / "veriq.json"
+    try:
+        await reset_isolated_tables(database)
+        await migrate(settings)
+
+        def seed():
+            connection = connections[alias]
+            _seed_snapshot(connection)
+            with connection.cursor() as cursor:
+                for table, next_id in _SOURCE_NEXT_IDS.items():
+                    cursor.execute(f"ALTER TABLE {table} AUTO_INCREMENT=%s", [next_id])
+            return (
+                _read_row(connection, f"SELECT * FROM {AUDITED_TABLE}"),
+                _read_row(connection, "SELECT * FROM veriq_runtime_user_owners"),
+            )
+
+        archived_version, archived_owner = await run_orm_connection(alias, seed)
+        assert archived_version == {
+            "id": 823,
+            "version_num": packaged_heads()[0],
+            "deleted": 0,
+            "created_at": _CREATED,
+            "updated_at": _UPDATED,
+            "created_by": "SYSTEM:ORIGINAL_RELEASE",
+            "updated_by": "SYSTEM:VERSION_REPAIRED",
+        }
+        assert archived_owner == {
+            "id": 721,
+            "source_row_id": 419,
+            "owner_user_id": _USER,
+            "deleted": 1,
+            "created_at": _CREATED,
+            "updated_at": _UPDATED,
+            "created_by": "SYSTEM:WITNESS_CREATED",
+            "updated_by": "SYSTEM:WITNESS_REPAIRED",
+        }
+        for key, contents in (
+            (_LIVE_KEY, _LIVE_BYTES),
+            (_EXPIRED_KEY, _EXPIRED_BYTES),
+            (_TOMBSTONE_KEY, b""),
+        ):
+            s3.put_object(Bucket=_SOURCE_BUCKET, Key=key, Body=contents)
+        receipt = await backup(
+            database, settings, archive, services_stopped=True, configuration_path=configuration
+        )
+        manifest = json.loads((archive / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["format"] == "veriq-backup-2"
+        assert "django_migrations" not in manifest["tables"]
+        assert {
+            name: manifest["tables"][name]["nextId"] for name in _SOURCE_NEXT_IDS
+        } == _SOURCE_NEXT_IDS
+        assert [entry["key"] for entry in manifest["s3Objects"]] == [_LIVE_KEY]
+        assert manifest["s3Tombstones"] == [_TOMBSTONE_KEY]
+
+        # 在同一个显式隔离数据库中重新创建干净目标，核对框架自身的迁移行只由 migrate 负责。
+        await reset_isolated_tables(database)
+        await migrate(settings)
+
+        def read_ledger():
+            connection = connections[alias]
+            return (
+                _read_row(connection, f"SELECT * FROM {AUDITED_TABLE}"),
+                _read_row(connection, "SELECT * FROM django_migrations WHERE app='veriq_schema'"),
+            )
+
+        fresh_version, fresh_recorder = await run_orm_connection(alias, read_ledger)
+        restore_options = dict(
+            services_stopped=True,
+            allow_restore=True,
+            confirm_empty_target=True,
+            allow_s3_inventory=True,
+            configuration_path=configuration,
+        )
+
+        rejected_archive = tmp_path / "inconsistent-backup"
+        rejected_files = tmp_path / "rejected-files"
+        rejected_receipt = _archive_with_inconsistent_owner(archive, rejected_archive)
+        rejected_settings = settings.model_copy(
+            update={
+                "artifact_s3_bucket": _REJECTED_BUCKET,
+                "artifact_directory": str(rejected_files),
+            }
+        )
+        with pytest.raises(ValueError, match="BACKUP_WITNESS_SOURCE_MISMATCH"):
+            await restore(
+                database,
+                rejected_settings,
+                rejected_archive,
+                expected_digest=rejected_receipt,
+                **restore_options,
+            )
+        assert (rejected_files / ".veriq-restore-incomplete").is_file()
+        assert await run_orm_connection(alias, read_ledger) == (fresh_version, fresh_recorder)
+
+        def check_rollback_and_raise_floor():
+            connection = connections[alias]
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT @@SESSION.foreign_key_checks")
+                assert cursor.fetchone() == (1,)
+                for table in (
+                    "veriq_users",
+                    "veriq_runtimes",
+                    "veriq_runtime_user_owners",
+                    "veriq_artifacts",
+                ):
+                    cursor.execute(f"SELECT COUNT(*) FROM {table}")
+                    assert cursor.fetchone() == (0,)
+                assert _read_next_ids(connection)["veriq_users"] >= _SOURCE_NEXT_IDS["veriq_users"]
+                cursor.execute("ALTER TABLE veriq_users AUTO_INCREMENT=%s", [_TARGET_USER_NEXT_ID])
+
+        cancelled_files = tmp_path / "cancelled-files"
+        cancelled_settings = settings.model_copy(
+            update={
+                "artifact_s3_bucket": _CANCELLED_BUCKET,
+                "artifact_directory": str(cancelled_files),
+            }
+        )
+        loaded, release = Event(), Event()
+        load_rows = recovery._load_restore_rows
+
+        def pause_before_commit(*args, **kwargs):
+            """先完成真实 MySQL 行写入并暂缓提交，用原调用任务的取消触发同一物理事务回滚。"""
+            load_rows(*args, **kwargs)
+            loaded.set()
+            assert release.wait(30)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(recovery, "_load_restore_rows", pause_before_commit)
+            pending = asyncio.create_task(
+                restore(
+                    database,
+                    cancelled_settings,
+                    archive,
+                    expected_digest=receipt,
+                    **restore_options,
+                )
+            )
+            try:
+                assert await asyncio.to_thread(loaded.wait, 20)
+                pending.cancel()
+                await asyncio.sleep(0)
+            finally:
+                release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+        assert (cancelled_files / ".veriq-restore-incomplete").is_file()
+        assert await run_orm_connection(alias, read_ledger) == (fresh_version, fresh_recorder)
+
+        await run_orm_connection(alias, check_rollback_and_raise_floor)
+        target_files = tmp_path / "target-files"
+        target_settings = settings.model_copy(
+            update={"artifact_s3_bucket": _TARGET_BUCKET, "artifact_directory": str(target_files)}
+        )
+        await restore(
+            database, target_settings, archive, expected_digest=receipt, **restore_options
+        )
+        assert not (target_files / ".veriq-restore-incomplete").exists()
+        assert await run_orm_connection(alias, read_ledger) == (archived_version, fresh_recorder)
+
+        def check_restored():
+            connection = connections[alias]
+            for table, identifier, business_id in (
+                ("veriq_users", 211, _USER),
+                ("veriq_workspaces", 307, _WORKSPACE),
+                ("veriq_runtimes", 419, _RUNTIME),
+            ):
+                assert _read_row(connection, f"SELECT id,business_id FROM {table}") == {
+                    "id": identifier,
+                    "business_id": business_id,
+                }
+            recovered_owner = _read_row(connection, "SELECT * FROM veriq_runtime_user_owners")
+            assert recovered_owner.pop("id") != archived_owner.pop("id")
+            assert recovered_owner == archived_owner
+            installed_next_ids = _read_next_ids(connection)
+            assert installed_next_ids["veriq_users"] == _TARGET_USER_NEXT_ID
+            assert installed_next_ids[AUDITED_TABLE] == _SOURCE_NEXT_IDS[AUDITED_TABLE]
+            assert (
+                installed_next_ids["veriq_runtime_user_owners"]
+                > _SOURCE_NEXT_IDS["veriq_runtime_user_owners"]
+            )
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT @@SESSION.foreign_key_checks")
+                assert cursor.fetchone() == (1,)
+                cursor.execute("SELECT role_policy FROM veriq_workspaces")
+                recovered_policy = json.loads(cursor.fetchone()[0])
+                assert RolePolicy.load(recovered_policy).version == 2
+                assert "edit" not in recovered_policy["roles"]["EDITOR"]
+                cursor.execute("SELECT sha256,has_expired_at FROM veriq_artifacts")
+                assert dict(cursor.fetchall()) == {_LIVE_HASH: 0, _EXPIRED_HASH: 1}
+                cursor.execute("SELECT business_id, proposal FROM veriq_agent_turns")
+                assert dict(cursor.fetchall()) == {_SQL_NULL_TURN: None, _JSON_NULL_TURN: "null"}
+
+        await run_orm_connection(alias, check_restored)
+        assert {item["Key"] for item in s3.list_objects_v2(Bucket=_TARGET_BUCKET)["Contents"]} == {
+            _LIVE_KEY,
+            _TOMBSTONE_KEY,
+        }
+        for key, expected in ((_LIVE_KEY, _LIVE_BYTES), (_TOMBSTONE_KEY, b"")):
+            body = s3.get_object(Bucket=_TARGET_BUCKET, Key=key)["Body"]
+            try:
+                assert body.read() == expected
+            finally:
+                body.close()
+    finally:
+        await database.close()

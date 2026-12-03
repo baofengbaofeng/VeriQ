@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validateSchema, type OfflineResultV1 } from "../../packages/contracts/src/index";
-import { LocalStore } from "../../apps/runtime/src/offline/store";
+import { LocalStore } from "../../runtime/src/offline/store";
 
 /**
  * 历史兼容夹具只在自有测试档案写入明确标识的旧格式记录，供断网授权读取验证，不调用退役执行或上传；

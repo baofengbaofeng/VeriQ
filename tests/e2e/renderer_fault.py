@@ -10,6 +10,8 @@ import select
 import signal
 import sys
 
+from pidfd import open_pidfd, send_pidfd_signal
+
 
 class FaultRejected(RuntimeError):
     """稳定拒绝码只供 QA 解释故障注入边界，不携带命令行、私有路径或业务数据；被拒绝的目标不能进入发送信号分支，
@@ -91,7 +93,7 @@ def inject(request: dict) -> dict:
     executable = Path(raw_executable).resolve(strict=True)
     if executable.name != "electron":
         raise FaultRejected("RENDERER_ELECTRON_EXECUTABLE_REQUIRED")
-    fd = os.pidfd_open(target, 0)
+    fd = open_pidfd(target, 0)
     try:
         check_fd(fd, target)
         if not matches(identity(main), main, uid, request["mainStart"]) or not matches(
@@ -122,7 +124,7 @@ def inject(request: dict) -> dict:
             identity(target), target, uid, request["rendererStart"]
         ):
             raise FaultRejected("RENDERER_FAULT_IDENTITY_MISMATCH")
-        signal.pidfd_send_signal(fd, signal.SIGKILL, None, 0)
+        send_pidfd_signal(fd, signal.SIGKILL)
         poll = select.poll()
         poll.register(fd, select.POLLIN)
         if not any(flags & select.POLLIN for _fd, flags in poll.poll(3000)):

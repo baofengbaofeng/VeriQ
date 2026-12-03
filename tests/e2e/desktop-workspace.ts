@@ -1,4 +1,4 @@
-import { expect, type _electron } from "../../apps/desktop/tests/fixtures";
+import { expect, type _electron } from "../../desktop/tests/fixtures";
 
 type DesktopPage = Awaited<ReturnType<Awaited<ReturnType<typeof _electron.launch>>["firstWindow"]>>;
 

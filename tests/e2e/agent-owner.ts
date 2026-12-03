@@ -1,6 +1,6 @@
 import { lstat, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { expect } from "../../apps/desktop/tests/fixtures";
+import { expect } from "../../desktop/tests/fixtures";
 import { bindAgentControl } from "./agent-wire";
 
 /**

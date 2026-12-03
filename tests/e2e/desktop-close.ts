@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolve } from "node:path";
-import { expect, type _electron } from "../../apps/desktop/tests/fixtures";
+import { expect, type _electron } from "../../desktop/tests/fixtures";
 import { desktopCloseObservation } from "./desktop-close-observation";
 import type { ChildProcess } from "node:child_process";
 
@@ -63,7 +63,7 @@ export function startTestDesktopClose(electron: Desktop, intent: "cleanup" | "qu
     const facts = trackDesktop(electron);
     const { child } = facts;
     const observation = {
-        directory: resolve("../..", process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19"),
+        directory: resolve("..", process.env.VERIQ_DESKTOP_EVIDENCE ?? ".superpowers/sdd/veriq-1/evidence/t19"),
         owner: ++observationOwner,
     };
     const record = (phase: NonNullable<Parameters<typeof desktopCloseObservation>[1]["phase"]>) =>

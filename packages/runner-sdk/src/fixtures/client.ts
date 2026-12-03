@@ -6,7 +6,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import type { FixtureV1, JsonObject, JsonValue } from "@veriq/contracts";
 import type { FixtureServiceContext, LifecycleContext, LifecycleProvider } from "../register-case.js";
-import { authorizedURL } from "../http.js";
+import { authorizedURL } from "../request-origin.js";
 import { authenticatedRequest, authenticateBusiness } from "./auth.js";
 const schemas = new Ajv2020({ strict: false, allErrors: true });
 addFormats.default(schemas);

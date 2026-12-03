@@ -1,4 +1,4 @@
-import { _electron } from "../../apps/desktop/tests/fixtures";
+import { _electron } from "../../desktop/tests/fixtures";
 import { readFile, appendFile, stat } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";

@@ -62,7 +62,7 @@
             "timestamp": "2026-10-15T06:03:27.812Z",
             "location": "",
             "fields": {
-                "_msg": "联系电话 13800138000 证件 11010519491231002X database mysql+asyncmy://host:3306/db",
+                "_msg": "联系电话 13800138000 证件 11010519491231002X database mysql://host:3306/db",
                 "databaseUrl": "mysql://host:3306/db",
                 "spanid": "1101051949123100"
             }

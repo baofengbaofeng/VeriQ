@@ -22,8 +22,8 @@ describe("shared schema behavior", () => {
     });
     test("Python and Node validate the same samples", () => {
         const python = execFileSync(
-            root + "apps/srv/.venv/bin/python",
-            [root + "apps/srv/tests/contracts/validation_results.py"],
+            root + "srv/.venv/bin/python",
+            [root + "srv/tests/contracts/validation_results.py"],
             { cwd: root, encoding: "utf8", timeout: 45000 },
         );
         expect(

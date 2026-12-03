@@ -6,7 +6,7 @@ on:
         paths:
             - .github/workflows/runtime-native.yml
             - .github/scripts/windows-native-user.ps1
-            - apps/runtime/**
+            - runtime/**
             - packages/**
             - pnpm-lock.yaml
             - pnpm-workspace.yaml
@@ -15,7 +15,7 @@ on:
         paths:
             - .github/workflows/runtime-native.yml
             - .github/scripts/windows-native-user.ps1
-            - apps/runtime/**
+            - runtime/**
             - packages/**
             - pnpm-lock.yaml
             - pnpm-workspace.yaml
@@ -57,7 +57,7 @@ jobs:
             - name: Build native guardian and Node-API adapter with pinned build graph
               id: native_build
               shell: pwsh
-              working-directory: apps/runtime
+              working-directory: runtime
               run: |
                   $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
                   & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json | Set-Content -Encoding utf8 (Join-Path $env:VERIQ_NATIVE_EVIDENCE 'visual-studio.json')
@@ -67,7 +67,7 @@ jobs:
                   exit $LASTEXITCODE
             - name: Verify actual Electron Cookie protection on an independent copy
               shell: pwsh
-              working-directory: apps/desktop
+              working-directory: desktop
               run: |
                   $env:ELECTRON_SKIP_BINARY_DOWNLOAD = ''
                   node node_modules/electron/install.js
@@ -80,7 +80,7 @@ jobs:
             - name: Observe actual Windows lifecycle and private transport behavior
               if: ${{ !cancelled() && steps.native_build.outcome == 'success' }}
               shell: pwsh
-              working-directory: apps/runtime
+              working-directory: runtime
               run: |
                   & "$env:GITHUB_WORKSPACE/.github/scripts/windows-native-user.ps1" -Workspace $env:GITHUB_WORKSPACE -EvidenceDirectory $env:VERIQ_NATIVE_EVIDENCE -NodePath (Get-Command node).Source -Source $env:GITHUB_SHA
                   exit $LASTEXITCODE
@@ -96,17 +96,17 @@ jobs:
               run: |
                   $driveName = (Split-Path -Qualifier $env:GITHUB_WORKSPACE).TrimEnd(':')
                   $free = (Get-PSDrive -Name $driveName).Free
-                  $files = git ls-files apps/runtime apps/desktop packages pnpm-lock.yaml .github/workflows/runtime-native.yml .github/scripts/windows-native-user.ps1
+                  $files = git ls-files runtime desktop packages pnpm-lock.yaml .github/workflows/runtime-native.yml .github/scripts/windows-native-user.ps1
                   $hashes = @{}
                   foreach ($file in $files) { $hashes[$file] = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant() }
                   $nativeInputs = @{}
-                  $nativeRoots = @((Join-Path $env:RUNNER_TEMP 'veriq-node-headers'), (Join-Path $env:GITHUB_WORKSPACE 'apps/runtime/build'), (Join-Path $env:GITHUB_WORKSPACE 'apps/runtime/native/build'), (Join-Path $env:GITHUB_WORKSPACE 'apps/runtime/node_modules/node-addon-api'))
+                  $nativeRoots = @((Join-Path $env:RUNNER_TEMP 'veriq-node-headers'), (Join-Path $env:GITHUB_WORKSPACE 'runtime/build'), (Join-Path $env:GITHUB_WORKSPACE 'runtime/native/build'), (Join-Path $env:GITHUB_WORKSPACE 'runtime/node_modules/node-addon-api'))
                   foreach ($root in $nativeRoots) {
                     if (Test-Path $root) { Get-ChildItem -Path $root -File -Recurse | ForEach-Object { $nativeInputs[$_.FullName] = @{ sha256 = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant(); bytes = $_.Length } } }
                   }
                   # 只采集本次自有项目生成后的实际宏和异常处理设置，并限制文件数与字节量，避免把请求的编译选项当成真实配置；证据先落盘，再拒绝继承 STL 无异常模式或缺失设置的构建。
                   $projectSettings = @()
-                  $projectRoot = Join-Path $env:GITHUB_WORKSPACE 'apps/runtime/native/build'
+                  $projectRoot = Join-Path $env:GITHUB_WORKSPACE 'runtime/native/build'
                   $projects = @(Get-ChildItem -Path $projectRoot -Filter 'veriq_*.vcxproj' -File -ErrorAction SilentlyContinue)
                   if ($projects.Count -gt 16) { throw 'NATIVE_PROJECT_EVIDENCE_LIMIT' }
                   foreach ($projectFile in $projects) {

@@ -1,0 +1,517 @@
+{
+    "collation_connection": "utf8mb4_0900_ai_ci",
+    "database_collation": "utf8mb4_0900_as_cs",
+    "sql_mode": "ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION",
+    "tables": {
+        "django_migrations": "0b019c52a8c96a9d52417b755b7984a66dcc90e19678961bf9a6fae9daaed3df",
+        "veriq_agent_default_providers": "9d174b3083bb8644952c6e8a2665eb51723f194a2fdf8fc1461c639febf3a424",
+        "veriq_agent_form_receipts": "dad62ad737fa72a3836eaca5144e6db4b987e4187595e04958e4fbeaec4159d9",
+        "veriq_agent_selected_providers": "b529c7c6c19bf6f94297144f966af447608e9367363f538f55fbbea42228689f",
+        "veriq_agent_sessions": "59909a760b792691b9ef2c8b75afdad0aa705485c3d28d84c6c789ca4ec24c8f",
+        "veriq_agent_settings": "69a663ba76ecc725b54a8394981ed11ab32cfc5f033ca27e718c8ee4030229f9",
+        "veriq_agent_tasks": "87e7768baf5df4f07c10676daa732899631462ca036c24027765f4563729762e",
+        "veriq_agent_turn_providers": "11a4619a868107ceea7ba355ed023d5bb42ed91feb9cf062b84be756b45696ae",
+        "veriq_agent_turn_runs": "49ccc82b15bec6aa771a5f939cba4e42c3686dc39c267a6dc567c75418c608f6",
+        "veriq_agent_turns": "dbbacf1f6d1ec230223a8cee812dc8236a8154af1544b071aa4693d918bd1545",
+        "veriq_ai_generations": "445e60de50881df1ccd6e069eaeb7d8f94d830b090837b8015b21e41aad849f0",
+        "veriq_ai_providers": "508fb99d82c212b5549cbc8775e4216d3ea4cf7df42446d4f8dbe6f4e5e5c48e",
+        "veriq_artifact_deletions": "fc93f9704a03171ea54149b766b3b31e26faa935c45556057ac8deb6765ae473",
+        "veriq_artifact_publications": "8e7bd4e76c502a92d3711f71a096b84e6e560ac36723397fac2de83958d7435f",
+        "veriq_artifacts": "d6d02ceedc0c53f2648561980b6dfd84493255510cb81d31d84aa21ed0f944d1",
+        "veriq_attempt_events": "19aa1b5929f08e63d8c6913c66e9b00f61e0f8730a104ae082876e04840b887f",
+        "veriq_attempt_uploads": "f7f8177ba561fbfa525ff8ca0e717f4312d47be400fd468b7611c3426c3a16f4",
+        "veriq_attempts": "f12ec90b95f44270abe4f20c31a577481db4a83aa1c243b22ea2e34d83aa4bbe",
+        "veriq_audit_logs": "62ddff4e3ab1b87f22ed43aaad091bcb0d501c306415f31cd2697c1af8160869",
+        "veriq_audit_workspaces": "7404d4e6db497a0e7ea552aab49e0c8b9ad86cadffdad62a943ce351673b7450",
+        "veriq_auth_adapter_versions": "b0e5890079f492783e2c692f022eb990b04dc6cab2cf60a67e7e5bf75ca1d0d5",
+        "veriq_bundle_exports": "4b22419cbb15770e723d8a111b75170fd62ced84179cfe8ba653a5ed60b0e4de",
+        "veriq_bundles": "0ea759c5ef55b7c0ec3bab83a6f89f8667a5f1c3e2ceb70e7604b0194d556057",
+        "veriq_capacity_pools": "6eb9444406ad3aec92d1e614775433db5faa1b17bffdf5ad85bf3deeb6f7cd87",
+        "veriq_case_executions": "645db816aafa71ed299afec6fac3397f289af9e5b54947c0c863c8a72d9c6d47",
+        "veriq_case_published_sources": "600d9fa0145628b6b553549234df733d0cfdb9c0c10a484f76f748e89a0e83f3",
+        "veriq_claim_attempts": "cfe414adb2ee77a6e3917b65b44dd4b3bfabc5483db25590f15ce1cc0aa1e3ed",
+        "veriq_claim_receipts": "714d9533fc15ed41ea6be919d550ab443c7f04363e8e6de1ea7df5970369e2e3",
+        "veriq_enrollment_runtimes": "1230e135da3e1d193d653e2150c196ee946dc5d4c3e399e67f819262952e9a97",
+        "veriq_execution_plans": "16ecb97f1d8a9d979f2e0fc59801db952ee5c4a9ad550a4264dc08a99d71ee14",
+        "veriq_export_bundles": "424c6b3e20bea22236d25837c3770c245794e57bede08e4e9bf9116db88a9328",
+        "veriq_installation": "80d31a9c9db49ede4a6346efcd14a89338dff5faeaa71618e591d51a5451e5bf",
+        "veriq_job_active_attempts": "1ab8fdbf29cd2bbc5042797f5b39ae21a2327f7762cc4e07ec5bb7dba6c2924a",
+        "veriq_job_maintenance_receipts": "4a8764deee606f7670392854abf81fd159109b9286e692656b1525d6b398641b",
+        "veriq_job_origin_attempts": "6635d671f9aa9fd1b4945a6f6cc5e8ec5e85a8977e233f4d95d74b3ee3b8260b",
+        "veriq_job_request_tokens": "38ed6a5d9ea101957e534a1d2028278a622720598e3084c4403d9472b21a2a73",
+        "veriq_job_server_compilations": "4633e8f87c08cc27f5964e91d4b752f643bbbcc9e563727fce2236a00e27acbe",
+        "veriq_job_test_subjects": "6d3b453186c76c55e464808d5ce96b121b839b5839cbc370563997b8a3868fad",
+        "veriq_job_validation_keys": "63c2fdc2f758f7d0e07f5ba110ee7f92abfd22f3003ca4e4151b25dce24483ae",
+        "veriq_jobs": "6a541dff052252489bab497ab6bcdfa4cd1968c8d1df0c3408584cbbe1e8e455",
+        "veriq_maintenance_receipts": "b7a223f7f943b9de61268006ab73b7796a7aed1c715aeaaaee2bd6004eb9a3a6",
+        "veriq_mcp_operations": "9202218fa97f5e08cd0b33b3a08fabd5571ead87f760be79f2ce7c5969a1933c",
+        "veriq_notification_deliveries": "0bff39d3530fcd2ceec7436027dc0cfaddb671fcd8318ef27910401ee1aead26",
+        "veriq_notification_events": "a22af95578ea4c3996457d9931a791a3e35c1ef8367240ed160f0101349d15cb",
+        "veriq_notification_inbox_states": "d7f352775ad2acf91c4099c29cf04dc7184174a84ea0201ca8b2f320cc8f1a90",
+        "veriq_notification_reads": "8e5cb8b73f559159af29473b07fd9515cbca087bd71148e70b2b46e459c6574c",
+        "veriq_notifications": "d8bc56957f38a9511215d31c258359ce2fb7c8f7710756986bd925213cb3a8d3",
+        "veriq_oauth_grants": "2a9afef5cfa7567cde8aae0f9540b6134d7b1c23883d73d971dcc8a7cd89c503",
+        "veriq_offline_attempts": "0ccc18f0f8f18b2d99a59b16b1c380f97f2ac772db26c3dd7814a67fd8c6aaef",
+        "veriq_offline_import_keys": "a5072134cc0ef72401313552c813f955d5a55682f2c815fd0e0bf54a646fca9e",
+        "veriq_offline_import_uploads": "6962c3417b35e5973c1bca062d3f6b2d933568f2822f59df37653c5a55948cb6",
+        "veriq_offline_imports": "18de2ac04d7eb599d09b23db7ca0d4a32b9a862da6dff0639f33745d321e2f52",
+        "veriq_publication_attempt_uploads": "24d572ab229fd4a99538436cdffe729b0cc9fc4ba516ef4f761fc3465bbaa635",
+        "veriq_publication_offline_uploads": "b8df04029aa4ba845952bc844cf0c4f23a05dcc0c1f6fde900882c0bb5260628",
+        "veriq_resource_dependencies": "a5b3a80b200ba44c13f3a19cab55dff6bc6777b586988fe7794abfdee2658616",
+        "veriq_resource_drafts": "668c6ba14561e3af99f475abbb2180d04692b3167cef38bbc469504d9a6f41e4",
+        "veriq_resource_leases": "4eb8cb1420a58398912f1afd503bb811c88d4e49ee724dab9ba1b5ae39e14dd7",
+        "veriq_resource_versions": "4c0114e7ddee0cffbcb5cee4b529cfe4c41fee721082f5ed4ecff7da316ba17f",
+        "veriq_resources": "aa107feea9ebeca4dbb106bdf6f7b8706b3f3ef9574b5b5bdd750ede3dc73a69",
+        "veriq_run_plans": "30042e39feab1cc93c47c7a6139c423690e60649860b5e8fcd8d0557538a1cc9",
+        "veriq_run_request_tokens": "be03c27686386978b98d42cec5c3b58b3801a38ddffdc99bb44be5a1436b79cd",
+        "veriq_runs": "ca513c6e99eb44f5cbea8de57624d0dee5c21e35a34c28cf9b6535454e65ebbc",
+        "veriq_runtime_bindings": "d06927cc518fdc7205fce123e58ba588588566e5d8cda8c3c7462c30a855bdc8",
+        "veriq_runtime_enrollments": "e8a4c10eeef060a76ade45c552a1e9604083c3424f5a874c76ca5cccbb7cc940",
+        "veriq_runtime_grants": "efd0bd923db92ba866e68b9766acd930340ec2d2604eccd6a5824336bea59c50",
+        "veriq_runtime_service_owners": "ce23d501ecb1d20354e8fcef51ceef1a8da6be92050ca572e20df4300267c90a",
+        "veriq_runtime_tokens": "4b1b4def606724677ba0367db7e6166c08bdf399cc8a9c62201dec901ac83887",
+        "veriq_runtime_user_owners": "8ee77324f82c726dad3b64d6c99d4f7f1cd3a815f320b567aaa4fa29ad4c7b93",
+        "veriq_runtimes": "b5e4252e7b1156aeafb5fbdde628c15553bca6fcfca97d177de079b5fba153b0",
+        "veriq_schema_version": "3658c81bd6f136246a3d980c1768538e49e95fb8da404e7f952a160ecb07518d",
+        "veriq_secret_refs": "da81f6e5fde658a657066e38e586ea5f050110f0307d9918f5a720e16fac40c6",
+        "veriq_secret_versions": "57b20b148e5ca24b400cf2859f295c38a33129edbb20f4dd7fe9050338faca9a",
+        "veriq_service_accounts": "3db2275afe5a8f4cfbcf78240d6c423be996f40fcc25a232d460077b4ebbe68f",
+        "veriq_service_tokens": "19256b2d2b96989e50a92212d0455d4c95a95034decf17db1a7e1cc16a8f09d6",
+        "veriq_table_queries": "54c9a43b43133ad76ca6db76d6dea06d9c520596dd26b154f1d005ce87830da1",
+        "veriq_table_query_rows": "b0301f4ce8b5a8ae1ceb451760ede74727ffc857e79d8b8fa3ebe7529962deab",
+        "veriq_user_sessions": "0ea20865691717d0cdf94a7527a4d75e029c23a8fd4aa45303ce85278c52dfdf",
+        "veriq_user_tokens": "3aec846aa96cde6a30dc786afaa7c440a03278c85370a7dc49769668cb6ca017",
+        "veriq_users": "e92c094518428420f1b00d50d2bc52d2ca43e6055ce471ae240273654879dea9",
+        "veriq_validation_receipts": "ed82b17610fc4873af4899fcd8f4fc5ca635b5bf02bc5b0934d58cb986c16547",
+        "veriq_validation_runtime_sources": "ed723a4a509be2bcbd86f969d9a62fa79c49ad825d1fcb55756215d269976640",
+        "veriq_validation_server_sources": "91b0546771d717c0e0ae9c1ebff3e29ac992fdf02c7a20f6dfe39fd8e2930e62",
+        "veriq_workspace_invites": "02d22737aeb045b33424bb4c9cc333b600b23a88b294713083edcd9b4c006ec8",
+        "veriq_workspace_members": "664d83b37cf65b81dd96fe6090c8f40f845caa1d4c486d93c6d0111553fe0d9e",
+        "veriq_workspaces": "b54289816b98c11de78c8e885802a8447902b62d7c7b8e8d540107aecc6e916e"
+    },
+    "triggers": {
+        "trg_agent_default_providers_bd": [
+            "veriq_agent_default_providers",
+            "7838cea3da150c3c34f52b07f4c4736a5cf500e4e78c48937e1013ce97345f8a"
+        ],
+        "trg_agent_default_providers_bi": [
+            "veriq_agent_default_providers",
+            "b2e3be563c46f0ee034320fdd9601564d194e9e3497247d4c9626f7b2fa7b8f6"
+        ],
+        "trg_agent_default_providers_bu": [
+            "veriq_agent_default_providers",
+            "76958a7920f5e96fa1b63e4896846be3f7d6122dddc17e11c9144da0eba4a042"
+        ],
+        "trg_agent_selected_providers_bd": [
+            "veriq_agent_selected_providers",
+            "b6d0bd259f6685b8cd2b2597ddd187706e3c2dcf38a3d543c484f835b36f7331"
+        ],
+        "trg_agent_selected_providers_bi": [
+            "veriq_agent_selected_providers",
+            "a51f84728b620ea880f4881a31ab0c66139d70f1375e0f0d7a473e2026a3f1cb"
+        ],
+        "trg_agent_selected_providers_bu": [
+            "veriq_agent_selected_providers",
+            "0071fe3cb2d668d11a1f5bd66b1423611753df3ac6cee7573c780cc72efc916a"
+        ],
+        "trg_agent_settings_relations_ai": [
+            "veriq_agent_settings",
+            "82a3f635b07077954cd1e314a37bca80347f71a6aba385999c7a3a887a7a9eb4"
+        ],
+        "trg_agent_settings_relations_au": [
+            "veriq_agent_settings",
+            "81c668c5824534172ed1f1e84a667061ecff2de4eaaf966d58b3a95b54fd3788"
+        ],
+        "trg_agent_turn_providers_bd": [
+            "veriq_agent_turn_providers",
+            "b8c3e9775615ea0e72b80758dafc7f2aa902ae2fb7e4125a21ed0a631bc43270"
+        ],
+        "trg_agent_turn_providers_bi": [
+            "veriq_agent_turn_providers",
+            "8e1564d2de59fb0a2ee8b47709616d725ec375272a94e25a6e4e6fb32b526305"
+        ],
+        "trg_agent_turn_providers_bu": [
+            "veriq_agent_turn_providers",
+            "7d2d2aedb114ca3a1ea73da68af1a7f794653224e2c86d4acc0e67a5fe764a4b"
+        ],
+        "trg_agent_turn_runs_bd": [
+            "veriq_agent_turn_runs",
+            "f29bbab8200aa66513fba056822485e2b80add15655e9834e4b054f6d1dbe4c0"
+        ],
+        "trg_agent_turn_runs_bi": [
+            "veriq_agent_turn_runs",
+            "64181b3ab60747934680ebbb206fe8295a6158f86cff9546c734501308e42ef0"
+        ],
+        "trg_agent_turn_runs_bu": [
+            "veriq_agent_turn_runs",
+            "c13c8966f0f6b029acb2fd91efe7500d08c93d86541dfd811febb2e05be02176"
+        ],
+        "trg_agent_turns_relations_ai": [
+            "veriq_agent_turns",
+            "be2075cbf4e87e4352309a4aaf1de5410e9f3cb2fa4df173bf5a179beec5dccf"
+        ],
+        "trg_agent_turns_relations_au": [
+            "veriq_agent_turns",
+            "1f76e01fd36b26e540a7d5adf59e4d22dc5a313f3605e27115085758cf02b565"
+        ],
+        "trg_artifact_publications_relations_ai": [
+            "veriq_artifact_publications",
+            "0d36ea440416fcba539f4fbdf6990eb82d543aa704e87ed2b53f7f2accd045af"
+        ],
+        "trg_artifact_publications_relations_au": [
+            "veriq_artifact_publications",
+            "643c0fda06b30a6cbadaeb29f700be93125fad5deacf1d4c2d16a3dbc27d381f"
+        ],
+        "trg_audit_logs_relations_ai": [
+            "veriq_audit_logs",
+            "71deb1a459279d3cc091a0bc0abab3ab15e7d5cadb1f456c5d54490df027daed"
+        ],
+        "trg_audit_logs_relations_au": [
+            "veriq_audit_logs",
+            "03ea8471469aed3fd81a71fdd9e816212830b4de79943e6c2a8efd2e0f5d961f"
+        ],
+        "trg_audit_workspaces_bd": [
+            "veriq_audit_workspaces",
+            "080633350d89a5142b9c3cf66f3be8169e292fe86d78915bae1c32d6935cd21d"
+        ],
+        "trg_audit_workspaces_bi": [
+            "veriq_audit_workspaces",
+            "b9ab32888ffa937b637b5ff4a5f6242a7168d9662bfa39381eb55579ca21bd61"
+        ],
+        "trg_audit_workspaces_bu": [
+            "veriq_audit_workspaces",
+            "4c07f5d8a9ef1906169d3303e094bc95bb950071fd7dc4ccae5eb416a48244c4"
+        ],
+        "trg_bundle_exports_relations_ai": [
+            "veriq_bundle_exports",
+            "8c239f4a4b171caf62833a43f8bea982ddd490accf7843f47067469a9ecb6015"
+        ],
+        "trg_bundle_exports_relations_au": [
+            "veriq_bundle_exports",
+            "1a9e427f1cd313c131358a16171812efdaf30121718f73638ffcdb24d7436360"
+        ],
+        "trg_case_executions_relations_ai": [
+            "veriq_case_executions",
+            "b690f20694c620bbc831fe1d828ca808a9781ae14f25507096230cd998da0451"
+        ],
+        "trg_case_executions_relations_au": [
+            "veriq_case_executions",
+            "8a03987b29832011fc8d8167cccf5ab12c68661a9c3b73c561c90f0e5b356e55"
+        ],
+        "trg_case_published_sources_bd": [
+            "veriq_case_published_sources",
+            "3fbb2a7c4e704ab2a3c4eb1cfd88aba45ef070d0c5fbb91af65fccd541bce810"
+        ],
+        "trg_case_published_sources_bi": [
+            "veriq_case_published_sources",
+            "10a7c43b560c1bf7b2cba8653678b2548f663ca09d73e819d152af9399ffe861"
+        ],
+        "trg_case_published_sources_bu": [
+            "veriq_case_published_sources",
+            "2118d8fe22bebbfdb5741e94968a2459fd4e5251673f96ab0f8ae9f2c801190e"
+        ],
+        "trg_claim_attempts_bd": [
+            "veriq_claim_attempts",
+            "9847f07a5e4e270e9e7dcda9e74afa64fe92710d524b039434ee6764c3b56834"
+        ],
+        "trg_claim_attempts_bi": [
+            "veriq_claim_attempts",
+            "04e737cf08a1f2e7b0366030c659eff22923607434d72f0e0aafec4e26429ca5"
+        ],
+        "trg_claim_attempts_bu": [
+            "veriq_claim_attempts",
+            "10539e0fbadb48cdbd29d4578037c3892e28c66d70bad9a3ba6a479197ad63e9"
+        ],
+        "trg_claim_receipts_relations_ai": [
+            "veriq_claim_receipts",
+            "37a58f167c6b4350a798e8be98585cbf561c6ed97b4c9ac454ffb12e8b5f587e"
+        ],
+        "trg_claim_receipts_relations_au": [
+            "veriq_claim_receipts",
+            "0d9d085b150c30fe05c8854a85fcce06e24188bba0df852127f006f0b2d81c65"
+        ],
+        "trg_enrollment_runtimes_bd": [
+            "veriq_enrollment_runtimes",
+            "417e0400a78553b63c91dec9f7f81df47794619633bda732b497b103ae3632cc"
+        ],
+        "trg_enrollment_runtimes_bi": [
+            "veriq_enrollment_runtimes",
+            "5466b231749dd941d9f5730b9008a58fe17b8bc355534fe424b17334b815e809"
+        ],
+        "trg_enrollment_runtimes_bu": [
+            "veriq_enrollment_runtimes",
+            "99da6503fc583ec943b4b0929cc946e627e816fab109c56aca065f6e55d88af2"
+        ],
+        "trg_export_bundles_bd": [
+            "veriq_export_bundles",
+            "3d8eaf67fccf51635b25c5a7a956216f4d4e2db24a5d1ecbe91e93db02b81df8"
+        ],
+        "trg_export_bundles_bi": [
+            "veriq_export_bundles",
+            "df6f6c3d7f1754429ea13497230a63f43e8a89e1c4959b47f2cc0fc68135f8d3"
+        ],
+        "trg_export_bundles_bu": [
+            "veriq_export_bundles",
+            "0a7e72214c156fcdb7b67e3c8a41792850e895ea47fe4724bf3991ffc403cc56"
+        ],
+        "trg_job_active_attempts_bd": [
+            "veriq_job_active_attempts",
+            "e710a4615150db05a4bb5c36f9d848c0a2fe5aa88fe0ae5f5a393dd12d0f2881"
+        ],
+        "trg_job_active_attempts_bi": [
+            "veriq_job_active_attempts",
+            "5332c74384ec403e63857d7725a01fb1bc07636a9a4bdfef4edd5870ffaf2579"
+        ],
+        "trg_job_active_attempts_bu": [
+            "veriq_job_active_attempts",
+            "b32a5641ad265ffddae8b7e29bf0b981422e201f2609b3dd5f51b071e44dd75f"
+        ],
+        "trg_job_maintenance_receipts_bd": [
+            "veriq_job_maintenance_receipts",
+            "b3797e5d20c813590b25aa2b900e87ed6c998bf21abe7c7fcaebbdb2e12d2e39"
+        ],
+        "trg_job_maintenance_receipts_bi": [
+            "veriq_job_maintenance_receipts",
+            "a5613508e013e7cc6cd741bf92d3d08f605d7526f26aba9b736ab5ee54010f10"
+        ],
+        "trg_job_maintenance_receipts_bu": [
+            "veriq_job_maintenance_receipts",
+            "f457fd52c73ec7beb87a7f5e1bb3ce58a6fce4da1a87ee90550d1cc3bd157e62"
+        ],
+        "trg_job_origin_attempts_bd": [
+            "veriq_job_origin_attempts",
+            "cf0cf8eb50891510c2d3ab65c39df1886127dba52471fefafc6167a5c67099f8"
+        ],
+        "trg_job_origin_attempts_bi": [
+            "veriq_job_origin_attempts",
+            "04d17d5336315f5837f3354b12d9e373c8325ea702eec934da3492670839d165"
+        ],
+        "trg_job_origin_attempts_bu": [
+            "veriq_job_origin_attempts",
+            "4338a4315806dcfd3a80feb81a0752e9e9b6914658390c4c8825aea7de761bb7"
+        ],
+        "trg_job_request_tokens_bd": [
+            "veriq_job_request_tokens",
+            "894178a97ae15ef53bf01d24798d18f1951c2ef1ccb1c05f310b6f4d3473bf92"
+        ],
+        "trg_job_request_tokens_bi": [
+            "veriq_job_request_tokens",
+            "13e049b4d7c0766b4786496c882ed0025df22d88d38d55cb8e446572aa99194d"
+        ],
+        "trg_job_request_tokens_bu": [
+            "veriq_job_request_tokens",
+            "bca6fa3b75341a0a85bf989b772371e5746e69f67c73f5395ac0bb3ddb1323b5"
+        ],
+        "trg_job_server_compilations_bd": [
+            "veriq_job_server_compilations",
+            "04fbc2dd6631ebf03b9befedb1906ac5d5dd4c16f90c190304650af2e6f5c74f"
+        ],
+        "trg_job_server_compilations_bi": [
+            "veriq_job_server_compilations",
+            "1f757a7114c956ccf54f2c98f2469d005ec94bc2a829a29a54da722308fdcf09"
+        ],
+        "trg_job_server_compilations_bu": [
+            "veriq_job_server_compilations",
+            "34ad4156401273cec8c9973e6fe3d34d7d0cd9195566ffd9b32ca0af9297d750"
+        ],
+        "trg_job_test_subjects_bd": [
+            "veriq_job_test_subjects",
+            "1bb62ab65c953881849f5c62dbbf33152ccf5fa1e7a86853afe1210779622373"
+        ],
+        "trg_job_test_subjects_bi": [
+            "veriq_job_test_subjects",
+            "c842bfae58d1b2c56c47fa5fb1b00184393150d559f89674caac70639943284d"
+        ],
+        "trg_job_test_subjects_bu": [
+            "veriq_job_test_subjects",
+            "c0ac207df0b941a75fac68dd96bdff0f2819123aa49d6fccc8fb732b91b9bf49"
+        ],
+        "trg_job_validation_keys_bd": [
+            "veriq_job_validation_keys",
+            "833886ee20d7dc297327efe0b2eb741864c3ca69f7a6b53cde53ea6a80112ae2"
+        ],
+        "trg_job_validation_keys_bi": [
+            "veriq_job_validation_keys",
+            "8f4f3dd870cda14bf44e4ac9df62162fca19b7ec38952aa61fb1fcfd4878eadc"
+        ],
+        "trg_job_validation_keys_bu": [
+            "veriq_job_validation_keys",
+            "4c2238650459b8d006a050002b0f3893fe0fa666e03cfc675d8c3c11d0233fd5"
+        ],
+        "trg_jobs_relations_ai": ["veriq_jobs", "12f6d36030136ee8ffc4a985facee21d54f5a28f677ea659ceaaf3c6424b0d35"],
+        "trg_jobs_relations_au": ["veriq_jobs", "c610d57a70144545c6423c12a8b451e13d4c8576d14326185305a5d7a9b02fc3"],
+        "trg_notification_deliveries_bd": [
+            "veriq_notification_deliveries",
+            "d3f99f074f3a687d0987c14914d3dc8be1a60dcabb11c0d709284d4d6e9290cd"
+        ],
+        "trg_notification_deliveries_bi": [
+            "veriq_notification_deliveries",
+            "7c2ca945acbbb84016a07473ce44d185e7f96fedfeb9dd47f543e36d514e9d54"
+        ],
+        "trg_notification_deliveries_bu": [
+            "veriq_notification_deliveries",
+            "169a0431b634968172adbbaaf43c3658f4a995912f0b72868c00b13c05a72c48"
+        ],
+        "trg_notification_reads_bd": [
+            "veriq_notification_reads",
+            "2279e2ecea30080925b3a5b01eb07ee44d8dedfce2642abf2a3737fca47e0758"
+        ],
+        "trg_notification_reads_bi": [
+            "veriq_notification_reads",
+            "81f806a961ff67284d3ccd7448ea14716a9f71b40140d13102d49f7a4122f266"
+        ],
+        "trg_notification_reads_bu": [
+            "veriq_notification_reads",
+            "53b41402d78d95e3892673b6266b486b9d7fab9b5621a07382a6b13bfb14a641"
+        ],
+        "trg_notifications_relations_ai": [
+            "veriq_notifications",
+            "f2a69bd03040fd068fde319d2c86f92b14fbd650ce0622d6e6965b4f76c36c5d"
+        ],
+        "trg_notifications_relations_au": [
+            "veriq_notifications",
+            "84ed041970b79f93dbbf6ac6c6808a126bdfd07459f02f02371c1fbcf37dce09"
+        ],
+        "trg_publication_attempt_uploads_bd": [
+            "veriq_publication_attempt_uploads",
+            "aa119f63c9cb20b4281a4a031d222839f09e3c696eedade824cf1ca3096f71d9"
+        ],
+        "trg_publication_attempt_uploads_bi": [
+            "veriq_publication_attempt_uploads",
+            "5841ee323ba72810afc2ee0362a53405ab9a9b241bee65af96d68c97caae6505"
+        ],
+        "trg_publication_attempt_uploads_bu": [
+            "veriq_publication_attempt_uploads",
+            "259df16f5c5f699ba7e9d7a73c70b975c8ba4be4740957e3a6a6e571738a34a8"
+        ],
+        "trg_publication_offline_uploads_bd": [
+            "veriq_publication_offline_uploads",
+            "bfaaefff5898a4810012dc150812da1af0000a3fbc6333efef4fbf3985c68783"
+        ],
+        "trg_publication_offline_uploads_bi": [
+            "veriq_publication_offline_uploads",
+            "ce5549c2cabdf31cdce327b424460d279c2715689bd69305b9752dd476bad3a6"
+        ],
+        "trg_publication_offline_uploads_bu": [
+            "veriq_publication_offline_uploads",
+            "846cee50a44698ae7f1fa07e98d95796c32849f29ec3fcd8887352368df05dfd"
+        ],
+        "trg_run_plans_bd": ["veriq_run_plans", "bee8ddc0a45fd31d20e8b9ec985ccf8a12e1577d164c7645789054e2b566abf5"],
+        "trg_run_plans_bi": ["veriq_run_plans", "2842154f546144e735ea3ec8b730a5bacb3ca6a55e5c1027d8091153ad0026ad"],
+        "trg_run_plans_bu": ["veriq_run_plans", "2f8260316a8a996f068c022936e665e1897fb694c6550b43646d7a30d0c4fa67"],
+        "trg_run_request_tokens_bd": [
+            "veriq_run_request_tokens",
+            "1fd6ded3f6f926a58f750eb703e24d1bfc3a9f4df42527f5570c960d3a406a8d"
+        ],
+        "trg_run_request_tokens_bi": [
+            "veriq_run_request_tokens",
+            "ca071fea38ac5423148cc44420117788632c90e589879d1c128795106f273d4e"
+        ],
+        "trg_run_request_tokens_bu": [
+            "veriq_run_request_tokens",
+            "3f52354f70c5d3ce2cf40a8d041eecc7de5ab17c516c0b08cf569fcbc3237ac1"
+        ],
+        "trg_runs_relations_ai": ["veriq_runs", "621b4d501c0068c3205c254c82538d3762e77af5cd8f53fe16e9bf8622892a8f"],
+        "trg_runs_relations_au": ["veriq_runs", "5ce9a037ee32a2d80639e3b90b2a22516c82bec2dd43677ac5c72e45cddead52"],
+        "trg_runtime_enrollments_relations_ai": [
+            "veriq_runtime_enrollments",
+            "d8ae8a3a9d38f45b05157330bd1f20746ab42f11608c3d6d7a7ebe10e6125482"
+        ],
+        "trg_runtime_enrollments_relations_au": [
+            "veriq_runtime_enrollments",
+            "a60b87619a17ff076d9cf8b13c01b23025d2877ffd471cd694f26bea61fd0c51"
+        ],
+        "trg_runtime_service_owners_bd": [
+            "veriq_runtime_service_owners",
+            "49b41502897e0aed89853e0b828727eb2b73288218a10ad9336261bb8bba2115"
+        ],
+        "trg_runtime_service_owners_bi": [
+            "veriq_runtime_service_owners",
+            "46c567823b2286342a0ba4d9b9f29ada7a0b56efb0162a23c53a35a8eebb9d33"
+        ],
+        "trg_runtime_service_owners_bu": [
+            "veriq_runtime_service_owners",
+            "daa941ac328770b13640d5b961bc06880278cfd61a41096abd7d5b939385ebca"
+        ],
+        "trg_runtime_user_owners_bd": [
+            "veriq_runtime_user_owners",
+            "051367bc1301a2c87955d998233bd2ecbf43b05769db3226b9d8d52f31d0d25f"
+        ],
+        "trg_runtime_user_owners_bi": [
+            "veriq_runtime_user_owners",
+            "5dd5b1e0a0a09031461bffa2558ae7521a4df15a9bc9b26373fa8988d08ef22a"
+        ],
+        "trg_runtime_user_owners_bu": [
+            "veriq_runtime_user_owners",
+            "5026ce113218c145152e9e919832c1b307416c43ea13636d58a9afef31629b2c"
+        ],
+        "trg_runtimes_relations_ai": [
+            "veriq_runtimes",
+            "58a07435d644649f5d1599c6ce748d4cc0a695351b314102f7a9bd6bd6ccffa9"
+        ],
+        "trg_runtimes_relations_au": [
+            "veriq_runtimes",
+            "c8927a2c68f941211bd0ac15e313881c3a025b1a9a25a6136a5231cd5937aef7"
+        ],
+        "trg_validation_receipts_relations_ai": [
+            "veriq_validation_receipts",
+            "9855031b127bdf53950577ea4f874b616b8a0447d00d6fc1bf59b9d49e09829e"
+        ],
+        "trg_validation_receipts_relations_au": [
+            "veriq_validation_receipts",
+            "26e30713bd5850dce5e20e7fa903d7e0e2dd8dd0b035a7dc0f23ed9018790af4"
+        ],
+        "trg_validation_runtime_sources_bd": [
+            "veriq_validation_runtime_sources",
+            "4e3699eeb1c96d09268467afc430609f49f999b30da75e896a7f28e077904556"
+        ],
+        "trg_validation_runtime_sources_bi": [
+            "veriq_validation_runtime_sources",
+            "fb6db1381c8f78da66fc7f0f45cc75e026d3fdacfc91e0b38983a2a8b7ddc4de"
+        ],
+        "trg_validation_runtime_sources_bu": [
+            "veriq_validation_runtime_sources",
+            "1b60b72652ee2d51ec81b678a79fb779b8321e76be40fb398da844d4b9a6a418"
+        ],
+        "trg_validation_server_sources_bd": [
+            "veriq_validation_server_sources",
+            "4cbdd41396f3a8b061d7a3b3e4a329cb273b4b93c06e78188272acb7f8553ab7"
+        ],
+        "trg_validation_server_sources_bi": [
+            "veriq_validation_server_sources",
+            "ba0b637db7887aeb484269d3ea65d197e889cfdb90915805efbff705fa9fd77f"
+        ],
+        "trg_validation_server_sources_bu": [
+            "veriq_validation_server_sources",
+            "e04ddb767a83786e5aa593dc6d1e06f6398002e1bdfc0e02c768b640c072b7bc"
+        ]
+    },
+    "witnesses": [
+        "veriq_agent_default_providers",
+        "veriq_agent_selected_providers",
+        "veriq_agent_turn_providers",
+        "veriq_agent_turn_runs",
+        "veriq_audit_workspaces",
+        "veriq_case_published_sources",
+        "veriq_claim_attempts",
+        "veriq_enrollment_runtimes",
+        "veriq_export_bundles",
+        "veriq_job_active_attempts",
+        "veriq_job_maintenance_receipts",
+        "veriq_job_origin_attempts",
+        "veriq_job_request_tokens",
+        "veriq_job_server_compilations",
+        "veriq_job_test_subjects",
+        "veriq_job_validation_keys",
+        "veriq_notification_deliveries",
+        "veriq_notification_reads",
+        "veriq_publication_attempt_uploads",
+        "veriq_publication_offline_uploads",
+        "veriq_run_plans",
+        "veriq_run_request_tokens",
+        "veriq_runtime_service_owners",
+        "veriq_runtime_user_owners",
+        "veriq_validation_runtime_sources",
+        "veriq_validation_server_sources"
+    ]
+}

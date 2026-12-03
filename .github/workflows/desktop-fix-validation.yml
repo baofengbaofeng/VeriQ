@@ -5,10 +5,10 @@ on:
         branches: [master, codex/master-suite-integrated]
         paths:
             - .github/workflows/desktop-fix-validation.yml
-            - apps/desktop/**
-            - apps/runtime/**
-            - apps/web/**
-            - apps/srv/**
+            - desktop/**
+            - runtime/**
+            - web/**
+            - srv/**
             - packages/**
             - tests/e2e/**
             - scripts/build_engine.mts
@@ -19,10 +19,10 @@ on:
         branches: [master]
         paths:
             - .github/workflows/desktop-fix-validation.yml
-            - apps/desktop/**
-            - apps/runtime/**
-            - apps/web/**
-            - apps/srv/**
+            - desktop/**
+            - runtime/**
+            - web/**
+            - srv/**
             - packages/**
             - tests/e2e/**
             - scripts/build_engine.mts
@@ -46,10 +46,18 @@ jobs:
                     MYSQL_DATABASE: veriq_test
                 ports: ["13306:3306"]
                 options: >-
-                    --health-cmd="mysqladmin ping --silent"
+                    --health-cmd="mysqladmin ping --silent --protocol=tcp --host=127.0.0.1"
                     --health-interval=10s --health-timeout=5s --health-retries=12
         steps:
             - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+            - name: Prepare the dedicated MySQL test schema
+              env:
+                  MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+                  MYSQL_PWD: veriq-ci-only
+              run: |
+                  docker exec -e MYSQL_PWD "$MYSQL_CONTAINER" mysql \
+                      --protocol=tcp --host=127.0.0.1 --user=root --database=veriq_test \
+                      --execute='ALTER DATABASE `veriq_test` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs'
             - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
               with:
                   python-version: 3.12.14
@@ -65,7 +73,7 @@ jobs:
             - name: Prepare locked dependencies and actual matched browsers
               run: |
                   mkdir -p "$VERIQ_DESKTOP_EVIDENCE"
-                  uv sync --project apps/srv --frozen --all-groups
+                  uv sync --project srv --frozen --all-groups
                   pnpm install --frozen-lockfile
                   pnpm --filter @veriq/runner-sdk exec playwright install --with-deps chromium
                   sudo apt-get install --yes --no-install-recommends xvfb xauth x11-utils imagemagick libxtst6 dbus gnome-keyring libglib2.0-bin
@@ -90,7 +98,7 @@ jobs:
                   fs.appendFileSync(environmentFile, lines.join('\n') + '\n');
                   JS
             - name: Prepare independent Electron with verified Cookie encryption fuse
-              run: node apps/desktop/scripts/prepare-cookie-electron.mjs
+              run: node desktop/scripts/prepare-cookie-electron.mjs
             - name: Produce a separate unapproved current-source candidate
               run: |
                   set -o pipefail
@@ -112,7 +120,7 @@ jobs:
                   with open(os.environ['GITHUB_ENV'], 'a') as handle:
                       handle.write(f"VERIQ_TEST_ENGINE_DIRECTORY={candidate}\nVERIQ_TEST_ENGINE_VERSION={produced['engineVersion']}\nVERIQ_TEST_ENGINE_HASH={produced['inventoryHash']}\n")
                   settings = root / '.superpowers/sdd/veriq-1/test-env.json'
-                  settings.write_text(json.dumps({'mysql_dsn': 'mysql+asyncmy://root:veriq-ci-only@127.0.0.1:13306/veriq_test'}))
+                  settings.write_text(json.dumps({'mysql_dsn': 'mysql://root:veriq-ci-only@127.0.0.1:13306/veriq_test'}))
                   settings.chmod(0o600)
                   PY
             - name: Build desktop and verify affected boundaries
@@ -126,8 +134,8 @@ jobs:
                   import hashlib, json, os, subprocess
                   from pathlib import Path
                   root = Path.cwd()
-                  files = [path for directory in ['apps/desktop/out', 'apps/web/dist-desktop'] for path in (root / directory).rglob('*') if path.is_file()]
-                  files.append(root / 'apps/desktop/build/veriq_runner')
+                  files = [path for directory in ['desktop/out', 'web/dist-desktop'] for path in (root / directory).rglob('*') if path.is_file()]
+                  files.append(root / 'desktop/build/veriq_runner')
                   binding = {'head': subprocess.check_output(['git', 'rev-parse', 'HEAD']).decode().strip(), 'node': subprocess.check_output(['node', '--version']).decode().strip(), 'fullChrome': subprocess.check_output([os.environ['VERIQ_TEST_HEADED_BROWSER'], '--version']).decode().strip(), 'compiledSha256': {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(files)}}
                   (Path(os.environ['VERIQ_DESKTOP_EVIDENCE']) / 'compiled-binding.json').write_text(json.dumps(binding, indent=4) + '\n')
                   PY
@@ -147,7 +155,7 @@ jobs:
               timeout-minutes: 5
               run: |
                   set -o pipefail
-                  test -x apps/runtime/build/veriq_runner
+                  test -x runtime/build/veriq_runner
                   pnpm --filter @veriq/runtime exec node --import tsx --test tests/browser-policy.test.ts tests/browser-launch-policy.test.ts tests/physical.test.ts tests/runtime.test.ts tests/renewal.test.ts tests/distribution.test.ts tests/offline-store.test.ts tests/supervisor.test.ts tests/vault-envelope.test.ts tests/vault-integration.test.ts tests/vault-history.test.ts tests/vault-deletion.test.ts tests/restricted-file.test.ts tests/restricted-operation.test.ts 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/runtime-affected.log"
             - name: Build the source-workbench for desktop OAuth acceptance
               run: pnpm --filter @veriq/desktop exec electron-vite build --mode source-workbench

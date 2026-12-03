@@ -1,0 +1,113 @@
+"""
+VeriQ 主密钥轮换生成保留完整历史环的私有新配置，再依据显式停机声明分批重新封装凭据和模型密钥。
+版本身份与业务明文不变，任何解密失败都会回滚该批而不丢弃旧密钥。
+"""
+
+import json
+from pathlib import Path
+import secrets
+from typing import TYPE_CHECKING, Any
+
+from django.db.models import BinaryField, F, Func
+
+from srv.config.settings import Settings, operator_config_values
+from srv.credentials.crypto import EncryptedValue
+from srv.operations.audit_context import audit_actor
+from srv.persistence.django_orm import orm_alias, run_orm_transaction
+from srv.resources.snapshot_io import private_file
+
+if TYPE_CHECKING:
+    from srv.persistence import db as orm_db
+
+
+def rotate_configuration(settings: Settings, output: Path, key_id: str) -> None:
+    """
+    生成新的外置配置并保留当前及历史密钥字节，拒绝复用已有标识或覆盖正在使用的配置。
+    操作员切换到新配置后再重封装，命令不会打印新密钥或擅自替换服务配置文件。
+    """
+    if (
+        not output.is_absolute()
+        or key_id == settings.master_key_id
+        or key_id in settings.previous_master_keys
+    ):
+        raise ValueError("ROTATION_NEW_ID_AND_ABSOLUTE_OUTPUT_REQUIRED")
+    values = operator_config_values(settings.model_dump())
+    values["previous_master_keys"][settings.master_key_id] = settings.master_key.get_secret_value()
+    values["master_key_id"], values["master_key"] = key_id, secrets.token_hex(32)
+    Settings.model_validate(values)
+    private_file(output, (json.dumps(values, indent=2) + "\n").encode())
+
+
+def validate_rekey_request(*, services_stopped: bool, limit: int) -> None:
+    """命令与服务入口在访问数据库前应用同一停机声明及批次约束，直接调用同样受原有边界限制。"""
+    if not services_stopped or not 1 <= limit <= 1000:
+        raise ValueError("REKEY_QUIESCENCE_AND_BOUNDED_LIMIT_REQUIRED")
+
+
+async def rekey(
+    db: "orm_db.Database", settings: Settings, *, services_stopped: bool, limit: int
+) -> dict[str, Any]:
+    """
+    在安装锁下按有限批次解密旧密钥版本并用当前密钥重新封装，凭据与供应商的版本标识原样保留。
+    完成后统计仍引用历史密钥的行数，只有两个表都为零才能考虑移除历史密钥。
+    """
+    validate_rekey_request(services_stopped=services_stopped, limit=limit)
+    alias = orm_alias(db.settings)
+    # 独立 CLI 在首次访问需要数据库的命令时才初始化应用，模型导入必须晚于安装别名的注册。
+    from srv.ai.models import AiProviderRow
+    from srv.credentials.models import CredentialVersionRow
+    from srv.credentials.service import configured_keyring
+
+    editor = audit_actor()
+    active_key = settings.master_key_id.encode()
+
+    def rewrap() -> dict[str, Any]:
+        """按物理密钥标识的原始字节选择待处理行，任一解封或写入失败都由安装事务回滚整个批次。"""
+        pending = []
+        for model, purpose in (
+            (CredentialVersionRow, "veriq-credential-v1"),
+            (AiProviderRow, "veriq-ai-provider-v1"),
+        ):
+            rows = (
+                model.objects.using(alias)
+                .alias(
+                    key_bytes=Func(
+                        F("key_id"), template="BINARY %(expressions)s", output_field=BinaryField()
+                    )
+                )
+                .exclude(key_bytes=active_key)
+            )
+            pending.append((rows, purpose))
+        processed = 0
+        for rows, purpose in pending:
+            if processed == limit:
+                break
+            ring = configured_keyring(settings, purpose=purpose)
+            batch = rows.select_for_update().order_by("business_id")[: limit - processed]
+            for row in batch:
+                if isinstance(row, CredentialVersionRow):
+                    reference, version = row.secret_ref, row.business_id
+                else:
+                    reference, version = row.business_id, row.key_version
+                value = ring.decrypt(
+                    row.workspace_id,
+                    reference,
+                    version,
+                    EncryptedValue(row.key_id, row.nonce, row.ciphertext),
+                )
+                sealed = ring.encrypt(row.workspace_id, reference, version, value)
+                row.key_id, row.nonce, row.ciphertext = (
+                    sealed.key_id,
+                    sealed.nonce,
+                    sealed.ciphertext,
+                )
+                row.updated_by = editor
+                row.save(using=alias, update_fields=["key_id", "nonce", "ciphertext", "updated_by"])
+                processed += 1
+        return {
+            "processedCount": processed,
+            "hasMore": any(rows.exists() for rows, _ in pending),
+            "activeKeyId": settings.master_key_id,
+        }
+
+    return await run_orm_transaction(alias, rewrap, lock_installation=True)

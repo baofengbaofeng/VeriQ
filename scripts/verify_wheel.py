@@ -21,9 +21,9 @@ import tempfile
 import zipfile
 from release_processes import RunProcess
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps/srv"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # 独立命令可从任意目录按路径执行，需要先定位与 Hatch 钩子共用的发布校验模块，再导入固定入口。
-from release_support import validate_static  # pylint: disable=wrong-import-position
+from srv.release_support import validate_static  # pylint: disable=wrong-import-position
 
 
 def _verify_record(archive: zipfile.ZipFile, names: set[str]) -> str:
@@ -77,34 +77,46 @@ def verify_wheel(wheel: Path) -> dict[str, Any]:
                 raise ValueError("Unsafe wheel member type")
         metadata_directory = _verify_record(archive, set(names))
         required = {
-            "veriq_server/static/dist/index.html",
-            "veriq_server/_openapi.json",
-            "veriq_server/__init__.py",
-            "veriq_server/__main__.py",
-            "veriq_server/migrations/env.py",
-            "veriq_server/mcp_api/tools/workspaces.json",
-            "veriq_server/mcp_api/tools/approvals.json",
-            "veriq_server/mcp_api/tools/assets.json",
-            "veriq_server/mcp_api/tools/execution.json",
-            "veriq_server/mcp_api/tools/executions.json",
-            "veriq_server/mcp_api/tools/reports.json",
-            "veriq_server/mcp_api/tools/resources.json",
-            "veriq_server/release/engine-inventory.json",
-            "veriq_server/release/LICENSE",
-            "veriq_server/release/NOTICE",
-            "veriq_server/release/server.example.json",
-            "veriq_server/release/version.json",
+            "srv/static/dist/index.html",
+            "srv/_openapi.json",
+            "srv/__init__.py",
+            "veriq_server.py",
+            "srv/migrations/apps.py",
+            "srv/migrations/migrations/0001_initial.py",
+            "srv/migrations/mysql_initial_inventory.json",
+            "srv/migrations/mysql_initial_tables.sql",
+            "srv/migrations/mysql_initial_triggers.sql",
+            "srv/resources/datasets/dataset_copy_drf.py",
+            "srv/table_queries/models.py",
+            "srv/ai/providers.py",
+            "srv/persistence/optional_values.py",
+            "srv/bundles/apps.py",
+            "srv/bundles/models.py",
+            "srv/mcp_api/apps.py",
+            "srv/mcp_api/models.py",
+            "srv/mcp_api/tools/workspaces.json",
+            "srv/mcp_api/tools/approvals.json",
+            "srv/mcp_api/tools/assets.json",
+            "srv/mcp_api/tools/execution.json",
+            "srv/mcp_api/tools/executions.json",
+            "srv/mcp_api/tools/reports.json",
+            "srv/mcp_api/tools/resources.json",
+            "srv/release/engine-inventory.json",
+            "srv/release/LICENSE",
+            "srv/release/NOTICE",
+            "srv/release/server.example.json",
+            "srv/release/version.json",
         }
-        if (
-            not required <= set(names)
-            or not any(name.startswith("veriq_server/migrations/versions/") for name in names)
-            or not any(name.startswith("veriq_server/_schemas/") for name in names)
+        if not required <= set(names) or not any(
+            name.startswith("srv/_schemas/") for name in names
         ):
             raise ValueError("Required server package resources are missing")
         metadata = metadata_directory + "METADATA"
         version = BytesParser().parsebytes(archive.read(metadata))["Version"]
-        archive.extractall(temporary)
-        info = validate_static(Path(temporary) / "veriq_server/static/dist", version)
+        # 进程先取得刚创建的私有临时目录的实际路径，消除宿主目录别名的影响，再对归档中的文件及父级逐一执行链接检查。
+        extraction_root = Path(temporary).resolve(strict=True)
+        archive.extractall(extraction_root)
+        info = validate_static(extraction_root / "srv/static/dist", version)
         return {
             "wheel": wheel.name,
             "sha256": sha256(wheel.read_bytes()).hexdigest(),
@@ -171,7 +183,13 @@ def clean_install(
                 str(wheelhouse.resolve()),
                 str(wheel.resolve()),
             ],
-            [str(python), "-I", "-B", "-c", "import MySQLdb; print(MySQLdb.get_client_info())"],
+            [
+                str(python),
+                "-I",
+                "-B",
+                "-c",
+                "import MySQLdb; print(MySQLdb.get_client_info())",
+            ],
         ]
         with (evidence / "clean-install.log").open("w", encoding="utf-8") as log:
             for command in commands:

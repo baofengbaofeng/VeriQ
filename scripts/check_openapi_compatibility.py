@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlsplit
 
 
 def verify_references(document: Path, root: Path, visited: set[Path]) -> None:
-    """Accept the repository's relative schema references and reject network or outside paths."""
+    """沿契约目录中的相对引用验证完整 schema 图，拒绝网络和越界路径，用已访问集合结束相同文档的循环引用。"""
     document = document.resolve()
     if not document.is_relative_to(root):
         raise ValueError(f"Schema document escapes the contract directory: {document.name}")
@@ -44,6 +44,7 @@ def verify_references(document: Path, root: Path, visited: set[Path]) -> None:
 
 
 def main() -> int:
+    """将指定 Git 基线和当前检出的契约分别隔离校验并打包，再返回 oasdiff 对公开操作兼容性检查的实际退出状态。"""
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("base", nargs="?", default="HEAD", help="baseline Git revision")
     args = parser.parse_args()
@@ -60,7 +61,13 @@ def main() -> int:
     ).strip()
     with tempfile.TemporaryDirectory(prefix="veriq-openapi-") as directory:
         archive = subprocess.check_output(
-            ["git", "archive", commit, str(contracts / "openapi"), str(contracts / "schemas")],
+            [
+                "git",
+                "archive",
+                commit,
+                str(contracts / "openapi"),
+                str(contracts / "schemas"),
+            ],
             cwd=root,
         )
         subprocess.run(["tar", "-xf", "-", "-C", directory], input=archive, check=True)
@@ -73,7 +80,14 @@ def main() -> int:
             subprocess.run(["node", str(bundle_script), str(document), str(output)], check=True)
             bundled.append(str(output))
         result = subprocess.run(
-            [oasdiff, "breaking", "--allow-external-refs=false", "--fail-on", "ERR", *bundled],
+            [
+                oasdiff,
+                "breaking",
+                "--allow-external-refs=false",
+                "--fail-on",
+                "ERR",
+                *bundled,
+            ],
             cwd=root,
             check=False,
         )

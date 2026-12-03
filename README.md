@@ -44,7 +44,7 @@ macOS 双架构已有部分专项证据，涵盖官方资产处理、生产依�
 
 | 层次 | 技术 | 选型依据 |
 | --- | --- | --- |
-| 控制服务 | Python 3.12、Django 5.2、DRF、django-filter、mysqlclient、Uvicorn、SQLAlchemy 2、Alembic、asyncmy | Django 接收全部公共 HTTP 操作。工作区使用 DRF 嵌套路由并以 drf-spectacular 核对契约。Alembic 管理数据库迁移，asyncmy 服务共享领域事务。 |
+| 控制服务 | Python 3.12、Django 5.2、DRF、django-filter、mysqlclient、Uvicorn | Django 接收全部公共 HTTP 操作。工作区使用 DRF 嵌套路由并以 drf-spectacular 核对契约。业务事务、结构迁移、就绪检查和备份恢复通过 Django 的 MySQL 后端访问数据库。 |
 | 平台数据库 | MySQL 8.4 LTS | 使用 InnoDB 事务与并发控制保存成员授权、不可变版本、租约及执行状态。 |
 | 网页管理台 | React 18、TypeScript、Vite 6、Tailwind CSS 3、React Router 7.18.5、TanStack Query、Radix、CVA | 使用固定版本的前端工具链，复用请求缓存、可访问控件和样式变体，支撑开发热更新及同源静态发布。 |
 | 浏览器执行 | 独立 Node.js 24、Playwright 1.65.0、共享编译器与 Runner SDK | 云端和本地使用同一套编译与执行协议。固定浏览器工具链便于复现测试并保存 Trace。 |
@@ -53,17 +53,16 @@ macOS 双架构已有部分专项证据，涵盖官方资产处理、生产依�
 | 模型辅助 | OpenAI 与 Anthropic SDK，经服务端适配器调用 | 按工作区控制模型服务的授权、预算、上下文与审核。确定性执行可独立运行。 |
 | 构建与测试 | pnpm、uv、Hatchling、pytest、Vitest、Playwright | 冻结依赖，按契约、应用和平台场景验证，再组装 Python wheel 与目标发行候选。 |
 
-工程约束、原生运行边界与组件选型分别见 [ADR-003](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-003-%E5%B7%A5%E7%A8%8B%E5%B7%A5%E5%85%B7%E9%93%BE%E4%B8%8E%E5%85%B1%E4%BA%AB%E5%A5%91%E7%BA%A6%E5%9F%BA%E7%BA%BF.md)、[ADR-021](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-021-%E8%BF%90%E8%A1%8C%E6%97%B6%E5%8F%91%E8%A1%8C%E4%B8%8E%E5%8E%9F%E7%94%9F%E8%83%BD%E5%8A%9B%E8%BE%B9%E7%95%8C.md) 和 [ADR-024](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-024-%E7%BD%91%E9%A1%B5%E7%AE%A1%E7%90%86%E5%8F%B0%E7%95%8C%E9%9D%A2%E4%BE%9D%E8%B5%96%E9%80%89%E5%9E%8B.md)。精确版本与分发物摘要见 [pnpm 锁文件](pnpm-lock.yaml)和 [Python 锁文件](apps/srv/uv.lock)。
+工程约束、原生运行边界与组件选型分别见 [ADR-003](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-003-%E5%B7%A5%E7%A8%8B%E5%B7%A5%E5%85%B7%E9%93%BE%E4%B8%8E%E5%85%B1%E4%BA%AB%E5%A5%91%E7%BA%A6%E5%9F%BA%E7%BA%BF.md)、[ADR-021](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-021-%E8%BF%90%E8%A1%8C%E6%97%B6%E5%8F%91%E8%A1%8C%E4%B8%8E%E5%8E%9F%E7%94%9F%E8%83%BD%E5%8A%9B%E8%BE%B9%E7%95%8C.md) 和 [ADR-024](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-024-%E7%BD%91%E9%A1%B5%E7%AE%A1%E7%90%86%E5%8F%B0%E7%95%8C%E9%9D%A2%E4%BE%9D%E8%B5%96%E9%80%89%E5%9E%8B.md)。精确版本与分发物摘要见 [pnpm 锁文件](pnpm-lock.yaml)和 [Python 锁文件](srv/uv.lock)。
 
 ## 4. 仓库结构
 
 ```text
 VeriQ/
-├── apps/
-│   ├── srv/              # Python 控制服务、数据库迁移与静态资源打包
-│   ├── web/              # React 网页管理台
-│   ├── runtime/          # 联网 Agent、Runner、命令行及原生平台适配
-│   └── desktop/          # Electron 主进程、预加载层与桌面界面
+├── srv/              # Python 控制服务、数据库迁移与静态资源打包
+├── web/              # React 网页管理台
+├── runtime/          # 联网 Agent、Runner、命令行及原生平台适配
+├── desktop/          # Electron 主进程、预加载层与桌面界面
 ├── packages/
 │   ├── contracts/        # 共享 Schema、OpenAPI 与契约样例
 │   ├── compiler/         # 测试资产校验与确定性编译
@@ -71,11 +70,15 @@ VeriQ/
 │   └── ui/               # 网页与桌面共享组件
 ├── assets/               # 项目标志与架构图
 ├── fixtures/             # 示例业务、工作区资产和测试夹具
-├── 知识库校验测试/                # 端到端与验收套件
-├── 知识库检查脚本/              # 构建、引擎、校验与持续集成工具
+├── tests/                # 端到端与验收套件
+├── scripts/              # 构建、引擎、校验与持续集成工具
 ├── deploy/               # 部署脚本与服务配置
 └── build.sh              # 服务端构建与发行检查入口
 ```
+
+服务端在 `srv/config/` 装配 Django ASGI，各业务域通过 `AppConfig` 独立注册。安装命令通过 `srv/migrations/` 的 Django 迁移创建空库结构。项目表、外键和触发器使用发行包内的冻结定义。MySQL 配置使用 `mysql://`。
+
+Web 的跨领域页面由 `web/src/app/` 组合。Electron 按主进程、预加载和渲染进程划分，再在各进程内按功能组织。Runtime 拥有独立 Agent 和 CLI，桌面通过其声明的包入口使用本机能力。运行 `pnpm check:boundaries` 检查源码是否在 Git 候选范围内，以及引用是否符合领域和进程边界。
 
 本地开发按开发指南准备工具链、数据库和锁定依赖。贡献者按仓库约定提交代码与实际验证证据。[开发指南](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E5%BC%80%E5%8F%91%E4%BD%BF%E7%94%A8%E4%B8%8E%E6%8E%A5%E5%85%A5%E6%8C%87%E5%8D%97/%E6%9C%AC%E5%9C%B0%E5%BC%80%E5%8F%91%E7%8E%AF%E5%A2%83%E4%B8%8E%E9%A1%B9%E7%9B%AE%E9%AA%8C%E8%AF%81%E6%8C%87%E5%8D%97.md) · [工程基线](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1%E4%B8%8E%E5%86%B3%E7%AD%96%E8%AE%B0%E5%BD%95/ADR-003-%E5%B7%A5%E7%A8%8B%E5%B7%A5%E5%85%B7%E9%93%BE%E4%B8%8E%E5%85%B1%E4%BA%AB%E5%A5%91%E7%BA%A6%E5%9F%BA%E7%BA%BF.md)
 
@@ -133,6 +136,4 @@ VeriQ 采用 **GNU Affero 通用公共许可证第 3 版（AGPL-3.0）**。如�
 
 安装流程涵盖数据库迁移、首位管理员、配置校验、健康检查及示例资源。发行与日常运维涵盖同源部署、升级和回滚、备份恢复、证据保留期、日志和指标、第三方声明、操作手册及验收记录。[服务端发行指南](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E9%83%A8%E7%BD%B2%E5%8F%91%E5%B8%83%E4%B8%8E%E8%BF%90%E7%BB%B4%E6%81%A2%E5%A4%8D/%E6%9C%8D%E5%8A%A1%E7%AB%AF%E5%8F%91%E8%A1%8C%E6%9E%84%E5%BB%BA%E4%B8%8E%E5%AE%89%E8%A3%85%E6%89%8B%E5%86%8C.md) · [验证与验收索引](https://github.com/baofengbaofeng/VeriQ-Knowledge/blob/master/%E8%B4%A8%E9%87%8F%E9%AA%8C%E8%AF%81%E4%B8%8E%E5%8F%91%E5%B8%83%E9%AA%8C%E6%94%B6/README.md)
 
-对于当前支持 FILE 卷的版本，多个控制服务共享 MySQL 时，FILE 节点须挂载同一个可读写制品卷，或统一配置同一个 S3 命名空间。新安装首次使用 FILE 时自动登记卷标识。已有 FILE 证据的安装升级时，先在旧部署结算待发布与待删除的制品，再停写并运行迁移，在原卷所在主机执行 `veriq_server --config /etc/veriq/veriq.json bind-file-volume`，核验已提交对象与已退役代的屏障。再逐台运行 `doctor` 后接入流量。恢复时，卷标识和全部历史对象须从同一份完整备份还原到目标卷。切换存储前保留并核验旧代，后端配置只决定新制品的写入位置。
-
-已绑定 FILE 卷的数据库会拒绝降级到不支持卷标识的版本。需要回滚旧版时，应停写并恢复升级前配套的数据库备份、制品卷和旧版程序。
+多节点须共享同一个可读写 FILE 制品卷或同一个 S3 命名空间。新安装首次使用 FILE 时自动登记卷标识。恢复时，在空库应用当前发行的迁移，再从同一份完整备份还原数据、卷标识和制品。逐台运行 `doctor` 后再接入流量。切换制品后端前保留并核验原存储，后端配置只决定新制品的写入位置。
