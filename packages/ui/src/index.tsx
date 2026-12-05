@@ -3,9 +3,18 @@
  * stays bilingual in Chinese and English, so callers can understand the cva path.
  */
 
-import { forwardRef, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useRef, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { cva } from "class-variance-authority";
+import { DialogActions, DialogDescription, DialogHeading, DialogSurface } from "./dialog-surface";
+export {
+    DialogActions,
+    DialogCloseButton,
+    DialogDescription,
+    DialogHeading,
+    DialogSurface,
+    type DialogSize,
+} from "./dialog-surface";
 const button = cva("vq-button", {
     variants: {
         tone: {
@@ -30,7 +39,7 @@ export const Button = forwardRef<
 ));
 /**
  * The shared confirmation dialog preserves Radix's focus management and keyboard close semantics; callers may supply
- * button copy in the current language, falling back to the existing bilingual default when unspecified,
+ * button copy in the current language or supply a ref-forwarding button as the trigger,
  * and when switching to a result popup, it may be deferred until after focus returns to the trigger, while other calls
  * keep the original timing.
  */
@@ -50,7 +59,7 @@ export function ConfirmDialog({
 }: {
     title: string;
     children: ReactNode;
-    trigger: string;
+    trigger: string | ReactElement;
     onConfirm: (trigger: HTMLButtonElement | null) => void;
     triggerClassName?: string;
     triggerIcon?: ReactNode;
@@ -65,54 +74,50 @@ export function ConfirmDialog({
     const pendingConfirmation = useRef(false);
     return (
         <Dialog.Root>
-            <Dialog.Trigger asChild>
-                <Button
-                    ref={triggerButton}
-                    tone="secondary"
-                    className={triggerClassName}
-                    disabled={disabled}
-                    aria-label={triggerIcon ? trigger : undefined}
-                    title={triggerTitle ?? (triggerIcon ? trigger : undefined)}
-                >
-                    {triggerIcon ?? trigger}
-                </Button>
+            <Dialog.Trigger asChild ref={triggerButton} disabled={disabled}>
+                {typeof trigger === "string" ? (
+                    <Button
+                        tone="secondary"
+                        className={triggerClassName}
+                        aria-label={triggerIcon ? trigger : undefined}
+                        title={triggerTitle ?? (triggerIcon ? trigger : undefined)}
+                    >
+                        {triggerIcon ?? trigger}
+                    </Button>
+                ) : (
+                    trigger
+                )}
             </Dialog.Trigger>
-            <Dialog.Portal>
-                <Dialog.Overlay className="vq-overlay" />
-                <Dialog.Content
-                    className="vq-dialog"
-                    onCloseAutoFocus={(event) => {
-                        if (!pendingConfirmation.current) return;
-                        pendingConfirmation.current = false;
-                        const button = triggerButton.current;
-                        if (!button?.isConnected || button.disabled) return;
-                        event.preventDefault();
-                        button.focus({ preventScroll: true });
-                        onConfirm(button);
-                    }}
-                >
-                    <Dialog.Title>{title}</Dialog.Title>
-                    <Dialog.Description asChild>
-                        <div>{children}</div>
-                    </Dialog.Description>
-                    <div className="vq-actions">
-                        <Dialog.Close asChild>
-                            <Button tone="secondary">{cancelLabel}</Button>
-                        </Dialog.Close>
-                        <Dialog.Close asChild>
-                            <Button
-                                className={confirmClassName}
-                                onClick={() => {
-                                    if (confirmAfterClose) pendingConfirmation.current = true;
-                                    else onConfirm(triggerButton.current);
-                                }}
-                            >
-                                {confirmLabel}
-                            </Button>
-                        </Dialog.Close>
-                    </div>
-                </Dialog.Content>
-            </Dialog.Portal>
+            <DialogSurface
+                onCloseAutoFocus={(event) => {
+                    if (!pendingConfirmation.current) return;
+                    pendingConfirmation.current = false;
+                    const button = triggerButton.current;
+                    if (!button?.isConnected || button.disabled) return;
+                    event.preventDefault();
+                    button.focus({ preventScroll: true });
+                    onConfirm(button);
+                }}
+            >
+                <DialogHeading title={title} />
+                <DialogDescription className="vq-workspace-key-hint">{children}</DialogDescription>
+                <DialogActions>
+                    <Dialog.Close asChild>
+                        <Button tone="secondary">{cancelLabel}</Button>
+                    </Dialog.Close>
+                    <Dialog.Close asChild>
+                        <Button
+                            className={confirmClassName}
+                            onClick={() => {
+                                if (confirmAfterClose) pendingConfirmation.current = true;
+                                else onConfirm(triggerButton.current);
+                            }}
+                        >
+                            {confirmLabel}
+                        </Button>
+                    </Dialog.Close>
+                </DialogActions>
+            </DialogSurface>
         </Dialog.Root>
     );
 }

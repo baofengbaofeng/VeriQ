@@ -44,7 +44,9 @@ _PERSONAL_NUMBER = re.compile(
     r"(?<![a-z0-9])(?:(?:\+86[ -]?)?1[3-9][0-9]{9}|[1-9][0-9]{5}(?:18|19|20)[0-9]{9}[0-9X])(?![a-z0-9])",
     re.IGNORECASE | re.ASCII,
 )
-_AUTH_CREDENTIALS = re.compile(r"(?a:\b)(?:Bearer|Basic)[\s\ufeff]+[a-z0-9._~+/=-]+", re.IGNORECASE)
+_AUTH_CREDENTIALS = re.compile(
+    r"(?a:\b)(?:Bearer|Basic|ApiKey)[\s\ufeff]+[a-z0-9._~+/=-]+", re.IGNORECASE
+)
 _JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.(?:[A-Za-z0-9_-]*\.){1,3}[A-Za-z0-9_-]*")
 _EMAIL = re.compile(
     r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,63}", re.IGNORECASE | re.ASCII
@@ -81,18 +83,9 @@ def _scalar(value: object) -> str | None:
     return None
 
 
-def _field_value(key: str, value: object) -> str | None:
-    text = _scalar(value)
-    if text is None:
-        return None
-    normalized_key = re.sub(r"[\s.-]+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key))
-    if not re.search(r"_(?:count|total|length|size|bytes)$", normalized_key, re.IGNORECASE):
-        if _SENSITIVE_KEY.search(normalized_key):
-            return _REDACTED
-
-    if key == "_stack":
-        text = re.sub(r"[\r\n]+", " ", text)
-    if key in {"_msg", "_stack", "errmsg"}:
+def redact_log_text(text: str, *, personal_numbers: bool = True) -> str:
+    """Redact credentials and recognizable sensitive values in a free-form log field."""
+    if personal_numbers:
         text = _PERSONAL_NUMBER.sub(_REDACTED, text)
     if "://" in text:
         text = _DATABASE_URL.sub(_REDACTED, text)
@@ -104,6 +97,20 @@ def _field_value(key: str, value: object) -> str | None:
     if "eyJ" in text:
         text = _JWT.sub(_REDACTED, text)
     return _EMAIL.sub(_REDACTED, text) if "@" in text else text
+
+
+def _field_value(key: str, value: object) -> str | None:
+    text = _scalar(value)
+    if text is None:
+        return None
+    normalized_key = re.sub(r"[\s.-]+", "_", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key))
+    if not re.search(r"_(?:count|total|length|size|bytes)$", normalized_key, re.IGNORECASE):
+        if _SENSITIVE_KEY.search(normalized_key):
+            return _REDACTED
+
+    if key == "_stack":
+        text = re.sub(r"[\r\n]+", " ", text)
+    return redact_log_text(text, personal_numbers=key in {"_msg", "_stack", "errmsg"})
 
 
 def render_log(

@@ -4,20 +4,24 @@ Use the public contract, real employee sessions, and the local model protocol.
 """
 
 import base64
+from io import BytesIO
 import json
 from uuid import uuid4
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from emulator import emulator
 from jsonschema import ValidationError
 from test_agent_sessions import _scope
 from test_conversational_agent import conversation
+from test_publish import published
 from employee_fixture import client, new_member
 
 from srv.ai.providers import DraftContext, ProviderGateway
 from srv.core.problem import Problem
 from srv.agent.services.agent_attachments import TEXT_ATTACHMENT_LIMIT, read_attachments
 from srv.core.validation import validate_api
+from srv.resources.services.requirements_spreadsheet import extract_spreadsheet
 
 PNG_DATA = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4t3YfAAS2Ako5Hvp4AAAAAElFTkSuQmCC"
@@ -89,6 +93,274 @@ def test_decoded_text_limit_and_image_integrity_are_checked():
         with pytest.raises(Problem) as error:
             read_attachments([invalid])
         assert error.value.code == "AGENT_ATTACHMENT_INVALID"
+
+
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _requirements_workbook(worksheet: str, *, sheet_target="worksheets/sheet1.xml") -> bytes:
+    """Build a small workbook with named sheets and relationship-based part resolution."""
+    output = BytesIO()
+    sheet_ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    package_ns = "http://schemas.openxmlformats.org/package/2006/relationships"
+    with ZipFile(output, "w", ZIP_DEFLATED) as workbook:
+        workbook.writestr(
+            "xl/workbook.xml",
+            f'<workbook xmlns="{sheet_ns}" xmlns:r="{rel_ns}">'
+            '<sheets><sheet name="Refund rules" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        )
+        workbook.writestr(
+            "xl/_rels/workbook.xml.rels",
+            f'<Relationships xmlns="{package_ns}">'
+            f'<Relationship Id="rId1" Type="{rel_ns}/worksheet" Target="{sheet_target}"/>'
+            f'<Relationship Id="rId2" Type="{rel_ns}/sharedStrings" Target="sharedStrings.xml"/>'
+            "</Relationships>",
+        )
+        workbook.writestr(
+            "xl/sharedStrings.xml",
+            f'<sst xmlns="{sheet_ns}"><si><r><t>Refund </t></r><r><t>days</t></r></si></sst>',
+        )
+        workbook.writestr("xl/worksheets/sheet1.xml", worksheet)
+    return output.getvalue()
+
+
+def test_excel_requirements_preserve_sources_without_evaluating_formulas():
+    """Spreadsheet cells carry their locations and use only the cached values of formulas."""
+    sheet_ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    workbook = _requirements_workbook(
+        f'<worksheet xmlns="{sheet_ns}"><sheetData>'
+        '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="inlineStr">'
+        "<is><t>Inclusive boundary</t></is></c></row>"
+        '<row r="4"><c r="A4"><f>SUM(A2:A3)</f><v>7</v></c>'
+        '<c r="C4"><f>SUM(A5:A6)</f></c></row></sheetData></worksheet>',
+    )
+    upload = _file("requirements.xlsx", _XLSX, workbook)
+    validate_api(
+        "RequirementDocumentImport", {"requestId": str(uuid4()), "key": "refund", "file": upload}
+    )
+    assert json.loads(extract_spreadsheet(workbook, TEXT_ATTACHMENT_LIMIT)) == [
+        {
+            "sheet": "Refund rules",
+            "rows": [
+                {"A1": "Refund days", "C1": "Inclusive boundary"},
+                {"A4": "7", "C4": "[Formula result unavailable]"},
+            ],
+        },
+    ]
+
+
+@pytest.mark.parametrize("target", ["https://example.test/remote.xml", "../outside.xml"])
+def test_excel_requirements_reject_external_and_traversal_parts(target):
+    """Workbook relationships are confined to the uploaded package and never initiate network reads."""
+    workbook = _requirements_workbook("<unused/>", sheet_target=target)
+    with pytest.raises(Problem) as raised:
+        extract_spreadsheet(workbook, TEXT_ATTACHMENT_LIMIT)
+    assert raised.value.code == "REQUIREMENT_SOURCE_INVALID"
+
+
+async def test_excel_requirements_send_located_values_from_the_selected_revision(site):
+    """Import a workbook and ground a model call in its immutable workspace revision."""
+    c, _ = site
+    workspace = await _scope(c)
+    workbook = _requirements_workbook(
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<sheetData><row r="8"><c r="B8" t="inlineStr"><is><t>requirement-at-b8</t></is></c>'
+        "</row></sheetData></worksheet>",
+    )
+    upload = _file("requirements.xlsx", _XLSX, workbook)
+    revision = await c.post(
+        f"/api/v1/workspaces/{workspace}/requirement-documents",
+        json={
+            "requestId": str(uuid4()),
+            "key": "refund",
+            "file": upload,
+        },
+    )
+    assert revision.is_success, revision.text
+    document_id = revision.json()["data"]["documentId"]
+    async with emulator() as model:
+        path, _, _ = await conversation(c, workspace, model)
+        model.output = {"reply": "What is the cutoff for refund eligibility?"}
+        request = {
+            "requestId": str(uuid4()),
+            "text": "Design refund cases",
+            "requirementDocumentId": document_id,
+        }
+        response = await c.post(path, json=request)
+        assert response.is_success, response.text
+        parts = model.calls[-1]["body"]["messages"][-1]["content"]
+        context = json.loads(parts if isinstance(parts, str) else parts[0]["text"])["context"]
+        assert context["requirementDocument"]["source"]["worksheets"] == [
+            {"sheet": "Refund rules", "rows": [{"B8": "requirement-at-b8"}]},
+        ]
+        assert (await c.post(path, json=request)).json()["data"] == response.json()["data"]
+        assert len(model.calls) == 1
+        history = await c.get(path)
+        assert "requirement-at-b8" not in history.text and upload["dataBase64"] not in history.text
+
+
+async def test_requirement_revisions_are_paged_and_can_ground_a_conversation(site):
+    """Verify import replay, isolation, exact source anchors, and binding to Agent intent through Web HTTP."""
+    c, db = site
+    workspace = await _scope(c)
+    other_response = await c.post(
+        "/api/v1/workspaces", json={"key": "other-space", "name": "Other space"}
+    )
+    assert other_response.is_success, other_response.text
+    other = other_response.json()["data"]["id"]
+    path = f"/api/v1/workspaces/{workspace}/requirement-documents"
+    data = {
+        "requestId": str(uuid4()),
+        "key": "refund",
+        "file": _file("policy.md", "text/markdown", b"# Refund conditions\n\nWithin seven days."),
+    }
+    created = await c.post(path, json=data)
+    assert created.is_success, created.text
+    revision = created.json()["data"]
+    assert revision["revision"] == 1
+    assert "source" not in revision
+    document_id = revision["documentId"]
+    response = await c.get(f"{path}/{document_id}")
+    assert response.json()["data"]["source"] == {
+        "lines": [
+            {"line": 1, "text": "# Refund conditions"},
+            {"line": 3, "text": "Within seven days."},
+        ]
+    }
+    catalog_id = await published(
+        c,
+        db,
+        workspace,
+        "refund_elements",
+        "ELEMENT_CATALOG",
+        {
+            "schemaVersion": "1.0",
+            "elements": [{"key": "refund", "locator": {"by": "veriqId", "value": "refund"}}],
+        },
+    )
+    case_id = await published(
+        c,
+        db,
+        workspace,
+        "refund_test",
+        "CASE",
+        {
+            "schemaVersion": "1.0",
+            "caseKey": "refund_test",
+            "title": "Refund boundary",
+            "kind": "READ",
+            "roleKey": "reader",
+            "catalogVersionId": catalog_id,
+            "steps": [{"id": "open", "action": "goto", "path": "/"}],
+        },
+    )
+    link_path = f"{path}/{document_id}/case-links"
+    link_data = {"caseVersionId": case_id, "location": {"line": 3}}
+    linked = await c.post(link_path, json=link_data)
+    assert linked.is_success, linked.text
+    entry = linked.json()["data"]
+    assert entry["caseVersionId"] == case_id and entry["status"] == "LINKED"
+    assert (await c.post(link_path, json=link_data)).json()["data"]["id"] == entry["id"]
+    manual = f"/api/v1/workspaces/{workspace}/manual-tests"
+    assignment = await c.post(manual, json={
+        "requestId": str(uuid4()), "title": "Check refund limit", "caseVersionId": case_id,
+        "documentId": document_id,
+        "steps": [{"instruction": "Check refunds on day six", "expected": "Refund is available"}],
+    })
+    assert assignment.is_success, assignment.text
+    manual_id = assignment.json()["data"]["id"]
+    step = await c.put(f"{manual}/{manual_id}/steps/1", json={"revision": 1, "outcome": "PASSED", "observation": ""})
+    assert step.is_success, step.text
+    completed = await c.post(f"{manual}/{manual_id}/complete", json={"revision": step.json()["data"]["revision"]})
+    assert completed.is_success, completed.text
+    linked_evidence = (await c.get(link_path)).json()["data"]["items"][0]
+    assert linked_evidence["manualEvidence"] == {"id": manual_id, "outcome": "PASSED"}
+    dashboard_path = f"/api/v1/workspaces/{workspace}/quality/dashboard"
+    covered = await c.get(dashboard_path)
+    assert covered.is_success, covered.text
+    assert covered.json()["data"]["requirements"] == {"total": 1, "linked": 1}
+    changed = {
+        **data,
+        "file": _file("policy.md", "text/markdown", b"# Refund conditions\nWithin five days."),
+    }
+    assert (await c.post(path, json=changed)).status_code == 409
+    updated = (await c.post(path, json={**changed, "requestId": str(uuid4())})).json()["data"]
+    assert updated["revision"] == 2
+    current_coverage = (await c.get(dashboard_path)).json()["data"]["requirements"]
+    assert current_coverage == {"total": 1, "linked": 0}
+    impact = await c.get(
+        f"{path}/{updated['documentId']}/case-links", params={"size": 1, "q": "Refund"}
+    )
+    assert impact.is_success, impact.text
+    assert impact.json()["data"]["items"] == [{**entry, "status": "RETEST"}]
+    assert (await c.post(path, json=data)).json()["data"] == revision
+    result = (await c.get(path, params={"page": 2, "size": 1, "q": "refund"})).json()["data"]
+    assert result["total"] == 2 and result["items"] == [revision]
+    assert (
+        await c.get(f"/api/v1/workspaces/{other}/requirement-documents/{document_id}")
+    ).status_code == 404
+
+    async with emulator() as model:
+        session, _, _ = await conversation(c, workspace, model)
+        model.output = {"reply": "Which calendar applies to the cutoff?"}
+        turn = {
+            "requestId": str(uuid4()),
+            "text": "Design tests",
+            "requirementDocumentId": document_id,
+        }
+        submitted = await c.post(session, json=turn)
+        assert submitted.is_success, submitted.text
+        parts = model.calls[-1]["body"]["messages"][-1]["content"]
+        context = json.loads(parts if isinstance(parts, str) else parts[0]["text"])["context"]
+        assert context["requirementDocument"]["documentId"] == document_id
+        assert context["requirementDocument"]["source"]["lines"][1]["line"] == 3
+        assert (
+            await c.post(session, json={**turn, "requirementDocumentId": updated["documentId"]})
+        ).status_code == 409
+        assert len(model.calls) == 1
+
+
+async def test_word_and_xmind_requirements_reuse_the_document_revision_entrypoint(site):
+    """Import both Phase 2 source formats through the authenticated Web control operation."""
+    c, _ = site
+    workspace = await _scope(c)
+    path = f"/api/v1/workspaces/{workspace}/requirement-documents"
+    fixtures = (
+        (
+            "policy.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>Word refund rule</w:t></w:r></w:p></w:body></w:document>",
+            "DOCX",
+            "Word refund rule",
+        ),
+        (
+            "design.xmind",
+            "application/x-xmind",
+            "content.json",
+            '[{"title":"Orders","rootTopic":{"id":"refund","title":"XMind refund rule"}}]',
+            "XMIND",
+            "XMind refund rule",
+        ),
+    )
+    for name, mime, part, source, expected_format, expected_text in fixtures:
+        output = BytesIO()
+        with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+            archive.writestr(part, source)
+        body = {
+            "requestId": str(uuid4()),
+            "key": expected_format.lower(),
+            "file": _file(name, mime, output.getvalue()),
+        }
+        response = await c.post(path, json=body)
+        assert response.is_success, response.text
+        receipt = response.json()["data"]
+        assert receipt["sourceFormat"] == expected_format
+        detail = await c.get(path + "/" + receipt["documentId"])
+        assert detail.is_success, detail.text
+        assert expected_text in detail.json()["data"]["source"]["lines"][0]["text"]
 
 
 def _stream_events(adapter):

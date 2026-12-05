@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ownedTraceOrigin, allowedTraceRequest } from "../src/main/windows/viewer-policy.ts";
+import {
+    ownedTraceOrigin,
+    allowedTraceRequest,
+    parseTraceViewerPreferences,
+} from "../src/main/windows/viewer-policy.ts";
+
+test("native trace only accepts supported language and theme preferences", () => {
+    assert.deepEqual(parseTraceViewerPreferences({ language: "zh", theme: "dark" }), { language: "zh", theme: "dark" });
+    for (const input of [
+        { language: "zh", theme: "system" },
+        { language: "de", theme: "light" },
+        { language: "en", theme: "light", url: "https://example.invalid" },
+    ])
+        assert.throws(() => parseTraceViewerPreferences(input), /IPC_PAYLOAD_INVALID/);
+});
 
 /**
  * Native Trace pages are the single loopback source of the background private viewer; platform sessions cannot be

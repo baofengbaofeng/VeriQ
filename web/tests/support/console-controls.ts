@@ -1,5 +1,5 @@
 /**
- * The browser locates the global workspace and profile menu from the real banner; even if the page or an
+ * The browser locates the workspace picker in the banner and profile menu in the sidebar; even if the page or an
  * overlay also has similar controls, the test still operates only on the signed-in shell.
  */
 import { expect, type Page } from "@playwright/test";
@@ -25,8 +25,6 @@ export function workspaceOption(page: Page, id: string) {
  * trigger that would close the menu; operate on its content only after it becomes actually visible.
  */
 export async function openWorkspaceMenu(page: Page) {
-    const more = page.getByRole("banner").locator('.vq-header-more[aria-expanded="false"]');
-    if (await more.isVisible()) await more.click();
     const trigger = workspacePicker(page);
     if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
     const list = page.getByRole("banner").getByRole("listbox", { name: /^(Select Workspace|选择工作区)$/ });
@@ -65,10 +63,21 @@ export async function selectedWorkspaceId(page: Page) {
 
 /**
  * The user name changes with the current signed-in identity, so find the personal operations entry provided
- * by the current account through the separate profile menu trigger in the banner.
+ * by the current account through the sidebar dock.
  */
 export function profileButton(page: Page) {
-    return page.getByRole("banner").locator("button.vq-user-trigger");
+    return page.locator(".vq-sidebar-footer > button.vq-user-trigger");
+}
+
+export async function setConsoleTheme(page: Page, dark: boolean) {
+    await profileButton(page).press("Enter");
+    const theme = page.getByRole("menuitemcheckbox", { name: /^(Dark mode|深色模式)$/ });
+    if (((await theme.getAttribute("aria-checked")) === "true") === dark) {
+        await page.keyboard.press("Escape");
+    } else {
+        await theme.press("Enter");
+    }
+    await expect(page.locator("html")).toHaveAttribute("data-theme", dark ? "dark" : "light");
 }
 
 /**
@@ -90,10 +99,12 @@ export async function chooseLanguage(page: Page, language: "en" | "zh") {
 }
 
 /**
- * Open a radio menu from the accessible filter button and click the currently visible option, covering the
- * filter bar's real selection and focus path.
+ * Open either AI page through its sidebar group, even when the group has been collapsed.
  */
-export async function chooseListFilter(page: Page, label: string, option: string) {
-    await page.getByRole("button", { name: label, exact: true }).click();
-    await page.getByRole("menuitemradio", { name: option, exact: true }).click();
+export async function openAiSection(page: Page, section: "settings" | "history") {
+    const nav = page.getByRole("navigation", { name: /^(Main navigation|主要导航)$/ });
+    const group = nav.getByRole("button", { name: "AI", exact: true });
+    if ((await group.getAttribute("aria-expanded")) !== "true") await group.click();
+    const label = section === "settings" ? /^(Settings|设置)$/ : /^(Call history|调用历史)$/;
+    await nav.getByRole("link", { name: label }).click();
 }

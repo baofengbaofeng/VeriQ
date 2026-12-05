@@ -1,60 +1,51 @@
-import { lazy, Suspense, useContext, useId, useState, type ComponentProps } from "react";
-import {
-    Button as CalendarButton,
-    CalendarCell,
-    CalendarGrid,
-    DateInput,
-    DateRangePicker,
-    DateSegment,
-    Dialog,
-    Group,
-    Heading,
-    I18nProvider,
-    Label,
-    Popover,
-    RangeCalendar,
-} from "react-aria-components";
+import { StatusTag } from "../../components/StatusTag";
+import { lazy, Suspense, useContext, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Auth } from "../accounts/auth-context";
 import { useCollectionPage } from "../../components/collection-page";
-import { Button, Field, Input } from "../../components";
+import { Button, Tooltip } from "../../components";
 import { tx, useAppLocale } from "../../i18n/locale";
-import {
-    getSystemAudit,
-    getWorkspaceAudit,
-    type GetWorkspaceAuditSource,
-    type GetWorkspaceAuditOutcome,
-} from "../../generated/control-client";
-import { DataTable } from "../../components/table-view";
+import { getSystemAudit, getWorkspaceAudit } from "../../generated/control-client";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { Notice, Panel } from "../../components/ui";
-import { ChoiceFilter } from "../workspaces/ChoiceFilter";
+import { TableResetButton } from "../../components/TableFilters";
+import { AuditFilterDialog, auditSources, auditOutcomes, emptyAuditFilters } from "./AuditFilterDialog";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import "./operation-audit.css";
 
 const AuditTrend = lazy(() => import("./AuditTrend"));
-const sources = [
-    ["domain", "Business operation"],
-    ["cookie", "Web session"],
-    ["oauth", "OAuth client"],
-    ["device", "Runtime device"],
-    ["service", "Service account"],
-    ["mcp", "MCP"],
-    ["anonymous", "Unauthenticated"],
-    ["desktop", "Desktop local"],
-    ["ui", "Browser interface"],
-    ["cli", "CLI"],
-] as const;
-const outcomes = [
-    ["success", "Succeeded"],
-    ["failure", "Failed"],
-    ["denied", "Denied"],
-    ["aborted", "Aborted"],
-] as const;
-type DateRange = Parameters<NonNullable<ComponentProps<typeof DateRangePicker>["onChange"]>>[0];
+const outcomeTones = { success: "success", failure: "danger", denied: "warning", aborted: "neutral" } as const;
+const auditIdPattern = String.raw`\s*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\s*`;
+const auditUuid = new RegExp(`^${auditIdPattern}$`);
+const auditColumns = [
+    "Audit workspace",
+    "创建或轮换 / Operation",
+    "Audit actor",
+    "Audit target",
+    "Source",
+    "Outcome",
+    "Audit time",
+];
 
 const display = (options: readonly (readonly [string, string])[], value: string) =>
     tx(options.find(([key]) => key === value)?.[1] ?? value);
+
+function AuditIdentifierCell({ name, identifier }: { name?: string | null; identifier: string | null }) {
+    const uuid = identifier && auditUuid.test(identifier) ? identifier : null;
+    const label = name || (uuid ? tx("Audit name unavailable") : identifier || "—");
+    return (
+        <td>
+            {uuid ? (
+                <Tooltip content={uuid} disableHoverableContent>
+                    <span>{label}</span>
+                </Tooltip>
+            ) : (
+                label
+            )}
+        </td>
+    );
+}
 
 export function OperationAuditPage({ system = false }: { system?: boolean }) {
     const { user } = useContext(Auth);
@@ -69,19 +60,20 @@ export function OperationAuditPage({ system = false }: { system?: boolean }) {
                 </Panel>
             );
         return (
-            <Panel title={tx("Operation audit")}>
+            <Panel title={tx("Operation audit")} hideTitle>
                 <OperationAudit key={user.id} identity={user.id} />
             </Panel>
         );
     }
     return (
-        <Panel title={tx("Operation audit")}>
+        <Panel title={tx("Operation audit")} hideTitle>
             <WorkspaceStatus />
             {workspace && (
                 <OperationAudit
                     key={`${user.id}/${workspace.id}`}
                     identity={user.id}
                     workspaceId={workspace.id}
+                    workspaceName={workspace.name}
                     signal={signal}
                 />
             )}
@@ -96,25 +88,33 @@ export function OperationAuditPage({ system = false }: { system?: boolean }) {
 export function OperationAudit({
     identity,
     workspaceId,
+    workspaceName,
     signal,
 }: {
     identity: string;
     workspaceId?: string;
+    workspaceName?: string;
     signal?: AbortSignal;
 }) {
     const { language } = useAppLocale();
-    const filterId = useId();
-    const [source, setSource] = useState<GetWorkspaceAuditSource | "">("");
-    const [outcome, setOutcome] = useState<GetWorkspaceAuditOutcome | "">("");
-    const [actorId, setActorId] = useState("");
-    const [workspaceFilter, setWorkspaceFilter] = useState("");
-    const [filters, setFilters] = useState({ actorId: "", workspaceId: "" });
-    const [range, setRange] = useState<DateRange>(null);
-    const [trend, setTrend] = useState(false);
-    const from = range?.start.toString();
-    const to = range?.end.add({ days: 1 }).toString();
+    const [filters, setFilters] = useState(emptyAuditFilters);
+    const [filterOpen, setFilterOpen] = useState(false);
+    const { source, outcome, startDate, endDate } = filters;
+    const from = startDate?.toString();
+    const to = endDate?.add({ days: 1 }).toString();
     const query = useCollectionPage({
-        queryKey: ["workspace", "operation-audit", identity, workspaceId, source, outcome, filters, from, to],
+        queryKey: [
+            "workspace",
+            "operation-audit",
+            identity,
+            workspaceId,
+            source,
+            outcome,
+            filters.actorId,
+            filters.workspaceId,
+            from,
+            to,
+        ],
         queryFn: ({ pageParam, signal: requestSignal }) => {
             const params = {
                 ...pageParam,
@@ -132,159 +132,120 @@ export function OperationAudit({
     });
     const shown = !query.error && query.isFetchedAfterMount ? query.data : undefined;
     const rows = shown?.items ?? [];
+    const loading = !shown && !query.error && (query.isPending || query.isFetching);
+    const hasFilters = Boolean(
+        query.params.q || source || outcome || filters.actorId || filters.workspaceId || from || to,
+    );
+    const columns = auditColumns.length;
     const title = tx("Operation audit");
     const displayedTime = (value: string) => new Date(value).toLocaleString(language, { timeZone: "UTC" });
-    const choices = (options: readonly (readonly [string, string])[]) =>
-        [["", tx("All")], ...options.map(([code, label]) => [code, tx(label)] as const)] as const;
     return (
         <div className="vq-operation-audit">
+            {shown?.daily && shown.daily.length > 0 && (
+                <Suspense fallback={<p role="status">{tx("Loading VeriQ…")}</p>}>
+                    <AuditTrend daily={shown.daily} />
+                </Suspense>
+            )}
+            {filterOpen && (
+                <AuditFilterDialog
+                    identity={identity}
+                    workspaceId={workspaceId}
+                    workspaceName={workspaceName}
+                    value={filters}
+                    signal={signal}
+                    onClose={() => setFilterOpen(false)}
+                    onApply={(value) => {
+                        setFilters(value);
+                        query.view.setPage(1);
+                        setFilterOpen(false);
+                    }}
+                />
+            )}
             <DataTable
                 label={title}
-                view={{ ...query.view, rows, filteredCount: shown?.total ?? 0 }}
-                busy={query.isFetching}
+                view={{ ...query.view, rows, filteredCount: shown?.total }}
+                busy={loading || query.isFetching}
                 searchLabel={tx("Search audit operations")}
-                filters={
-                    <div className="vq-audit-filters">
-                        <ChoiceFilter
-                            label={tx("Source")}
-                            choices={choices(sources)}
-                            value={source}
-                            onChange={(value) => setSource(value as typeof source)}
-                        />
-                        <ChoiceFilter
-                            label={tx("Outcome")}
-                            choices={choices(outcomes)}
-                            value={outcome}
-                            onChange={(value) => setOutcome(value as typeof outcome)}
-                        />
-                        <AuditDates range={range} onChange={setRange} />
-                        <form
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                setFilters({ actorId: actorId.trim(), workspaceId: workspaceFilter.trim() });
-                            }}
+                beforeDownload={
+                    <>
+                        <Button
+                            className="vq-audit-tool"
+                            tone="secondary"
+                            aria-haspopup="dialog"
+                            onClick={() => setFilterOpen(true)}
                         >
-                            <Field label={tx("Actor ID")} htmlFor={filterId + "-actor"}>
-                                <Input
-                                    id={filterId + "-actor"}
-                                    value={actorId}
-                                    onChange={(event) => setActorId(event.target.value)}
+                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                                <path
+                                    d="M2 4.5h12M4.5 8h7M6.5 11.5h3"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinecap="round"
                                 />
-                            </Field>
-                            {!workspaceId && (
-                                <Field label={tx("Workspace ID")} htmlFor={filterId + "-workspace"}>
-                                    <Input
-                                        id={filterId + "-workspace"}
-                                        value={workspaceFilter}
-                                        onChange={(event) => setWorkspaceFilter(event.target.value)}
-                                    />
-                                </Field>
-                            )}
-                            <Button type="submit" tone="secondary" size="compact">
-                                {tx("Apply filters")}
-                            </Button>
-                        </form>
-                    </div>
+                            </svg>
+                            {tx("Filter")}
+                        </Button>
+                        <TableResetButton
+                            onReset={() => {
+                                query.view.setSearch("");
+                                query.view.setPage(1);
+                                setFilters(emptyAuditFilters);
+                            }}
+                        />
+                    </>
                 }
             >
                 {query.error && (
-                    <div>
+                    <div className="vq-audit-query-error">
                         <Notice error={query.error.message} />
-                        <Button tone="secondary" size="compact" onClick={() => void query.refetch()}>
+                        <Button tone="secondary" onClick={() => void query.refetch()}>
                             {tx("Retry")}
                         </Button>
                     </div>
                 )}
-                {query.isPending && <p role="status">{tx("Loading VeriQ…")}</p>}
-                {shown && (
-                    <div className="table-scroll">
-                        <table aria-label={title}>
-                            <thead>
-                                <tr>
-                                    {["Time (UTC)", "Operation", "Actor ID", "Target ID", "Source", "Outcome"].map(
-                                        (caption) => (
-                                            <th key={caption} scope="col">
-                                                {tx(caption)}
-                                            </th>
-                                        ),
-                                    )}
-                                    {!workspaceId && <th scope="col">{tx("Workspace ID")}</th>}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {rows.length === 0 && (
-                                    <tr>
-                                        <td colSpan={workspaceId ? 6 : 7} className="vq-table-empty">
-                                            {tx("No matching audit entries.")}
-                                        </td>
-                                    </tr>
-                                )}
-                                {rows.map((entry) => (
-                                    <tr key={entry.id}>
-                                        <td>
-                                            <time dateTime={entry.createdAt}>{displayedTime(entry.createdAt)}</time>
-                                        </td>
-                                        <td>{entry.action}</td>
-                                        <td>{entry.actorId ?? "—"}</td>
-                                        <td>{entry.targetId ?? "—"}</td>
-                                        <td>{display(sources, entry.source)}</td>
-                                        <td>{display(outcomes, entry.outcome)}</td>
-                                        {!workspaceId && <td>{entry.workspaceId ?? "—"}</td>}
-                                    </tr>
+                <TableViewport>
+                    <Table appearance="standard" className="vq-operation-audit-table" aria-label={title}>
+                        <thead>
+                            <tr>
+                                {auditColumns.map((caption) => (
+                                    <th
+                                        key={caption}
+                                        scope="col"
+                                        title={caption === "Audit time" ? tx("Time (UTC)") : undefined}
+                                    >
+                                        {tx(caption)}
+                                    </th>
                                 ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
+                            </tr>
+                        </thead>
+                        <TableBody columns={columns} loading={loading} loadingLabel={tx("Loading VeriQ…")}>
+                            {shown && rows.length === 0 && (
+                                <tr>
+                                    <TableStateCell colSpan={columns}>
+                                        {tx(hasFilters ? "No matching audit entries." : "No audit entries.")}
+                                    </TableStateCell>
+                                </tr>
+                            )}
+                            {rows.map((entry) => (
+                                <tr key={entry.id}>
+                                    <AuditIdentifierCell name={entry.workspaceName} identifier={entry.workspaceId} />
+                                    <td>{entry.action}</td>
+                                    <AuditIdentifierCell name={entry.actorName} identifier={entry.actorId} />
+                                    <AuditIdentifierCell name={entry.targetLabel} identifier={entry.targetId} />
+                                    <td>{display(auditSources, entry.source)}</td>
+                                    <td>
+                                        <StatusTag tone={outcomeTones[entry.outcome]}>
+                                            {display(auditOutcomes, entry.outcome)}
+                                        </StatusTag>
+                                    </td>
+                                    <td>
+                                        <time dateTime={entry.createdAt}>{displayedTime(entry.createdAt)}</time>
+                                    </td>
+                                </tr>
+                            ))}
+                        </TableBody>
+                    </Table>
+                </TableViewport>
             </DataTable>
-            {shown?.daily && shown.daily.length > 0 && (
-                <details open={trend} onToggle={(event) => setTrend(event.currentTarget.open)}>
-                    <summary>{tx("Audit activity by day")}</summary>
-                    {trend && (
-                        <Suspense fallback={<p role="status">{tx("Loading VeriQ…")}</p>}>
-                            <AuditTrend daily={shown.daily} />
-                        </Suspense>
-                    )}
-                </details>
-            )}
         </div>
-    );
-}
-
-function AuditDates({ range, onChange }: { range: DateRange; onChange: (range: DateRange) => void }) {
-    const { language } = useAppLocale();
-    return (
-        <I18nProvider locale={language === "zh" ? "zh-CN" : "en-US"}>
-            <DateRangePicker className="vq-audit-dates" value={range} onChange={onChange} granularity="day">
-                <Label>{tx("Audit date range (UTC)")}</Label>
-                <Group className="vq-audit-date-inputs">
-                    <DateInput slot="start">{(segment) => <DateSegment segment={segment} />}</DateInput>
-                    <span aria-hidden="true">–</span>
-                    <DateInput slot="end">{(segment) => <DateSegment segment={segment} />}</DateInput>
-                    <CalendarButton className="vq-btn vq-btn-compact vq-btn-secondary">{tx("Calendar")}</CalendarButton>
-                    {range && (
-                        <Button tone="secondary" size="compact" onClick={() => onChange(null)}>
-                            {tx("Clear dates")}
-                        </Button>
-                    )}
-                </Group>
-                <Popover className="vq-audit-calendar">
-                    <Dialog>
-                        <RangeCalendar>
-                            <header>
-                                <CalendarButton slot="previous" aria-label={tx("Previous month")}>
-                                    ‹
-                                </CalendarButton>
-                                <Heading />
-                                <CalendarButton slot="next" aria-label={tx("Next month")}>
-                                    ›
-                                </CalendarButton>
-                            </header>
-                            <CalendarGrid>{(date) => <CalendarCell date={date} />}</CalendarGrid>
-                        </RangeCalendar>
-                    </Dialog>
-                </Popover>
-            </DateRangePicker>
-        </I18nProvider>
     );
 }

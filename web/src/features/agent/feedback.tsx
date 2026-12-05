@@ -18,11 +18,13 @@ const messages: Record<string, string> = {
     AGENT_TURN_BUSY: "The current turn is still processing.",
     AGENT_CALL_EXPIRED: "The model request expired.",
     AGENT_ATTACHMENT_INVALID: "Select a valid TXT, Markdown, CSV, PNG or JPEG file.",
+    REQUIREMENT_DOCUMENT_NOT_FOUND: "The selected requirement revision is unavailable.",
     AGENT_ATTACHMENT_LIMIT: "Attachment size or count exceeds the limit.",
     AGENT_IMAGE_UNSUPPORTED: "The selected model does not accept images.",
     AI_PROVIDER_DISABLED: "This provider is disabled.",
     AI_PROVIDER_NOT_FOUND: "This provider no longer exists.",
     AI_ENDPOINT_FORBIDDEN: "This provider endpoint is no longer allowed.",
+    AI_INCOMPLETE_OUTPUT: "The model did not finish its reply. Try asking for a shorter answer.",
 };
 
 /**

@@ -198,6 +198,8 @@ def make_asgi_app(
     # Django model modules can only be loaded after application registration completes; production startup and
     # multi-node tests both perform this order when assembling the current instance.
     # pylint: disable-next=import-outside-toplevel
+    from srv.config.component_preview import preview_data
+    # pylint: disable-next=import-outside-toplevel
     from srv.config.native_views import build_native_views
 
     native_views = build_native_views(settings, db, components, active_tasks)
@@ -215,6 +217,8 @@ def make_asgi_app(
         pattern(path, native_views.operation_route(action, methods))
         for path, action, methods in registered
     ]
+    setattr(preview_data, "body_limit", lambda _: 0)
+    patterns.append(pattern("/component-preview/data", preview_data))
     patterns.append(pattern(r"/(?:api|internal)(?:/.*)?", unknown_path))
     site = components["published_site"]
     if site is not None:

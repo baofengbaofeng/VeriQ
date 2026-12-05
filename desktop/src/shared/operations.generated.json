@@ -434,6 +434,332 @@
         "idempotency": false,
         "kind": "json"
     },
+    "listEvidenceConnections": {
+        "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-connections",
+        "method": "GET",
+        "ids": ["workspaceId"],
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+            },
+            "q": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 254
+            },
+            "kind": {
+                "enum": ["LOCAL", "ELK", "SSH", "GIT"]
+            },
+            "group": {
+                "enum": ["LOG"]
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "createEvidenceConnection": {
+        "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-connections",
+        "method": "POST",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": "EvidenceConnectionWrite",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "updateEvidenceConnection": {
+        "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-connections/{connectionId}",
+        "method": "PUT",
+        "ids": ["workspaceId", "connectionId"],
+        "queries": {},
+        "request": "EvidenceConnectionUpdate",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "checkEvidenceConnection": {
+        "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-connections/{connectionId}/check",
+        "method": "POST",
+        "ids": ["workspaceId", "connectionId"],
+        "queries": {},
+        "request": "CollectSystemLogsRequest",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getEvidenceSources": {
+        "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-sources",
+        "method": "GET",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "updateEvidenceSources": {
+        "path": "/api/v1/workspaces/{workspaceId}/quality/evidence-sources",
+        "method": "PUT",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": "EvidenceSourcesWrite",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listRunSystemLogs": {
+        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs",
+        "method": "GET",
+        "ids": ["workspaceId", "runId"],
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "collectRunSystemLogs": {
+        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs/collect",
+        "method": "POST",
+        "ids": ["workspaceId", "runId"],
+        "queries": {},
+        "request": "CollectSystemLogsRequest",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getDefectRepairContext": {
+        "path": "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}/repair-context",
+        "method": "GET",
+        "ids": ["workspaceId", "defectId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getQualityDashboard": {
+        "path": "/api/v1/workspaces/{workspaceId}/quality/dashboard",
+        "method": "GET",
+        "ids": ["workspaceId"],
+        "queries": {
+            "days": {
+                "type": "integer",
+                "enum": [7, 30, 90],
+                "default": 30
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listManualExecutions": {
+        "path": "/api/v1/workspaces/{workspaceId}/manual-tests",
+        "method": "GET",
+        "ids": ["workspaceId"],
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "assignManualExecution": {
+        "path": "/api/v1/workspaces/{workspaceId}/manual-tests",
+        "method": "POST",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": "ManualExecutionCreate",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getManualExecution": {
+        "path": "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}",
+        "method": "GET",
+        "ids": ["workspaceId", "executionId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "recordManualStep": {
+        "path": "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}/steps/{number}",
+        "method": "PUT",
+        "ids": ["workspaceId", "executionId", "number"],
+        "queries": {},
+        "request": "ManualStepWrite",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "completeManualExecution": {
+        "path": "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}/complete",
+        "method": "POST",
+        "ids": ["workspaceId", "executionId"],
+        "queries": {},
+        "request": "ManualExecutionComplete",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listTestDefects": {
+        "path": "/api/v1/workspaces/{workspaceId}/test-defects",
+        "method": "GET",
+        "ids": ["workspaceId"],
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "createTestDefect": {
+        "path": "/api/v1/workspaces/{workspaceId}/test-defects",
+        "method": "POST",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": "TestDefectCreate",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getTestDefect": {
+        "path": "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}",
+        "method": "GET",
+        "ids": ["workspaceId", "defectId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "updateTestDefect": {
+        "path": "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}",
+        "method": "PATCH",
+        "ids": ["workspaceId", "defectId"],
+        "queries": {},
+        "request": "TestDefectUpdate",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listRequirementDocuments": {
+        "path": "/api/v1/workspaces/{workspaceId}/requirement-documents",
+        "method": "GET",
+        "ids": ["workspaceId"],
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "importRequirementDocument": {
+        "path": "/api/v1/workspaces/{workspaceId}/requirement-documents",
+        "method": "POST",
+        "ids": ["workspaceId"],
+        "queries": {},
+        "request": "RequirementDocumentImport",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "getRequirementDocument": {
+        "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}",
+        "method": "GET",
+        "ids": ["workspaceId", "documentId"],
+        "queries": {},
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listRequirementCaseLinks": {
+        "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/case-links",
+        "method": "GET",
+        "ids": ["workspaceId", "documentId"],
+        "queries": {
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            }
+        },
+        "request": null,
+        "idempotency": false,
+        "kind": "json"
+    },
+    "createRequirementCaseLink": {
+        "path": "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/case-links",
+        "method": "POST",
+        "ids": ["workspaceId", "documentId"],
+        "queries": {},
+        "request": "RequirementCaseLinkWrite",
+        "idempotency": false,
+        "kind": "json"
+    },
     "listAgentSessions": {
         "path": "/api/v1/workspaces/{workspaceId}/agent/sessions",
         "method": "GET",
@@ -792,6 +1118,33 @@
         "request": "ServiceAccountCreate",
         "idempotency": false,
         "agentForm": true,
+        "kind": "json"
+    },
+    "previewExecutionPlanMatrix": {
+        "path": "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}/matrix-preview",
+        "method": "GET",
+        "ids": ["workspaceId", "planId"],
+        "queries": {
+            "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2147483646
+            },
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            }
+        },
+        "request": null,
+        "idempotency": false,
         "kind": "json"
     },
     "triggerExecutionPlan": {
@@ -2007,6 +2360,37 @@
         "ids": ["workspaceId"],
         "queries": {},
         "request": "ExecutionPlanWrite",
+        "idempotency": false,
+        "kind": "json"
+    },
+    "listRunDiagnostics": {
+        "path": "/api/v1/workspaces/{workspaceId}/runs/{runId}/diagnostics",
+        "method": "GET",
+        "ids": ["workspaceId", "runId"],
+        "queries": {
+            "kind": {
+                "type": "string",
+                "enum": ["FAILURE", "RETRY_RECOVERY"],
+                "default": "FAILURE"
+            },
+            "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "default": 1
+            },
+            "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 25
+            },
+            "q": {
+                "type": "string",
+                "maxLength": 254
+            }
+        },
+        "request": null,
         "idempotency": false,
         "kind": "json"
     },

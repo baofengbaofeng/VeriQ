@@ -1,5 +1,6 @@
 import { defineConfig } from "electron-vite";
 import react from "@vitejs/plugin-react";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 
@@ -14,7 +15,12 @@ export default defineConfig(({ mode }) => {
     const source = mode === "source-workbench";
     return {
         main: {
-            define: { __VERIQ_SOURCE_WORKBENCH__: JSON.stringify(source) },
+            define: {
+                __VERIQ_SOURCE_WORKBENCH__: JSON.stringify(source),
+                __VERIQ_TYPOGRAPHY_CSS__: JSON.stringify(
+                    readFileSync(require.resolve("@veriq/ui/typography.css"), "utf8"),
+                ),
+            },
             build: {
                 ...(source ? { outDir: resolve("out-source/main") } : {}),
                 externalizeDeps: {
@@ -24,6 +30,7 @@ export default defineConfig(({ mode }) => {
                         "@veriq/compiler",
                         "@veriq/runner-sdk",
                         "@veriq/runtime",
+                        "@veriq/ui",
                     ],
                 },
                 rollupOptions: {

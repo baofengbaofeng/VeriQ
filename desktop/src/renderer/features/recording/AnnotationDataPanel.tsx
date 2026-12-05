@@ -1,6 +1,14 @@
 import { expiredChoiceSource, SourceControls, useSourcePage, useChoiceSource } from "./source-choices";
 import { VersionPicker, usePinnedVersion } from "./VersionPicker";
-import { DataTable, useCollectionPage, type ResourceAdapter } from "@veriq/web/desktop";
+import {
+    DataTable,
+    Table,
+    TableBody,
+    TableStateCell,
+    TableViewport,
+    useCollectionPage,
+    type ResourceAdapter,
+} from "@veriq/web/desktop";
 import { Button } from "@veriq/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RecordingEvent } from "../../../shared/recording";
@@ -47,8 +55,8 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
             <summary>数据预览 / Preview · {event.preview?.count ?? 0}</summary>
             {page.error && <p role="alert">{page.error.message}</p>}
             <DataTable label="采集预览 / Capture preview" searchLabel="搜索数据 / Search rows" view={view}>
-                <div className="recording-capture-scroll">
-                    <table>
+                <TableViewport className="recording-capture-scroll">
+                    <Table>
                         <thead>
                             <tr>
                                 {headers.map(({ key, name }) => (
@@ -59,7 +67,7 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
                                 ))}
                             </tr>
                         </thead>
-                        <tbody>
+                        <TableBody columns={Math.max(1, headers.length)} loading={page.isFetching && !view.rows.length}>
                             {view.rows.map(({ key, cells }) => (
                                 <tr key={key}>
                                     {headers.map((header, i) => (
@@ -69,14 +77,14 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
                             ))}
                             {!view.rows.length && (
                                 <tr>
-                                    <td className="vq-table-empty" colSpan={Math.max(1, headers.length)}>
+                                    <TableStateCell colSpan={Math.max(1, headers.length)}>
                                         无可见数据 / No visible rows
-                                    </td>
+                                    </TableStateCell>
                                 </tr>
                             )}
-                        </tbody>
-                    </table>
-                </div>
+                        </TableBody>
+                    </Table>
+                </TableViewport>
             </DataTable>
         </details>
     );

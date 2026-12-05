@@ -129,7 +129,7 @@ test("provider directory groups filters and aligns the labeled create action", a
     const search = sheet.getByRole("searchbox", { name: "Search providers", exact: true });
     const size = sheet.getByRole("combobox", { name: "Rows per page", exact: true });
     const filter = sheet.getByRole("button", { name: "Filter", exact: true });
-    const reset = sheet.getByRole("button", { name: "See all", exact: true });
+    const reset = sheet.getByRole("button", { name: "All", exact: true });
     const download = sheet.getByRole("button", { name: "Download", exact: true });
     const heading = page.getByRole("heading", { name: "Providers", exact: true });
     const add = heading.locator("..").getByRole("button", { name: "New provider", exact: true });
@@ -154,7 +154,7 @@ test("provider directory groups filters and aligns the labeled create action", a
     ]);
     if (!button || !icon || !title || !list) throw new Error("Expected visible Provider directory heading");
     await expect(add).toHaveText("New provider");
-    expect(button.height).toBe(34);
+    expect(button.height).toBe(36);
     expect(button.width).toBeGreaterThan(button.height);
     expect(button.x - (title.x + title.width)).toBeGreaterThanOrEqual(8);
     expect(Math.abs(button.x + button.width - list.x - list.width)).toBeLessThanOrEqual(1);
@@ -215,7 +215,7 @@ test("new provider opens a centered form without moving the directory", async ({
     await expect(form.locator(".vq-field, .vq-ai-enabled-field")).toHaveCount(12);
     await expect(form.getByRole("checkbox").nth(0)).toHaveAccessibleName("Accept images in Test Agent");
     await expect(form.getByRole("checkbox").nth(1)).toHaveAccessibleName("Enabled");
-    for (const width of [1280, 640, 420]) {
+    for (const width of [1280, 1440]) {
         await page.setViewportSize({ width, height: 800 });
         const inputs = await form.locator("input:not([type=checkbox]), [role=combobox]").evaluateAll((controls) =>
             controls.map((control) => {
@@ -260,7 +260,7 @@ test("provider actions have matching dimensions and a green connection button", 
     const { trigger } = await providerSettings(page);
     const save = page.getByRole("button", { name: "Save provider", exact: true });
     const remove = page.getByRole("button", { name: "Delete provider", exact: true });
-    for (const width of [1280, 640]) {
+    for (const width of [1280, 1440]) {
         await page.setViewportSize({ width, height: 800 });
         const [saveBox, testBox, deleteBox] = await Promise.all([
             save.boundingBox(),
@@ -305,9 +305,10 @@ test("provider actions have matching dimensions and a green connection button", 
         await save.focus();
         await page.keyboard.press("Tab");
         await expect(trigger).toBeFocused();
-        const focus = theme === "light" ? "rgb(110, 143, 210)" : "rgb(154, 181, 240)";
-        await expect(trigger).toHaveCSS("background-color", focus);
+        await expect(trigger).toHaveCSS("background-color", "rgb(8, 93, 58)");
         await page.mouse.move(1, 1);
+        await expect(trigger).toHaveCSS("background-color", "rgb(6, 118, 71)");
+        await expect(trigger).toHaveCSS("outline-style", "none");
         await trigger.blur();
     }
 });

@@ -15,7 +15,10 @@ the user's own words.
   Complex resource editing uses a refreshable, shareable details page.
 - The user wants improvements derived proactively from confirmed preferences for similar pages and verified as a
   whole, and does not accept relying on manual page-by-page discovery and repeated descriptions of the same issue.
-- Continue the existing font sizes, TailAdmin/Radix components, line-style tabs, table toolbars, required markers,
+- Use one shared font stack and 12px for interface text. Use font weight and color for hierarchy. Source editor content retains its original monospace typography and size.
+- Treat 1280 × 800 CSS pixels as the minimum supported Web viewport. Keep a 1280-pixel desktop page
+  horizontally scrollable below that width. Do routine browser checks at supported viewport sizes.
+- Continue the TailAdmin/Radix components, line-style tabs, table toolbars, required markers,
   bilingual support, and focus standards; see ui-standards.md for details.
 
 ## Consistency Guidelines Adopted from the Direction Above

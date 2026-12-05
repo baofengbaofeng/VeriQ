@@ -23,6 +23,7 @@ export function Select({
     id,
     "aria-label": ariaLabel,
     "aria-describedby": ariaDescribedBy,
+    "aria-invalid": ariaInvalid,
     appearance,
     size,
     contentClassName,
@@ -37,6 +38,7 @@ export function Select({
     id?: string;
     "aria-label"?: string;
     "aria-describedby"?: string;
+    "aria-invalid"?: boolean;
     appearance?: "default-dropdown";
     size?: "compact";
     contentClassName?: string;
@@ -82,6 +84,7 @@ export function Select({
                 id={id}
                 aria-label={ariaLabel}
                 aria-describedby={ariaDescribedBy}
+                aria-invalid={ariaInvalid}
             >
                 <SelectPrimitive.Value placeholder={placeholder} />
                 <SelectPrimitive.Icon className="vq-select-icon" aria-hidden="true">
@@ -110,7 +113,12 @@ export function Select({
  */
 export function SelectItem({ value, children, disabled }: { value: string; children: ReactNode; disabled?: boolean }) {
     return (
-        <SelectPrimitive.Item className="vq-select-item" value={value} disabled={disabled}>
+        <SelectPrimitive.Item
+            className="vq-select-item"
+            value={value}
+            disabled={disabled}
+            title={typeof children === "string" ? children : undefined}
+        >
             <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
             <SelectPrimitive.ItemIndicator className="vq-dropdown-check" aria-hidden="true">
                 <svg width="16" height="16" aria-hidden="true">

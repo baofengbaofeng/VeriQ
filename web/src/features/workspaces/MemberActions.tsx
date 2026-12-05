@@ -1,3 +1,6 @@
+import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { IconButton } from "../../components/Button";
+import { DialogActions, DialogHeading, DialogSurface } from "@veriq/ui";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "./workspace-access";
 import { useCollectionPage } from "../../components/collection-page";
 /**
@@ -10,10 +13,10 @@ import type { PlatformComponents } from "@veriq/contracts";
 import { workspaceApi, type Workspace } from "./adapters";
 import { Auth } from "../accounts/auth-context";
 import icons from "../../styles/admin-icons.svg?no-inline";
-import { Button, Select, SelectItem } from "../../components";
-import { tx } from "../../i18n/locale";
+import { Button, Field, Select, SelectItem } from "../../components";
+import { tx, useAppLocale } from "../../i18n/locale";
 import { ConfirmDialog } from "../../i18n/locale-ui";
-import { DataTable } from "../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { useAction } from "../../components/ui";
 import { useWorkspace } from "./WorkspaceContext";
 
@@ -23,6 +26,7 @@ type Management = { ws: Workspace; refresh: () => Promise<void> };
 const roles = ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"] as const;
 
 export function MemberActions({ ws, member, refresh }: Management & { member: ActionMember }) {
+    useAppLocale();
     const { signal } = useWorkspace();
     const { user } = useContext(Auth);
     const self = !user || user.id === member.userId;
@@ -39,7 +43,7 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
     )
         return null;
     return (
-        <div className="vq-workspace-member-actions">
+        <RowActions className="vq-workspace-member-actions">
             <Dialog.Root
                 open={open}
                 onOpenChange={(next) => {
@@ -51,96 +55,86 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
                 }}
             >
                 <Dialog.Trigger asChild>
-                    <Button
-                        size="compact"
-                        tone="secondary"
-                        className="vq-icon-button"
-                        aria-label={tx("Edit membership")}
-                        title={tx("Edit membership")}
-                    >
+                    <IconButton tone="secondary" aria-label={tx("Edit membership")} title={tx("Edit membership")}>
                         <svg aria-hidden="true" width="16" height="16">
                             <use href={`${icons}#edit`} />
                         </svg>
-                    </Button>
+                    </IconButton>
                 </Dialog.Trigger>
-                <Dialog.Portal>
-                    <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                    <Dialog.Content className="vq-dialog vq-workspace-dialog">
-                        <Dialog.Title>{tx("Edit membership")}</Dialog.Title>
-                        <Dialog.Description>{member.email}</Dialog.Description>
-                        <form
-                            className="stack"
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                if (
-                                    action.busy ||
-                                    signal?.aborted ||
-                                    (role === member.role && status === member.status)
-                                )
-                                    return;
-                                void action.submit(async (complete) => {
-                                    await workspaceApi.updateMember(ws.id, member.userId, { role, status }, signal);
-                                    if (signal?.aborted) return;
-                                    setOpen(false);
-                                    complete("Membership updated");
-                                    await refresh();
-                                });
-                            }}
+                <DialogSurface>
+                    <DialogHeading title={tx("Edit membership")} />
+                    <Dialog.Description>{member.email}</Dialog.Description>
+                    <form
+                        className="stack"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            if (action.busy || signal?.aborted || (role === member.role && status === member.status))
+                                return;
+                            void action.submit(async (complete) => {
+                                await workspaceApi.updateMember(ws.id, member.userId, { role, status }, signal);
+                                if (signal?.aborted) return;
+                                setOpen(false);
+                                complete("Membership updated");
+                                await refresh();
+                            });
+                        }}
+                    >
+                        <Field htmlFor={roleId} label={tx("Role")} hint={tx("Member role guidance")} required>
+                            <Select
+                                id={roleId}
+                                value={role}
+                                required
+                                onValueChange={(value) => {
+                                    const choice = roles.find((candidate) => candidate === value);
+                                    if (choice) setRole(choice);
+                                }}
+                            >
+                                {roles
+                                    .filter((value) => value !== "OWNER" || hasWorkspacePermission(ws, "ownership"))
+                                    .map((value) => (
+                                        <SelectItem
+                                            key={value}
+                                            value={value}
+                                            disabled={value === "OWNER" && member.userDisabled}
+                                        >
+                                            {tx(value)}
+                                        </SelectItem>
+                                    ))}
+                            </Select>
+                        </Field>
+                        <Field
+                            htmlFor={statusId}
+                            label={tx("Membership status")}
+                            hint={tx("Member status guidance")}
+                            required
                         >
-                            <label htmlFor={roleId}>
-                                {tx("Role")}
-                                <Select
-                                    id={roleId}
-                                    aria-label={tx("Role")}
-                                    value={role}
-                                    onValueChange={(value) => {
-                                        const choice = roles.find((candidate) => candidate === value);
-                                        if (choice) setRole(choice);
-                                    }}
-                                >
-                                    {roles
-                                        .filter((value) => value !== "OWNER" || hasWorkspacePermission(ws, "ownership"))
-                                        .map((value) => (
-                                            <SelectItem
-                                                key={value}
-                                                value={value}
-                                                disabled={value === "OWNER" && member.userDisabled}
-                                            >
-                                                {tx(value)}
-                                            </SelectItem>
-                                        ))}
-                                </Select>
-                            </label>
-                            <label htmlFor={statusId}>
-                                {tx("Membership status")}
-                                <Select
-                                    id={statusId}
-                                    aria-label={tx("Membership status")}
-                                    value={status}
-                                    onValueChange={(value) => {
-                                        if (value === "ACTIVE" || value === "DISABLED") setStatus(value);
-                                    }}
-                                >
-                                    <SelectItem value="ACTIVE">{tx("Active")}</SelectItem>
-                                    <SelectItem value="DISABLED">{tx("Disabled")}</SelectItem>
-                                </Select>
-                            </label>
-                            <div className="vq-workspace-form-actions">
-                                <Dialog.Close asChild>
-                                    <Button type="button" tone="secondary">
-                                        {tx("Cancel")}
-                                    </Button>
-                                </Dialog.Close>
-                                <Button
-                                    type="submit"
-                                    disabled={action.busy || (role === member.role && status === member.status)}
-                                >
-                                    {tx("Save member")}
+                            <Select
+                                id={statusId}
+                                value={status}
+                                required
+                                onValueChange={(value) => {
+                                    if (value === "ACTIVE" || value === "DISABLED") setStatus(value);
+                                }}
+                            >
+                                <SelectItem value="ACTIVE">{tx("Active")}</SelectItem>
+                                <SelectItem value="DISABLED">{tx("Disabled")}</SelectItem>
+                            </Select>
+                        </Field>
+                        <DialogActions>
+                            <Dialog.Close asChild>
+                                <Button type="button" tone="secondary">
+                                    {tx("Cancel")}
                                 </Button>
-                            </div>
-                        </form>
-                    </Dialog.Content>
-                </Dialog.Portal>
+                            </Dialog.Close>
+                            <Button
+                                type="submit"
+                                disabled={action.busy || (role === member.role && status === member.status)}
+                            >
+                                {tx("Save member")}
+                            </Button>
+                        </DialogActions>
+                    </form>
+                </DialogSurface>
             </Dialog.Root>
             <ConfirmDialog
                 title="Remove member"
@@ -176,7 +170,7 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
             >
                 <p>{tx("Remove {{email}} from this Workspace?", { email: member.email })}</p>
             </ConfirmDialog>
-        </div>
+        </RowActions>
     );
 }
 
@@ -212,8 +206,8 @@ export function MemberRoster({ ws, refresh }: Management) {
                     {tx("Retry members")}
                 </Button>
             ) : (
-                <div className="table-scroll">
-                    <table className="vq-user-table vq-workspace-table">
+                <TableViewport>
+                    <Table appearance="standard" className="vq-workspace-table">
                         <caption className="vq-visually-hidden">{tx("Members")}</caption>
                         <thead>
                             <tr>
@@ -221,14 +215,14 @@ export function MemberRoster({ ws, refresh }: Management) {
                                 <th>{tx("Display name")}</th>
                                 <th>{tx("Role")}</th>
                                 <th>{tx("Membership status")}</th>
-                                {manage && (
-                                    <th className="vq-workspace-actions-column">
-                                        <span className="vq-workspace-member-actions-label">{tx("Actions")}</span>
-                                    </th>
-                                )}
+                                {manage && <TableActionHeader className="vq-workspace-actions-column" />}
                             </tr>
                         </thead>
-                        <tbody>
+                        <TableBody
+                            columns={manage ? 5 : 4}
+                            loading={members.isFetching && !view.rows.length}
+                            loadingLabel={tx("Loading users…")}
+                        >
                             {view.rows.map((row) => (
                                 <tr key={row.userId}>
                                     <td>{row.email}</td>
@@ -236,22 +230,20 @@ export function MemberRoster({ ws, refresh }: Management) {
                                     <td>{tx(row.role)}</td>
                                     <td>{tx(row.status === "ACTIVE" ? "Active" : "Disabled")}</td>
                                     {manage && (
-                                        <td className="vq-workspace-actions-column">
+                                        <TableActionCell className="vq-workspace-actions-column">
                                             <MemberActions ws={ws} member={row} refresh={refresh} />
-                                        </td>
+                                        </TableActionCell>
                                     )}
                                 </tr>
                             ))}
                             {!view.rows.length && (
                                 <tr>
-                                    <td className="vq-table-empty" colSpan={manage ? 5 : 4}>
-                                        {tx(members.isPending ? "Loading users…" : "No matching users.")}
-                                    </td>
+                                    <TableStateCell colSpan={manage ? 5 : 4}>{tx("No matching users.")}</TableStateCell>
                                 </tr>
                             )}
-                        </tbody>
-                    </table>
-                </div>
+                        </TableBody>
+                    </Table>
+                </TableViewport>
             )}
         </DataTable>
     );

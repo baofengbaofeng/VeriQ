@@ -9,25 +9,16 @@ import type { CSSProperties } from "react";
 
 /**
  * Avatar public props: name renders its first character, and size controls the circle diameter in pixels, defaulting to
- * 32. An empty name falls back to a question-mark placeholder to avoid rendering an empty circle.
+ * 32. An empty name falls back to a question mark. Callers with their own tooltip can hide the native title.
  */
-export function Avatar({
-    name,
-    size = 32,
-    fontSize = Math.round(size * 0.42),
-}: {
-    name: string;
-    size?: number;
-    fontSize?: number;
-}) {
+export function Avatar({ name, size = 32, showTitle = true }: { name: string; size?: number; showTitle?: boolean }) {
     const initial = name.trim().charAt(0) || "?";
     const style: CSSProperties = {
         width: size,
         height: size,
-        fontSize: `calc(${fontSize}px - var(--vq-font-reduction, 0px))`,
     };
     return (
-        <span className="vq-avatar" style={style} aria-hidden="true" title={name}>
+        <span className="vq-avatar" style={style} aria-hidden="true" title={showTitle ? name : undefined}>
             {initial}
         </span>
     );

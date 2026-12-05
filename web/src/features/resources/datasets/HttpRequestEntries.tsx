@@ -4,13 +4,15 @@
  * Search and pagination are handled by the temporary query, the browser renders only the current page, and
  * edit/delete always target the original configuration item.
  */
+import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
+import { DialogActions } from "@veriq/ui";
 import { useEffect, useId, useMemo, useState } from "react";
 import type { DatasetHttpSource } from "@veriq/contracts";
-import { Button } from "../../../components/Button";
+import { IconButton, Button } from "../../../components/Button";
 import { Field } from "../../../components/Field";
 import { FormDialog } from "../../../components/FormDialog";
 import { Select, SelectItem } from "../../../components/Select";
-import { DataTable } from "../../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
 import { TemporaryTableStatus, useTemporaryTable } from "../../temporary-tables/temporary-table";
 import { tx } from "../../../i18n/locale";
 import icons from "../../../styles/admin-icons.svg?no-inline";
@@ -72,7 +74,6 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
             <div className="vq-dataset-field-header">
                 <h3>{title}</h3>
                 <Button
-                    size="compact"
                     disabled={readOnly}
                     onClick={() => setEditing({ pair: { name: "", value: mode === "parameters" ? "string" : "" } })}
                 >
@@ -90,11 +91,10 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                         view={table.view}
                         busy={table.busy}
                         searchLabel={title}
-                        allowPageJump={false}
                         exportAllowed={false}
                     >
-                        <div className="table-scroll vq-dataset-table-scroll">
-                            <table
+                        <TableViewport className="vq-dataset-table-scroll">
+                            <Table
                                 className="vq-dataset-table vq-http-entries-table"
                                 aria-label={title}
                                 aria-busy={table.busy}
@@ -108,25 +108,13 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                     <tr>
                                         <th scope="col">{tx("Name")}</th>
                                         <th scope="col">{tx(mode === "parameters" ? "Type" : "Value")}</th>
-                                        <th scope="col" className="vq-http-entry-action-cell">
-                                            <span
-                                                className={
-                                                    ordered
-                                                        ? "vq-http-ordered-actions-label"
-                                                        : "vq-http-entry-actions-label"
-                                                }
-                                            >
-                                                {tx("Actions")}
-                                            </span>
-                                        </th>
+                                        <TableActionHeader className="vq-http-entry-action-cell" />
                                     </tr>
                                 </thead>
-                                <tbody>
+                                <TableBody columns={3} loading={table.busy && !table.error && !table.view.rows.length}>
                                     {table.view.rows.length === 0 && (
                                         <tr>
-                                            <td colSpan={3} className="vq-table-empty">
-                                                {tx(table.busy ? "正在加载 / Loading…" : "No matching entries.")}
-                                            </td>
+                                            <TableStateCell colSpan={3}>{tx("No matching entries.")}</TableStateCell>
                                         </tr>
                                     )}
                                     {table.view.rows.map(({ index }) => {
@@ -158,23 +146,21 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                                         ? pair.value
                                                         : `${tx("Parameter")}: ${pair.value.parameter}`}
                                                 </td>
-                                                <td className="vq-http-entry-action-cell">
-                                                    <div className="vq-http-entry-actions">
+                                                <TableActionCell className="vq-http-entry-action-cell">
+                                                    <RowActions className="vq-http-entry-actions">
                                                         {ordered && (
                                                             <>
-                                                                <Button
+                                                                <IconButton
                                                                     tone="secondary"
-                                                                    className="vq-icon-button"
                                                                     aria-label={tx("Move up")}
                                                                     title={tx("Move up")}
                                                                     disabled={readOnly || table.busy || index === 0}
                                                                     onClick={() => move(-1)}
                                                                 >
                                                                     <span aria-hidden="true">↑</span>
-                                                                </Button>
-                                                                <Button
+                                                                </IconButton>
+                                                                <IconButton
                                                                     tone="secondary"
-                                                                    className="vq-icon-button"
                                                                     aria-label={tx("Move down")}
                                                                     title={tx("Move down")}
                                                                     disabled={
@@ -185,12 +171,11 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                                                     onClick={() => move(1)}
                                                                 >
                                                                     <span aria-hidden="true">↓</span>
-                                                                </Button>
+                                                                </IconButton>
                                                             </>
                                                         )}
-                                                        <Button
+                                                        <IconButton
                                                             tone="secondary"
-                                                            className="vq-icon-button"
                                                             aria-label={tx("Edit entry")}
                                                             title={tx("Edit entry")}
                                                             disabled={readOnly || table.busy}
@@ -201,10 +186,9 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                                             <svg aria-hidden="true" width="16" height="16">
                                                                 <use href={`${icons}#edit`} />
                                                             </svg>
-                                                        </Button>
-                                                        <Button
+                                                        </IconButton>
+                                                        <IconButton
                                                             tone="danger"
-                                                            className="vq-icon-button"
                                                             aria-label={tx("Remove entry")}
                                                             title={tx("Remove entry")}
                                                             disabled={readOnly || table.busy}
@@ -221,15 +205,15 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                                             >
                                                                 <path d={removeIconPath} />
                                                             </svg>
-                                                        </Button>
-                                                    </div>
-                                                </td>
+                                                        </IconButton>
+                                                    </RowActions>
+                                                </TableActionCell>
                                             </tr>
                                         );
                                     })}
-                                </tbody>
-                            </table>
-                        </div>
+                                </TableBody>
+                            </Table>
+                        </TableViewport>
                     </DataTable>
                 </>
             )}
@@ -264,7 +248,7 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                 <p className="vq-catalog-removal-key">
                     <code>{removing === undefined ? "" : pairs[removing]?.name}</code>
                 </p>
-                <div className="vq-workspace-form-actions">
+                <DialogActions>
                     <Button tone="secondary" onClick={() => setRemoving(undefined)}>
                         {tx("Cancel")}
                     </Button>
@@ -279,7 +263,7 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                     >
                         {tx("Remove entry")}
                     </Button>
-                </div>
+                </DialogActions>
             </FormDialog>
         </section>
     );
@@ -304,8 +288,8 @@ function RequestEntryDialog({
     const [pair, setPair] = useState(editing.pair);
     const literal = typeof pair.value === "string";
     const record = mode === "parameters" || mode === "headers";
-    const invalidName = mode === "parameters" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(pair.name);
-    const invalid = (record && !pair.name.trim()) || invalidName || duplicate(pair.name);
+    const namePattern = mode === "parameters" ? "[A-Za-z_][A-Za-z0-9_]*" : record ? String.raw`.*\S.*` : undefined;
+    const nameTaken = duplicate(pair.name);
     return (
         <FormDialog
             open
@@ -319,14 +303,20 @@ function RequestEntryDialog({
                 onSubmit={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    if (!invalid) apply(pair);
+                    if (!nameTaken) apply(pair);
                 }}
             >
-                <Field label={tx("Name")} htmlFor={`${id}-name`} required={record}>
+                <Field
+                    label={tx("Name")}
+                    htmlFor={`${id}-name`}
+                    hint={mode === "parameters" ? tx("Request parameter name format") : undefined}
+                    required={record}
+                >
                     <input
                         id={`${id}-name`}
                         value={pair.name}
                         required={record}
+                        pattern={namePattern}
                         onChange={(event) => setPair({ ...pair, name: event.target.value })}
                     />
                 </Field>
@@ -387,16 +377,15 @@ function RequestEntryDialog({
                         </Field>
                     </>
                 )}
-                {duplicate(pair.name) && <p role="alert">{tx("Duplicate request entry name")}</p>}
-                {invalidName && pair.name && <p role="alert">{tx("Invalid request parameter name")}</p>}
-                <div className="vq-workspace-form-actions">
+                {nameTaken && <p role="alert">{tx("Duplicate request entry name")}</p>}
+                <DialogActions>
                     <Button tone="secondary" onClick={close}>
                         {tx("Cancel")}
                     </Button>
-                    <Button type="submit" disabled={invalid}>
+                    <Button type="submit" disabled={nameTaken}>
                         {tx("Apply")}
                     </Button>
-                </div>
+                </DialogActions>
             </form>
         </FormDialog>
     );

@@ -1,7 +1,9 @@
+import { DialogSurface } from "@veriq/ui";
 import { useLayoutEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx } from "../../i18n/locale";
 import { Button } from "../../components";
+import { DetailTable } from "../../components/DetailTable";
 
 /**
  * * Resource names and IDs truncate to a single line, and the keyboard can open the full value from a text button;
@@ -30,7 +32,6 @@ export function ResourceTableValue({ value, label, open }: { value: string; labe
         <Button
             ref={open ? undefined : setElement}
             tone="ghost"
-            size="compact"
             className="vq-resource-table-value"
             title={value}
             onClick={open}
@@ -42,18 +43,25 @@ export function ResourceTableValue({ value, label, open }: { value: string; labe
     return (
         <Dialog.Root>
             <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
-            <Dialog.Portal>
-                <Dialog.Overlay className="vq-overlay" />
-                <Dialog.Content className="vq-dialog vq-resource-value-dialog">
-                    <Dialog.Title>{label}</Dialog.Title>
-                    <Dialog.Description>{value}</Dialog.Description>
-                    <Dialog.Close asChild>
-                        <Button size="compact" tone="secondary">
-                            {tx("Close")}
-                        </Button>
-                    </Dialog.Close>
-                </Dialog.Content>
-            </Dialog.Portal>
+            <DialogSurface className="vq-resource-value-dialog">
+                <Dialog.Title className="vq-visually-hidden">{label}</Dialog.Title>
+                <DetailTable
+                    label={label}
+                    fields={[
+                        {
+                            label,
+                            value: (
+                                <Dialog.Description asChild>
+                                    <span>{value}</span>
+                                </Dialog.Description>
+                            ),
+                        },
+                    ]}
+                />
+                <Dialog.Close asChild>
+                    <Button tone="secondary">{tx("Close")}</Button>
+                </Dialog.Close>
+            </DialogSurface>
         </Dialog.Root>
     );
 }

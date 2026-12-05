@@ -5,17 +5,22 @@
  * administrator permission, or closing the page.
  */
 
+import { TableActionCell, RowActions, TableActionHeader } from "../../components/TableActions";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { accountApi, type ResetLink, type User, type UserListQuery } from "./adapters";
 import { ApiError } from "../../transport/api";
 import { Auth } from "./auth-context";
 import { copyForAudit, useUiAudit } from "../audit/audit-context";
-import { Button, Field, Input } from "../../components";
-import { ChoiceFilter } from "../workspaces/ChoiceFilter";
+import { Avatar, Button, Field, Input, ToggleSwitch } from "../../components";
+import { TableFilters } from "../../components/TableFilters";
 import { tx, useAppLocale } from "../../i18n/locale";
-import { DataTable } from "../../components/table-view";
+import { ConfirmDialog } from "../../i18n/locale-ui";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { Notice, Panel, useAction, values } from "../../components/ui";
+import { nonBlankTextPattern } from "../../components/inline-form-validation";
+import { Tooltip } from "../../components/Tooltip";
+import adminIcons from "../../styles/admin-icons.svg?no-inline";
 import "./account-management.css";
 import { FormDialog } from "../../components/FormDialog";
 
@@ -24,8 +29,7 @@ const userPageSizes = [1, 5, 10, 20, 25, 50, 100];
 type ListFailure = { message: string; number: number };
 
 /**
- * Export and account-access badges use the same localized state, avoiding writes of internal identifiers or
- * session operation credentials into user directory files.
+ * The CSV exposes a localized access summary without internal identifiers or session operation credentials.
  */
 function userAccess(user: User) {
     if (user.disabled) return tx("Disabled");
@@ -38,7 +42,7 @@ function userAccess(user: User) {
  */
 export function AdminUsers() {
     useAppLocale();
-    const { user, refresh } = useContext(Auth);
+    const { user } = useContext(Auth);
     if (!user) return <Navigate to="/login" />;
     if (!user.systemAdmin)
         return (
@@ -46,14 +50,14 @@ export function AdminUsers() {
                 <p role="alert">{tx("System administrator permission is required.")}</p>
             </Panel>
         );
-    return <UserDirectory key={user.id} userId={user.id} refresh={refresh} />;
+    return <UserDirectory key={user.id} userId={user.id} />;
 }
 
 /**
  * Mounts the directory only under an identity with administrative permission. Input drafts, submitted filters,
  * query state, and business receipts each keep their own state.
  */
-function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Promise<void> }) {
+function UserDirectory({ userId }: { userId: string }) {
     const action = useAction();
     const recordAudit = useUiAudit();
     const { language } = useAppLocale();
@@ -64,8 +68,6 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     const [createOpen, setCreateOpen] = useState(false);
     const [filters, setFilters] = useState<UserListQuery>({ size: 25 });
     const [query, setQuery] = useState("");
-    const [disabled, setDisabled] = useState("");
-    const [systemAdmin, setSystemAdmin] = useState("");
     const hasFilters = !!filters.q?.trim() || filters.disabled !== undefined || filters.systemAdmin !== undefined;
     const [pagination, setPagination] = useState(firstUserPage);
     const createTrigger = useRef<HTMLButtonElement>(null);
@@ -122,33 +124,24 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
         void load();
     }, [load]);
 
-    /**
-     * Modifying yourself affects the current identity, so it re-reads through the existing authentication entry.
-     * Staying able to sign out until that re-read, and operations that lost their scope must not emit late
-     * receipts.
-     */
+    /** Refresh only the directory that submitted the confirmed write. */
     function update(
         target: User,
         changes: { disabled?: boolean; systemAdmin?: boolean },
         message: string,
         trigger: HTMLButtonElement,
     ) {
+        if (target.id === userId) return;
         const request = owner.current;
         void action.submit(
             async (complete) => {
                 await accountApi.updateUser(target.id, changes);
-                if (target.id === userId) {
-                    try {
-                        await refresh();
-                    } finally {
-                        complete(message);
-                    }
-                } else if (!request.controller.signal.aborted) {
+                if (!request.controller.signal.aborted) {
                     complete(message);
                     await load();
                 }
             },
-            target.id === userId ? undefined : { waitingFrom: trigger, signal: request.controller.signal },
+            { waitingFrom: trigger, signal: request.controller.signal },
         );
     }
 
@@ -158,6 +151,7 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
      * scope.
      */
     function issueResetLink(targetId: string, trigger: HTMLButtonElement) {
+        if (targetId === userId) return;
         const request = owner.current;
         void action.submit(
             async (complete) => {
@@ -190,18 +184,17 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     }
 
     /**
-     * Submits only the new conditions from the search and filter drafts; changing the page size keeps the
-     * submitted conditions, and the existing query-ownership mechanism re-reads the first page.
+     * Submit search and menu conditions together, resetting the page while retaining its size.
      */
-    function applyFilters(event: FormEvent<HTMLFormElement>) {
+    function submitFilters(next: UserListQuery) {
+        if (action.busy) return;
+        if (JSON.stringify(next) !== key) setFilters(next);
+        else if (pagination.number !== 1) void load();
+    }
+
+    function submitSearch(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (!locked)
-            setFilters({
-                q: query,
-                disabled: disabled === "" ? undefined : disabled === "true",
-                systemAdmin: systemAdmin === "" ? undefined : systemAdmin === "true",
-                size: filters.size,
-            });
+        submitFilters({ ...filters, q: query.trim() || undefined });
     }
 
     const pageSize = filters.size ?? 25;
@@ -209,6 +202,7 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
     return (
         <Panel
             title={tx("Users")}
+            hideTitle
             action={
                 <Button
                     ref={createTrigger}
@@ -220,6 +214,9 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                         setCreateOpen(true);
                     }}
                 >
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                        <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    </svg>
                     {tx("Create user")}
                 </Button>
             }
@@ -248,7 +245,6 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                     <div className="vq-admin-user-actions">
                         <Input aria-label={tx("Reset link")} readOnly value={link.url} />
                         <Button
-                            size="compact"
                             tone="secondary"
                             disabled={locked}
                             onClick={() =>
@@ -261,7 +257,6 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                             {tx("Copy link")}
                         </Button>
                         <Button
-                            size="compact"
                             tone="ghost"
                             onClick={() => {
                                 setLink(undefined);
@@ -276,7 +271,8 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                     </div>
                 </aside>
             )}
-            <form aria-label={tx("User list filters")} className="vq-admin-user-list" onSubmit={applyFilters}>
+            <form aria-label={tx("User list filters")} className="vq-admin-user-list" onSubmit={submitSearch}>
+                <button type="submit" hidden />
                 <DataTable
                     label={tx("All users")}
                     searchLabel={tx("Search email or display name")}
@@ -305,154 +301,226 @@ function UserDirectory({ userId, refresh }: { userId: string; refresh: () => Pro
                         { label: tx("Email"), value: (user) => user.email },
                         { label: tx("Access"), value: userAccess },
                     ]}
-                    filters={
-                        <div className="vq-admin-user-filters">
-                            <ChoiceFilter
-                                label={tx("Account status")}
-                                value={disabled}
-                                onChange={setDisabled}
-                                choices={[
-                                    ["", tx("All statuses")],
-                                    ["false", tx("Enabled")],
-                                    ["true", tx("Disabled")],
-                                ]}
-                            />
-                            <ChoiceFilter
-                                label={tx("Permission")}
-                                value={systemAdmin}
-                                onChange={setSystemAdmin}
-                                choices={[
-                                    ["", tx("All users")],
-                                    ["true", tx("System administrators")],
-                                    ["false", tx("Users without system administration")],
-                                ]}
-                            />
-                            <Button type="submit" size="compact" tone="secondary" disabled={locked}>
-                                {tx("Apply filters")}
-                            </Button>
-                        </div>
+                    beforeDownload={
+                        <TableFilters
+                            filters={[
+                                {
+                                    label: tx("Account status"),
+                                    value: String(filters.disabled ?? ""),
+                                    choices: [
+                                        ["", tx("All statuses")],
+                                        ["false", tx("Enabled")],
+                                        ["true", tx("Disabled")],
+                                    ],
+                                    onChange: (value) =>
+                                        submitFilters({
+                                            ...filters,
+                                            q: query.trim() || undefined,
+                                            disabled: value === "" ? undefined : value === "true",
+                                        }),
+                                },
+                                {
+                                    label: tx("Permission"),
+                                    value: String(filters.systemAdmin ?? ""),
+                                    choices: [
+                                        ["", tx("All users")],
+                                        ["true", tx("System administrators")],
+                                        ["false", tx("Users without system administration")],
+                                    ],
+                                    onChange: (value) =>
+                                        submitFilters({
+                                            ...filters,
+                                            q: query.trim() || undefined,
+                                            systemAdmin: value === "" ? undefined : value === "true",
+                                        }),
+                                },
+                            ]}
+                            onReset={() => {
+                                if (action.busy) return;
+                                setQuery("");
+                                submitFilters({ size: pageSize });
+                            }}
+                        />
                     }
                 >
                     {failure && (
                         <div className="vq-admin-user-query-error">
                             <Notice error={`${tx("Users could not be loaded.")} ${tx(failure.message)}`} />
-                            <Button
-                                size="compact"
-                                tone="secondary"
-                                onClick={() => void load(failure.number)}
-                                disabled={listing}
-                            >
+                            <Button tone="secondary" onClick={() => void load(failure.number)} disabled={listing}>
                                 {tx("Retry users")}
                             </Button>
                         </div>
                     )}
-                    {users === null && !failure && <p role="status">{tx("Loading users…")}</p>}
-                    {users && (
-                        <div className="table-scroll">
-                            <table className="vq-user-table vq-admin-user-table">
-                                <caption className="vq-visually-hidden">{tx("All users")}</caption>
-                                <thead>
+                    <TableViewport>
+                        <Table appearance="standard" className="vq-admin-user-table">
+                            <caption className="vq-visually-hidden">{tx("All users")}</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">{tx("User")}</th>
+                                    <th scope="col">{tx("Role")}</th>
+                                    <th scope="col">{tx("Enabled status")}</th>
+                                    <th scope="col">{tx("Administrator permission")}</th>
+                                    <TableActionHeader scope="col" />
+                                </tr>
+                            </thead>
+                            <TableBody
+                                columns={5}
+                                loading={(!users || listing) && !users?.length && !failure}
+                                loadingLabel={tx("Loading users…")}
+                            >
+                                {users?.length === 0 && !failure && (
                                     <tr>
-                                        <th scope="col">{tx("User")}</th>
-                                        <th scope="col">{tx("Access")}</th>
-                                        <th scope="col">{tx("Actions")}</th>
+                                        <TableStateCell colSpan={5}>
+                                            {tx(hasFilters ? "No matching users." : "No users found.")}
+                                        </TableStateCell>
                                     </tr>
-                                </thead>
-                                <tbody>
-                                    {users.length === 0 && (
-                                        <tr>
-                                            <td className="vq-table-empty" colSpan={3}>
-                                                {tx(hasFilters ? "No matching users." : "No users found.")}
-                                            </td>
-                                        </tr>
-                                    )}
-                                    {users.map((target) => (
-                                        <tr key={target.id}>
-                                            <td>
-                                                {target.displayName} <small>{target.email}</small>
-                                            </td>
-                                            <td>
-                                                <span
-                                                    className="vq-state vq-workspace-state"
-                                                    data-tone={target.disabled ? "neutral" : "success"}
-                                                >
-                                                    {userAccess(target)}
+                                )}
+                                {users?.map((target) => (
+                                    <tr key={target.id}>
+                                        <td>
+                                            <Tooltip content={target.id} disableHoverableContent>
+                                                <span className="vq-admin-user-identity">
+                                                    <Avatar name={target.displayName} showTitle={false} />
+                                                    <span className="vq-admin-user-name">{target.displayName}</span>
                                                 </span>
-                                            </td>
-                                            <td>
-                                                <div className="vq-admin-user-actions">
-                                                    <Button
-                                                        size="compact"
-                                                        tone={target.disabled ? "secondary" : "danger"}
-                                                        disabled={locked}
-                                                        onClick={(event) =>
-                                                            update(
-                                                                target,
-                                                                { disabled: !target.disabled },
-                                                                target.disabled ? "User enabled." : "User disabled.",
-                                                                event.currentTarget,
-                                                            )
-                                                        }
-                                                    >
-                                                        {target.disabled ? tx("Enable") : tx("Disable")}
-                                                    </Button>
-                                                    <Button
-                                                        size="compact"
-                                                        tone="secondary"
-                                                        disabled={locked || target.disabled}
-                                                        onClick={(event) =>
-                                                            issueResetLink(target.id, event.currentTarget)
-                                                        }
-                                                    >
-                                                        {tx("Reset link")}
-                                                    </Button>
-                                                    <Button
-                                                        size="compact"
-                                                        tone="danger"
-                                                        disabled={locked}
-                                                        onClick={(event) =>
-                                                            void action.submit(
-                                                                async (complete) => {
-                                                                    await accountApi.revokeUser(target.id);
-                                                                    complete("Sessions revoked.");
-                                                                    if (target.id === userId) await refresh();
-                                                                },
-                                                                target.id === userId
-                                                                    ? undefined
-                                                                    : { waitingFrom: event.currentTarget },
-                                                            )
-                                                        }
-                                                    >
-                                                        {tx("Revoke sessions")}
-                                                    </Button>
-                                                    <Button
-                                                        size="compact"
-                                                        tone={target.systemAdmin ? "danger" : "secondary"}
-                                                        disabled={locked}
-                                                        onClick={(event) =>
-                                                            update(
-                                                                target,
-                                                                { systemAdmin: !target.systemAdmin },
-                                                                target.systemAdmin
-                                                                    ? "System administrator permission removed."
-                                                                    : "System administrator permission granted.",
-                                                                event.currentTarget,
-                                                            )
-                                                        }
-                                                    >
-                                                        {target.systemAdmin ? tx("Remove admin") : tx("Make admin")}
-                                                    </Button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
+                                            </Tooltip>
+                                        </td>
+                                        <td>{tx(target.systemAdmin ? "System administrator" : "Standard user")}</td>
+                                        <td>
+                                            <UserAccessSwitch
+                                                label={tx("Enabled for {{name}}", { name: target.displayName })}
+                                                checked={!target.disabled}
+                                                disabled={locked || target.id === userId}
+                                                title={target.disabled ? "Enable user" : "Disable user"}
+                                                description={tx(
+                                                    target.disabled
+                                                        ? "{{name}} will be able to sign in."
+                                                        : "{{name}} will be signed out and will no longer be able to sign in.",
+                                                    { name: target.displayName },
+                                                )}
+                                                onConfirm={(trigger) =>
+                                                    update(
+                                                        target,
+                                                        { disabled: !target.disabled },
+                                                        target.disabled ? "User enabled." : "User disabled.",
+                                                        trigger,
+                                                    )
+                                                }
+                                            />
+                                        </td>
+                                        <td>
+                                            <UserAccessSwitch
+                                                label={tx("Administrator permission for {{name}}", {
+                                                    name: target.displayName,
+                                                })}
+                                                checked={target.systemAdmin}
+                                                disabled={locked || target.id === userId}
+                                                title={
+                                                    target.systemAdmin
+                                                        ? "Remove administrator permission"
+                                                        : "Grant administrator permission"
+                                                }
+                                                description={tx(
+                                                    target.systemAdmin
+                                                        ? "{{name}} will lose access to system administration."
+                                                        : "{{name}} will gain access to system administration.",
+                                                    { name: target.displayName },
+                                                )}
+                                                onConfirm={(trigger) =>
+                                                    update(
+                                                        target,
+                                                        { systemAdmin: !target.systemAdmin },
+                                                        target.systemAdmin
+                                                            ? "System administrator permission removed."
+                                                            : "System administrator permission granted.",
+                                                        trigger,
+                                                    )
+                                                }
+                                            />
+                                        </td>
+                                        <TableActionCell>
+                                            <RowActions className="vq-admin-user-actions">
+                                                <UserRowAction
+                                                    label={tx("Reset link")}
+                                                    icon="undo"
+                                                    disabled={locked || target.id === userId || target.disabled}
+                                                    onClick={(event) => issueResetLink(target.id, event.currentTarget)}
+                                                />
+                                                <UserRowAction
+                                                    label={tx("Revoke sessions")}
+                                                    icon="logout"
+                                                    tone="danger"
+                                                    disabled={locked || target.id === userId}
+                                                    onClick={(event) => {
+                                                        if (target.id === userId) return;
+                                                        void action.submit(
+                                                            async (complete) => {
+                                                                await accountApi.revokeUser(target.id);
+                                                                complete("Sessions revoked.");
+                                                            },
+                                                            { waitingFrom: event.currentTarget },
+                                                        );
+                                                    }}
+                                                />
+                                            </RowActions>
+                                        </TableActionCell>
+                                    </tr>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </TableViewport>
                 </DataTable>
             </form>
         </Panel>
+    );
+}
+
+/** Opens the shared confirmation before the directory submits the intended access change. */
+function UserAccessSwitch({
+    label,
+    checked,
+    disabled,
+    title,
+    description,
+    onConfirm,
+}: {
+    label: string;
+    checked: boolean;
+    disabled: boolean;
+    title: string;
+    description: string;
+    onConfirm: (trigger: HTMLButtonElement) => void;
+}) {
+    return (
+        <ConfirmDialog
+            title={title}
+            trigger={<ToggleSwitch label={label} checked={checked} />}
+            disabled={disabled}
+            confirmClassName={checked ? "vq-danger" : undefined}
+            confirmAfterClose
+            onConfirm={(trigger) => {
+                if (trigger) onConfirm(trigger);
+            }}
+        >
+            {description}
+        </ConfirmDialog>
+    );
+}
+
+function UserRowAction({
+    label,
+    icon,
+    ...props
+}: Pick<React.ComponentProps<typeof Button>, "tone" | "disabled" | "onClick"> & {
+    label: string;
+    icon: string;
+}) {
+    return (
+        <Button className="vq-admin-user-row-action" tone="secondary" {...props} aria-label={label} title={label}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                <use href={`${adminIcons}#${icon}`} />
+            </svg>
+        </Button>
     );
 }
 
@@ -475,7 +543,14 @@ function CreateUserForm({
                 <Input id="new-user-email" name="email" type="email" autoComplete="off" maxLength={254} required />
             </Field>
             <Field htmlFor="new-user-name" label={tx("Display name")} hint={tx("Name shown to other members")} required>
-                <Input id="new-user-name" name="displayName" autoComplete="off" maxLength={160} required />
+                <Input
+                    id="new-user-name"
+                    name="displayName"
+                    autoComplete="off"
+                    maxLength={160}
+                    pattern={nonBlankTextPattern(160)}
+                    required
+                />
             </Field>
             <Field
                 htmlFor="new-user-password"

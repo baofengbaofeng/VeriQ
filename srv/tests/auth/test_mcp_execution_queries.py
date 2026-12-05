@@ -166,7 +166,17 @@ async def test_plan_and_runtime_queries_share_rest_visibility(oauth_deployment, 
             rest_runtimes = await member.get(
                 f"/api/v1/workspaces/{chosen}/runtimes", params={"excludeStatus": "OFFLINE"}
             )
+            preview = await member.get(
+                f"/api/v1/workspaces/{chosen}/execution-plans/{plan_ids[0]}/matrix-preview",
+                params={"revision": 1},
+            )
         assert rest_plans.status_code == rest_runtimes.status_code == 200
+        assert preview.status_code == 403
+        assert preview.json()["code"] == "WORKSPACE_FORBIDDEN"
+        preview_denied = await call(
+            "preview_execution_plan_matrix", workspaceId=chosen, planId=plan_ids[0], revision=1
+        )
+        assert preview_denied["error"]["code"] == "WORKSPACE_FORBIDDEN"
         assert plans["data"]["total"] == rest_plans.json()["data"]["total"] == 2
         assert plans["data"]["items"][0]["planId"] == plan_ids[0]
         assert "private-plan-variable" not in str(plans)
@@ -431,6 +441,7 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):
                 rest_base + f"/{latest}/report/cases", params={"outcome": "FAILED", "size": 1}
             )
             rest_header = await member.get(rest_base + f"/{latest}/report/header")
+            diagnostic_page = await member.get(rest_base + f"/{latest}/diagnostics")
             display = await member.get(rest_base + f"/{latest}/attempts/{attempt_id}/display")
             assert display.status_code == 200, display.text
             selected = display.json()["data"]
@@ -447,6 +458,36 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):
         foreign = await call("get_run", **ws_args, runId=third)
         assert foreign["error"]["code"] == "RUN_NOT_FOUND"
         assert filtered.status_code == rest_header.status_code == 200
+        assert diagnostic_page.status_code == 200, diagnostic_page.text
+        diagnostic = await call("list_run_diagnostics", **report_args)
+        assert diagnostic["data"]["items"] == diagnostic_page.json()["data"]["items"]
+        assert diagnostic["data"]["items"] == [
+            {"kind": "FAILURE", "code": "ASSERTION_FAILED", "occurrences": 1}
+        ]
+        assert private not in str(diagnostic)
+        no_match = await call("list_run_diagnostics", **report_args, q=private)
+        assert no_match["data"]["total"] == 0
+        dashboard = await call("get_quality_dashboard", **ws_args, days=7)
+        assert dashboard["data"]["runs"] == {
+            "total": 3,
+            "finished": 3,
+            "passed": 1,
+            "failed": 2,
+            "unstable": 0,
+        }
+        assert sum(record["runs"] for record in dashboard["data"]["trend"]) == 3
+        async with client(web, "member@example.com") as member:
+            dashboard_url = f"/api/v1/workspaces/{chosen}/quality/dashboard"
+            quality = await member.get(dashboard_url, params={"days": 7})
+            assert quality.status_code == 200, quality.text
+            assert quality.json()["data"]["runs"] == dashboard["data"]["runs"]
+            assert quality.json()["data"]["trend"] == dashboard["data"]["trend"]
+        old_run = RunRow.objects.using(alias).filter(workspace_id=chosen, business_id=first)
+        assert await old_run.aupdate(created_at=created - timedelta(days=10)) == 1
+        weekly = (await call("get_quality_dashboard", **ws_args, days=7))["data"]
+        monthly = (await call("get_quality_dashboard", **ws_args, days=30))["data"]
+        assert len(weekly["trend"]) == 7 and weekly["runs"]["total"] == 2
+        assert len(monthly["trend"]) == 30 and monthly["runs"]["total"] == 3
         cases = await call("list_run_cases", **report_args, outcome="FAILED", size=1)
         assert cases["data"]["total"] == filtered.json()["data"]["total"] == 1
         assert cases["data"]["items"] == [
@@ -499,6 +540,7 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):
         for name, args in (
             ("get_run_report", report_args),
             ("list_run_cases", report_args),
+            ("list_run_diagnostics", report_args),
             ("get_run_attempt", attempt_args),
         ):
             expired = await call(name, **args)

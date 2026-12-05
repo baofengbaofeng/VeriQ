@@ -1,3 +1,4 @@
+import { TableViewport, Table } from "../../components/table-view";
 import type { PlatformComponents } from "@veriq/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -108,28 +109,30 @@ function ReviewView({ path }: { path: string }) {
             </dl>
             <p>{review.summary}</p>
             {review.diff.length > 0 && (
-                <table>
-                    <thead>
-                        <tr>
-                            <th scope="col">{tx("Field")}</th>
-                            <th scope="col">{tx("Change")}</th>
-                            <th scope="col">{tx("Before")}</th>
-                            <th scope="col">{tx("After")}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {review.diff.map((change, index) => (
-                            <tr key={change.path + String(index)}>
-                                <th scope="row">
-                                    <code>{change.path}</code>
-                                </th>
-                                <td>{change.changeType}</td>
-                                <td>{showValue(change.before, change.redacted)}</td>
-                                <td>{showValue(change.after, change.redacted)}</td>
+                <TableViewport>
+                    <Table>
+                        <thead>
+                            <tr>
+                                <th scope="col">{tx("Field")}</th>
+                                <th scope="col">{tx("Change")}</th>
+                                <th scope="col">{tx("Before")}</th>
+                                <th scope="col">{tx("After")}</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody>
+                            {review.diff.map((change, index) => (
+                                <tr key={change.path + String(index)}>
+                                    <th scope="row">
+                                        <code>{change.path}</code>
+                                    </th>
+                                    <td>{change.changeType}</td>
+                                    <td>{showValue(change.before, change.redacted)}</td>
+                                    <td>{showValue(change.after, change.redacted)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </Table>
+                </TableViewport>
             )}
             {review.referenceIds.length > 0 && (
                 <dl>

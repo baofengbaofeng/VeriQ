@@ -1,0 +1,39 @@
+.vq-monaco-field {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+.vq-monaco {
+    height: 390px;
+    width: 100%;
+    border: 1px solid var(--vq-border);
+    margin: 14px 0;
+    min-width: 0;
+}
+
+/*
+ * Monaco draws its find and command inputs outside the composite control; this synchronizes the
+ * text-box appearance with the shared controls while preserving editor diagnostics.
+ */
+:root :is(.monaco-editor, .monaco-diff-editor, .monaco-component) {
+    --vscode-focusBorder: transparent;
+    --vscode-list-focusOutline: transparent;
+    --vscode-list-focusBackground: transparent;
+    --vscode-list-inactiveFocusBackground: transparent;
+    --vscode-quickInputList-focusBackground: transparent;
+    --vscode-quickInputList-focusForeground: var(--vscode-quickInput-foreground);
+    --vscode-quickInputList-focusIconForeground: var(--vscode-quickInput-foreground);
+}
+:root[data-veriq-web] :is(.monaco-editor, .monaco-component) .monaco-inputbox:not(.info, .warning, .error) {
+    background-color: var(--vq-text-input-background) !important;
+}
+:is(.monaco-editor, .monaco-component) .monaco-inputbox.synthetic-focus:not(.info, .warning, .error),
+:root :is(.quick-input-list, .quick-input-tree) > .monaco-list .monaco-list-row.focused {
+    outline: none !important;
+}
+:root :is(.quick-input-list, .quick-input-tree) > .monaco-list .monaco-list-row.focused:not(:hover, .selected) {
+    background-color: transparent !important;
+    color: var(--vscode-quickInput-foreground, inherit) !important;
+}

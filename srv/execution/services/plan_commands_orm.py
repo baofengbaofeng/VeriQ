@@ -12,13 +12,11 @@ from django.db.models import BinaryField, F, Func
 
 from srv.core.clock import now
 from srv.core.problem import Problem
-from srv.execution.services.plan_queries_orm import workspace_plans
+from srv.execution.services.plan_queries_orm import MAX_PLAN_REVISION, workspace_plans
 
 if TYPE_CHECKING:
     from srv.execution.models import ExecutionPlanRow
     from srv.workspaces.models import WorkspaceRow
-
-_MAX_REVISION = 2147483646
 
 
 def _check_resource_versions(alias: str, workspace_id: str, data: dict[str, Any]) -> None:
@@ -62,7 +60,7 @@ def check_plan_write(
     if current is not None and (
         current.archived
         or data.get("revision") != current.revision
-        or current.revision >= _MAX_REVISION
+        or current.revision >= MAX_PLAN_REVISION
     ):
         raise Problem(409, "PLAN_REVISION_CONFLICT", "Current active plan revision required")
     if current is None and "revision" in data:
@@ -138,7 +136,7 @@ def archive_workspace_plan(
     from srv.operations.domain_audit_orm import record_domain_audit
 
     editor = "USER:" + employee
-    if revision != plan.revision or plan.revision >= _MAX_REVISION:
+    if revision != plan.revision or plan.revision >= MAX_PLAN_REVISION:
         raise Problem(409, "PLAN_REVISION_CONFLICT", "Current plan revision required")
     plan.archived = True
     plan.revision += 1

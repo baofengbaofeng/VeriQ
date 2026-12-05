@@ -260,15 +260,37 @@ export function ResourceForms({
         );
     return (
         <>
-            <Field name="content.document.prepare.path" label={tx("准备 POST 路径 / Prepare path")} />
-            <Field name="content.document.query.path" label={tx("只读查询 GET 路径 / Query path")} />
-            <Field
-                name="content.document.cleanup.method"
-                label={tx("清理方法 / Cleanup method")}
-                options={["POST", "DELETE"]}
-            />
-            <Field name="content.document.cleanup.path" label={tx("清理路径 / Cleanup path")} />
-            <Field name="content.document.ttlSeconds" label={tx("TTL 秒 / TTL seconds")} number />
+            <Section title={tx("Fixture service endpoints")}>
+                <div className="vq-fields">
+                    <Field
+                        name="content.document.prepare.path"
+                        label={tx("准备 POST 路径 / Prepare path")}
+                        hint={tx("Use a path starting with /.")}
+                    />
+                    <Field
+                        name="content.document.query.path"
+                        label={tx("只读查询 GET 路径 / Query path")}
+                        hint={tx("Use a path starting with /.")}
+                    />
+                    <Field
+                        name="content.document.cleanup.method"
+                        label={tx("清理方法 / Cleanup method")}
+                        options={["POST", "DELETE"]}
+                        hint={tx("Choose the request method for cleanup.")}
+                    />
+                    <Field
+                        name="content.document.cleanup.path"
+                        label={tx("清理路径 / Cleanup path")}
+                        hint={tx("Use a path starting with /.")}
+                    />
+                    <Field
+                        name="content.document.ttlSeconds"
+                        label={tx("TTL 秒 / TTL seconds")}
+                        hint={tx("Enter the fixture lifetime in seconds.")}
+                        number
+                    />
+                </div>
+            </Section>
             <SchemaFields path="content.document.inputSchema" label={tx("输入 Schema / Input schema")} />
             <SchemaFields path="content.document.outputSchema" label={tx("输出 Schema / Output schema")} />
         </>
@@ -330,7 +352,7 @@ function LegacyDatasetRows() {
                 >
                     {(path, _index, id) => (
                         <>
-                            <Field name={`${path}.key`} label={tx("数据行 key / Row key")} />
+                            <Field name={`${path}.key`} label={tx("数据行 Key / Row key")} />
                             <DatasetValues fields={fields} path={`${path}.values`} />
                             <Button
                                 aria-expanded={repairId === id}

@@ -1,0 +1,281 @@
+import { expect, test } from "@playwright/test";
+import { consoleFixture, pageData, workspace } from "../support/mock-console";
+
+test.use({ viewport: { width: 1280, height: 800 } });
+
+const settingsUrl = `/workspaces?tab=auth-credentials&workspaceId=${workspace.id}`;
+
+test("console page containers are invisible in both themes", async ({ page }) => {
+    await consoleFixture(page);
+    await page.route(`**/workspaces/${workspace.id}/quality/dashboard?*`, (route) =>
+        route.fulfill({
+            json: {
+                data: {
+                    days: 30,
+                    startDay: "2026-01-01",
+                    asOf: "2026-01-30T10:00:00Z",
+                    runs: { total: 0, finished: 0, passed: 0, failed: 0, unstable: 0 },
+                    manual: { total: 0, passed: 0, failed: 0, blocked: 0 },
+                    defects: { total: 0, open: 0, inProgress: 0, readyForRetest: 0, closed: 0 },
+                    requirements: { total: 0, linked: 0 },
+                    trend: [],
+                },
+            },
+        }),
+    );
+    const workspaceQuery = `workspaceId=${workspace.id}`;
+    const routes = [
+        "/account",
+        "/admin/users",
+        settingsUrl,
+        `/resources/datasets?${workspaceQuery}`,
+        `/resources/datasets/33333333-3333-4333-8333-333333333333?${workspaceQuery}`,
+        `/quality/dashboard?${workspaceQuery}`,
+        `/agent?${workspaceQuery}`,
+        `/reports?${workspaceQuery}`,
+        "/notifications",
+    ];
+    for (const path of routes) {
+        await page.goto(path);
+        const surface = page.locator(path === "/account" ? ".vq-account > .vq-profile" : ".vq-content-inner > .panel");
+        await expect(surface, path).toBeVisible();
+        for (const theme of ["light", "dark"]) {
+            await page.locator("html").evaluate((element, theme) => (element.dataset.theme = theme), theme);
+            await expect(surface, `${path} (${theme})`).toHaveCSS("border-width", "0px");
+            await expect(surface, `${path} (${theme})`).toHaveCSS("box-shadow", "none");
+            await expect(surface, `${path} (${theme})`).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+            await expect(surface, `${path} (${theme})`).toHaveCSS("padding", "0px");
+        }
+    }
+    await expect(page.locator(".vq-data-table")).toHaveCSS("border-width", "1px");
+});
+
+test("authentication adapters use the shared table columns and frame in both themes", async ({ page }) => {
+    await consoleFixture(page);
+    const versionId = "a0000000-0000-4000-8000-000000000001";
+    await page.route("**/auth-adapters?*", (route) =>
+        route.fulfill({
+            json: {
+                data: pageData([
+                    {
+                        versionId,
+                        configuration: {
+                            kind: "HTTP_BEARER",
+                            identityPath: `/api/${"wide-path-".repeat(18)}`,
+                            identityPointer: "/identity",
+                        },
+                        revoked: false,
+                    },
+                ]),
+            },
+        }),
+    );
+    await page.goto(settingsUrl);
+    const table = page.getByRole("table", { name: /^(Authentication adapter versions|认证适配器固定版本)$/ });
+    const row = table.locator("tbody tr");
+    await expect(row.getByRole("cell").first()).toHaveText("1");
+    await expect(row.getByRole("cell").nth(1)).toHaveText("HTTP_BEARER");
+    await expect(row.getByRole("cell")).toHaveCount(7);
+    await expect(row).toHaveCSS("height", "48px");
+    const actions = row.getByRole("cell").last();
+    const viewport = table.locator("..");
+    const frame = viewport.locator("..");
+    for (const [language, theme, actionLabel] of [
+        ["en", "light", "Actions"],
+        ["zh", "dark", "操作"],
+    ] as const) {
+        await page.evaluate(
+            ([language, theme]) => {
+                document.documentElement.dataset.theme = theme;
+                window.dispatchEvent(new StorageEvent("storage", { key: "veriq.language", newValue: language }));
+            },
+            [language, theme],
+        );
+        const currentTable = frame.getByRole("table");
+        const header = currentTable.getByRole("columnheader", { name: actionLabel, exact: true });
+        await expect(header).toBeEmpty();
+        await expect(header).toHaveCSS(
+            "background-color",
+            await header.evaluate((element) => getComputedStyle(element.previousElementSibling!).backgroundColor),
+        );
+
+        await viewport.evaluate((element) => (element.scrollLeft = 0));
+        const numberBefore = await row.getByRole("cell").first().boundingBox();
+        const typeBefore = await row.getByRole("cell").nth(1).boundingBox();
+        const actionBefore = await actions.boundingBox();
+        const box = await viewport.boundingBox();
+        const frameBox = await frame.boundingBox();
+        if (!box || !frameBox || !actionBefore || !numberBefore || !typeBefore) throw new Error("Table is incomplete");
+        expect(box.width).toBeCloseTo(frameBox.width - 2, 0);
+        expect(actionBefore.x + actionBefore.width).toBeCloseTo(box.x + box.width, 0);
+        expect(await viewport.evaluate((element) => element.scrollWidth)).toBeGreaterThan(box.width + 100);
+        await viewport.evaluate((element) => (element.scrollLeft = element.scrollWidth));
+        await expect(row.getByText(versionId)).toBeInViewport();
+        expect((await row.getByRole("cell").first().boundingBox())?.x).toBeCloseTo(numberBefore.x, 0);
+        expect((await row.getByRole("cell").nth(1).boundingBox())?.x).toBeCloseTo(typeBefore.x, 0);
+        expect((await actions.boundingBox())?.x).toBeCloseTo(actionBefore.x, 0);
+
+        const revoke = actions.getByRole("button", { name: /^(Revoke|撤销)$/ });
+        const transparent = "rgba(0, 0, 0, 0)";
+        await expect(revoke).toHaveCSS("color", theme === "light" ? "rgb(154, 36, 28)" : "rgb(255, 180, 171)");
+        await row.getByRole("cell").nth(1).hover();
+        await expect(revoke).toHaveCSS("background-color", transparent);
+        await revoke.hover();
+        await expect(revoke).not.toHaveCSS("background-color", transparent);
+    }
+});
+
+test("the header Agent stays open and reserves space from 1920 pixels", async ({ page }) => {
+    await consoleFixture(page);
+    const providerId = "b0000000-0000-4000-8000-000000000001";
+    const session = {
+        id: "b0000000-0000-4000-8000-000000000002",
+        workspaceId: workspace.id,
+        title: "Example conversation",
+        archived: false,
+        createdAt: "2026-01-01T00:00:00Z",
+    };
+    await page.route("**/agent/settings", (route) =>
+        route.fulfill({
+            json: {
+                data: {
+                    defaultProviderId: providerId,
+                    agentProviderId: null,
+                    resolvedProviderId: providerId,
+                    providerStatus: "READY",
+                },
+            },
+        }),
+    );
+    await page.route("**/agent/sessions?*", (route) =>
+        route.fulfill({
+            json: {
+                data: pageData(new URL(route.request().url()).searchParams.get("archived") === "true" ? [] : [session]),
+            },
+        }),
+    );
+    await page.route(`**/agent/sessions/${session.id}`, (route) => route.fulfill({ json: { data: session } }));
+    await page.goto(settingsUrl);
+    const trigger = page.getByRole("button", { name: "Open Agent window", exact: true });
+    const header = page.getByRole("banner");
+    const main = page.getByRole("main");
+    await expect(trigger).toBeVisible();
+    const sidebar = page.getByRole("complementary").first();
+    await expect(trigger).toHaveText("Open Agent window");
+    await expect(trigger).toHaveCSS("height", "36px");
+    await expect(trigger).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(trigger).toHaveCSS("border-top-width", "0px");
+    await expect(trigger).toHaveCSS("box-shadow", "none");
+    await expect(trigger.locator("use")).toHaveAttribute("href", /#agent-assistant$/);
+    await trigger.click();
+    const closeTrigger = page.getByRole("button", { name: "Close Agent window", exact: true });
+    await expect(closeTrigger).toHaveText("Close Agent window");
+    await expect(closeTrigger).toHaveAttribute("aria-expanded", "true");
+    await expect(closeTrigger.locator("use")).toHaveAttribute("href", /#agent-assistant$/);
+    const agent = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    await expect(agent).toHaveCSS("border-radius", "16px");
+    await expect(agent.getByRole("button", { name: /^(Full width|Minimum width)$/ })).toHaveCount(0);
+    await agent.getByRole("combobox", { name: "Choose a conversation", exact: true }).click();
+    await agent.getByRole("option", { name: session.title, exact: true }).click();
+    const composer = agent.getByRole("textbox", { name: "Message", exact: true });
+    await composer.fill("Draft stays visible");
+    const sidebarWidth = (await sidebar.boundingBox())?.width;
+    for (const width of [1280, 1919, 1920, 2048, 1920]) {
+        await page.setViewportSize({ width, height: 800 });
+        const dark = width >= 1920;
+        await page.evaluate((dark) => (document.documentElement.dataset.theme = dark ? "dark" : "light"), dark);
+        await expect(agent).toHaveCSS("background-color", dark ? "rgb(26, 34, 49)" : "rgb(255, 255, 255)");
+        const box = await agent.boundingBox();
+        const banner = await header.boundingBox();
+        const content = await main.boundingBox();
+        if (!box || !banner || !content) throw new Error("Agent panel or console layout is missing");
+        expect(box.width).toBe(450);
+        expect(box.y).toBeGreaterThan(banner.y + banner.height);
+        expect(box.x + box.width).toBeCloseTo(banner.x + banner.width - 16, 0);
+        expect(content.x + content.width).toBeCloseTo(width >= 1920 ? box.x : banner.x + banner.width, 0);
+        expect((await sidebar.boundingBox())?.width).toBe(sidebarWidth);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+        await expect(composer).toHaveValue("Draft stays visible");
+    }
+    const resize = agent.getByRole("separator", { name: "Resize Agent window", exact: true });
+    await expect(resize).toHaveAttribute("aria-valuemin", "450");
+    const reservedWidth = (await main.boundingBox())?.width;
+    const dragHeight = async (distance: number) => {
+        const grip = await resize.boundingBox();
+        if (!grip) throw new Error("The Agent height handle must be visible");
+        const x = grip.x + grip.width / 2;
+        const y = grip.y + grip.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y + distance, { steps: 5 });
+        await page.mouse.up();
+    };
+    await dragHeight(-300);
+    await expect(agent).toHaveCSS("height", "450px");
+    await dragHeight(-120);
+    await expect(agent).toHaveCSS("height", "450px");
+    expect((await main.boundingBox())?.width).toBe(reservedWidth);
+    await dragHeight(120);
+    await expect(agent).toHaveCSS("height", "570px");
+    await expect(resize).toHaveAttribute("aria-valuenow", "570");
+    await resize.press("Home");
+    await expect(agent).toHaveCSS("height", "450px");
+    await resize.press("ArrowDown");
+    await expect(agent).toHaveCSS("height", "466px");
+    await resize.press("End");
+    const stretched = await agent.boundingBox();
+    if (!stretched) throw new Error("The Agent window must remain open after resizing");
+    expect(stretched.height).toBeGreaterThan(680);
+    expect(stretched.y + stretched.height).toBeLessThanOrEqual(800);
+    expect(stretched.width).toBe(450);
+    expect((await main.boundingBox())?.width).toBe(reservedWidth);
+    await main.focus();
+    await expect(main).toBeFocused();
+    await expect(agent).toBeVisible();
+    await main.getByRole("heading", { level: 1 }).click();
+    await expect(agent).toBeVisible();
+    await expect(composer).toHaveValue("Draft stays visible");
+    await page.evaluate(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: "veriq.language", newValue: "zh" }));
+    });
+    const localized = page.getByRole("dialog", { name: "测试 Agent", exact: true });
+    await expect(localized).toBeVisible();
+    const localizedClose = page.getByRole("button", { name: "关闭 Agent 窗口", exact: true });
+    await expect(localizedClose).toHaveText("关闭 Agent 窗口");
+    await localizedClose.click();
+    await expect(localized).toHaveCount(0);
+    const localizedTrigger = page.getByRole("button", { name: "打开 Agent 窗口", exact: true });
+    await expect(localizedTrigger).toHaveAttribute("aria-expanded", "false");
+    await expect(localizedTrigger).toHaveText("打开 Agent 窗口");
+    await page.setViewportSize({ width: 1919, height: 800 });
+    await localizedTrigger.click();
+    await expect(localized).toBeVisible();
+    const localizedPicker = localized.getByRole("combobox", { name: "选择会话", exact: true });
+    await localizedPicker.click();
+    await localized.getByRole("option", { name: session.title, exact: true }).click();
+    const localizedComposer = localized.getByRole("textbox", { name: "消息", exact: true });
+    await localizedComposer.fill("Unsent draft\nSecond line");
+    await localized.locator('input[type="file"]').setInputFiles({
+        name: "draft.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("Unsent attachment"),
+    });
+    await expect(localized.getByText("draft.txt", { exact: true })).toBeVisible();
+    await main.focus();
+    await expect(localized).toHaveCount(0);
+    await expect(main).toBeFocused();
+    await localizedTrigger.click();
+    await expect(localizedPicker).toHaveValue(session.title);
+    await expect(localizedComposer).toHaveValue("Unsent draft\nSecond line");
+    await expect(localized.getByText("draft.txt", { exact: true })).toBeVisible();
+    await localizedComposer.fill("");
+    await main.getByRole("heading", { level: 1 }).click();
+    await expect(localized).toHaveCount(0);
+    await localizedTrigger.click();
+    await expect(localizedPicker).toHaveValue(session.title);
+    await expect(localizedComposer).toHaveValue("");
+    await expect(localized.getByText("draft.txt", { exact: true })).toBeVisible();
+    await localizedClose.click();
+    await localizedTrigger.click();
+    await expect(localizedPicker).toHaveValue("选择会话");
+});

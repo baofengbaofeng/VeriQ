@@ -41,11 +41,11 @@ export { AiWorkspaceView } from "./features/ai/AiPage";
 export { CloudAiAdapter } from "./features/ai/adapters";
 export { editorI18n } from "./features/resources/i18n";
 export { aiI18n } from "./features/ai/i18n";
-export { DataTable } from "./components/table-view";
+export { DataTable, Table, TableBody, TableStateCell, TableViewport } from "./components/table-view";
+export { TableActionCell, TableActionHeader } from "./components/TableActions";
 export { canExportWorkspaceTable, hasWorkspacePermission } from "./features/workspaces/workspace-access";
 export { RolePolicy } from "./features/workspaces/RolePolicy";
 import "./styles/style.css";
-import "./components/menu-focus";
 
 /**
  * A desktop host can place the shared locale Provider and native language controls inside its own window shell and

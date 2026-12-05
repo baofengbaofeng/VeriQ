@@ -1,4 +1,4 @@
-import { dialog, type BrowserWindow } from "electron";
+import { dialog, nativeTheme, type BrowserWindow } from "electron";
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { privateDirectory } from "@veriq/runtime/private-files";
@@ -8,6 +8,7 @@ import type { HostSession } from "../auth/session";
 import { withArtifactExport } from "./artifact-export";
 import { openNativeImage } from "./image-window";
 import { openNativeTrace } from "./trace-window";
+import { parseTraceViewerPreferences } from "./viewer-policy";
 
 interface ArtifactHost {
     sourceWorkbench: boolean;
@@ -74,15 +75,23 @@ export async function openArtifact(
     { sourceWorkbench, profile, confirm, client, currentHost, currentWindow }: ArtifactHost,
 ) {
     if (sourceWorkbench) throw new Error("INSTALLED_RUNTIME_REQUIRED");
-    const value = object(input, ["local", "runId", "attemptId", "artifactId", "action"]);
+    const value = object(input, ["local", "runId", "attemptId", "artifactId", "action", "preferences"]);
     if (
         typeof value.local !== "boolean" ||
         !["save", "trace", "preview"].includes(String(value.action)) ||
+        (value.preferences !== undefined && value.action !== "trace") ||
         ![value.runId, value.attemptId, value.artifactId].every(
             (id) => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id),
         )
     )
         throw new Error("IPC_PAYLOAD_INVALID");
+    const preferences =
+        value.preferences === undefined
+            ? {
+                  language: "en" as const,
+                  theme: nativeTheme.shouldUseDarkColors ? ("dark" as const) : ("light" as const),
+              }
+            : parseTraceViewerPreferences(value.preferences);
     if (
         !(await confirm(
             "原始证据可能包含业务凭证。仅在你有权限时保存或查看。 / Raw evidence may contain credentials. Continue?",
@@ -104,7 +113,7 @@ export async function openArtifact(
             }),
         );
         if (value.action === "trace") {
-            await openNativeTrace(client, result);
+            await openNativeTrace(client, result, preferences);
             return;
         }
         if (typeof result.path !== "string" || dirname(result.path) !== join(profile, "exports"))
@@ -127,7 +136,11 @@ export async function openArtifact(
         if (value.action === "trace")
             trace = async () => {
                 if (kind !== "TRACE") throw new Error("TRACE_REQUIRED");
-                await openNativeTrace(client, await client.call({ operation: "nativeTraceExport", exportId }));
+                await openNativeTrace(
+                    client,
+                    await client.call({ operation: "nativeTraceExport", exportId }),
+                    preferences,
+                );
             };
     }
     return withArtifactExport(source, async () => {

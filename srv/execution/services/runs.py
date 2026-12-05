@@ -272,6 +272,17 @@ class _RunVariant:
     browser: str
     row: dict[str, Any] | None
 
+    def matrix_coordinates(self) -> dict[str, Any]:
+        """Return the frozen variant identifiers shared by preview and execution provenance."""
+        return {
+            "suiteEntryIndex": self.axes.ordinal,
+            "caseVersionId": self.axes.case_id,
+            "datasetVersionId": self.axes.dataset_id,
+            "rowKey": self.row["key"] if self.row else None,
+            "roleKey": self.role.key,
+            "browser": self.browser,
+        }
+
     def execution(self, workspace_id: str, run_id: str, published: bool) -> ExecutionVariant:
         """Generate the execution identity and a readable source record from the same source fields.
 
@@ -279,12 +290,7 @@ class _RunVariant:
         """
         provenance = {
             "selectionIndex": self.source.selection_index,
-            "suiteEntryIndex": self.axes.ordinal,
-            "caseVersionId": self.axes.case_id,
-            "datasetVersionId": self.axes.dataset_id,
-            "rowKey": self.row["key"] if self.row else None,
-            "roleKey": self.role.key,
-            "browser": self.browser,
+            **self.matrix_coordinates(),
             "validationJobId": self.source.validation.id,
         }
         return ExecutionVariant(

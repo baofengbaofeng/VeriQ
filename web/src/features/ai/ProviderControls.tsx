@@ -1,3 +1,6 @@
+import { StatusTag } from "../../components/StatusTag";
+import { TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { ActionDialog } from "../../components/ActionDialog";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCollectionPage, useSelectedOptions } from "../../components/collection-page";
 /**
@@ -6,38 +9,58 @@ import { useCollectionPage, useSelectedOptions } from "../../components/collecti
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import * as Dialog from "@radix-ui/react-dialog";
 import type { PlatformComponents } from "@veriq/contracts";
 import { ApiError, inheritAgentFormSignal } from "../../transport/api";
 import { type Workspace } from "../workspaces/adapters";
 import icons from "../../styles/admin-icons.svg?no-inline";
-import { Button } from "../../components/Button";
+import { Button, IconButton } from "../../components/Button";
 import { FormDialog } from "../../components/FormDialog";
 import { Field } from "../../components/Field";
+import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { Select, SelectItem } from "../../components/Select";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
-import { WorkspaceTableFilters } from "../workspaces/WorkspaceTableFilters";
+import { TableFilters } from "../../components/TableFilters";
 import { useOperationFeedback } from "../../components/operation-feedback";
-import { DataTable } from "../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { CloudAiAdapter, type AiAdapter, type Generation, type Provider } from "./adapters";
 import { aiI18n } from "./i18n";
 import "./ai.css";
 
 type S = PlatformComponents["schemas"];
-const defaults: S["ProviderWrite"] = {
+const budgetFields = [
+    { name: "monthlyBudgetUsd", label: "monthly", hint: "monthlyHint", minimum: 0, maximum: 10000, step: "any" },
+    { name: "inputUsdPerMillion", label: "inputRate", hint: "inputRateHint", minimum: 0, maximum: 1000, step: "any" },
+    {
+        name: "outputUsdPerMillion",
+        label: "outputRate",
+        hint: "outputRateHint",
+        minimum: 0,
+        maximum: 1000,
+        step: "any",
+    },
+    { name: "maxOutputTokens", label: "outputLimit", hint: "outputLimitHint", minimum: 32, maximum: 8192, step: 1 },
+    { name: "maxRequestUsd", label: "requestLimit", hint: "requestLimitHint", minimum: 0, maximum: 5, step: "any" },
+] as const;
+type BudgetField = (typeof budgetFields)[number]["name"];
+type ProviderForm = Omit<S["ProviderWrite"], BudgetField | "apiKey"> & Record<BudgetField, string>;
+
+const defaults: ProviderForm = {
     name: "",
     adapter: "OPENAI_COMPATIBLE",
     baseURL: "https://api.openai.com/v1",
     model: "",
     enabled: false,
     supportsImages: false,
-    monthlyBudgetUsd: 1,
-    inputUsdPerMillion: 1,
-    outputUsdPerMillion: 2,
-    maxOutputTokens: 1024,
-    maxRequestUsd: 0.5,
+    monthlyBudgetUsd: "1",
+    inputUsdPerMillion: "1",
+    outputUsdPerMillion: "2",
+    maxOutputTokens: "1024",
+    maxRequestUsd: "0.5",
 };
+const namePattern = nonBlankTextPattern(160);
+const endpointPattern = String.raw`(?=.{1,2048}$)[Hh][Tt][Tt][Pp][Ss]?://(?:\[[0-9A-Fa-f:.]+\]|[^:@%\/\s?#\\\[\]]+)(?::[0-9]+)?(?:/(?:%[0-9A-Fa-f]{2}|[^%\s?#\\])*)?`;
+const keyPattern = nonBlankTextPattern(4096);
 /**
  * The directory and writes share the workspace cancellation signal; leaving the settings tab or unmounting the
  * desktop view also terminates the model requests owned by this mount.
@@ -162,7 +185,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
         enabled: statusFilter ? statusFilter === "true" : undefined,
     });
     const { providers, rows, refreshProviders, manage, busy, error, action, signal } = directory;
-    const [form, setForm] = useState<S["ProviderWrite"]>(defaults);
+    const [form, setForm] = useState<ProviderForm>(defaults);
     const [editing, setEditing] = useState("");
     const [apiKey, setKey] = useState("");
     const [deleteOpen, setDeleteOpen] = useState(false);
@@ -178,6 +201,9 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
         (id, qs) => adapter.provider(id, AbortSignal.any([qs, signal])),
     );
     const editingProvider = options.find((item) => item.id === editing);
+    // A saved endpoint can be redacted by the server. Keep the existing disable-only path available.
+    const redactedEndpoint =
+        !form.enabled && !apiKey && form.baseURL === "[REDACTED]" && editingProvider?.baseURL === form.baseURL;
 
     /**
      * A synchronous latch prevents the same provider from being replayed before React updates the button; closing
@@ -226,12 +252,12 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
             baseURL: provider.baseURL,
             model: provider.model,
             enabled: provider.enabled,
-            supportsImages: provider.supportsImages ?? false,
-            monthlyBudgetUsd: provider.monthlyBudgetUsd,
-            inputUsdPerMillion: provider.inputUsdPerMillion,
-            outputUsdPerMillion: provider.outputUsdPerMillion,
-            maxOutputTokens: provider.maxOutputTokens,
-            maxRequestUsd: provider.maxRequestUsd,
+            supportsImages: provider.supportsImages,
+            monthlyBudgetUsd: String(provider.monthlyBudgetUsd),
+            inputUsdPerMillion: String(provider.inputUsdPerMillion),
+            outputUsdPerMillion: String(provider.outputUsdPerMillion),
+            maxOutputTokens: String(provider.maxOutputTokens),
+            maxRequestUsd: String(provider.maxRequestUsd),
         });
 
     const selectProvider = (provider: Provider) => {
@@ -261,11 +287,6 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
             <p>{t("estimate")}</p>
             {!manage && <p>{tx("Provider configuration is read-only.")}</p>}
             {(error || providers.error) && <p role="alert">{error || providers.error?.message}</p>}
-            {providers.isPending && (
-                <p role="status" className="vq-table-loading">
-                    {t("loading")}
-                </p>
-            )}
             {providers.error && (
                 <button type="button" onClick={() => void refreshProviders()}>
                     {tx("Retry")}
@@ -275,6 +296,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
             {manage && (
                 <FormDialog
                     open={formOpen}
+                    size="wide"
                     onOpenChange={(open) => {
                         setFormOpen(open);
                         if (!open) setKey("");
@@ -286,14 +308,40 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                     initialFocus={firstField}
                 >
                     <div className="vq-ai vq-ai-provider-dialog">
-                        <section className="vq-ai-form">
+                        <form
+                            className="vq-ai-form"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                void action(async () => {
+                                    const provider = await adapter.save(
+                                        {
+                                            ...form,
+                                            monthlyBudgetUsd: Number(form.monthlyBudgetUsd),
+                                            inputUsdPerMillion: Number(form.inputUsdPerMillion),
+                                            outputUsdPerMillion: Number(form.outputUsdPerMillion),
+                                            maxOutputTokens: Number(form.maxOutputTokens),
+                                            maxRequestUsd: Number(form.maxRequestUsd),
+                                            ...(apiKey ? { apiKey } : {}),
+                                        },
+                                        editing || undefined,
+                                        signal,
+                                    );
+                                    if (signal.aborted) return;
+                                    setKey("");
+                                    setEditing(provider.id);
+                                    applyProvider(provider);
+                                    await refreshProviders();
+                                }, t("providerSaved"));
+                            }}
+                        >
                             <fieldset className="vq-ai-form-row" disabled={busy}>
                                 <h4>{t("connection")}</h4>
                                 <Field label={t("name")} hint={t("providerNameHint")} required>
                                     <input
                                         ref={firstField}
                                         required
-                                        aria-required="true"
+                                        pattern={namePattern}
                                         value={form.name}
                                         onChange={(e) => setForm({ ...form, name: e.target.value })}
                                     />
@@ -314,22 +362,31 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                 </Field>
                                 <Field label={t("endpoint")} hint={t("endpointHint")} required>
                                     <input
-                                        aria-required="true"
+                                        required
+                                        type={redactedEndpoint ? "text" : "url"}
+                                        pattern={redactedEndpoint ? undefined : endpointPattern}
                                         value={form.baseURL}
                                         onChange={(e) => setForm({ ...form, baseURL: e.target.value })}
                                     />
                                 </Field>
                                 <Field label={t("model")} hint={t("modelHint")} required>
                                     <input
-                                        aria-required="true"
+                                        required
+                                        pattern={namePattern}
                                         value={form.model}
                                         onChange={(e) => setForm({ ...form, model: e.target.value })}
                                     />
                                 </Field>
-                                <Field label={t("key")} hint={t("keyHint")}>
+                                <Field
+                                    label={t("key")}
+                                    hint={t(editing ? "keyHint" : "newKeyHint")}
+                                    required={!editing}
+                                >
                                     <input
                                         type="password"
                                         autoComplete="new-password"
+                                        required={!editing}
+                                        pattern={keyPattern}
                                         value={apiKey}
                                         onChange={(e) => setKey(e.target.value)}
                                     />
@@ -337,60 +394,19 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                             </fieldset>
                             <fieldset className="vq-ai-form-row" disabled={busy}>
                                 <h4>{t("budget")}</h4>
-                                <Field label={t("monthly")} hint={t("monthlyHint")} required>
-                                    <input
-                                        type="number"
-                                        aria-required="true"
-                                        min="0"
-                                        step="any"
-                                        value={form.monthlyBudgetUsd}
-                                        onChange={(e) => setForm({ ...form, monthlyBudgetUsd: Number(e.target.value) })}
-                                    />
-                                </Field>
-                                <Field label={t("inputRate")} hint={t("inputRateHint")} required>
-                                    <input
-                                        type="number"
-                                        aria-required="true"
-                                        min="0"
-                                        step="any"
-                                        value={form.inputUsdPerMillion}
-                                        onChange={(e) =>
-                                            setForm({ ...form, inputUsdPerMillion: Number(e.target.value) })
-                                        }
-                                    />
-                                </Field>
-                                <Field label={t("outputRate")} hint={t("outputRateHint")} required>
-                                    <input
-                                        type="number"
-                                        aria-required="true"
-                                        min="0"
-                                        step="any"
-                                        value={form.outputUsdPerMillion}
-                                        onChange={(e) =>
-                                            setForm({ ...form, outputUsdPerMillion: Number(e.target.value) })
-                                        }
-                                    />
-                                </Field>
-                                <Field label={t("outputLimit")} hint={t("outputLimitHint")} required>
-                                    <input
-                                        type="number"
-                                        aria-required="true"
-                                        min="0"
-                                        step="any"
-                                        value={form.maxOutputTokens}
-                                        onChange={(e) => setForm({ ...form, maxOutputTokens: Number(e.target.value) })}
-                                    />
-                                </Field>
-                                <Field label={t("requestLimit")} hint={t("requestLimitHint")} required>
-                                    <input
-                                        type="number"
-                                        aria-required="true"
-                                        min="0"
-                                        step="any"
-                                        value={form.maxRequestUsd}
-                                        onChange={(e) => setForm({ ...form, maxRequestUsd: Number(e.target.value) })}
-                                    />
-                                </Field>
+                                {budgetFields.map(({ name, label, hint, minimum, maximum, step }) => (
+                                    <Field key={name} label={t(label)} hint={t(hint)} required>
+                                        <input
+                                            type="number"
+                                            required
+                                            min={minimum}
+                                            max={maximum}
+                                            step={step}
+                                            value={form[name]}
+                                            onChange={(e) => setForm({ ...form, [name]: e.target.value })}
+                                        />
+                                    </Field>
+                                ))}
                             </fieldset>
                             <div className="vq-ai-form-row vq-ai-form-actions">
                                 <div className="vq-ai-enabled-field">
@@ -425,25 +441,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                     </span>
                                 </div>
                                 <div className="vq-ai-provider-buttons">
-                                    <Button
-                                        tone="primary"
-                                        size="regular"
-                                        disabled={busy}
-                                        onClick={() =>
-                                            void action(async () => {
-                                                const provider = await adapter.save(
-                                                    { ...form, ...(apiKey ? { apiKey } : {}) },
-                                                    editing || undefined,
-                                                    signal,
-                                                );
-                                                if (signal.aborted) return;
-                                                setKey("");
-                                                setEditing(provider.id);
-                                                applyProvider(provider);
-                                                await refreshProviders();
-                                            }, t("providerSaved"))
-                                        }
-                                    >
+                                    <Button tone="primary" size="regular" type="submit" disabled={busy}>
                                         {t("save")}
                                     </Button>
                                     {editing && editingProvider && (
@@ -469,57 +467,33 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                     )}
                                 </div>
                                 {editing && (
-                                    <Dialog.Root open={deleteOpen} onOpenChange={setDeleteOpen}>
-                                        <Dialog.Portal>
-                                            <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                                            <Dialog.Content className="vq-dialog vq-workspace-dialog">
-                                                <div className="vq-card-heading">
-                                                    <Dialog.Title>{t("remove")}</Dialog.Title>
-                                                    <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                                                        <svg
-                                                            aria-hidden="true"
-                                                            width="16"
-                                                            height="16"
-                                                            viewBox="0 0 16 16"
-                                                        >
-                                                            <path
-                                                                d="m4 4 8 8m0-8-8 8"
-                                                                stroke="currentColor"
-                                                                strokeWidth="1.5"
-                                                            />
-                                                        </svg>
-                                                    </Dialog.Close>
-                                                </div>
-                                                <Dialog.Description className="vq-workspace-key-hint">
-                                                    {t("removeHint")}
-                                                </Dialog.Description>
-                                                <div className="vq-workspace-form-actions">
-                                                    <Dialog.Close type="button" className="vq-btn-secondary">
-                                                        {tx("Cancel")}
-                                                    </Dialog.Close>
-                                                    <Button
-                                                        tone="danger"
-                                                        disabled={busy}
-                                                        onClick={() =>
-                                                            void action(async () => {
-                                                                await adapter.remove(editing, signal);
-                                                                if (signal.aborted) return;
-                                                                await refreshProviders();
-                                                                signal.throwIfAborted();
-                                                                resetForm();
-                                                                setDeleteOpen(false);
-                                                            }, t("providerDeleted"))
-                                                        }
-                                                    >
-                                                        {t("remove")}
-                                                    </Button>
-                                                </div>
-                                            </Dialog.Content>
-                                        </Dialog.Portal>
-                                    </Dialog.Root>
+                                    <ActionDialog
+                                        open={deleteOpen}
+                                        onOpenChange={setDeleteOpen}
+                                        title={t("remove")}
+                                        description={t("removeHint")}
+                                        action={
+                                            <Button
+                                                tone="danger"
+                                                disabled={busy}
+                                                onClick={() =>
+                                                    void action(async () => {
+                                                        await adapter.remove(editing, signal);
+                                                        if (signal.aborted) return;
+                                                        await refreshProviders();
+                                                        signal.throwIfAborted();
+                                                        resetForm();
+                                                        setDeleteOpen(false);
+                                                    }, t("providerDeleted"))
+                                                }
+                                            >
+                                                {t("remove")}
+                                            </Button>
+                                        }
+                                    />
                                 )}
                             </div>
-                        </section>
+                        </form>
                     </div>
                 </FormDialog>
             )}
@@ -567,7 +541,7 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                         { label: t("budget"), value: providerBudget },
                     ]}
                     beforeDownload={
-                        <WorkspaceTableFilters
+                        <TableFilters
                             filters={[
                                 {
                                     label: t("adapter"),
@@ -605,8 +579,8 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                     }
                 >
                     {!providers.isError && (
-                        <div className="table-scroll">
-                            <table className="vq-user-table vq-ai-provider-table" aria-label={t("provider")}>
+                        <TableViewport>
+                            <Table appearance="standard" className="vq-ai-provider-table" aria-label={t("provider")}>
                                 <thead>
                                     <tr>
                                         <th>{t("name")}</th>
@@ -615,23 +589,23 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                         <th>{t("endpoint")}</th>
                                         <th>{t("status")}</th>
                                         <th>{t("budget")}</th>
-                                        {manage && (
-                                            <th className="vq-ai-provider-edit-column">
-                                                <span className="vq-ai-provider-edit-label">{t("editProvider")}</span>
-                                            </th>
-                                        )}
+                                        {manage && <TableActionHeader className="vq-ai-provider-edit-column" />}
                                     </tr>
                                 </thead>
-                                <tbody>
+                                <TableBody
+                                    columns={manage ? 7 : 6}
+                                    loading={providers.isFetching && !rows.length}
+                                    loadingLabel={t("loading")}
+                                >
                                     {view.filteredCount === 0 && (
                                         <tr>
-                                            <td className="vq-table-empty" colSpan={manage ? 7 : 6}>
+                                            <TableStateCell colSpan={manage ? 7 : 6}>
                                                 {t(
                                                     providers.view.search || adapterFilter || statusFilter
                                                         ? "noMatchingProviders"
                                                         : "empty",
                                                 )}
-                                            </td>
+                                            </TableStateCell>
                                         </tr>
                                     )}
                                     {view.rows.map((provider) => (
@@ -641,19 +615,14 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                             <td>{provider.model}</td>
                                             <td>{provider.baseURL}</td>
                                             <td>
-                                                <span
-                                                    className="vq-state vq-workspace-state"
-                                                    data-tone={provider.enabled ? "success" : "neutral"}
-                                                >
+                                                <StatusTag tone={provider.enabled ? "success" : "neutral"}>
                                                     {provider.enabled ? t("enabled") : t("disabled")}
-                                                </span>
+                                                </StatusTag>
                                             </td>
                                             <td>{providerBudget(provider)}</td>
                                             {manage && (
-                                                <td className="vq-ai-provider-edit-column">
-                                                    <button
-                                                        type="button"
-                                                        className="vq-icon-button"
+                                                <TableActionCell className="vq-ai-provider-edit-column">
+                                                    <IconButton
                                                         aria-label={`${t("editProvider")} · ${provider.name}`}
                                                         title={t("editProvider")}
                                                         onClick={() => selectProvider(provider)}
@@ -661,14 +630,14 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                                         <svg aria-hidden="true" width="16" height="16">
                                                             <use href={`${icons}#settings`} />
                                                         </svg>
-                                                    </button>
-                                                </td>
+                                                    </IconButton>
+                                                </TableActionCell>
                                             )}
                                         </tr>
                                     ))}
-                                </tbody>
-                            </table>
-                        </div>
+                                </TableBody>
+                            </Table>
+                        </TableViewport>
                     )}
                 </DataTable>
             </section>

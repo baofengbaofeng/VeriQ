@@ -4,6 +4,7 @@
  */
 import { useLayoutEffect, useRef, useState } from "react";
 import { useAppLocale } from "../../../i18n/locale";
+import { Button } from "../../../components/Button";
 import {
     authorizeWorkspaceForm,
     formLabel,
@@ -49,7 +50,7 @@ export function CapabilityCard({
             </p>
         );
     }
-    async function open() {
+    async function open(trigger: HTMLButtonElement) {
         if (pending.current || signal.aborted) return;
         const controller = new AbortController();
         pending.current = controller;
@@ -60,9 +61,14 @@ export function CapabilityCard({
             const current = await authorizeWorkspaceForm(card, workspaceId, active, () => authorize(active));
             if (!current || active.aborted || !launcher.supports(current)) return;
             const ref = { workspaceId, sessionId, turnId, capability: card.capability };
-            launcher.open(ref, signal, () => {
-                if (!signal.aborted) onClose?.();
-            });
+            launcher.open(
+                ref,
+                signal,
+                () => {
+                    if (!signal.aborted) onClose?.();
+                },
+                trigger,
+            );
         } catch {
             if (!active.aborted) setFailed(true);
         } finally {
@@ -71,10 +77,10 @@ export function CapabilityCard({
         }
     }
     return (
-        <div>
-            <button type="button" disabled={busy} onClick={() => void open()}>
+        <div className="vq-agent-form-action">
+            <Button tone="secondary" size="regular" disabled={busy} onClick={(event) => void open(event.currentTarget)}>
                 {label}
-            </button>
+            </Button>
             {failed && (
                 <p role="alert">
                     {language === "zh"

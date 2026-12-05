@@ -7,8 +7,9 @@ import { type ResourceDocumentV1 } from "@veriq/contracts";
 import { Section } from "@veriq/ui";
 import { Field } from "../../components";
 import { type ResourceAdapter, type Resource } from "./adapters";
-import { MonacoDiff } from "./Monaco";
+import { SourceDiff } from "../../components/SourceEditor";
 import { SearchCombobox } from "../../components/SearchCombobox";
+import { usePagedOptions } from "../../components/PagedSearchCombobox";
 import { useEditorTranslationOptions } from "./i18n";
 import { GeneratedSources } from "./GeneratedSources";
 import { pretty } from "./editor-support";
@@ -41,31 +42,14 @@ export function VersionHistory({
     }, [resource.latestVersionId, versionId]);
     const baseId = useId(),
         compareId = useId();
-    const [versionSearch, setVersionSearch] = useState("");
-    const [versionQuery, setVersionQuery] = useState({ search: "", pages: 1 });
-    const searchingVersions = versionSearch.trim() !== versionQuery.search;
-    useEffect(() => {
-        if (!searchingVersions) return;
-        const timer = setTimeout(() => setVersionQuery({ search: versionSearch.trim(), pages: 1 }), 250);
-        return () => clearTimeout(timer);
-    }, [versionSearch, searchingVersions]);
-    const versionBatches = useQueries({
-        queries: Array.from({ length: versionQuery.pages }, (_, index) => {
-            const params = { page: index + 1, size: 100, q: versionQuery.search || undefined, resourceId: resource.id };
-            return {
-                queryKey: ["workspace", workspaceId, "history-version-options", resource.id, params],
-                queryFn: ({ signal: qs }: { signal: AbortSignal }) =>
-                    adapter.versionOptions(params, AbortSignal.any([signal, qs])),
-            };
-        }),
+    const versions = usePagedOptions({
+        queryKey: ["workspace", workspaceId, "history-version-options", resource.id],
+        read: (params, signal) => adapter.versionOptions({ ...params, resourceId: resource.id }, signal),
+        rowId: (item) => item.id,
+        signal,
     });
-    const versions = versionBatches[0]!;
-    const versionBusy = searchingVersions || versionBatches.some((batch) => batch.isFetching);
-    const versionError = versionBatches.find((batch) => batch.error)?.error;
-    const resetVersionSearch = () => {
-        setVersionSearch("");
-        setVersionQuery({ search: "", pages: 1 });
-    };
+    const versionBusy = versions.busy;
+    const versionError = versions.error;
     const selectedIds = [...new Set([versionId, other === "draft" ? "" : other].filter(Boolean))];
     const details = useQueries({
         queries: selectedIds.map((id) => ({
@@ -78,9 +62,7 @@ export function VersionHistory({
     const compared = other === "draft" ? content : details[selectedIds.indexOf(other)]?.data?.content;
     const originalText = useMemo(() => (selected ? pretty(selected.content) : ""), [selected]);
     const comparedText = useMemo(() => (selected && compared ? pretty(compared) : ""), [selected, compared]);
-    const versionOptions = [
-        ...new Map(versionBatches.flatMap((batch) => batch.data?.items ?? []).map((item) => [item.id, item])).values(),
-    ];
+    const versionOptions = versions.searching ? [] : versions.rows;
     const items = [...versionOptions];
     const versionNumber = (id: string) => items.find((item) => item.id === id)?.versionNo ?? "…";
     for (const { data } of details) {
@@ -98,20 +80,15 @@ export function VersionHistory({
     return (
         <>
             <Section title={t("versions")}>
-                {versions.isPending && <p role="status">{t("loading")}</p>}
+                {versionBusy && !items.length && <p role="status">{t("loading")}</p>}
                 {details.map(
                     (query, i) =>
                         query.error && (
                             <ErrorState key={selectedIds[i]} error={query.error} retry={() => void query.refetch()} />
                         ),
                 )}
-                {versionError && (
-                    <ErrorState
-                        error={versionError}
-                        retry={() => void Promise.all(versionBatches.map((batch) => batch.refetch()))}
-                    />
-                )}
-                {!items.length && versions.isSuccess && <p>{tx("尚无发布版本 / No published versions.")}</p>}
+                {versionError && <ErrorState error={versionError} retry={versions.retry} />}
+                {!items.length && !versionBusy && !versionError && <p>{tx("尚无发布版本 / No published versions.")}</p>}
                 {!!items.length && (
                     <>
                         <div className="vq-version-comparison">
@@ -151,29 +128,18 @@ export function VersionHistory({
                                                 label: `v${item.versionNo} · ${item.id}`,
                                             })),
                                         ]}
-                                        search={versionSearch}
-                                        onSearch={setVersionSearch}
-                                        onReset={resetVersionSearch}
+                                        search={versions.search}
+                                        onSearch={versions.setSearch}
+                                        onReset={versions.reset}
                                         onChange={picker.change}
-                                        more={versionQuery.pages < (versions.data?.totalPages ?? 0)}
-                                        less={versionQuery.pages > 1}
-                                        onMore={() =>
-                                            setVersionQuery((current) => ({ ...current, pages: current.pages + 1 }))
-                                        }
-                                        onLess={() =>
-                                            setVersionQuery((current) => ({ ...current, pages: current.pages - 1 }))
-                                        }
+                                        more={versions.more}
+                                        less={versions.less}
+                                        onMore={versions.loadMore}
+                                        onLess={versions.loadLess}
                                         busy={versionBusy}
                                         error={versionError}
                                         errorContent={
-                                            versionError && (
-                                                <ErrorState
-                                                    error={versionError}
-                                                    retry={() =>
-                                                        void Promise.all(versionBatches.map((batch) => batch.refetch()))
-                                                    }
-                                                />
-                                            )
+                                            versionError && <ErrorState error={versionError} retry={versions.retry} />
                                         }
                                         placeholder={tx("Search versions")}
                                         toggleLabel={picker.label}
@@ -183,7 +149,7 @@ export function VersionHistory({
                                 </Field>
                             ))}
                         </div>
-                        {selected && compared && <MonacoDiff original={originalText} modified={comparedText} />}
+                        {selected && compared && <SourceDiff original={originalText} modified={comparedText} />}
                     </>
                 )}
             </Section>

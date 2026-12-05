@@ -1,5 +1,5 @@
 import { useAppLocale } from "../../i18n/locale";
-import { useContext, useMemo } from "react";
+import { useCallback, useContext, useMemo } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { type ResourceKind } from "@veriq/contracts";
@@ -10,7 +10,7 @@ import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceD
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { CloudResourceAdapter } from "./adapters";
 import { resourceDetailHref } from "./resource-routes";
-import { restoreDatasetListPosition } from "./datasets/dataset-routes";
+import { restoreDatasetListPosition, type DatasetListPosition } from "./datasets/dataset-routes";
 import { useEditorTranslationOptions } from "./i18n";
 import { ResourceWorkspaceView } from "./ResourceWorkspaceView";
 import { resourceTitle } from "./editor-support";
@@ -62,8 +62,22 @@ function CloudWorkspace({
     const adapter = useMemo(() => new CloudResourceAdapter(workspace.id), [workspace.id]),
         { signal } = useWorkspace(),
         navigate = useNavigate(),
-        { state } = useLocation();
-    const datasets = !!fixedKind;
+        { pathname, search, hash, state } = useLocation();
+    const rememberListPosition = useCallback(
+        (position: DatasetListPosition) => {
+            const previous = restoreDatasetListPosition(state, position.workspaceId);
+            if (
+                (previous?.search ?? "") === position.search &&
+                (previous?.status ?? "") === position.status &&
+                (previous?.page ?? 1) === position.page &&
+                (previous?.pageSize ?? 25) === position.pageSize
+            )
+                return;
+            // The list's history entry is also needed when Back bypasses the detail page's breadcrumb.
+            void navigate({ pathname, search, hash }, { replace: true, state: position, preventScrollReset: true });
+        },
+        [hash, navigate, pathname, search, state],
+    );
     return (
         <ResourceWorkspaceView
             workspace={workspace}
@@ -72,11 +86,12 @@ function CloudWorkspace({
             fixedKind={fixedKind}
             library={library}
             webConsole
-            datasetPosition={datasets ? restoreDatasetListPosition(state, workspace.id) : undefined}
+            datasetPosition={fixedKind ? restoreDatasetListPosition(state, workspace.id) : undefined}
+            onListPositionChange={fixedKind ? rememberListPosition : undefined}
             openDataset={
-                datasets
+                fixedKind
                     ? (id, position) =>
-                          void navigate(resourceDetailHref(fixedKind!, workspace.id, id), {
+                          void navigate(resourceDetailHref(fixedKind, workspace.id, id), {
                               state: position,
                           })
                     : undefined

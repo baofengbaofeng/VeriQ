@@ -4,31 +4,55 @@ Access barriers are revalidated on read.
 """
 
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Any
 
-from django.db.models import CharField, F, Func, Q, QuerySet, Value
-from django.db.models.functions import Collate, Lower
+from django.db.models import (
+    BigIntegerField,
+    Case,
+    CharField,
+    F,
+    Func,
+    Q,
+    QuerySet,
+    Sum,
+    Value,
+    When,
+)
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast, Collate, Lower, TruncDay, TruncHour, TruncMonth
 from django.db.models.lookups import Contains
 from rest_framework import serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from srv.accounts.auth.authorization import Permission
+from srv.accounts.models import EmployeeRow
+from srv.agent.models import AgentSessionRow, AgentTaskRow
 from srv.ai.models import AiGenerationRow, AiProviderRow
 from srv.ai.services.ai import AGENT_PURPOSE, generation_representation
 from srv.ai.services.ai_endpoints import endpoint_allowed
 from srv.ai.services.provider_orm import enabled_model_provider
 from srv.config.settings import Settings
+from srv.core.clock import stamp
 from srv.core.problem import Problem
+from srv.execution.models import RunRow
+from srv.persistence.django_orm import database_utc
 from srv.resources.models import ResourceVersionRow
 from srv.resources.native_drafts import create_draft_resource, update_draft_resource
 from srv.resources.services.resource import asset_references
-from srv.transport.native_control import DjangoQueryArguments, NativeAPIView, native_state
+from srv.transport.native_control import (
+    DjangoQueryArguments,
+    NativeAPIView,
+    native_employee,
+    native_state,
+)
 from srv.transport.pagination import Page, enums
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.models import WorkspaceRow
 from srv.workspaces.native_access import authorize_workspace, record_workspace_audit
 
+_PERIODS = {"ALL", "12M", "30D", "7D", "24H"}
 _STATUSES = {"RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"}
 
 
@@ -55,10 +79,90 @@ def _record_response(row: AiGenerationRow, *, reveal: bool) -> dict[str, Any]:
     )
 
 
-class GenerationHistory(NativeAPIView):
-    """Read ordinary generation history for the current workspace.
+def _visible_history(
+    alias: str, workspace_id: str, employee: str
+) -> tuple[QuerySet[AiGenerationRow], QuerySet[AgentTaskRow]]:
+    """Share workspace and private task ownership filters across the list and usage reads."""
+    sessions = AgentSessionRow.objects.using(alias).filter(
+        workspace_id=workspace_id, user_id=employee
+    )
+    runs = RunRow.objects.using(alias).filter(workspace_id=workspace_id)
+    tasks = AgentTaskRow.objects.using(alias).filter(
+        session_id__in=sessions.values("business_id"),
+        run_id__in=runs.values("business_id"),
+        has_analysis_attempt_id=True,
+    )
+    query = (
+        AiGenerationRow.objects.using(alias)
+        .filter(workspace_id=workspace_id)
+        .filter(
+            ~Q(purpose=AGENT_PURPOSE)
+            | (
+                Q(
+                    purpose=AGENT_PURPOSE,
+                    actor_id=employee,
+                    business_id__in=tasks.values("analysis_attempt_id"),
+                )
+                & ~Q(data__has_key="metadataExpiredAt")
+            )
+        )
+    )
+    return query, tasks
 
-    Private sessions stay behind their own authorized entry points.
+
+def _period(args: DjangoQueryArguments) -> str:
+    return next(iter(enums(args, "period", _PERIODS)), "ALL")
+
+
+def _month_starts(current: datetime, months: int) -> list[datetime]:
+    ending = current.year * 12 + current.month - 1
+    return [
+        datetime(index // 12, index % 12 + 1, 1) for index in range(ending - months + 1, ending + 1)
+    ]
+
+
+def _usage_buckets(period: str, observed: datetime) -> list[datetime]:
+    """Include the current UTC bucket and use calendar months for the 12-month window."""
+    if period == "12M":
+        return _month_starts(observed, 12)
+    hour = observed.replace(minute=0, second=0, microsecond=0)
+    if period == "24H":
+        return [hour - timedelta(hours=offset) for offset in reversed(range(24))]
+    day = hour.replace(hour=0)
+    return [day - timedelta(days=offset) for offset in reversed(range(7 if period == "7D" else 30))]
+
+
+def _filter_history(
+    query: QuerySet[AiGenerationRow], args: DjangoQueryArguments, search: str
+) -> QuerySet[AiGenerationRow]:
+    statuses = enums(args, "status", _STATUSES)
+    if statuses:
+        query = query.filter(status__in=statuses)
+    if search:
+        collation = "utf8mb4_0900_as_cs"
+        needle = Lower(Collate(Value(search), collation))
+        instant = Func(
+            F("created_at"),
+            Value("%Y-%m-%dT%H:%i:%s.%fZ"),
+            function="DATE_FORMAT",
+            output_field=CharField(),
+        )
+        purpose = Case(
+            When(purpose=AGENT_PURPOSE, then=Value("FAILURE_ANALYSIS")),
+            default=F("purpose"),
+        )
+        query = query.filter(
+            Q(Contains(Lower(Collate(purpose, collation)), needle))
+            | Q(Contains(Lower(Collate(F("status"), collation)), needle))
+            | Q(Contains(Lower(Collate(instant, collation)), needle))
+        )
+    return query
+
+
+class GenerationHistory(NativeAPIView):
+    """Read workspace generation history and billing metadata for the employee's own analysis tasks.
+
+    Private conversation turns and task analysis output stay behind their own authorized entry points.
     """
 
     configuration: Settings | None = None
@@ -69,41 +173,55 @@ class GenerationHistory(NativeAPIView):
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
-        statuses = enums(args, "status", _STATUSES)
         alias = native_state(request).alias
         query = _generations(alias, workspace_id)
+        task_ids: dict[str, str] = {}
         if item_id is not None:
             rows = [_generation(query, item_id)]
             total = 1
         else:
-            if statuses:
-                query = query.filter(status__in=statuses)
-            if page.q:
-                collation = "utf8mb4_0900_as_cs"
-                needle = Lower(Collate(Value(page.q), collation))
-                instant = Func(
-                    F("created_at"),
-                    Value("%Y-%m-%dT%H:%i:%s.%fZ"),
-                    function="DATE_FORMAT",
-                    output_field=CharField(),
-                )
+            query, tasks = _visible_history(
+                alias, workspace_id, native_employee(request).business_id
+            )
+            query = _filter_history(query, args, page.q)
+            period = _period(args)
+            if period != "ALL":
+                observed = database_utc(alias)
                 query = query.filter(
-                    Q(Contains(Lower(Collate(F("purpose"), collation)), needle))
-                    | Q(Contains(Lower(Collate(F("status"), collation)), needle))
-                    | Q(Contains(Lower(Collate(instant, collation)), needle))
+                    created_at__gte=_usage_buckets(period, observed)[0], created_at__lte=observed
                 )
             total = query.count()
             offset = (page.page - 1) * page.size
             if offset >= total:
                 return Response(page.result([], total))
             rows = list(query.order_by("business_id")[offset : offset + page.size])
+            task_ids = dict(
+                tasks.filter(
+                    analysis_attempt_id__in=[
+                        row.business_id for row in rows if row.purpose == AGENT_PURPOSE
+                    ]
+                ).values_list("analysis_attempt_id", "business_id")
+            )
+        actors = dict(
+            EmployeeRow.objects.using(alias)
+            .filter(
+                business_id__in={
+                    row.actor_id
+                    for row in rows
+                    if row.purpose != AGENT_PURPOSE and not row.data.get("metadataExpiredAt")
+                }
+            )
+            .values_list("business_id", "display_name")
+        )
         providers = {
             row.business_id: row
             for row in AiProviderRow.objects.using(alias)
             .filter(
                 workspace_id=workspace_id,
                 business_id__in={
-                    row.provider_id for row in rows if not row.data.get("metadataExpiredAt")
+                    row.provider_id
+                    for row in rows
+                    if row.purpose != AGENT_PURPOSE and not row.data.get("metadataExpiredAt")
                 },
                 enabled=True,
                 deleted=False,
@@ -118,8 +236,69 @@ class GenerationHistory(NativeAPIView):
                 and provider.revision == row.data.get("providerRevision")
                 and endpoint_allowed(self.configuration, provider.config.get("baseURL"))
             )
-            payload.append(_record_response(row, reveal=reveal))
+            item = _record_response(row, reveal=reveal)
+            if task_id := task_ids.get(row.business_id):
+                item.update(purpose="FAILURE_ANALYSIS", taskId=task_id)
+            elif row.purpose != AGENT_PURPOSE and not row.data.get("metadataExpiredAt"):
+                item["actorId"] = row.actor_id
+                if name := actors.get(row.actor_id):
+                    item["actorName"] = name
+            payload.append(item)
         return Response(payload[0] if item_id is not None else page.result(payload, total))
+
+
+class GenerationUsage(NativeAPIView):
+    """Sum known costs and token usage for the same visible history, without pagination."""
+
+    lock_installation_on_read = True
+
+    def get(self, request: Request, workspace_id: str) -> Response:
+        authorize_workspace(request, workspace_id, Permission.VIEW)
+        alias = native_state(request).alias
+        args = DjangoQueryArguments(request.query_params)
+        period = _period(args)
+        observed = database_utc(alias)
+        query, _ = _visible_history(alias, workspace_id, native_employee(request).business_id)
+        query = _filter_history(query, args, Page.read(args).q).filter(created_at__lte=observed)
+        buckets = [] if period == "ALL" else _usage_buckets(period, observed)
+        if buckets:
+            query = query.filter(created_at__gte=buckets[0])
+        truncate = (
+            TruncMonth if period in {"ALL", "12M"} else TruncHour if period == "24H" else TruncDay
+        )
+        values = {
+            row["bucket"]: row
+            for row in query.order_by()
+            .annotate(bucket=truncate("created_at"))
+            .values("bucket")
+            .annotate(
+                known_cost=Sum("cost_micros", filter=Q(has_cost_micros=True), default=0),
+                input_tokens=Sum(
+                    Cast(KeyTextTransform("inputTokens", "data"), BigIntegerField()), default=0
+                ),
+                output_tokens=Sum(
+                    Cast(KeyTextTransform("outputTokens", "data"), BigIntegerField()), default=0
+                ),
+            )
+        }
+        if period == "ALL":
+            first = min(values, default=observed)
+            months = (observed.year - first.year) * 12 + observed.month - first.month + 1
+            buckets = _month_starts(observed, months)
+        return Response(
+            {
+                "period": period,
+                "points": [
+                    {
+                        "at": stamp(bucket),
+                        "costUsd": values.get(bucket, {}).get("known_cost", 0) / 1_000_000,
+                        "inputTokens": int(values.get(bucket, {}).get("input_tokens", 0)),
+                        "outputTokens": int(values.get(bucket, {}).get("output_tokens", 0)),
+                    }
+                    for bucket in buckets
+                ],
+            }
+        )
 
 
 class _Review(RequestSerializer[dict[str, Any]]):
@@ -246,6 +425,7 @@ def ai_history_views(settings: Settings) -> dict[tuple[str, str], Callable[..., 
     return {
         ("ai-generations", "GET"): view,
         ("ai-generation", "GET"): view,
+        ("ai-generation-usage", "GET"): GenerationUsage.as_view(),
         ("ai-cancel", "POST"): GenerationCancel.as_view(configuration=settings),
         ("ai-review", "POST"): GenerationReview.as_view(configuration=settings),
     }

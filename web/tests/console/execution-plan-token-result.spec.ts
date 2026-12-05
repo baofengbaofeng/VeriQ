@@ -51,7 +51,7 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
         "data-test-dialog",
         "creation",
     );
-    await acknowledgeOperation(page, "Service account created.");
+    await acknowledgeOperation(page, "Service account created");
     await expect(accountDialog).toHaveCount(0);
     await page.getByRole("tab", { name: "Service tokens", exact: true }).click();
     await page.getByRole("button", { name: "Issue token", exact: true }).click();
@@ -80,7 +80,7 @@ test("acknowledges enrollment token issuance and dismisses its one-time delivery
     }
     expect(confirmed).toBe(true);
     await expect(page.getByRole("region", { name: "One-time token", exact: true, includeHidden: true })).toHaveCount(0);
-    await acknowledgeOperation(page, "Service token issued.");
+    await acknowledgeOperation(page, "Service token issued");
     const secretOutput = delivery.locator("output");
     await expect(secretOutput).toBeVisible();
     const issuedSecret = (await secretOutput.textContent())?.trim() ?? "";

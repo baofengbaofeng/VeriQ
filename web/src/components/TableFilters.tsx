@@ -1,18 +1,18 @@
 /**
- * The member and invitation tables group filters into one keyboard menu, while the business page still owns the
+ * Tables group filters into one keyboard menu, while the caller owns the
  * selected conditions, query scope, and page-reset behavior.
  */
 import { useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import icons from "../../styles/admin-icons.svg?no-inline";
-import { Button } from "../../components";
-import { tx } from "../../i18n/locale";
+import icons from "../styles/admin-icons.svg?no-inline";
+import { Button } from "./Button";
+import { tx, useAppLocale } from "../i18n/locale";
 
 /**
  * Single-select and multi-select store conditions separately; the business page provides current-language labels
  * and the option values used by real queries, while the menu only presents and selects them.
  */
-type WorkspaceFilter = {
+type TableFilter = {
     label: string;
     choices: readonly (readonly [string, string])[];
 } & (
@@ -24,13 +24,8 @@ type WorkspaceFilter = {
  * One table shows only one filter group and one see-all entry; downloads are still controlled by the shared table
  * according to the current visible range and permissions, unaffected by the popup menu.
  */
-export function WorkspaceTableFilters({
-    filters,
-    onReset,
-}: {
-    filters: readonly WorkspaceFilter[];
-    onReset: () => void;
-}) {
+export function TableFilters({ filters, onReset }: { filters: readonly TableFilter[]; onReset: () => void }) {
+    useAppLocale();
     const [open, setOpen] = useState(false);
     const [section, setSection] = useState<string>();
     const trigger = useRef<HTMLButtonElement>(null);
@@ -72,7 +67,7 @@ export function WorkspaceTableFilters({
         <>
             <DropdownMenu.Root open={open} onOpenChange={updateOpen}>
                 <DropdownMenu.Trigger asChild>
-                    <Button ref={trigger} size="regular" tone="secondary" className="vq-workspace-table-tool">
+                    <Button ref={trigger} size="regular" tone="secondary" className="vq-table-filter-button">
                         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
                             <path
                                 d="M2 4.5h12M4.5 8h7M6.5 11.5h3"
@@ -90,7 +85,7 @@ export function WorkspaceTableFilters({
                         align="end"
                         sideOffset={4}
                         collisionPadding={8}
-                        className="vq-dropdown vq-workspace-table-filter-menu"
+                        className="vq-dropdown vq-table-filter-menu"
                     >
                         {filters.map((filter) => {
                             const active = section === filter.label;
@@ -112,10 +107,18 @@ export function WorkspaceTableFilters({
                     </DropdownMenu.Content>
                 </DropdownMenu.Portal>
             </DropdownMenu.Root>
-            <Button size="regular" tone="secondary" className="vq-workspace-table-tool" onClick={onReset}>
-                {tx("See all")}
-            </Button>
+            <TableResetButton onReset={onReset} />
         </>
+    );
+}
+
+/** A list with its own filters can still use the common toolbar reset. */
+export function TableResetButton({ onReset }: { onReset: () => void }) {
+    useAppLocale();
+    return (
+        <Button size="regular" tone="secondary" className="vq-table-filter-button" onClick={onReset}>
+            {tx("Table show all")}
+        </Button>
     );
 }
 
@@ -130,7 +133,7 @@ function FilterSection({
     triggerRef,
     contentRef,
 }: {
-    filter: WorkspaceFilter;
+    filter: TableFilter;
     open: boolean;
     onOpenChange: (open: boolean) => void;
     triggerRef?: Ref<HTMLDivElement>;
@@ -145,13 +148,13 @@ function FilterSection({
         <DropdownMenu.Sub open={open} onOpenChange={onOpenChange}>
             <DropdownMenu.SubTrigger
                 ref={triggerRef}
-                className="vq-dropdown-item vq-workspace-table-filter-category"
+                className="vq-dropdown-item vq-table-filter-category"
                 aria-label={filter.label}
                 aria-describedby={selected ? summaryId : undefined}
             >
                 {filter.label}
                 {selected && (
-                    <span id={summaryId} className="vq-workspace-table-filter-value">
+                    <span id={summaryId} className="vq-table-filter-value">
                         {selected}
                     </span>
                 )}
@@ -161,7 +164,7 @@ function FilterSection({
             </DropdownMenu.SubTrigger>
             <DropdownMenu.Portal>
                 <DropdownMenu.SubContent
-                    className="vq-dropdown vq-workspace-table-filter-menu"
+                    className="vq-dropdown vq-table-filter-menu"
                     ref={contentRef}
                     sideOffset={4}
                     collisionPadding={8}
@@ -177,7 +180,7 @@ function FilterSection({
  * Selecting an option keeps the popup open so multiple conditions can be combined in succession. Roles can be
  * toggled independently, while single-select groups are mutually exclusive and allow returning to all.
  */
-function FilterOptions({ filter }: { filter: WorkspaceFilter }) {
+function FilterOptions({ filter }: { filter: TableFilter }) {
     const check = (
         <DropdownMenu.ItemIndicator className="vq-dropdown-check">
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24">
@@ -198,7 +201,7 @@ function FilterOptions({ filter }: { filter: WorkspaceFilter }) {
                 }
                 onSelect={(event) => event.preventDefault()}
             >
-                {label}
+                <span title={label}>{label}</span>
                 {check}
             </DropdownMenu.CheckboxItem>
         ));
@@ -211,7 +214,7 @@ function FilterOptions({ filter }: { filter: WorkspaceFilter }) {
                     onSelect={(event) => event.preventDefault()}
                     className="vq-dropdown-item"
                 >
-                    {label}
+                    <span title={label}>{label}</span>
                     {check}
                 </DropdownMenu.RadioItem>
             ))}

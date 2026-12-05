@@ -375,7 +375,7 @@ test("filtered dataset row edits retain their original draft positions", async (
     const removal = page.getByRole("dialog", { name: "Remove row", exact: true });
     await expect(removal.getByText("row_26", { exact: true })).toBeVisible();
     await removal.getByRole("button", { name: "Remove row", exact: true }).click();
-    await expect(editor.getByText("No matching rows.", { exact: true })).toBeVisible();
+    await expect(editor.getByText("No matching rows", { exact: true })).toBeVisible();
     const saved = page.waitForResponse(
         (response) => response.url().endsWith(`${base}/${id}/draft`) && response.request().method() === "PUT",
     );
@@ -441,11 +441,12 @@ test("static dataset fields and records share aligned, compact rows", async ({ p
     const fieldNames = await fieldsTable.locator(".vq-dataset-field-name").allTextContents();
     expect(fieldNames.toSorted()).toEqual(names.toSorted());
     await expect(records.getByRole("columnheader")).toHaveText([
+        "#",
         "Row key",
         "Parent node",
         "Sibling order",
         ...fieldNames,
-        "Actions",
+        "",
     ]);
     await expect(records.getByRole("row")).toHaveCount(3);
     const parent = records.getByRole("row").nth(1);
@@ -542,10 +543,8 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     const importPanel = editor.getByRole("tabpanel", { name: "Import", exact: true });
     await importPanel.getByRole("radio", { name: "Text", exact: true }).check();
     const importText = importPanel.getByRole("textbox", { name: "Import text", exact: true });
-    const previewImport = importPanel.getByRole("button", { name: "Preview import", exact: true });
     const applyImport = importPanel.getByRole("button", { name: "Apply import", exact: true });
     await importText.fill("key,label\nbefore,Staged import");
-    await previewImport.click();
     await expect(applyImport).toBeEnabled();
     await importing.press("ArrowRight");
     await expect(versions).toBeFocused();
@@ -561,7 +560,7 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     await expect(value).toHaveValue("Unsaved draft value");
     expect(await editor.evaluate((el) => el.scrollWidth)).toBe(await editor.evaluate((el) => el.clientWidth));
     const fieldsHeading = editor.getByRole("heading", { name: "Dataset fields", exact: true });
-    await expect(fieldsHeading).toHaveCSS("font-size", "16px");
+    await expect(fieldsHeading).toHaveCSS("font-size", "12px");
     const tabBox = await sections.boundingBox();
     const fieldsBox = await fieldsHeading.boundingBox();
     if (!tabBox || !fieldsBox) throw new Error("Expected visible editor tabs and fields heading");
@@ -655,7 +654,7 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
     await acknowledgeOperation(page, /Unapplied JSON changes/u, "failed");
     await expect(compile).toBeFocused();
     await discard.click();
-    await acknowledgeOperation(page, "JSON changes discarded.");
+    await acknowledgeOperation(page, "JSON changes discarded");
     await expect(source.locator(".view-lines")).toContainText("New draft value");
     await replaceEditorJson(
         page,
@@ -670,7 +669,7 @@ test("dataset detail tabs keep both editor modes on the primary tab list", async
         }),
     );
     await apply.click();
-    await acknowledgeOperation(page, "JSON applied to the draft editor.");
+    await acknowledgeOperation(page, "JSON applied to the draft editor");
     await visual.click();
     await expect(value).toHaveValue("Applied source value");
 });
@@ -685,7 +684,7 @@ test("provider save and Agent model settings show completed write results", asyn
     const providerForm = page.getByRole("dialog", { name: "New provider", exact: true });
     await providerForm.getByRole("textbox", { name: "Name", exact: true }).fill("Feedback provider");
     await providerForm.getByRole("textbox", { name: "Model", exact: true }).fill("test-model");
-    await providerForm.getByLabel("Write-only API key", { exact: true }).fill("feedback-key-only-for-database-test");
+    await providerForm.getByLabel("Write-only API key").fill("feedback-key-only-for-database-test");
     await providerForm.getByLabel("Enabled", { exact: true }).check();
     const providerSaved = page.waitForResponse(
         (response) => response.url().endsWith("/ai/providers") && response.request().method() === "POST",
@@ -718,7 +717,7 @@ test("provider save and Agent model settings show completed write results", asyn
     await expect(filter).toBeFocused();
     await expect(
         panel.getByRole("cell", {
-            name: "No matching providers.",
+            name: "No matching providers",
             exact: true,
         }),
     ).toBeVisible();
@@ -730,7 +729,7 @@ test("provider save and Agent model settings show completed write results", asyn
     await page.keyboard.press("Escape");
     await expect(panel.getByRole("cell", { name: "Feedback provider", exact: true })).toBeVisible();
 
-    await page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true }).click();
+    await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
     await page.getByRole("button", { name: "Model settings", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "Model settings", exact: true });
     const { id } = (await provider.json()).data;
@@ -785,9 +784,10 @@ test("wide provider values scroll inside their grid section", async ({ page }) =
     const main = page.getByRole("main");
     expect(await main.evaluate((node) => node.scrollWidth)).toBe(await main.evaluate((node) => node.clientWidth));
     const edit = table.getByRole("button", { name: `Edit · ${name}`, exact: true });
-    await edit.scrollIntoViewIfNeeded();
     await expect(edit).toBeInViewport();
+    await scrollArea.evaluate((node) => (node.scrollLeft = node.scrollWidth));
     expect(await scrollArea.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+    await expect(edit).toBeInViewport();
     await edit.click();
     const editor = page.getByRole("dialog", { name: `Edit · ${name}`, exact: true });
     await expect(editor.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(name);

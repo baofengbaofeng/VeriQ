@@ -1,18 +1,5 @@
-/*
- * The global users page centers on compact filters and a directory. Fields wrap to the available width,
- * and long user profiles or row actions only widen the table's internal scroll area.
- */
-.vq-admin-user-filters {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-}
-
-.vq-admin-user-filters > .vq-btn {
-    flex: 0 0 auto;
-    margin: 0;
+.vq-admin-user-create-trigger {
+    margin-inline-start: auto;
 }
 
 .vq-admin-user-create-trigger[aria-disabled="true"] {
@@ -24,8 +11,12 @@
  * Loading, failure, and empty states all use the table area, with the error retry shown on the same line.
  * Single-line cell values keep their original text and leave view only through local scrolling.
  */
-.vq-admin-user-list {
+.panel > .vq-admin-user-list {
     min-height: 42px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
 }
 
 .vq-admin-user-query-error {
@@ -42,21 +33,25 @@
 
 .vq-admin-user-table.vq-user-table :is(th, td) {
     padding: 8px 12px;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
     white-space: nowrap;
 }
 
-.vq-admin-user-table td:last-child {
+.vq-admin-user-table :is(th, td):last-child:not(:only-child) {
     width: 1%;
+    text-align: end;
 }
 
-.vq-admin-user-table small {
-    color: var(--vq-muted);
-    font-size: inherit;
+.vq-admin-user-identity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    inline-size: max-content;
+    max-inline-size: clamp(10rem, 42vw, 25rem);
 }
 
-.vq-admin-user-table .vq-state {
-    font-size: inherit;
+.vq-admin-user-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /*
@@ -76,8 +71,13 @@
     white-space: nowrap;
 }
 
-.vq-admin-user-table .vq-admin-user-actions .vq-btn {
-    font-size: inherit;
+.vq-admin-user-table .vq-admin-user-row-action {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    min-block-size: 28px;
+    padding: 0;
 }
 
 /*
@@ -93,11 +93,6 @@
     min-width: 0;
     text-align: end;
 }
-.vq-account-session-action-label {
-    display: inline-block;
-    inline-size: 28px;
-    text-align: start;
-}
 .vq-account-sessions-table .vq-account-session-current:disabled {
     cursor: default;
 }
@@ -107,7 +102,6 @@
     min-block-size: 28px;
     margin: 0;
     padding: 0;
-    font-size: inherit;
 }
 
 .vq-account-session-read-error {
@@ -146,10 +140,6 @@
 
 .vq-admin-reset-link :is(h2, p) {
     margin: 0 0 6px;
-}
-
-.vq-admin-reset-link h2 {
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
 }
 
 .vq-admin-reset-link .vq-admin-user-actions {

@@ -78,10 +78,12 @@ async def _published(static_package, production_settings):
 @pytest.mark.parametrize(
     "path",
     (
-        "/ /login /setup /reset /reset/confirm /account /admin/users /workspaces "
+        "/ /login /setup /reset /reset/confirm /account /component-preview /admin/users /workspaces "
         "/runtimes /resources /resources/element-catalogs /resources/datasets /resources/fixtures "
         "/resources/assertion /resources/environments /resources/flows /resources/cases /resources/suites "
-        "/ai /agent /reports /notifications /execution-plans /invitations/accept /integrations/mcp/review"
+        "/resources/requirements /quality/dashboard /quality/manual-tests /quality/test-defects "
+        "/ai/settings /ai/history /agent /reports /notifications /execution-plans /invitations/accept "
+        "/integrations/mcp/review"
     ).split(),
 )
 async def test_registered_spa_refresh_and_head(published, static_package, path):
@@ -110,6 +112,34 @@ async def test_registered_spa_refresh_and_head(published, static_package, path):
     head = await client.head(path)
     assert head.status_code == 200 and head.content == b""
     assert head.headers["content-length"] == str(len(response.content))
+
+
+async def test_published_trace_viewer_scopes_documents_and_never_serves_raw_traces(
+    published, static_package
+):
+    client, _ = published
+    for name in ("index.html", "snapshot.html"):
+        relative = f"trace-viewer/{name}"
+        response = await client.get(f"/{relative}")
+        assert (
+            response.status_code == 200
+            and response.content == (static_package / relative).read_bytes()
+        )
+        assert "frame-ancestors 'self'" in response.headers["content-security-policy"]
+        assert "form-action 'none'" in response.headers["content-security-policy"]
+        assert response.headers["referrer-policy"] == "no-referrer"
+    worker = await client.get("/trace-viewer/sw.bundle.js")
+    assert worker.status_code == 200 and "javascript" in worker.headers["content-type"]
+    assert "service-worker-allowed" not in worker.headers
+    for path in (
+        "/trace-viewer/trace.zip",
+        "/trace-viewer/custom.html",
+        "/trace-viewer/snapshot/hidden-id",
+    ):
+        response = await client.get(path)
+        assert response.status_code == 404 and response.headers["content-type"].startswith(
+            "application/json"
+        )
 
 
 @pytest.mark.parametrize(
@@ -152,6 +182,7 @@ async def test_resource_detail_spa_refresh_and_head(published, static_package, d
     "path",
     (
         "/api/missing /api/v1/missing /internal/v1/missing /unknown-page /bundles /reports/missing "
+        "/component-preview/unknown /component-preview/data/unknown /ai /ai/unknown "
         "/environments /resources/assertion-templates /resources/cases/unknown "
         "/resources/datasets/nope /resources/datasets/a049693519c14fde96208d7cf7330452 "
         "/resources/datasets/a0496935-19c1-4fde-9620-8d7cf733045g "
@@ -488,7 +519,9 @@ async def test_complete_inventory_allows_public_file_absent_from_vite_graph(
         await db.close()
 
 
-async def test_declared_health_aliases_keep_canonical_outage_envelopes(published):
+async def test_declared_health_aliases_keep_canonical_outage_envelopes(
+    published, django_db_blocker
+):
     """Public health aliases must follow the existing status and checks contract.
 
     An unavailable database only degrades readiness, while process liveness still succeeds. The legacy API probe
@@ -507,7 +540,9 @@ async def test_declared_health_aliases_keep_canonical_outage_envelopes(published
     assert live.status_code == 200
     validate_api("HealthDTOEnvelope", live.json())
     assert live.json()["data"] == {"status": "ok", "checks": {"process": True}}
-    ready = await client.get("/health/ready")
+    # Allow the readiness probe to attempt the fixture's deliberately unavailable TCP endpoint.
+    with django_db_blocker.unblock():
+        ready = await client.get("/health/ready")
     assert ready.status_code == 503
     validate_api("HealthDTOEnvelope", ready.json())
     assert ready.json()["data"] == {
@@ -523,7 +558,9 @@ async def test_declared_health_aliases_keep_canonical_outage_envelopes(published
     assert (await client.get("/api/v1/health/live")).json()["data"] == {"alive": True}
 
 
-async def test_native_health_and_build_probes_work_without_audit_storage(published, monkeypatch):
+async def test_native_health_and_build_probes_work_without_audit_storage(
+    published, monkeypatch, django_db_blocker
+):
     """Verify that liveness, degraded readiness, and build-info probes are independent of operation-audit storage."""
     pytest.importorskip("MySQLdb")
     from srv.transport import native_control
@@ -536,9 +573,10 @@ async def test_native_health_and_build_probes_work_without_audit_storage(publish
     live = await client.get("/health/live", headers={"Authorization": "Bearer ignored-probe"})
     assert live.is_success and live.json()["data"] == {"status": "ok", "checks": {"process": True}}
     assert (await client.get("/api/v1/health/live")).json()["data"] == {"alive": True}
-    ready = await client.get("/health/ready")
+    with django_db_blocker.unblock():
+        ready = await client.get("/health/ready")
+        legacy = await client.get("/api/v1/health/ready")
     assert ready.status_code == 503 and ready.json()["data"]["status"] == "degraded"
-    legacy = await client.get("/api/v1/health/ready")
     assert legacy.status_code == 500 and legacy.json()["code"] == "READINESS_UNAVAILABLE"
     build = await client.get("/api/v1/build-info")
     assert build.is_success
@@ -555,6 +593,7 @@ async def test_native_health_and_build_probes_work_without_audit_storage(publish
         "/internal/v1/missing",
         "/assets/missing.js",
         "/unknown-page",
+        "/ai",
         "/environments",
         "/resources/assertion-templates",
     ],

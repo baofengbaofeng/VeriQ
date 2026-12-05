@@ -14,6 +14,7 @@ from jsonschema import ValidationError
 from srv import __version__
 from srv.config.settings import Settings
 from srv.core.validation import validate_api
+from srv.release_support import TRACE_VIEWER_DOCUMENTS
 
 # These paths correspond one by one to actual pages in main.tsx; the client's asterisk error page is not interpreted as
 # permission for arbitrary server deep links. Adding a frontend route requires updating this table and the real HTTP
@@ -27,6 +28,7 @@ SPA_PATHS = (
     "/reset",
     "/reset/confirm",
     "/account",
+    "/component-preview",
     "/admin/users",
     "/workspaces",
     "/runtimes",
@@ -38,8 +40,13 @@ SPA_PATHS = (
     "/resources/environments",
     "/resources/flows",
     "/resources/cases",
+    "/resources/requirements",
+    "/quality/manual-tests",
+    "/quality/dashboard",
+    "/quality/test-defects",
     "/resources/suites",
-    "/ai",
+    "/ai/settings",
+    "/ai/history",
     "/agent",
     "/reports",
     "/notifications",
@@ -213,8 +220,9 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
                 allowed = manifest if field in {"imports", "dynamicImports"} else published
                 if any(value not in allowed for value in values):
                     raise ValueError("Missing Vite reference")
-        # The inventory includes hidden build files for diagnostic verification, but they are not public URLs; apart
-        # from the entry, no HTML is published, and raw reports and import evidence stay within the separate storage
+        # The inventory includes hidden build files for diagnostic verification, but they are not public URLs. HTML
+        # is restricted to the console and the two bundled Trace Viewer documents. Raw reports and import evidence
+        # stay within the separate storage
         # boundary of the authenticated artifact API. The runtime allowlist is filtered from the full inventory and does
         # not gain privileges based on MIME, request Accept, or new files on disk. metadata is always projected by a
         # dedicated endpoint and cannot be read as a raw file through a static URL.
@@ -223,7 +231,7 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
             for path in published
             if not any(part.startswith(".") for part in PurePosixPath(path).parts)
         }
-        # The exact root entry is the only permitted HTML document; suffix comparison is case-insensitive and covers
+        # The entry allowlist is exact; suffix comparison is case-insensitive and covers
         # XHTML. Additional MIME aliases use the standard library mapping, so the host type table cannot turn copied
         # evidence into an active page. Compressed files are served as gzip or octet-stream, not as the underlying
         # inferred HTML MIME type. Standard HTML suffixes are still rejected explicitly rather than relying on the host
@@ -231,7 +239,7 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
         # semicolon and strips surrounding whitespace; parameters such as charset and case cannot disguise an active
         # HTML document as another type.
         for path in public:
-            if path == "index.html":
+            if path == "index.html" or path in TRACE_VIEWER_DOCUMENTS:
                 continue
             mime_type, encoding = mimetypes.guess_type(path)
             if PurePosixPath(path).suffix.lower() in {

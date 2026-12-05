@@ -1,7 +1,33 @@
-.vq-role-policy form,
 .vq-role-policy {
+    container: vq-role-policy / inline-size;
+    min-inline-size: 0;
+    padding-block-start: 12px;
+}
+
+/* Match the authentication settings layout and use the full panel width when space is limited. */
+.vq-role-policy-layout {
     display: grid;
+    grid-template-columns: minmax(180px, max-content) minmax(0, 1fr);
+    align-items: start;
+    gap: 12px 32px;
+}
+
+@container vq-role-policy (max-width: 36rem) {
+    .vq-role-policy-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.vq-role-policy-layout form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
+    margin: 0;
+}
+
+.vq-role-policy-heading {
+    margin: 0;
+    font-weight: 600;
 }
 
 .vq-role-policy-actions {
@@ -11,31 +37,26 @@
     gap: 8px;
 }
 
-.vq-role-policy-permissions {
+.vq-role-policy .vq-role-policy-permissions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     gap: 8px 16px;
-    padding: 10px;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
 }
 
 .vq-role-policy-permissions > label {
     display: flex;
     align-items: center;
     gap: 8px;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
 }
 
-.vq-role-grant-graph {
-    min-width: 0;
-    height: 320px;
-    margin-block-start: 8px;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-}
-
-.vq-role-grant-graph .react-flow__node {
-    background: var(--vq-surface, var(--vq-dropdown-surface));
-    color: var(--vq-profile-body, inherit);
-    border-color: var(--vq-border);
-    font-size: var(--vq-console-text-size, 12px);
-    line-height: 1.5;
+.vq-role-policy-permissions > label > input {
+    flex: none;
+    inline-size: auto;
 }

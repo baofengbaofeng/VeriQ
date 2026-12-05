@@ -6,6 +6,7 @@ Check context, budget reservation, and resources and billing after manual review
 import asyncio
 import json
 from copy import deepcopy
+from datetime import timedelta
 from uuid import uuid4
 
 import httpx
@@ -16,7 +17,7 @@ from test_publish import create, publish
 from employee_fixture import client, new_member, workspace
 
 from control_fixture import bind_loopback_sockets, listen_control
-from srv.persistence.django_orm import orm_alias, run_orm_transaction
+from srv.persistence.django_orm import database_utc, orm_alias, run_orm_transaction
 from srv.config.settings import Settings
 
 
@@ -688,3 +689,51 @@ async def test_search_generation_by_displayed_timestamp(site):
         for term in (entry["createdAt"], entry["createdAt"][8:14]):
             page = (await client.get(base + "/generations", params={"q": term})).json()["data"]
             assert page["total"] == 1 and page["items"][0]["id"] == entry["id"], term
+
+
+async def test_history_caller_and_usage_share_the_period_and_filter_scope(site):
+    """Compare the paginated list, complete usage totals, and the actual authenticated initiator."""
+    from srv.ai.models import AiGenerationRow
+
+    c, db = site
+    async with emulator() as model:
+        _, base, provider = await ai_setup(c, model.base_url)
+        employee = (await c.get("/api/v1/account")).json()["data"]
+        model.output = {"suggestions": ["fixture"], "basis": "fixture"}
+        generations = []
+        for _ in range(2):
+            result = await c.post(base + "/generations", json=request(provider["id"]))
+            assert result.status_code == 201, result.text
+            generations.append(result.json()["data"])
+        alias = orm_alias(db.settings)
+
+        def backdate():
+            AiGenerationRow.objects.using(alias).filter(business_id=generations[0]["id"]).update(
+                created_at=database_utc(alias) - timedelta(days=45)
+            )
+
+        await run_orm_transaction(alias, backdate)
+        for period, count in {"ALL": 2, "12M": 2, "30D": 1, "7D": 1, "24H": 1}.items():
+            params = {"period": period, "status": "SUCCEEDED", "q": "boundary_suggestion"}
+            response = await c.get(base + "/generations", params={**params, "size": 1})
+            assert response.status_code == 200, response.text
+            listing = response.json()["data"]
+            assert listing["total"] == count and len(listing["items"]) == 1
+            assert listing["items"][0]["actorId"] == employee["id"]
+            assert listing["items"][0]["actorName"] == employee["displayName"]
+            response = await c.get(base + "/generations/usage", params=params)
+            assert response.status_code == 200, response.text
+            usage = response.json()["data"]
+            assert usage["period"] == period
+            for field in ("costUsd", "inputTokens", "outputTokens"):
+                assert sum(bucket[field] for bucket in usage["points"]) == pytest.approx(
+                    generations[1][field] * count
+                )
+        rejected = await c.get(base + "/generations/usage", params={"period": "INVALID"})
+        assert rejected.status_code == 400
+        empty = await c.get(
+            base + "/generations/usage", params={"period": "7D", "status": "FAILED"}
+        )
+        assert empty.status_code == 200, empty.text
+        assert len(empty.json()["data"]["points"]) == 7
+        assert not any(bucket["inputTokens"] for bucket in empty.json()["data"]["points"])

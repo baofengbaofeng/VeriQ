@@ -1,0 +1,72 @@
+.vq-evidence-connections,
+.vq-evidence-legacy {
+    margin-block-start: 20px;
+}
+
+.vq-evidence-list-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-block-end: 8px;
+}
+
+.vq-evidence-list-heading h2 {
+    margin: 0;
+}
+
+.vq-evidence-fields {
+    min-inline-size: 0;
+    border: 0;
+    padding: 0;
+    margin: 0;
+}
+
+.vq-evidence-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vq-evidence-private-key {
+    -webkit-text-security: disc;
+}
+
+.vq-evidence-form {
+    display: grid;
+    gap: 12px;
+    margin-block: 12px;
+}
+
+.vq-evidence-repository {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+}
+
+.vq-evidence-repository legend {
+    padding-inline: 4px;
+    font-weight: 600;
+}
+
+.vq-repair-context {
+    margin-block-start: 12px;
+}
+
+.vq-repair-context :is(a, code, pre) {
+    overflow-wrap: anywhere;
+}
+
+.vq-repair-context details {
+    margin-block: 8px;
+}
+
+.vq-repair-context pre {
+    padding: 8px;
+    background: var(--vq-field);
+    white-space: pre-wrap;
+}

@@ -8252,6 +8252,1532 @@
             "required": ["id", "workspaceId", "title", "createdAt", "archived"],
             "additionalProperties": false
         },
+        "ManualExecutionState": {
+            "type": "string",
+            "enum": ["PENDING", "IN_PROGRESS", "PASSED", "FAILED", "BLOCKED"]
+        },
+        "ManualStepOutcome": {
+            "type": "string",
+            "enum": ["PASSED", "FAILED", "BLOCKED"]
+        },
+        "ManualExecutionCreate": {
+            "type": "object",
+            "properties": {
+                "requestId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "assigneeId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
+                "documentId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "caseVersionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "retestOfId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "instruction": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2000
+                            },
+                            "expected": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2000
+                            }
+                        },
+                        "required": ["instruction", "expected"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["requestId", "title", "steps"],
+            "additionalProperties": false
+        },
+        "ManualStepWrite": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                },
+                "outcome": {
+                    "$ref": "#/$defs/ManualStepOutcome"
+                },
+                "observation": {
+                    "type": "string",
+                    "maxLength": 8000
+                }
+            },
+            "required": ["revision", "outcome", "observation"],
+            "additionalProperties": false
+        },
+        "ManualExecutionComplete": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                }
+            },
+            "required": ["revision"],
+            "additionalProperties": false
+        },
+        "ManualExecutionDTO": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "assigneeId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
+                "createdAt": {
+                    "$ref": "#/$defs/Timestamp"
+                },
+                "state": {
+                    "$ref": "#/$defs/ManualExecutionState"
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "documentId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "caseVersionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "retestOfId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "number": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100
+                            },
+                            "instruction": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2000
+                            },
+                            "expected": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2000
+                            },
+                            "outcome": {
+                                "$ref": "#/$defs/ManualStepOutcome"
+                            },
+                            "observation": {
+                                "type": "string",
+                                "maxLength": 8000
+                            }
+                        },
+                        "required": ["number", "instruction", "expected"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["id", "assigneeId", "title", "state", "revision", "createdAt"],
+            "additionalProperties": false
+        },
+        "TestDefectState": {
+            "type": "string",
+            "enum": ["OPEN", "IN_PROGRESS", "READY_FOR_RETEST", "CLOSED"]
+        },
+        "TestDefectCreate": {
+            "type": "object",
+            "properties": {
+                "requestId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
+                "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                },
+                "issueKey": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "manualExecutionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "caseExecutionId": {
+                    "$ref": "#/$defs/Id"
+                }
+            },
+            "required": ["requestId", "title", "description"],
+            "oneOf": [
+                {
+                    "required": ["manualExecutionId"]
+                },
+                {
+                    "required": ["caseExecutionId"]
+                }
+            ],
+            "additionalProperties": false
+        },
+        "TestDefectUpdate": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                },
+                "state": {
+                    "$ref": "#/$defs/TestDefectState"
+                },
+                "issueKey": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "retestExecutionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "retestCaseExecutionId": {
+                    "$ref": "#/$defs/Id"
+                }
+            },
+            "required": ["revision"],
+            "minProperties": 2,
+            "not": {
+                "required": ["retestExecutionId", "retestCaseExecutionId"]
+            },
+            "additionalProperties": false
+        },
+        "TestDefectDTO": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                },
+                "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000
+                },
+                "issueKey": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "state": {
+                    "$ref": "#/$defs/TestDefectState"
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "createdAt": {
+                    "$ref": "#/$defs/Timestamp"
+                },
+                "manualExecutionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "caseExecutionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "runId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "retestExecutionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "retestCaseExecutionId": {
+                    "$ref": "#/$defs/Id"
+                }
+            },
+            "required": ["id", "title", "description", "issueKey", "state", "revision", "createdAt"],
+            "additionalProperties": false
+        },
+        "RequirementLocation": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "line": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 25000
+                        }
+                    },
+                    "required": ["line"],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "sheet": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 31
+                        },
+                        "cell": {
+                            "type": "string",
+                            "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,6}$"
+                        }
+                    },
+                    "required": ["sheet", "cell"],
+                    "additionalProperties": false
+                }
+            ]
+        },
+        "RequirementCaseLinkWrite": {
+            "type": "object",
+            "properties": {
+                "caseVersionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "location": {
+                    "$ref": "#/$defs/RequirementLocation"
+                }
+            },
+            "required": ["caseVersionId", "location"],
+            "additionalProperties": false
+        },
+        "EvidenceRepository": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "ref"],
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 512
+                },
+                "ref": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                }
+            }
+        },
+        "EvidenceLogSource": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "kind", "address"],
+            "properties": {
+                "key": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": ["LOCAL", "ELK"]
+                },
+                "address": {
+                    "type": "string",
+                    "maxLength": 4096
+                }
+            }
+        },
+        "EvidenceSourcesWrite": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["revision", "sourceRepository", "knowledgeRepository", "logSourceKey"],
+            "properties": {
+                "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "sourceRepository": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/EvidenceRepository"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "knowledgeRepository": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/EvidenceRepository"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "logSourceKey": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "maxLength": 100
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            }
+        },
+        "EvidenceSourcesDTO": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["revision", "sourceRepository", "knowledgeRepository", "logSource", "availableLogSources"],
+            "properties": {
+                "revision": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "sourceRepository": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/EvidenceRepository"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "knowledgeRepository": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/EvidenceRepository"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "logSource": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/EvidenceLogSource"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "availableLogSources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/EvidenceLogSource"
+                    },
+                    "maxItems": 100
+                }
+            }
+        },
+        "EvidenceConnectionLocalSettings": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["paths"],
+            "properties": {
+                "paths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096
+                    },
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "uniqueItems": true
+                }
+            }
+        },
+        "EvidenceConnectionElkSettings": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "indices"],
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                },
+                "indices": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                    },
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "uniqueItems": true
+                }
+            }
+        },
+        "EvidenceConnectionSshSettings": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["host", "port", "username", "paths"],
+            "properties": {
+                "host": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                },
+                "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                },
+                "username": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                },
+                "paths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096
+                    },
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "uniqueItems": true
+                }
+            }
+        },
+        "EvidenceConnectionGitSettings": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "branch", "role", "auth"],
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                },
+                "branch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                },
+                "role": {
+                    "enum": ["SOURCE", "KNOWLEDGE"]
+                },
+                "auth": {
+                    "enum": ["NONE", "HTTPS_TOKEN", "SSH_KEY"]
+                },
+                "username": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                }
+            }
+        },
+        "EvidenceConnectionWrite": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "LOCAL"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionLocalSettings"
+                        },
+                        "secret": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 16384
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "writeOnly": true
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "ELK"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionElkSettings"
+                        },
+                        "secret": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 16384
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "writeOnly": true
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "SSH"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionSshSettings"
+                        },
+                        "secret": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 16384
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "writeOnly": true
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "GIT"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionGitSettings"
+                        },
+                        "secret": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 16384
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "writeOnly": true
+                        }
+                    }
+                }
+            ]
+        },
+        "EvidenceConnectionUpdate": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings", "revision"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "LOCAL"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionLocalSettings"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "secret": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 16384
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "writeOnly": true
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings", "revision"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "ELK"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionElkSettings"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "secret": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 16384
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "writeOnly": true
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings", "revision"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "SSH"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionSshSettings"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "secret": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 16384
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "writeOnly": true
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings", "revision"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "GIT"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionGitSettings"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "secret": {
+                            "anyOf": [
+                                {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 16384
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "writeOnly": true
+                        }
+                    }
+                }
+            ]
+        },
+        "EvidenceConnectionDTO": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings", "id", "revision", "credentialConfigured"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "LOCAL"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionLocalSettings"
+                        },
+                        "id": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "credentialConfigured": {
+                            "type": "boolean"
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings", "id", "revision", "credentialConfigured"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "ELK"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionElkSettings"
+                        },
+                        "id": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "credentialConfigured": {
+                            "type": "boolean"
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings", "id", "revision", "credentialConfigured"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "SSH"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionSshSettings"
+                        },
+                        "id": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "credentialConfigured": {
+                            "type": "boolean"
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "enabled", "kind", "settings", "id", "revision", "credentialConfigured"],
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "kind": {
+                            "const": "GIT"
+                        },
+                        "settings": {
+                            "$ref": "#/$defs/EvidenceConnectionGitSettings"
+                        },
+                        "id": {
+                            "$ref": "#/$defs/Id"
+                        },
+                        "revision": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "credentialConfigured": {
+                            "type": "boolean"
+                        }
+                    }
+                }
+            ]
+        },
+        "EvidenceConnectionPageDTO": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["items", "total", "page", "size", "totalPages"],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/EvidenceConnectionDTO"
+                    },
+                    "maxItems": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            }
+        },
+        "EvidenceConnectionCheckDTO": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["status"],
+            "properties": {
+                "status": {
+                    "const": "OK"
+                },
+                "commit": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+                }
+            }
+        },
+        "SystemLogPageDTO": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["items", "total", "page", "size", "totalPages"],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["id", "eventAt", "level", "service", "message"],
+                        "properties": {
+                            "id": {
+                                "$ref": "#/$defs/Id"
+                            },
+                            "eventAt": {
+                                "$ref": "#/$defs/Timestamp"
+                            },
+                            "level": {
+                                "type": "string",
+                                "maxLength": 16
+                            },
+                            "service": {
+                                "type": "string",
+                                "maxLength": 200
+                            },
+                            "sourceName": {
+                                "type": "string",
+                                "maxLength": 200
+                            },
+                            "message": {
+                                "type": "string",
+                                "maxLength": 4096
+                            }
+                        }
+                    },
+                    "maxItems": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            }
+        },
+        "CollectSystemLogsRequest": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+        },
+        "SystemLogCollectionDTO": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["matched", "saved"],
+            "properties": {
+                "matched": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "failedSources": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "saved": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            }
+        },
+        "DefectRepairContextDTO": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "defectId",
+                "runId",
+                "sourceRepository",
+                "knowledgeRepository",
+                "logCount",
+                "suggestedActions",
+                "repositoryEvidence"
+            ],
+            "properties": {
+                "defectId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "runId": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/Id"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "sourceRepository": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/EvidenceRepository"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "knowledgeRepository": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/EvidenceRepository"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "logCount": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "repositoryEvidence": {
+                    "type": "array",
+                    "maxItems": 2,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["kind", "commit", "path", "sha256", "excerpt"],
+                        "properties": {
+                            "kind": {
+                                "type": "string",
+                                "enum": ["SOURCE", "KNOWLEDGE"]
+                            },
+                            "commit": {
+                                "type": "string",
+                                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                            },
+                            "path": {
+                                "type": "string",
+                                "const": "README.md"
+                            },
+                            "sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                            },
+                            "excerpt": {
+                                "type": "string",
+                                "maxLength": 2048
+                            }
+                        }
+                    }
+                },
+                "repositoryConfigured": {
+                    "type": "boolean"
+                },
+                "suggestedActions": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "COMPARE_FAILED_STEP",
+                            "INSPECT_CORRELATED_LOGS",
+                            "COLLECT_SYSTEM_LOGS",
+                            "CHECK_SOURCE_REF",
+                            "CHECK_KNOWLEDGE_REF",
+                            "VERIFY_WITH_RETEST"
+                        ]
+                    }
+                }
+            }
+        },
+        "QualityDashboardDTO": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["days", "startDay", "asOf", "runs", "manual", "defects", "requirements", "trend"],
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "enum": [7, 30, 90],
+                    "default": 30
+                },
+                "startDay": {
+                    "type": "string",
+                    "format": "date"
+                },
+                "asOf": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "runs": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["total", "finished", "passed", "failed", "unstable"],
+                    "properties": {
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "finished": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "passed": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "failed": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "unstable": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    }
+                },
+                "manual": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["total", "passed", "failed", "blocked"],
+                    "properties": {
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "passed": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "failed": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "blocked": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    }
+                },
+                "defects": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["total", "open", "inProgress", "readyForRetest", "closed"],
+                    "properties": {
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "open": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "inProgress": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "readyForRetest": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "closed": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    }
+                },
+                "requirements": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["total", "linked"],
+                    "properties": {
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "linked": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    }
+                },
+                "trend": {
+                    "type": "array",
+                    "minItems": 7,
+                    "maxItems": 90,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["day", "runs", "passed", "failed", "unstable"],
+                        "properties": {
+                            "day": {
+                                "type": "string",
+                                "format": "date"
+                            },
+                            "runs": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "passed": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "failed": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "unstable": {
+                                "type": "integer",
+                                "minimum": 0
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "RequirementEvidenceLink": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "outcome": {
+                    "type": "string",
+                    "maxLength": 24
+                }
+            },
+            "required": ["id", "outcome"],
+            "additionalProperties": false
+        },
+        "RequirementCaseLinkDTO": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/Id"
+                },
+                "documentId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "caseVersionId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "caseName": {
+                    "type": "string",
+                    "maxLength": 200
+                },
+                "automatedEvidence": {
+                    "$ref": "#/$defs/RequirementEvidenceLink"
+                },
+                "manualEvidence": {
+                    "$ref": "#/$defs/RequirementEvidenceLink"
+                },
+                "version": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "location": {
+                    "$ref": "#/$defs/RequirementLocation"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["LINKED", "UNCHANGED", "RETEST"]
+                }
+            },
+            "required": ["id", "documentId", "caseVersionId", "caseName", "version", "location", "status"],
+            "additionalProperties": false
+        },
+        "RequirementDocumentImport": {
+            "type": "object",
+            "properties": {
+                "requestId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "key": {
+                    "$ref": "#/$defs/Key"
+                },
+                "file": {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 180
+                        },
+                        "mediaType": {
+                            "type": "string",
+                            "enum": [
+                                "text/markdown",
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                "application/x-xmind"
+                            ]
+                        },
+                        "dataBase64": {
+                            "type": "string",
+                            "minLength": 4,
+                            "maxLength": 2796204
+                        }
+                    },
+                    "required": ["name", "mediaType", "dataBase64"],
+                    "additionalProperties": false
+                }
+            },
+            "required": ["requestId", "key", "file"],
+            "additionalProperties": false
+        },
+        "RequirementSource": {
+            "type": "object",
+            "properties": {
+                "lines": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "line": {
+                                "type": "integer",
+                                "minimum": 1
+                            },
+                            "text": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["line", "text"],
+                        "additionalProperties": false
+                    }
+                },
+                "worksheets": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "sheet": {
+                                "type": "string"
+                            },
+                            "rows": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        },
+                        "required": ["sheet", "rows"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "oneOf": [
+                {
+                    "required": ["lines"]
+                },
+                {
+                    "required": ["worksheets"]
+                }
+            ],
+            "additionalProperties": false
+        },
+        "RequirementDocumentDTO": {
+            "type": "object",
+            "properties": {
+                "documentId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "key": {
+                    "$ref": "#/$defs/Key"
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "sourceName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 180
+                },
+                "sourceFormat": {
+                    "type": "string",
+                    "enum": ["MARKDOWN", "XLSX", "DOCX", "XMIND"]
+                },
+                "sha256": {
+                    "$ref": "#/$defs/Sha256"
+                },
+                "createdAt": {
+                    "$ref": "#/$defs/Timestamp"
+                },
+                "source": {
+                    "$ref": "#/$defs/RequirementSource"
+                }
+            },
+            "required": ["documentId", "key", "revision", "sourceName", "sourceFormat", "sha256", "createdAt"],
+            "additionalProperties": false
+        },
         "AgentAttachmentMediaType": {
             "type": "string",
             "enum": ["text/plain", "text/markdown", "text/csv", "image/png", "image/jpeg"]
@@ -8685,6 +10211,38 @@
             "required": ["type", "items"],
             "additionalProperties": false
         },
+        "AgentDomain": {
+            "type": "string",
+            "enum": ["AUTO", "TEST_DESIGN", "EXECUTION_REPORT", "DEFECT_REPAIR"]
+        },
+        "AgentRouting": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["domains"],
+            "properties": {
+                "domains": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "items": {
+                        "type": "string",
+                        "enum": ["GENERAL", "TEST_DESIGN", "EXECUTION_REPORT", "DEFECT_REPAIR"]
+                    }
+                },
+                "domain": {
+                    "$ref": "#/$defs/AgentDomain"
+                },
+                "requirementDocumentId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "runId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "defectId": {
+                    "$ref": "#/$defs/Id"
+                }
+            }
+        },
         "AgentTurnSubmit": {
             "type": "object",
             "properties": {
@@ -8692,6 +10250,18 @@
                     "$ref": "#/$defs/Id"
                 },
                 "expectedProposalId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "requirementDocumentId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "domain": {
+                    "$ref": "#/$defs/AgentDomain"
+                },
+                "runId": {
+                    "$ref": "#/$defs/Id"
+                },
+                "defectId": {
                     "$ref": "#/$defs/Id"
                 },
                 "text": {
@@ -9238,6 +10808,9 @@
                 "text": {
                     "type": "string",
                     "maxLength": 8000
+                },
+                "routing": {
+                    "$ref": "#/$defs/AgentRouting"
                 },
                 "attachments": {
                     "type": "array",
@@ -10766,6 +12339,259 @@
             "required": ["data", "requestId"],
             "additionalProperties": false
         },
+        "api_ManualExecutionCreate": {
+            "$ref": "#/$defs/ManualExecutionCreate"
+        },
+        "api_ManualStepWrite": {
+            "$ref": "#/$defs/ManualStepWrite"
+        },
+        "api_ManualExecutionComplete": {
+            "$ref": "#/$defs/ManualExecutionComplete"
+        },
+        "api_ManualExecutionDTO": {
+            "$ref": "#/$defs/ManualExecutionDTO"
+        },
+        "api_TestDefectCreate": {
+            "$ref": "#/$defs/TestDefectCreate"
+        },
+        "api_TestDefectUpdate": {
+            "$ref": "#/$defs/TestDefectUpdate"
+        },
+        "api_TestDefectDTO": {
+            "$ref": "#/$defs/TestDefectDTO"
+        },
+        "api_ManualExecutionEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_ManualExecutionDTO"
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_ManualExecutionPageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "maxItems": 100,
+                            "items": {
+                                "$ref": "#/$defs/api_ManualExecutionDTO"
+                            }
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": ["items", "page", "size", "total", "totalPages"],
+                    "additionalProperties": false
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_TestDefectEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_TestDefectDTO"
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_TestDefectPageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "maxItems": 100,
+                            "items": {
+                                "$ref": "#/$defs/api_TestDefectDTO"
+                            }
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": ["items", "page", "size", "total", "totalPages"],
+                    "additionalProperties": false
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_RequirementDocumentImport": {
+            "$ref": "#/$defs/RequirementDocumentImport"
+        },
+        "api_RequirementDocumentDTO": {
+            "$ref": "#/$defs/RequirementDocumentDTO"
+        },
+        "api_RequirementCaseLinkWrite": {
+            "$ref": "#/$defs/RequirementCaseLinkWrite"
+        },
+        "api_RequirementCaseLinkDTO": {
+            "$ref": "#/$defs/RequirementCaseLinkDTO"
+        },
+        "api_RequirementCaseLinkEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_RequirementCaseLinkDTO"
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_RequirementCaseLinkPageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/api_RequirementCaseLinkDTO"
+                            },
+                            "maxItems": 100
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": ["items", "page", "size", "total", "totalPages"],
+                    "additionalProperties": false
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_RequirementDocumentEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_RequirementDocumentDTO"
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_RequirementDocumentPageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/api_RequirementDocumentDTO"
+                            },
+                            "maxItems": 100
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": ["items", "page", "size", "total", "totalPages"],
+                    "additionalProperties": false
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
         "api_AgentSessionDTOEnvelope": {
             "type": "object",
             "properties": {
@@ -10868,6 +12694,134 @@
                     },
                     "required": ["items", "page", "size", "total", "totalPages"],
                     "additionalProperties": false
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_ExecutionPlanMatrixVariant": {
+            "type": "object",
+            "properties": {
+                "suiteEntryIndex": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "caseVersionId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "datasetVersionId": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/$defs/api_Id"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "rowKey": {
+                    "type": ["string", "null"]
+                },
+                "roleKey": {
+                    "type": "string"
+                },
+                "browser": {
+                    "$ref": "#/$defs/api_Browser"
+                },
+                "compatibleRuntimeIds": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/api_Id"
+                    },
+                    "maxItems": 20
+                }
+            },
+            "required": [
+                "suiteEntryIndex",
+                "caseVersionId",
+                "datasetVersionId",
+                "rowKey",
+                "roleKey",
+                "browser",
+                "compatibleRuntimeIds"
+            ],
+            "additionalProperties": false
+        },
+        "api_ExecutionPlanMatrixPreview": {
+            "type": "object",
+            "properties": {
+                "planId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "revision": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483646
+                },
+                "suiteVersionId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "environmentVersionId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "executionLocation": {
+                    "type": "string",
+                    "enum": ["MANAGED_CLOUD", "CONNECTED_LOCAL"]
+                },
+                "engineVersion": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/api_ExecutionPlanMatrixVariant"
+                    },
+                    "maxItems": 100
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                }
+            },
+            "required": [
+                "planId",
+                "revision",
+                "suiteVersionId",
+                "environmentVersionId",
+                "executionLocation",
+                "engineVersion",
+                "items",
+                "page",
+                "size",
+                "total",
+                "totalPages"
+            ],
+            "additionalProperties": false
+        },
+        "api_ExecutionPlanMatrixPreviewEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_ExecutionPlanMatrixPreview"
                 },
                 "requestId": {
                     "$ref": "#/$defs/api_Id"
@@ -16314,6 +18268,248 @@
             },
             "required": ["run", "gateAtExecution", "gateNow", "statistics", "finishedCaseCount"],
             "additionalProperties": false
+        },
+        "api_EvidenceRepository": {
+            "$ref": "#/$defs/EvidenceRepository"
+        },
+        "api_EvidenceLogSource": {
+            "$ref": "#/$defs/EvidenceLogSource"
+        },
+        "api_EvidenceSourcesWrite": {
+            "$ref": "#/$defs/EvidenceSourcesWrite"
+        },
+        "api_EvidenceSourcesDTO": {
+            "$ref": "#/$defs/EvidenceSourcesDTO"
+        },
+        "api_SystemLogPageDTO": {
+            "$ref": "#/$defs/SystemLogPageDTO"
+        },
+        "api_CollectSystemLogsRequest": {
+            "$ref": "#/$defs/CollectSystemLogsRequest"
+        },
+        "api_SystemLogCollectionDTO": {
+            "$ref": "#/$defs/SystemLogCollectionDTO"
+        },
+        "api_EvidenceConnectionLocalSettings": {
+            "$ref": "#/$defs/EvidenceConnectionLocalSettings"
+        },
+        "api_EvidenceConnectionElkSettings": {
+            "$ref": "#/$defs/EvidenceConnectionElkSettings"
+        },
+        "api_EvidenceConnectionSshSettings": {
+            "$ref": "#/$defs/EvidenceConnectionSshSettings"
+        },
+        "api_EvidenceConnectionGitSettings": {
+            "$ref": "#/$defs/EvidenceConnectionGitSettings"
+        },
+        "api_EvidenceConnectionWrite": {
+            "$ref": "#/$defs/EvidenceConnectionWrite"
+        },
+        "api_EvidenceConnectionUpdate": {
+            "$ref": "#/$defs/EvidenceConnectionUpdate"
+        },
+        "api_EvidenceConnectionDTO": {
+            "$ref": "#/$defs/EvidenceConnectionDTO"
+        },
+        "api_EvidenceConnectionPageDTO": {
+            "$ref": "#/$defs/EvidenceConnectionPageDTO"
+        },
+        "api_EvidenceConnectionCheckDTO": {
+            "$ref": "#/$defs/EvidenceConnectionCheckDTO"
+        },
+        "api_EvidenceConnectionEnvelope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data", "requestId"],
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_EvidenceConnectionDTO"
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            }
+        },
+        "api_EvidenceConnectionPageEnvelope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data", "requestId"],
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_EvidenceConnectionPageDTO"
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            }
+        },
+        "api_EvidenceConnectionCheckEnvelope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data", "requestId"],
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_EvidenceConnectionCheckDTO"
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            }
+        },
+        "api_DefectRepairContextDTO": {
+            "$ref": "#/$defs/DefectRepairContextDTO"
+        },
+        "api_EvidenceSourcesEnvelope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data", "requestId"],
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_EvidenceSourcesDTO"
+                },
+                "requestId": {
+                    "type": "string"
+                }
+            }
+        },
+        "api_SystemLogPageEnvelope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data", "requestId"],
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_SystemLogPageDTO"
+                },
+                "requestId": {
+                    "type": "string"
+                }
+            }
+        },
+        "api_SystemLogCollectionEnvelope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data", "requestId"],
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_SystemLogCollectionDTO"
+                },
+                "requestId": {
+                    "type": "string"
+                }
+            }
+        },
+        "api_DefectRepairContextEnvelope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data", "requestId"],
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_DefectRepairContextDTO"
+                },
+                "requestId": {
+                    "type": "string"
+                }
+            }
+        },
+        "api_QualityDashboardDTO": {
+            "$ref": "#/$defs/QualityDashboardDTO"
+        },
+        "api_QualityDashboardEnvelope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["data", "requestId"],
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_QualityDashboardDTO"
+                },
+                "requestId": {
+                    "type": "string"
+                }
+            }
+        },
+        "api_RunDiagnosticEnvelope": {
+            "type": "object",
+            "required": ["data", "requestId"],
+            "additionalProperties": false,
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["items", "page", "size", "total", "totalPages"],
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/api_RunDiagnosticEntry"
+                            }
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    }
+                },
+                "requestId": {
+                    "type": "string"
+                }
+            }
+        },
+        "api_RunDiagnosticEntry": {
+            "oneOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["kind", "code", "occurrences"],
+                    "properties": {
+                        "kind": {
+                            "const": "FAILURE"
+                        },
+                        "code": {
+                            "type": "string",
+                            "maxLength": 100,
+                            "minLength": 1
+                        },
+                        "occurrences": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    }
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["kind", "caseExecutionId", "firstOutcome", "attemptCount"],
+                    "properties": {
+                        "kind": {
+                            "const": "RETRY_RECOVERY"
+                        },
+                        "caseExecutionId": {
+                            "$ref": "#/$defs/api_Id"
+                        },
+                        "firstOutcome": {
+                            "type": "string",
+                            "enum": ["FAILED", "ERROR"]
+                        },
+                        "attemptCount": {
+                            "type": "integer",
+                            "minimum": 2
+                        }
+                    }
+                }
+            ]
         },
         "api_RunReportHeaderEnvelope": {
             "type": "object",

@@ -13,7 +13,7 @@ import {
     resourceCreateForm,
     selectResourceOption,
 } from "../editor-fixture";
-import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
+import { chooseLanguage, chooseWorkspace, setConsoleTheme } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
 const menus = [
@@ -34,11 +34,11 @@ const menus = [
 test.use({ viewport: { width: 1280, height: 800 } });
 
 /**
- * A long identifier should display on one line in a narrow-screen table; after keyboard focus enters the
+ * A long identifier should display on one line in a constrained table container; after keyboard focus enters the
  * truncated identifier the full text is readable, and table scrolling does not scroll the whole admin console.
  */
 test("long resource values stay in the table and reveal on keyboard focus", async ({ page }) => {
-    await page.setViewportSize({ width: 480, height: 900 });
+    await page.setViewportSize({ width: 1280, height: 900 });
     await installed(page);
     const { workspaceId, headers } = await editorScope(page, `resource-long-value-${randomUUID()}`);
     const key = `dataset_${"long_key_".repeat(14)}end`;
@@ -64,15 +64,24 @@ test("long resource values stay in the table and reveal on keyboard focus", asyn
     await chooseWorkspace(page, workspaceId);
     const table = page.getByRole("table");
     const region = table.locator("..");
+    await region.evaluate((node) => (node.style.maxInlineSize = "28rem"));
     const value = table.getByRole("cell", { name: key, exact: true });
     await expect(table.getByRole("columnheader", { name: "Key", exact: true })).toHaveCSS("white-space", "nowrap");
     await expect(value).toHaveCSS("white-space", "nowrap");
     expect(await region.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(480);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
     const keyLabel = value.getByRole("button", { name: key, exact: true });
     await keyLabel.press("Enter");
     const fullValue = page.getByRole("dialog", { name: "Key", exact: true });
-    await expect(fullValue.getByText(key, { exact: true })).toBeVisible();
+    await expect(fullValue).toHaveAccessibleDescription(key);
+    const keyDetail = fullValue.getByRole("table", { name: "Key", exact: true });
+    await expect(keyDetail.getByRole("rowheader", { name: "Key:", exact: true })).toHaveCSS("font-weight", "600");
+    const fullKey = keyDetail.getByRole("cell", { name: key, exact: true });
+    await expect(fullKey).toBeVisible();
+    await expect(fullKey).toHaveCSS("font-weight", "400");
+    expect(await fullValue.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
+        await fullValue.evaluate((element) => element.clientWidth),
+    );
     await page.keyboard.press("Escape");
     await expect(fullValue).toHaveCount(0);
     await expect(keyLabel).toBeFocused();
@@ -265,13 +274,11 @@ test("dataset rows open their own page from the details link", async ({ page }) 
     await page.goto("/resources/datasets");
     await chooseWorkspace(page, workspaceId);
     const table = page.getByRole("table");
-    const theme = page.getByRole("banner").getByRole("button", { name: "Dark mode", exact: true });
-    await expect(theme).toHaveAttribute("aria-pressed", "false");
-    await expect(table.getByRole("columnheader").last()).toHaveText("Actions");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await expect(table.getByRole("columnheader", { name: "Actions", exact: true })).toHaveText("");
     for (const [index, key] of keys.entries()) {
         if (index === 1) {
-            await theme.click();
-            await expect(theme).toHaveAttribute("aria-pressed", "true");
+            await setConsoleTheme(page, true);
         }
         const row = table.getByRole("row").filter({ has: page.getByRole("cell", { name: key, exact: true }) });
         const nameCell = row.getByRole("cell", { name, exact: true });
@@ -299,7 +306,7 @@ test("dataset rows open their own page from the details link", async ({ page }) 
         await expect(details).toBeVisible();
     }
     await chooseLanguage(page, "zh");
-    await expect(table.getByRole("columnheader").last()).toHaveText("操作");
+    await expect(table.getByRole("columnheader", { name: "操作", exact: true })).toHaveText("");
     await expect(page.getByRole("link", { name: `查看 ${name}（${keys[0]}）的详情`, exact: true })).toHaveText("详情");
 });
 
@@ -333,7 +340,7 @@ test("dataset headers and long values stay on one line inside the scroll area", 
     await chooseWorkspace(page, workspaceId);
     const table = page.getByRole("table");
     const scrollArea = table.locator("..");
-    await expect(table.getByRole("columnheader").first()).toHaveCSS("white-space", "nowrap");
+    await expect(table.getByRole("columnheader", { name: "Name", exact: true })).toHaveCSS("white-space", "nowrap");
     await expect(table.getByRole("cell", { name, exact: true })).toHaveCSS("white-space", "nowrap");
     expect(await scrollArea.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
@@ -341,14 +348,17 @@ test("dataset headers and long values stay on one line inside the scroll area", 
     expect(await main.evaluate((node) => node.scrollWidth)).toBe(await main.evaluate((node) => node.clientWidth));
 
     const details = table.getByRole("link", { name: `Details for ${name} (${key})`, exact: true });
-    await details.scrollIntoViewIfNeeded();
     await expect(details).toBeInViewport();
+    await scrollArea.evaluate((node) => {
+        node.scrollLeft = 160;
+    });
     expect(await scrollArea.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+    await expect(details).toBeInViewport();
     await details.click();
     await expect(main.getByLabel("label", { exact: true })).toHaveValue("Wide dataset row");
     await closeResourceEditor(page);
     await page.getByRole("searchbox", { name: "Search name or key" }).fill("inexistent dataset");
-    await expect(page.getByText("No matching resources.", { exact: true })).toHaveCSS("text-align", "center");
+    await expect(page.getByText("No matching resources", { exact: true })).toHaveCSS("text-align", "center");
 });
 
 /**
@@ -393,11 +403,11 @@ test("dataset table combines the standard toolbar with its range and pagination"
     const frame = page.getByRole("main").locator(".vq-library-table");
     const pager = page.getByRole("navigation", { name: "Resource list pages", exact: true });
     const count = frame.getByText("Showing 1 to 10 of 11 entries", { exact: true });
-    const names = table.locator("tbody td:first-child");
+    const names = table.locator("tbody td:nth-child(2)");
     const size = frame.getByRole("combobox", { name: "Rows per page", exact: true });
     const search = frame.getByRole("searchbox", { name: "Search name or key", exact: true });
     const filter = frame.getByRole("button", { name: "Filter", exact: true });
-    const seeAll = frame.getByRole("button", { name: "See all", exact: true });
+    const seeAll = frame.getByRole("button", { name: "All", exact: true });
     const download = frame.getByRole("button", { name: "Download", exact: true });
     await expect(filter).toBeVisible();
     await expect(names).toHaveCount(11);
@@ -431,6 +441,7 @@ test("dataset table combines the standard toolbar with its range and pagination"
     await pager.getByRole("button", { name: "Next", exact: true }).click();
     await expect(pager.locator('[aria-current="page"]')).toHaveText("2");
     await expect(names).toHaveCount(1);
+    await expect(table.locator("tbody td:first-child")).toHaveText("1");
     await expect(frame.getByText("Showing 11 to 11 of 11 entries", { exact: true })).toBeVisible();
     expect(firstPage).not.toContain(await names.first().textContent());
     await pager.getByRole("button", { name: "Previous", exact: true }).click();
@@ -455,7 +466,7 @@ test("dataset table combines the standard toolbar with its range and pagination"
     await size.click();
     await page.getByRole("option", { name: "5", exact: true }).click();
     await search.fill("inexistent dataset");
-    await expect(frame.getByText("No matching resources.", { exact: true })).toBeVisible();
+    await expect(frame.getByText("No matching resources", { exact: true })).toBeVisible();
     await expect(pager.getByRole("button", { name: "Previous", exact: true })).toBeDisabled();
     await expect(pager.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
     await expect(frame.getByText("Showing 0 to 0 of 0 entries", { exact: true })).toBeVisible();
@@ -520,7 +531,7 @@ test("new dataset fields expose accessible guidance below each control", async (
         await expect(control).toHaveAccessibleDescription(text);
         const hint = dialog.locator(".vq-field-hint").filter({ hasText: text });
         await expect(hint).toBeVisible();
-        await expect(hint).toHaveCSS("font-size", "10px");
+        await expect(hint).toHaveCSS("font-size", "12px");
         const inputBounds = await control.boundingBox();
         const hintBounds = await hint.boundingBox();
         if (!inputBounds || !hintBounds) throw new Error("Missing dataset field or its guidance");
@@ -660,7 +671,7 @@ test("seven resource menus expose creation only on demand and submit their own k
     for (const [index, menu] of menus.entries()) {
         if (index !== 0) await sidebar.getByRole("link", { name: menu.link, exact: true }).click();
         await expect(page).toHaveURL(`/resources/${menu.path}`);
-        await expect(page.getByText("No resources in this Workspace.", { exact: true })).toBeVisible();
+        await expect(page.getByText("No resources in this Workspace", { exact: true })).toBeVisible();
         await expect(form).toHaveCount(0);
         await expect(page.getByRole("button", { name: "New resource", exact: true })).toHaveCount(0);
         const start = page.getByRole("button", { name: menu.create, exact: true });
@@ -772,7 +783,7 @@ test("dataset copy is placed beside create and retains its own tone and focus", 
         await expect(control).toHaveAccessibleDescription(text);
         const hint = dialog.locator(".vq-field-hint").filter({ hasText: text });
         await expect(hint).toBeVisible();
-        await expect(hint).toHaveCSS("font-size", "10px");
+        await expect(hint).toHaveCSS("font-size", "12px");
         const hintBounds = await hint.boundingBox();
         const controlBounds = await control.boundingBox();
         if (!hintBounds || !controlBounds) throw new Error("Missing copy field or its guidance");

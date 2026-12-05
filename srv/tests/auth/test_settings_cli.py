@@ -327,6 +327,10 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
             "identity_id": "reader",
         }
     }
+    expected["quality_git_mirrors"] = {"https://git.example/project.git": "/srv/git/project.git"}
+    expected["quality_log_sources"] = {
+        "scheduler": {"kind": "LOCAL", "address": "/var/log/veriq/scheduler.jsonl"}
+    }
     expected["employee_oauth"] = {
         "issuer": "https://identity.example.com",
         "audience": "veriq-api",
@@ -364,7 +368,14 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
 
 @pytest.mark.parametrize(
     "field",
-    ["dataset_connections", "server_compiler_release_dirs", "employee_oauth", "mcp"],
+    [
+        "dataset_connections",
+        "quality_git_mirrors",
+        "quality_log_sources",
+        "server_compiler_release_dirs",
+        "employee_oauth",
+        "mcp",
+    ],
 )
 def test_structured_environment_rejects_invalid_json(tmp_path, monkeypatch, field):
     """Structured configuration in an environment variable must be complete JSON.

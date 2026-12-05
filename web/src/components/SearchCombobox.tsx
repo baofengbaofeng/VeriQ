@@ -199,8 +199,6 @@ export function SearchCombobox({
                         tabIndex={-1}
                         aria-selected={item.id === value}
                         aria-disabled={item.disabled || undefined}
-                        data-highlighted={index === active || undefined}
-                        data-keyboard={keyboard || undefined}
                         className="vq-workspace-combobox-option"
                         title={item.label}
                         onMouseDown={(event) => event.preventDefault()}

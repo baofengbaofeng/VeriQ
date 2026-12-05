@@ -53,16 +53,15 @@ dependencies, desktop rendering boundaries, or public behavior are involved, che
   role follow the same rule. Use text, text color, and background color to convey status, consistently across Web,
   Electron, and shared views. [UI standards][standards]
 - When implementing forms, mark a red asterisk to the left of the label text according to the field's required rule;
-  required fields that already have default values are marked the same way. Place 10px input hints below the control.
+  required fields that already have default values are marked the same way. Place input hints below the control and inherit the shared 12px typography.
   [Field standards][fields]
 - Search and filters in list toolbars omit the `?` help entry, and the font size of dropdown values and options
   matches adjacent text. [Field standards][fields]
 - Dropdown menu width adjusts to the trigger control and option content, and single-line options are the same height
-  as the collapsed trigger control. Use a subtle background tint on mouse hover and a separate background color for
-  keyboard focus. [Dropdown standards][fields]
+  as the collapsed trigger control. Use a subtle background tint on mouse hover. [Dropdown standards][fields]
 - Web, Electron, and shared views all reuse `DataTable`, with the table body and footer following Data Table 3. This
-  applies to tables on pages, details, dialogs, editing drawers, and messages, preserving the original font size,
-  empty state, and business columns. [Data table standards][tables]
+  applies to tables on pages, details, dialogs, editing drawers, and messages, using the shared 12px typography and preserving the
+  empty state and business columns. [Data table standards][tables]
 - Organize table toolbars according to Basic Table 5: page size on the left, then always-visible search, filter, see
   all, and download on the right in that order. Other filters are collected in the filter entry; tables without
   business filters omit that button. [Table toolbar standards][tables]
@@ -72,10 +71,8 @@ dependencies, desktop rendering boundaries, or public behavior are involved, che
 - Use a blue button to submit and a red button to delete. Operations initiated by the user that require waiting show
   progress and the final result in the same shared Dialog, keeping the background layout stable.
   [Operation standards][operations]
-- Web and desktop controls usually indicate focus and selection with background color. When ordinary inputs and text
-  areas are focused, keep the TailAdmin default background and indicate focus with their own brand-color border.
-  Tabs use the Line Variant, and horizontal tabs mark the current item with a brand-color underline at the bottom.
-  Omit extra gray outer borders or shadow outlines. [Focus standards][fields]
+- Web and desktop controls retain their resting appearance on focus. Apply separate styles for hover, selection,
+  and validation. Active horizontal tabs use the Line Variant underline. [Focus standards][fields]
 - When choosing a component, look it up in the index according to the action the user wants to complete. When an
   existing approach covers it, check the VeriQ source for that entry and this invocation. Only when a new adaptation
   is needed or there is doubt should you open the corresponding TailAdmin React Free pinned-commit source file and

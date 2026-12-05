@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from emulator import emulator
+from employee_fixture import client, new_member
 from test_conversational_agent import conversation
 from execution_fixture import plan_fixture
 
@@ -173,6 +174,25 @@ async def test_paid_analysis_respects_authority_after_call_and_settles_usage(sit
                 "suggestions": ["Review case coverage."],
             }
             assert task.state == "COMPLETED" and task.error_code is None
+            history = f"/api/v1/workspaces/{usage.workspace_id}/ai/generations"
+            c, _ = site
+            listed = await c.get(history, params={"period": "24H", "q": "failure_analysis"})
+            assert listed.status_code == 200, listed.text
+            (row,) = listed.json()["data"]["items"]
+            assert row["taskId"] == task_id and row["purpose"] == "FAILURE_ANALYSIS"
+            assert "context" not in row and "output" not in row and "actorId" not in row
+            assert (await c.get(f"{history}/{usage.business_id}")).status_code == 404
+            own_usage = (await c.get(f"{history}/usage", params={"period": "24H"})).json()["data"]
+            assert sum(point["inputTokens"] for point in own_usage["points"]) == 80
+            await new_member(c, usage.workspace_id)
+            async with client(c, "member@example.com") as viewer:
+                other = await viewer.get(history)
+                assert other.status_code == 200 and other.json()["data"]["items"] == []
+                other_usage = await viewer.get(f"{history}/usage", params={"period": "24H"})
+                assert other_usage.status_code == 200
+                assert not any(
+                    point["inputTokens"] for point in other_usage.json()["data"]["points"]
+                )
         else:
             assert task.analysis is None
             assert task.state == ("STOPPED" if change == "stop" else "COMPLETED")
@@ -333,9 +353,11 @@ async def test_report_projection_holds_no_installation_lock_and_runs_once(site, 
         async def assert_lock_available():
             assert await run_orm_transaction(
                 alias,
-                lambda: InstallationRow.objects.using(alias)
-                .select_for_update(skip_locked=True)
-                .get(singleton_key=1),
+                lambda: (
+                    InstallationRow.objects.using(alias)
+                    .select_for_update(skip_locked=True)
+                    .get(singleton_key=1)
+                ),
             )
 
         def observed(report, *args, **kwargs):

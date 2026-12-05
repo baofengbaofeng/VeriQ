@@ -113,7 +113,9 @@ async def test_openapi_matches_registered_production_methods_and_authentication(
             sample = re.sub(
                 r"\{\w+\}",
                 "00000000-0000-4000-8000-000000000001",
-                path.replace("{sha256}", "a" * 64).replace("{secretRef}", "sample"),
+                path.replace("{sha256}", "a" * 64)
+                .replace("{secretRef}", "sample")
+                .replace("{number}", "1"),
             )
             matches = [
                 index

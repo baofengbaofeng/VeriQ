@@ -51,5 +51,35 @@
             "overlapPolicy",
             "maxCaseRetries"
         ]
+    },
+    {
+        "name": "preview_execution_plan_matrix",
+        "description": "Read one page of a saved active execution plan revision's frozen case, role, browser, and data row matrix, with matching registered device capabilities.",
+        "operationId": "previewExecutionPlanMatrix",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "planId", "revision", "page", "size"],
+        "outputFields": [
+            "planId",
+            "revision",
+            "suiteVersionId",
+            "environmentVersionId",
+            "executionLocation",
+            "engineVersion",
+            "items",
+            "page",
+            "size",
+            "total",
+            "totalPages"
+        ],
+        "itemFields": [
+            "suiteEntryIndex",
+            "caseVersionId",
+            "datasetVersionId",
+            "rowKey",
+            "roleKey",
+            "browser",
+            "compatibleRuntimeIds"
+        ]
     }
 ]

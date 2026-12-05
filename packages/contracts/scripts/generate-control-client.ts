@@ -6,7 +6,14 @@ import { generate } from "orval";
 const target = fileURLToPath(new URL("../../../web/src/generated/control-client.ts", import.meta.url));
 const mutator = fileURLToPath(new URL("../../../web/src/transport/control-fetch.ts", import.meta.url));
 const staging = target.replace(/\.ts$/u, `.generate-${process.pid}.ts`);
-const operations = ["getWorkspaceRolePolicy", "putWorkspaceRolePolicy", "getWorkspaceAudit", "getSystemAudit"];
+const operations = [
+    "getWorkspaceRolePolicy",
+    "putWorkspaceRolePolicy",
+    "getWorkspaceAudit",
+    "getSystemAudit",
+    "getWorkspaceAuditOptions",
+    "getSystemAuditOptions",
+];
 
 // Prettier does not wrap JSDoc body text, and the generated output must still satisfy the repository's
 // one-hundred-twenty-column gate.

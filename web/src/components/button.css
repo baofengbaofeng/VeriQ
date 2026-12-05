@@ -1,0 +1,102 @@
+/* biome-ignore-all lint/complexity/noImportantStyles: Icon contrast and flat surfaces apply across feature and theme styles. */
+:root {
+    --vq-icon-foreground: #243149;
+    --vq-icon-danger: #9a241c;
+}
+
+:root[data-theme="dark"] {
+    --vq-icon-foreground: #e3ebff;
+    --vq-icon-danger: #ffb4ab;
+}
+
+/*
+ * Text buttons share a border baseline. Disabled actions are indicated by reduced opacity.
+ */
+.vq-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font: inherit;
+    white-space: nowrap;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 1px solid transparent;
+}
+
+.vq-btn-regular {
+    line-height: 1.25;
+}
+
+.vq-btn:is(.vq-icon-button, [data-vq-icon-only]) {
+    inline-size: 32px;
+    block-size: 32px;
+    padding: 0;
+}
+
+.vq-btn:disabled {
+    opacity: 0.6;
+}
+
+.vq-btn-primary {
+    background: var(--vq-brand);
+    color: #ffffff;
+    border-color: #126563;
+}
+
+.vq-btn-primary:hover:not(:disabled) {
+    background: var(--vq-brand-dark);
+}
+
+.vq-btn-secondary {
+    background: #ffffff;
+    color: var(--vq-brand);
+    border-color: #126563;
+}
+
+.vq-btn-danger {
+    background: #fff3f0;
+    color: #962e24;
+    border-color: #c46c63;
+}
+
+.vq-btn-ghost {
+    background: transparent;
+    color: var(--vq-brand);
+    border-color: transparent;
+}
+
+/* Icon-only actions share contrast and flat surfaces across headers, tables, and overlays. */
+:where(
+    .vq-icon-button,
+    [data-vq-icon-only],
+    .vq-admin-user-row-action,
+    .vq-resource-row-action,
+    .vq-hamburger,
+    .vq-theme-toggle,
+    .vq-workspace-icon,
+    .vq-hint-icon,
+    .vq-sheet-close,
+    .vq-sheet-size-toggle,
+    .vq-operation-close,
+    .vq-agent-send,
+    .vq-agent-attach,
+    .vq-agent-rename,
+    .vq-agent-msg-actions button,
+    .vq-agent-attachment > button,
+    .vq-workspace-picker > button,
+    .vq-dataset-import-column-editor button,
+    .vq-audit-calendar header > button
+) {
+    border: 0 !important;
+    box-shadow: none !important;
+    color: var(--vq-icon-tone, var(--vq-icon-foreground)) !important;
+}
+
+:where(.vq-danger, .vq-btn-danger, .vq-workspace-member-remove) {
+    --vq-icon-tone: var(--vq-icon-danger);
+}
+
+:where(.vq-primary, .vq-btn-primary, .vq-agent-send) {
+    --vq-icon-tone: #fff;
+}

@@ -18,7 +18,6 @@ export const workspacesMessages: Record<string, readonly [string, string]> = {
     "Perform owner operations": ["执行所有者操作", "Perform owner operations"],
     "View operation audit": ["查看操作审计", "View operation audit"],
     "View security audit events": ["查看安全审计事件", "View security audit events"],
-    "Permission relationships": ["权限关系", "Permission relationships"],
     "Use role defaults": ["恢复角色默认权限", "Use role defaults"],
     "Save permissions": ["保存权限", "Save permissions"],
     "Role permissions saved.": ["角色权限已保存。", "Role permissions saved."],
@@ -88,7 +87,7 @@ export const workspacesMessages: Record<string, readonly [string, string]> = {
     "Search users": ["搜索用户", "Search users"],
     "Search email": ["搜索邮箱", "Search email"],
     Filter: ["筛选", "Filter"],
-    "See all": ["查看全部", "See all"],
+    "Table show all": ["查看全部", "All"],
     "Clear filters": ["清除筛选", "Clear filters"],
     "Invitation link": ["邀请链接", "Invitation link"],
     "Share this link privately with the invited user.": [
@@ -162,6 +161,14 @@ export const workspacesMessages: Record<string, readonly [string, string]> = {
     "Save member": ["保存成员", "Save member"],
     "Edit membership": ["编辑成员关系", "Edit membership"],
     "Membership status": ["成员状态", "Membership status"],
+    "Member role guidance": [
+        "选择成员在此工作区的角色，以调整其操作权限。",
+        "Choose a role to set what the member can do in this workspace.",
+    ],
+    "Member status guidance": [
+        "设为「禁用」后，成员将无法访问此工作区。",
+        "Select Disabled to revoke the member’s access to this workspace.",
+    ],
     "Membership updated": ["成员关系已更新", "Membership updated"],
     "Member removed": ["已移除成员", "Member removed"],
     "Remove {{email}} from this Workspace?": ["将 {{email}} 移出此工作区？", "Remove {{email}} from this Workspace?"],

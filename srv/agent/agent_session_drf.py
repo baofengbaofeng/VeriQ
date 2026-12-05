@@ -5,7 +5,6 @@ They provide paging, creation, rename, archive, and form entry points.
 
 from collections.abc import Callable
 from typing import Any
-from uuid import uuid4
 
 from django.db.models import QuerySet
 from django.db.models.functions import Lower
@@ -16,10 +15,9 @@ from rest_framework.response import Response
 from srv.accounts.auth.authorization import Permission
 from srv.agent.models import AgentSessionRow, AgentSettingsRow, AgentTurnRow
 from srv.agent.services.agent_capabilities import workspace_form_payload, workspace_form_rule
-from srv.agent.services.agent_sessions import DEFAULT_SESSION_TITLE
+from srv.agent.services.agent_sessions import new_private_session, session_data as _payload
 from srv.ai.services.provider_orm import enabled_model_provider
 from srv.config.settings import Settings
-from srv.core.clock import now, stamp
 from srv.core.problem import Problem
 from srv.transport.native_control import (
     DjangoQueryArguments,
@@ -182,16 +180,6 @@ def owned_agent_session(
     return row
 
 
-def _payload(row: AgentSessionRow) -> dict[str, str | bool]:
-    return {
-        "id": row.business_id,
-        "workspaceId": row.workspace_id,
-        "title": row.title,
-        "createdAt": stamp(row.created_at),
-        "archived": row.archived,
-    }
-
-
 class AgentWorkspaceForm(NativeAPIView):
     """When an employee reopens a form, recheck the private session, settled turn, and domain capability.
 
@@ -260,19 +248,14 @@ class AgentSessions(NativeAPIView):
         recorded.
         """
         data = self.body(request, "AgentSessionCreate", AgentSessionCreate)
-        queryset = _sessions(request, workspace_id, write=True)
-        actor = native_state(request).actor
-        title = data.get("title")
-        row = queryset.create(
-            business_id=str(uuid4()),
-            workspace_id=workspace_id,
-            user_id=native_employee(request).business_id,
-            title=title.strip() if title is not None else DEFAULT_SESSION_TITLE,
-            title_locked=title is not None,
-            created_at=now(),
-            archived=False,
-            created_by=actor,
-            updated_by=actor,
+        workspace = authorize_workspace(request, workspace_id, Permission.VIEW, write=True)
+        state = native_state(request)
+        row = new_private_session(
+            state.alias,
+            workspace.business_id,
+            native_employee(request).business_id,
+            data.get("title"),
+            state.actor,
         )
         return Response(_payload(row), status=201)
 

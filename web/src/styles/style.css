@@ -5,29 +5,51 @@
  * native element selectors or existing @veriq/ui styles.
  */
 
+@import "@veriq/ui/typography.css";
+@import "../components/control-size.css";
+@import "../components/button.css";
+@import "../components/sheet.css";
+@import "../components/dialog.css";
 @import "../components/table-view.css";
 
+@font-face {
+    font-family: "Outfit";
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url("./fonts/outfit-latin.woff2") format("woff2");
+    unicode-range:
+        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+        U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: "Outfit";
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url("./fonts/outfit-latin-ext.woff2") format("woff2");
+    unicode-range:
+        U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
+        U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root {
-    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
     color: #193038;
     background: #f3f6f6;
     font-synthesis: none;
-    font-size: 16px;
     --vq-brand: #136968;
     --vq-brand-dark: #0f5554;
     --vq-brand-soft: #e8f3f1;
     --vq-brand-soft-strong: #cfe4e1;
     --vq-brand-text: #0c3f3d;
-    --vq-focus-background: #6e8fd2;
-    --vq-focus-foreground: #101f3b;
-    --vq-select-focus-background: #dbe7ff;
     --vq-text-input-background: #ffffff;
-    --vq-text-input-focus-border: #9cb9ff;
     --vq-dropdown-surface: #ffffff;
     --vq-dropdown-hover: #f3f4f6;
     --vq-border: #d8e1e2;
     --vq-sidebar-width: 224px;
     --vq-topbar-height: 60px;
+    --vq-web-min-width: 1280px;
 }
 
 * {
@@ -36,6 +58,10 @@
 
 body {
     margin: 0;
+}
+
+:root[data-veriq-web] body {
+    min-inline-size: var(--vq-web-min-width);
 }
 
 a {
@@ -84,7 +110,6 @@ a {
     text-decoration: none;
     color: var(--vq-brand-text);
     font-weight: 700;
-    font-size: calc(18px - var(--vq-font-reduction, 0px));
 }
 
 /*
@@ -100,7 +125,6 @@ a {
     display: grid;
     place-items: center;
     font-weight: 750;
-    font-size: calc(17px - var(--vq-font-reduction, 0px));
 }
 
 .vq-brand-name {
@@ -119,7 +143,7 @@ a {
 
 /*
  * * The user menu trigger encloses the avatar and name in a pill-shaped area; a transparent border
- * reserves edge space, and pointer hover adds only a brand-tinted background to the trigger.
+ * reserves edge space for the account trigger.
  */
 .vq-user-trigger {
     display: flex;
@@ -133,17 +157,12 @@ a {
     color: #193038;
 }
 
-.vq-user-trigger:hover {
-    background: var(--vq-brand-soft);
-}
-
 .vq-user-name {
     font-weight: 550;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
 }
 
 /*
- * * The avatar's diameter and font size are set by the component; the styles preserve the avatar's
+ * * The avatar's diameter is set by the component; the styles preserve the avatar's
  * size in the horizontal layout and center the character both horizontally and vertically on the
  * brand-tinted circular background.
  */
@@ -161,7 +180,7 @@ a {
 
 /*
  * * The user menu panel has a minimum width and its own overlay level, leaving room for the email
- * label and action items; action items use the same highlight on hover and visible focus.
+ * label and action items.
  */
 .vq-menu {
     min-width: 200px;
@@ -175,7 +194,6 @@ a {
 
 .vq-menu-label {
     padding: 8px 10px;
-    font-size: calc(13px - var(--vq-font-reduction, 0px));
     color: #63767b;
 }
 
@@ -184,7 +202,6 @@ a {
     border-radius: 6px;
     cursor: pointer;
     outline: none;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
     color: #193038;
 }
 
@@ -230,7 +247,6 @@ a {
     border-radius: 8px;
     text-decoration: none;
     color: #193038;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
 }
 
 .vq-nav-item:hover,
@@ -253,19 +269,10 @@ a {
 }
 
 /*
- * * Navigation groups add extra spacing before the group; labels use small gray text with widened
- * letter spacing, and Latin letters are uppercased to distinguish group names from links.
+ * Navigation groups add extra spacing before the group.
  */
 .vq-nav-group {
     margin-top: 10px;
-}
-
-.vq-nav-group-label {
-    padding: 6px 12px;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
-    color: #7a8c90;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
 }
 
 /*
@@ -304,75 +311,6 @@ a {
  * * This group of styles defines visual rules for form controls and overlays with the vq- prefix;
  * field arrangement, visible focus and overlay sizing are controlled by their respective classes.
  */
-/*
- * * The button base reserves a transparent border so bordered and borderless variants share the same
- * sizing baseline; the disabled state is indicated by reduced opacity and a wait cursor.
- */
-.vq-btn {
-    font: inherit;
-    border-radius: 6px;
-    padding: 10px 15px;
-    cursor: pointer;
-    border: 1px solid transparent;
-}
-
-/*
- * * The two explicit sizes keep a stable minimum tap target and single-line text height and can grow
- * with enlarged text; existing unsized buttons continue to use their own padding.
- */
-.vq-btn-compact,
-.vq-btn-regular {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    line-height: 1.25;
-    white-space: nowrap;
-}
-
-.vq-btn-compact {
-    min-block-size: 28px;
-    padding: 2px 8px;
-}
-
-.vq-btn-regular {
-    min-block-size: 34px;
-    padding: 4px 12px;
-}
-
-.vq-btn:disabled {
-    cursor: wait;
-    opacity: 0.6;
-}
-
-.vq-btn-primary {
-    background: var(--vq-brand);
-    color: #ffffff;
-    border-color: #126563;
-}
-
-.vq-btn-primary:hover:not(:disabled) {
-    background: var(--vq-brand-dark);
-}
-
-.vq-btn-secondary {
-    background: #ffffff;
-    color: var(--vq-brand);
-    border-color: #126563;
-}
-
-.vq-btn-danger {
-    background: #fff3f0;
-    color: #962e24;
-    border-color: #c46c63;
-}
-
-.vq-btn-ghost {
-    background: transparent;
-    color: var(--vq-brand);
-    border-color: transparent;
-}
-
 /*
  * * The input base stretches the control to the available width and adjusts both border and outline
  * on focus; the multiline text class sets a minimum height and restricts manual resizing to the
@@ -423,9 +361,19 @@ a {
     color: #63767b;
 }
 
-.vq-field-hint,
-.vq-field-help-text {
-    font-size: 10px;
+:root {
+    --vq-field-error-color: #a62d2d;
+}
+[data-theme="dark"] {
+    --vq-field-error-color: #fda29b;
+}
+.vq-field:is([data-invalid="true"], :has([data-vq-native-invalid])) > .vq-field-hint,
+[data-vq-native-invalid] + :is(small, .vq-field-hint) {
+    color: var(--vq-field-error-color);
+}
+.vq-field[data-invalid="true"] [aria-invalid="true"],
+[aria-invalid="true"][data-vq-native-invalid] {
+    border-color: var(--vq-field-error-color);
 }
 
 /*
@@ -439,7 +387,6 @@ a {
     border: 1px solid #9db2b6;
     background: #ffffff;
     color: #63767b;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
     line-height: 1;
     padding: 0;
     cursor: help;
@@ -459,7 +406,6 @@ a {
     color: #ffffff;
     border-radius: 6px;
     padding: 8px 10px;
-    font-size: calc(13px - var(--vq-font-reduction, 0px));
     line-height: 1.45;
     max-width: 280px;
     z-index: 3000;
@@ -487,8 +433,7 @@ a {
 }
 
 /*
- * * The Select trigger keeps the field background when expanded and focused, changing only the
- * border; the popover uses a separate surface color and preserves mouse and keyboard feedback.
+ * The Select trigger keeps the field appearance when expanded. The popover uses a separate surface color.
  */
 .vq-select-trigger {
     display: inline-flex;
@@ -532,10 +477,7 @@ a {
 }
 
 /*
- * The expanded menu reuses the trigger height measured by Radix so single-line options match the
- * trigger height, while longer options retain room for natural wrapping.
- * Its width is determined jointly by the trigger and option content and constrained by the available
- * popover space, preventing a uniform table width or long options from overflowing the viewport.
+ * The menu can grow to fit the trigger and option labels within the available popover width.
  */
 .vq-dropdown,
 .vq-select-content {
@@ -561,44 +503,31 @@ a {
     display: flex;
     align-items: center;
     flex-shrink: 0;
-    padding: 3px 12px;
     overflow-wrap: anywhere;
 }
 
-.vq-dropdown-item {
-    min-block-size: var(--radix-dropdown-menu-trigger-height, 28px);
-}
-
 .vq-select-item {
-    min-block-size: var(--radix-select-trigger-height, 28px);
     gap: 8px;
     border-radius: 6px;
     cursor: pointer;
     outline: none;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
     color: #193038;
 }
 
 /*
- * * The compact dropdown unifies the collapsed size for pagination and import, and applies the same
- * body size to options mounted in a separate popover, preventing font size from being affected by
- * the root node.
+ * The compact dropdown can shrink to fit tables and inline forms.
  */
 .vq-select-trigger[data-appearance="default-dropdown"][data-size="compact"] {
     min-inline-size: 0;
-    min-block-size: 34px;
     gap: 8px;
     margin: 0;
-    padding: 4px 8px;
     border-radius: 8px;
-    font-size: var(--vq-console-text-size, 12px);
 }
 
-.vq-select-content[data-size="compact"] .vq-select-item {
-    font-size: var(--vq-console-text-size, 12px);
+.vq-select-content[data-appearance="default-dropdown"] .vq-select-item + .vq-select-item {
+    margin-block-start: var(--vq-select-option-gap, 2px);
 }
 
-.vq-select-content[data-appearance="default-dropdown"] .vq-select-item + .vq-select-item,
 .vq-dropdown [role="group"] > .vq-dropdown-item + .vq-dropdown-item {
     margin-block-start: 2px;
 }
@@ -614,10 +543,6 @@ a {
  * * The workspace list filter's label and button share a row; menus attached to the document body
  * explicitly reuse the same body font size, and standalone views can also adopt that size.
  */
-.vq-workspace-filter,
-.vq-workspace-filter-menu .vq-dropdown-item {
-    font-size: var(--vq-console-text-size, 12px);
-}
 
 .vq-workspace-filter > .vq-field {
     display: flex;
@@ -630,186 +555,20 @@ a {
     justify-content: space-between;
 }
 
-:root :is(.vq-select-item, .vq-dropdown-item):focus-visible:where(:not([data-vq-pointer-menu] *)) > .vq-dropdown-check {
-    color: var(--vq-focus-foreground);
-}
-
 /*
  * * Regular and selected options share the mouse hover color, with a checkmark distinguishing
- * selection; during arrow-key navigation, a stationary pointer does not cover the current item's
- * focus color.
+ * selection.
  */
-:root[data-vq-pointer-menu]
-    :is(.vq-dropdown-item, .vq-select-item):hover:where(:not([data-disabled], [aria-disabled="true"])) {
+:root :is(.vq-dropdown-item, .vq-select-item):hover:where(:not([data-disabled], [aria-disabled="true"])) {
     background-color: var(--vq-dropdown-hover);
 }
 
-:root[data-vq-pointer-menu] .vq-menu-item:hover:where(:not([data-disabled], [aria-disabled="true"])) {
+:root .vq-menu-item:hover:where(:not([data-disabled], [aria-disabled="true"])) {
     background-color: var(--vq-hover, var(--vq-brand-soft));
 }
 
-:root[data-vq-pointer-menu]
-    .vq-menu-item[data-state="checked"]:hover:where(:not([data-disabled], [aria-disabled="true"])) {
+:root .vq-menu-item[data-state="checked"]:hover:where(:not([data-disabled], [aria-disabled="true"])) {
     background-color: color-mix(in srgb, var(--vq-brand-soft) 80%, var(--vq-brand));
-}
-
-/*
- * * The right-side sheet preserves the large-space editing interaction on the right; the scrim and
- * content must sit below the shared confirm dialog, while tooltips remain above the drawer to show
- * complete suggestions.
- */
-.vq-sheet-overlay {
-    position: fixed;
-    inset: 0;
-    background: #12343877;
-    z-index: 900;
-}
-
-.vq-sheet {
-    --vq-sheet-min: calc(100vw / 3);
-    --vq-sheet-max: max(var(--vq-sheet-min), 80vw);
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(560px, 92vw);
-    min-width: var(--vq-sheet-min);
-    border-radius: 0;
-    background: #ffffff;
-    box-shadow: -20px 0 60px #12343833;
-    z-index: 901;
-    display: flex;
-    flex-direction: column;
-}
-
-/*
- * Wide drawer tier: hosts large-space editing such as the resource/case editor that includes Monaco;
- * the default width adapts to the viewport and is capped at 1000px, while also respecting the global
- * minimum width of one third of the viewport.
- */
-.vq-sheet-wide {
-    width: min(1000px, 88vw);
-}
-
-.vq-sheet-third {
-    width: var(--vq-sheet-min);
-}
-
-.vq-sheet-full {
-    width: 100vw;
-}
-
-.vq-sheet-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 20px 24px;
-    border-bottom: 1px solid var(--vq-border);
-}
-
-.vq-sheet-title {
-    font-size: calc(18px - var(--vq-font-reduction, 0px));
-    font-weight: 650;
-    margin: 0;
-    overflow-wrap: anywhere;
-}
-
-/*
- * * The title and toggle button may wrap onto separate lines in the narrow tier, and controls keep
- * fixed interaction sizes; the same base styles are also used by the desktop resource editing drawer.
- */
-.vq-sheet-heading {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-}
-
-.vq-sheet-resize-track {
-    position: absolute !important;
-    inset-inline-end: -1px;
-    top: 0;
-    bottom: 0;
-    z-index: 2;
-    width: 100vw !important;
-    pointer-events: none;
-}
-
-.vq-sheet-resizer {
-    width: 6px;
-    margin-inline-end: -6px;
-    cursor: col-resize;
-    pointer-events: auto;
-    touch-action: none;
-}
-
-.vq-sheet-resizer:hover {
-    background: var(--vq-brand-soft);
-}
-
-.vq-sheet-size-toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 32px;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 1px solid var(--vq-border);
-    border-radius: 8px;
-    background: transparent;
-    color: var(--vq-muted, #63767b);
-    cursor: pointer;
-}
-
-.vq-sheet-size-toggle:hover {
-    background: var(--vq-hover, var(--vq-brand-soft));
-    color: var(--vq-secondary, var(--vq-brand-text));
-}
-
-.vq-sheet-close {
-    border: none;
-    background: transparent;
-    color: #63767b;
-    font-size: calc(22px - var(--vq-font-reduction, 0px));
-    line-height: 1;
-    cursor: pointer;
-    padding: 4px;
-}
-
-.vq-sheet-desc {
-    padding: 4px 24px 0;
-    color: #63767b;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
-}
-
-.vq-sheet-body {
-    flex: 1;
-    min-inline-size: 0;
-    min-block-size: 0;
-    overflow-y: auto;
-    scrollbar-gutter: stable both-edges;
-    padding: 24px;
-}
-
-/*
- * The dialog uniformly uses equal left and right padding, and reserves equal space on both sides for
- * the vertical scrollbar so the body remains visually centered while scrollable.
- */
-:root :is(.vq-dialog, .vq-ai-dialog) {
-    padding-inline: clamp(16px, 4vw, 24px);
-    scrollbar-gutter: stable both-edges;
-}
-
-/*
- * Field width caps used on pages must not carry into dialogs; multi-column fields continue to be
- * divided by their grid, and each column fills its available width internally.
- */
-:root :is(.vq-dialog, .vq-ai-dialog) :is(form, .vq-field) {
-    min-inline-size: 0;
-    inline-size: 100%;
-    max-inline-size: 100%;
 }
 
 /*
@@ -826,12 +585,10 @@ a {
 }
 
 h1 {
-    font-size: calc(28px - var(--vq-font-reduction, 0px));
     margin: 0 0 14px;
 }
 
 h2 {
-    font-size: calc(20px - var(--vq-font-reduction, 0px));
     margin-top: 32px;
 }
 
@@ -886,7 +643,7 @@ button {
 }
 
 button:disabled {
-    cursor: wait;
+    cursor: default;
     opacity: 0.6;
 }
 
@@ -928,7 +685,6 @@ th {
 }
 
 td button {
-    font-size: calc(13px - var(--vq-font-reduction, 0px));
     padding: 7px;
     margin: 3px;
 }
@@ -945,35 +701,7 @@ td > small {
 }
 
 /*
- * * The table width is determined by a single row of content; the outer scroll area is constrained
- * within the parent container, and long values and the last-column actions stay visible as the
- * table scrolls horizontally.
- */
-.table-scroll {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    overflow-x: auto;
-}
-
-/*
- * * When the table has no data, the original table area is preserved, the message aligns with the
- * horizontal center of that area, and loading and error messages follow their own layouts.
- */
-.vq-table-empty,
-.vq-table-loading,
-.vq-data-table [role="status"] {
-    text-align: center;
-}
-
-.vq-data-table td.vq-table-empty {
-    height: var(--vq-table-empty-height, 160px);
-    vertical-align: middle;
-    text-align: center;
-}
-
-/*
- * * The pagination font size follows the host body, button height is set by the text line height and
- * padding, and longer page numbers have room to fully display the current state.
+ * Pagination follows the shared typography and control dimensions. Page numbers can grow in width.
  */
 .vq-pagination {
     display: flex;
@@ -987,12 +715,10 @@ td > small {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 5px 8px;
     border: 0;
     border-radius: 8px;
     background: transparent;
     color: var(--vq-secondary, var(--vq-brand-text));
-    font-size: var(--vq-console-text-size, inherit);
     font-weight: 500;
     line-height: 1.5;
     white-space: nowrap;
@@ -1000,14 +726,14 @@ td > small {
 .vq-pagination .vq-page {
     min-inline-size: 24px;
 }
-.vq-pagination button:hover:where(:not(:disabled, :focus-visible, [aria-current="page"])) {
+.vq-pagination button:hover:where(:not(:disabled, [aria-current="page"])) {
     background: var(--vq-hover, var(--vq-brand-soft));
 }
 .vq-pagination button[aria-current="page"] {
     background: var(--vq-button-fill, var(--vq-brand));
     color: #fff;
 }
-.vq-pagination button[aria-current="page"]:where(:hover:not(:disabled, :focus-visible)) {
+.vq-pagination button[aria-current="page"]:where(:hover:not(:disabled)) {
     background: var(--vq-button-fill-hover, var(--vq-brand-dark));
 }
 .vq-pagination button:disabled {
@@ -1031,7 +757,6 @@ td > small {
     background: transparent;
     color: var(--vq-muted);
     box-shadow: none;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
     font-weight: 500;
     line-height: 20px;
     text-align: start;
@@ -1063,7 +788,6 @@ aside input {
 }
 
 dt {
-    font-size: calc(13px - var(--vq-font-reduction, 0px));
     color: #60777c;
 }
 
@@ -1092,78 +816,20 @@ dd {
     transform: translateY(0);
 }
 
-/*
- * Actions and options use distinguishable focus fill colors; text inputs and custom selectors follow
- * the TailAdmin base color, with a brand border indicating focus on the control.
- * Forced colors use the system highlight color, and native input validation and disabled feedback are
- * preserved by the controls themselves.
- */
+/* Focus itself uses the resting appearance across Web and desktop controls. */
+:focus {
+    outline: none;
+}
+
 :root:where([data-theme="dark"]) {
-    --vq-focus-background: #9ab5f0;
-    --vq-select-focus-background: var(--vq-focus-background);
     --vq-text-input-background: var(--vq-canvas, #101828);
     --vq-dropdown-surface: #1e2635;
     --vq-dropdown-hover: rgb(255 255 255 / 5%);
 }
 @media (forced-colors: active) {
     :root {
-        --vq-focus-background: Highlight;
-        --vq-focus-foreground: HighlightText;
-        --vq-select-focus-background: var(--vq-focus-background);
-        --vq-focus-forced-color-adjust: none;
         --vq-text-input-background: Canvas;
-        --vq-text-input-focus-border: Highlight;
     }
-}
-:root
-    :is(
-        a,
-        button,
-        summary,
-        input:where(
-            :is(
-                [type="checkbox"],
-                [type="radio"],
-                [type="file"],
-                [type="range"],
-                [type="color"],
-                [type="button"],
-                [type="submit"],
-                [type="reset"],
-                [type="image"]
-            )
-        ),
-        select,
-        [role^="menuitem"],
-        [role="option"],
-        [tabindex="0"]:where(:not(input, textarea))
-    ):focus-visible:where(
-        :not(.vq-select-trigger, [data-vq-pointer-menu] :is(.vq-menu-item, .vq-dropdown-item, .vq-select-item))
-    ),
-:root :is(select, input:where([type="file"])):focus,
-:root :is(label, td):has(> input:is([type="checkbox"], [type="radio"]):focus-visible) {
-    outline: none;
-    background-color: var(--vq-focus-background);
-    color: var(--vq-focus-foreground);
-    forced-color-adjust: var(--vq-focus-forced-color-adjust, auto);
-}
-/*
- * Programmatically focused page and region headings are used for screen-reader navigation; the focus
- * style only removes the extra outline, while heading color is still determined by its own styles.
- */
-:root :is(h1, h2)[tabindex="-1"]:focus-visible {
-    outline: none;
-}
-:root :is(select, input:where([type="file"])):focus {
-    background-color: var(--vq-select-focus-background);
-}
-
-:root .vq-select-trigger:focus {
-    outline: none;
-}
-:root .vq-select-trigger:is(:focus, [data-state="open"]):where(:not(:disabled, [aria-invalid="true"])) {
-    border-color: var(--vq-text-input-focus-border);
-    forced-color-adjust: var(--vq-focus-forced-color-adjust, auto);
 }
 
 :root
@@ -1181,56 +847,14 @@ dd {
             [type="image"]
         ),
         .vq-user-search,
-        .vq-agent-search,
         .vq-agent-composer
     ):where(:not(.monaco-editor *, .monaco-component *)) {
     background-color: var(--vq-text-input-background);
 }
-:root :is(.vq-user-search, .vq-agent-search) input,
+:root .vq-user-search input,
 :root .vq-agent-composer .vq-agent-composer-input {
     background-color: transparent;
 }
-:root :is(input, textarea):focus {
-    outline: none;
-}
-:root
-    :is(
-        textarea,
-        input:not(
-            [type="checkbox"],
-            [type="radio"],
-            [type="file"],
-            [type="range"],
-            [type="color"],
-            [type="button"],
-            [type="submit"],
-            [type="reset"],
-            [type="image"]
-        ),
-        .vq-user-search,
-        .vq-agent-search,
-        .vq-agent-composer:where(:has(> .vq-agent-composer-input:focus))
-    ):focus-within:where(
-        :not(
-            :disabled,
-            :user-invalid,
-            [aria-invalid="true"],
-            [aria-disabled="true"],
-            .monaco-editor *,
-            .monaco-component *
-        )
-    ) {
-    border-color: var(--vq-text-input-focus-border);
-    forced-color-adjust: var(--vq-focus-forced-color-adjust, auto);
-}
-@media (forced-colors: active) {
-    :root :is(input, textarea):focus,
-    :root .vq-select-trigger:is(:focus, [data-state="open"]),
-    :root :where(.vq-user-search, .vq-agent-search, .vq-agent-composer):focus-within {
-        color: CanvasText;
-    }
-}
-
 .veriq-language {
     display: flex;
     align-items: center;

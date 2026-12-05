@@ -174,11 +174,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     test.setTimeout(180_000);
     const scope = await editorScope(page, "conversation-run");
     await chooseWorkspace(page, scope.workspaceId);
-    await page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true }).click();
-    await page
-        .getByRole("dialog", { name: "Test Agent", exact: true })
-        .getByRole("button", { name: "Full width", exact: true })
-        .click();
+    await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
     const base = `/api/v1/workspaces/${scope.workspaceId}`;
     const providerId = await provider(page, scope.workspaceId, scope.headers);
     await page.getByRole("button", { name: "Model settings", exact: true }).click();
@@ -255,7 +251,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     });
     await page.getByRole("textbox", { name: "Message", exact: true }).fill("confirm run");
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    await acknowledgeOperation(page, "Unable to complete the request. Try again.", "failed");
+    await acknowledgeOperation(page, "Unable to complete the request. Try again", "failed");
     const sessionList = await page.request.get(`${base}/agent/sessions`);
     const sessionId = (await sessionList.json()).data.items[0].id;
     output = {
@@ -277,11 +273,7 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
     expect(settings.status()).toBe(200);
     await page.reload();
     await chooseWorkspace(page, scope.workspaceId);
-    await page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true }).click();
-    await page
-        .getByRole("dialog", { name: "Test Agent", exact: true })
-        .getByRole("button", { name: "Full width", exact: true })
-        .click();
+    await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
     await expect(page.getByText("No model configured yet", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "New conversation", exact: true })).toHaveCount(0);
     const stream = page.waitForRequest((request) => request.url().endsWith("/events/stream"));
@@ -322,23 +314,18 @@ test("inherits a model and persists plan and Run receipts through authorized UI"
 
     await page.reload();
     await chooseWorkspace(page, scope.workspaceId);
-    await page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true }).click();
-    await page
-        .getByRole("dialog", { name: "Test Agent", exact: true })
-        .getByRole("button", { name: "Full width", exact: true })
-        .click();
+    await page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true }).click();
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByText("Payment is outside this smoke plan.")).toBeVisible();
     await expect(page.getByRole("region", { name: "Run status" })).toContainText("CANCELLED");
-    const historyRow = page.getByRole("listitem").filter({ has: sessionEntry(page, "Smoke history") });
-    await historyRow.getByRole("button", { name: "More options", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Archive conversation", exact: true }).click();
+    await page.getByRole("button", { name: "Archive conversation", exact: true }).click();
     await page
         .getByRole("dialog", { name: "Archive conversation", exact: true })
         .getByRole("button", { name: "Archive conversation", exact: true })
         .click();
-    await expect(page.getByRole("region", { name: "Active", exact: true }).getByText("Smoke history")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Archived", exact: true }).getByText("Smoke history")).toBeVisible();
+    await showAgentSessions(page);
+    await expect(sessionEntry(page, "Smoke history")).toHaveCount(0);
+    await page.getByRole("button", { name: "Archived conversations", exact: true }).click();
     await selectAgentSession(page, "Smoke history");
     await expect(page.getByRole("link", { name: "Open full report" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
@@ -450,7 +437,7 @@ test("StrictMode preserves conversation requests and reload retries reuse the sa
     });
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(text);
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    await acknowledgeOperation(page, "Unable to complete the request. Try again.", "failed");
+    await acknowledgeOperation(page, "Unable to complete the request. Try again", "failed");
     const stored = await page.evaluate(() =>
         Object.entries(sessionStorage).filter(([key]) => key.startsWith("veriq.agent.retry/")),
     );
@@ -570,39 +557,31 @@ async function agentMember(owner: Page, member: BrowserContext, key: string, rol
     return { scope, workspace, userId, membership };
 }
 
-/**
- * The conversation title and relative time together form the button name in the current sidebar; locating by
- * the title subelement still distinguishes threads precisely, and the selected permission state is checked
- * separately.
- */
-function sessionEntry(page: Page, title: string, pressed?: boolean) {
-    return page.getByRole("button", { pressed }).filter({ has: page.getByText(title, { exact: true }) });
+function agentSessionPicker(page: Page) {
+    return page.getByRole("combobox", { name: "Choose a conversation", exact: true });
 }
 
-/**
- * The compact entry queries and selects a history thread from the combo box, while the full sidebar selects
- * through conversation buttons; both layouts verify the actually selected title.
- */
+async function showAgentSessions(page: Page) {
+    const picker = agentSessionPicker(page);
+    if ((await picker.getAttribute("aria-expanded")) !== "true") await picker.click();
+}
+
+function sessionEntry(page: Page, title: string, pressed?: boolean) {
+    const selected = agentSessionPicker(page).and(
+        page.locator(`input[value=${JSON.stringify(title)}][aria-expanded="false"]`),
+    );
+    if (pressed) return selected;
+    return page.getByRole("option", { name: title, exact: true }).or(selected);
+}
+
 async function selectAgentSession(page: Page, title: string) {
-    const trigger = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
-    await expect(trigger.or(sessionEntry(page, title))).toBeVisible();
-    if (await trigger.count()) {
-        await trigger.fill(title);
-        await page.getByRole("listbox").getByRole("option", { name: title, exact: true }).click();
-    } else {
-        await sessionEntry(page, title).click();
-    }
+    await agentSessionPicker(page).fill(title);
+    await page.getByRole("listbox").getByRole("option", { name: title, exact: true }).click();
     await expectSelectedSession(page, title);
 }
 
-/**
- * In the compact layout the current conversation shows its title via the trigger, and in the full sidebar it
- * is marked by a pressed button; verify each visible state to ensure operations hit the correct thread.
- */
 async function expectSelectedSession(page: Page, title: string) {
-    const trigger = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
-    if (await trigger.count()) await expect(trigger).toHaveValue(title);
-    else await expect(sessionEntry(page, title, true)).toBeVisible();
+    await expect(agentSessionPicker(page)).toHaveValue(title);
 }
 
 /**
@@ -617,16 +596,8 @@ async function newAgentSession(page: Page, title: string) {
     const created = await creating;
     expect(created.status(), await created.text()).toBe(201);
     const session = (await created.json()).data as S["AgentSessionDTO"];
-    const selected = page.locator(".vq-agent-session-row[data-selected=true]");
-    const picker = page.getByRole("combobox", { name: "Choose a conversation", exact: true });
-    await expect(picker.or(selected)).toBeVisible();
     await expectSelectedSession(page, session.title);
-    if (await picker.count()) {
-        await page.getByRole("button", { name: "Rename conversation", exact: true }).click();
-    } else {
-        await selected.getByRole("button", { name: "More options", exact: true }).click();
-        await page.getByRole("menuitem", { name: "Rename conversation", exact: true }).click();
-    }
+    await page.getByRole("button", { name: "Rename conversation", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Rename conversation", exact: true });
     await dialog.getByLabel("Conversation title").fill(title);
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -1143,6 +1114,7 @@ test("R15 StrictMode withdraws cached private Agent content after real member di
         expect((await newList).status()).toBe(200);
         await view.unroute(collection);
         await view.unroute(detailRoute);
+        await showAgentSessions(view);
         await expect(sessionEntry(view, title)).toBeVisible();
         await expect(view.getByText(reply, { exact: true })).toHaveCount(0);
         expect(submissions).toBe(1);
@@ -1284,8 +1256,10 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         const removedId = await newAgentSession(view, removed);
         const target = `${workspace}/agent/sessions/${removedId}`;
         const listEntry = (title: string) => sessionEntry(view, title);
+        await showAgentSessions(view);
         await expect(listEntry(retained)).toBeVisible();
         await expect(listEntry(removed)).toBeVisible();
+        await agentSessionPicker(view).press("Escape");
         await expect(view.getByText("No messages yet.")).toBeVisible();
 
         // The read is redirected to the Owner's private conversation to obtain a real service-level denial;
@@ -1303,6 +1277,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
         );
         await view.getByRole("button", { name: "Refresh conversation" }).click();
         await expect(view.getByRole("alert")).toHaveText("AGENT_SESSION_NOT_FOUND");
+        await showAgentSessions(view);
         await expect(listEntry(removed)).toHaveCount(0);
         await expect(sessionEntry(view, removed, true)).toHaveCount(0);
         await expect(listEntry(retained)).toBeVisible();
@@ -1343,9 +1318,11 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
             },
         );
         try {
+            await showAgentSessions(view);
             await view.getByRole("button", { name: "Retry", exact: true }).click();
             await activeList.promise;
-            await view.getByRole("searchbox", { name: "Search conversations" }).fill(archived);
+            await view.getByRole("button", { name: "Archived conversations", exact: true }).click();
+            await agentSessionPicker(view).fill(archived);
             await archiveList.promise;
             const beforeRecovery = filteredArchiveReads;
             releaseActive.resolve();
@@ -1359,7 +1336,7 @@ test("R15 fix1 keeps a private session retry within its original filter", async 
             releaseArchive.resolve();
             await expect(listEntry(archived)).toBeVisible();
             await expect(view.getByRole("alert")).toHaveCount(0);
-            await expect(view.getByRole("searchbox", { name: "Search conversations" })).toHaveValue(archived);
+            await expect(agentSessionPicker(view)).toHaveValue(archived);
             expect(filteredArchiveReads).toBe(beforeRecovery);
             await expect(listEntry(retained)).toHaveCount(0);
             await expect(listEntry(removed)).toHaveCount(0);
@@ -1545,6 +1522,7 @@ for (const status of ["ACTIVE", "DISABLED"] as const) {
                 await view.getByRole("button", { name: "Retry", exact: true }).click();
                 const reloadedSettings = (await (await recoveredSettings).json()).data as S["AgentSettingsDTO"];
                 expect(reloadedSettings.defaultProviderId).not.toBeNull();
+                await showAgentSessions(view);
                 await expect(sessionEntry(view, title)).toBeVisible();
                 await selectAgentSession(view, title);
                 await expect(view.getByText(reply, { exact: true })).toBeVisible();

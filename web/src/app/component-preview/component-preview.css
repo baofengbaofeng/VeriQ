@@ -1,0 +1,84 @@
+.vq-preview-sidebar .vq-sidebar-header {
+    min-block-size: var(--vq-header-height);
+    padding: 12px 20px;
+    justify-content: flex-start;
+}
+
+.vq-preview-main {
+    padding: 24px 24px 56px;
+}
+
+.vq-preview-header h1 {
+    margin: 0;
+    color: var(--vq-brand-text);
+}
+
+.vq-preview-context {
+    margin: 0 0 16px;
+    color: var(--vq-muted);
+}
+
+.vq-preview-nav [aria-current="location"] {
+    background: var(--vq-brand-soft);
+    color: var(--vq-brand);
+}
+
+.vq-preview-sections,
+.vq-preview-stack {
+    display: grid;
+    min-inline-size: 0;
+    gap: 16px;
+}
+
+.vq-preview-section.panel {
+    margin: 0;
+    padding: clamp(16px, 3vw, 24px);
+    background: var(--vq-surface);
+    scroll-margin-block-start: calc(var(--vq-header-height) + 16px);
+}
+
+.vq-preview-section h2 {
+    margin: 0 0 16px;
+}
+
+.vq-preview-example {
+    display: grid;
+    gap: 10px;
+    min-inline-size: 0;
+}
+
+.vq-preview-example h3,
+.vq-preview :is([role="status"], [role="tabpanel"]) {
+    margin: 0;
+}
+
+.vq-preview-example + .vq-preview-example {
+    padding-block-start: 14px;
+    border-block-start: 1px solid var(--vq-border);
+}
+
+.vq-preview-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.vq-preview-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 12px;
+}
+
+.vq-preview-wide-table {
+    min-inline-size: max(1440px, calc(100% + 240px));
+}
+
+.vq-preview-wide-table th:nth-child(2) {
+    width: 100px;
+}
+
+.vq-preview-wide-table th:last-child {
+    width: 116px;
+}

@@ -29,7 +29,11 @@ from srv.agent.services.agent_resource_lifecycle import (
     _unavailable,
 )
 from srv.agent.services.agent_run_operations import RUN_ACTIONS
-from srv.agent.services.agent_sessions import CONFIRMATION_SOURCE, receipt_dto
+from srv.agent.services.agent_sessions import (
+    CONFIRMATION_SOURCE,
+    MCP_CONFIRMATION_SOURCE,
+    receipt_dto,
+)
 from srv.agent.services.agent_task_commands import create_follow_task
 from srv.config.settings import Settings
 from srv.core.problem import Problem
@@ -77,6 +81,7 @@ class AgentConfirmation:
     employee: EmployeeRow
     owned: AgentSessionRow
     after_commit: Callable[[Callable[[], Awaitable[None]]], None]
+    web_confirmation: bool = False
 
     @property
     def actor(self) -> str:
@@ -110,7 +115,7 @@ class AgentConfirmation:
         This prevents accidentally applying an earlier choice.
         """
         turn = self.turn(identifier)
-        if turn.proposal and not turn.receipt:
+        if turn.proposal and receipt_dto(turn.receipt) is None:
             latest = (
                 AgentHistoryTurnRow.objects.using(self.alias)
                 .filter(
@@ -134,9 +139,17 @@ class AgentConfirmation:
         An existing receipt is replayed per the original turn and action; the real confirmation
         result is persisted on first execution.
         """
-        action = turn.proposal or turn.receipt
+        stored = turn.receipt or {}
+        applied = receipt_dto(stored)
+        action = turn.proposal or applied
         if turn.status != "COMPLETED" or not action:
             raise Problem(409, "AGENT_NO_PROPOSAL", "There is no reviewed action to confirm")
+        if applied is None and stored.get(MCP_CONFIRMATION_SOURCE) and not self.web_confirmation:
+            raise Problem(
+                409,
+                "AGENT_WEB_CONFIRMATION_REQUIRED",
+                "Review the proposal in the private Web conversation",
+            )
         kind = action["type"]
         if kind in RESOURCE_LIFECYCLE_ACTIONS:
             editable_resource(
@@ -154,8 +167,8 @@ class AgentConfirmation:
                 else Permission.EXECUTE
             )
             require_permission(self.workspace, self.employee, permission, write=True)
-        if turn.receipt:
-            return dict(turn.receipt)
+        if applied is not None:
+            return applied
         if kind == RESOURCE_ACTION:
             receipt = self.draft(action)
         elif kind == RESOURCE_BATCH_ACTION:
@@ -168,7 +181,7 @@ class AgentConfirmation:
             receipt = self.execution(turn.business_id, action)
         validate_api("AgentReceipt", receipt)
         run_id = receipt.get("runId")
-        turn.receipt = receipt
+        turn.receipt = {**stored, **receipt}
         turn.related_run_id = run_id or ""
         turn.has_related_run_id = run_id is not None
         turn.updated_by = self.actor
@@ -475,7 +488,8 @@ class AgentConfirmation:
                 409, "AGENT_CONFIRM_MISMATCH", "Confirmation does not match the proposed action"
             )
         if previous is not None:
-            if not source.receipt or receipt_dto(source.receipt) != receipt_dto(previous.receipt):
+            receipt = receipt_dto(source.receipt)
+            if receipt is None or receipt != receipt_dto(previous.receipt):
                 raise Problem(
                     409,
                     "IDEMPOTENCY_CONFLICT",
@@ -484,6 +498,8 @@ class AgentConfirmation:
             self.apply(source)
             return previous
         source = self.confirm(source.business_id)
+        receipt = receipt_dto(source.receipt)
+        assert receipt is not None
         turn = turns.create(
             business_id=str(uuid4()),
             session_id=self.owned.business_id,
@@ -492,7 +508,7 @@ class AgentConfirmation:
             created_at=database_utc(self.alias),
             status="COMPLETED",
             reply="已确认操作。" if "确认" in request["text"] else "Action confirmed.",
-            receipt={**source.receipt, CONFIRMATION_SOURCE: source.business_id},
+            receipt={**receipt, CONFIRMATION_SOURCE: source.business_id},
             related_run_id=source.related_run_id,
             has_related_run_id=source.has_related_run_id,
             has_attempt_id=False,

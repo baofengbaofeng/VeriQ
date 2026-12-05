@@ -68,6 +68,7 @@ def test_workspace_openapi_matches_published_operations(monkeypatch, production_
         f"{prefix}/{{workspaceId}}/invitations",
         f"{prefix}/{{workspaceId}}/invitations/{{invitationId}}",
         f"{prefix}/{{workspaceId}}/audit",
+        f"{prefix}/{{workspaceId}}/audit/options",
         "/api/v1/auth/invitations/accept",
     }
 

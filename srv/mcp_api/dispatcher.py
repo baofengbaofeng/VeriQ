@@ -30,6 +30,7 @@ from srv.mcp_api.approval_rules import ApprovalBinding
 from srv.mcp_api.approval_orm import OrmApprovals
 from srv.mcp_api.operations import (
     COMMIT_MCP_OPERATION,
+    ExternalOperation,
     JsonObject,
     OrmApprovalCall,
     OrmApprovalOperation,
@@ -50,6 +51,7 @@ class McpCaller:
 
     identity: OAuthIdentity
     session_id: str
+    refresh: Callable[[], Awaitable[OAuthIdentity]] | None = None
 
 
 @dataclass(frozen=True)
@@ -132,7 +134,11 @@ async def _dispatch_tool(
             _failure(request_id, "INVALID_ARGUMENTS", "Arguments do not match the tool schema"),
             400,
         )
-    if tool.operation.effect == "async" and tool.operation.operation_id != "validateResource":
+    if (
+        tool.operation.effect == "async"
+        and not isinstance(tool.operation, ExternalOperation)
+        and tool.operation.operation_id != "validateResource"
+    ):
         return _failure(request_id, "TOOL_NOT_AVAILABLE", "The operation is not available"), 409
     try:
         result, session_id = await _orm_tool(tool, args, caller, context, request_id)
@@ -168,6 +174,11 @@ async def _orm_tool(
     from srv.accounts.oauth_orm import resolve_native_oauth
 
     operation = tool.operation
+    if isinstance(operation, ExternalOperation):
+        data, session_id = await operation.perform(
+            context.db, caller.identity, caller.session_id, args, caller.refresh
+        )
+        return _project_response(tool, request_id, data), session_id
     after_commit: list[Callable[[], Awaitable[None]]] = []
 
     def execute() -> tuple[JsonObject, str, Callable[[], None] | None]:

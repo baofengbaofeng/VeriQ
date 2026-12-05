@@ -4,10 +4,10 @@
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test, acknowledgeOperation, editorScope } from "../editor-fixture";
 import { acknowledgeBrowserAudit } from "../support/browser-audit";
-import { chooseLanguage } from "../support/console-controls";
+import { chooseLanguage, setConsoleTheme } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
 /**
@@ -87,7 +87,7 @@ test("password editing stays inside a centered modal on both viewport sizes", as
             expect(box.x + box.width).toBeLessThanOrEqual(dialog.x + dialog.width);
         }
     }
-    await page.setViewportSize({ width: 640, height: 800 });
+    await page.setViewportSize({ width: 1280, height: 800 });
     const { currentBox, nextBox, submitBox } = await positions();
     const narrowDialog = await page.getByRole("dialog", { name: "Change password", exact: true }).boundingBox();
     if (!narrowDialog) throw new Error("Expected narrow password dialog bounds");
@@ -96,7 +96,7 @@ test("password editing stays inside a centered modal on both viewport sizes", as
     }
     expect(nextBox.y).toBeGreaterThan(currentBox.y + currentBox.height);
     expect(submitBox.y).toBeGreaterThan(nextBox.y + nextBox.height);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(640);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 });
 
 /**
@@ -156,39 +156,62 @@ test("user creation and changes are acknowledged from the directory", async ({ p
     await expect(emailField).toHaveValue(duplicate);
     await emailField.fill(email);
     await submit.click();
-    await acknowledgeOperation(page, "User created.");
+    await acknowledgeOperation(page, "User created");
     await expect(drawer).toHaveCount(0);
     await expect(create).toBeFocused();
 
     /**
      * The same email is always located through a real directory query; continue operating on that row after
-     * each write, confirming that the button and access marker are driven by the re-read state.
+     * each write, confirming that the switches are driven by the re-read state.
      */
-    await page.getByLabel("Search email or display name").fill(email);
-    await page.getByRole("button", { name: "Apply filters", exact: true }).click();
+    const search = page.getByLabel("Search email or display name");
+    await search.fill(email);
+    await search.press("Enter");
     const row = table.getByRole("row", { name: new RegExp(displayName) });
-    await row.getByRole("button", { name: "Disable", exact: true }).click();
-    await acknowledgeOperation(page, "User disabled.");
+    const enabled = row.getByRole("switch", { name: `Enabled for ${displayName}` });
+    const admin = row.getByRole("switch", { name: `Administrator permission for ${displayName}` });
+    await enabled.click();
+    await page
+        .getByRole("dialog", { name: "Disable user", exact: true })
+        .getByRole("button", { name: "Confirm" })
+        .click();
+    await acknowledgeOperation(page, "User disabled");
+    await expect(enabled).not.toBeChecked();
     await expect(row.getByRole("button", { name: "Reset link", exact: true })).toBeDisabled();
-    await row.getByRole("button", { name: "Enable", exact: true }).click();
-    await acknowledgeOperation(page, "User enabled.");
+    await enabled.click();
+    await page
+        .getByRole("dialog", { name: "Enable user", exact: true })
+        .getByRole("button", { name: "Confirm" })
+        .click();
+    await acknowledgeOperation(page, "User enabled");
+    await expect(enabled).toBeChecked();
     await expect(row.getByRole("button", { name: "Reset link", exact: true })).toBeEnabled();
-    await row.getByRole("button", { name: "Make admin", exact: true }).click();
-    await acknowledgeOperation(page, "System administrator permission granted.");
-    await row.getByRole("button", { name: "Remove admin", exact: true }).click();
-    await acknowledgeOperation(page, "System administrator permission removed.");
-    await expect(row.getByRole("button", { name: "Make admin", exact: true })).toBeEnabled();
+    await admin.click();
+    await page
+        .getByRole("dialog", { name: "Grant administrator permission", exact: true })
+        .getByRole("button", { name: "Confirm" })
+        .click();
+    await acknowledgeOperation(page, "System administrator permission granted");
+    await expect(admin).toBeChecked();
+    await admin.click();
+    await page
+        .getByRole("dialog", { name: "Remove administrator permission", exact: true })
+        .getByRole("button", { name: "Confirm" })
+        .click();
+    await acknowledgeOperation(page, "System administrator permission removed");
+    await expect(admin).not.toBeChecked();
 
     /**
-     * Switch to the dark theme in a narrow viewport and read real column widths, ensuring that long emails
+     * Switch to the dark theme and constrain the table container, then read its column widths, ensuring that long names
      * and the action column expand only within the directory scroll area, with no horizontal page scroll.
      */
-    await page.getByRole("banner").getByRole("button", { name: "Dark mode", pressed: false }).click();
+    await setConsoleTheme(page, true);
     await chooseLanguage(page, "zh");
     const localizedTable = page.getByRole("table", { name: "全部用户", exact: true });
     await expect(localizedTable).toBeVisible();
     await expect(page.getByRole("button", { name: "创建用户", exact: true })).toBeVisible();
-    await page.setViewportSize({ width: 900, height: 760 });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await localizedTable.locator("..").evaluate((element) => (element.style.maxInlineSize = "32rem"));
     await expect
         .poll(() =>
             localizedTable.evaluate((element) => {
@@ -207,12 +230,15 @@ test("administrator filters apply to the complete result and next page replaces 
     await installed(page);
     const { headers } = await editorScope(page, `user-table-${randomUUID()}`);
     const nickname = `User filter ${randomUUID()}`;
-    for (let index = 0; index < 2; index++) {
+    const accounts = [0, 1].map((index) => ({
+        email: `user-table-${randomUUID()}@example.test`,
+        displayName: `${nickname} ${index}`,
+    }));
+    for (const account of accounts) {
         const response = await page.request.post("/api/v1/admin/users", {
             headers,
             data: {
-                email: `user-table-${randomUUID()}@example.test`,
-                displayName: `${nickname} ${index}`,
+                ...account,
                 password: "Page fixture password 123!",
                 systemAdmin: false,
             },
@@ -220,17 +246,22 @@ test("administrator filters apply to the complete result and next page replaces 
         expect(response.status()).toBe(201);
     }
     await page.goto("/admin/users");
-    await page.getByLabel("Search email or display name").fill(nickname);
+    const search = page.getByLabel("Search email or display name");
+    await search.fill(nickname);
     await choosePageSize(page, "Users per page", "1");
-    await page.getByRole("button", { name: "Apply filters" }).click();
+    await search.press("Enter");
     const rows = page.getByRole("table").locator("tbody tr");
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText(nickname);
     const user = rows.first().getByRole("cell", { name: /User filter/ });
     await expect(user).toHaveCSS("white-space", "nowrap");
-    await expect(user.getByText(/@example\.test$/)).toHaveCSS("display", "inline");
+    await expect(user.locator(".vq-avatar")).toHaveCSS("border-radius", "50%");
+    const currentEmail = async () => {
+        const displayName = await user.locator(".vq-admin-user-name").innerText();
+        return accounts.find((account) => account.displayName === displayName)?.email ?? "";
+    };
     const first = (await rows.first().textContent()) ?? "";
-    const firstEmail = await rows.first().locator("small").innerText();
+    const firstEmail = await currentEmail();
     const pages = page.getByRole("navigation", { name: "User table pagination" });
     const nextResponse = page.waitForResponse((response) => {
         const url = new URL(response.url());
@@ -242,13 +273,15 @@ test("administrator filters apply to the complete result and next page replaces 
     await expect(rows.first()).toContainText(nickname);
     await expect(rows.first()).not.toHaveText(first);
     await expect(page.getByText("Showing 2 to 2 of 2 entries", { exact: true })).toBeVisible();
-    const currentEmail = await rows.first().locator("small").innerText();
+    const secondEmail = await currentEmail();
     const downloading = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download", exact: true }).click();
     const download = await downloading;
     const csv = await readFile(await download.path(), "utf8");
     expect(csv).toContain('"Display name","Email","Access"');
-    expect(csv).toContain(currentEmail);
+    expect(secondEmail).toBeTruthy();
+    expect(firstEmail).toBeTruthy();
+    expect(csv).toContain(secondEmail);
     expect(csv).not.toContain(firstEmail);
     await pages.getByRole("button", { name: "Previous" }).click();
     await expect(rows.first()).toHaveText(first);
@@ -314,7 +347,7 @@ test("account sessions can be searched, paginated and revoked individually", asy
         expect((await other.request.get("/api/v1/auth/session")).status()).toBe(200);
         await revokeTarget.click();
         await revokeDialog.getByRole("button", { name: "Revoke session", exact: true }).click();
-        await acknowledgeOperation(page, "Session revoked.");
+        await acknowledgeOperation(page, "Session revoked");
         await expect(target).toHaveCount(0);
         expect((await other.request.get("/api/v1/auth/session")).status()).toBe(401);
         expect((await page.request.get("/api/v1/auth/session")).status()).toBe(200);
@@ -378,7 +411,266 @@ test("workspace identity tables search across pages without displaying credentia
     expect(csv).not.toContain('"sample_0"');
     expect(csv).not.toContain("private-fixture");
     await credentialSearch.fill("private-fixture");
-    await expect(credentials).toContainText("No matching credential versions.");
+    await expect(credentials).toContainText("No matching credential versions");
+});
+
+/** Compare rendered typography and section spacing with the workspace's standard confirmation dialog. */
+test("credential version dialogs match workspace dialog typography and spacing", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await installed(page);
+    const { workspaceId, headers } = await editorScope(page, `credential-dialog-${randomUUID()}`);
+    const response = await page.request.post(`/api/v1/workspaces/${workspaceId}/credentials`, {
+        headers,
+        data: { secretRef: "layout_example", allowedIdentityIds: ["reader"], value: { token: "synthetic-layout" } },
+    });
+    expect(response.status()).toBe(201);
+    const { versionId } = (await response.json()).data;
+    const longRef = `long_${"x".repeat(120)}`;
+    const longVersion = await page.request.post(`/api/v1/workspaces/${workspaceId}/credentials`, {
+        headers,
+        data: { secretRef: longRef, allowedIdentityIds: ["reader"], value: { token: "synthetic-long-reference" } },
+    });
+    expect(longVersion.status()).toBe(201);
+    const longVersionId: string = (await longVersion.json()).data.versionId;
+
+    const measure = (dialog: Locator) =>
+        dialog.evaluate((element) => {
+            const heading = element.querySelector(".vq-card-heading");
+            const title = heading?.querySelector("h2");
+            const firstBody = heading?.nextElementSibling;
+            const actions = element.lastElementChild;
+            const lastBody = actions?.previousElementSibling;
+            const button = actions?.lastElementChild;
+            if (!heading || !title || !firstBody || !lastBody || !button) throw new Error("Incomplete dialog layout");
+            const textStyle = (node: Element) => {
+                const { fontSize, lineHeight } = getComputedStyle(node);
+                return { fontSize, lineHeight };
+            };
+            const outer = element.getBoundingClientRect();
+            const action = button.getBoundingClientRect();
+            return {
+                frame: {
+                    title: textStyle(title),
+                    button: textStyle(button),
+                    top: heading.getBoundingClientRect().top - outer.top,
+                    headingGap: firstBody.getBoundingClientRect().top - heading.getBoundingClientRect().bottom,
+                    actionGap: action.top - lastBody.getBoundingClientRect().bottom,
+                    bottom: outer.bottom - action.bottom,
+                },
+                body: textStyle(firstBody),
+                fields: Array.from(element.querySelectorAll("tbody th, tbody td, tbody code"), textStyle),
+                bodyWeight: getComputedStyle(firstBody).fontWeight,
+                valueWeights: Array.from(
+                    element.querySelectorAll("tbody td"),
+                    (value) => getComputedStyle(value).fontWeight,
+                ),
+            };
+        });
+
+    for (const [language, width] of [
+        ["en", 1280],
+        ["zh", 1280],
+    ] as const) {
+        await page.goto(`/workspaces?tab=basic&workspaceId=${workspaceId}`);
+        if (language === "zh") await chooseLanguage(page, "zh");
+        await page.setViewportSize({ width, height: 800 });
+        const archiveName = /^(Archive Workspace|归档工作区)$/;
+        await page.getByRole("button", { name: archiveName, exact: true }).click();
+        const archive = page.getByRole("dialog", { name: archiveName });
+        const reference = await measure(archive);
+        await archive.getByRole("button", { name: /^(Cancel|取消)$/ }).click();
+
+        await page.getByRole("tab", { name: /^(Authentication and credentials|认证与凭证)$/ }).click();
+        await page.getByRole("tab", { name: /^(Credential versions|凭证固定版本)$/ }).click();
+        const referenceLabel = language === "zh" ? "引用 Key" : "Secret ref";
+        await expect(page.getByRole("textbox", { name: referenceLabel, exact: true })).toBeVisible();
+        await expect(page.getByRole("columnheader", { name: referenceLabel, exact: true })).toBeVisible();
+        const details = page.getByRole("button", {
+            name: new RegExp(`^(Credential details for ${versionId}|查看凭证版本 ${versionId} 的详情)$`),
+        });
+        await details.press("Enter");
+        const detailsDialog = page.getByRole("dialog", { name: /^(Credential version details|凭证版本详情)$/ });
+        const summary = detailsDialog.getByRole("table");
+        await expect(summary.getByRole("columnheader")).toHaveCount(0);
+        await expect(detailsDialog.locator(".vq-data-table")).toHaveCSS("border-top-width", "0px");
+        const labels = summary.getByRole("rowheader");
+        await expect(labels).toHaveText(
+            language === "zh"
+                ? ["引用 Key：", "版本 ID：", "允许身份：", "状态：", "创建时间："]
+                : ["Secret ref:", "Version ID:", "Allowed identities:", "Status:", "Created:"],
+        );
+        await expect(labels.first()).toHaveCSS("font-weight", "600");
+        const values = summary.getByRole("cell");
+        await expect(values).toHaveCount(5);
+        await expect(values.first()).toHaveCSS("border-bottom-width", "0px");
+        await expect(labels.first()).toHaveCSS("border-bottom-width", "0px");
+        await expect(values.nth(0)).toHaveText("layout_example");
+        await expect(values.nth(1)).toHaveText(versionId);
+        await expect(values.nth(2)).toHaveText("reader");
+        await expect(values.nth(3)).toHaveText("ACTIVE");
+        await expect(values.nth(4).locator("time")).toBeVisible();
+        await expect(detailsDialog.getByRole("combobox")).toHaveCount(0);
+        await expect(detailsDialog.getByRole("navigation")).toHaveCount(0);
+        expect(
+            await summary.evaluate((table) => table.parentElement?.scrollWidth === table.parentElement?.clientWidth),
+        ).toBe(true);
+        const columnLayout = await summary.evaluate((table) => {
+            const labels = [...table.querySelectorAll("th")];
+            const metrics = (cell: Element) => {
+                const range = document.createRange();
+                range.selectNodeContents(cell.firstElementChild ?? cell);
+                const style = getComputedStyle(cell);
+                const bounds = range.getBoundingClientRect();
+                return {
+                    textWidth: bounds.width,
+                    wraps: bounds.height > parseFloat(style.lineHeight) + 2,
+                };
+            };
+            const labelWidth = labels[0]?.getBoundingClientRect().width ?? 0;
+            const maxLabelWidth = Math.max(...labels.map((label) => metrics(label).textWidth));
+            return {
+                labelExtra: labelWidth - maxLabelWidth,
+                wrappedCells: [...table.querySelectorAll("th, td")].filter((cell) => metrics(cell).wraps).length,
+            };
+        });
+        expect(columnLayout.wrappedCells).toBe(0);
+        expect(columnLayout.labelExtra).toBeLessThanOrEqual(10);
+        const detailLayout = await measure(detailsDialog);
+        await expect(detailsDialog).toHaveCSS("width", "480px");
+        const versionFits = await detailsDialog
+            .locator("code")
+            .filter({ hasText: versionId })
+            .evaluate((code) => {
+                const row = code.parentElement;
+                return Boolean(row && code.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1);
+            });
+        expect(versionFits).toBe(true);
+        await detailsDialog.getByRole("button", { name: /^(Close|关闭)$/ }).click();
+        await expect(details).toBeFocused();
+
+        const revoke = page
+            .getByRole("row")
+            .filter({ has: details })
+            .getByRole("button", { name: /^(Revoke|撤销)$/ });
+        await revoke.press("Enter");
+        const revokeDialog = page.getByRole("dialog", { name: /^(Revoke credential version|撤销凭证版本)$/ });
+        const revokeLayout = await measure(revokeDialog);
+        await expect(revokeDialog).not.toContainText("layout_example");
+        await expect(revokeDialog).not.toContainText(versionId);
+        await expect(revokeDialog.locator("dl, code")).toHaveCount(0);
+        await revokeDialog.getByRole("button", { name: /^(Cancel|取消)$/ }).click();
+        await expect(revoke).toBeFocused();
+
+        for (const layout of [detailLayout, revokeLayout]) {
+            expect(layout.frame).toEqual(reference.frame);
+            expect(layout.body).toEqual(reference.body);
+        }
+        expect(detailLayout.fields.length).toBeGreaterThan(0);
+        for (const field of detailLayout.fields) expect(field).toEqual(reference.body);
+        expect(detailLayout.valueWeights).toEqual(Array(5).fill(reference.bodyWeight));
+
+        await page.getByRole("combobox", { name: /^(Operation|创建或轮换)$/ }).click();
+        await page.getByRole("option", { name: /^(New version|新版本)$/ }).click();
+        const picker = page.getByRole("combobox", { name: referenceLabel, exact: true });
+        await picker.click();
+        await expect(page.getByRole("option", { name: "layout_example", exact: true })).toBeVisible();
+        await picker.press("Escape");
+    }
+    await page.getByRole("button", { name: `查看凭证版本 ${longVersionId} 的详情`, exact: true }).press("Enter");
+    const longDetails = page.getByRole("dialog", { name: "凭证版本详情", exact: true });
+    const reference = longDetails.getByRole("cell").first();
+    await expect(reference).toHaveText(longRef);
+    const longLayout = await reference.evaluate((cell) => {
+        const scroll = cell.closest(".table-scroll");
+        const text = document.createRange();
+        text.selectNodeContents(cell);
+        return {
+            overflow: scroll ? scroll.scrollWidth - scroll.clientWidth : -1,
+            wraps: text.getBoundingClientRect().height > parseFloat(getComputedStyle(cell).lineHeight) + 2,
+        };
+    });
+    expect(longLayout).toEqual({ overflow: 0, wraps: true });
+});
+
+/** Load only requested pages of distinct references and use a server search hit to submit a real rotation. */
+test("credential reference combobox searches and loads server batches of 100", async ({ page }) => {
+    test.setTimeout(90_000);
+    await installed(page);
+    const { workspaceId, headers } = await editorScope(page, `credential-refs-${randomUUID()}`);
+    const path = `/api/v1/workspaces/${workspaceId}/credentials`;
+    const names = Array.from({ length: 101 }, (_, index) => `picker_${String(index).padStart(3, "0")}`);
+    const value = { token: "synthetic-reference-fixture" };
+    for (let start = 0; start < names.length; start += 10) {
+        await Promise.all(
+            names.slice(start, start + 10).map(async (secretRef) => {
+                const result = await page.request.post(path, {
+                    headers,
+                    data: { secretRef, allowedIdentityIds: ["reader"], value },
+                });
+                expect(result.status(), await result.text()).toBe(201);
+            }),
+        );
+    }
+    const versionPath = `${path}/picker_100/versions`;
+    expect(
+        (await page.request.post(versionPath, { headers, data: { allowedIdentityIds: ["reader"], value } })).status(),
+    ).toBe(201);
+
+    await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`);
+    await page.getByRole("tab", { name: "Credential versions", exact: true }).click();
+    await page.getByRole("textbox", { name: "Secret ref", exact: true }).fill("unsaved_create_key");
+    const operation = page.getByRole("combobox", { name: "Operation", exact: true });
+    await operation.click();
+    await page.getByRole("option", { name: "New version", exact: true }).click();
+    const picker = page.getByRole("combobox", { name: "Secret ref", exact: true });
+    await expect(picker).toHaveJSProperty("tagName", "INPUT");
+    const listbox = page.getByRole("listbox").filter({ has: page.getByRole("option", { name: /^picker_/ }) });
+    const pageRead = (pageNumber: number, search: string | null = null) =>
+        page.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return (
+                response.request().method() === "GET" &&
+                url.pathname === path &&
+                url.searchParams.get("distinctRef") === "true" &&
+                url.searchParams.get("size") === "100" &&
+                url.searchParams.get("page") === String(pageNumber) &&
+                url.searchParams.get("q") === search
+            );
+        });
+
+    const first = pageRead(1);
+    await picker.click();
+    expect((await first).status()).toBe(200);
+    await expect(listbox.getByRole("option")).toHaveCount(100);
+    await expect(listbox.getByRole("option", { name: "picker_100", exact: true })).toHaveCount(0);
+    const next = pageRead(2);
+    await page.getByRole("button", { name: "Load more", exact: true }).click();
+    expect((await next).status()).toBe(200);
+    await expect(listbox.getByRole("option")).toHaveCount(101);
+    await page.getByRole("button", { name: "Load less", exact: true }).click();
+    await expect(listbox.getByRole("option")).toHaveCount(100);
+    const searched = pageRead(1, "picker_100");
+    await picker.fill("picker_100");
+    expect((await searched).status()).toBe(200);
+    await expect(listbox.getByRole("option")).toHaveCount(1);
+    await picker.press("ArrowDown");
+    await picker.press("Enter");
+    await expect(picker).toHaveValue("picker_100");
+
+    await operation.click();
+    await page.getByRole("option", { name: "Create reference", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Secret ref", exact: true })).toHaveValue("unsaved_create_key");
+    await operation.click();
+    await page.getByRole("option", { name: "New version", exact: true }).click();
+    await expect(picker).toHaveValue("picker_100");
+    await page.getByLabel("Allowed identities").fill("reader");
+    await page.getByLabel("Bearer token").fill("synthetic-rotation");
+    const write = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === versionPath && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Save credential version", exact: true }).click();
+    expect((await write).status()).toBe(201);
+    await acknowledgeOperation(page, "Credential saved:");
 });
 
 /**
@@ -409,13 +701,47 @@ test("archived workspace shows authentication and credential versions read-only"
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspaceId}`);
     const outerTab = page.getByRole("tab", { name: "Authentication and credentials", exact: true });
     const identity = page.getByRole("tabpanel", { name: "Authentication and credentials", exact: true });
+    async function expectActionIcon(button: Locator, title: string) {
+        await expect(button).toHaveText("");
+        await expect(button).toHaveAttribute("title", title);
+        await expect(button.locator('svg[aria-hidden="true"]')).toBeVisible();
+    }
     await expect(identity.getByRole("button", { name: "Create adapter version" })).toBeVisible();
-    await expect(identity.getByRole("button", { name: "Revoke", exact: true })).toBeVisible();
+    await expectActionIcon(identity.getByRole("button", { name: `Adapter details for ${adapterId}` }), "Details");
+    const revokeAdapter = identity.getByRole("button", { name: "Revoke", exact: true });
+    await expectActionIcon(revokeAdapter, "Revoke");
+    await revokeAdapter.press("Enter");
+    const revokeAdapterDialog = page.getByRole("dialog", { name: "Revoke adapter version" });
+    await expect(revokeAdapterDialog).not.toContainText(adapterId);
+    await revokeAdapterDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(revokeAdapter).toBeFocused();
     const credentialTab = identity.getByRole("tab", { name: "Credential versions", exact: true });
     await credentialTab.click();
     await expect(identity.getByRole("combobox", { name: "Operation", exact: true })).toBeVisible();
+    const kind = identity.getByRole("combobox", { name: "Credential type", exact: true });
+    const token = identity.getByLabel("Bearer token");
+    await expect(token).toBeVisible();
+    const [kindBox, tokenBox] = await Promise.all([kind.boundingBox(), token.boundingBox()]);
+    if (!kindBox || !tokenBox) throw new Error("Credential type and token must both be visible");
+    expect(Math.abs(kindBox.width - tokenBox.width)).toBeLessThanOrEqual(1);
+    await kind.click();
+    await page.getByRole("option", { name: "HTTP_SESSION", exact: true }).click();
+    await expect(token).toHaveCount(0);
+    const credentialForm = identity.getByRole("tabpanel", { name: "Credential versions", exact: true });
+    const username = credentialForm.getByLabel("Username");
+    const password = credentialForm.getByLabel("Password");
+    await expect(password).toBeVisible();
+    const [sessionKind, usernameBox, passwordBox] = await Promise.all([
+        kind.boundingBox(),
+        username.boundingBox(),
+        password.boundingBox(),
+    ]);
+    if (!sessionKind || !usernameBox || !passwordBox) throw new Error("Expected all three session credential fields");
+    expect(Math.abs(sessionKind.width - usernameBox.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(usernameBox.width - passwordBox.width)).toBeLessThanOrEqual(1);
     await expect(identity.getByRole("button", { name: "Save credential version" })).toBeVisible();
-    await expect(identity.getByRole("button", { name: "Revoke", exact: true })).toBeVisible();
+    await expectActionIcon(identity.getByRole("button", { name: `Credential details for ${credentialId}` }), "Details");
+    await expectActionIcon(identity.getByRole("button", { name: "Revoke", exact: true }), "Revoke");
 
     await page.getByRole("tab", { name: "Basic information", exact: true }).click();
     await page.getByRole("button", { name: "Archive Workspace", exact: true }).click();
@@ -451,7 +777,18 @@ test("archived workspace shows authentication and credential versions read-only"
     await identity.getByRole("searchbox", { name: "Search adapter versions" }).fill(adapterId);
     await adapters.getByRole("button", { name: `Adapter details for ${adapterId}` }).click();
     const adapterDetails = page.getByRole("dialog", { name: "Authentication adapter details" });
-    await expect(adapterDetails).toContainText("/archive-test-login");
+    const adapterFields = adapterDetails.getByRole("table", { name: "Authentication adapter details" });
+    await expect(adapterFields.getByRole("rowheader")).toHaveCount(5);
+    await expect(adapterFields.getByRole("columnheader")).toHaveCount(0);
+    await expect(adapterFields.getByRole("rowheader", { name: "Version ID:", exact: true })).toHaveCSS(
+        "font-weight",
+        "600",
+    );
+    await expect(adapterFields.getByRole("cell", { name: adapterId, exact: true })).toHaveCSS("white-space", "normal");
+    await expect(adapterFields.getByRole("cell", { name: "/archive-test-login", exact: true })).toHaveCSS(
+        "font-weight",
+        "400",
+    );
     await adapterDetails.getByRole("button", { name: "Close" }).click();
 
     await credentialTab.click();

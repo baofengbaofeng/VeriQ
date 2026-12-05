@@ -1,0 +1,16 @@
+.vq-test-defect-table {
+    min-width: 40rem;
+}
+
+.vq-test-defect-title {
+    display: block;
+    max-width: 22rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vq-test-defect-description {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}

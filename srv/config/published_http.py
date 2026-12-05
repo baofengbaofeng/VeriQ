@@ -20,6 +20,24 @@ from django.utils.http import http_date, parse_http_date_safe
 
 from srv.config.published_site import PublishedSite, _published_file
 from srv.core.logging_context import inbound_trace, trace_headers
+from srv.release_support import TRACE_VIEWER_DOCUMENTS
+
+_TRACE_VIEWER_CSP = "; ".join(
+    (
+        "default-src 'none'",
+        "script-src 'self' 'wasm-unsafe-eval'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        "connect-src 'self' blob:",
+        "frame-src 'self' data:",
+        "frame-ancestors 'self'",
+        "worker-src 'self' blob:",
+        "manifest-src 'self'",
+        "base-uri 'none'",
+        "form-action 'none'",
+    )
+)
 
 
 def _headers(request: HttpRequest) -> dict[str, str]:
@@ -104,6 +122,8 @@ def _file_response(request: HttpRequest, site: PublishedSite, relative: str) -> 
         length, modified = facts.st_size, int(facts.st_mtime)
         etag = '"' + site.public_digests[relative] + '"'
         headers = _headers(request)
+        if relative in TRACE_VIEWER_DOCUMENTS:
+            headers["Content-Security-Policy"] = _TRACE_VIEWER_CSP
         hashed = re.fullmatch(r"assets/.+-[A-Za-z0-9_-]{8,}\.[^/]+", relative)
         headers.update(
             {

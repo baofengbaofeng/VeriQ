@@ -1,6 +1,5 @@
 /**
- * The site-wide button primitive centrally manages tone and size through class-variance-authority, letting standalone
- * forms and dense tables choose their own operation specs.
+ * The site-wide button primitive centrally manages tone and presentation through class-variance-authority.
  * It defaults to type=button to prevent accidental submits inside forms; styles uniformly use the vq-btn prefix to
  * distinguish them from the shared package's button classes.
  */
@@ -9,8 +8,8 @@ import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 /**
- * Tone describes an operation's priority or risk, and size describes the actual click area. A size class is added only
- * when a size is explicitly passed, preserving the layout of existing entries.
+ * Tone describes an operation's priority or risk. The size class controls icon-only hit areas and the alignment of
+ * icons and labels. Buttons with visible text use the shared control dimensions.
  */
 const button = cva("vq-btn", {
     variants: {
@@ -21,7 +20,6 @@ const button = cva("vq-btn", {
             ghost: "vq-btn-ghost",
         },
         size: {
-            compact: "vq-btn-compact",
             regular: "vq-btn-regular",
         },
     },
@@ -29,8 +27,7 @@ const button = cva("vq-btn", {
 });
 
 /**
- * The button component preserves native button attributes and additionally accepts a tone and a size. The compact tier
- * is for row actions, and the regular tier is for forms or toolbars.
+ * The button component preserves native attributes and also accepts a tone and a presentation size.
  */
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof button>;
 
@@ -44,3 +41,16 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ),
 );
 Button.displayName = "Button";
+
+/** A row or toolbar action with an icon needs a name independent of its visual content. */
+export const IconButton = forwardRef<HTMLButtonElement, ButtonProps & { "aria-label": string }>(
+    ({ className, tone = "secondary", ...props }, ref) => (
+        <Button
+            {...props}
+            ref={ref}
+            tone={tone}
+            className={className ? `vq-icon-button ${className}` : "vq-icon-button"}
+        />
+    ),
+);
+IconButton.displayName = "IconButton";

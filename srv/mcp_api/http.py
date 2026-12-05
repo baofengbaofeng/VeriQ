@@ -25,7 +25,7 @@ from starlette.routing import Route
 from starlette.types import Message, Receive, Scope, Send
 
 from srv.operations.audit_context import audit_actor, audit_request, bind_authenticated_actor
-from srv.accounts.auth.oauth import OAuthVerifier
+from srv.accounts.auth.oauth import OAuthIdentity, OAuthVerifier
 from srv.persistence.db import Database
 from srv.core.log import log
 from srv.core.logging_context import inbound_trace, use_trace
@@ -256,7 +256,14 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
                     start_message = None
                 await send(message)
 
-            token = selected_caller.set(McpCaller(identity, session_id))
+            async def refresh() -> OAuthIdentity:
+                """Reconfirm the current employee grant between external operation phases."""
+                current = await verifier.verify(values[0])
+                if current.user_id != identity.user_id or current.key != identity.key:
+                    raise Problem(401, "EMPLOYEE_SESSION_REQUIRED", "Employee authorization changed")
+                return current
+
+            token = selected_caller.set(McpCaller(identity, session_id, refresh))
             try:
                 await manager.handle_request(scope, receive, observed_send)
             finally:

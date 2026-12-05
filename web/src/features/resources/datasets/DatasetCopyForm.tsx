@@ -1,82 +1,18 @@
-import { ErrorState, requestErrorMessage } from "../../../components/ErrorState";
-import { useQueries } from "@tanstack/react-query";
-import { useSelectedOptions } from "../../../components/collection-page";
-import type { PageQuery } from "../../../lib/page-query";
+import { DialogActions } from "@veriq/ui";
+import { requestErrorMessage } from "../../../components/ErrorState";
 import { tx } from "../../../i18n/locale";
-import { useId, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import * as Dialog from "@radix-ui/react-dialog";
 import { workspaceApi } from "../../workspaces/adapters";
 import { Button, Field } from "../../../components";
 import { useOperationFeedback } from "../../../components/operation-feedback";
 import { CloudResourceAdapter, type ResourceAdapter, type Resource } from "../adapters";
-import { SearchCombobox } from "../../../components/SearchCombobox";
+import { PagedSearchCombobox } from "../../../components/PagedSearchCombobox";
 import { useEditorTranslationOptions } from "../i18n";
 import { ResourceLifetime } from "../editor-support";
 
 export const datasetDialogSelect = "vq-dataset-dialog-select";
-
-/**
- * * Create and copy dialogs on the dataset list reuse the centered layout and close behavior, while each child form
- * owns its request state and the focus to restore after closing.
- */
-export function DatasetActionDialog({
-    open,
-    title,
-    busy,
-    initialFocus,
-    onClose,
-    onAfterClose,
-    children,
-}: {
-    open: boolean;
-    title: string;
-    busy: boolean;
-    initialFocus?: RefObject<HTMLElement>;
-    onClose: () => void;
-    onAfterClose: () => void;
-    children: ReactNode;
-}) {
-    return (
-        <Dialog.Root
-            open={open}
-            onOpenChange={(nextOpen) => {
-                if (!nextOpen) onClose();
-            }}
-        >
-            <Dialog.Portal>
-                <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                <Dialog.Content
-                    className="vq-dialog vq-workspace-dialog"
-                    aria-describedby={undefined}
-                    onOpenAutoFocus={(event) => {
-                        if (!initialFocus?.current) return;
-                        event.preventDefault();
-                        initialFocus.current.focus();
-                    }}
-                    onEscapeKeyDown={(event) => {
-                        if (busy) event.preventDefault();
-                    }}
-                    onPointerDownOutside={(event) => event.preventDefault()}
-                    onCloseAutoFocus={(event) => {
-                        event.preventDefault();
-                        onAfterClose();
-                    }}
-                >
-                    <div className="vq-card-heading">
-                        <Dialog.Title>{title}</Dialog.Title>
-                        <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")} disabled={busy}>
-                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-                                <path d="m4 4 8 8m0-8-8 8" stroke="currentColor" strokeWidth="1.5" />
-                            </svg>
-                        </Dialog.Close>
-                    </div>
-                    {children}
-                </Dialog.Content>
-            </Dialog.Portal>
-        </Dialog.Root>
-    );
-}
 
 /**
  * The workspace list is paged per the current session and shows only source workspaces that can be downloaded;
@@ -100,114 +36,6 @@ export function DatasetCopyForm({ parent, ...props }: DatasetCopyFormProps) {
         <ResourceLifetime parent={parent}>
             {(signal) => <DatasetCopyFields {...props} signal={signal} />}
         </ResourceLifetime>
-    );
-}
-
-/**
- * Merge only backend pages the user explicitly loaded, and re-read the selected item precisely separately, so
- * searching and collapsing batches do not lose the selection.
- */
-function PagedResourceCombobox<Row>({
-    id,
-    value,
-    onChange,
-    queryKey,
-    read,
-    readSelected,
-    rowId,
-    rowLabel,
-    signal,
-    disabled,
-    enabled = true,
-    placeholder,
-    toggleLabel,
-    emptyLabel,
-    "aria-describedby": describedBy,
-}: {
-    id: string;
-    value: string;
-    onChange: (value: string) => void;
-    queryKey: readonly unknown[];
-    read: (params: PageQuery, signal: AbortSignal) => Promise<{ items: Row[]; totalPages: number }>;
-    readSelected: (id: string, signal: AbortSignal) => Promise<Row | undefined>;
-    rowId: (row: Row) => string;
-    rowLabel: (row: Row) => string;
-    signal: AbortSignal;
-    disabled: boolean;
-    enabled?: boolean;
-    placeholder: string;
-    toggleLabel: string;
-    emptyLabel: string;
-    "aria-describedby"?: string;
-}) {
-    const { t } = useTranslation(undefined, useEditorTranslationOptions);
-    const [search, setSearch] = useState("");
-    const [query, setQuery] = useState({ search: "", pages: 1 });
-    const searching = search.trim() !== query.search;
-    useEffect(() => {
-        if (!searching) return;
-        const timer = setTimeout(() => setQuery({ search: search.trim(), pages: 1 }), 250);
-        return () => clearTimeout(timer);
-    }, [search, searching]);
-    const batches = useQueries({
-        queries: Array.from({ length: query.pages }, (_, index) => {
-            const params = { page: index + 1, size: 100, q: query.search || undefined };
-            return {
-                queryKey: [...queryKey, params],
-                queryFn: ({ signal: qs }: { signal: AbortSignal }) => read(params, AbortSignal.any([signal, qs])),
-                enabled,
-                gcTime: 0,
-            };
-        }),
-    });
-    const rows = [
-        ...new Map(batches.flatMap((batch) => batch.data?.items ?? []).map((row) => [rowId(row), row])).values(),
-    ];
-    const available = useSelectedOptions([...queryKey, "selected"], [value], rows, rowId, (id, qs) =>
-        readSelected(id, AbortSignal.any([signal, qs])),
-    );
-    const selected = available.find((row) => rowId(row) === value);
-    const error = batches.find((batch) => batch.error)?.error;
-    return (
-        <SearchCombobox
-            id={id}
-            value={value}
-            label={selected ? rowLabel(selected) : value || tx("选择 / Select")}
-            options={[
-                ...(!search.trim() && rows.length ? [{ id: "", label: tx("选择 / Select") }] : []),
-                ...(searching ? [] : rows).map((row) => ({ id: rowId(row), label: rowLabel(row) })),
-            ]}
-            search={search}
-            onSearch={setSearch}
-            onReset={() => {
-                setSearch("");
-                setQuery({ search: "", pages: 1 });
-            }}
-            onChange={onChange}
-            more={query.pages < (batches[0]?.data?.totalPages ?? 0)}
-            less={query.pages > 1}
-            onMore={() => setQuery((current) => ({ ...current, pages: current.pages + 1 }))}
-            onLess={() => setQuery((current) => ({ ...current, pages: current.pages - 1 }))}
-            busy={enabled && (searching || batches.some((batch) => batch.isFetching))}
-            error={error}
-            errorContent={
-                error && (
-                    <ErrorState
-                        error={error}
-                        retry={() => {
-                            for (const batch of batches) if (batch.error) void batch.refetch();
-                        }}
-                    />
-                )
-            }
-            disabled={disabled}
-            placeholder={placeholder}
-            toggleLabel={toggleLabel}
-            loadingLabel={t("loading")}
-            emptyLabel={emptyLabel}
-            required
-            aria-describedby={describedBy}
-        />
     );
 }
 
@@ -282,7 +110,12 @@ function DatasetCopyFields({
             }}
         >
             <Field htmlFor={sourceId} label={t("copySource")} hint={t("copySourceHint")} required>
-                <PagedResourceCombobox
+                <PagedSearchCombobox
+                    eager
+                    gcTime={0}
+                    required
+                    emptyOption={{ label: tx("选择 / Select"), when: "unfiltered-with-results" }}
+                    loadingLabel={t("loading")}
                     id={sourceId}
                     disabled={busy}
                     signal={signal}
@@ -299,6 +132,7 @@ function DatasetCopyFields({
                     placeholder={tx("Search Workspaces")}
                     toggleLabel={t("copySource")}
                     emptyLabel={tx("No matching workspaces.")}
+                    fallbackLabel={source || tx("选择 / Select")}
                     value={source}
                     onChange={(selection) => {
                         setSource(selection);
@@ -307,7 +141,12 @@ function DatasetCopyFields({
                 />
             </Field>
             <Field htmlFor={versionId} label={t("copyVersion")} hint={t("copyVersionHint")} required>
-                <PagedResourceCombobox
+                <PagedSearchCombobox
+                    eager
+                    gcTime={0}
+                    required
+                    emptyOption={{ label: tx("选择 / Select"), when: "unfiltered-with-results" }}
+                    loadingLabel={t("loading")}
                     key={source}
                     id={versionId}
                     disabled={busy || !source}
@@ -332,6 +171,7 @@ function DatasetCopyFields({
                     placeholder={tx("Search versions")}
                     toggleLabel={t("copyVersion")}
                     emptyLabel={t("copyNoVersions")}
+                    fallbackLabel={version || tx("选择 / Select")}
                     value={version}
                     onChange={setVersion}
                 />
@@ -357,14 +197,14 @@ function DatasetCopyFields({
                 <input id={nameId} name="name" aria-label={t("columnName")} required disabled={busy} maxLength={160} />
             </Field>
             {centered ? (
-                <div className="vq-workspace-form-actions">
+                <DialogActions>
                     <Dialog.Close asChild>
                         <Button tone="secondary" size="regular" disabled={busy}>
                             {tx("Cancel")}
                         </Button>
                     </Dialog.Close>
                     {submit}
-                </div>
+                </DialogActions>
             ) : (
                 submit
             )}

@@ -1,6 +1,6 @@
 """Hold a database-level named lock on the same physical MySQL connection.
 
-Let Django perform the first structural migration, and confirm the dual-version records.
+Let Django perform structural migrations, and confirm the dual-version records.
 """
 
 import asyncio
@@ -22,6 +22,7 @@ from srv.migrations.mysql_initial import (
     RECORDER_TABLE,
     initial_inventory,
 )
+from srv.migrations.release_manifest import ADDITIONS, RELEASE_HEAD, RELEASE_HISTORY
 from srv.persistence.django_orm import orm_alias, run_orm_connection
 from srv.persistence.schema_inspection import read_signatures, read_trigger_signatures
 from srv.persistence.schema_integrity import (
@@ -53,8 +54,6 @@ def _migrate_initial(connection: "BaseDatabaseWrapper") -> None:
 
     Rejecting unmarked existing tables, duplicate records, or physical structure drift.
     """
-    if packaged_heads() != (INITIAL_HEAD,):
-        raise RuntimeError("MIGRATION_PACKAGED_HEAD_UNEXPECTED")
     initial = (APP_LABEL, INITIAL_NAME)
     marker = (APP_LABEL, INITIALIZING)
     with connection.cursor() as cursor:
@@ -76,7 +75,7 @@ def _migrate_initial(connection: "BaseDatabaseWrapper") -> None:
             framework.record_applied(*marker)
         MigrationExecutor(connection).migrate([initial])
 
-    if inspect_schema_integrity(connection):
+    if inspect_schema_integrity(connection, release_prefix=0):
         raise RuntimeError("MIGRATION_SCHEMA_DRIFT")
     with connection.cursor() as cursor:
         records = recorder_rows(cursor)
@@ -86,8 +85,80 @@ def _migrate_initial(connection: "BaseDatabaseWrapper") -> None:
             raise RuntimeError("MIGRATION_RECORDER_DRIFT")
     if marker in records:
         framework.record_unapplied(*marker)
-    if installed_heads(connection) != (INITIAL_HEAD,):
-        raise RuntimeError("MIGRATION_RECORDER_DRIFT")
+
+
+def _advance_addition(connection: "BaseDatabaseWrapper") -> bool:
+    """Advance one verified release step or clean up its committed pending marker."""
+    with connection.cursor() as cursor:
+        saved = recorder_rows(cursor)
+        applied = tuple(row for row in saved if row in RELEASE_HISTORY)
+        markers = tuple(row for row in saved if row not in RELEASE_HISTORY)
+        if not applied or applied != RELEASE_HISTORY[: len(applied)] or len(markers) > 1:
+            raise RuntimeError("MIGRATION_RECORDER_DRIFT")
+        installed = len(applied) - 1
+        prior = ADDITIONS[:installed]
+        completed_prefix = sum(len(step.tables) for step in prior)
+        active_head = ((f"{APP_LABEL}.{applied[-1][1]}", 0),)
+        audit = audited_rows(cursor)
+        deleting_marker = bool(prior and markers == ((APP_LABEL, prior[-1].pending),))
+        if deleting_marker or installed == len(ADDITIONS):
+            if audit != active_head or (markers and not deleting_marker):
+                raise RuntimeError("MIGRATION_RECORDER_DRIFT")
+            prefix = completed_prefix
+        else:
+            target = ADDITIONS[installed]
+            marker = (APP_LABEL, target.pending)
+            if markers and markers != (marker,):
+                raise RuntimeError("MIGRATION_RECORDER_DRIFT")
+            present = read_signatures(cursor).keys() & target.tables.keys()
+            if present != set(tuple(target.tables)[: len(present)]):
+                raise RuntimeError("MIGRATION_UNRECOGNIZED_PREFIX")
+            if present and not markers:
+                raise RuntimeError("MIGRATION_UNMARKED_SCHEMA")
+            audit_complete = (
+                len(present) == len(target.tables)
+                and markers
+                and audit == ((f"{APP_LABEL}.{target.name}", 0),)
+            )
+            if audit != active_head and not audit_complete:
+                raise RuntimeError("MIGRATION_RECORDER_DRIFT")
+            prefix = completed_prefix + len(present)
+            for table in present:
+                cursor.execute(f"SELECT 1 FROM `{table}` LIMIT 1")
+                if cursor.fetchone() is not None:
+                    raise RuntimeError("MIGRATION_PENDING_SCHEMA_HAS_DATA")
+
+    if inspect_schema_integrity(connection, release_prefix=prefix):
+        raise RuntimeError("MIGRATION_SCHEMA_DRIFT")
+    recorder = MigrationRecorder(connection)
+    if deleting_marker:
+        recorder.record_unapplied(*markers[0])
+        return True
+    if installed == len(ADDITIONS):
+        if installed_heads(connection) != (RELEASE_HEAD,):
+            raise RuntimeError("MIGRATION_RECORDER_DRIFT")
+        return False
+    step = ADDITIONS[installed]
+    if not markers:
+        recorder.record_applied(APP_LABEL, step.pending)
+    MigrationExecutor(connection).migrate([(APP_LABEL, step.name)])
+    return True
+
+
+def _migrate_release(connection: "BaseDatabaseWrapper") -> None:
+    """Finish initialization and advance additive migrations in release order."""
+    if packaged_heads() != (RELEASE_HEAD,):
+        raise RuntimeError("MIGRATION_PACKAGED_HEAD_UNEXPECTED")
+    initial = (APP_LABEL, INITIAL_NAME)
+    with connection.cursor() as cursor:
+        current = read_signatures(cursor)
+        records = recorder_rows(cursor) if RECORDER_TABLE in current else ()
+    if initial not in records or (APP_LABEL, INITIALIZING) in records:
+        _migrate_initial(connection)
+    for _ in range(len(ADDITIONS) * 2 + 1):
+        if not _advance_addition(connection):
+            return
+    raise RuntimeError("MIGRATION_RECORDER_DRIFT")
 
 
 def _release_lock(connection: "BaseDatabaseWrapper", name: str, owner: int, driver: object) -> None:
@@ -133,7 +204,7 @@ def _run_migration(alias: str, timeout: int, stopped: Event) -> None:
 
     try:
         if not stopped.is_set():
-            _migrate_initial(connection)
+            _migrate_release(connection)
     except BaseException as error:
         released = False
         with suppress(BaseException):

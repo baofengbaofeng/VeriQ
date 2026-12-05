@@ -12,6 +12,10 @@ import { plansMessages } from "../features/runs/plans-messages";
 import { editorMessages } from "../features/resources/editor-messages";
 import { mcpMessages } from "../features/mcp/mcp-messages";
 import { notificationMessages } from "../features/notifications/notifications-messages";
+import { manualMessages } from "../features/quality/manual/manual-messages";
+import { testDefectMessages } from "../features/quality/defects/messages";
+import { qualityDashboardMessages } from "../features/quality/dashboard/messages";
+import { qualityEvidenceMessages } from "../features/quality/evidence/messages";
 
 registerAppLocale(
     {
@@ -26,6 +30,11 @@ registerAppLocale(
         ...interactionMessages,
         ...notificationMessages,
         ...mcpMessages,
+        ...manualMessages,
+        ...testDefectMessages,
+        ...qualityDashboardMessages,
+        ...qualityEvidenceMessages,
+        "Quality management": ["质量管理", "Quality management"],
     },
     [editorI18n, aiI18n],
 );

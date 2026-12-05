@@ -17,6 +17,7 @@ import {
     Controller,
     useFieldArray,
     useFormContext,
+    useFormState,
     useWatch,
     type FieldPath,
     type FieldValues,
@@ -81,6 +82,25 @@ export function useSet() {
             shouldDirty: true,
         });
 }
+function DraftFieldTarget({ name, group = false, children }: { name: string; group?: boolean; children: ReactNode }) {
+    const fieldPath = name as FieldPath<EditorValues>;
+    const { clearErrors, control, getFieldState } = useFormContext<EditorValues>();
+    const state = useFormState({ control, name: fieldPath, exact: true, disabled: !group });
+    const invalid = group && getFieldState(fieldPath, state).error?.type === "schema";
+    return (
+        <div
+            className="vq-resource-draft-field"
+            data-resource-field={name}
+            data-resource-field-group={group || undefined}
+            data-invalid={invalid || undefined}
+            onFocusCapture={() => {
+                if (getFieldState(fieldPath).error?.type === "schema") clearErrors(fieldPath);
+            }}
+        >
+            {children}
+        </div>
+    );
+}
 /**
  * Simple text/number fields for resource drafts, bound to an RHF path and a bilingual label, distinct from the native
  * Field in ui.tsx. Supports required and read-only display modes.
@@ -114,7 +134,7 @@ export function Field({
     showUnlistedValue?: boolean;
 }) {
     useAppLocale();
-    const { control } = useFormContext<EditorValues>();
+    const { control, clearErrors } = useFormContext<EditorValues>();
     const id = useId();
     if (check) {
         const labelId = `${id}-label`;
@@ -152,68 +172,75 @@ export function Field({
         <Controller
             control={control}
             name={name as FieldPath<EditorValues>}
-            render={({ field }) => (
-                <FormField label={label} htmlFor={id} required={!optional} hint={hint}>
-                    {choice ? (
-                        <EditorChoiceSelect
-                            id={id}
-                            field={choice}
-                            label={label}
-                            value={typeof field.value === "string" ? field.value : ""}
-                            optional={optional}
-                            onChange={(value) => field.onChange(optional && !value ? undefined : value)}
-                        />
-                    ) : options ? (
-                        <ResourceSelect
-                            id={id}
-                            required={!optional}
-                            disabled={!optional && options.length === 0 && !field.value}
-                            placeholder={optional ? undefined : tx("选择 / Select")}
-                            value={typeof field.value === "string" ? field.value : ""}
-                            onValueChange={(selection) =>
-                                field.onChange(optional && !selection ? undefined : selection)
-                            }
-                        >
-                            {optional && <ResourceSelectItem value="">—</ResourceSelectItem>}
-                            {showUnlistedValue &&
-                                typeof field.value === "string" &&
-                                field.value &&
-                                !options.includes(field.value) && (
-                                    <ResourceSelectItem value={field.value} disabled>
-                                        {field.value} {tx(" · 未在当前作用域声明 / Not declared in this scope")}
+            render={({ field, fieldState }) => (
+                <DraftFieldTarget name={field.name}>
+                    <FormField label={label} htmlFor={id} required={!optional} hint={hint} invalid={fieldState.invalid}>
+                        {choice ? (
+                            <EditorChoiceSelect
+                                id={id}
+                                field={choice}
+                                label={label}
+                                value={typeof field.value === "string" ? field.value : ""}
+                                optional={optional}
+                                onChange={(value) => field.onChange(optional && !value ? undefined : value)}
+                            />
+                        ) : options ? (
+                            <ResourceSelect
+                                id={id}
+                                required={!optional}
+                                disabled={!optional && options.length === 0 && !field.value}
+                                placeholder={optional ? undefined : tx("选择 / Select")}
+                                value={typeof field.value === "string" ? field.value : ""}
+                                onValueChange={(selection) =>
+                                    field.onChange(optional && !selection ? undefined : selection)
+                                }
+                            >
+                                {optional && <ResourceSelectItem value="">—</ResourceSelectItem>}
+                                {showUnlistedValue &&
+                                    typeof field.value === "string" &&
+                                    field.value &&
+                                    !options.includes(field.value) && (
+                                        <ResourceSelectItem value={field.value} disabled>
+                                            {field.value} {tx(" · 未在当前作用域声明 / Not declared in this scope")}
+                                        </ResourceSelectItem>
+                                    )}
+                                {options.map((o) => (
+                                    <ResourceSelectItem key={o} value={o}>
+                                        {o}
                                     </ResourceSelectItem>
-                                )}
-                            {options.map((o) => (
-                                <ResourceSelectItem key={o} value={o}>
-                                    {o}
-                                </ResourceSelectItem>
-                            ))}
-                        </ResourceSelect>
-                    ) : (
-                        <input
-                            id={id}
-                            name={field.name}
-                            ref={field.ref}
-                            onBlur={field.onBlur}
-                            aria-required={!optional || undefined}
-                            type={password ? "password" : number ? "number" : "text"}
-                            value={
-                                typeof field.value === "string" || typeof field.value === "number" ? field.value : ""
-                            }
-                            onChange={(e) =>
-                                field.onChange(
-                                    e.target.value === "" && optional
-                                        ? undefined
-                                        : number
-                                          ? e.target.value === ""
-                                              ? undefined
-                                              : Number(e.target.value)
-                                          : e.target.value,
-                                )
-                            }
-                        />
-                    )}
-                </FormField>
+                                ))}
+                            </ResourceSelect>
+                        ) : (
+                            <input
+                                id={id}
+                                name={field.name}
+                                ref={field.ref}
+                                onBlur={field.onBlur}
+                                onFocus={
+                                    fieldState.invalid ? () => clearErrors(name as FieldPath<EditorValues>) : undefined
+                                }
+                                aria-required={!optional || undefined}
+                                type={password ? "password" : number ? "number" : "text"}
+                                value={
+                                    typeof field.value === "string" || typeof field.value === "number"
+                                        ? field.value
+                                        : ""
+                                }
+                                onChange={(e) =>
+                                    field.onChange(
+                                        e.target.value === "" && optional
+                                            ? undefined
+                                            : number
+                                              ? e.target.value === ""
+                                                  ? undefined
+                                                  : Number(e.target.value)
+                                              : e.target.value,
+                                    )
+                                }
+                            />
+                        )}
+                    </FormField>
+                </DraftFieldTarget>
             )}
         />
     );
@@ -240,26 +267,32 @@ export function VersionField({
     label,
     kind,
     optional,
+    hint,
 }: {
     name: string;
     label: string;
     kind: ResourceKind;
     versions: VersionOption[];
     optional?: boolean;
+    hint?: string;
 }) {
     const { control } = useFormContext<EditorValues>();
     return (
         <Controller
             control={control}
             name={name as FieldPath<EditorValues>}
-            render={({ field }) => (
-                <VersionSelection
-                    label={label}
-                    kind={kind}
-                    value={typeof field.value === "string" ? field.value : ""}
-                    onChange={(value) => field.onChange(optional && !value ? undefined : value)}
-                    required={!optional}
-                />
+            render={({ field, fieldState }) => (
+                <DraftFieldTarget name={field.name}>
+                    <VersionSelection
+                        label={label}
+                        kind={kind}
+                        value={typeof field.value === "string" ? field.value : ""}
+                        onChange={(value) => field.onChange(optional && !value ? undefined : value)}
+                        required={!optional}
+                        hint={hint ?? tx("Select a published version in this workspace.")}
+                        invalid={fieldState.invalid}
+                    />
+                </DraftFieldTarget>
             )}
         />
     );
@@ -276,6 +309,7 @@ function DragRow({ id, children }: { id: string; children: ReactNode }) {
                 {...drag.attributes}
                 {...drag.listeners}
                 aria-label={tx("拖动排序 / Drag to reorder")}
+                data-vq-icon-only=""
                 style={
                     drag.transform
                         ? {
@@ -290,7 +324,51 @@ function DragRow({ id, children }: { id: string; children: ReactNode }) {
         </div>
     );
 }
+function ResourceRowAction({
+    label,
+    icon,
+    disabled,
+    onClick,
+}: {
+    label: string;
+    icon: "up" | "down" | "remove";
+    disabled?: boolean;
+    onClick: () => void;
+}) {
+    const path =
+        icon === "remove"
+            ? "M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"
+            : icon === "up"
+              ? "m6 14 6-6 6 6"
+              : "m6 10 6 6 6-6";
+    return (
+        <Button
+            className="vq-resource-row-action"
+            tone={icon === "remove" ? "danger" : "secondary"}
+            disabled={disabled}
+            aria-label={label}
+            title={label}
+            onClick={onClick}
+        >
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d={path} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+        </Button>
+    );
+}
 type PrepareRow = (append: (value: unknown) => void) => void;
+function ResourceListSection({ title, action, children }: { title: string; action: ReactNode; children?: ReactNode }) {
+    const heading = useId();
+    return (
+        <section className="vq-section" aria-labelledby={heading}>
+            <div className="vq-resource-list-heading">
+                <h3 id={heading}>{title}</h3>
+                {action}
+            </div>
+            {children}
+        </section>
+    );
+}
 type ListProps = {
     ordered?: boolean;
     name: string;
@@ -312,17 +390,26 @@ export function List(props: ListProps) {
     const create: PrepareRow = props.prepareAdd ?? ((append) => append(props.initial()));
     if (!Array.isArray(value))
         return (
-            <Section title={props.title}>
-                <Button
-                    tone="secondary"
-                    disabled={props.disableAdd}
-                    onClick={() => create((value) => set(props.name, [value]))}
-                >
-                    {props.addLabel ?? t("add") + " " + props.title}
-                </Button>
-            </Section>
+            <DraftFieldTarget name={props.name} group>
+                <ResourceListSection
+                    title={props.title}
+                    action={
+                        <Button
+                            tone="secondary"
+                            disabled={props.disableAdd}
+                            onClick={() => create((value) => set(props.name, [value]))}
+                        >
+                            {props.addLabel ?? t("add") + " " + props.title}
+                        </Button>
+                    }
+                />
+            </DraftFieldTarget>
         );
-    return <FieldArrayList {...props} values={value} create={create} />;
+    return (
+        <DraftFieldTarget name={props.name} group>
+            <FieldArrayList {...props} values={value} create={create} />
+        </DraftFieldTarget>
+    );
 }
 const formRowId = (row: { id: string }) => row.id;
 
@@ -395,24 +482,21 @@ function FieldArrayList({
     );
     if (!ordered)
         return (
-            <Section title={title}>
+            <ResourceListSection title={title} action={addButton}>
                 <CollectionControls label={title} view={table.view} busy={table.busy} />
                 <TemporaryTableStatus state={table} />
                 {table.view.rows.map(({ id, index }) => (
                     <div key={id} className="vq-item vq-unordered-element">
                         <div className="vq-actions">
-                            <Button tone="danger" onClick={() => array.remove(index)}>
-                                {t("remove")}
-                            </Button>
+                            <ResourceRowAction label={t("remove")} icon="remove" onClick={() => array.remove(index)} />
                         </div>
                         <div className="vq-fields">{children(`${name}.${index}`, index, id)}</div>
                     </div>
                 ))}
-                {addButton}
-            </Section>
+            </ResourceListSection>
         );
     return (
-        <Section title={title}>
+        <ResourceListSection title={title} action={addButton}>
             <p>{tx("Use Move up and Move down to reorder rows with the keyboard.")}</p>
             <CollectionControls label={title} view={table.view} busy={table.busy} />
             <TemporaryTableStatus state={table} />
@@ -450,34 +534,27 @@ function FieldArrayList({
                     <DragRow key={id} id={id}>
                         <div className="vq-actions">
                             <span>{index + 1}</span>
-                            <Button
-                                tone="secondary"
+                            <ResourceRowAction
+                                icon="up"
                                 disabled={!index}
-                                aria-label={tx("Move row {{position}} up", { position: index + 1 })}
+                                label={tx("Move row {{position}} up", { position: index + 1 })}
                                 onClick={() => move(index, index - 1)}
-                            >
-                                {t("up")}
-                            </Button>
-                            <Button
-                                tone="secondary"
+                            />
+                            <ResourceRowAction
+                                icon="down"
                                 disabled={index === array.fields.length - 1}
-                                aria-label={tx("Move row {{position}} down", {
+                                label={tx("Move row {{position}} down", {
                                     position: index + 1,
                                 })}
                                 onClick={() => move(index, index + 1)}
-                            >
-                                {t("down")}
-                            </Button>
-                            <Button tone="danger" onClick={() => array.remove(index)}>
-                                {t("remove")}
-                            </Button>
+                            />
+                            <ResourceRowAction label={t("remove")} icon="remove" onClick={() => array.remove(index)} />
                         </div>
                         <div className="vq-fields">{children(`${name}.${index}`, index, id)}</div>
                     </DragRow>
                 ))}
             </DndContext>
-            {addButton}
-        </Section>
+        </ResourceListSection>
     );
 }
 function defaultValue(type: string): JsonValue {
@@ -792,13 +869,15 @@ export function JsonField({
             control={control}
             name={name as FieldPath<EditorValues>}
             render={({ field }) => (
-                <JsonValueControl
-                    label={label}
-                    value={(field.value === undefined ? {} : field.value) as JsonValue}
-                    onChange={field.onChange}
-                    allowBinding={allowBinding}
-                    bindings={bindings}
-                />
+                <DraftFieldTarget name={field.name} group>
+                    <JsonValueControl
+                        label={label}
+                        value={(field.value === undefined ? {} : field.value) as JsonValue}
+                        onChange={field.onChange}
+                        allowBinding={allowBinding}
+                        bindings={bindings}
+                    />
+                </DraftFieldTarget>
             )}
         />
     );
@@ -814,28 +893,32 @@ export function StringList({ name, label, choices }: { name: string; label: stri
     const value = useValue<string[] | undefined>(name) ?? [],
         set = useSet();
     return (
-        <fieldset>
-            <legend>{label}</legend>
-            {choices ? (
-                choices.map((choice) => (
-                    <label key={choice} className="vq-check">
-                        <input
-                            type="checkbox"
-                            checked={value.includes(choice)}
-                            onChange={(e) =>
-                                set(
-                                    name,
-                                    e.target.checked ? [...value, choice] : value.filter((entry) => entry !== choice),
-                                )
-                            }
-                        />
-                        {choice}
-                    </label>
-                ))
-            ) : (
-                <FreeStringRows name={name} label={label} value={value} />
-            )}
-        </fieldset>
+        <DraftFieldTarget name={name} group>
+            <fieldset>
+                <legend>{label}</legend>
+                {choices ? (
+                    choices.map((choice) => (
+                        <label key={choice} className="vq-check">
+                            <input
+                                type="checkbox"
+                                checked={value.includes(choice)}
+                                onChange={(e) =>
+                                    set(
+                                        name,
+                                        e.target.checked
+                                            ? [...value, choice]
+                                            : value.filter((entry) => entry !== choice),
+                                    )
+                                }
+                            />
+                            {choice}
+                        </label>
+                    ))
+                ) : (
+                    <FreeStringRows name={name} label={label} value={value} />
+                )}
+            </fieldset>
+        </DraftFieldTarget>
     );
 }
 function FreeStringRows({ name, label, value }: { name: string; label: string; value: string[] }) {

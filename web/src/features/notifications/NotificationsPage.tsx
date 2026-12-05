@@ -1,20 +1,22 @@
 /**
  * The personal inbox list keeps server-side pagination, and details and the list each verify current authorization;
- * switching filters does not affect the top bar's unified unread count and read watermark.
+ * switching filters preserves the account menu's unified unread count and read watermark.
  */
+import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../transport/api";
 import { Button } from "../../components";
 import { tx, useAppLocale } from "../../i18n/locale";
-import { DataTable } from "../../components/table-view";
-import { WorkspaceTableFilters } from "../workspaces/WorkspaceTableFilters";
+import { TableViewport, Table, TableStateCell, DataTable } from "../../components/table-view";
+import { TableFilters } from "../../components/TableFilters";
 import { Panel } from "../../components/ui";
 import { inboxKey, useInbox } from "./InboxProvider";
 import { inboxRefreshInterval } from "./model";
 import { MarkInboxRead, NoticeActions, NoticeSummary, NoticeTime, noticeTitle } from "./NoticeContent";
 import { notificationApi } from "./transport";
+import "./notifications.css";
 
 const identifier = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -69,7 +71,7 @@ function NotificationDetail({ id }: { id: string }) {
  */
 export function NotificationsPage() {
     useAppLocale();
-    const { owner, signal, openItem, busy, liveUpdates, error, retry, accessGeneration } = useInbox();
+    const { owner, signal, openItem, itemHref, busy, liveUpdates, error, retry, accessGeneration } = useInbox();
     const [params] = useSearchParams();
     const [filter, setFilter] = useState("all");
     const [pageSize, setPageSize] = useState(25);
@@ -103,7 +105,7 @@ export function NotificationsPage() {
     const label = tx("Notifications");
 
     return (
-        <Panel title="Notifications" action={<MarkInboxRead list={current} receivedAt={list.dataUpdatedAt} />}>
+        <Panel title="Notifications" hideTitle>
             {id && <NotificationDetail key={id} id={id} />}
             <DataTable
                 label={label}
@@ -127,8 +129,9 @@ export function NotificationsPage() {
                 }}
                 searchLabel={label}
                 busy={list.isPending || unavailable}
+                actions={<MarkInboxRead list={current} receivedAt={list.dataUpdatedAt} />}
                 beforeDownload={
-                    <WorkspaceTableFilters
+                    <TableFilters
                         filters={[
                             {
                                 label: tx("Filter notifications"),
@@ -154,54 +157,60 @@ export function NotificationsPage() {
                 {unavailable && (
                     <div className="vq-notification-empty">
                         <p role="alert">{tx("Unable to load notifications.")}</p>
-                        <Button
-                            size="compact"
-                            tone="secondary"
-                            onClick={() => (signal ? void list.refetch() : retry())}
-                        >
+                        <Button tone="secondary" onClick={() => (signal ? void list.refetch() : retry())}>
                             {tx("Retry")}
                         </Button>
                     </div>
                 )}
-                <div className="vq-notification-table">
-                    <table className="vq-user-table" aria-label={label}>
+                <TableViewport>
+                    <Table appearance="standard" aria-label={label}>
                         <thead>
                             <tr>
                                 <th scope="col">{tx("Notification type")}</th>
                                 <th scope="col">{tx("Message")}</th>
                                 <th scope="col">{tx("Time")}</th>
                                 <th scope="col">{tx("Status")}</th>
-                                <th scope="col">{tx("Actions")}</th>
+                                <TableActionHeader scope="col" />
                             </tr>
                         </thead>
                         <tbody>
                             {rows.map((row) => (
                                 <tr key={row.id}>
                                     <td>
-                                        <button
-                                            type="button"
+                                        <Link
+                                            to={itemHref(row)}
                                             className="vq-notification-row-title"
-                                            disabled={busy}
-                                            onClick={() => void openItem(row)}
+                                            aria-disabled={busy || undefined}
+                                            onClick={(event) => {
+                                                if (busy) {
+                                                    event.preventDefault();
+                                                    return;
+                                                }
+                                                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                                                    return;
+                                                }
+                                                event.preventDefault();
+                                                void openItem(row);
+                                            }}
                                         >
                                             {noticeTitle(row)}
-                                        </button>
+                                        </Link>
                                     </td>
                                     <td>
-                                        <NoticeSummary row={row} />
+                                        <NoticeSummary row={row} inline />
                                     </td>
                                     <td>
                                         <NoticeTime stamp={row.occurredAt} />
                                     </td>
                                     <td>{tx(row.readAt ? "Read" : "Unread")}</td>
-                                    <td>
+                                    <TableActionCell>
                                         <NoticeActions row={row} />
-                                    </td>
+                                    </TableActionCell>
                                 </tr>
                             ))}
                             {!unavailable && !rows.length && (
                                 <tr>
-                                    <td colSpan={5} className="vq-notification-empty vq-table-empty" role="status">
+                                    <TableStateCell colSpan={5} className="vq-notification-empty" role="status">
                                         {tx(
                                             list.isPending
                                                 ? "Loading VeriQ…"
@@ -209,12 +218,12 @@ export function NotificationsPage() {
                                                   ? "No matching notifications."
                                                   : "No notifications yet.",
                                         )}
-                                    </td>
+                                    </TableStateCell>
                                 </tr>
                             )}
                         </tbody>
-                    </table>
-                </div>
+                    </Table>
+                </TableViewport>
             </DataTable>
         </Panel>
     );

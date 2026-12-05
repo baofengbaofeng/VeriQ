@@ -142,6 +142,15 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
         await window.getByRole("searchbox", { name: "Search audit operations" }).fill("configure");
         let table = window.getByRole("table", { name: "Local operation audit" });
         await expect(table.getByRole("cell", { name: "Pending delivery", exact: true })).toBeVisible();
+        await expect(table.getByRole("columnheader").first()).toHaveCSS("position", "sticky");
+        await expect(table.getByRole("columnheader").last()).toHaveCSS("position", "sticky");
+        const body = table.locator("tbody");
+        const rowHeight = await body.evaluate((element) => element.getBoundingClientRect().height);
+        const search = window.getByRole("searchbox", { name: "Search audit operations" });
+        await search.fill("unmatched-audit-action");
+        await expect(table.getByRole("cell", { name: "No matching audit entries.", exact: true })).toBeVisible();
+        expect(await body.evaluate((element) => element.getBoundingClientRect().height)).toBeCloseTo(rowHeight);
+        await search.fill("configure");
         expect(
             await window.evaluate(() =>
                 window.veriq.local({ operation: "operationAuditPage", query: { q: "configure", page: 3, size: 1 } }),
@@ -183,20 +192,34 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
             .getByRole("combobox", { name: "平台工作区 / Platform workspace", exact: true })
             .selectOption(workspaceId);
         await window.getByText("Role permissions", { exact: true }).press("Enter");
-        const role = window.getByRole("combobox", { name: "Role", exact: true });
-        await role.press("Enter");
-        await window.keyboard.press("End");
-        await expect(window.getByRole("option", { name: "Viewer", exact: true })).toBeFocused();
-        await window.keyboard.press("Enter");
-        await expect(role).toBeFocused();
-        const edit = window.getByRole("checkbox", { name: "Edit Workspace resources", exact: true });
+        const permissionsGroup = window.getByRole("group", { name: "Permissions for the selected role" });
+        await expect(window.getByRole("heading", { name: "Permissions for the selected role" })).toBeVisible();
+        await expect(permissionsGroup).toHaveCSS("border-top-width", "0px");
+        const insets = await permissionsGroup.evaluate((fieldset) => {
+            const form = fieldset.closest("form");
+            if (!form) throw new Error("Expected the permissions form");
+            const styles = getComputedStyle(form);
+            const frame = form.getBoundingClientRect();
+            const bounds = fieldset.getBoundingClientRect();
+            return [
+                bounds.left - frame.left - parseFloat(styles.borderLeftWidth) - parseFloat(styles.paddingLeft),
+                frame.right - bounds.right - parseFloat(styles.borderRightWidth) - parseFloat(styles.paddingRight),
+            ];
+        });
+        for (const inset of insets) expect(Math.abs(inset)).toBeLessThanOrEqual(1);
+        await expect(window.getByRole("heading", { name: "Role permissions", exact: true })).toHaveCount(0);
+        const roleTabs = window.getByRole("tablist", { name: "Role", exact: true });
+        await expect(roleTabs.getByRole("tab")).toHaveCount(5);
+        await roleTabs.getByRole("tab", { name: "Owner", exact: true }).press("End");
+        const viewer = roleTabs.getByRole("tab", { name: "Viewer", exact: true });
+        await expect(viewer).toBeFocused();
+        await viewer.press("Enter");
+        await expect(viewer).toHaveAttribute("aria-selected", "true");
+        const edit = window
+            .getByRole("tabpanel", { name: "Viewer", exact: true })
+            .getByRole("checkbox", { name: "Edit Workspace resources", exact: true });
         await edit.press("Space");
         await expect(edit).toBeChecked();
-        await window.getByText("Permission relationships", { exact: true }).press("Enter");
-        const grantNode = window.locator(".react-flow__node").filter({ hasText: "Edit Workspace resources" });
-        await expect(grantNode).toBeVisible();
-        await expect(grantNode).toHaveCSS("font-size", "12px");
-        await expect(grantNode).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
         expect(await window.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1000);
         await window.getByRole("button", { name: "Save permissions", exact: true }).click();
         await expect(window.getByRole("dialog")).toContainText("Role permissions saved.");

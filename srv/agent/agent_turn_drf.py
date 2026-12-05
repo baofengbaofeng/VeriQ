@@ -23,6 +23,7 @@ from srv.accounts.oauth_orm import resolve_native_oauth
 from srv.agent.agent_session_drf import owned_agent_session
 from srv.agent.models import AgentSessionRow
 from srv.agent.services.agent_attachments import AGENT_TURN_BODY_LIMIT
+from srv.agent.services.agent_domains import requires_evidence_view, route_domains
 from srv.agent.services.conversational_agent import ConversationalAgent, confirmation_actions
 from srv.config.settings import Settings
 from srv.core.clock import now
@@ -41,6 +42,10 @@ from srv.workspaces.services.access_orm import member_workspaces, workspace_acto
 class _TurnInput(RequestSerializer[Any]):
     requestId = serializers.CharField(trim_whitespace=False)
     expectedProposalId = serializers.CharField(trim_whitespace=False, required=False)
+    requirementDocumentId = serializers.CharField(trim_whitespace=False, required=False)
+    domain = serializers.CharField(trim_whitespace=False, required=False)
+    runId = serializers.CharField(trim_whitespace=False, required=False)
+    defectId = serializers.CharField(trim_whitespace=False, required=False)
     text = serializers.CharField(allow_blank=True, trim_whitespace=False)
     attachments = serializers.ListField(required=False)
     delegationMode = serializers.CharField(trim_whitespace=False, required=False)
@@ -54,6 +59,7 @@ def _conversation(
     verifier: OAuthVerifier | None,
     owned: AgentSessionRow,
     permission: Permission,
+    evidence_view: bool,
 ) -> _ConversationCall:
     """Build a conversation call from the verified employee and login ID.
 
@@ -113,6 +119,8 @@ def _conversation(
         if workspace is None:
             raise Problem(403, "WORKSPACE_FORBIDDEN", "Workspace permission required")
         Authorization.require(workspace_actor(employee_id, workspace), scope, permission)
+        if evidence_view:
+            Authorization.require(workspace_actor(employee_id, workspace), scope, Permission.VIEW)
         conversation = (
             AgentSessionRow.objects.using(alias)
             .filter(
@@ -139,6 +147,7 @@ def _conversation(
         settings,
         refresh_oauth if oauth is not None else None,
         native_identity=current_employee,
+        web_confirmation=oauth is None,
     )
     return _ConversationCall(service, scope, owned.business_id, employee_id, authorize_delivery)
 
@@ -274,7 +283,13 @@ class _AgentWrite(NativeAPIView):
         return
 
     def bind(
-        self, request: Request, workspace_id: str, session_id: str, permission: Permission
+        self,
+        request: Request,
+        workspace_id: str,
+        session_id: str,
+        permission: Permission,
+        *,
+        evidence_view: bool = False,
     ) -> _ConversationCall:
         """Recheck the employee, workspace permission, and private active session.
 
@@ -288,7 +303,14 @@ class _AgentWrite(NativeAPIView):
         )
         assert self.database is not None and self.configuration is not None
         return _conversation(
-            request, session, self.database, self.configuration, self.verifier, owned, permission
+            request,
+            session,
+            self.database,
+            self.configuration,
+            self.verifier,
+            owned,
+            permission,
+            evidence_view,
         )
 
 
@@ -311,8 +333,15 @@ class AgentTurnSubmission(_AgentWrite):
         data = self.body(request, "AgentTurnSubmit", _TurnInput)
         state = native_state(request)
         permission = Permission.VIEW if confirmation_actions(data["text"]) else Permission.EDIT
+        evidence_view = (
+            self.streaming
+            and permission == Permission.EDIT
+            and requires_evidence_view(data, route_domains(data))
+        )
         try:
-            call = self.bind(request, workspace_id, session_id, permission)
+            call = self.bind(
+                request, workspace_id, session_id, permission, evidence_view=evidence_view
+            )
         except Problem as problem:
             if not self.streaming:
                 raise

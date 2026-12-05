@@ -5,6 +5,7 @@ The two migration-head records against the release package's frozen structure.
 
 from collections.abc import Collection
 from functools import cache
+from itertools import islice
 from typing import TYPE_CHECKING
 
 from django.db.migrations.loader import MigrationLoader
@@ -16,6 +17,11 @@ from srv.migrations.mysql_initial import (
     RECORDER_TABLE,
     RESTORE_REFERENCE_VARIABLE,
     initial_inventory,
+)
+from srv.migrations.release_manifest import (
+    ADDITIONAL_TABLES,
+    MANUAL_AUTO_INCREMENT_SIGNATURES,
+    RELEASE_HISTORY,
 )
 from srv.persistence.schema_inspection import (
     SchemaViolation,
@@ -34,7 +40,9 @@ def expected_tables() -> frozenset[str]:
 
     The internal Django framework recorder is checked separately.
     """
-    return frozenset(initial_inventory()["tables"]) - {RECORDER_TABLE}
+    return (frozenset(initial_inventory()["tables"]) - {RECORDER_TABLE}) | frozenset(
+        ADDITIONAL_TABLES
+    )
 
 
 @cache
@@ -90,11 +98,13 @@ def installed_heads(connection: "BaseDatabaseWrapper") -> tuple[str, ...]:
         )
         if len(cursor.fetchall()) != 2:
             return ()
-        applied = tuple(f"{app}.{name}" for app, name in recorder_rows(cursor))
+        applied = recorder_rows(cursor)
         audited = audited_rows(cursor)
     expected = packaged_heads()
     return (
-        expected if applied == expected and audited == tuple((head, 0) for head in expected) else ()
+        expected
+        if applied == RELEASE_HISTORY and audited == tuple((head, 0) for head in expected)
+        else ()
     )
 
 
@@ -123,14 +133,18 @@ def schema_session_violations(cursor: "CursorWrapper") -> set[SchemaViolation]:
 
 
 def inspect_schema_integrity(
-    connection: "BaseDatabaseWrapper", declared_tables: Collection[str] | None = None
+    connection: "BaseDatabaseWrapper",
+    declared_tables: Collection[str] | None = None,
+    *,
+    release_prefix: int | None = None,
 ) -> set[SchemaViolation]:
     """Batch-compare the actual database with the release fingerprints, using independent physical-definition.
 
     Trigger signatures to detect altered columns, missing constraints, or unpublished objects.
     """
     inventory = initial_inventory()
-    frozen_tables = inventory["tables"]
+    frozen_tables = dict(inventory["tables"])
+    frozen_tables.update(islice(ADDITIONAL_TABLES.items(), release_prefix))
     frozen_triggers = inventory["triggers"]
     with connection.cursor() as cursor:
         issues = schema_session_violations(cursor)
@@ -143,7 +157,10 @@ def inspect_schema_integrity(
     for name in frozen_tables.keys() ^ actual_tables.keys():
         issues.add(SchemaViolation(name, 0, "table_set"))
     for name in frozen_tables.keys() & actual_tables.keys():
-        if frozen_tables[name] != actual_tables[name]:
+        if actual_tables[name] not in (
+            frozen_tables[name],
+            MANUAL_AUTO_INCREMENT_SIGNATURES.get(name),
+        ):
             issues.add(SchemaViolation(name, 8, "physical_definition"))
     for name in frozen_triggers.keys() | actual_triggers.keys():
         expected = frozen_triggers.get(name)

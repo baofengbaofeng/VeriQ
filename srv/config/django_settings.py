@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     "srv.operations.apps.OperationsConfig",
     "srv.reports.apps.ReportsConfig",
     "srv.resources.apps.ResourcesConfig",
+    "srv.quality.apps.QualityConfig",
     "srv.workspaces.apps.WorkspacesConfig",
 ]
 MIDDLEWARE: list[str] = []

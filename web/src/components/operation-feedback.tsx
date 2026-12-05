@@ -2,6 +2,7 @@
  * Operation results are shared by Web, desktop, and standalone mount entries; confirmed results can still be shown
  * when the triggering component unmounts, and multiple completions are confirmed one by one in arrival order.
  */
+import { DialogDescription, DialogSurface } from "@veriq/ui";
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx, useAppLocale } from "../i18n/locale";
@@ -13,32 +14,53 @@ import "./operation-feedback.css";
  * credential values, or runtime secrets, nor does it infer whether an unfinished operation succeeded.
  */
 type OperationFeedback = {
-    showSuccess: (message: ReactNode, onDismiss?: () => void) => void;
-    showFailure: (message: ReactNode) => void;
-    showPending: (message: ReactNode, options: PendingOptions) => PendingOperation;
+    showSuccess: (message: string, onDismiss?: () => void) => void;
+    showFailure: (message: string) => void;
+    showPending: (message: string, options: PendingOptions) => PendingOperation;
 };
 type TerminalVariant = "success" | "failure";
 type PendingOptions = { trigger: HTMLElement; onClose: () => void; dismissible?: boolean };
-type OperationRetry = { message: ReactNode; onRetry: () => void };
+type OperationRetry = { message: string; onRetry: () => void };
+type FeedbackMessage = string | { text: string; details: ReactNode };
 /**
  * The handle updates only operations still in the queue; a retry read reuses that entry, preserving the original
  * trigger button's focus and the same modal window.
  */
 export type PendingOperation = {
-    update: (message: ReactNode) => void;
-    complete: (variant: TerminalVariant, message: ReactNode, retry?: OperationRetry, onDismiss?: () => void) => void;
+    update: (message: string) => void;
+    complete: (
+        variant: TerminalVariant,
+        message: FeedbackMessage,
+        retry?: OperationRetry,
+        onDismiss?: () => void,
+    ) => void;
     dismiss: () => void;
     withdraw: () => void;
 };
 type OperationResult = {
     id: symbol;
     variant: TerminalVariant | "pending";
-    message: ReactNode;
+    message: FeedbackMessage;
     onDismiss?: () => void;
     pending?: PendingOptions;
     retry?: OperationRetry;
 };
 const OperationFeedbackContext = createContext<OperationFeedback | null>(null);
+
+function feedbackCopy({ variant, message }: OperationResult) {
+    const copy = typeof message === "string" ? { text: message, details: null } : message;
+    const localized = tx(copy.text).trim();
+    const detail =
+        variant === "failure"
+            ? localized.replace(/^(?:Operation failed|操作失败)(?:[.。:：!！…]+|\r?\n|$)\s*/iu, "")
+            : localized;
+    return {
+        ...copy,
+        text:
+            detail.replace(/(?<!\.)[.。]$/u, "") ||
+            (variant === "failure" ? tx("Please try again, or contact your administrator") : ""),
+    };
+}
 
 /**
  * Return a reference-stable result publication entry; when the shared dialog is not mounted, expose the mount error
@@ -100,6 +122,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
         };
     }, []);
     const current = results[0];
+    const copy = current && feedbackCopy(current);
     const success = current?.variant === "success";
     const waiting = current?.variant === "pending";
     const retry = current?.variant === "failure" ? current.retry : undefined;
@@ -131,132 +154,128 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                 }}
             >
                 {current && (
-                    <Dialog.Portal>
-                        <Dialog.Overlay className="vq-operation-overlay" />
-                        <Dialog.Content
-                            className="vq-operation-result"
-                            ref={dialogContent}
-                            tabIndex={-1}
-                            data-result={current.variant}
-                            onEscapeKeyDown={(event) => {
-                                if (waiting && current.pending?.dismissible === false) event.preventDefault();
-                            }}
-                            onPointerDownOutside={(event) => event.preventDefault()}
-                            onOpenAutoFocus={(event) => {
-                                event.preventDefault();
-                                const previous = current.pending?.trigger ?? document.activeElement;
-                                returnFocus.current = previous instanceof HTMLElement ? previous : null;
-                                if (waiting && current.pending?.dismissible === false) dialogContent.current?.focus();
-                                else acknowledge.current?.focus();
-                            }}
-                            onCloseAutoFocus={(event) => {
-                                event.preventDefault();
-                                // Radix returns focus with a delay; if the employee has already operated other
-                                // controls by then, keep the current position to avoid interrupting subsequent
-                                // keyboard interaction.
-                                const active = document.activeElement;
-                                const fallback = modalPageFocusFallback();
-                                const previous = returnFocus.current;
-                                if (
-                                    (active === document.body || active === fallback) &&
-                                    previous?.isConnected &&
-                                    previous !== document.body &&
-                                    !previous.matches(":disabled")
-                                ) {
-                                    previous.focus({ preventScroll: true });
-                                }
-                                if (document.activeElement === document.body) {
-                                    fallback?.focus({ preventScroll: true });
-                                }
-                                returnFocus.current = null;
-                                // Start subsequent drawers only after the result queue is empty and Radix has
-                                // returned focus, avoiding two modals competing for focus and accessibility scope at
-                                // once.
-                                const continuations = afterDismiss.current.splice(0);
-                                for (const continuation of continuations) continuation();
-                            }}
-                        >
-                            {!waiting && (
-                                <Dialog.Close type="button" className="vq-operation-close" aria-label={tx("Close")}>
-                                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
-                                        <path d="m5 5 10 10M15 5 5 15" stroke="currentColor" strokeWidth="1.5" />
-                                    </svg>
-                                </Dialog.Close>
-                            )}
-                            <div className="vq-operation-mark" aria-hidden="true">
-                                <svg width="42" height="42" viewBox="0 0 42 42" fill="none" aria-hidden="true">
-                                    <circle
-                                        cx="21"
-                                        cy="21"
-                                        r="17"
+                    <DialogSurface
+                        layout="feedback"
+                        ref={dialogContent}
+                        tabIndex={-1}
+                        data-result={current.variant}
+                        onEscapeKeyDown={(event) => {
+                            if (waiting && current.pending?.dismissible === false) event.preventDefault();
+                        }}
+                        onPointerDownOutside={(event) => event.preventDefault()}
+                        onOpenAutoFocus={(event) => {
+                            event.preventDefault();
+                            const previous = current.pending?.trigger ?? document.activeElement;
+                            returnFocus.current = previous instanceof HTMLElement ? previous : null;
+                            if (waiting && current.pending?.dismissible === false) dialogContent.current?.focus();
+                            else acknowledge.current?.focus();
+                        }}
+                        onCloseAutoFocus={(event) => {
+                            event.preventDefault();
+                            // Radix returns focus with a delay; if the employee has already operated other
+                            // controls by then, keep the current position to avoid interrupting subsequent
+                            // keyboard interaction.
+                            const active = document.activeElement;
+                            const fallback = modalPageFocusFallback();
+                            const previous = returnFocus.current;
+                            if (
+                                (active === document.body || active === fallback) &&
+                                previous?.isConnected &&
+                                previous !== document.body &&
+                                !previous.matches(":disabled")
+                            ) {
+                                previous.focus({ preventScroll: true });
+                            }
+                            if (document.activeElement === document.body) {
+                                fallback?.focus({ preventScroll: true });
+                            }
+                            returnFocus.current = null;
+                            // Start subsequent drawers only after the result queue is empty and Radix has
+                            // returned focus, avoiding two modals competing for focus and accessibility scope at
+                            // once.
+                            const continuations = afterDismiss.current.splice(0);
+                            for (const continuation of continuations) continuation();
+                        }}
+                    >
+                        {!waiting && (
+                            <Dialog.Close type="button" className="vq-operation-close" aria-label={tx("Close")}>
+                                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
+                                    <path d="m5 5 10 10M15 5 5 15" stroke="currentColor" strokeWidth="1.5" />
+                                </svg>
+                            </Dialog.Close>
+                        )}
+                        <div className="vq-operation-mark" aria-hidden="true">
+                            <svg width="42" height="42" viewBox="0 0 42 42" fill="none" aria-hidden="true">
+                                <circle
+                                    cx="21"
+                                    cy="21"
+                                    r="17"
+                                    stroke="currentColor"
+                                    strokeWidth="2.5"
+                                    strokeDasharray={waiting ? "75 32" : undefined}
+                                />
+                                {!waiting && (
+                                    <path
+                                        d={success ? "m13 21 5 5 11-11" : "m15 15 12 12m0-12L15 27"}
                                         stroke="currentColor"
                                         strokeWidth="2.5"
-                                        strokeDasharray={waiting ? "75 32" : undefined}
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
                                     />
-                                    {!waiting && (
-                                        <path
-                                            d={success ? "m13 21 5 5 11-11" : "m15 15 12 12m0-12L15 27"}
-                                            stroke="currentColor"
-                                            strokeWidth="2.5"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                        />
-                                    )}
-                                </svg>
-                            </div>
-                            <Dialog.Title>
-                                {tx(
-                                    waiting
-                                        ? "Operation in progress"
-                                        : success
-                                          ? "Operation succeeded"
-                                          : "Operation failed",
                                 )}
-                            </Dialog.Title>
-                            <Dialog.Description asChild>
-                                <div
-                                    className="vq-operation-message"
-                                    aria-live={current.pending ? "polite" : undefined}
-                                >
-                                    {typeof current.message === "string" ? tx(current.message) : current.message}
-                                </div>
-                            </Dialog.Description>
-                            <div className="vq-operation-actions">
-                                {retry && (
-                                    <button
-                                        type="button"
-                                        className="vq-operation-acknowledge vq-operation-retry"
-                                        onClick={() => {
-                                            acknowledge.current?.focus();
-                                            setResults((queue) =>
-                                                queue.map((entry) =>
-                                                    entry.id === current.id
-                                                        ? {
-                                                              ...entry,
-                                                              variant: "pending",
-                                                              message: retry.message,
-                                                              retry: undefined,
-                                                          }
-                                                        : entry,
-                                                ),
-                                            );
-                                            retry.onRetry();
-                                        }}
-                                    >
-                                        {tx("Retry")}
-                                    </button>
-                                )}
-                                <Dialog.Close
+                            </svg>
+                        </div>
+                        <Dialog.Title hidden>
+                            {tx(
+                                waiting
+                                    ? "Operation in progress"
+                                    : success
+                                      ? "Operation succeeded"
+                                      : "Operation failed",
+                            )}
+                        </Dialog.Title>
+                        <DialogDescription
+                            className="vq-operation-message"
+                            aria-live={current.pending ? "polite" : undefined}
+                        >
+                            {copy?.text}
+                        </DialogDescription>
+                        {copy?.details && <div className="vq-operation-details">{copy.details}</div>}
+                        <div className="vq-operation-actions">
+                            {retry && (
+                                <button
                                     type="button"
-                                    ref={acknowledge}
-                                    className="vq-operation-acknowledge"
-                                    disabled={waiting && current.pending?.dismissible === false}
+                                    className="vq-operation-acknowledge vq-operation-retry"
+                                    onClick={() => {
+                                        acknowledge.current?.focus();
+                                        setResults((queue) =>
+                                            queue.map((entry) =>
+                                                entry.id === current.id
+                                                    ? {
+                                                          ...entry,
+                                                          variant: "pending",
+                                                          message: retry.message,
+                                                          retry: undefined,
+                                                      }
+                                                    : entry,
+                                            ),
+                                        );
+                                        retry.onRetry();
+                                    }}
                                 >
-                                    {tx(waiting ? "Close" : "OK")}
-                                </Dialog.Close>
-                            </div>
-                        </Dialog.Content>
-                    </Dialog.Portal>
+                                    {tx("Retry")}
+                                </button>
+                            )}
+                            <Dialog.Close
+                                type="button"
+                                ref={acknowledge}
+                                className="vq-operation-acknowledge"
+                                disabled={waiting && current.pending?.dismissible === false}
+                            >
+                                {tx(waiting ? "Close" : "OK")}
+                            </Dialog.Close>
+                        </div>
+                    </DialogSurface>
                 )}
             </Dialog.Root>
         </OperationFeedbackContext.Provider>

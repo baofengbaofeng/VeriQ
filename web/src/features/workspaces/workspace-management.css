@@ -35,52 +35,15 @@
 }
 
 /*
- * The table toolbar's filter and reset buttons match the height of search and download, while menus keep
- * the console font size and leave selected values within their category.
- */
-.vq-data-table .vq-workspace-table-tool {
-    flex: none;
-    min-block-size: var(--vq-table-control-height);
-    margin: 0;
-    padding: 4px 10px;
-    border-color: var(--vq-border);
-    border-radius: 8px;
-    background: var(--vq-surface);
-    color: var(--vq-secondary);
-    font-size: inherit;
-}
-
-.vq-data-table .vq-workspace-table-tool:hover:where(:not(:focus-visible)) {
-    background: var(--vq-hover);
-}
-
-.vq-workspace-table-filter-menu .vq-dropdown-item {
-    font-size: var(--vq-console-text-size, 12px);
-}
-
-.vq-workspace-table-filter-category > svg {
-    flex: none;
-    margin-inline-start: auto;
-}
-
-.vq-workspace-table-filter-value {
-    overflow-wrap: anywhere;
-    color: inherit;
-    opacity: 0.75;
-}
-
-/*
  * The member and invitation tables keep the original field order; account, identifier, and role stay
  * on one line, while long values and the actions column are reached by scrolling inside the table.
  */
 .vq-workspace-table.vq-user-table :is(th, td) {
     padding: 8px 12px;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
     white-space: nowrap;
 }
 
 .vq-workspace-table.vq-user-table :is(.vq-btn, .vq-state) {
-    font-size: inherit;
     margin: 0;
 }
 
@@ -98,25 +61,12 @@
     text-align: end;
 }
 
-.vq-workspace-member-actions-label,
-.vq-workspace-invitation-actions-label {
-    display: inline-block;
-    text-align: start;
-}
-
-.vq-workspace-member-actions-label {
-    inline-size: calc(2 * var(--vq-member-action-size) + var(--vq-member-action-gap));
-}
-
-.vq-workspace-invitation-actions-label {
-    inline-size: var(--vq-member-action-size);
+.vq-workspace-table .vq-workspace-invitation-actions-column {
+    width: 1%;
 }
 
 .vq-workspace-member-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--vq-member-action-gap);
+    --vq-row-action-gap: var(--vq-member-action-gap);
 }
 
 .vq-workspace-member-actions .vq-icon-button {
@@ -127,30 +77,13 @@
     padding: 0;
 }
 
-.vq-workspace-member-actions .vq-workspace-member-remove {
-    color: #b42318;
-    border-color: #fecdca;
-    background: #fff3f0;
-}
-
 .vq-workspace-member-actions .vq-icon-button:disabled {
     opacity: 0.45;
     cursor: not-allowed;
 }
 
-[data-theme="dark"] .vq-workspace-member-actions .vq-workspace-member-remove {
-    color: #fda29b;
-    border-color: #7a271a;
-    background: #382427;
-}
-
-.vq-workspace-settings .vq-workspace-meta :is(dt, dd) {
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
-}
-
 /*
- * The overview card places the four basic details at equal width on one row; the copy entry follows
- * the identifier, and management actions are grouped below the card.
+ * The overview reserves the intrinsic width of the identifier and role, with management actions below the card.
  */
 .vq-workspace-overview {
     display: grid;
@@ -188,14 +121,13 @@
 
 /*
  * The rename entry uses the same warm yellow as status hints, and each theme provides distinguishable
- * default, hover, and keyboard-focus colors.
+ * resting and hover colors.
  */
 :is(.vq-workspace-overview-rename, .vq-workspace-revoke-trigger, .vq-workspace-revoke-confirm) {
     --vq-workspace-warning-fill: #fdf2d9;
     --vq-workspace-warning-text: #79520e;
     --vq-workspace-warning-border: #dbb667;
     --vq-workspace-warning-hover: #fae5a9;
-    --vq-workspace-warning-focus: #f7d888;
 }
 
 [data-theme="dark"] :is(.vq-workspace-overview-rename, .vq-workspace-revoke-trigger, .vq-workspace-revoke-confirm) {
@@ -203,28 +135,20 @@
     --vq-workspace-warning-text: #fedf89;
     --vq-workspace-warning-border: #a87f39;
     --vq-workspace-warning-hover: #55431d;
-    --vq-workspace-warning-focus: #674f1f;
 }
 
-.vq-workspace-settings .vq-btn.vq-workspace-overview-rename:where(:not(:focus-visible)),
-.vq-workspace-settings .vq-button.vq-workspace-revoke-trigger:where(:not(:focus-visible)),
-.vq-dialog .vq-button.vq-workspace-revoke-confirm:where(:not(:focus-visible)) {
+.vq-workspace-settings .vq-btn.vq-workspace-overview-rename,
+.vq-workspace-settings .vq-button.vq-workspace-revoke-trigger,
+.vq-dialog .vq-button.vq-workspace-revoke-confirm {
     border-color: var(--vq-workspace-warning-border);
     background-color: var(--vq-workspace-warning-fill);
     color: var(--vq-workspace-warning-text);
 }
 
-.vq-workspace-settings .vq-workspace-overview-rename:hover:where(:not(:disabled, :focus-visible)),
-.vq-workspace-settings .vq-workspace-revoke-trigger:hover:where(:not(:disabled, :focus-visible)),
-[role="dialog"].vq-dialog .vq-button.vq-workspace-revoke-confirm:hover:where(:not(:disabled, :focus-visible)) {
+.vq-workspace-settings .vq-workspace-overview-rename:hover:where(:not(:disabled)),
+.vq-workspace-settings .vq-workspace-revoke-trigger:hover:where(:not(:disabled)),
+[role="dialog"].vq-dialog .vq-button.vq-workspace-revoke-confirm:hover:where(:not(:disabled)) {
     background-color: var(--vq-workspace-warning-hover);
-}
-
-@media not (forced-colors: active) {
-    :is(.vq-workspace-overview-rename, .vq-workspace-revoke-trigger, .vq-workspace-revoke-confirm) {
-        --vq-focus-background: var(--vq-workspace-warning-focus);
-        --vq-focus-foreground: var(--vq-workspace-warning-text);
-    }
 }
 
 .vq-workspace-table .vq-workspace-revoke-trigger {
@@ -233,7 +157,6 @@
     min-block-size: var(--vq-member-action-size);
     margin: 0;
     padding: 0;
-    font-size: inherit;
     white-space: nowrap;
 }
 
@@ -253,7 +176,6 @@
 .vq-workspace-overview-title h2 {
     margin: 0;
     color: var(--vq-secondary);
-    font-size: calc(16px - var(--vq-font-reduction, 0px));
     font-weight: 600;
     overflow-wrap: anywhere;
 }
@@ -264,7 +186,7 @@
 
 .vq-workspace-overview-details {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
     gap: 16px;
     margin: 0;
     overflow-x: auto;
@@ -308,10 +230,8 @@
 }
 
 .vq-workspace-overview-id {
-    min-width: 0;
-    font-family: ui-monospace, monospace;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex: none;
+    white-space: nowrap;
 }
 
 .vq-workspace-overview-identity .vq-icon-button {
@@ -370,5 +290,4 @@
 
 .vq-workspace-compact-form :is(.vq-input, .vq-select-trigger) {
     min-width: 0;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
 }

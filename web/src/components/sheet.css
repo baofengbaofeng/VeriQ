@@ -1,0 +1,154 @@
+/*
+ * * The right-side sheet preserves the large-space editing interaction on the right; the scrim and
+ * content must sit below the shared confirm dialog, while tooltips remain above the drawer to show
+ * complete suggestions.
+ */
+.vq-sheet-overlay {
+    position: fixed;
+    inset: 0;
+    background: #12343877;
+    z-index: 900;
+}
+
+.vq-sheet {
+    --vq-sheet-min: min(375px, 100vw);
+    --vq-sheet-max: 100vw;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(560px, 92vw);
+    min-width: var(--vq-sheet-min);
+    max-width: var(--vq-sheet-max);
+    border-radius: 0;
+    background: #ffffff;
+    box-shadow: -20px 0 60px #12343833;
+    z-index: 901;
+    display: flex;
+    flex-direction: column;
+}
+
+/*
+ * Wide drawer tier: hosts large-space editing such as the resource/case editor that includes Monaco;
+ * The wide tier adapts to the viewport and is capped at 1000px.
+ */
+.vq-sheet-wide {
+    width: min(1000px, 88vw);
+}
+
+.vq-sheet-narrow {
+    width: var(--vq-sheet-min);
+}
+
+.vq-sheet-full {
+    width: 100vw;
+}
+
+@media (min-width: 1920px) {
+    :root .vq-sheet-layout-body:where([data-vq-sheet-reserved]) {
+        /* The modal's scroll lock already reserves the scrollbar gutter on the body. */
+        margin-inline-end: calc(var(--vq-sheet-reserved-width) - var(--removed-body-scroll-bar-size, 0px));
+    }
+
+    .vq-sheet-push-overlay {
+        background: transparent;
+    }
+
+    .vq-sheet.vq-sheet-push {
+        --vq-sheet-max: calc(100vw - var(--vq-web-min-width));
+        top: var(--vq-header-height, 64px);
+        border: 0;
+        border-inline-start: 1px solid var(--vq-border);
+        box-shadow: none;
+    }
+
+    .vq-sheet-push .vq-sheet-resize-track {
+        inset-inline-end: 0;
+    }
+}
+
+.vq-sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--vq-border);
+}
+
+.vq-sheet-title {
+    font-weight: 650;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/*
+ * * The title and toggle button may wrap onto separate lines in the narrow tier, and controls keep
+ * fixed interaction sizes; the same base styles are also used by the desktop resource editing drawer.
+ */
+.vq-sheet-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.vq-sheet-resize-track {
+    position: absolute !important;
+    inset-inline-end: -1px;
+    top: 0;
+    bottom: 0;
+    z-index: 2;
+    width: var(--vq-sheet-max) !important;
+    pointer-events: none;
+}
+
+.vq-sheet-resizer {
+    width: 6px;
+    margin-inline-end: -6px;
+    cursor: col-resize;
+    pointer-events: auto;
+    touch-action: none;
+}
+
+.vq-sheet-resizer:hover {
+    background: var(--vq-brand-soft);
+}
+
+.vq-sheet-size-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 8px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.vq-sheet-size-toggle:hover {
+    background: var(--vq-hover, var(--vq-brand-soft));
+}
+
+.vq-sheet-close {
+    background: transparent;
+    line-height: 1;
+    cursor: pointer;
+    padding: 4px;
+}
+
+.vq-sheet-desc {
+    padding: 4px 24px 0;
+    color: #63767b;
+}
+
+.vq-sheet-body {
+    flex: 1;
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
+    padding: 24px;
+}

@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { DataTable, tx, useAppLocale, useCollectionPage, type Page } from "@veriq/web/desktop";
+import {
+    DataTable,
+    Table,
+    TableBody,
+    TableStateCell,
+    TableViewport,
+    tx,
+    useAppLocale,
+    useCollectionPage,
+    type Page,
+} from "@veriq/web/desktop";
 import type { PlatformComponents } from "@veriq/contracts";
 import { desktopErrorMessage } from "../../../shared/desktop-errors";
 import { readLocal } from "../../ipc/local-query";
@@ -52,10 +62,9 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
             }
         >
             {page.error && <p role="alert">{desktopErrorMessage(page.error, language)}</p>}
-            {page.isPending && <p role="status">{tx("Loading VeriQ…")}</p>}
-            {data && (
-                <div className="table-scroll">
-                    <table aria-label={label}>
+            {(data || page.isPending || (page.isFetching && !page.error)) && (
+                <TableViewport>
+                    <Table aria-label={label}>
                         <thead>
                             <tr>
                                 <th scope="col">{tx("Time (UTC)")}</th>
@@ -64,7 +73,11 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
                                 <th scope="col">{tx("Delivery")}</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <TableBody
+                            columns={4}
+                            loading={page.isFetching && !rows.length}
+                            loadingLabel={tx("Loading VeriQ…")}
+                        >
                             {rows.map((entry) => (
                                 <tr key={entry.id}>
                                     <td>
@@ -79,14 +92,12 @@ function LocalAuditTable({ identity, signal }: { identity: string; signal: Abort
                             ))}
                             {rows.length === 0 && (
                                 <tr>
-                                    <td className="vq-table-empty" colSpan={4}>
-                                        {tx("No matching audit entries.")}
-                                    </td>
+                                    <TableStateCell colSpan={4}>{tx("No matching audit entries.")}</TableStateCell>
                                 </tr>
                             )}
-                        </tbody>
-                    </table>
-                </div>
+                        </TableBody>
+                    </Table>
+                </TableViewport>
             )}
         </DataTable>
     );

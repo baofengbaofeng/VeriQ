@@ -329,7 +329,11 @@ function AssertionFields({
                 label={tx("严重性 / Severity")}
                 options={["BLOCK", "CONTINUE_FAIL", "WARN"]}
             />
-            <Field name={`${path}.expectedSource`} label={tx("预期依据 / Expected source")} />
+            <Field
+                name={`${path}.expectedSource`}
+                label={tx("预期依据 / Expected source")}
+                hint={tx("Describe where the expected result comes from.")}
+            />
             <Field name={`${path}.timeoutMs`} label={tx("超时 ms / Timeout")} number optional />
             {type === "template" ? (
                 <>
@@ -360,7 +364,13 @@ function AssertionFields({
                             </ResourceSelectItem>
                         ))}
                     </ResourceSelectField>
-                    {type === "ui" && <Field name={`${path}.target`} label={tx("元素 key / Target")} />}
+                    {type === "ui" && (
+                        <Field
+                            name={`${path}.target`}
+                            label={tx("元素 Key / Target")}
+                            hint={tx("Enter the element key to check.")}
+                        />
+                    )}
                     {["ui", "url"].includes(type) && (
                         <Field
                             name={`${path}.pageKey`}
@@ -379,7 +389,7 @@ function AssertionFields({
                                 scope === "CASE"
                                     ? tx("仅显式选择；公共流程内部新页面不泄漏到调用方 / Explicit lexical page scope")
                                     : tx(
-                                          "可填写调用方页面 key；实际调用时验证作用域，省略仍为原始页面。 /" +
+                                          "可填写调用方页面 Key；实际调用时验证作用域，省略仍为原始页面。 /" +
                                               " Symbolic caller page key; checked at " +
                                               "the calling case. Omission means original page.",
                                       )

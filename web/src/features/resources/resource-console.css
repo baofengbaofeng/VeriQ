@@ -59,9 +59,9 @@
     padding: 0;
 }
 
-.vq-resource-value-dialog p {
+.vq-resource-value-dialog .vq-detail-table {
+    margin-block-end: 12px;
     user-select: text;
-    overflow-wrap: anywhere;
 }
 
 /*
@@ -109,10 +109,6 @@
 
 .vq-resource-editor[data-console] .vq-resource-editor-heading {
     align-items: baseline;
-}
-
-.vq-resource-editor[data-console] .vq-section h3 {
-    font-size: calc(16px - var(--vq-font-reduction, 0px));
 }
 
 /*
@@ -183,7 +179,7 @@ body:has(.vq-resource-editor[data-standalone]) {
     padding: 0;
     color: var(--vq-secondary);
 }
-.vq-dataset-json-tools > .vq-btn:enabled:is(:hover, :focus-visible) {
+.vq-dataset-json-tools > .vq-btn:enabled:hover {
     background: var(--vq-hover);
 }
 .vq-dataset-json-actions,
@@ -229,19 +225,6 @@ body:has(.vq-resource-editor[data-standalone]) {
 }
 
 /*
- * The actions column shrinks to the button width; the header and cells align to the start direction and
- * prevent wrapping, aligning the heading's left edge with the button's left edge.
- */
-.vq-resource-table-scroll :is(th, td).vq-resource-actions-column {
-    width: 1%;
-    text-align: start;
-    white-space: nowrap;
-}
-.vq-resource-actions-column > .vq-btn {
-    margin: 0;
-}
-
-/*
  * The element catalog follows the dataset table layout; longer locator content may wrap within cells,
  * and the actions heading aligns with the left edge of the first icon.
  */
@@ -262,7 +245,6 @@ body:has(.vq-resource-editor[data-standalone]) {
     vertical-align: middle;
 }
 .vq-catalog-elements-table code {
-    font-size: inherit;
     white-space: normal;
     overflow-wrap: anywhere;
 }
@@ -270,15 +252,7 @@ body:has(.vq-resource-editor[data-standalone]) {
     max-width: 28rem;
 }
 .vq-catalog-element-actions {
-    display: flex;
-    gap: 8px;
-}
-.vq-catalog-element-actions > .vq-btn {
-    margin: 0;
-}
-.vq-catalog-actions-label {
-    display: inline-block;
-    width: 72px;
+    --vq-row-action-gap: 8px;
 }
 .vq-catalog-element-form {
     min-width: 0;
@@ -310,9 +284,6 @@ body:has(.vq-resource-editor[data-standalone]) {
     max-inline-size: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
-}
-.vq-catalog-removal-key code {
-    font-size: inherit;
 }
 
 /*
@@ -374,6 +345,9 @@ body:has(.vq-resource-editor[data-standalone]) {
     margin: 0;
 }
 
+.vq-resource-rename-form {
+    margin: 0;
+}
 .vq-resource-settings-row {
     display: flex;
     align-items: center;

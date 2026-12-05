@@ -4,7 +4,20 @@ from collections.abc import Callable
 from datetime import datetime, time, timedelta
 from typing import Any
 
-from django.db.models import BooleanField, Case, CharField, Count, F, Func, Q, QuerySet, Value, When
+from django.db.models import (
+    BooleanField,
+    Case,
+    CharField,
+    Count,
+    F,
+    Func,
+    Max,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
 from django.db.models.functions import Lower, TruncDate
 from rest_framework import serializers
 from rest_framework.request import Request
@@ -21,6 +34,7 @@ from srv.operations.audit_contract import (
     ClientAuditEvent,
     client_event_record_ids,
 )
+from srv.operations.audit_labels import add_audit_labels, audit_actor_name
 from srv.operations.models import AuditRow
 from srv.transport.native_control import (
     DjangoQueryArguments,
@@ -28,8 +42,9 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, identifier_filter
+from srv.transport.pagination import Page, argument, identifier_filter
 from srv.transport.serializers import RequestSerializer
+from srv.workspaces.models import WorkspaceRow
 from srv.workspaces.native_access import authorize_workspace, workspace_memberships
 
 
@@ -87,11 +102,7 @@ def _query_page(
     workspace_id: str | None,
     security_detail: bool,
 ) -> dict[str, Any]:
-    query = _audit_query(alias)
-    if workspace_id is not None:
-        query = query.filter(has_workspace_id=True, workspace_id=workspace_id)
-    if not security_detail:
-        query = query.filter(outcome="success")
+    query = _visible_audit(alias, workspace_id, security_detail)
     if filters.actor_id is not None:
         query = query.filter(has_actor_id=True, actor_id=filters.actor_id)
     if filters.source is not None:
@@ -151,6 +162,7 @@ def _query_page(
         ],
         total,
     )
+    add_audit_labels(alias, data["items"])
     daily_from, daily_to = filters.daily_range(now())
     counts = (
         dict(
@@ -171,6 +183,27 @@ def _query_page(
     return data
 
 
+def _visible_audit(
+    alias: str, workspace_id: str | None, security_detail: bool
+) -> QuerySet[AuditRow]:
+    query = _audit_query(alias)
+    if workspace_id is not None:
+        query = query.filter(has_workspace_id=True, workspace_id=workspace_id)
+    return query if security_detail else query.filter(outcome="success")
+
+
+def _audit_scope(
+    request: Request, args: DjangoQueryArguments, workspace_id: str | None
+) -> tuple[str | None, bool]:
+    if workspace_id is None:
+        if not native_employee(request).system_admin:
+            raise Problem(403, "ADMIN_REQUIRED", "System administrator permission required")
+        return identifier_filter(args, "workspaceId"), True
+    workspace = authorize_workspace(request, workspace_id, Permission.READ_AUDIT)
+    grants = RolePolicy.load(workspace.role_policy).grants(workspace.member_role)
+    return workspace.business_id, Permission.READ_SECURITY_AUDIT in grants
+
+
 class AuditCollection(NativeAPIView):
     """Judge read permission within the same transaction and return the pages.
 
@@ -179,21 +212,57 @@ class AuditCollection(NativeAPIView):
 
     def get(self, request: Request, workspace_id: str | None = None) -> Response:
         args = DjangoQueryArguments(request.query_params)
-        if workspace_id is None:
-            if not native_employee(request).system_admin:
-                raise Problem(403, "ADMIN_REQUIRED", "System administrator permission required")
-            workspace_id = identifier_filter(args, "workspaceId")
-            security_detail = True
-        else:
-            workspace = authorize_workspace(request, workspace_id, Permission.READ_AUDIT)
-            security_detail = Permission.READ_SECURITY_AUDIT in RolePolicy.load(
-                workspace.role_policy
-            ).grants(workspace.member_role)
+        workspace_id, security_detail = _audit_scope(request, args, workspace_id)
         filters = AuditFilters.read(args)
         return Response(
             _query_page(
                 native_state(request).alias, Page.read(args), filters, workspace_id, security_detail
             )
+        )
+
+
+class AuditOptions(NativeAPIView):
+    """Search distinct filter values under the same audit visibility as the list."""
+
+    def get(self, request: Request, workspace_id: str | None = None) -> Response:
+        args = DjangoQueryArguments(request.query_params)
+        scope, security_detail = _audit_scope(request, args, workspace_id)
+        alias = native_state(request).alias
+        page = Page.read(args)
+        field = argument(args, "field")
+        records = _visible_audit(alias, scope, security_detail)
+        if field == "workspace":
+            query = (
+                WorkspaceRow.objects.using(alias)
+                .filter(
+                    business_id__in=Subquery(
+                        records.filter(has_workspace_id=True).values("workspace_id")
+                    )
+                )
+                .values("name", option_id=F("business_id"))
+            )
+        elif field == "actor":
+            query = (
+                records.filter(has_actor_id=True)
+                .values(option_id=F("actor_id"))
+                .annotate(name=Max(audit_actor_name(alias)))
+            )
+        else:
+            raise Problem(400, "INVALID_FILTER", "Invalid audit option field")
+        if page.q:
+            term = page.q.lower()
+            query = query.alias(folded_name=Lower("name"), folded_id=Lower("option_id")).filter(
+                Q(folded_name__contains=term) | Q(folded_id__contains=term)
+            )
+        total = query.count()
+        offset = (page.page - 1) * page.size
+        rows = (
+            query.order_by("name", "option_id")[offset : offset + page.size]
+            if offset < total
+            else ()
+        )
+        return Response(
+            page.result([{"id": row["option_id"], "name": row["name"]} for row in rows], total)
         )
 
 
@@ -283,6 +352,7 @@ class UiAuditIngest(NativeAPIView):
 def audit_views() -> dict[tuple[str, str], Callable[..., Response]]:
     return {
         ("admin-audit", "GET"): AuditCollection.as_view(),
+        ("admin-audit-options", "GET"): AuditOptions.as_view(),
         ("desktop-audit-ingest", "POST"): DesktopAuditIngest.as_view(),
         ("ui-audit-ingest", "POST"): UiAuditIngest.as_view(),
     }

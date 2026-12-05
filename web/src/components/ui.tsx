@@ -10,7 +10,7 @@ import { tx } from "../i18n/locale";
 import { Input, Field as FormField } from ".";
 import { useOperationFeedback } from "./operation-feedback";
 
-type CompleteAction = (message: ReactNode, onDismiss?: () => void) => boolean;
+type CompleteAction = (message: string, onDismiss?: () => void) => boolean;
 type WaitingAction = { waitingFrom: HTMLElement | null; signal?: AbortSignal; dismissible?: boolean };
 /**
  * Render the passed error and success messages under role=alert and role=status respectively, giving login, account,
@@ -178,8 +178,22 @@ export function values(e: FormEvent<HTMLFormElement>) {
  * The panel keeps the level-one heading used for route focus. When there is a page-level action, place it next to the
  * heading; events, authorization, and action state remain owned by the page.
  */
-export function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-    const heading = <h1 tabIndex={-1}>{tx(title)}</h1>;
+export function Panel({
+    title,
+    hideTitle = false,
+    action,
+    children,
+}: {
+    title: string;
+    hideTitle?: boolean;
+    action?: ReactNode;
+    children: ReactNode;
+}) {
+    const heading = (
+        <h1 className={hideTitle ? "vq-visually-hidden" : undefined} tabIndex={-1}>
+            {tx(title)}
+        </h1>
+    );
     return (
         <section className="panel">
             {action ? (

@@ -1,9 +1,13 @@
 /*
- * The authentication section uses TailAdmin's vertical tab layout; the form and saved summary share
- * the right column, while shared status spans both columns.
+ * The authentication section uses TailAdmin's vertical tab layout. In narrow panes, the form and
+ * saved summary occupy the full width below the sub-navigation.
  * Inactive panels keep drafts within the current workspace and are hidden explicitly so controls that
  * are nominally invisible are not still shown by other layout styles.
  */
+.vq-identity-container {
+    container: vq-identity / inline-size;
+    min-width: 0;
+}
 .vq-identity-manager {
     display: grid;
     grid-template-columns: minmax(180px, max-content) minmax(0, 1fr);
@@ -61,8 +65,8 @@
  * vertically by field hint lengths.
  * The popover reuses the console's Default Dropdown border and shadow and is scoped to selects that
  * opt into this appearance here.
- * Credential targets use two columns and credential types/values use three; the token spans the right
- * two columns, while account and password each take one.
+ * Credential targets use two columns. The type shares two equal columns with the token, or three
+ * equal columns with the username and password.
  */
 .panel .vq-auth-adapter-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -81,8 +85,8 @@
 .vq-credential-values {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.vq-credential-token-field {
-    grid-column: 2 / -1;
+.vq-credential-values:has(> .vq-credential-token-field) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .vq-auth-adapter-form > div:not(.vq-identity-form-actions),
 .vq-credential-target-field {
@@ -93,62 +97,22 @@
 :is(.vq-auth-adapter-form, .vq-credential-target-field) .vq-select-trigger[data-appearance="default-dropdown"] {
     width: 100%;
 }
+.vq-credential-values .vq-select-trigger[data-appearance="default-dropdown"] {
+    min-width: 0;
+}
 .vq-credential-target-field .vq-select-trigger > span:first-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-/*
- * Adapters and credentials share the console table header and dividers; the table keeps compact cell
- * padding, and long version identifiers are contained by the outer scroll area.
- */
-.vq-identity-table :is(th, td) {
-    padding: 10px;
+@container vq-identity (max-width: 36rem) {
+    .vq-identity-manager {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
-:is(.vq-identity-table, .vq-identity-details) .vq-state[data-status="ACTIVE"] {
-    color: var(--vq-brand);
-    background: var(--vq-brand-soft);
-}
-.vq-identity-actions {
-    display: flex;
-    gap: 4px;
-}
-.vq-identity-actions button {
-    margin: 0;
-    white-space: nowrap;
-}
-.vq-dialog.vq-identity-details-dialog {
-    width: min(560px, calc(100vw - 32px));
-}
-/*
- * The revoke confirmation reserves scrollbar space on both sides and column width for labels and the full
- * monospaced version identifier; long reference names may still wrap.
- */
-.vq-dialog.vq-credential-revoke-dialog {
-    width: min(480px, calc(100vw - 32px));
-}
-.vq-workspace-meta.vq-revocation-target {
-    margin-top: 12px;
-}
-.vq-identity-version {
-    white-space: nowrap;
-}
-/*
- * The two detail columns keep the smaller value font and separate longer settings with spacing between
- * fields; only the version number is prevented from wrapping, while other content may wrap.
- */
-.vq-identity-details {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 10px 12px;
-    margin: 12px 0 0;
-}
-.vq-identity-details dd {
-    min-width: 0;
-    margin: 0;
-    font-size: calc(13px - var(--vq-font-reduction, 0px));
-    overflow-wrap: anywhere;
-}
-.vq-identity-details dd code {
-    font-size: inherit;
+@container vq-identity (max-width: 20rem) {
+    .vq-credential-targets {
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: 12px;
+    }
 }

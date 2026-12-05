@@ -67,17 +67,13 @@
     background: var(--vq-result-halo);
     color: var(--vq-result-mark);
 }
-.vq-operation-result h2 {
-    margin: 0 0 8px;
-    color: inherit;
-    font-size: calc(20px - var(--vq-font-reduction, 0px));
-    font-weight: 600;
-}
 .vq-operation-message {
-    overflow-wrap: anywhere;
     color: var(--vq-secondary, #344054);
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
-    white-space: pre-line;
+}
+.vq-operation-details {
+    margin-block-start: 12px;
+    text-align: start;
+    overflow-wrap: anywhere;
 }
 .vq-operation-result .vq-operation-close {
     position: absolute;
@@ -88,10 +84,8 @@
     height: 32px;
     padding: 0;
     place-items: center;
-    border: 0;
     border-radius: 50%;
     background: var(--vq-hover, #f2f4f7);
-    color: var(--vq-muted, #667085);
 }
 .vq-operation-result .vq-operation-acknowledge {
     min-width: 96px;
@@ -102,7 +96,6 @@
     border-radius: 8px;
     background: #465fff;
     color: #fff;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
     font-weight: 500;
 }
 .vq-operation-actions {
@@ -119,16 +112,10 @@
 .vq-operation-result .vq-operation-acknowledge:not(.vq-operation-retry):hover {
     background: #3641f5;
 }
-.vq-operation-result .vq-operation-retry:is(:hover, :focus-visible) {
+.vq-operation-result .vq-operation-retry:hover {
     background: var(--vq-hover, #f2f4f7);
 }
 /*
  * The web result dialog uses the console font size, and the confirmation button keeps its original click area; when
  * the desktop loads this file alone, the shared styles still provide the original display size.
  */
-:root[data-veriq-web] .vq-operation-result h2 {
-    font-size: var(--vq-console-title-size);
-}
-:root[data-veriq-web] .vq-operation-result :is(.vq-operation-message, .vq-operation-acknowledge) {
-    font-size: var(--vq-console-text-size);
-}

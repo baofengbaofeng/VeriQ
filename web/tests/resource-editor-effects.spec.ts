@@ -129,7 +129,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
     await chooseWorkspace(page, alpha);
     await expect(selector).toHaveAttribute("data-workspace-id", alpha);
     await expect.soft(selector).toBeFocused();
-    await expect(page.getByText("No resources in this Workspace.")).toBeVisible();
+    await expect(page.getByText("No resources in this Workspace")).toBeVisible();
     expect(queried.some((url) => new URL(url).pathname === `/api/v1/workspaces/${alpha}/resources`)).toBe(true);
 
     /**
@@ -197,7 +197,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await page.getByRole("link", { name: "Datasets", exact: true }).click();
         await backendCompleted;
         await chooseWorkspace(page, beta);
-        await expect(page.getByText("No resources in this Workspace.")).toBeVisible();
+        await expect(page.getByText("No resources in this Workspace")).toBeVisible();
         const start = page.getByRole("button", { name: "New dataset", exact: true });
         const form = resourceCreateForm(page);
         await start.click();
@@ -231,7 +231,7 @@ test("resources restore workspace focus on selection and retain unsaved values a
         await chooseWorkspace(page, alpha);
         await expect(selector).toHaveAttribute("data-workspace-id", alpha);
         await expect(selector).toBeFocused();
-        await expect(page.getByText("No resources in this Workspace.")).toBeVisible();
+        await expect(page.getByText("No resources in this Workspace")).toBeVisible();
         await expect(form).toHaveCount(0);
         await start.click();
         await expect(key).toHaveValue("");
@@ -262,7 +262,7 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
          * product components share the same React and Monaco instance; here only dependency addresses are
          * resolved, and source strings are not used as proof of product behavior.
          */
-        const source = await (await fetch("/src/features/resources/Monaco.tsx")).text();
+        const source = await (await fetch("/src/components/SourceEditor.tsx")).text();
         const reactPath = source.match(/from "([^"\n]+\/react\.js[^"\n]*)"/)?.[1];
         const monacoPath = source.match(/import \* as monaco from "([^"\n]+)"/)?.[1];
         if (!reactPath || !monacoPath) throw new Error("Missing browser editor modules");
@@ -270,9 +270,8 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
         const React = (await load(reactPath)).default;
         const { createRoot } = (await load(reactPath.replace("/react.js", "/react-dom_client.js"))).default;
         const { flushSync } = (await load(reactPath.replace("/react.js", "/react-dom.js"))).default;
-        const { Monaco } = await load("/src/features/resources/Monaco.tsx");
+        const { SourceEditor } = await load("/src/components/SourceEditor.tsx");
         const monaco = (await load(monacoPath)) as typeof import("monaco-editor/editor");
-        await load("/src/features/resources/resources.css");
         const baselineModels = monaco.editor.getModels().length;
         const events: EditorProbe["events"] = [];
         let value = "alpha";
@@ -290,7 +289,7 @@ test("actual Monaco preserves controlled edits and model lifetime", async ({ pag
                     React.createElement(
                         "section",
                         { "data-turn": turn },
-                        React.createElement(Monaco, {
+                        React.createElement(SourceEditor, {
                             value,
                             language,
                             readOnly,

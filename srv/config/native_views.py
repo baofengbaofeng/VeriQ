@@ -54,6 +54,8 @@ from srv.operations.operation_audit import http_operation_event
 from srv.operations.operations_drf import operations_views
 from srv.operations.services.operation_audit import record_operation_audit
 from srv.persistence.db import Database
+from srv.quality.quality_drf import quality_views
+from srv.quality.evidence_drf import evidence_views
 from srv.reports.ci_report_drf import ci_report_views
 from srv.reports.report_drf import report_views
 from srv.reports.report_evidence_drf import report_evidence_views
@@ -63,6 +65,7 @@ from srv.resources.datasets.dataset_copy_drf import dataset_copy_views
 from srv.resources.datasets.http_preview_drf import http_preview_views
 from srv.resources.datasets.runtime_dataset_drf import runtime_dataset_views
 from srv.resources.resource_collection_drf import resource_collection_views
+from srv.resources.requirement_document_drf import requirement_document_views
 from srv.resources.resource_drf import resource_views
 from srv.resources.resource_job_drf import resource_job_views
 from srv.resources.resource_publish_drf import resource_publish_views
@@ -216,17 +219,20 @@ def build_native_views(
         **device_views(),
         **enrollment_views(),
         **example_views(),
+        **evidence_views(settings, components["employee_oauth_verifier"]),
         **execution_plan_views(),
         **health_views(monitor=components["readiness_monitor"], site=components["published_site"]),
         **http_preview_views(settings),
         **lease_maintenance_views(settings),
         **maintenance_views(settings),
         **operations_views(),
+        **quality_views(),
         **mcp_review_views(components["mcp_approval_bindings"]),
         **report_views(),
         **report_evidence_views(settings, components["employee_oauth_verifier"]),
         **report_stream_views(settings, components["employee_oauth_verifier"]),
         **resource_collection_views(),
+        **requirement_document_views(),
         **resource_views(settings, db),
         **resource_job_views(),
         **resource_publish_views(settings),

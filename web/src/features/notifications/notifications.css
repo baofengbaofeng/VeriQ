@@ -1,8 +1,4 @@
-/*
- * The top bar keeps TailAdmin's right-aligned popover, unread dot, and independently scrolling list;
- * width stays within the visible area so long summaries do not widen the shell.
- */
-.vq-notification-anchor {
+.vq-menu-notifications {
     position: relative;
 }
 .vq-notification-dot {
@@ -12,80 +8,23 @@
     inline-size: 8px;
     block-size: 8px;
     border-radius: 50%;
-    background: #f79009;
+    background: #d92d20;
     box-shadow: 0 0 0 2px var(--vq-surface);
     pointer-events: none;
 }
-.vq-notification-menu {
-    position: absolute;
-    z-index: 60;
-    inset-block-start: calc(100% + 10px);
-    inset-inline-end: 0;
-    width: min(360px, calc(100vw - 30px));
-    padding: 12px;
-    border: 1px solid var(--vq-border);
-    border-radius: 12px;
-    background: var(--vq-surface);
-    color: var(--vq-text);
-    box-shadow: 0 8px 24px #1018281a;
-}
-.vq-notification-heading,
-.vq-notification-meta {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    justify-content: space-between;
-}
-.vq-notification-heading {
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--vq-border);
-}
-.vq-notification-heading h2 {
-    flex: 1;
-    margin: 0;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
-}
-.vq-notification-scroll {
-    max-block-size: min(390px, calc(100vh - 155px));
-    overflow-y: auto;
-}
-.vq-notification-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-.vq-notification-row {
-    display: grid;
-    gap: 5px;
-    padding: 10px 6px;
-    border-bottom: 1px solid var(--vq-border);
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
-}
-.vq-notification-row[data-unread="true"] {
-    background: var(--vq-hover, var(--vq-surface-muted));
-    box-shadow: inset 2px 0 var(--vq-brand);
-}
 .vq-notification-row-title {
-    display: block;
-    min-inline-size: 0;
-    max-inline-size: 100%;
-    padding: 0 2px;
-    overflow: hidden;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    text-align: start;
+    color: var(--vq-brand-dark);
+    text-decoration: underline;
+    text-underline-offset: 2px;
     white-space: nowrap;
-    text-overflow: ellipsis;
-    font-weight: 600;
 }
-.vq-notification-meta .vq-notification-row-title {
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
+.vq-notification-row-title[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: default;
 }
 .vq-notice-summary {
     display: grid;
     min-inline-size: 0;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
 }
 .vq-notice-summary > * {
     overflow: hidden;
@@ -95,35 +34,16 @@
 .vq-notice-time {
     color: var(--vq-muted);
     white-space: nowrap;
-    font-size: calc(10px - var(--vq-font-reduction, 0px));
-}
-.vq-notice-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
-}
-.vq-notice-actions .vq-btn,
-.vq-notification-heading .vq-btn {
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
-}
-.vq-notification-view-all.vq-btn {
-    font-size: var(--vq-console-text-size, 12px);
-    display: block;
-    margin-top: 10px;
-    padding: 7px 10px;
-    text-align: center;
 }
 .vq-notification-empty {
     padding: 12px;
     text-align: center;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
 }
-.vq-notification-table {
-    overflow: auto;
-}
-.vq-notification-table .vq-notice-summary {
+.vq-notice-summary-inline {
     max-inline-size: 460px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .vq-notification-detail {
     display: grid;
@@ -135,5 +55,4 @@
 }
 .vq-notification-detail h2 {
     margin: 0;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
 }

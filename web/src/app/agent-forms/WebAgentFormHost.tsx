@@ -1,12 +1,13 @@
 /**
- * Card forms are mounted side by side with the conversation. Only a card that is explicitly open and still covered by
- * the same round and workspace authorization can obtain a request signal carrying the operation source.
+ * Card forms stay in the current conversation route. Only an open form covered by the same turn and workspace
+ * authorization can obtain a request signal carrying the operation source.
  */
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { scopeAgentFormSignal } from "../../transport/api";
 import { useAppLocale } from "../../i18n/locale";
 import { PinnedFormWorkspace } from "../../features/workspaces/WorkspaceContext";
 import { PinnedFormDirectory } from "../../features/workspaces/WorkspaceDirectory";
+import { Sheet } from "../../components";
 import { InlineFormRouter } from "./InlineFormRouter";
 import { formLabel, type FormLauncher, type WorkspaceFormReference } from "../../features/agent/forms/workspace-forms";
 import { formDestination } from "./form-destination";
@@ -39,7 +40,7 @@ export function WebAgentFormHost({
     const launcher = useMemo<FormLauncher>(
         () => ({
             supports: (card) => !!formDestination(card, "web"),
-            open(reference, source, onClose) {
+            open(reference, source, onClose, trigger) {
                 if (reference.workspaceId !== workspaceId || signal?.aborted || source.aborted) return;
                 const expected = formDestination({ type: "OPEN_WORKSPACE_FORM", ...reference }, "web");
                 if (expected?.platform !== "web") return;
@@ -57,7 +58,7 @@ export function WebAgentFormHost({
                     controller,
                     onClose,
                     signal: scopeAgentFormSignal(lifetime, reference.turnId, reference.capability),
-                    trigger: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+                    trigger: trigger ?? null,
                 };
                 active.current = next;
                 setPanel(next);
@@ -91,26 +92,46 @@ export function WebAgentFormHost({
         if (!panel || panel.signal.aborted) return;
         panel.controller.abort();
         panel.onClose();
-        if (panel.trigger?.isConnected) panel.trigger.focus();
+        if (panel.reference.capability === "CI_PLAN_TOKENS") {
+            requestAnimationFrame(() => {
+                if (!active.current && panel.trigger?.isConnected) panel.trigger.focus({ preventScroll: true });
+            });
+        } else if (panel.trigger?.isConnected) panel.trigger.focus();
     }
     const label = panel && formLabel(panel.reference.capability, language);
+    const form = panel && !panel.signal.aborted && (
+        <PinnedFormWorkspace key={panel.mountId} selected={workspaceId} signal={panel.signal}>
+            <PinnedFormDirectory id={workspaceId} signal={panel.signal}>
+                <InlineFormRouter href={panel.href} reference={panel.reference} signal={panel.signal} />
+            </PinnedFormDirectory>
+        </PinnedFormWorkspace>
+    );
     return (
         <>
-            {panel && !panel.signal.aborted && (
-                <section className="vq-agent-inline-form" aria-label={label}>
-                    <header>
-                        <h2>{label}</h2>
-                        <button ref={closeButton} type="button" onClick={close}>
-                            {language === "zh" ? "关闭表单" : "Close form"}
-                        </button>
-                    </header>
-                    <PinnedFormWorkspace key={panel.mountId} selected={workspaceId} signal={panel.signal}>
-                        <PinnedFormDirectory id={workspaceId} signal={panel.signal}>
-                            <InlineFormRouter href={panel.href} reference={panel.reference} signal={panel.signal} />
-                        </PinnedFormDirectory>
-                    </PinnedFormWorkspace>
-                </section>
-            )}
+            {form &&
+                label &&
+                (panel.reference.capability === "CI_PLAN_TOKENS" ? (
+                    <Sheet
+                        open
+                        onOpenChange={(open) => {
+                            if (!open) close();
+                        }}
+                        title={label}
+                        size="wide"
+                    >
+                        {form}
+                    </Sheet>
+                ) : (
+                    <section className="vq-agent-inline-form" aria-label={label}>
+                        <header>
+                            <h2>{label}</h2>
+                            <button ref={closeButton} type="button" onClick={close}>
+                                {language === "zh" ? "关闭表单" : "Close form"}
+                            </button>
+                        </header>
+                        {form}
+                    </section>
+                ))}
             {children(launcher)}
         </>
     );

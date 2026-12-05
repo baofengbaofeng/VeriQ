@@ -140,3 +140,20 @@ test("delegation choices bind request replay and automatic turns keep the origin
     assert.equal(main.delegationMode, "MAIN");
     assert.notEqual(main.requestId, delegated.requestId);
 });
+
+test("the same draft text across different targets creates distinct retry identities", async (context) => {
+    sessionFixture(context);
+    const key = "veriq.agent.retry/context";
+    const signal = new AbortController().signal;
+    const send = (runId: string) =>
+        agentSubmission(
+            key,
+            "Analyze this run",
+            { confirmation: false, context: { domain: "EXECUTION_REPORT", runId } },
+            signal,
+        );
+    const first = await send("11111111-1111-4111-8111-111111111111");
+    const second = await send("22222222-2222-4222-8222-222222222222");
+    assert.notEqual(second.requestId, first.requestId);
+    assert.deepEqual(await send("22222222-2222-4222-8222-222222222222"), second);
+});

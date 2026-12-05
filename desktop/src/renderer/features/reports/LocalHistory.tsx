@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { DataTable, useCollectionPage, type Page } from "@veriq/web/desktop";
+import {
+    DataTable,
+    Table,
+    TableActionCell,
+    TableActionHeader,
+    TableBody,
+    TableStateCell,
+    TableViewport,
+    useCollectionPage,
+    type Page,
+} from "@veriq/web/desktop";
 import type { HistoryRow } from "../../../shared/bridge";
 import { desktopErrorMessage, desktopStateLabel } from "../../../shared/desktop-errors";
 import type { HistoryQuery } from "../../../shared/local-query";
@@ -93,48 +103,48 @@ export function LocalHistory({ history, label, cancelLabel, emptyLabel, language
                     </details>
                 }
             >
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Run</th>
-                            <th>{language === "zh" ? "运行状态" : "Run state"}</th>
-                            <th>{language === "zh" ? "回传状态" : "Upload state"}</th>
-                            <th>{language === "zh" ? "操作" : "Actions"}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {historyPage.data?.items.map((item) => (
-                            <tr key={item.id}>
-                                <td>
-                                    <button type="button" onClick={() => selectRun(item.id)}>
-                                        {item.id}
-                                    </button>
-                                </td>
-                                <td>{desktopStateLabel(item.state)}</td>
-                                <td>
-                                    {desktopStateLabel(item.uploadState)}
-                                    {item.uploadError && (
-                                        <strong>{desktopErrorMessage(item.uploadError, language)}</strong>
-                                    )}
-                                </td>
-                                <td>
-                                    {item.state === "RUNNING" && (
-                                        <button type="button" onClick={() => cancelRun(item.id)}>
-                                            {cancelLabel}
-                                        </button>
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
-                        {historyPage.data && !historyPage.data.items.length && (
+                <TableViewport>
+                    <Table>
+                        <thead>
                             <tr>
-                                <td className="vq-table-empty" colSpan={4}>
-                                    {emptyLabel}
-                                </td>
+                                <th>Run</th>
+                                <th>{language === "zh" ? "运行状态" : "Run state"}</th>
+                                <th>{language === "zh" ? "回传状态" : "Upload state"}</th>
+                                <TableActionHeader />
                             </tr>
-                        )}
-                    </tbody>
-                </table>
+                        </thead>
+                        <TableBody columns={4} loading={historyPage.isFetching && !historyPage.data?.items.length}>
+                            {historyPage.data?.items.map((item) => (
+                                <tr key={item.id}>
+                                    <td>
+                                        <button type="button" onClick={() => selectRun(item.id)}>
+                                            {item.id}
+                                        </button>
+                                    </td>
+                                    <td>{desktopStateLabel(item.state)}</td>
+                                    <td>
+                                        {desktopStateLabel(item.uploadState)}
+                                        {item.uploadError && (
+                                            <strong>{desktopErrorMessage(item.uploadError, language)}</strong>
+                                        )}
+                                    </td>
+                                    <TableActionCell>
+                                        {item.state === "RUNNING" && (
+                                            <button type="button" onClick={() => cancelRun(item.id)}>
+                                                {cancelLabel}
+                                            </button>
+                                        )}
+                                    </TableActionCell>
+                                </tr>
+                            ))}
+                            {historyPage.data && !historyPage.data.items.length && (
+                                <tr>
+                                    <TableStateCell colSpan={4}>{emptyLabel}</TableStateCell>
+                                </tr>
+                            )}
+                        </TableBody>
+                    </Table>
+                </TableViewport>
             </DataTable>
             {historyPage.error && <p role="alert">{historyPage.error.message}</p>}
         </>

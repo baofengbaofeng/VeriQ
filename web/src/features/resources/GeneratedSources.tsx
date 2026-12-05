@@ -1,3 +1,7 @@
+import { StatusTag } from "../../components/StatusTag";
+import { TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { TableResetButton } from "../../components/TableFilters";
+import { IconButton } from "../../components/Button";
 import { ErrorState } from "../../components/ErrorState";
 import { useCollectionPage } from "../../components/collection-page";
 import { tx, useAppLocale } from "../../i18n/locale";
@@ -6,12 +10,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { type FileEntry } from "@veriq/contracts";
 import { Section } from "@veriq/ui";
-import { Button, Sheet } from "../../components";
-import { DataTable } from "../../components/table-view";
+import { Sheet } from "../../components";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { type ResourceAdapter, type Resource } from "./adapters";
-import { Monaco } from "./Monaco";
+import { SourceEditor } from "../../components/SourceEditor";
 import { useEditorTranslationOptions } from "./i18n";
 import { ResourceTableValue } from "./ResourceTableValue";
+import { resourceStatusTones } from "./editor-support";
+import icons from "../../styles/admin-icons.svg?no-inline";
 
 /**
  * The generated file list queries only the current page's paths, byte sizes, and digests from the API; raw source
@@ -49,17 +55,12 @@ export function GeneratedSources({
                 searchLabel={tx("Search files")}
                 busy={files.isFetching || files.isError}
                 beforeDownload={
-                    <Button
-                        size="regular"
-                        tone="secondary"
-                        className="vq-workspace-table-tool"
-                        onClick={() => {
+                    <TableResetButton
+                        onReset={() => {
                             files.view.setSearch("");
                             files.view.setPage(1);
                         }}
-                    >
-                        {tx("See all")}
-                    </Button>
+                    />
                 }
                 exportAllowed={allowTableExport}
                 exportColumns={[
@@ -68,26 +69,21 @@ export function GeneratedSources({
                     { label: "SHA-256", value: (row) => row.sha256 },
                 ]}
             >
-                {files.isFetching && <p role="status">{t("loading")}</p>}
                 {files.error && <ErrorState error={files.error} retry={() => void files.refetch()} />}
-                <div className="table-scroll vq-resource-table-scroll">
-                    <table aria-label={label} className="vq-generated-files-table">
+                <TableViewport className="vq-resource-table-scroll">
+                    <Table aria-label={label} className="vq-generated-files-table">
                         <thead>
                             <tr>
                                 <th scope="col">{tx("File path")}</th>
                                 <th scope="col">{tx("Size (bytes)")}</th>
                                 <th scope="col">SHA-256</th>
-                                <th scope="col" className="vq-resource-actions-column">
-                                    {tx("Actions")}
-                                </th>
+                                <TableActionHeader scope="col" />
                             </tr>
                         </thead>
-                        <tbody>
+                        <TableBody columns={4} loading={files.isFetching && !rows.length} loadingLabel={t("loading")}>
                             {!rows.length && !files.isFetching && !files.isError && (
                                 <tr>
-                                    <td colSpan={4} className="vq-table-empty">
-                                        {tx("No generated files.")}
-                                    </td>
+                                    <TableStateCell colSpan={4}>{tx("No generated files.")}</TableStateCell>
                                 </tr>
                             )}
                             {rows.map((row) => (
@@ -101,34 +97,23 @@ export function GeneratedSources({
                                             {row.sha256}
                                         </code>
                                     </td>
-                                    <td className="vq-resource-actions-column">
-                                        <Button
+                                    <TableActionCell>
+                                        <IconButton
                                             tone="secondary"
-                                            size="compact"
-                                            className="vq-icon-button"
                                             aria-label={tx("View source")}
                                             title={tx("View source")}
                                             onClick={() => setFile(row)}
                                         >
-                                            <svg
-                                                aria-hidden="true"
-                                                width="16"
-                                                height="16"
-                                                viewBox="0 0 24 24"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                strokeWidth="1.5"
-                                            >
-                                                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-                                                <circle cx="12" cy="12" r="3" />
+                                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                                                <use href={`${icons}#view`} />
                                             </svg>
-                                        </Button>
-                                    </td>
+                                        </IconButton>
+                                    </TableActionCell>
                                 </tr>
                             ))}
-                        </tbody>
-                    </table>
-                </div>
+                        </TableBody>
+                    </Table>
+                </TableViewport>
             </DataTable>
             <Sheet
                 open={!!file}
@@ -137,7 +122,7 @@ export function GeneratedSources({
                 }}
                 title={tx("View source")}
                 description={file?.path}
-                size="third"
+                size="narrow"
                 resizable
             >
                 {file && (
@@ -181,7 +166,7 @@ function GeneratedSource({
             {source.isFetching && <p role="status">{t("loading")}</p>}
             {source.error && <ErrorState error={source.error} retry={() => void source.refetch()} />}
             {source.data !== undefined && (
-                <Monaco
+                <SourceEditor
                     value={source.data}
                     language="typescript"
                     readOnly
@@ -224,17 +209,12 @@ export function Impact({
                 busy={dependents.isFetching || dependents.isError}
                 exportAllowed={allowTableExport}
                 beforeDownload={
-                    <Button
-                        size="regular"
-                        tone="secondary"
-                        className="vq-workspace-table-tool"
-                        onClick={() => {
+                    <TableResetButton
+                        onReset={() => {
                             dependents.view.setSearch("");
                             dependents.view.setPage(1);
                         }}
-                    >
-                        {tx("See all")}
-                    </Button>
+                    />
                 }
                 exportColumns={[
                     { label: t("columnName"), value: (row) => row.name },
@@ -243,10 +223,9 @@ export function Impact({
                     { label: t("columnStatus"), value: (row) => t(`statuses.${row.status}`) },
                 ]}
             >
-                {dependents.isPending && <p role="status">{tx("正在加载 / Loading…")}</p>}
                 {dependents.error && <ErrorState error={dependents.error} retry={() => void dependents.refetch()} />}
-                <div className="table-scroll vq-resource-table-scroll">
-                    <table aria-label={label}>
+                <TableViewport className="vq-resource-table-scroll">
+                    <Table aria-label={label}>
                         <thead>
                             <tr>
                                 <th scope="col">{t("columnName")}</th>
@@ -255,12 +234,12 @@ export function Impact({
                                 <th scope="col">{t("columnStatus")}</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <TableBody columns={4} loading={dependents.isFetching && !items.length}>
                             {dependents.isSuccess && !items.length && (
                                 <tr>
-                                    <td colSpan={4} className="vq-table-empty">
+                                    <TableStateCell colSpan={4}>
                                         {tx("没有已发布资源引用此资源 / No published dependents.")}
-                                    </td>
+                                    </TableStateCell>
                                 </tr>
                             )}
                             {items.map((r) => (
@@ -273,15 +252,15 @@ export function Impact({
                                     </td>
                                     <td>{t(`kinds.${r.kind}`)}</td>
                                     <td>
-                                        <span className="vq-state" data-status={r.status}>
+                                        <StatusTag tone={resourceStatusTones[r.status]}>
                                             {t(`statuses.${r.status}`)}
-                                        </span>
+                                        </StatusTag>
                                     </td>
                                 </tr>
                             ))}
-                        </tbody>
-                    </table>
-                </div>
+                        </TableBody>
+                    </Table>
+                </TableViewport>
             </DataTable>
         </Section>
     );

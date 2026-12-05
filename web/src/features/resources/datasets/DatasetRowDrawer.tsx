@@ -2,6 +2,7 @@
  * A new data row maintains temporary field values in a right-side push drawer; confirmation parses and validates by
  * field definitions, while cancellation leaves the draft unchanged.
  */
+import { DialogActions } from "@veriq/ui";
 import { useId, useState } from "react";
 import { accepts, validateSchema, valueType, type DataFieldV2, type DataRowV2, type JsonValue } from "@veriq/contracts";
 import { Button } from "../../../components/Button";
@@ -54,6 +55,9 @@ export function DatasetRowDrawer({
     const [parentKey, setParentKey] = useState<string | null>(null);
     const [order, setOrder] = useState(String(initialOrder));
     const [unavailable, setUnavailable] = useState(false);
+    const [invalidKey, setInvalidKey] = useState(false);
+    const [invalidOrder, setInvalidOrder] = useState(false);
+    const [invalidValues, setInvalidValues] = useState<ReadonlySet<string>>(() => new Set());
     const [inputs, setInputs] = useState<Record<string, ValueInput>>(() =>
         Object.fromEntries(
             fields.map(([name, field]) => [
@@ -88,15 +92,11 @@ export function DatasetRowDrawer({
     }
     const values = Object.fromEntries(entries);
     const orderValid = !!order.trim() && !validateSchema("JsonValue", Number(order)).length;
-    const issue = validateSchema("Key", key).length
-        ? tx("Invalid dataset row key")
-        : duplicate(key)
-          ? tx("Duplicate dataset row key")
-          : invalid.size || (tree && !orderValid)
-            ? tx("Invalid dataset row value")
-            : unavailable
-              ? tx("Dataset row unavailable")
-              : undefined;
+    const issue = duplicate(key)
+        ? tx("Duplicate dataset row key")
+        : unavailable
+          ? tx("Dataset row unavailable")
+          : undefined;
     const patch = (name: string, change: Partial<ValueInput>) =>
         setInputs((current) => {
             const previous = current[name];
@@ -105,7 +105,7 @@ export function DatasetRowDrawer({
     return (
         <Sheet
             open={open}
-            size="third"
+            size="narrow"
             resizable
             onOpenChange={(open) => {
                 if (!open) dismiss();
@@ -118,17 +118,23 @@ export function DatasetRowDrawer({
                 onSubmit={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
-                    if (issue) return;
+                    const badKey = !!validateSchema("Key", key).length;
+                    const badOrder = tree && !orderValid;
+                    setInvalidKey(badKey);
+                    setInvalidOrder(badOrder);
+                    setInvalidValues(invalid);
+                    if (issue || badKey || badOrder || invalid.size) return;
                     const row = tree ? { key, values, parentKey, order: Number(order) } : { key, values };
                     if (!apply(row)) setUnavailable(true);
                 }}
             >
-                <Field label={tx("数据行 key / Row key")} required htmlFor={`${id}-key`}>
+                <Field label={tx("数据行 Key / Row key")} required htmlFor={`${id}-key`} invalid={invalidKey}>
                     <input
                         id={`${id}-key`}
                         value={key}
                         required
                         maxLength={160}
+                        onFocus={() => setInvalidKey(false)}
                         onChange={(event) => {
                             setKey(event.target.value);
                             setUnavailable(false);
@@ -146,15 +152,15 @@ export function DatasetRowDrawer({
                                 onChange={setParentKey}
                             />
                         </Field>
-                        <Field label={tx("Sibling order")} required htmlFor={`${id}-order`}>
+                        <Field label={tx("Sibling order")} required htmlFor={`${id}-order`} invalid={invalidOrder}>
                             <input
                                 id={`${id}-order`}
                                 type="number"
                                 step="any"
                                 value={order}
                                 required
+                                onFocus={() => setInvalidOrder(false)}
                                 onChange={(event) => setOrder(event.target.value)}
-                                aria-invalid={!orderValid}
                             />
                         </Field>
                     </>
@@ -164,13 +170,19 @@ export function DatasetRowDrawer({
                     if (!input) return null;
                     const fieldId = `${id}-value-${index}`;
                     const disabled = !input.enabled || input.nullValue;
+                    const clearInvalid = () =>
+                        setInvalidValues((current) => {
+                            const remaining = new Set(current);
+                            remaining.delete(name);
+                            return remaining;
+                        });
                     return (
                         <div key={name}>
                             <Field
                                 label={name}
                                 required={field.required}
                                 htmlFor={fieldId}
-                                hint={invalid.has(name) ? tx("Invalid dataset row value") : undefined}
+                                invalid={!disabled && invalidValues.has(name)}
                             >
                                 {field.type === "boolean" ? (
                                     <input
@@ -186,7 +198,7 @@ export function DatasetRowDrawer({
                                         rows={field.type === "string" ? 2 : 3}
                                         value={input.text}
                                         disabled={disabled}
-                                        aria-invalid={invalid.has(name)}
+                                        onFocus={clearInvalid}
                                         onChange={(event) => patch(name, { text: event.target.value })}
                                     />
                                 ) : (
@@ -196,7 +208,7 @@ export function DatasetRowDrawer({
                                         step={field.type === "integer" ? 1 : "any"}
                                         value={input.text}
                                         disabled={disabled}
-                                        aria-invalid={invalid.has(name)}
+                                        onFocus={clearInvalid}
                                         onChange={(event) => patch(name, { text: event.target.value })}
                                     />
                                 )}
@@ -230,14 +242,14 @@ export function DatasetRowDrawer({
                     );
                 })}
                 {issue && <p role="alert">{issue}</p>}
-                <div className="vq-workspace-form-actions">
+                <DialogActions>
                     <Button tone="secondary" onClick={dismiss}>
                         {tx("Cancel")}
                     </Button>
                     <Button type="submit" disabled={!!issue}>
                         {tx("Add row")}
                     </Button>
-                </div>
+                </DialogActions>
             </form>
         </Sheet>
     );

@@ -63,43 +63,44 @@ async function expectEmptyTable(message: Locator) {
 
 test("empty resource table centers its message", async ({ page, workspaceId }) => {
     await openEmptyWorkspace(page, "/resources/datasets", workspaceId);
-    await expectEmptyTable(page.getByRole("cell", { name: "No resources in this Workspace.", exact: true }));
+    await expectEmptyTable(page.getByRole("cell", { name: "No resources in this Workspace", exact: true }));
 });
 
 test("empty system users table centers its filtered result", async ({ page }) => {
     await page.goto("/admin/users");
-    await page.getByLabel("Search email or display name").fill(`no-user-${randomUUID()}`);
-    await page.getByRole("button", { name: "Apply filters" }).click();
-    await expectEmptyTable(page.getByRole("cell", { name: "No matching users.", exact: true }));
+    const search = page.getByLabel("Search email or display name");
+    await search.fill(`no-user-${randomUUID()}`);
+    await search.press("Enter");
+    await expectEmptyTable(page.getByRole("cell", { name: "No matching users", exact: true }));
 });
 
 test("empty Workspace member user table centers its filtered result", async ({ page, workspaceId }) => {
     await openEmptyWorkspace(page, "/workspaces?tab=members", workspaceId);
     await page.getByPlaceholder("Search users").fill(`no-member-${randomUUID()}`);
-    await expectEmptyTable(page.getByRole("cell", { name: "No matching users.", exact: true }));
+    await expectEmptyTable(page.getByRole("cell", { name: "No matching users", exact: true }));
 });
 
 test("empty Workspace invitations table centers its message", async ({ page, workspaceId }) => {
     await openEmptyWorkspace(page, "/workspaces?tab=members", workspaceId);
-    await expectEmptyTable(page.getByRole("cell", { name: "No invitations yet.", exact: true }));
+    await expectEmptyTable(page.getByRole("cell", { name: "No invitations yet", exact: true }));
 });
 
 test("empty Workspace AI provider table centers its message", async ({ page, workspaceId }) => {
     await openEmptyWorkspace(page, "/workspaces?tab=ai-providers", workspaceId);
-    await expectEmptyTable(page.getByRole("cell", { name: "No providers configured.", exact: false }));
+    await expectEmptyTable(page.getByRole("cell", { name: "No providers configured", exact: false }));
 });
 
 test("empty AI call history table centers its message", async ({ page, workspaceId }) => {
-    await openEmptyWorkspace(page, "/ai", workspaceId);
-    await expectEmptyTable(page.getByRole("cell", { name: "No model calls in this Workspace.", exact: true }));
+    await openEmptyWorkspace(page, "/ai/history", workspaceId);
+    await expectEmptyTable(page.getByRole("cell", { name: "No model calls in this Workspace", exact: true }));
 });
 
 test("empty run history retains its table and centered message", async ({ page, workspaceId }) => {
     await openEmptyWorkspace(page, "/reports", workspaceId);
-    await expectEmptyTable(page.getByRole("cell", { name: "No runs in this Workspace.", exact: true }));
+    await expectEmptyTable(page.getByRole("cell", { name: "No runs in this Workspace", exact: true }));
 });
 
 test("empty execution plans retain their table and centered message", async ({ page, workspaceId }) => {
     await openEmptyWorkspace(page, "/execution-plans", workspaceId);
-    await expectEmptyTable(page.getByRole("cell", { name: "No execution plans yet.", exact: true }));
+    await expectEmptyTable(page.getByRole("cell", { name: "No execution plans yet", exact: true }));
 });

@@ -1,0 +1,76 @@
+[
+    {
+        "name": "list_evidence_connections",
+        "operationId": "listEvidenceConnections",
+        "description": "Page log connections and Git repositories visible to a workspace manager.",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "page", "size", "q", "kind", "group"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": ["id", "name", "kind", "enabled", "settings", "revision", "credentialConfigured"]
+    },
+    {
+        "name": "get_evidence_sources",
+        "operationId": "getEvidenceSources",
+        "description": "Read the current workspace repository references and permitted log source choices.",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["workspaceId"],
+        "outputFields": ["revision", "sourceRepository", "knowledgeRepository", "logSource", "availableLogSources"]
+    },
+    {
+        "name": "prepare_evidence_sources",
+        "operationId": "updateEvidenceSources",
+        "description": "Prepare an exact-revision workspace evidence sources update for employee approval.",
+        "mode": "approval",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "change", "clientRequestId"],
+        "outputFields": [
+            "operationId",
+            "status",
+            "action",
+            "summary",
+            "diff",
+            "referenceIds",
+            "expiresAt",
+            "approvalUrl"
+        ]
+    },
+    {
+        "name": "list_run_system_logs",
+        "operationId": "listRunSystemLogs",
+        "description": "Read paged system logs already correlated to this run. Records may expire.",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "runId", "page", "size", "q"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": ["id", "eventAt", "level", "service", "message", "sourceName"]
+    },
+    {
+        "name": "collect_run_system_logs",
+        "operationId": "collectRunSystemLogs",
+        "description": "Capture a bounded set of redacted, correlated log events using the configured system log source.",
+        "mode": "async",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "runId"],
+        "outputFields": ["matched", "saved", "failedSources"]
+    },
+    {
+        "name": "get_defect_repair_context",
+        "operationId": "getDefectRepairContext",
+        "description": "Read the evidence availability, repository references and next diagnostic actions for a defect.",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "defectId"],
+        "outputFields": [
+            "defectId",
+            "runId",
+            "sourceRepository",
+            "knowledgeRepository",
+            "logCount",
+            "suggestedActions",
+            "repositoryEvidence",
+            "repositoryConfigured"
+        ]
+    }
+]

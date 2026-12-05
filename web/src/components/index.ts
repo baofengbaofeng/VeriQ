@@ -4,10 +4,11 @@
  * paths stable.
  */
 
-export { Button, type ButtonProps } from "./Button";
+export { Button, IconButton, type ButtonProps } from "./Button";
 export { Avatar } from "./Avatar";
 export { Input, Textarea } from "./Input";
 export { Select, SelectItem } from "./Select";
 export { Field } from "./Field";
 export { Tooltip } from "./Tooltip";
+export { ToggleSwitch } from "./ToggleSwitch";
 export { Sheet } from "./Sheet";

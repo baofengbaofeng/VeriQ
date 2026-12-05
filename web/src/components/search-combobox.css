@@ -9,14 +9,12 @@
     margin: 0;
     padding: 0;
     border: 0;
-    font-size: var(--vq-console-text-size, 12px);
 }
 
 .vq-workspace-combobox .vq-workspace-picker {
     display: inline-flex;
     align-items: center;
     gap: 0;
-    padding: 0 4px 0 10px;
     margin: 0;
     border: 1px solid var(--vq-border);
     border-radius: 8px;
@@ -24,7 +22,6 @@
     overflow: hidden;
     background: var(--vq-surface);
     color: var(--vq-profile-body);
-    font-size: inherit;
     font-weight: 500;
     line-height: 16px;
 }
@@ -33,12 +30,6 @@
     width: 12px;
     height: 12px;
     flex: none;
-}
-
-.vq-workspace-combobox .vq-workspace-picker:focus-within {
-    border-color: #465fff;
-    background: var(--vq-surface);
-    box-shadow: none;
 }
 
 .vq-workspace-combobox .vq-workspace-picker > input {
@@ -90,7 +81,6 @@
     max-height: min(360px, 65vh);
     gap: 4px;
     padding: 6px;
-    font-size: inherit;
 }
 
 .vq-workspace-combobox-popup [role="listbox"] {
@@ -106,7 +96,6 @@
     width: var(--trigger-width);
     padding: 6px;
     gap: 4px;
-    font-size: var(--vq-console-text-size, 12px);
 }
 
 .vq-aria-role-list {
@@ -131,8 +120,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    min-height: var(--vq-banner-control-size);
-    padding: 6px 10px;
     border-radius: 6px;
     color: var(--vq-profile-body);
     font: inherit;
@@ -151,13 +138,8 @@
     color: #465fff;
 }
 
-.vq-workspace-combobox-option[data-highlighted] {
+.vq-workspace-combobox-option:hover:where(:not([aria-disabled="true"])) {
     background: var(--vq-hover);
-}
-
-.vq-workspace-combobox-option:is([data-highlighted][data-keyboard], [data-focus-visible]) {
-    background: #ecf3ff;
-    color: #3641f5;
 }
 
 .vq-workspace-combobox-status {
@@ -185,9 +167,7 @@
 .vq-workspace-combobox-actions > button,
 .vq-workspace-combobox-popup > .vq-workspace-combobox-action {
     flex: 1;
-    min-height: 28px;
     margin: 0;
-    padding: 4px 8px;
     border: 0;
     border-radius: 6px;
     background: transparent;
@@ -203,43 +183,18 @@
 
 :root .vq-workspace-combobox .vq-workspace-picker,
 :root .vq-workspace-combobox .vq-workspace-picker > input,
-:root .vq-workspace-combobox .vq-workspace-picker > button:hover:where(:not(:focus-visible)) {
+:root .vq-workspace-combobox .vq-workspace-picker > button:hover {
     background: var(--vq-surface);
-}
-
-.vq-workspace-combobox button:focus-visible {
-    outline: none;
-    background: #ecf3ff;
-    color: #3641f5;
 }
 
 .vq-workspace-combobox button:disabled {
     opacity: 0.5;
-    cursor: wait;
-}
-
-[data-theme="dark"] .vq-workspace-combobox-option:is([data-highlighted][data-keyboard], [data-focus-visible]),
-[data-theme="dark"] .vq-workspace-combobox button:focus-visible {
-    background: #1d2939;
-    color: #9cb9ff;
 }
 
 [data-theme="dark"] .vq-workspace-combobox-actions > button,
 [data-theme="dark"] .vq-workspace-combobox-popup > .vq-workspace-combobox-action {
     color: #9cb9ff;
     background: transparent;
-}
-
-@media (forced-colors: active) {
-    .vq-workspace-combobox .vq-workspace-picker:focus-within {
-        border-color: Highlight;
-    }
-
-    .vq-workspace-combobox-option:is([data-highlighted][data-keyboard], [data-focus-visible]),
-    .vq-workspace-combobox button:focus-visible {
-        background: Highlight;
-        color: HighlightText;
-    }
 }
 
 /*
@@ -267,13 +222,11 @@
 }
 
 .vq-agent-toolbar h3,
-.vq-agent-card h4,
-.vq-agent-sessions h3 {
+.vq-agent-card h4 {
     margin: 0;
 }
 
-.vq-agent-settings,
-.vq-agent-sessions form {
+.vq-agent-settings {
     display: grid;
     gap: 0.65rem;
     margin-block-start: 0.85rem;
@@ -285,13 +238,11 @@
 }
 
 .vq-agent-combobox {
-    --vq-banner-control-size: 34px;
     width: 100%;
 }
 
 .vq-agent-combobox .vq-workspace-picker {
     width: 100%;
-    height: var(--vq-banner-control-size);
 }
 
 .vq-agent-combobox .vq-workspace-combobox-popup {
@@ -325,5 +276,4 @@
 .vq-combobox-portal .vq-workspace-combobox-popup {
     position: static;
     min-width: 100%;
-    font-size: var(--vq-console-text-size, 12px);
 }

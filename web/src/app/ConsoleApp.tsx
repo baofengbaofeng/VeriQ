@@ -11,6 +11,10 @@ import { tx, useAppLocale } from "../i18n/locale";
 import { ExecutionPlansPage } from "../features/runs/ExecutionPlansPage";
 import { AgentPage } from "./agent-forms/AgentPage";
 import { AiPage } from "../features/ai/AiPage";
+import { RequirementsPage } from "../features/resources/RequirementsPage";
+import { ManualTestsPage } from "../features/quality/manual/ManualTestsPage";
+import { TestDefectsPage } from "../features/quality/defects/TestDefectsPage";
+import { QualityDashboardPage } from "../features/quality/dashboard/QualityDashboardPage";
 import { McpOperationReviewPage, mcpOperationReviewPath } from "../features/mcp/McpOperationReviewPage";
 import { ReportPage } from "../features/reports/ReportPage";
 import { OperationAuditPage } from "../features/audit/OperationAudit";
@@ -42,6 +46,7 @@ import { InboxProvider } from "../features/notifications/InboxProvider";
 import { NotificationsPage } from "../features/notifications/NotificationsPage";
 import { useOperationFeedback } from "../components/operation-feedback";
 import { ConsoleAudit } from "./ConsoleAudit";
+
 export function ConsoleApp() {
     const { pathname, search, key: locationKey } = useLocation();
     useAppLocale();
@@ -216,9 +221,14 @@ export function ConsoleApp() {
                 <Route path="/resources/environments" element={<EnvironmentPage />} />
                 <Route path="/resources/flows" element={<ResourcePage fixedKind="FLOW" />} />
                 <Route path="/resources/cases" element={<ResourcePage fixedKind="CASE" />} />
+                <Route path="/resources/requirements" element={<RequirementsPage />} />
+                <Route path="/quality/dashboard" element={<QualityDashboardPage />} />
+                <Route path="/quality/manual-tests" element={<ManualTestsPage />} />
+                <Route path="/quality/test-defects" element={<TestDefectsPage />} />
                 <Route path="/resources/suites" element={<ResourcePage fixedKind="SUITE" />} />
                 <Route path="/agent" element={<AgentPage />} />
-                <Route path="/ai" element={<AiPage />} />
+                <Route path="/ai/settings" element={<AiPage section="settings" />} />
+                <Route path="/ai/history" element={<AiPage section="history" />} />
                 <Route path="/reports" element={<ReportPage />} />
                 <Route path="/reports/audit" element={<OperationAuditPage />} />
                 <Route path={mcpOperationReviewPath} element={<McpOperationReviewPage />} />

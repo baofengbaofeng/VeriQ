@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { useQueries, type QueryKey } from "@tanstack/react-query";
+import type { PageQuery } from "../lib/page-query";
+import { ErrorState } from "./ErrorState";
+import { SearchCombobox } from "./SearchCombobox";
+import { useSelectedOptions } from "./collection-page";
+
+type OptionsPage<Row> = { items: readonly Row[]; totalPages: number };
+type OptionsSource<Row> = {
+    queryKey: QueryKey;
+    read: (params: PageQuery, signal: AbortSignal) => Promise<OptionsPage<Row>>;
+    rowId: (row: Row) => string;
+    signal?: AbortSignal;
+    enabled?: boolean;
+    pageSize?: number;
+    debounceMs?: number;
+    staleTime?: number;
+    gcTime?: number;
+};
+
+/** Request each explicitly loaded page from the server and retain its order when combining results. */
+export function usePagedOptions<Row>({
+    queryKey,
+    read,
+    rowId,
+    signal,
+    enabled = true,
+    pageSize = 100,
+    debounceMs = 250,
+    staleTime,
+    gcTime,
+}: OptionsSource<Row>) {
+    const [search, setSearch] = useState("");
+    const [query, setQuery] = useState({ term: "", pages: 1 });
+    const term = search.trim();
+    const searching = term !== query.term;
+    useEffect(() => {
+        if (!searching) return;
+        const timer = setTimeout(() => setQuery({ term, pages: 1 }), debounceMs);
+        return () => clearTimeout(timer);
+    }, [searching, term, debounceMs]);
+    const batches = useQueries({
+        queries: Array.from({ length: query.pages }, (_, index) => {
+            const params = { page: index + 1, size: pageSize, q: query.term || undefined };
+            return {
+                queryKey: [...queryKey, params],
+                queryFn: ({ signal: request }: { signal: AbortSignal }) =>
+                    read(params, signal ? AbortSignal.any([signal, request]) : request),
+                enabled: enabled && !searching,
+                staleTime,
+                gcTime,
+            };
+        }),
+    });
+    const rows = [
+        ...new Map(batches.flatMap((batch) => batch.data?.items ?? []).map((row) => [rowId(row), row])).values(),
+    ];
+    const totalPages = batches[0]?.data?.totalPages ?? 0;
+    const error = searching ? undefined : batches.find((batch) => batch.error)?.error;
+    const reset = useCallback(() => {
+        setSearch("");
+        setQuery({ term: "", pages: 1 });
+    }, []);
+    return {
+        rows,
+        search,
+        setSearch,
+        term,
+        searching,
+        more: !error && query.pages < totalPages,
+        less: query.pages > 1,
+        loadMore: () =>
+            setQuery((current) => (current.pages < totalPages ? { ...current, pages: current.pages + 1 } : current)),
+        loadLess: () => setQuery((current) => ({ ...current, pages: Math.max(1, current.pages - 1) })),
+        busy: enabled && (searching || batches.some((batch) => batch.isPending || batch.isFetching)),
+        error,
+        reset,
+        retry: () => {
+            for (const batch of batches) if (batch.error) void batch.refetch();
+        },
+    };
+}
+
+type ComboboxPresentation = Pick<
+    ComponentProps<typeof SearchCombobox>,
+    | "id"
+    | "value"
+    | "onChange"
+    | "disabled"
+    | "required"
+    | "portal"
+    | "placeholder"
+    | "toggleLabel"
+    | "loadingLabel"
+    | "aria-describedby"
+>;
+type PagedComboboxProps<Row> = ComboboxPresentation &
+    OptionsSource<Row> & {
+        rowLabel: (row: Row) => string;
+        readSelected?: (id: string, signal: AbortSignal) => Promise<Row | undefined>;
+        isOptionDisabled?: (row: Row) => boolean;
+        fallbackLabel: string;
+        emptyLabel: string | ((term: string) => string);
+        emptyOption?: { label: string; when: "always" | "unfiltered" | "unfiltered-with-results" };
+        eager?: boolean;
+        sourceError?: Error | null;
+        sourceLoading?: boolean;
+        retrySource?: () => void;
+        renderError?: (error: Error, retry: () => void) => ReactNode;
+    };
+
+/** Pair server pagination with the shared keyboard, popup and selection behavior. */
+export function PagedSearchCombobox<Row>({
+    queryKey,
+    read,
+    rowId,
+    rowLabel,
+    readSelected,
+    isOptionDisabled,
+    signal,
+    enabled = true,
+    pageSize,
+    debounceMs,
+    staleTime,
+    gcTime,
+    fallbackLabel,
+    emptyLabel,
+    emptyOption,
+    eager = false,
+    sourceError,
+    sourceLoading = false,
+    retrySource,
+    renderError,
+    ...presentation
+}: PagedComboboxProps<Row>) {
+    const [open, setOpen] = useState(false);
+    const page = usePagedOptions({
+        queryKey,
+        read,
+        rowId,
+        signal,
+        enabled: enabled && (eager || open),
+        pageSize,
+        debounceMs,
+        staleTime,
+        gcTime,
+    });
+    const available = useSelectedOptions(
+        queryKey,
+        readSelected ? [presentation.value] : [],
+        page.rows,
+        rowId,
+        (id, request) =>
+            readSelected?.(id, signal ? AbortSignal.any([signal, request]) : request) ?? Promise.resolve(undefined),
+    );
+    const selected = available.find((row) => rowId(row) === presentation.value);
+    const options =
+        !enabled || page.searching
+            ? []
+            : page.rows.map((row) => ({
+                  id: rowId(row),
+                  label: rowLabel(row),
+                  disabled: isOptionDisabled?.(row),
+              }));
+    if (
+        emptyOption &&
+        (emptyOption.when === "always" ||
+            (enabled && !page.term && !page.searching && (emptyOption.when === "unfiltered" || options.length > 0)))
+    )
+        options.unshift({ id: "", label: emptyOption.label, disabled: false });
+    const error = sourceError ?? page.error;
+    const retry = sourceError ? retrySource : page.retry;
+    return (
+        <SearchCombobox
+            {...presentation}
+            label={selected ? rowLabel(selected) : fallbackLabel}
+            options={options}
+            search={page.search}
+            onSearch={page.setSearch}
+            onOpenChange={setOpen}
+            onReset={page.reset}
+            more={page.more}
+            less={page.less}
+            onMore={page.loadMore}
+            onLess={page.loadLess}
+            busy={sourceLoading || page.busy}
+            error={error}
+            errorContent={
+                error && (renderError && retry ? renderError(error, retry) : <ErrorState error={error} retry={retry} />)
+            }
+            emptyLabel={typeof emptyLabel === "string" ? emptyLabel : emptyLabel(page.term)}
+        />
+    );
+}

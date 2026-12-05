@@ -1,18 +1,32 @@
-import { useEffect, useMemo, useId, useRef, useState } from "react";
+import { TableResetButton } from "../../../components/TableFilters";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useId, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
-import { Button, Section } from "@veriq/ui";
+import { Section } from "@veriq/ui";
 import type { DataRowV2, DatasetV2 } from "@veriq/contracts";
 import { Select, SelectItem } from "../../../components/Select";
+import { SearchCombobox } from "../../../components/SearchCombobox";
+import { Button } from "../../../components/Button";
 import { tx, useAppLocale } from "../../../i18n/locale";
-import { DataTable } from "../../../components/table-view";
+import {
+    TableViewport,
+    Table,
+    TableStateCell,
+    DataTable,
+    TableBody,
+    TablePagination,
+    type TableDataView,
+    type TableExportColumn,
+} from "../../../components/table-view";
 import {
     useTemporaryTable,
     TemporaryTableStatus,
     useTemporaryTableTransport,
 } from "../../temporary-tables/temporary-table";
 import {
+    datasetImportColumns,
     datasetImportLimit,
     parseDatasetImport,
+    renameDatasetImportField,
     type DatasetImportPlan,
     type DatasetImportResult,
 } from "./dataset-import";
@@ -20,92 +34,395 @@ import {
 const acceptedFile = { CSV: ".csv", JSON: ".json", EXCEL: ".xlsx" };
 type FileFormat = keyof typeof acceptedFile;
 type ImportFormat = FileFormat | "TEXT";
+type ImportSource = { file: File; format: FileFormat } | { text: string; format: Exclude<ImportFormat, "EXCEL"> };
 const formatOptions = ["CSV", "JSON", "EXCEL", "TEXT"] as const;
 const importSizeMiB = datasetImportLimit / (1024 * 1024);
 
-/**
- * The import-row preview and the dataset working copy use the same backend query protocol; paging and search change
- * only the current query page and neither apply imports nor save a permanent draft.
- */
-function ImportRowPreview({ rows, allowTableExport }: { rows: DataRowV2[]; allowTableExport: boolean }) {
+function readImportFile(file: File, signal: AbortSignal, progress: (value: number) => void) {
+    return new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader();
+        const abort = () => reader.abort();
+        signal.addEventListener("abort", abort, { once: true });
+        reader.onloadend = () => signal.removeEventListener("abort", abort);
+        reader.onprogress = (event) => {
+            if (event.lengthComputable && event.total > 0) progress(Math.floor((event.loaded / event.total) * 100));
+        };
+        reader.onload = () => {
+            progress(100);
+            resolve(reader.result as ArrayBuffer);
+        };
+        reader.onerror = () => reject(new Error("FILE_READ_FAILED"));
+        reader.onabort = () => reject(signal.reason);
+        reader.readAsArrayBuffer(file);
+    });
+}
+
+type ImportPreviewRow = { row: DataRowV2; index: number };
+type ImportMapping = DatasetImportPlan["columns"][number];
+type ImportPreviewColumn = TableExportColumn<ImportPreviewRow> & {
+    id: string;
+    source: string;
+    mapping?: ImportMapping;
+};
+
+function ImportPreviewSearch({
+    label,
+    view,
+    options,
+    busy,
+    error,
+    emptyLabel,
+}: {
+    label: string;
+    view: Pick<TableDataView<never>, "search" | "setSearch">;
+    options: { id: string; label: string }[];
+    busy: boolean;
+    error: unknown;
+    emptyLabel: string;
+}) {
+    const id = useId();
+    return (
+        <div className="vq-dataset-import-search">
+            <SearchCombobox
+                id={id}
+                value={view.search}
+                label={view.search}
+                options={busy ? [] : options}
+                search={view.search}
+                onSearch={view.setSearch}
+                onChange={view.setSearch}
+                onReset={() => {}}
+                placeholder={label}
+                toggleLabel={label}
+                loadingLabel={tx("正在加载 / Loading…")}
+                emptyLabel={emptyLabel}
+                busy={busy}
+                error={error}
+                portal
+            />
+        </div>
+    );
+}
+
+function ImportColumnName({
+    mapping,
+    editing,
+    busy,
+    onEdit,
+    onClose,
+    onRename,
+}: {
+    mapping: ImportMapping;
+    editing: boolean;
+    busy: boolean;
+    onEdit: () => void;
+    onClose: () => void;
+    onRename: (name: string) => Promise<boolean>;
+}) {
+    const [name, setName] = useState(mapping.field);
+    const [invalid, setInvalid] = useState(false);
+    const editor = useRef<HTMLDivElement>(null);
+    const input = useRef<HTMLInputElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
+    const restoreFocus = useRef(false);
+    useLayoutEffect(() => {
+        if (editing) {
+            editor.current?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            input.current?.focus({ preventScroll: true });
+            input.current?.select();
+        } else if (restoreFocus.current) {
+            trigger.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            trigger.current?.focus({ preventScroll: true });
+            restoreFocus.current = false;
+        }
+    }, [editing]);
+    useEffect(() => {
+        if (!editing) return;
+        const handleEscape = (event: KeyboardEvent) => {
+            if (event.key !== "Escape" || !(event.target instanceof Node) || !editor.current?.contains(event.target))
+                return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!busy) {
+                restoreFocus.current = true;
+                onClose();
+            }
+        };
+        window.addEventListener("keydown", handleEscape, true);
+        return () => window.removeEventListener("keydown", handleEscape, true);
+    }, [busy, editing, onClose]);
+    async function save() {
+        if (busy) return;
+        if (await onRename(name)) {
+            restoreFocus.current = true;
+            onClose();
+        } else {
+            input.current?.focus({ preventScroll: true });
+            setInvalid(true);
+        }
+    }
+    return editing ? (
+        <div
+            ref={editor}
+            className="vq-dataset-import-column-editor vq-field"
+            data-invalid={invalid ? "true" : undefined}
+        >
+            <input
+                ref={input}
+                value={name}
+                disabled={busy}
+                aria-label={tx("Dataset field")}
+                aria-invalid={invalid || undefined}
+                onFocus={() => setInvalid(false)}
+                onChange={(event) => setName(event.target.value)}
+                onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void save();
+                    }
+                }}
+            />
+            <button
+                type="button"
+                disabled={busy}
+                aria-label={tx("Save")}
+                title={tx("Save")}
+                onClick={() => void save()}
+            >
+                <span aria-hidden="true">✓</span>
+            </button>
+            <button
+                type="button"
+                disabled={busy}
+                aria-label={tx("Cancel")}
+                title={tx("Cancel")}
+                onClick={() => {
+                    restoreFocus.current = true;
+                    onClose();
+                }}
+            >
+                <span aria-hidden="true">×</span>
+            </button>
+        </div>
+    ) : (
+        <button
+            ref={trigger}
+            type="button"
+            className="vq-dataset-import-column-name"
+            disabled={busy}
+            onClick={() => {
+                setName(mapping.field);
+                setInvalid(false);
+                onEdit();
+            }}
+        >
+            {mapping.field}
+        </button>
+    );
+}
+
+/** Query the visible header mappings and records independently, then project them into one table. */
+function ImportRowPreview({
+    rows,
+    plan,
+    fields,
+    tree,
+    allowTableExport,
+    readOnly,
+    renaming,
+    onRename,
+    editing,
+    setEditing,
+}: {
+    rows: DataRowV2[];
+    plan?: DatasetImportPlan;
+    fields: DatasetV2["fields"];
+    tree: boolean;
+    allowTableExport: boolean;
+    readOnly: boolean;
+    renaming: boolean;
+    onRename: (previous: string, name: string) => Promise<boolean>;
+    editing: string | undefined;
+    setEditing: React.Dispatch<React.SetStateAction<string | undefined>>;
+}) {
     const indexed = useMemo(() => rows.map((row, index) => ({ row, index })), [rows]);
     const state = useTemporaryTable(indexed, { kind: "DATASET_ROWS" });
+    const mappings = useMemo(() => datasetImportColumns(plan, fields), [plan, fields]);
+    const mapped = useTemporaryTable(mappings, { kind: "IMPORT_MAPPING", enabled: mappings.length > 0 });
+    const editedColumnVisible = mapped.view.rows.some(({ header }) => `field:${header}` === editing);
+    useEffect(() => {
+        if (editing && !mapped.busy && !editedColumnVisible) setEditing(undefined);
+    }, [editing, mapped.busy, editedColumnVisible, setEditing]);
+    const columns: ImportPreviewColumn[] = [
+        {
+            id: "key",
+            source: plan ? (plan.rowKey ?? "—") : "key",
+            label: tx("数据行 Key / Row key"),
+            value: ({ row }) => row.key,
+        },
+    ];
+    if (tree) {
+        columns.push(
+            {
+                id: "parent",
+                source: plan?.tree?.parentKey ?? "parentKey",
+                label: tx("Parent node"),
+                value: ({ row }) => ("parentKey" in row ? row.parentKey : undefined),
+            },
+            {
+                id: "order",
+                source: plan?.tree ? (plan.tree.order ?? "—") : "order",
+                label: tx("Sibling order"),
+                value: ({ row }) => ("order" in row ? row.order : undefined),
+            },
+        );
+    }
+    for (const mapping of mapped.view.rows) {
+        const { field } = mapping;
+        columns.push({
+            id: `field:${mapping.header}`,
+            source: mapping.header,
+            label: field,
+            mapping,
+            value: ({ row }) => {
+                const value = Object.hasOwn(row.values, field) ? row.values[field] : undefined;
+                return typeof value === "object" ? JSON.stringify(value) : value;
+            },
+        });
+    }
+    const loading = (state.busy && !state.view.rows.length) || (mapped.busy && !mapped.view.rows.length);
+    const columnPages = mappings.length > mapped.view.pageSize;
+    const noMatchingColumns = mapped.view.filteredCount === 0;
+    const isRowKeyHeading = (id: string, source: string) => id === "key" || source === plan?.rowKey;
     return (
         <DataTable
             label={tx("Import preview")}
             view={state.view}
-            busy={state.busy}
-            searchLabel={tx("Search row keys")}
+            busy={state.busy || mapped.busy}
             exportAllowed={allowTableExport}
-            exportColumns={[
-                { label: tx("数据行 key / Row key"), value: ({ row }) => row.key },
-                { label: tx("Value"), value: ({ row }) => JSON.stringify(row.values) },
-            ]}
+            exportColumns={columns}
+            beforeDownload={
+                <>
+                    <ImportPreviewSearch
+                        label={tx("Search row keys")}
+                        view={state.view}
+                        options={state.view.rows.map(({ row }) => ({ id: row.key, label: row.key }))}
+                        busy={state.busy}
+                        error={state.error}
+                        emptyLabel={tx("No matching rows.")}
+                    />
+                    {mappings.length > 0 && (
+                        <ImportPreviewSearch
+                            label={tx("Search column mappings")}
+                            view={mapped.view}
+                            options={mapped.view.rows.map(({ header, field }) => ({
+                                id: field,
+                                label: header === field ? field : `${header} → ${field}`,
+                            }))}
+                            busy={mapped.busy}
+                            error={mapped.error}
+                            emptyLabel={tx("No matching column mappings.")}
+                        />
+                    )}
+                    <TableResetButton
+                        onReset={() => {
+                            state.view.revealPage(1);
+                            mapped.view.revealPage(1);
+                        }}
+                    />
+                </>
+            }
+            filters={
+                (columnPages || noMatchingColumns) && (
+                    <div className="vq-dataset-import-column-controls">
+                        {columnPages && (
+                            <TablePagination
+                                view={mapped.view}
+                                label={tx("Import column pagination")}
+                                busy={mapped.busy}
+                            />
+                        )}
+                        {noMatchingColumns && <span role="status">{tx("No matching column mappings.")}</span>}
+                    </div>
+                )
+            }
         >
-            <TemporaryTableStatus state={state} />
-            <div className="table-scroll vq-dataset-import-preview">
-                <table aria-label={tx("Import preview")}>
+            {state.error && <TemporaryTableStatus state={state} />}
+            {mapped.error && <TemporaryTableStatus state={mapped} />}
+            <TableViewport className="vq-dataset-import-preview" pinEdges={false}>
+                <Table aria-label={tx("Import preview")}>
                     <thead>
                         <tr>
-                            <th scope="col">{tx("数据行 key / Row key")}</th>
-                            <th scope="col">{tx("Value")}</th>
+                            {columns.map(({ id, source }) => (
+                                <th key={id} scope="col" data-row-key-column={isRowKeyHeading(id, source) || undefined}>
+                                    {source}
+                                </th>
+                            ))}
+                        </tr>
+                        <tr>
+                            {columns.map(({ id, source, label, mapping }) => (
+                                <th key={id} scope="col" data-row-key-column={isRowKeyHeading(id, source) || undefined}>
+                                    {mapping ? (
+                                        <div className="vq-dataset-import-field-heading">
+                                            {readOnly ? (
+                                                <span>{mapping.field}</span>
+                                            ) : (
+                                                <ImportColumnName
+                                                    mapping={mapping}
+                                                    editing={editing === id}
+                                                    busy={renaming}
+                                                    onEdit={() => setEditing(id)}
+                                                    onClose={() =>
+                                                        setEditing((current) => (current === id ? undefined : current))
+                                                    }
+                                                    onRename={async (name) => {
+                                                        if (!(await onRename(mapping.field, name))) return false;
+                                                        if (
+                                                            mapped.view.search.trim() === mapping.field &&
+                                                            name !== mapping.field
+                                                        )
+                                                            mapped.view.setSearch(name);
+                                                        return true;
+                                                    }}
+                                                />
+                                            )}{" "}
+                                            <span>({mapping.type})</span>
+                                        </div>
+                                    ) : (
+                                        label
+                                    )}
+                                </th>
+                            ))}
                         </tr>
                     </thead>
-                    <tbody>
+                    <TableBody columns={columns.length} loading={loading && !state.error && !mapped.error}>
                         {!state.busy && !state.error && state.view.filteredCount === 0 && (
                             <tr>
-                                <td className="vq-table-empty" colSpan={2}>
-                                    {tx("No dataset rows.")}
-                                </td>
+                                <TableStateCell colSpan={columns.length}>
+                                    {tx(state.view.search.trim() ? "No matching rows." : "No dataset rows.")}
+                                </TableStateCell>
                             </tr>
                         )}
-                        {state.view.rows.map(({ row, index }) => (
-                            <tr key={index}>
-                                <td>{row.key}</td>
-                                <td>
-                                    <pre>{JSON.stringify(row, null, 2)}</pre>
-                                </td>
+                        {state.view.rows.map((record) => (
+                            <tr key={record.index}>
+                                {columns.map(({ id, value }) => (
+                                    <td key={id} data-row-key-column={id === "key" || undefined}>
+                                        {String(value(record) ?? "—")}
+                                    </td>
+                                ))}
                             </tr>
                         ))}
-                    </tbody>
-                </table>
-            </div>
+                    </TableBody>
+                </Table>
+            </TableViewport>
         </DataTable>
     );
 }
 
-/**
- * Column mappings show additions or renames first; pagination limits on-screen rendering while search and download
- * still cover every field mapping obtained by preflight.
- */
-function ImportModelPreview({
-    plan,
-    currentFields,
-    allowTableExport,
-    hideEmptyMapping,
-}: {
-    plan: DatasetImportPlan;
-    currentFields: DatasetV2["fields"];
-    allowTableExport: boolean;
-    hideEmptyMapping: boolean;
-}) {
-    const columns = useMemo(
-        () =>
-            plan.columns.map((column) => ({
-                ...column,
-                _known: column.header === column.field && Object.hasOwn(currentFields, column.field),
-            })),
-        [plan.columns, currentFields],
-    );
-    const state = useTemporaryTable(columns, { kind: "IMPORT_MAPPING" });
-    const view = state.view;
+function ImportPlanNotes({ plan }: { plan: DatasetImportPlan }) {
     return (
         <>
-            <p>
-                {plan.rowKey === null
-                    ? tx("Row keys will be generated in file order.")
-                    : tx("Row key uses column {{header}}.", { header: plan.rowKey })}
-            </p>
             {plan.tree && (
                 <p>
                     {tx("Parent key uses column {{header}}.", { header: plan.tree.parentKey })}{" "}
@@ -115,51 +432,6 @@ function ImportModelPreview({
                 </p>
             )}
             {plan.removedStarter && <p>{tx("The blank starter field name will be removed.")}</p>}
-            {(!hideEmptyMapping || columns.length > 0) && (
-                <DataTable
-                    label={tx("Imported column mapping")}
-                    view={view}
-                    busy={state.busy}
-                    searchLabel={tx("Search column mappings")}
-                    exportAllowed={allowTableExport}
-                    exportColumns={[
-                        { label: tx("File header"), value: ({ header }) => header },
-                        { label: tx("Dataset field"), value: ({ field }) => field },
-                        { label: tx("Field type"), value: ({ type }) => type },
-                    ]}
-                >
-                    <TemporaryTableStatus state={state} />
-                    <div className="table-scroll vq-dataset-table-scroll">
-                        <table className="vq-dataset-import-columns" aria-label={tx("Imported column mapping")}>
-                            <thead>
-                                <tr>
-                                    <th scope="col">{tx("File header")}</th>
-                                    <th scope="col">{tx("Dataset field")}</th>
-                                    <th scope="col">{tx("Field type")}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {view.filteredCount === 0 && (
-                                    <tr>
-                                        <td className="vq-table-empty" colSpan={3}>
-                                            {tx(
-                                                columns.length ? "No matching column mappings." : "No column mappings.",
-                                            )}
-                                        </td>
-                                    </tr>
-                                )}
-                                {view.rows.map(({ header, field, type }) => (
-                                    <tr key={field}>
-                                        <td>{header}</td>
-                                        <td>{field}</td>
-                                        <td>{type}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </DataTable>
-            )}
         </>
     );
 }
@@ -177,12 +449,14 @@ export function ImportRows({
     readOnly,
     allowTableExport,
     standalone = false,
+    draftActions,
 }: {
     dataset: Extract<DatasetV2, { source: { kind: "STATIC" } }>;
     apply: (rows: DataRowV2[], fields: DatasetV2["fields"]) => void;
     readOnly: boolean;
     allowTableExport: boolean;
     standalone?: boolean;
+    draftActions?: ReactNode;
 }) {
     useAppLocale();
     const formatId = useId();
@@ -191,18 +465,20 @@ export function ImportRows({
     const formatLabel = tx("Import format");
     const transport = useTemporaryTableTransport();
     const previewRequest = useRef<AbortController>();
+    const textTimer = useRef<number>();
     const [format, setFormat] = useState<ImportFormat>("CSV"),
         [text, setText] = useState("");
     const [selectedFile, setSelectedFile] = useState<File>();
+    const [fileProgress, setFileProgress] = useState<number>();
     const [dragging, setDragging] = useState(false);
     const [preview, setPreview] = useState<{ baseline: string; result: DatasetImportResult }>();
     const [error, setError] = useState(""),
-        [pending, setPending] = useState(false),
-        loading = useRef(0);
+        [pending, setPending] = useState<"preview" | "rename">(),
+        [editingColumn, setEditingColumn] = useState<string>();
     const textarea = useRef<HTMLTextAreaElement>(null);
     useEffect(
         () => () => {
-            loading.current++;
+            window.clearTimeout(textTimer.current);
             previewRequest.current?.abort();
         },
         [],
@@ -211,11 +487,13 @@ export function ImportRows({
         result = preview?.baseline === baseline ? preview.result : undefined;
     const fileExtension = format === "TEXT" ? undefined : acceptedFile[format];
     const clear = () => {
-        loading.current++;
+        window.clearTimeout(textTimer.current);
         previewRequest.current?.abort();
         setPreview(undefined);
+        setEditingColumn(undefined);
         setError("");
-        setPending(false);
+        setPending(undefined);
+        setFileProgress(undefined);
     };
     // Switching format cancels the selected file and any pending read; pasted content in the separate tab does not
     // participate in preflight as file content for the new format.
@@ -223,15 +501,17 @@ export function ImportRows({
         clear();
         setSelectedFile(undefined);
         setDragging(false);
-        if (standalone) setText("");
+        if (standalone || selectedFile) setText("");
         setFormat(next);
+        if (!standalone && !selectedFile && next !== "EXCEL" && text.trim()) scheduleTextPreview(text, next);
     };
     // When the ancestor field group is disabled, both text and file controls refuse preflight or apply, and drag and
     // drop cannot bypass the read-only and saving control restrictions.
     const isLocked = () => readOnly || inputRef.current?.matches(":disabled") || textarea.current?.matches(":disabled");
-    async function acceptFiles(files: File[]) {
+    function acceptFiles(files: File[]) {
         const file = files[0];
-        if (isLocked() || !fileExtension || !file) return;
+        if (isLocked() || format === "TEXT" || !file) return;
+        const extension = acceptedFile[format];
         clear();
         setText("");
         setSelectedFile(undefined);
@@ -239,8 +519,8 @@ export function ImportRows({
             setError(tx("For .xls files, save as .xlsx or export as CSV"));
             return;
         }
-        if (files.length !== 1 || !file.name.toLowerCase().endsWith(fileExtension)) {
-            setError(tx("Choose one {{extension}} file.", { extension: fileExtension }));
+        if (files.length !== 1 || !file.name.toLowerCase().endsWith(extension)) {
+            setError(tx("Choose one {{extension}} file.", { extension }));
             return;
         }
         if (file.size > datasetImportLimit) {
@@ -248,23 +528,15 @@ export function ImportRows({
             return;
         }
         setSelectedFile(file);
-        if (format === "EXCEL") return;
-        // If the user selects another file, switches format, or starts typing while waiting, old content is not
-        // eligible to overwrite the user's current selection.
-        const current = loading.current;
-        try {
-            const contents = await file.text();
-            if (current === loading.current && !isLocked()) setText(contents);
-        } catch {
-            if (current === loading.current && !isLocked()) setError("FILE_READ_FAILED");
-        }
+        setFileProgress(0);
+        void readPreview({ file, format });
     }
     const { getInputProps, getRootProps, inputRef, open, clearFiles } = useDropzone({
         // The file picker and drag-and-drop hand files to the same preflight entry, with format and size checks
         // reusing existing judgments and returning localized errors.
         onDrop: (files) => {
             setDragging(false);
-            void acceptFiles(files);
+            acceptFiles(files);
             clearFiles();
         },
         getFilesFromEvent: async (event) => {
@@ -278,24 +550,41 @@ export function ImportRows({
         useFsAccessApi: false,
         disabled: readOnly,
     });
-    async function readPreview() {
-        if (isLocked()) return;
-        clear();
-        if (!transport || (format === "EXCEL" && !selectedFile)) return;
-        const current = loading.current;
+    function scheduleTextPreview(contents: string, textFormat: Exclude<ImportFormat, "EXCEL">) {
+        if (!contents.trim()) return;
+        textTimer.current = window.setTimeout(() => void readPreview({ text: contents, format: textFormat }), 300);
+    }
+
+    async function readPreview(source: ImportSource) {
+        if (!transport || isLocked()) return;
         const controller = new AbortController();
+        const { signal } = controller;
         previewRequest.current = controller;
-        setPending(true);
+        setPending("preview");
         try {
             let candidate: DatasetImportResult;
-            if (format === "EXCEL") {
-                if (!selectedFile) return;
-                const { readDatasetExcel } = await import("./dataset-excel");
-                candidate = await readDatasetExcel(selectedFile, dataset);
+            if ("file" in source) {
+                const bytes = await readImportFile(source.file, signal, setFileProgress);
+                signal.throwIfAborted();
+                if (source.format === "EXCEL") {
+                    const { readDatasetExcel } = await import("./dataset-excel");
+                    signal.throwIfAborted();
+                    candidate = await readDatasetExcel(bytes, dataset);
+                } else {
+                    const contents = new TextDecoder().decode(bytes);
+                    if (!standalone) setText(contents);
+                    candidate = parseDatasetImport(source.format, contents, dataset);
+                }
             } else {
-                const parser = format === "TEXT" ? (/^[[{]/u.test(text.trimStart()) ? "JSON" : "CSV") : format;
-                candidate = parseDatasetImport(parser, text, dataset);
+                const parser =
+                    source.format === "TEXT"
+                        ? /^[[{]/u.test(source.text.trimStart())
+                            ? "JSON"
+                            : "CSV"
+                        : source.format;
+                candidate = parseDatasetImport(parser, source.text, dataset);
             }
+            signal.throwIfAborted();
             // Input file decoding preserves original numeric precision and newlines; field types, all row keys, and
             // tree parent chains are preflighted independently by the trusted backend, and browser results cannot
             // substitute for business validation.
@@ -307,18 +596,61 @@ export function ImportRows({
                         source: { kind: "STATIC", rows: candidate.rows },
                     },
                     candidate.plan?.columns ?? [],
-                    controller.signal,
+                    signal,
                 );
                 if (decision.issues.length) candidate = { rows: [], issues: decision.issues };
             }
-            if (current === loading.current && !controller.signal.aborted) setPreview({ baseline, result: candidate });
+            if (!signal.aborted) setPreview({ baseline, result: candidate });
         } catch (failure) {
-            if (current === loading.current && !controller.signal.aborted)
-                setError(failure instanceof Error ? failure.message : "FILE_READ_FAILED");
+            if (!signal.aborted) setError(failure instanceof Error ? failure.message : "FILE_READ_FAILED");
         } finally {
-            if (current === loading.current && !controller.signal.aborted) setPending(false);
+            if (!signal.aborted) setPending(undefined);
         }
     }
+
+    async function renameField(previous: string, name: string) {
+        if (!result || !transport || pending || isLocked()) return false;
+        const candidate = renameDatasetImportField(result, dataset.fields, previous, name);
+        if (!candidate) return false;
+        if (candidate === result) return true;
+        const controller = new AbortController();
+        previewRequest.current = controller;
+        setPending("rename");
+        setError("");
+        try {
+            const decision = await transport.preflight(
+                {
+                    ...dataset,
+                    fields: candidate.plan?.fields ?? dataset.fields,
+                    source: { kind: "STATIC", rows: candidate.rows },
+                },
+                candidate.plan?.columns ?? [],
+                controller.signal,
+            );
+            if (controller.signal.aborted || decision.issues.length) return false;
+            setPreview((latest) => (latest?.result === result ? { baseline, result: candidate } : latest));
+            return true;
+        } catch (failure) {
+            if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "FILE_READ_FAILED");
+            return false;
+        } finally {
+            if (!controller.signal.aborted) setPending(undefined);
+        }
+    }
+    const applyButton = (
+        <Button
+            disabled={readOnly || !!pending || !!editingColumn || !result || !!result.issues.length}
+            onClick={() => {
+                if (isLocked() || pending || editingColumn || !result || result.issues.length) return;
+                apply(result.rows, result.plan?.fields ?? dataset.fields);
+                clear();
+                setText("");
+                setSelectedFile(undefined);
+            }}
+        >
+            {tx("Apply import")}
+        </Button>
+    );
     const guidance =
         format === "TEXT"
             ? tx("Paste CSV with headers or a JSON array of row objects. Up to {{size}} MiB.", { size: importSizeMiB })
@@ -457,6 +789,16 @@ export function ImportRows({
                                         })}
                                     </span>
                                 </button>
+                                {fileProgress !== undefined && (
+                                    <div className="vq-dataset-upload-progress" data-filled={fileProgress >= 60}>
+                                        <progress
+                                            aria-label={tx("Import file progress")}
+                                            value={fileProgress}
+                                            max={100}
+                                        />
+                                        <span aria-hidden="true">{fileProgress}%</span>
+                                    </div>
+                                )}
                             </fieldset>
                         </div>
                     )}
@@ -471,22 +813,18 @@ export function ImportRows({
                             aria-describedby={guidanceId}
                             value={text}
                             onChange={(e) => {
+                                const contents = e.target.value;
                                 clear();
                                 setSelectedFile(undefined);
-                                setText(e.target.value);
+                                setText(contents);
+                                scheduleTextPreview(contents, format);
                             }}
                         />
                     </label>
                 )}
-                <Button
-                    className="vq-dataset-import-action"
-                    tone="secondary"
-                    disabled={readOnly || pending || (format === "EXCEL" ? !selectedFile : !text)}
-                    onClick={() => void readPreview()}
-                >
-                    {tx("Preview import")}
-                </Button>
-                {pending && <p role="status">{tx("Reading Excel workbook…")}</p>}
+                {pending === "preview" && (fileProgress === undefined || fileProgress === 100) && (
+                    <p role="status">{tx("Checking import…")}</p>
+                )}
                 {error && <p role="alert">{error}</p>}
                 {result &&
                     (result.issues.length ? (
@@ -501,34 +839,29 @@ export function ImportRows({
                         </ul>
                     ) : (
                         <>
-                            <p role="status">
-                                {tx("Rows ready to apply")} · {result.rows.length}
-                            </p>
-                            {result.plan && (
-                                <ImportModelPreview
-                                    plan={result.plan}
-                                    currentFields={dataset.fields}
-                                    allowTableExport={allowTableExport && !readOnly}
-                                    hideEmptyMapping={standalone}
-                                />
-                            )}
-                            <ImportRowPreview rows={result.rows} allowTableExport={allowTableExport && !readOnly} />
+                            {result.plan && <ImportPlanNotes plan={result.plan} />}
+                            <ImportRowPreview
+                                rows={result.rows}
+                                plan={result.plan}
+                                fields={dataset.fields}
+                                tree={dataset.shape === "TREE"}
+                                allowTableExport={allowTableExport && !readOnly}
+                                readOnly={readOnly}
+                                renaming={pending === "rename"}
+                                onRename={renameField}
+                                editing={editingColumn}
+                                setEditing={setEditingColumn}
+                            />
                         </>
                     ))}
-                <Button
-                    className="vq-dataset-import-action"
-                    disabled={readOnly || !result || !!result.issues.length}
-                    onClick={() => {
-                        if (!isLocked() && result && !result.issues.length) {
-                            apply(result.rows, result.plan?.fields ?? dataset.fields);
-                            clear();
-                            setText("");
-                            setSelectedFile(undefined);
-                        }
-                    }}
-                >
-                    {tx("Apply import")}
-                </Button>
+                {draftActions ? (
+                    <div className="vq-actions vq-dataset-draft-actions vq-dataset-import-actions">
+                        {applyButton}
+                        {draftActions}
+                    </div>
+                ) : (
+                    <div className="vq-dataset-import-actions">{applyButton}</div>
+                )}
             </div>
         </Section>
     );

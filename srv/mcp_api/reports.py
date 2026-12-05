@@ -12,6 +12,7 @@ from srv.core.contracts import MAX_SAFE_INTEGER, _schema
 from srv.mcp_api.operations import JsonObject, OrmReadOperation
 from srv.execution.services.run_queries_orm import get_workspace_run, list_workspace_runs
 from srv.execution.services.runs import RUN_ORDERS, run_representation
+from srv.reports.services.run_diagnostics import DIAGNOSTIC_KINDS, diagnostics_page
 from srv.config.settings import Settings
 from srv.mcp_api.queries import (
     IDENTIFIER,
@@ -158,6 +159,12 @@ def report_operations(settings: Settings) -> list[OrmReadOperation]:
         )
         return {**result, "items": [_case_view(case) for case in result["items"]]}
 
+    def diagnostics(
+        alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject
+    ) -> JsonObject:
+        report = current_report(alias, workspace, args)
+        return diagnostics_page(report, args.get("kind", "FAILURE"), page_args(args))
+
     def attempt(
         alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject
     ) -> JsonObject:
@@ -221,6 +228,25 @@ def report_operations(settings: Settings) -> list[OrmReadOperation]:
             inputs={**run, **PAGE_FIELDS, "outcome": _OUTCOME},
             required=("runId",),
             outputs=_CASE,
+        ),
+        orm_query_operation(
+            "listRunDiagnostics",
+            diagnostics,
+            paginated=True,
+            inputs={
+                **run,
+                **PAGE_FIELDS,
+                "kind": {"enum": sorted(DIAGNOSTIC_KINDS), "default": "FAILURE"},
+            },
+            required=("runId",),
+            outputs={
+                "kind": {"enum": sorted(DIAGNOSTIC_KINDS)},
+                "code": {"type": "string", "maxLength": 100},
+                "occurrences": {**_COUNT, "minimum": 1},
+                "caseExecutionId": IDENTIFIER,
+                "firstOutcome": {"enum": ["FAILED", "ERROR"]},
+                "attemptCount": {**_COUNT, "minimum": 2},
+            },
         ),
         orm_query_operation(
             "getAttemptHistory",

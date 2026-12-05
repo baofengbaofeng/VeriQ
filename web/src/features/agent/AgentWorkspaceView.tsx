@@ -1,3 +1,5 @@
+import { Button, IconButton } from "../../components/Button";
+import { DialogActions } from "@veriq/ui";
 import { useSessionPages } from "./sessions/useSessionPages";
 import { AgentCombobox } from "./sessions/AgentCombobox";
 import { TemporaryTableScope } from "../temporary-tables/temporary-table";
@@ -5,9 +7,17 @@ import { TemporaryTableScope } from "../temporary-tables/temporary-table";
  * * Web and Electron both use the same workspace conversation view; the current employee's session list and model
  * status share existing server authorization with standalone run reports.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+    type MutableRefObject,
+    useCallback,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { tx, useAppLocale } from "../../i18n/locale";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import type { Workspace } from "../workspaces/adapters";
@@ -20,9 +30,10 @@ import { AgentError, agentOperationError } from "./feedback";
 import { useOperationFeedback } from "../../components/operation-feedback";
 import { FormDialog } from "../../components/FormDialog";
 import { Field } from "../../components/Field";
-import { Conversation } from "./conversation/Conversation";
+import { Conversation, type ConversationDraft } from "./conversation/Conversation";
 import { useRequestLifetime } from "../../transport/request-lifetime";
 import { useAgentSettings } from "./ModelSettings";
+import type { AgentContext } from "./domain-shortcut";
 import {
     useAgentWorkspaceReadAccess,
     type AgentWorkspaceRead,
@@ -37,6 +48,11 @@ import type { AgentNotificationTarget } from "../notifications/model";
  * results under the current search conditions.
  */
 type SessionPage = AgentSchemas["AgentSessionDTOPageEnvelope"]["data"];
+
+export interface AgentPanelResume {
+    sessionId: string;
+    draft?: ConversationDraft;
+}
 
 /**
  * * The workspace view boundary belongs to the current employee, space, and server source. Queries depending on the
@@ -75,9 +91,12 @@ interface WorkspaceProps {
     navigate: ReportNavigation;
     formLauncher?: FormLauncher;
     initialPlanId?: string;
-    wide?: boolean;
+    context?: AgentContext;
+    contextMessage?: string;
+    archivedFilter?: boolean;
     ownerName?: string;
     target?: AgentNotificationTarget;
+    resume?: MutableRefObject<AgentPanelResume | undefined>;
     onReplyVisible?: (target: AgentNotificationTarget, signal: AbortSignal) => Promise<void>;
 }
 
@@ -117,6 +136,10 @@ function WorkspaceReadBoundary({
     const [retryError, setRetryError] = useState<{ read: AgentWorkspaceRead; error: unknown }>();
     const [retrying, setRetrying] = useState(false);
     const recovery = useRef(false);
+    const { resume } = props;
+    useLayoutEffect(() => {
+        if (read.status === "denied" && resume) resume.current = undefined;
+    }, [read, resume]);
 
     const onWorkspaceReadDenied = useCallback(
         (failure: unknown) => {
@@ -183,51 +206,6 @@ function withoutDeniedSessions(page: SessionPage, denied: ReadonlySet<string>): 
     return { ...page, items: page.items.filter((session) => !denied.has(session.id)) };
 }
 
-/**
- * The sidebar shows load buttons only when server pagination remains or multiple batches are already loaded,
- * letting the session list append and collapse batches.
- */
-function SessionLoadControls({ directory, label }: { directory: ReturnType<typeof useSessionPages>; label: string }) {
-    const less = directory.params.page > 1;
-    const more = directory.params.page < (directory.data?.totalPages ?? 0);
-    if (!less && !more) return null;
-    return (
-        <fieldset className="vq-workspace-combobox-actions" aria-label={label}>
-            {less && (
-                <button
-                    type="button"
-                    disabled={directory.isFetching}
-                    onClick={() => directory.view.setPage(directory.params.page - 1)}
-                >
-                    {tx("Load less")}
-                </button>
-            )}
-            {more && (
-                <button
-                    type="button"
-                    disabled={directory.isFetching || !!directory.error}
-                    onClick={() => directory.view.setPage(directory.params.page + 1)}
-                >
-                    {tx("Load more")}
-                </button>
-            )}
-        </fieldset>
-    );
-}
-
-// Within one week, the session list shows elapsed time in minutes, hours, and days; after a full week it switches to
-// the browser-local date format.
-function formatRelativeTime(iso: string): string {
-    const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-    if (minutes < 1) return tx("Now");
-    if (minutes < 60) return `${minutes}m`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours}h`;
-    const days = Math.floor(hours / 24);
-    if (days < 7) return `${days}d`;
-    return new Date(iso).toLocaleDateString();
-}
-
 // The workspace list, model settings, and current session share this valid generation's signal; a selected-session
 // change is still handled by the thread's own mount boundary to cancel old requests.
 function WorkspaceConversation({
@@ -239,20 +217,24 @@ function WorkspaceConversation({
     navigate,
     formLauncher,
     initialPlanId,
+    context,
+    contextMessage,
     onWorkspaceReadDenied,
-    wide = false,
+    archivedFilter = false,
     ownerName = "",
     target,
+    resume,
     onReplyVisible,
 }: WorkspaceConversationProps) {
     const [search, setSearch] = useState("");
     const [sessionSearch, setSessionSearch] = useState("");
+    const [archived, setArchived] = useState(false);
     const sessionPickerId = useId();
     useEffect(() => {
-        if (wide || search === sessionSearch.trim()) return;
+        if (search === sessionSearch.trim()) return;
         const timer = setTimeout(() => setSearch(sessionSearch.trim()), 250);
         return () => clearTimeout(timer);
-    }, [wide, search, sessionSearch]);
+    }, [search, sessionSearch]);
     const [selected, setSelected] = useState<SelectedSession>();
     const [conversationActions, setConversationActions] = useState<HTMLDivElement | null>(null);
     const [creating, setCreating] = useState(false);
@@ -261,9 +243,6 @@ function WorkspaceConversation({
     const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
     const [renameTitle, setRenameTitle] = useState("");
     const [renamingBusy, setRenamingBusy] = useState(false);
-    const [archiveTarget, setArchiveTarget] = useState<{ id: string; title: string }>();
-    const [archivingBusy, setArchivingBusy] = useState(false);
-    const archival = useRef(false);
     const ignoredSessions = useRef(new Set<string>());
     const retryingSessions = useRef(false);
     const creation = useRef(false);
@@ -305,6 +284,9 @@ function WorkspaceConversation({
     const choose = useCallback(
         (id?: string, initialMessage = "", focusTurnId?: string) => {
             activeSelection.current?.abort();
+            if (resume && resume.current?.sessionId !== id) {
+                resume.current = id ? { sessionId: id } : undefined;
+            }
             if (!id) {
                 activeSelection.current = undefined;
                 setSelected(undefined);
@@ -320,14 +302,15 @@ function WorkspaceConversation({
                 signal: AbortSignal.any([signal, controller.signal]),
             });
         },
-        [signal],
+        [resume, signal],
     );
 
-    // The session carried by a notification is independent of sidebar pagination; the thread uses the employee's
+    // The session carried by a notification is independent of directory pagination; the thread uses the employee's
     // authorized detail API and selection generation, avoiding traversal of unrelated sessions for location.
     useEffect(() => {
         if (target?.workspaceId === workspace.id) choose(target.sessionId, "", target.turnId);
-    }, [choose, target, workspace.id]);
+        else if (!activeSelection.current && resume?.current) choose(resume.current.sessionId);
+    }, [choose, resume, target, workspace.id]);
 
     // A thread-level denial immediately stops reads, writes, and reports for that selected generation while retaining
     // other sessions' query data and still-authorized shared reports.
@@ -421,7 +404,7 @@ function WorkspaceConversation({
             const session = await adapter.createSession({}, signal);
             // While the first query has not yet written to the list cache, invalidation would reuse the in-flight
             // request, so cancel the active-session query started before creation.
-            // When re-reading the post-submission directory, the sidebar can show the just-opened session.
+            // When re-reading the post-submission directory, the directory can show the just-opened session.
             await cache.cancelQueries({ queryKey: [...key, false] });
             signal.throwIfAborted();
             const planId = remainingPlan.current;
@@ -474,36 +457,29 @@ function WorkspaceConversation({
         }
     }
 
-    async function archiveSession() {
-        if (!archiveTarget || archival.current || signal.aborted) return;
-        const sessionId = archiveTarget.id;
-        archival.current = true;
-        setArchivingBusy(true);
-        try {
-            await adapter.archive(sessionId, signal);
-            signal.throwIfAborted();
-            if (selected?.id === sessionId) choose();
-            setArchiveTarget(undefined);
-            void cache.invalidateQueries({ queryKey: key });
-        } catch (failure) {
-            if (!signal.aborted) showFailure(agentOperationError(failure));
-        } finally {
-            archival.current = false;
-            if (!signal.aborted) setArchivingBusy(false);
-        }
-    }
-
     const conversation = selected ? (
         <Conversation
             key={selected.id}
             workspace={workspace}
             owner={owner}
             ownerName={ownerName}
-            actionsHost={wide ? undefined : conversationActions}
+            actionsHost={conversationActions}
             modelConfigured={configured}
             supportsImages={settings.data?.supportsImages === true}
             sessionId={selected.id}
-            initialMessage={selected.initialMessage}
+            draftState={resume?.current?.sessionId === selected.id ? resume.current : undefined}
+            initialMessage={
+                selected.initialMessage ||
+                contextMessage ||
+                (context?.requirementDocumentId
+                    ? tx("Design tests from this requirement. Ask about unresolved rules first.")
+                    : context?.runId
+                      ? tx("Explain the results of this run and suggest what to investigate.")
+                      : context?.defectId
+                        ? tx("Review this defect and suggest how to verify a fix.")
+                        : "")
+            }
+            context={context}
             focusTurnId={selected.focusTurnId}
             onReplyVisible={onReplyVisible}
             adapter={adapter}
@@ -535,56 +511,6 @@ function WorkspaceConversation({
         </button>
     );
 
-    const sessionRow = (item: AgentSchemas["AgentSessionDTO"], canArchive: boolean) => (
-        <li
-            key={item.id}
-            className="vq-agent-session-row"
-            data-selected={selected?.id === item.id ? "true" : undefined}
-        >
-            <button
-                type="button"
-                className="vq-agent-session"
-                aria-pressed={selected?.id === item.id}
-                onClick={() => {
-                    if (selected?.id !== item.id) choose(item.id);
-                }}
-            >
-                <span className="vq-agent-session-title">{item.title}</span>
-                <span className="vq-agent-session-time">{formatRelativeTime(item.createdAt)}</span>
-            </button>
-            <DropdownMenu.Root>
-                <DropdownMenu.Trigger className="vq-agent-session-menu" aria-label={tx("More options")}>
-                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                        <use href={`${icons}#horizontal-dots`} />
-                    </svg>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                    <DropdownMenu.Content
-                        className="vq-dropdown vq-agent-session-dropdown"
-                        align="end"
-                        sideOffset={4}
-                        collisionPadding={8}
-                    >
-                        <DropdownMenu.Item
-                            className="vq-dropdown-item"
-                            onSelect={() => openRename(item.id, item.title)}
-                        >
-                            {tx("Rename conversation")}
-                        </DropdownMenu.Item>
-                        {canArchive && (
-                            <DropdownMenu.Item
-                                className="vq-dropdown-item"
-                                onSelect={() => setArchiveTarget({ id: item.id, title: item.title })}
-                            >
-                                {tx("Archive conversation")}
-                            </DropdownMenu.Item>
-                        )}
-                    </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-        </li>
-    );
-
     const listedSession =
         selected &&
         (activeRows.find((item) => item.id === selected.id) ?? archivedRows.find((item) => item.id === selected.id));
@@ -594,170 +520,73 @@ function WorkspaceConversation({
         queryFn: ({ signal: request }) => adapter.session(selected!.id, AbortSignal.any([selected!.signal, request])),
     });
     const selectedTitle = listedSession?.title ?? selectedSession.data?.title ?? "";
+    const directory = archived ? archivedSessions : activeSessions;
 
     return (
         <div className="vq-agent">
             {!configured && <p className="vq-agent-empty">{tx("No model configured yet")}</p>}
-            {wide ? (
-                <div className="vq-agent-columns">
-                    <aside className="vq-agent-sessions" aria-label={tx("Conversations")}>
-                        {configured && !workspace.archived && (
-                            <button
-                                type="button"
-                                className="vq-agent-new-chat"
-                                disabled={creating}
-                                onClick={() => void createNew()}
-                            >
-                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                    <path
-                                        d="M12 5v14M5 12h14"
-                                        stroke="currentColor"
-                                        strokeWidth="1.5"
-                                        strokeLinecap="round"
-                                    />
-                                </svg>
-                                {tx("New conversation")}
-                            </button>
-                        )}
-                        <div className="vq-agent-search">
-                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
-                                <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-                                <path
-                                    d="m10.5 10.5 3 3"
-                                    stroke="currentColor"
-                                    strokeWidth="1.5"
-                                    strokeLinecap="round"
-                                />
-                            </svg>
-                            <input
-                                type="search"
-                                placeholder={tx("Search conversations")}
-                                value={search}
-                                maxLength={254}
-                                onChange={(event) => setSearch(event.target.value)}
-                            />
-                        </div>
-                        <AgentError
-                            error={activeSessions.error ?? archivedSessions.error}
-                            retry={() => void retrySessions()}
-                        />
-                        <AgentError error={sessionDenial} retry={() => void retrySessions()} />
-
-                        <section className="vq-agent-session-group" aria-label={tx("Active")}>
-                            <h4>{tx("Active")}</h4>
-                            {activeSessions.isPending && (
-                                <p className="vq-agent-centered" role="status">
-                                    {tx("Loading VeriQ…")}
-                                </p>
-                            )}
-                            {!activeSessions.isPending && activeRows.length === 0 && (
-                                <p className="vq-agent-centered">{tx("No conversations in this list.")}</p>
-                            )}
-                            <ul>{activeRows.map((item) => sessionRow(item, true))}</ul>
-                            <SessionLoadControls directory={activeSessions} label={tx("Active")} />
-                        </section>
-
-                        <section className="vq-agent-session-group" aria-label={tx("Archived")}>
-                            <h4>{tx("Archived")}</h4>
-                            {archivedSessions.isPending && (
-                                <p className="vq-agent-centered" role="status">
-                                    {tx("Loading VeriQ…")}
-                                </p>
-                            )}
-                            {!archivedSessions.isPending && archivedRows.length === 0 && (
-                                <p className="vq-agent-centered">{tx("No conversations in this list.")}</p>
-                            )}
-                            <ul>{archivedRows.map((item) => sessionRow(item, false))}</ul>
-                            <SessionLoadControls directory={archivedSessions} label={tx("Archived")} />
-                        </section>
-                    </aside>
-                    {conversation}
-                </div>
-            ) : (
-                <>
-                    <div className="vq-agent-session-picker">
-                        <AgentCombobox
-                            id={sessionPickerId}
-                            value={selected?.id ?? ""}
-                            label={selectedTitle || tx("Choose a conversation")}
-                            options={
-                                search !== sessionSearch.trim()
-                                    ? []
-                                    : activeRows.map((item) => ({ id: item.id, label: item.title }))
-                            }
-                            search={sessionSearch}
-                            onSearch={setSessionSearch}
-                            onReset={() => {
-                                setSessionSearch("");
-                                setSearch("");
-                                activeSessions.view.setPage(1);
-                            }}
-                            onChange={(value) => choose(value || undefined)}
-                            more={activeSessions.params.page < (activeSessions.data?.totalPages ?? 0)}
-                            less={activeSessions.params.page > 1}
-                            onMore={() => activeSessions.view.setPage(activeSessions.params.page + 1)}
-                            onLess={() => activeSessions.view.setPage(activeSessions.params.page - 1)}
-                            busy={search !== sessionSearch.trim() || activeSessions.isFetching}
-                            error={activeSessions.error ?? sessionDenial}
-                            retry={() => void retrySessions()}
-                            placeholder={tx("Search conversations")}
-                            toggleLabel={tx("Choose a conversation")}
-                            loadingLabel={tx("Loading VeriQ…")}
-                        />
-                        {selected && renameButton(selected.id, selectedTitle)}
-                        {configured && !workspace.archived && (
-                            <button
-                                type="button"
-                                className="vq-workspace-icon"
-                                aria-label={tx("New conversation")}
-                                title={tx("New conversation")}
-                                disabled={creating}
-                                onClick={() => void createNew()}
-                            >
-                                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
-                                    <path
-                                        d="M10 4v12M4 10h12"
-                                        stroke="currentColor"
-                                        strokeWidth="1.5"
-                                        strokeLinecap="round"
-                                    />
-                                </svg>
-                            </button>
-                        )}
-                        <div className="vq-agent-conversation-actions" ref={setConversationActions} />
-                    </div>
-                    {conversation}
-                </>
-            )}
-            <FormDialog
-                open={!!archiveTarget}
-                onOpenChange={(open) => {
-                    if (!open) setArchiveTarget(undefined);
-                }}
-                title={tx("Archive conversation")}
-                description={tx("Archive conversation hint")}
-                busy={archivingBusy}
-            >
-                <p>{archiveTarget?.title}</p>
-                <div className="vq-workspace-form-actions">
+            <div className="vq-agent-session-picker">
+                <AgentCombobox
+                    id={sessionPickerId}
+                    value={selected?.id ?? ""}
+                    label={selectedTitle || tx("Choose a conversation")}
+                    options={
+                        search !== sessionSearch.trim()
+                            ? []
+                            : (archived ? archivedRows : activeRows).map((item) => ({ id: item.id, label: item.title }))
+                    }
+                    search={sessionSearch}
+                    onSearch={setSessionSearch}
+                    onReset={() => {
+                        setSessionSearch("");
+                        setSearch("");
+                        directory.view.setPage(1);
+                    }}
+                    onChange={(value) => choose(value || undefined)}
+                    more={directory.params.page < (directory.data?.totalPages ?? 0)}
+                    less={directory.params.page > 1}
+                    onMore={() => directory.view.setPage(directory.params.page + 1)}
+                    onLess={() => directory.view.setPage(directory.params.page - 1)}
+                    busy={search !== sessionSearch.trim() || directory.isFetching}
+                    error={directory.error}
+                    retry={() => void retrySessions()}
+                    placeholder={tx("Search conversations")}
+                    toggleLabel={tx("Choose a conversation")}
+                    loadingLabel={tx("Loading VeriQ…")}
+                />
+                {archivedFilter && (
+                    <IconButton
+                        tone="ghost"
+                        className="vq-agent-archive-filter"
+                        aria-label={tx("Archived conversations")}
+                        title={tx("Archived conversations")}
+                        aria-pressed={archived}
+                        onClick={() => setArchived((current) => !current)}
+                    >
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                            <use href={`${icons}#archive`} />
+                        </svg>
+                    </IconButton>
+                )}
+                {selected && renameButton(selected.id, selectedTitle)}
+                {configured && !workspace.archived && (
                     <button
                         type="button"
-                        className="vq-btn-secondary"
-                        disabled={archivingBusy}
-                        onClick={() => setArchiveTarget(undefined)}
+                        className="vq-workspace-icon"
+                        aria-label={tx("New conversation")}
+                        title={tx("New conversation")}
+                        disabled={creating}
+                        onClick={() => void createNew()}
                     >
-                        {tx("Cancel")}
+                        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
+                            <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
                     </button>
-                    <button
-                        type="button"
-                        className="vq-btn-danger"
-                        disabled={archivingBusy}
-                        onClick={() => void archiveSession()}
-                    >
-                        {tx("Archive conversation")}
-                    </button>
-                </div>
-            </FormDialog>
+                )}
+                <div className="vq-agent-conversation-actions" ref={setConversationActions} />
+            </div>
+            <AgentError error={sessionDenial} retry={() => void retrySessions()} />
+            {conversation}
             <FormDialog
                 open={!!renaming}
                 onOpenChange={(open) => {
@@ -782,19 +611,25 @@ function WorkspaceConversation({
                             onChange={(event) => setRenameTitle(event.target.value)}
                         />
                     </Field>
-                    <div className="vq-workspace-form-actions">
-                        <button
+                    <DialogActions>
+                        <Button
                             type="button"
-                            className="vq-btn-secondary"
+                            tone="secondary"
+                            size="regular"
                             disabled={renamingBusy}
                             onClick={() => setRenaming(null)}
                         >
                             {tx("Cancel")}
-                        </button>
-                        <button type="submit" className="vq-btn-primary" disabled={renamingBusy || !renameTitle.trim()}>
+                        </Button>
+                        <Button
+                            type="submit"
+                            tone="primary"
+                            size="regular"
+                            disabled={renamingBusy || !renameTitle.trim()}
+                        >
                             {tx("Save")}
-                        </button>
-                    </div>
+                        </Button>
+                    </DialogActions>
                 </form>
             </FormDialog>
         </div>

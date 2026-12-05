@@ -467,6 +467,308 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/quality/evidence-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page authorized evidence connections
+         */
+        get: operations["listEvidenceConnections"];
+        put?: never;
+        /**
+         * Create a workspace evidence connection
+         */
+        post: operations["createEvidenceConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/quality/evidence-connections/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update the exact evidence connection revision
+         */
+        put: operations["updateEvidenceConnection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/quality/evidence-connections/{connectionId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test read access to an evidence connection
+         */
+        post: operations["checkEvidenceConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/quality/evidence-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read approved workspace evidence configuration
+         */
+        get: operations["getEvidenceSources"];
+        /**
+         * Update the exact workspace evidence configuration revision
+         */
+        put: operations["updateEvidenceSources"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read retained correlated system logs for a Run
+         */
+        get: operations["listRunSystemLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs/collect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Collect logs from the deployment-approved source
+         */
+        post: operations["collectRunSystemLogs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}/repair-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read evidence and repair guidance for a defect
+         */
+        get: operations["getDefectRepairContext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/quality/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read workspace quality metrics for a fixed UTC window
+         */
+        get: operations["getQualityDashboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/manual-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listManualExecutions"];
+        put?: never;
+        post: operations["assignManualExecution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getManualExecution"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}/steps/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["recordManualStep"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["completeManualExecution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/test-defects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTestDefects"];
+        put?: never;
+        post: operations["createTestDefect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTestDefect"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updateTestDefect"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/requirement-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listRequirementDocuments"];
+        put?: never;
+        post: operations["importRequirementDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getRequirementDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/case-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listRequirementCaseLinks"];
+        put?: never;
+        post: operations["createRequirementCaseLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/agent/sessions": {
         parameters: {
             query?: never;
@@ -699,6 +1001,27 @@ export interface paths {
         get: operations["listServiceAccounts"];
         put?: never;
         post: operations["createServiceAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}/matrix-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Read the frozen matrix of the specified active plan revision using current employee execution
+         * authorization. Compatible device IDs match registered capabilities. Variants keep frozen suite entry, role,
+         * browser, and data row order.
+         */
+        get: operations["previewExecutionPlanMatrix"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1063,6 +1386,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/ai/generations/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Summarizes known cost and token usage for the same authorized and filtered generation history,
+         * independently of pagination.
+         */
+        get: operations["getGenerationUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/ai/generations/{generationId}": {
         parameters: {
             query?: never;
@@ -1104,6 +1447,26 @@ export interface paths {
         };
         get: operations["getWorkspaceRolePolicy"];
         put: operations["putWorkspaceRolePolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/audit/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Page distinct audit workspace or actor options in the currently authorized audit scope. Search
+         * by display name or identifier.
+         */
+        get: operations["getWorkspaceAuditOptions"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1680,6 +2043,26 @@ export interface paths {
          * @description Revoke another unexpired session of the current account. Requires a trusted Origin.
          */
         delete: operations["revokeAccountSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Page distinct audit workspace or actor options in the currently authorized audit scope. Search
+         * by display name or identifier.
+         */
+        get: operations["getSystemAuditOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2565,6 +2948,25 @@ export interface paths {
          * Reuse or create a non-archived plan with an exact name and selection
          */
         post: operations["resolveExecutionPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{runId}/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List retained failure groups or retry recoveries for a run
+         */
+        get: operations["listRunDiagnostics"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5280,6 +5682,10 @@ export interface components {
         AgentTurnSubmit: {
             requestId: components["schemas"]["Id"];
             expectedProposalId?: components["schemas"]["Id"];
+            requirementDocumentId?: components["schemas"]["Id"];
+            domain?: components["schemas"]["AgentDomain"];
+            runId?: components["schemas"]["Id"];
+            defectId?: components["schemas"]["Id"];
             text: string;
             attachments?: components["schemas"]["AgentAttachmentUpload"][];
             delegationMode?: components["schemas"]["AgentDelegationMode"];
@@ -5421,6 +5827,7 @@ export interface components {
         AgentTurnDTO: {
             id: components["schemas"]["Id"];
             text: string;
+            routing?: components["schemas"]["AgentRouting"];
             attachments?: components["schemas"]["AgentAttachmentDTO"][];
             /**
              * @enum {string}
@@ -5453,6 +5860,177 @@ export interface components {
             data: components["schemas"]["AgentSettingsDTO"];
             requestId: components["schemas"]["Id"];
         };
+        ManualExecutionCreate: {
+            requestId: components["schemas"]["Id"];
+            assigneeId?: components["schemas"]["Id"];
+            title: string;
+            documentId?: components["schemas"]["Id"];
+            caseVersionId?: components["schemas"]["Id"];
+            retestOfId?: components["schemas"]["Id"];
+            steps: {
+                instruction: string;
+                expected: string;
+            }[];
+        };
+        ManualStepWrite: {
+            revision: number;
+            outcome: components["schemas"]["ManualStepOutcome"];
+            observation: string;
+        };
+        ManualExecutionComplete: {
+            revision: number;
+        };
+        ManualExecutionDTO: {
+            id: components["schemas"]["Id"];
+            assigneeId: components["schemas"]["Id"];
+            title: string;
+            createdAt: components["schemas"]["Timestamp"];
+            state: components["schemas"]["ManualExecutionState"];
+            revision: number;
+            documentId?: components["schemas"]["Id"];
+            caseVersionId?: components["schemas"]["Id"];
+            retestOfId?: components["schemas"]["Id"];
+            steps?: {
+                number: number;
+                instruction: string;
+                expected: string;
+                outcome?: components["schemas"]["ManualStepOutcome"];
+                observation?: string;
+            }[];
+        };
+        TestDefectCreate: {
+            requestId: components["schemas"]["Id"];
+            title: string;
+            description: string;
+            issueKey?: string;
+            manualExecutionId?: components["schemas"]["Id"];
+            caseExecutionId?: components["schemas"]["Id"];
+        } & ({
+            manualExecutionId: components["schemas"]["Id"];
+        } | {
+            caseExecutionId: components["schemas"]["Id"];
+        });
+        TestDefectUpdate: {
+            revision: number;
+            state?: components["schemas"]["TestDefectState"];
+            issueKey?: string;
+            retestExecutionId?: components["schemas"]["Id"];
+            retestCaseExecutionId?: components["schemas"]["Id"];
+        };
+        TestDefectDTO: {
+            id: components["schemas"]["Id"];
+            title: string;
+            description: string;
+            issueKey: string;
+            state: components["schemas"]["TestDefectState"];
+            revision: number;
+            createdAt: components["schemas"]["Timestamp"];
+            manualExecutionId?: components["schemas"]["Id"];
+            caseExecutionId?: components["schemas"]["Id"];
+            runId?: components["schemas"]["Id"];
+            retestExecutionId?: components["schemas"]["Id"];
+            retestCaseExecutionId?: components["schemas"]["Id"];
+        };
+        ManualExecutionEnvelope: {
+            data: components["schemas"]["ManualExecutionDTO"];
+            requestId: components["schemas"]["Id"];
+        };
+        ManualExecutionPageEnvelope: {
+            data: {
+                items: components["schemas"]["ManualExecutionDTO"][];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+            };
+            requestId: components["schemas"]["Id"];
+        };
+        TestDefectEnvelope: {
+            data: components["schemas"]["TestDefectDTO"];
+            requestId: components["schemas"]["Id"];
+        };
+        TestDefectPageEnvelope: {
+            data: {
+                items: components["schemas"]["TestDefectDTO"][];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+            };
+            requestId: components["schemas"]["Id"];
+        };
+        RequirementDocumentImport: {
+            requestId: components["schemas"]["Id"];
+            key: components["schemas"]["Key"];
+            file: {
+                name: string;
+                /**
+                 * @enum {string}
+                 */
+                mediaType: "text/markdown" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/x-xmind";
+                dataBase64: string;
+            };
+        };
+        RequirementDocumentDTO: {
+            documentId: components["schemas"]["Id"];
+            key: components["schemas"]["Key"];
+            revision: number;
+            sourceName: string;
+            /**
+             * @enum {string}
+             */
+            sourceFormat: "MARKDOWN" | "XLSX" | "DOCX" | "XMIND";
+            sha256: components["schemas"]["Sha256"];
+            createdAt: components["schemas"]["Timestamp"];
+            source?: components["schemas"]["RequirementSource"];
+        };
+        RequirementCaseLinkWrite: {
+            caseVersionId: components["schemas"]["Id"];
+            location: components["schemas"]["RequirementLocation"];
+        };
+        RequirementCaseLinkDTO: {
+            id: components["schemas"]["Id"];
+            documentId: components["schemas"]["Id"];
+            caseVersionId: components["schemas"]["Id"];
+            caseName: string;
+            automatedEvidence?: components["schemas"]["RequirementEvidenceLink"];
+            manualEvidence?: components["schemas"]["RequirementEvidenceLink"];
+            version: number;
+            location: components["schemas"]["RequirementLocation"];
+            /**
+             * @enum {string}
+             */
+            status: "LINKED" | "UNCHANGED" | "RETEST";
+        };
+        RequirementCaseLinkEnvelope: {
+            data: components["schemas"]["RequirementCaseLinkDTO"];
+            requestId: components["schemas"]["Id"];
+        };
+        RequirementCaseLinkPageEnvelope: {
+            data: {
+                items: components["schemas"]["RequirementCaseLinkDTO"][];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+            };
+            requestId: components["schemas"]["Id"];
+        };
+        RequirementDocumentEnvelope: {
+            data: components["schemas"]["RequirementDocumentDTO"];
+            requestId: components["schemas"]["Id"];
+        };
+        RequirementDocumentPageEnvelope: {
+            data: {
+                items: components["schemas"]["RequirementDocumentDTO"][];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+            };
+            requestId: components["schemas"]["Id"];
+        };
         AgentSessionDTOEnvelope: {
             data: components["schemas"]["AgentSessionDTO"];
             requestId: components["schemas"]["Id"];
@@ -5479,6 +6057,35 @@ export interface components {
                 total: number;
                 totalPages: number;
             };
+            requestId: components["schemas"]["Id"];
+        };
+        ExecutionPlanMatrixVariant: {
+            suiteEntryIndex: number;
+            caseVersionId: components["schemas"]["Id"];
+            datasetVersionId: components["schemas"]["Id"] | null;
+            rowKey: string | null;
+            roleKey: string;
+            browser: components["schemas"]["Browser"];
+            compatibleRuntimeIds: components["schemas"]["Id"][];
+        };
+        ExecutionPlanMatrixPreview: {
+            planId: components["schemas"]["Id"];
+            revision: number;
+            suiteVersionId: components["schemas"]["Id"];
+            environmentVersionId: components["schemas"]["Id"];
+            /**
+             * @enum {string}
+             */
+            executionLocation: "MANAGED_CLOUD" | "CONNECTED_LOCAL";
+            engineVersion: string;
+            items: components["schemas"]["ExecutionPlanMatrixVariant"][];
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
+        };
+        ExecutionPlanMatrixPreviewEnvelope: {
+            data: components["schemas"]["ExecutionPlanMatrixPreview"];
             requestId: components["schemas"]["Id"];
         };
         ExecutionPlanWrite: {
@@ -5828,6 +6435,9 @@ export interface components {
             id: components["schemas"]["Id"];
             providerId: components["schemas"]["Id"];
             requestId: components["schemas"]["Id"];
+            actorId?: components["schemas"]["Id"];
+            actorName?: string;
+            taskId?: components["schemas"]["Id"];
             createdAt: components["schemas"]["Timestamp"];
             /**
              * @enum {unknown}
@@ -5858,6 +6468,23 @@ export interface components {
             resourceState?: "DRAFT";
             revision?: number;
             original?: components["schemas"]["JsonValue"];
+        };
+        /**
+         * @enum {string}
+         */
+        GenerationUsagePeriod: "ALL" | "12M" | "30D" | "7D" | "24H";
+        GenerationUsagePoint: {
+            at: components["schemas"]["Timestamp"];
+            costUsd: number;
+            inputTokens: number;
+            outputTokens: number;
+        };
+        GenerationUsageEnvelope: {
+            data: {
+                period: components["schemas"]["GenerationUsagePeriod"];
+                points: components["schemas"]["GenerationUsagePoint"][];
+            };
+            requestId: string;
         };
         GenerationReview: {
             /**
@@ -6782,11 +7409,27 @@ export interface components {
             events: components["schemas"]["UiAuditEvent"][];
             accountId: components["schemas"]["Id"];
         };
+        AuditOptionsDTO: {
+            items: {
+                id: components["schemas"]["Id"];
+                name: string | null;
+            }[];
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
+        };
+        AuditOptionsDTOEnvelope: {
+            data: components["schemas"]["AuditOptionsDTO"];
+            requestId: string;
+        };
         ReportAuditDTO: {
             items: {
                 id: components["schemas"]["Id"];
                 actorId: string | null;
+                actorName?: string | null;
                 targetId: string | null;
+                targetLabel?: string | null;
                 action: string;
                 createdAt: string;
                 /**
@@ -6799,6 +7442,7 @@ export interface components {
                  */
                 outcome: "success" | "failure" | "denied" | "aborted";
                 workspaceId: string | null;
+                workspaceName?: string | null;
             }[];
             page: number;
             size: number;
@@ -7223,6 +7867,352 @@ export interface components {
             };
             finishedCaseCount: number;
         };
+        EvidenceRepository: {
+            url: string;
+            ref: string;
+        };
+        EvidenceLogSource: {
+            key: string;
+            /**
+             * @enum {string}
+             */
+            kind: "LOCAL" | "ELK";
+            address: string;
+        };
+        EvidenceSourcesWrite: {
+            revision: number;
+            sourceRepository: components["schemas"]["EvidenceRepository"] | null;
+            knowledgeRepository: components["schemas"]["EvidenceRepository"] | null;
+            logSourceKey: string | null;
+        };
+        EvidenceSourcesDTO: {
+            revision: number;
+            sourceRepository: components["schemas"]["EvidenceRepository"] | null;
+            knowledgeRepository: components["schemas"]["EvidenceRepository"] | null;
+            logSource: components["schemas"]["EvidenceLogSource"] | null;
+            availableLogSources: components["schemas"]["EvidenceLogSource"][];
+        };
+        SystemLogPageDTO: {
+            items: {
+                id: components["schemas"]["Id"];
+                eventAt: components["schemas"]["Timestamp"];
+                level: string;
+                service: string;
+                sourceName?: string;
+                message: string;
+            }[];
+            total: number;
+            page: number;
+            size: number;
+            totalPages: number;
+        };
+        CollectSystemLogsRequest: Record<string, never>;
+        SystemLogCollectionDTO: {
+            matched: number;
+            failedSources?: number;
+            saved: number;
+        };
+        EvidenceConnectionLocalSettings: {
+            paths: string[];
+        };
+        EvidenceConnectionElkSettings: {
+            /**
+             * @enum {unknown}
+             */
+            auth?: "NONE" | "API_KEY" | "BASIC";
+            username?: string;
+            url: string;
+            indices: string[];
+        };
+        EvidenceConnectionSshSettings: {
+            host: string;
+            port: number;
+            username: string;
+            paths: string[];
+        };
+        EvidenceConnectionGitSettings: {
+            url: string;
+            branch: string;
+            /**
+             * @enum {unknown}
+             */
+            role: "SOURCE" | "KNOWLEDGE";
+            /**
+             * @enum {unknown}
+             */
+            auth: "NONE" | "HTTPS_TOKEN" | "SSH_KEY";
+            username?: string;
+        };
+        EvidenceConnectionWrite: {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "LOCAL";
+            settings: components["schemas"]["EvidenceConnectionLocalSettings"];
+            secret?: string | null;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "ELK";
+            settings: components["schemas"]["EvidenceConnectionElkSettings"];
+            secret?: string | null;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "SSH";
+            settings: components["schemas"]["EvidenceConnectionSshSettings"];
+            secret?: string | null;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "GIT";
+            settings: components["schemas"]["EvidenceConnectionGitSettings"];
+            secret?: string | null;
+        };
+        EvidenceConnectionUpdate: {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "LOCAL";
+            settings: components["schemas"]["EvidenceConnectionLocalSettings"];
+            revision: number;
+            secret?: string | null;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "ELK";
+            settings: components["schemas"]["EvidenceConnectionElkSettings"];
+            revision: number;
+            secret?: string | null;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "SSH";
+            settings: components["schemas"]["EvidenceConnectionSshSettings"];
+            revision: number;
+            secret?: string | null;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "GIT";
+            settings: components["schemas"]["EvidenceConnectionGitSettings"];
+            revision: number;
+            secret?: string | null;
+        };
+        EvidenceConnectionDTO: {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "LOCAL";
+            settings: components["schemas"]["EvidenceConnectionLocalSettings"];
+            id: components["schemas"]["Id"];
+            revision: number;
+            credentialConfigured: boolean;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "ELK";
+            settings: components["schemas"]["EvidenceConnectionElkSettings"];
+            id: components["schemas"]["Id"];
+            revision: number;
+            credentialConfigured: boolean;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "SSH";
+            settings: components["schemas"]["EvidenceConnectionSshSettings"];
+            id: components["schemas"]["Id"];
+            revision: number;
+            credentialConfigured: boolean;
+        } | {
+            name: string;
+            enabled: boolean;
+            /**
+             * @constant
+             */
+            kind: "GIT";
+            settings: components["schemas"]["EvidenceConnectionGitSettings"];
+            id: components["schemas"]["Id"];
+            revision: number;
+            credentialConfigured: boolean;
+        };
+        EvidenceConnectionPageDTO: {
+            items: components["schemas"]["EvidenceConnectionDTO"][];
+            total: number;
+            page: number;
+            size: number;
+            totalPages: number;
+        };
+        EvidenceConnectionCheckDTO: {
+            /**
+             * @constant
+             */
+            status: "OK";
+            commit?: string;
+        };
+        EvidenceConnectionEnvelope: {
+            data: components["schemas"]["EvidenceConnectionDTO"];
+            requestId: components["schemas"]["Id"];
+        };
+        EvidenceConnectionPageEnvelope: {
+            data: components["schemas"]["EvidenceConnectionPageDTO"];
+            requestId: components["schemas"]["Id"];
+        };
+        EvidenceConnectionCheckEnvelope: {
+            data: components["schemas"]["EvidenceConnectionCheckDTO"];
+            requestId: components["schemas"]["Id"];
+        };
+        DefectRepairContextDTO: {
+            defectId: components["schemas"]["Id"];
+            runId: components["schemas"]["Id"] | null;
+            sourceRepository: components["schemas"]["EvidenceRepository"] | null;
+            knowledgeRepository: components["schemas"]["EvidenceRepository"] | null;
+            logCount: number;
+            repositoryEvidence: {
+                /**
+                 * @enum {string}
+                 */
+                kind: "SOURCE" | "KNOWLEDGE";
+                commit: string;
+                /**
+                 * @constant
+                 */
+                path: "README.md";
+                sha256: string;
+                excerpt: string;
+            }[];
+            repositoryConfigured?: boolean;
+            suggestedActions: ("COMPARE_FAILED_STEP" | "INSPECT_CORRELATED_LOGS" | "COLLECT_SYSTEM_LOGS"
+                | "CHECK_SOURCE_REF" | "CHECK_KNOWLEDGE_REF" | "VERIFY_WITH_RETEST")[];
+        };
+        EvidenceSourcesEnvelope: {
+            data: components["schemas"]["EvidenceSourcesDTO"];
+            requestId: string;
+        };
+        SystemLogPageEnvelope: {
+            data: components["schemas"]["SystemLogPageDTO"];
+            requestId: string;
+        };
+        SystemLogCollectionEnvelope: {
+            data: components["schemas"]["SystemLogCollectionDTO"];
+            requestId: string;
+        };
+        DefectRepairContextEnvelope: {
+            data: components["schemas"]["DefectRepairContextDTO"];
+            requestId: string;
+        };
+        QualityDashboardDTO: {
+            /**
+             * @default 30
+             * @enum {integer}
+             */
+            days: 7 | 30 | 90;
+            /**
+             * Format: date
+             */
+            startDay: string;
+            /**
+             * Format: date-time
+             */
+            asOf: string;
+            runs: {
+                total: number;
+                finished: number;
+                passed: number;
+                failed: number;
+                unstable: number;
+            };
+            manual: {
+                total: number;
+                passed: number;
+                failed: number;
+                blocked: number;
+            };
+            defects: {
+                total: number;
+                open: number;
+                inProgress: number;
+                readyForRetest: number;
+                closed: number;
+            };
+            requirements: {
+                total: number;
+                linked: number;
+            };
+            trend: {
+                /**
+                 * Format: date
+                 */
+                day: string;
+                runs: number;
+                passed: number;
+                failed: number;
+                unstable: number;
+            }[];
+        };
+        QualityDashboardEnvelope: {
+            data: components["schemas"]["QualityDashboardDTO"];
+            requestId: string;
+        };
+        RunDiagnosticEnvelope: {
+            data: {
+                items: components["schemas"]["RunDiagnosticEntry"][];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+            };
+            requestId: string;
+        };
+        RunDiagnosticEntry: {
+            /**
+             * @constant
+             */
+            kind: "FAILURE";
+            code: string;
+            occurrences: number;
+        } | {
+            /**
+             * @constant
+             */
+            kind: "RETRY_RECOVERY";
+            caseExecutionId: components["schemas"]["Id"];
+            /**
+             * @enum {string}
+             */
+            firstOutcome: "FAILED" | "ERROR";
+            attemptCount: number;
+        };
         RunReportHeaderEnvelope: {
             data: components["schemas"]["RunReportHeader"];
             requestId: string;
@@ -7446,6 +8436,51 @@ export interface components {
             secretRef: components["schemas"]["Key"];
             secretVersionId: components["schemas"]["Id"];
             allowedIdentityIds?: string[];
+        };
+        /**
+         * @enum {string}
+         */
+        ManualExecutionState: "PENDING" | "IN_PROGRESS" | "PASSED" | "FAILED" | "BLOCKED";
+        /**
+         * @enum {string}
+         */
+        ManualStepOutcome: "PASSED" | "FAILED" | "BLOCKED";
+        /**
+         * @enum {string}
+         */
+        TestDefectState: "OPEN" | "IN_PROGRESS" | "READY_FOR_RETEST" | "CLOSED";
+        RequirementSource: {
+            lines?: {
+                line: number;
+                text: string;
+            }[];
+            worksheets?: {
+                sheet: string;
+                rows: {
+                    [key: string]: string;
+                }[];
+            }[];
+        };
+        RequirementEvidenceLink: {
+            id: components["schemas"]["Id"];
+            outcome: string;
+        };
+        RequirementLocation: {
+            line: number;
+        } | {
+            sheet: string;
+            cell: string;
+        };
+        /**
+         * @enum {string}
+         */
+        AgentDomain: "AUTO" | "TEST_DESIGN" | "EXECUTION_REPORT" | "DEFECT_REPAIR";
+        AgentRouting: {
+            domains: ("GENERAL" | "TEST_DESIGN" | "EXECUTION_REPORT" | "DEFECT_REPAIR")[];
+            domain?: components["schemas"]["AgentDomain"];
+            requirementDocumentId?: components["schemas"]["Id"];
+            runId?: components["schemas"]["Id"];
+            defectId?: components["schemas"]["Id"];
         };
         /**
          * @enum {string}
@@ -11776,6 +12811,1563 @@ export interface operations {
             };
         };
     };
+    listEvidenceConnections: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+                kind?: "LOCAL" | "ELK" | "SSH" | "GIT";
+                group?: "LOG";
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Workspace evidence connection
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceConnectionPageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createEvidenceConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceConnectionWrite"];
+            };
+        };
+        responses: {
+            /**
+             * @description Workspace evidence connection
+             */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceConnectionEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateEvidenceConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                connectionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceConnectionUpdate"];
+            };
+        };
+        responses: {
+            /**
+             * @description Workspace evidence connection
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceConnectionEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    checkEvidenceConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                connectionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectSystemLogsRequest"];
+            };
+        };
+        responses: {
+            /**
+             * @description Workspace evidence connection
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceConnectionCheckEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getEvidenceSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Workspace configuration
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceSourcesEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateEvidenceSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceSourcesWrite"];
+            };
+        };
+        responses: {
+            /**
+             * @description Saved configuration
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceSourcesEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listRunSystemLogs: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                runId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Retained log records
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemLogPageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    collectRunSystemLogs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                runId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectSystemLogsRequest"];
+            };
+        };
+        responses: {
+            /**
+             * @description Collection result
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemLogCollectionEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getDefectRepairContext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                defectId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Defect evidence context
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DefectRepairContextEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Stable domain error
+             */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getQualityDashboard: {
+        parameters: {
+            query?: {
+                days?: 7 | 30 | 90;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Workspace quality snapshot
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QualityDashboardEnvelope"];
+                };
+            };
+            /**
+             * @description Unsupported time window
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Employee authentication required
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Workspace access denied
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Workspace not found
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listManualExecutions: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualExecutionPageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    assignManualExecution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualExecutionCreate"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualExecutionEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getManualExecution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                executionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualExecutionEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    recordManualStep: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                executionId: components["schemas"]["Id"];
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualStepWrite"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualExecutionEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    completeManualExecution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                executionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualExecutionComplete"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManualExecutionEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listTestDefects: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestDefectPageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createTestDefect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestDefectCreate"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestDefectEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getTestDefect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                defectId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestDefectEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateTestDefect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                defectId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestDefectUpdate"];
+            };
+        };
+        responses: {
+            /**
+             * @description Success.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestDefectEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listRequirementDocuments: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Page of immutable requirement document revisions.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementDocumentPageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    importRequirementDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequirementDocumentImport"];
+            };
+        };
+        responses: {
+            /**
+             * @description Imported revision or original idempotent receipt.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementDocumentEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getRequirementDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                documentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Exact source revision with location-preserving extracted content.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementDocumentEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listRequirementCaseLinks: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                documentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Case traceability and change impact for a requirement revision.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementCaseLinkPageEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createRequirementCaseLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                documentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequirementCaseLinkWrite"];
+            };
+        };
+        responses: {
+            /**
+             * @description A verified requirement to case version relationship.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequirementCaseLinkEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     listAgentSessions: {
         parameters: {
             query?: {
@@ -14038,6 +16630,123 @@ export interface operations {
              * @description Stable JSON error; code is a machine-readable domain code.
              */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    previewExecutionPlanMatrix: {
+        parameters: {
+            query: {
+                revision: number;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                planId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description The requested page of the immutable matrix. Out-of-range pages return an empty items array.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionPlanMatrixPreviewEnvelope"];
+                };
+            };
+            /**
+             * @description Invalid revision or page parameters.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Employee authentication required or a selected device authorization is inactive.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Current workspace execution authorization or device owner consent required.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description The plan, a pinned resource, or a selected device was not found in the workspace.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description The active revision or current frozen selection cannot be verified.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description The frozen matrix exceeds 1000 variants.
+             */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description The saved configuration fails an execution admission check.
+             */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description The request could not be completed.
+             */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16312,6 +19021,7 @@ export interface operations {
             query?: {
                 page?: number;
                 size?: number;
+                period?: components["schemas"]["GenerationUsagePeriod"];
                 q?: string;
                 status?: "RUNNING" | "SUCCEEDED" | "FAILED" | "REVIEWED" | "REJECTED" | "CANCELLED";
             };
@@ -16531,6 +19241,78 @@ export interface operations {
              * @description Current authorization, bounded input, conflict or budget error
              */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getGenerationUsage: {
+        parameters: {
+            query?: {
+                period?: components["schemas"]["GenerationUsagePeriod"];
+                q?: string;
+                status?: "RUNNING" | "SUCCEEDED" | "FAILED" | "REVIEWED" | "REJECTED" | "CANCELLED";
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description UTC usage buckets for the selected period.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerationUsageEnvelope"];
+                };
+            };
+            /**
+             * @description Invalid filter.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Employee authentication required.
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Workspace access denied.
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Workspace not found.
+             */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16947,6 +19729,101 @@ export interface operations {
              * @description Error
              */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getWorkspaceAuditOptions: {
+        parameters: {
+            query: {
+                page?: number;
+                size?: number;
+                q?: string;
+                field: "workspace" | "actor";
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditOptionsDTOEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -20251,6 +23128,89 @@ export interface operations {
              * @description Request failed
              */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getSystemAuditOptions: {
+        parameters: {
+            query: {
+                page?: number;
+                size?: number;
+                q?: string;
+                workspaceId?: components["schemas"]["Id"];
+                field: "workspace" | "actor";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditOptionsDTOEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -25658,6 +28618,102 @@ export interface operations {
              * @description Stable JSON error; code is a machine-readable domain code.
              */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listRunDiagnostics: {
+        parameters: {
+            query?: {
+                kind?: "FAILURE" | "RETRY_RECOVERY";
+                page?: number;
+                size?: number;
+                q?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                runId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Page of groups or recovery evidence
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDiagnosticEnvelope"];
+                };
+            };
+            /**
+             * @description Invalid filter or page
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Employee authentication required
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Permission denied
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Run not found
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Report limit exceeded
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Report metadata expired
+             */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };

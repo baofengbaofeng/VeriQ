@@ -10,6 +10,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ConfirmDialog as SharedConfirmDialog } from "@veriq/ui";
 import { appI18n, tx, useAppLocale } from "./locale";
 import { OperationFeedbackProvider } from "../components/operation-feedback";
+import { useInlineFormValidation } from "../components/inline-form-validation";
 
 /**
  * The global Provider explicitly binds the app instance, and when embedded in a host it can still reuse the same state
@@ -18,6 +19,7 @@ import { OperationFeedbackProvider } from "../components/operation-feedback";
  */
 export function AppLocaleProvider({ children }: { children: ReactNode }) {
     useAppLocale();
+    useInlineFormValidation();
     return (
         <I18nextProvider i18n={appI18n}>
             <OperationFeedbackProvider>{children}</OperationFeedbackProvider>
@@ -146,7 +148,7 @@ export function ConfirmDialog(props: ComponentProps<typeof SharedConfirmDialog>)
         <SharedConfirmDialog
             {...props}
             title={tx(props.title)}
-            trigger={tx(props.trigger)}
+            trigger={typeof props.trigger === "string" ? tx(props.trigger) : props.trigger}
             cancelLabel={props.cancelLabel ?? tx("Cancel")}
             confirmLabel={props.confirmLabel ?? tx("Confirm")}
         />

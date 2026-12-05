@@ -155,21 +155,59 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         const variables = page.getByRole("textbox", { name: "Plan variables", exact: true });
         await variables.fill("{");
         await page.getByRole("button", { name: "Save plan", exact: true }).click();
-        await acknowledgeOperation(page, "Plan variables must be valid JSON.", "failed");
+        await expect(variables).toHaveAttribute("aria-invalid", "true");
         await expect(variables).toHaveValue("{");
         await variables.fill("{}");
+        await expect(variables).not.toHaveAttribute("aria-invalid", "true");
         const saved = page.waitForResponse(
             (r) => r.url().endsWith("/execution-plans") && r.request().method() === "POST",
         );
         await page.getByRole("button", { name: "Save plan", exact: true }).click();
         const saveResponse = await saved;
         expect(saveResponse.status(), await saveResponse.text()).toBe(201);
-        await acknowledgeOperation(page, "Execution plan created.");
+        await acknowledgeOperation(page, "Execution plan created");
         const plan = (await saveResponse.json()).data;
         const plans = page.getByRole("table", { name: "Plan list", exact: true });
         const row = plans
             .getByRole("row")
             .filter({ has: page.getByRole("rowheader", { name: "Scheduled GUI smoke" }) });
+        const matrixButton = row.getByRole("button", { name: "Preview execution matrix", exact: true });
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await matrixButton.focus();
+        const matrixRead = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/matrix-preview"));
+        await page.keyboard.press("Enter");
+        const previewResponse = await matrixRead;
+        expect(previewResponse.status(), await previewResponse.text()).toBe(200);
+        expect(new URL(previewResponse.url()).searchParams.get("revision")).toBe(String(plan.revision));
+        const matrixDialog = page.getByRole("dialog", { name: "Preview execution matrix", exact: true });
+        const matrixTable = matrixDialog.getByRole("table", { name: "Execution matrix", exact: true });
+        await expect(matrixTable.getByRole("cell", { name: caseVersion.version.id, exact: true })).toBeVisible();
+        await expect(matrixTable.getByRole("cell", { name: runtimeId, exact: true })).toBeVisible();
+        const sizeRead = page.waitForResponse(
+            (r) => new URL(r.url()).searchParams.get("size") === "5" && r.url().includes("/matrix-preview"),
+        );
+        await matrixDialog.getByRole("combobox", { name: "Rows per page", exact: true }).click();
+        await page.getByRole("option", { name: "5", exact: true }).click();
+        expect((await sizeRead).status()).toBe(200);
+        await page.keyboard.press("Escape");
+        await expect(matrixDialog).toHaveCount(0);
+        await expect(matrixButton).toBeFocused();
+        await chooseLanguage(page, "zh");
+        await page.getByRole("button", { name: "预览执行矩阵", exact: true }).click();
+        const narrowMatrix = page.getByRole("dialog", { name: "预览执行矩阵", exact: true });
+        await expect(narrowMatrix.getByRole("columnheader", { name: "数据行 Key", exact: true })).toBeVisible();
+        const scrolling = narrowMatrix.getByRole("region", { name: "执行矩阵", exact: true });
+        await scrolling.evaluate((element) => (element.style.maxInlineSize = "32rem"));
+        expect(await scrolling.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+        await expect(narrowMatrix.getByRole("columnheader").first()).toHaveCSS("position", "sticky");
+        await expect(narrowMatrix.getByRole("columnheader").nth(1)).toHaveCSS("position", "sticky");
+        await expect(narrowMatrix.getByRole("columnheader", { name: "兼容设备", exact: true })).toHaveCSS(
+            "position",
+            "static",
+        );
+        await page.keyboard.press("Escape");
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await chooseLanguage(page, "en");
         await row.getByRole("button", { name: "Edit", exact: true }).click();
         const { id, workspaceId, archived, ...body } = plan;
         const concurrent = await page.request.put(base + "/execution-plans/" + id, {
@@ -194,7 +232,7 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         const triggerResponse = await triggered;
         expect(triggerResponse.status(), await triggerResponse.text()).toBe(202);
         const runId: string = (await triggerResponse.json()).data.runId;
-        await acknowledgeOperation(page, "Run enqueued.");
+        await acknowledgeOperation(page, "Run enqueued");
         const triggerStatus = page.getByRole("region", { name: "Trigger status", exact: true });
         await expect(triggerStatus).toContainText("Enqueued · Queued · Managed cloud");
         await page.getByRole("tab", { name: "Service accounts", exact: true }).click();
@@ -202,7 +240,7 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         const accountDialog = page.getByRole("dialog", { name: "Create account", exact: true });
         await accountDialog.getByRole("textbox", { name: "Service account name", exact: true }).fill("GUI scheduler");
         await accountDialog.getByRole("button", { name: "Create account", exact: true }).click();
-        await acknowledgeOperation(page, "Service account created.");
+        await acknowledgeOperation(page, "Service account created");
         await expect(accountDialog).toHaveCount(0);
         await page.getByRole("tab", { name: "Service tokens", exact: true }).click();
         await page.getByRole("button", { name: "Issue token", exact: true }).click();
@@ -214,7 +252,7 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
             .getByRole("dialog", { name: "Issue token", exact: true })
             .getByRole("button", { name: "Issue token", exact: true })
             .click();
-        await acknowledgeOperation(page, "Service token issued.");
+        await acknowledgeOperation(page, "Service token issued");
         const oneTime = page.getByRole("region", { name: "One-time token" });
         await expect(oneTime).toBeVisible();
         const secretLength = await oneTime.locator("output").evaluate((value) => value.textContent?.length ?? 0);
@@ -224,7 +262,7 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         const tokens = page.getByRole("table", { name: "Service tokens", exact: true });
         const token = tokens.getByRole("row").filter({ has: page.getByRole("cell", { name: "Plan execution" }) });
         await token.getByRole("button", { name: "Revoke", exact: true }).click();
-        await acknowledgeOperation(page, "Service token revoked.");
+        await acknowledgeOperation(page, "Service token revoked");
         await expect(token.getByRole("cell", { name: "Revoked", exact: true })).toBeVisible();
         await page.evaluate(() => window.scrollTo(0, 0));
         await page.screenshot({ path: testInfo.outputPath("browser-plan.png") });
@@ -235,7 +273,9 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         await triggerStatus.getByRole("link", { name: "Run report", exact: true }).click();
         const search = page.getByRole("searchbox", { name: "Search run history", exact: true });
         const history = page.getByRole("table", { name: "Run history", exact: true });
-        const run = history.getByRole("row").filter({ has: page.getByRole("button", { name: runId, exact: true }) });
+        const run = history.getByRole("row").filter({
+            has: page.getByRole("button", { name: `View report for run ${runId}`, exact: true }),
+        });
         await expect(run.getByRole("cell", { name: "Managed cloud", exact: true })).toBeVisible();
         await expect(run.getByRole("cell", { name: "Queued", exact: true })).toBeVisible();
         for (const term of ["Managed cloud", "MANAGED_CLOUD"]) {
@@ -247,7 +287,9 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         await expect(localizedSearch).toHaveValue("MANAGED_CLOUD");
         await localizedSearch.fill("受管云端");
         const localizedHistory = page.getByRole("table", { name: "运行历史", exact: true });
-        await expect(localizedHistory.getByRole("button", { name: runId, exact: true })).toBeVisible();
+        await expect(
+            localizedHistory.getByRole("button", { name: `查看运行 ${runId} 的报告`, exact: true }),
+        ).toBeVisible();
         await chooseLanguage(page, "en");
 
         const cancelled = await page.request.post(`${base}/runs/${runId}/cancel`, {
@@ -258,7 +300,7 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         await page.goto("/execution-plans");
         await chooseWorkspace(page, scope.workspaceId);
         await updated.getByRole("button", { name: "Archive", exact: true }).click();
-        await acknowledgeOperation(page, "Execution plan archived.");
+        await acknowledgeOperation(page, "Execution plan archived");
         await expect(updated.getByRole("cell", { name: "Archived", exact: true })).toBeVisible();
         const other = await page.request.post("/api/v1/workspaces", {
             headers: scope.headers,

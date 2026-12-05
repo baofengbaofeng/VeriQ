@@ -9,8 +9,8 @@ from functools import reduce
 from operator import or_
 from typing import TYPE_CHECKING, Any
 
-from django.db.models import Case, CharField, Q, QuerySet, Value, When
-from django.db.models.functions import Cast, Lower
+from django.db.models import Case, CharField, F, Q, QuerySet, Value, When, Window
+from django.db.models.functions import Cast, Lower, RowNumber
 
 from srv.core.problem import Problem
 from srv.execution.services.runs import (
@@ -23,7 +23,7 @@ from srv.execution.services.runs import (
 from srv.transport.pagination import Page
 
 if TYPE_CHECKING:
-    from srv.execution.models import RunRow
+    from srv.execution.models import CaseExecutionRow, RunRow
 
 
 def _label(field: str, labels: dict[str, str], default: str | None = None) -> Lower:
@@ -55,6 +55,52 @@ def get_workspace_run(alias: str, workspace_id: str, run_id: str) -> RunRow:
     if run is None:
         raise Problem(404, "RUN_NOT_FOUND", "Run not found")
     return run
+
+
+def get_workspace_case_execution(
+    alias: str, workspace_id: str, case_execution_id: str
+) -> CaseExecutionRow:
+    """Locate an exact case execution in the already authorized workspace."""
+    from srv.execution.models import CaseExecutionRow
+
+    row = (
+        CaseExecutionRow.objects.using(alias)
+        .filter(
+            workspace_id=workspace_id,
+            business_id=case_execution_id.lower(),
+        )
+        .first()
+    )
+    if row is None:
+        raise Problem(404, "CASE_EXECUTION_NOT_FOUND", "Case execution not found")
+    return row
+
+
+def latest_case_evidence(
+    alias: str, workspace: str, versions: list[str]
+) -> dict[str, dict[str, str]]:
+    """Project the latest observed automated result per exact published version."""
+    from srv.execution.models import CaseExecutionRow
+
+    rows = (
+        CaseExecutionRow.objects.using(alias)
+        .filter(
+            workspace_id=workspace,
+            published_case_version_id__in=versions,
+            has_published_case_version_id=True,
+            has_outcome=True,
+        )
+        .annotate(
+            position=Window(
+                RowNumber(),
+                partition_by=F("published_case_version_id"),
+                order_by=F("id").desc(),
+            )
+        )
+        .filter(position=1)
+        .values_list("published_case_version_id", "run_id", "outcome_value")
+    )
+    return {version: {"id": run_id, "outcome": outcome} for version, run_id, outcome in rows}
 
 
 def list_workspace_runs(

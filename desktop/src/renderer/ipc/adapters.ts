@@ -187,8 +187,23 @@ export class DesktopLocalReports implements ReportAdapter {
      * and screenshot form a limited action set; callers cannot add a path or custom program, nor change an existing
      * Attempt's ownership.
      */
-    nativeArtifact = async (attemptId: string, artifactId: string, action: "save" | "trace" | "preview") =>
-        bridge.artifact({ local: true, runId: this.run(attemptId), attemptId, artifactId, action });
+    nativeArtifact: NonNullable<ReportAdapter["nativeArtifact"]> = async (
+        attemptId,
+        artifactId,
+        action,
+        signal,
+        preferences,
+    ) => {
+        signal?.throwIfAborted();
+        await bridge.artifact({
+            local: true,
+            runId: this.run(attemptId),
+            attemptId,
+            artifactId,
+            action,
+            ...(preferences && { preferences }),
+        });
+    };
     /**
      * Offline subscription re-reads the real report at one-second intervals and stops on terminal state or
      * cancellation; the timer is only a read cadence, not a business completion signal. AbortSignal is checked both

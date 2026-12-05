@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from django.db import models
+from django.db.models.functions import Now
 from srv.accounts.models import EmployeeRow
 from srv.core.models import AttributedRow
 from srv.persistence.optional_values import ABSENT_TIME
@@ -34,6 +35,30 @@ class WorkspaceRow(AttributedRow):
         """
 
         db_table = "veriq_workspaces"
+
+
+class WorkspaceEvidenceSourceRow(AttributedRow):
+    """Store the current evidence source configuration for one workspace."""
+
+    workspace_id: models.CharField[str, str] = models.CharField(max_length=45, unique=True)
+    revision: models.PositiveIntegerField[int, int] = models.PositiveIntegerField(default=1)
+    source_repository_url: models.CharField[str, str] = models.CharField(max_length=512, default="")
+    source_repository_ref: models.CharField[str, str] = models.CharField(max_length=255, default="")
+    knowledge_repository_url: models.CharField[str, str] = models.CharField(
+        max_length=512, default=""
+    )
+    knowledge_repository_ref: models.CharField[str, str] = models.CharField(
+        max_length=255, default=""
+    )
+    log_source_key: models.CharField[str, str] = models.CharField(max_length=100, default="")
+    deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+    updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+
+    class Meta(AttributedRow.Meta):
+        """Bind to the physically scoped workspace evidence source table."""
+
+        db_table = "veriq_workspace_evidence_sources"
 
 
 class MemberRow(AttributedRow):

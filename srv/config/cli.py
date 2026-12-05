@@ -379,10 +379,14 @@ async def _serve_web(db: Database, settings: Settings) -> None:
     """
     from srv.agent.services.agent_tasks import serve_agent_tasks
     from srv.config.asgi import control_server, make_asgi_app
+    from srv.quality.system_log_worker import serve_system_log_worker
 
     application = make_asgi_app(settings, db)
     server = control_server(application, settings.host, settings.port)
-    agent_worker = asyncio.create_task(serve_agent_tasks(db, settings))
+    workers = [
+        asyncio.create_task(serve_agent_tasks(db, settings)),
+        asyncio.create_task(serve_system_log_worker(settings)),
+    ]
     transport = asyncio.create_task(server.serve())
     stop = asyncio.Event()
     shutdown = asyncio.create_task(stop.wait())
@@ -391,19 +395,21 @@ async def _serve_web(db: Database, settings: Settings) -> None:
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, stop.set)
         completed, _ = await asyncio.wait(
-            (shutdown, agent_worker, transport), return_when=asyncio.FIRST_COMPLETED
+            (shutdown, transport, *workers), return_when=asyncio.FIRST_COMPLETED
         )
-        if agent_worker in completed:
-            agent_worker.result()
+        for worker in workers:
+            if worker in completed:
+                worker.result()
         if transport in completed:
             transport.result()
             if not server.started:
                 raise RuntimeError("Django control listener did not start")
     finally:
         server.should_exit = True
-        agent_worker.cancel()
+        for worker in workers:
+            worker.cancel()
         shutdown.cancel()
-        await asyncio.gather(agent_worker, shutdown, return_exceptions=True)
+        await asyncio.gather(*workers, shutdown, return_exceptions=True)
         try:
             await asyncio.gather(transport, return_exceptions=True)
         finally:

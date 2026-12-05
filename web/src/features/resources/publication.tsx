@@ -29,17 +29,23 @@ export const receiptMatchesCandidate = (receipt: Receipt, candidate: ValidationC
     receipt.sourceHash === candidate.sourceHash &&
     receipt.engineVersion === candidate.engineVersion;
 
-export function ValidationState({
-    job,
-    receipt,
-    awaitingReceipt = false,
-    showReceiptDetails = true,
-}: {
-    job: Job;
-    receipt: Receipt | null;
-    awaitingReceipt?: boolean;
-    showReceiptDetails?: boolean;
-}) {
+export function ValidationDiagnostics({ diagnostics }: { diagnostics: Job["diagnostics"] }) {
+    useAppLocale();
+    if (!diagnostics?.length) return null;
+    return (
+        <ul aria-label={tx("Compiler diagnostics")}>
+            {diagnosticRows(diagnostics).map(({ issue, key }) => (
+                <li key={key}>
+                    <code>{issue.code}</code>{" "}
+                    {issue.pathStatus === "EXACT" ? <code>{issue.path || "/"}</code> : tx("Source path withheld")}:{" "}
+                    {issue.message}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+export function ValidationState({ job, receipt }: { job: Job; receipt: Receipt | null }) {
     useAppLocale();
     const { t } = useTranslation(undefined, useEditorTranslationOptions);
     // Show the waiting reason only when the API actually provides one; while server compilation is queued, do not
@@ -53,29 +59,11 @@ export function ValidationState({
     return (
         <section>
             <p role="status">{state.join(" · ")}</p>
-            {job.diagnostics?.length ? (
-                <ul aria-label={tx("Compiler diagnostics")}>
-                    {diagnosticRows(job.diagnostics).map(({ issue, key }) => (
-                        <li key={key}>
-                            <code>{issue.code}</code>{" "}
-                            {issue.pathStatus === "EXACT" ? (
-                                <code>{issue.path || "/"}</code>
-                            ) : (
-                                tx("Source path withheld")
-                            )}
-                            : {issue.message}
-                        </li>
-                    ))}
-                </ul>
-            ) : null}
+            <ValidationDiagnostics diagnostics={job.diagnostics} />
             {job.state === "FINISHED" && !receipt && (
-                <p>
-                    {awaitingReceipt
-                        ? t("checkingValidationReceipt")
-                        : tx("尚无成功校验回执 / No successful validation receipt.")}
-                </p>
+                <p>{tx("尚无成功校验回执 / No successful validation receipt.")}</p>
             )}
-            {receipt && showReceiptDetails && (
+            {receipt && (
                 <p>
                     {receipt.id} · {receipt.engineVersion} · {receipt.sourceHash}
                 </p>

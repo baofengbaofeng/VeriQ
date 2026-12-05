@@ -17,6 +17,8 @@ from srv.transport.pagination import Page
 if TYPE_CHECKING:
     from srv.execution.models import ExecutionPlanRow
 
+MAX_PLAN_REVISION = 2147483646
+
 
 def plan_representation(plan: ExecutionPlanRow) -> dict[str, Any]:
     """Keep the REST execution plan's public ID, revision, and archive state.

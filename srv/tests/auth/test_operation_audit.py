@@ -6,6 +6,7 @@ Does not leak into other workspaces.
 from srv.operations.models import AuditRow
 from srv.persistence.django_orm import orm_alias
 import asyncio
+from datetime import datetime
 from uuid import uuid4
 
 import pytest
@@ -17,9 +18,138 @@ from test_workspace import client, new_member, workspace
 oauth_fixture = test_employee_oauth_http.oauth_fixture
 
 
-async def test_native_audit_operations_share_scope_and_rollback_batch(
-    oauth_deployment, site
-):
+async def test_audit_projects_readable_labels_in_the_recorded_workspace(site):
+    browser, db = site
+    await setup(browser)
+    await login(browser)
+    owner = (await browser.get("/api/v1/account")).json()["data"]
+    scope = await workspace(browser, "audit-labels")
+    foreign = await workspace(browser, "foreign-labels")
+    scope_name = (await browser.get(f"/api/v1/workspaces/{scope}")).json()["data"]["name"]
+    versions = {}
+    for space, key in ((scope, "api_ref"), (foreign, "foreign_ref")):
+        response = await browser.post(
+            f"/api/v1/workspaces/{space}/credentials",
+            json={
+                "secretRef": key,
+                "value": {"token": "synthetic-do-not-project"},
+                "allowedIdentityIds": ["editor"],
+            },
+        )
+        assert response.status_code == 201, response.text
+        versions[space] = response.json()["data"]["versionId"]
+
+    from srv.operations.domain_audit_orm import record_domain_audit
+    from srv.persistence.django_orm import run_orm_transaction
+
+    alias = orm_alias(db.settings)
+    inaccessible = await run_orm_transaction(
+        alias,
+        lambda: record_domain_audit(
+            alias,
+            f"USER:{owner['id']}",
+            "credential.version.created",
+            versions[foreign],
+            actor_id=owner["id"],
+            workspace_id=scope,
+        ),
+    )
+    for path, params in (
+        (f"/api/v1/workspaces/{scope}/audit", {}),
+        ("/api/v1/admin/audit", {"workspaceId": scope}),
+    ):
+        response = await browser.get(path, params={**params, "q": "credential.version.created"})
+        assert response.is_success, response.text
+        assert "synthetic-do-not-project" not in response.text
+        entries = response.json()["data"]["items"]
+        assert len(entries) == 2
+        live = next(row for row in entries if row["targetId"] == versions[scope])
+        assert (live["workspaceName"], live["actorName"], live["targetLabel"]) == (
+            scope_name,
+            owner["displayName"],
+            "api_ref",
+        )
+        orphan = next(row for row in entries if row["id"] == inaccessible)
+        assert orphan["targetId"] == versions[foreign]
+        assert orphan["targetLabel"] is None
+        assert "foreign_ref" not in response.text
+
+
+async def test_audit_options_and_daily_counts_follow_visibility_and_filters(site):
+    from srv.operations.domain_audit_orm import record_domain_audit
+    from srv.persistence.django_orm import run_orm_transaction
+
+    browser, db = site
+    await setup(browser)
+    await login(browser)
+    owner = (await browser.get("/api/v1/account")).json()["data"]
+    scope = await workspace(browser, "audit-options")
+    foreign = await workspace(browser, "unrelated-options")
+    await new_member(browser, scope)
+    denied_actor = await new_member(browser, foreign, email="other-auditor@example.com")
+    alias = orm_alias(db.settings)
+    confirmed = "http.cookie.200.get.audit-trend-demo"
+    await run_orm_transaction(
+        alias,
+        lambda: [
+            record_domain_audit(
+                alias,
+                f"USER:{owner['id']}",
+                action,
+                actor_id=actor,
+                workspace_id=space,
+                occurred_at=datetime(2026, 1, day, 12),
+            )
+            for action, actor, space, day in (
+                (confirmed, owner["id"], scope, 1),
+                (confirmed, owner["id"], scope, 2),
+                (confirmed, owner["id"], foreign, 1),
+                ("http.cookie.403.get.audit-trend-denied", denied_actor, scope, 1),
+            )
+        ],
+    )
+
+    endpoint = f"/api/v1/workspaces/{scope}/audit"
+    options = await browser.get(
+        "/api/v1/admin/audit/options",
+        params={"field": "workspace", "q": "audit-options", "size": 1},
+    )
+    assert options.is_success, options.text
+    assert options.json()["data"]["items"] == [{"id": scope, "name": "Audit-Options"}]
+    actors = await browser.get(
+        endpoint + "/options", params={"field": "actor", "q": owner["displayName"], "size": 1}
+    )
+    assert actors.is_success, actors.text
+    assert actors.json()["data"]["items"][0] == {"id": owner["id"], "name": owner["displayName"]}
+    params = {"field": "actor", "q": denied_actor}
+    assert (await browser.get(endpoint + "/options", params=params)).json()["data"]["total"] == 1
+    async with client(browser, "member@example.com") as member:
+        assert (await member.get(endpoint + "/options", params=params)).json()["data"]["total"] == 0
+        assert (
+            await member.get(f"/api/v1/workspaces/{foreign}/audit/options", params=params)
+        ).status_code == 403
+        assert (await member.get("/api/v1/admin/audit/options", params=params)).status_code == 403
+
+    filters = {
+        "q": "audit-trend-demo",
+        "source": "cookie",
+        "outcome": "success",
+        "actorId": owner["id"],
+        "from": "2026-01-01",
+        "to": "2026-01-03",
+        "size": 1,
+    }
+    page = (await browser.get(endpoint, params=filters)).json()["data"]
+    assert page["total"] == 2 and len(page["items"]) == 1
+    assert page["daily"] == [{"date": "2026-01-01", "count": 1}, {"date": "2026-01-02", "count": 1}]
+    searched = (await browser.get(endpoint, params={**filters, "q": "does-not-match"})).json()[
+        "data"
+    ]
+    assert searched["total"] == 0
+    assert [day["count"] for day in searched["daily"]] == [0, 0]
+
+
+async def test_native_audit_operations_share_scope_and_rollback_batch(oauth_deployment, site):
     """Verify the two audit sources, cross-workspace scope, and whole-batch conflict rollback."""
     pytest.importorskip("MySQLdb")
 
@@ -38,9 +168,7 @@ async def test_native_audit_operations_share_scope_and_rollback_batch(
         "workspaceId": scope,
     }
     endpoint = "/api/v1/audit/ui-events"
-    first = await browser.post(
-        endpoint, json={"accountId": account, "events": [ui_event]}
-    )
+    first = await browser.post(endpoint, json={"accountId": account, "events": [ui_event]})
     assert first.is_success, first.text
     assert first.json()["data"]["accepted"] == [ui_event["id"]]
     conflict = await browser.post(
@@ -63,9 +191,7 @@ async def test_native_audit_operations_share_scope_and_rollback_batch(
         "occurredAt": ui_event["occurredAt"],
     }
     desktop = "/api/v1/audit/desktop-events"
-    assert (
-        await browser.post(desktop, json={"events": [desktop_event]})
-    ).status_code == 401
+    assert (await browser.post(desktop, json={"events": [desktop_event]})).status_code == 401
     receipt = await browser.post(
         desktop,
         json={"events": [desktop_event]},
@@ -86,19 +212,13 @@ async def test_native_audit_operations_share_scope_and_rollback_batch(
     assert page["total"] == 1
     assert page["items"][0]["actorId"] == account
     assert page["daily"] == [{"date": "2026-01-01", "count": 1}]
-    farther = await browser.get(
-        f"/api/v1/workspaces/{scope}/audit", params={**query, "page": 2}
-    )
+    farther = await browser.get(f"/api/v1/workspaces/{scope}/audit", params={**query, "page": 2})
     assert farther.json()["data"]["items"] == []
     assert farther.json()["data"]["total"] == 1
     async with client(browser, "member@example.com") as member:
-        member_view = await member.get(
-            f"/api/v1/workspaces/{scope}/audit", params=query
-        )
+        member_view = await member.get(f"/api/v1/workspaces/{scope}/audit", params=query)
         assert member_view.json()["data"]["total"] == 0
-        assert (
-            await member.get(f"/api/v1/workspaces/{foreign_scope}/audit")
-        ).status_code == 403
+        assert (await member.get(f"/api/v1/workspaces/{foreign_scope}/audit")).status_code == 403
 
     system = await browser.get("/api/v1/admin/audit", params={"source": "desktop"})
     assert system.is_success, system.text
@@ -145,9 +265,7 @@ async def test_authenticated_read_and_denial_are_audited_in_separate_scopes(site
                 for cookie in cookies
             )
         )
-        for response, actor in zip(
-            profiles, (owner_id, member_id, None, None), strict=True
-        ):
+        for response, actor in zip(profiles, (owner_id, member_id, None, None), strict=True):
             assert response.status_code == (200 if actor else 401)
             if actor:
                 assert response.json()["data"]["id"] == actor
@@ -155,18 +273,14 @@ async def test_authenticated_read_and_denial_are_audited_in_separate_scopes(site
             assert (event.actor_id if event.has_actor_id else None) == actor
             assert not event.has_workspace_id
             assert event.action == (
-                "http.cookie.200.get.account"
-                if actor
-                else "http.anonymous.401.get.account"
+                "http.cookie.200.get.account" if actor else "http.anonymous.401.get.account"
             )
         allowed = await member.get(
             f"/api/v1/workspaces/{visible}?private=must-not-be-recorded",
             headers={"X-Audit-Actor": "SYSTEM:FORGED", "X-Audit-Source": "FORGED"},
         )
         denied = await member.get(f"/api/v1/workspaces/{foreign}")
-        own_denied = await member.patch(
-            f"/api/v1/workspaces/{visible}", json={"name": "Denied"}
-        )
+        own_denied = await member.patch(f"/api/v1/workspaces/{visible}", json={"name": "Denied"})
         member_audit = await member.get(
             f"/api/v1/workspaces/{visible}/audit", params={"outcome": "denied"}
         )
@@ -205,24 +319,16 @@ async def test_authenticated_read_and_denial_are_audited_in_separate_scopes(site
         "http.cookie.403.patch.workspace",
     )
 
-    listed = await owner.get(
-        f"/api/v1/workspaces/{visible}/audit", params={"q": "http.cookie.200"}
-    )
-    assert allowed_event.business_id in {
-        row["id"] for row in listed.json()["data"]["items"]
-    }
+    listed = await owner.get(f"/api/v1/workspaces/{visible}/audit", params={"q": "http.cookie.200"})
+    assert allowed_event.business_id in {row["id"] for row in listed.json()["data"]["items"]}
     own_denials = await owner.get(
         f"/api/v1/workspaces/{visible}/audit", params={"outcome": "denied"}
     )
     assert own_denied_event.business_id in {
         row["id"] for row in own_denials.json()["data"]["items"]
     }
-    listed = await owner.get(
-        f"/api/v1/workspaces/{foreign}/audit", params={"q": "http.cookie.403"}
-    )
-    assert denied_event.business_id not in {
-        row["id"] for row in listed.json()["data"]["items"]
-    }
+    listed = await owner.get(f"/api/v1/workspaces/{foreign}/audit", params={"q": "http.cookie.403"})
+    assert denied_event.business_id not in {row["id"] for row in listed.json()["data"]["items"]}
 
 
 async def test_failed_login_keeps_status_and_correlation_without_credentials(site):
@@ -328,9 +434,7 @@ async def test_ui_activity_replay_keeps_identity_and_only_authorized_workspace(s
         changed = await native.post(path, json={"accountId": owner, "events": [event]})
         assert changed.status_code == 409
         for _ in range(2):
-            accepted = await native.post(
-                path, json={"accountId": member, "events": [event]}
-            )
+            accepted = await native.post(path, json={"accountId": member, "events": [event]})
             assert accepted.status_code == 200
             assert accepted.json()["data"]["accepted"] == [event["id"]]
         altered = await native.post(
@@ -353,9 +457,7 @@ async def test_ui_activity_replay_keeps_identity_and_only_authorized_workspace(s
         assert raw.status_code == 400
 
     scoped = (
-        await browser.get(
-            f"/api/v1/workspaces/{allowed}/audit", params={"source": "ui"}
-        )
+        await browser.get(f"/api/v1/workspaces/{allowed}/audit", params={"source": "ui"})
     ).json()["data"]
     assert scoped["total"] == 1
     assert (scoped["items"][0]["actorId"], scoped["items"][0]["action"]) == (
@@ -363,13 +465,9 @@ async def test_ui_activity_replay_keeps_identity_and_only_authorized_workspace(s
         "ui.200.viewResource",
     )
     foreign_scope = (
-        await browser.get(
-            f"/api/v1/workspaces/{foreign}/audit", params={"source": "ui"}
-        )
+        await browser.get(f"/api/v1/workspaces/{foreign}/audit", params={"source": "ui"})
     ).json()["data"]
     assert foreign_scope["total"] == 0
-    system = (await browser.get("/api/v1/admin/audit", params={"source": "ui"})).json()[
-        "data"
-    ]
+    system = (await browser.get("/api/v1/admin/audit", params={"source": "ui"})).json()["data"]
     assert system["total"] == 2
     assert {row["workspaceId"] for row in system["items"]} == {None, allowed}

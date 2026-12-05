@@ -5,6 +5,7 @@ Use local SSE protocol responses and cover the isolation boundaries of different
 
 from functools import partial
 
+import pytest
 from emulator import emulator
 
 from srv.ai.providers import DraftContext, ProviderGateway
@@ -84,6 +85,52 @@ def _claude_events(blocks, *, stop_reason):
         "usage": {"output_tokens": 30},
     }
     yield {"type": "message_stop"}
+
+
+@pytest.mark.parametrize("adapter", ["OPENAI_COMPATIBLE", "ANTHROPIC"])
+async def test_agent_stream_does_not_complete_at_provider_output_limit(adapter):
+    partial_text = "This unfinished reply stops before"
+    if adapter == "ANTHROPIC":
+        events = list(
+            _claude_events(
+                [
+                    (
+                        {"type": "text", "text": ""},
+                        [{"type": "text_delta", "text": partial_text}],
+                    )
+                ],
+                stop_reason="max_tokens",
+            )
+        )
+    else:
+        events = [
+            {
+                "id": "chatcmpl_test",
+                "object": "chat.completion.chunk",
+                "created": 0,
+                "model": "emulator",
+                "choices": [
+                    {"index": 0, "delta": {"content": partial_text}, "finish_reason": "length"}
+                ],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 32, "total_tokens": 42},
+            }
+        ]
+    async with emulator(port=0) as model:
+        model.stream_responses.append(events)
+        received = []
+        gateway = ProviderGateway(
+            {"adapter": adapter, "baseURL": model.base_url, "model": "emulator"}, "emulator-key"
+        )
+        reply = await gateway.generate_agent_stream(
+            DraftContext({}, {}, 32),
+            [],
+            partial(_collect, received),
+            None,
+            _noop_tool,
+        )
+        assert received == [partial_text]
+        assert reply.output is None and reply.error_code == "AI_INCOMPLETE_OUTPUT"
+        assert reply.output_tokens == (30 if adapter == "ANTHROPIC" else 32)
 
 
 async def test_claude_only_emits_opted_in_summary_and_keeps_signed_tool_continuity():

@@ -3,6 +3,7 @@
  * signed-in identity; after the account unmounts, stale results are ignored, and workspace switching does not
  * interrupt the request.
  */
+import { DialogActions } from "@veriq/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import icons from "../../styles/admin-icons.svg?no-inline";
@@ -99,14 +100,14 @@ export function WorkspaceControls({ visible }: { visible: boolean }) {
                     <Field htmlFor="workspace-name" label={tx("Name")} hint={tx("Workspace name guidance")} required>
                         <Input id="workspace-name" name="name" required maxLength={160} />
                     </Field>
-                    <div className="vq-workspace-form-actions">
+                    <DialogActions>
                         <Button size="regular" tone="secondary" disabled={busy} onClick={() => setOpen(false)}>
                             {tx("Cancel")}
                         </Button>
                         <Button type="submit" size="regular" disabled={busy}>
                             {tx("Create Workspace")}
                         </Button>
-                    </div>
+                    </DialogActions>
                 </form>
             </FormDialog>
         </>

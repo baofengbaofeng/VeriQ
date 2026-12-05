@@ -11,6 +11,7 @@ import { tx } from "../../i18n/locale";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import type { Workspace } from "../workspaces/adapters";
 import { Button, Field } from "../../components";
+import { IconButton } from "../../components/Button";
 import { ProviderCombobox } from "./ProviderCombobox";
 import type { AiAdapter } from "../ai/adapters";
 import { agentErrorCode, agentWorkspaceReadDenied, type AgentSchemas, type CloudAgentAdapter } from "./adapters";
@@ -326,9 +327,8 @@ function AgentModelControlsView({
  */
 function ModelSettingsTrigger({ disabled, onClick }: { disabled: boolean; onClick?: () => void }) {
     return (
-        <button
-            type="button"
-            className="vq-sheet-size-toggle"
+        <IconButton
+            tone="ghost"
             aria-label={tx("Model settings")}
             title={tx("Model settings")}
             disabled={disabled}
@@ -337,6 +337,6 @@ function ModelSettingsTrigger({ disabled, onClick }: { disabled: boolean; onClic
             <svg aria-hidden="true" width="16" height="16">
                 <use href={`${icons}#settings`} />
             </svg>
-        </button>
+        </IconButton>
     );
 }

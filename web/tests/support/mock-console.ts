@@ -1,0 +1,35 @@
+import type { Page } from "@playwright/test";
+
+export const workspace = {
+    id: "11111111-1111-4111-8111-111111111111",
+    key: "example",
+    name: "Example workspace",
+    role: "OWNER",
+    archived: false,
+    createdAt: "2026-01-01T00:00:00Z",
+};
+export const user = {
+    id: "22222222-2222-4222-8222-222222222222",
+    email: "owner@example.com",
+    displayName: "Owner",
+    systemAdmin: true,
+    disabled: false,
+};
+export const pageData = (items: unknown[] = []) => ({ items, page: 1, size: 25, total: items.length, totalPages: 1 });
+export async function consoleFixture(page: Page, language = "en", role = "OWNER") {
+    await page.addInitScript((language) => localStorage.setItem("veriq.language", language), language);
+    await page.route("**/api/v1/**", async (route) => {
+        const path = new URL(route.request().url()).pathname.replace("/api/v1", "");
+        const selected = { ...workspace, role };
+        let data: unknown = pageData();
+        if (path === "/setup") data = { initialized: true };
+        else if (path === "/auth/session") data = { csrfToken: "fixture" };
+        else if (path === "/account") data = user;
+        else if (path === "/workspaces") data = pageData([selected]);
+        else if (path === "/workspaces/" + workspace.id) data = selected;
+        else if (path === "/notifications/stream") return route.fulfill({ contentType: "text/event-stream", body: "" });
+        else if (path === "/notifications")
+            data = { ...pageData(), unreadCount: 0, readThrough: "2026-01-01T00:00:00Z" };
+        return route.fulfill({ json: { data } });
+    });
+}

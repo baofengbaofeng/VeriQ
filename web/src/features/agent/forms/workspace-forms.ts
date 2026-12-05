@@ -29,7 +29,7 @@ export type WorkspaceFormReference = {
 };
 export type FormLauncher = {
     supports: (card: WorkspaceFormCard) => boolean;
-    open: (reference: WorkspaceFormReference, signal: AbortSignal, onClose: () => void) => void;
+    open: (reference: WorkspaceFormReference, signal: AbortSignal, onClose: () => void, trigger?: HTMLElement) => void;
 };
 
 /**

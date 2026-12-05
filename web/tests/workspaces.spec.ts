@@ -159,7 +159,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await viewer.getByLabel("Display name").fill("Workspace Viewer");
     await viewer.getByLabel("Password").fill("Viewer password 123!");
     await viewer.getByRole("button", { name: "Accept invitation" }).click();
-    await acknowledgeOperation(viewer, "Invitation accepted.");
+    await acknowledgeOperation(viewer, "Invitation accepted");
     await expect(viewer.getByRole("main").locator('p[role="status"]')).toContainText("Invitation accepted");
     await viewer.goto("/login");
     await expect(viewer.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
@@ -214,12 +214,9 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await expect(editMember.locator("svg")).toBeVisible();
     await expect(removeMember.locator("svg")).toBeVisible();
     await expect(member.locator("td").last()).toHaveCSS("text-align", "end");
-    const actionsLabel = page
-        .getByRole("table", { name: "Members", exact: true })
-        .locator(".vq-workspace-member-actions-label");
-    const [actionsLabelBox, editMemberBox] = await Promise.all([actionsLabel.boundingBox(), editMember.boundingBox()]);
-    if (!actionsLabelBox || !editMemberBox) throw new Error("Member action heading and buttons must be visible");
-    expect(Math.abs(actionsLabelBox.x - editMemberBox.x)).toBeLessThanOrEqual(1);
+    await expect(
+        page.getByRole("table", { name: "Members", exact: true }).getByRole("columnheader", { name: "Actions" }),
+    ).toHaveText("");
     await member.getByRole("button", { name: "Edit membership", exact: true }).click();
     const membership = page.getByRole("dialog", { name: "Edit membership", exact: true });
     await membership.getByRole("combobox", { name: "Role", exact: true }).click();
@@ -352,7 +349,7 @@ test("real Workspace selection, invitation acceptance and member permissions", a
     await existingPage.getByRole("textbox", { name: "Email" }).fill("existing-workspace@example.com");
     await existingPage.getByLabel("Password").fill("Existing password 123!");
     await existingPage.getByRole("button", { name: "Accept invitation" }).click();
-    await acknowledgeOperation(existingPage, "Invitation accepted.");
+    await acknowledgeOperation(existingPage, "Invitation accepted");
     const invitationResult = existingPage.getByRole("main").locator('p[role="status"]');
     await expect(invitationResult).toContainText("Invitation accepted");
     const settingsLink = invitationResult.getByRole("link", {

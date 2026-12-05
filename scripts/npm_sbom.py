@@ -88,11 +88,21 @@ def npm_sbom(
                 ),
             )
             components[key] = component
-            notice_dir = destination / "licenses" / key.replace("/", "-").replace("@", "_")
+            notice_dir = (
+                destination / "licenses" / key.replace("/", "-").replace("@", "_")
+            )
             notice_dir.mkdir(parents=True)
             for path in directory.iterdir():
                 if path.is_file() and path.name.upper().startswith(
-                    ("LICENSE", "LICENCE", "COPYING", "NOTICE", "COPYRIGHT", "README")
+                    (
+                        "LICENSE",
+                        "LICENCE",
+                        "COPYING",
+                        "NOTICE",
+                        "COPYRIGHT",
+                        "README",
+                        "THIRDPARTYNOTICES",
+                    )
                 ):
                     shutil.copy2(path, notice_dir / path.name)
             (notice_dir / "metadata.json").write_text(
@@ -104,7 +114,9 @@ def npm_sbom(
                 encoding="utf-8",
             )
         dependencies = [visit(child) for child in node.get("dependencies", {}).values()]
-        edges.setdefault(key, set()).update(str(child.bom_ref) for child in dependencies)
+        edges.setdefault(key, set()).update(
+            str(child.bom_ref) for child in dependencies
+        )
         return components[key]
 
     main = visit(tree[0])

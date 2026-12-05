@@ -1,5 +1,6 @@
+import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button } from "@veriq/ui";
+import { DialogActions, Button } from "@veriq/ui";
 import {
     accepts,
     validateSchema,
@@ -10,12 +11,18 @@ import {
     type JsonValue,
 } from "@veriq/contracts";
 import { Select, SelectItem } from "../../../components/Select";
-import { Button as ActionButton } from "../../../components/Button";
+import { Button as ActionButton, IconButton } from "../../../components/Button";
 import { Field } from "../../../components/Field";
 import { FormDialog } from "../../../components/FormDialog";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { tx, useAppLocale } from "../../../i18n/locale";
-import { DataTable, type TableExportColumn } from "../../../components/table-view";
+import {
+    TableViewport,
+    Table,
+    TableStateCell,
+    DataTable,
+    type TableExportColumn,
+} from "../../../components/table-view";
 import {
     useTemporaryTable,
     TemporaryTableStatus,
@@ -59,13 +66,12 @@ function DatasetFieldDialog({
     const [field, setField] = useState({ ...editing.field });
     const [pointer, setPointer] = useState(editing.pointer);
     const [unavailable, setUnavailable] = useState(false);
-    const issue = validateSchema("Key", key).length
-        ? tx("Invalid dataset field name")
-        : duplicate(key)
-          ? tx("Duplicate dataset field name")
-          : unavailable
-            ? tx("Dataset field unavailable")
-            : undefined;
+    const [invalidKey, setInvalidKey] = useState(false);
+    const issue = duplicate(key)
+        ? tx("Duplicate dataset field name")
+        : unavailable
+          ? tx("Dataset field unavailable")
+          : undefined;
     return (
         <FormDialog
             open
@@ -80,17 +86,26 @@ function DatasetFieldDialog({
                 onSubmit={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
+                    const invalid = !!validateSchema("Key", key).length;
+                    setInvalidKey(invalid);
+                    if (invalid) return;
                     if (!issue && !apply(key, field, pointer)) setUnavailable(true);
                 }}
             >
-                <Field label={tx("Field name")} required htmlFor={`${id}-name`} hint={tx("Dataset field name format")}>
+                <Field
+                    label={tx("Field name")}
+                    required
+                    htmlFor={`${id}-name`}
+                    hint={tx("Dataset field name format")}
+                    invalid={invalidKey}
+                >
                     <input
                         id={`${id}-name`}
                         value={key}
                         maxLength={160}
                         required
-                        aria-invalid={!!issue}
                         aria-describedby={issue ? `${id}-error` : undefined}
+                        onFocus={() => setInvalidKey(false)}
                         onChange={(event) => {
                             setKey(event.target.value);
                             setUnavailable(false);
@@ -142,14 +157,14 @@ function DatasetFieldDialog({
                         {issue}
                     </p>
                 )}
-                <div className="vq-workspace-form-actions">
+                <DialogActions>
                     <ActionButton tone="secondary" onClick={close}>
                         {tx("Cancel")}
                     </ActionButton>
                     <ActionButton type="submit" disabled={!!issue}>
                         {tx("Apply")}
                     </ActionButton>
-                </div>
+                </DialogActions>
             </form>
         </FormDialog>
     );
@@ -314,11 +329,9 @@ export function DatasetFields({
                                 <code className="vq-dataset-field-name" title={key}>
                                     {key}
                                 </code>
-                                <div className="vq-dataset-field-actions">
-                                    <ActionButton
+                                <RowActions className="vq-dataset-field-actions">
+                                    <IconButton
                                         tone="secondary"
-                                        size="compact"
-                                        className="vq-icon-button"
                                         aria-label={tx("Edit field")}
                                         title={tx("Edit field")}
                                         disabled={readOnly}
@@ -334,11 +347,9 @@ export function DatasetFields({
                                         <svg aria-hidden="true" width="16" height="16">
                                             <use href={`${icons}#edit`} />
                                         </svg>
-                                    </ActionButton>
-                                    <ActionButton
+                                    </IconButton>
+                                    <IconButton
                                         tone="danger"
-                                        size="compact"
-                                        className="vq-icon-button"
                                         aria-label={tx("Remove field")}
                                         title={tx("Remove field")}
                                         disabled={readOnly}
@@ -355,8 +366,8 @@ export function DatasetFields({
                                         >
                                             <path d="M3 4h10M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4" />
                                         </svg>
-                                    </ActionButton>
-                                </div>
+                                    </IconButton>
+                                </RowActions>
                             </div>
                             <div className="vq-dataset-field-metadata">
                                 <code>{field.type}</code>
@@ -389,7 +400,7 @@ export function DatasetFields({
                 <p className="vq-catalog-removal-key">
                     <code>{removal}</code>
                 </p>
-                <div className="vq-workspace-form-actions">
+                <DialogActions>
                     <ActionButton tone="secondary" size="regular" onClick={() => setRemoval(undefined)}>
                         {tx("Cancel")}
                     </ActionButton>
@@ -410,7 +421,7 @@ export function DatasetFields({
                     >
                         {tx("Remove field")}
                     </ActionButton>
-                </div>
+                </DialogActions>
             </FormDialog>
             {editing && !readOnly && (
                 <DatasetFieldDialog
@@ -549,7 +560,7 @@ function DatasetRows({
     const tree = dataset.shape === "TREE";
     const title = tx("数据行 / Dataset rows");
     const exportColumns: TableExportColumn<(typeof indexedRows)[number]>[] = [
-        { label: tx("数据行 key / Row key"), value: ({ row }) => row.key },
+        { label: tx("数据行 Key / Row key"), value: ({ row }) => row.key },
     ];
     if (tree) {
         exportColumns.push(
@@ -568,7 +579,6 @@ function DatasetRows({
     );
     const addRow = (
         <ActionButton
-            size="compact"
             className="vq-dataset-add-action"
             ref={addButton}
             disabled={readOnly || state.busy}
@@ -589,7 +599,7 @@ function DatasetRows({
                     {actions}
                 </div>
             </div>
-            {(state.error || (state.busy && view.rows.length > 0)) && <TemporaryTableStatus state={state} />}
+            {state.error && <TemporaryTableStatus state={state} />}
             <DataTable
                 label={title}
                 view={view}
@@ -597,12 +607,11 @@ function DatasetRows({
                 searchLabel={tx("Search row keys")}
                 pageSizeLabel={tx("Dataset rows per page")}
                 paginationLabel={tx("Dataset row pagination")}
-                allowPageJump={false}
                 exportAllowed={allowTableExport}
                 exportColumns={exportColumns}
             >
-                <div ref={viewport} className="table-scroll vq-dataset-table-scroll">
-                    <table
+                <TableViewport ref={viewport} className="vq-dataset-table-scroll">
+                    <Table
                         className="vq-dataset-table vq-dataset-record-table"
                         aria-label={title}
                         aria-busy={state.busy}
@@ -622,7 +631,7 @@ function DatasetRows({
                         </colgroup>
                         <thead>
                             <tr>
-                                <th scope="col">{tx("数据行 key / Row key")}</th>
+                                <th scope="col">{tx("数据行 Key / Row key")}</th>
                                 {tree && (
                                     <>
                                         <th scope="col">{tx("Parent node")}</th>
@@ -634,16 +643,14 @@ function DatasetRows({
                                         {key}
                                     </th>
                                 ))}
-                                <th scope="col" className="vq-dataset-actions-column">
-                                    <span className="vq-dataset-actions-label">{tx("Actions")}</span>
-                                </th>
+                                <TableActionHeader scope="col" className="vq-dataset-actions-column" />
                             </tr>
                         </thead>
                         <tbody>
                             {state.busy && view.rows.length === 0 && (
                                 <tr>
-                                    <td
-                                        className="vq-table-empty vq-dataset-placeholder-cell"
+                                    <TableStateCell
+                                        className="vq-dataset-placeholder-cell"
                                         colSpan={visibleFields.length + (tree ? 4 : 2)}
                                     >
                                         <span
@@ -653,13 +660,13 @@ function DatasetRows({
                                         >
                                             {tx("正在加载 / Loading…")}
                                         </span>
-                                    </td>
+                                    </TableStateCell>
                                 </tr>
                             )}
                             {!state.busy && !state.error && view.filteredCount === 0 && (
                                 <tr>
-                                    <td
-                                        className="vq-table-empty vq-dataset-placeholder-cell"
+                                    <TableStateCell
+                                        className="vq-dataset-placeholder-cell"
                                         colSpan={visibleFields.length + (tree ? 4 : 2)}
                                     >
                                         <span
@@ -668,7 +675,7 @@ function DatasetRows({
                                         >
                                             {tx(rows.length ? "No matching rows." : "No dataset rows.")}
                                         </span>
-                                    </td>
+                                    </TableStateCell>
                                 </tr>
                             )}
                             {view.rows.map(({ row, index }) => {
@@ -680,7 +687,7 @@ function DatasetRows({
                                     <tr key={ids.keys[index]}>
                                         <td>
                                             <input
-                                                aria-label={tx("数据行 key / Row key")}
+                                                aria-label={tx("数据行 Key / Row key")}
                                                 disabled={readOnly}
                                                 defaultValue={row.key}
                                                 onBlur={(e) => {
@@ -752,11 +759,9 @@ function DatasetRows({
                                                 )}
                                             </td>
                                         ))}
-                                        <td className="vq-dataset-actions-column">
-                                            <ActionButton
+                                        <TableActionCell className="vq-dataset-actions-column">
+                                            <IconButton
                                                 tone="danger"
-                                                size="compact"
-                                                className="vq-icon-button"
                                                 aria-label={tx("Remove row")}
                                                 title={tx("Remove row")}
                                                 disabled={readOnly || state.busy}
@@ -773,14 +778,14 @@ function DatasetRows({
                                                 >
                                                     <path d="M3 4h10M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4" />
                                                 </svg>
-                                            </ActionButton>
-                                        </td>
+                                            </IconButton>
+                                        </TableActionCell>
                                     </tr>
                                 );
                             })}
                         </tbody>
-                    </table>
-                </div>
+                    </Table>
+                </TableViewport>
             </DataTable>
             <FormDialog
                 open={!!removal && !readOnly}
@@ -796,7 +801,7 @@ function DatasetRows({
                 <p className="vq-catalog-removal-key">
                     <code>{removal?.key}</code>
                 </p>
-                <div className="vq-workspace-form-actions">
+                <DialogActions>
                     <ActionButton tone="secondary" size="regular" onClick={() => setRemoval(undefined)}>
                         {tx("Cancel")}
                     </ActionButton>
@@ -813,7 +818,7 @@ function DatasetRows({
                     >
                         {tx("Remove row")}
                     </ActionButton>
-                </div>
+                </DialogActions>
             </FormDialog>
             {adding && !readOnly && (
                 <DatasetRowDrawer
@@ -930,7 +935,7 @@ function DatasetValueCell({
                     null
                 </Button>
             )}
-            <Button tone="secondary" onClick={onClear} aria-label={missing} title={missing}>
+            <Button tone="secondary" onClick={onClear} aria-label={missing} title={missing} data-vq-icon-only="">
                 <span aria-hidden="true">×</span>
             </Button>
         </div>

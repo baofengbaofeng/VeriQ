@@ -13,18 +13,29 @@ from uuid import uuid4
 from django.db.models import QuerySet
 from jsonschema import ValidationError
 
-from srv.accounts.auth.authorization import Permission, WorkspaceScope
+from srv.accounts.auth.authorization import Authorization, Permission, WorkspaceScope
 from srv.accounts.models import EmployeeRow
 from srv.agent.models import AgentHistoryTurnRow, AgentSessionRow
 from srv.agent.services.agent_attachments import ATTACHMENT_PROMPT, read_attachments
 from srv.agent.services.agent_context import UUID_IN_TEXT
 from srv.agent.services.agent_context_orm import build_native_context
+from srv.agent.services.agent_domains import (
+    Domain,
+    ROUTING_SOURCE,
+    requires_evidence_view,
+    route_domains,
+    routing_reference,
+)
 from srv.agent.services.agent_model_orm import resolve_agent_model
 from srv.agent.services.agent_reply_orm import accept_reply, accept_stream, turn_data
 from srv.agent.services.agent_reply_stream import sanitize_stream_reply
-from srv.agent.services.agent_response_policy import REPORT_DETAIL, agent_response_schema
+from srv.agent.services.agent_response_policy import REPORT_ANALYSIS, REPORT_DETAIL, agent_response_schema
 from srv.agent.services.agent_run_operations import format_run_report
-from srv.agent.services.agent_sessions import CONFIRMATION_SOURCE, update_automatic_title
+from srv.agent.services.agent_sessions import (
+    CONFIRMATION_SOURCE,
+    MCP_CONFIRMATION_SOURCE,
+    update_automatic_title,
+)
 from srv.agent.services.agent_tools import sanitize_proposal_output
 from srv.agent.services.agent_turn_queries_orm import expire_turn, visible_form_fields
 from srv.ai.models import AiGenerationRow
@@ -34,13 +45,17 @@ from srv.ai.services.budget import micros, priced
 from srv.ai.services.output_policy import sanitize
 from srv.ai.services.provider_orm import model_provider_key, reserve_model_usage
 from srv.config.settings import Settings
+from srv.core.contracts import canonical_bytes
 from srv.core.problem import Problem
+from srv.execution.services.run_queries_orm import get_workspace_run
+from srv.quality.repair_context import repair_context
+from srv.resources.services.requirement_documents import get_requirement_document
 from srv.notifications.notification_write_orm import record_agent_reply
 from srv.operations.audit_context import audit_actor
 from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc
 from srv.workspaces.models import WorkspaceRow
-from srv.workspaces.services.access_orm import authorize_workspace_member
+from srv.workspaces.services.access_orm import authorize_workspace_member, workspace_actor
 
 
 @dataclass(frozen=True)
@@ -58,6 +73,7 @@ class TurnReservation:
     provider_id: str
     provider_revision: int
     input_bound: int
+    evidence_view: bool
     config: dict[str, Any] = field(repr=False)
     key: str = field(repr=False)
     context: dict[str, Any] = field(repr=False)
@@ -105,6 +121,8 @@ def admit(
     system: str,
     tools: list[dict[str, Any]] | None = None,
     max_rounds: int = 1,
+    *,
+    mcp_origin: bool = False,
 ) -> TurnReservation | dict[str, Any]:
     """The installation transaction rechecks session ownership, idempotent intent, and budget.
 
@@ -115,9 +133,25 @@ def admit(
         alias, employee_id, scope.workspace_id, Permission.EDIT, write=True
     )
     owner = owned_session(alias, scope.workspace_id, employee_id, session_id)
+    domains = route_domains(req) if tools is not None else (Domain.GENERAL,)
+    evidence_view = requires_evidence_view(req, domains)
+    if evidence_view:
+        Authorization.require(workspace_actor(employee_id, workspace), scope, Permission.VIEW)
     if req.get("expectedProposalId"):
         raise Problem(400, "INVALID_REQUEST", "Only a confirmation can target a proposal")
     attachments = read_attachments(req.get("attachments"))
+    document_id = req.get("requirementDocumentId")
+    fingerprint = attachments.fingerprint
+    if document_id:
+        fingerprint = sha256(
+            f"requirement:{document_id.lower()}:{fingerprint or ''}".encode()
+        ).hexdigest()
+    references = routing_reference(req)
+    extra = {
+        field: value for field, value in references.items() if field != "requirementDocumentId"
+    }
+    if extra:
+        fingerprint = sha256(canonical_bytes([fingerprint, extra])).hexdigest()
     actor = audit_actor()
     pending = expire_turn(alias, owner, actor)
     request_id = req["requestId"].lower()
@@ -128,6 +162,10 @@ def admit(
         .first()
     )
     if existing is not None:
+        if not evidence_view and (existing.receipt or {}).get(ROUTING_SOURCE):
+            Authorization.require(
+                workspace_actor(employee_id, workspace), scope, Permission.VIEW
+            )
         recorded_fingerprint = (
             existing.attachment_fingerprint if existing.has_attachment_fingerprint else None
         )
@@ -135,7 +173,7 @@ def admit(
         if (
             existing.text != req["text"]
             or (existing.receipt or {}).get(CONFIRMATION_SOURCE) is not None
-            or recorded_fingerprint != attachments.fingerprint
+            or recorded_fingerprint != fingerprint
             or recorded_delegation != delegation
         ):
             raise Problem(
@@ -152,11 +190,24 @@ def admit(
     attachments.require_vision(config)
     key = model_provider_key(settings, provider)
     context = build_native_context(alias, owner, workspace, req["text"], attachments.materials)
+    if run_id := references.get("runId"):
+        run = get_workspace_run(alias, workspace.business_id, run_id)
+        selected = {"runId": run.business_id, "state": run.state, "outcome": run.outcome}
+        context["runs"] = [
+            selected,
+            *(item for item in context["runs"] if item["runId"] != run.business_id),
+        ]
+    if defect_id := references.get("defectId"):
+        context["defect"] = repair_context(alias, settings, workspace.business_id, defect_id)
+    if document_id:
+        context["requirementDocument"] = get_requirement_document(
+            alias, scope.workspace_id, document_id
+        )
     draft = DraftContext(
         sanitize(context, {key}),
         agent_response_schema(),
         config["maxOutputTokens"],
-        system + ATTACHMENT_PROMPT if attachments.metadata else system,
+        system + ATTACHMENT_PROMPT if attachments.metadata or document_id else system,
         attachments.images,
     )
     bound = (
@@ -186,6 +237,11 @@ def admit(
         reserve=reserve,
         data=data,
     )
+    metadata: dict[str, Any] = {}
+    if references or domains != (Domain.GENERAL,):
+        metadata[ROUTING_SOURCE] = {**references, "domains": list(domains)}
+    if mcp_origin:
+        metadata[MCP_CONFIRMATION_SOURCE] = True
     turn = AgentHistoryTurnRow.objects.using(alias).create(
         business_id=turn_id,
         session_id=owner.business_id,
@@ -193,6 +249,7 @@ def admit(
         text=req["text"],
         created_at=observed,
         status="RUNNING",
+        receipt=metadata or None,
         provider_id=provider.business_id,
         has_provider_id=True,
         provider_revision=provider.revision,
@@ -208,8 +265,8 @@ def admit(
         delegation_mode=delegation,
         has_delegation_mode=True,
         attachments=attachments.public_metadata(key),
-        attachment_fingerprint=attachments.fingerprint or "",
-        has_attachment_fingerprint=attachments.fingerprint is not None,
+        attachment_fingerprint=fingerprint or "",
+        has_attachment_fingerprint=fingerprint is not None,
         created_by=actor,
         updated_by=actor,
     )
@@ -229,6 +286,7 @@ def admit(
         provider.business_id,
         provider.revision,
         input_bound,
+        evidence_view,
         config,
         key,
         context,
@@ -292,6 +350,8 @@ def require_active_attempt(
     """
     if not _attempts(alias, reserved).filter(status="RUNNING").exists():
         raise Problem(409, "AGENT_ATTEMPT_CHANGED", "Conversation attempt is no longer active")
+    if reserved.evidence_view:
+        authorize_workspace_member(alias, reserved.employee_id, scope.workspace_id, Permission.VIEW)
     _require_provider(alias, settings, scope, reserved)
 
 
@@ -313,6 +373,7 @@ def _accept_stream(
         report
         and not stream.get("proposal")
         and REPORT_DETAIL.search(turn.text)
+        and not REPORT_ANALYSIS.search(turn.text)
         and report.get("runId") == stream.get("relatedRunId")
         and (not requested or {rid.lower() for rid in requested} == {report["runId"]})
     ):
@@ -379,6 +440,10 @@ def finish(
             workspace = authorize_workspace_member(
                 alias, employee.business_id, scope.workspace_id, Permission.EDIT, write=True
             )
+            if reserved.evidence_view:
+                Authorization.require(
+                    workspace_actor(employee.business_id, workspace), scope, Permission.VIEW
+                )
             owner = owned_session(alias, scope.workspace_id, employee.business_id, turn.session_id)
         except Problem as problem:
             denied = problem

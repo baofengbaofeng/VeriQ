@@ -35,6 +35,11 @@ REPORT_DETAIL = re.compile(
     r"|失败原因|诊断|断言|尝试|证据|门禁",
     re.I,
 )
+REPORT_ANALYSIS = re.compile(
+    r"\b(?:suggest|recommend|explain why)\b|\b(?:what to investigate|evidence gaps?)\b"
+    r"|(?:给出|提出|提供|列出).{0,12}(?:建议|假设|排查项)|(?:尚不能|无法)判断",
+    re.I,
+)
 RUN_REQUEST = re.compile(
     r"^(?:please\s+)?(?:run|rerun|launch|start|trigger|execute|cancel)\s+"
     r"(?!(?:[0-9a-f-]{36}\s+)?(?:status|progress|results?|reports?)\b)"

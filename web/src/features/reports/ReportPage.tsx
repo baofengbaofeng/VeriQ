@@ -1,3 +1,5 @@
+import { StatusTag } from "../../components/StatusTag";
+import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useCollectionPage, CollectionControls } from "../../components/collection-page";
 /**
  * Report page: lists Runs per Workspace, and once selected loads the report, timeline, evidence, and audit. After
@@ -17,17 +19,23 @@ import {
     type SetStateAction,
 } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { traceViewerPreferences } from "@veriq/ui/trace-viewer";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Auth } from "../accounts/auth-context";
 import { useUiAudit } from "../audit/audit-context";
-import { Button } from "../../components/Button";
+import { agentShortcutPath } from "../agent/domain-shortcut";
+import { IconButton, Button } from "../../components/Button";
+import { Sheet } from "../../components/Sheet";
+import { DetailTable } from "../../components/DetailTable";
 import { useOperationFeedback } from "../../components/operation-feedback";
 import { Panel } from "../../components/ui";
-import { DataTable } from "../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
+import { TableFilters } from "../../components/TableFilters";
+import icons from "../../styles/admin-icons.svg?no-inline";
 import {
     CloudReportAdapter,
     reportAuthentication,
@@ -38,6 +46,9 @@ import {
     type ReportEvent,
 } from "./adapters";
 import { reportI18n } from "./i18n";
+import { ReportDiagnostics } from "./ReportDiagnostics";
+import { ReportSystemLogs } from "./ReportSystemLogs";
+import { TraceReplay } from "./TraceReplay";
 import { OperationAudit } from "../audit/OperationAudit";
 import "./reports.css";
 const useLabels = () => useTranslation("reports", { i18n: reportI18n }).t;
@@ -49,6 +60,16 @@ const object = (value: unknown): Record<string, unknown> =>
 // and preserve unknown technical values verbatim.
 const reportCode = (t: ReturnType<typeof useLabels>, group: string, value: unknown, fallback: string) =>
     typeof value === "string" ? t(`${group}.${value}`, { defaultValue: value }) : fallback;
+const runOutcomeTones = {
+    PASSED: "success",
+    FAILED: "danger",
+    ERROR: "danger",
+    UNSTABLE: "warning",
+    CANCELLED: "neutral",
+    INCOMPLETE: "warning",
+    SKIPPED: "neutral",
+} as const;
+const runOutcomes = Object.keys(runOutcomeTones) as (keyof typeof runOutcomeTones)[];
 /**
  * Report history follows the top-bar space, and a run ID from the link is handed only to a target with confirmed
  * authorization; changing identity, space, or run rebuilds the view.
@@ -78,7 +99,25 @@ export function ReportPage({
                     signal={signal}
                     rawEvidenceAllowed={hasWorkspacePermission(workspace, "manage_environment")}
                     allowTableExport={canExportWorkspaceTable(workspace)}
+                    filterRunOutcomes={!adapter.readOnly}
                     auditAllowed={hasWorkspacePermission(workspace, "read_audit")}
+                    evidenceWorkspaceId={
+                        !reportAdapter && hasWorkspacePermission(workspace, "view") ? workspace.id : undefined
+                    }
+                    canCollectSystemLogs={!workspace.archived && hasWorkspacePermission(workspace, "execute")}
+                    canAskAgent={
+                        !workspace.archived &&
+                        hasWorkspacePermission(workspace, "edit") &&
+                        hasWorkspacePermission(workspace, "execute")
+                    }
+                    defectWorkspaceId={
+                        !adapter.readOnly &&
+                        !reportAdapter &&
+                        !workspace.archived &&
+                        hasWorkspacePermission(workspace, "edit")
+                            ? workspace.id
+                            : undefined
+                    }
                     auditHref={
                         !initialAuditOpen && workspace.permissions && hasWorkspacePermission(workspace, "read_audit")
                             ? `/reports/audit?workspaceId=${encodeURIComponent(workspace.id)}`
@@ -100,9 +139,14 @@ export function ReportWorkspaceView({
     signal,
     rawEvidenceAllowed = false,
     allowTableExport = false,
+    filterRunOutcomes = false,
     auditAllowed = true,
     auditHref,
     operationAudit,
+    evidenceWorkspaceId,
+    canCollectSystemLogs = false,
+    canAskAgent = false,
+    defectWorkspaceId,
 }: {
     initialRunId?: string;
     initialAuditOpen?: boolean;
@@ -110,18 +154,24 @@ export function ReportWorkspaceView({
     signal?: AbortSignal;
     rawEvidenceAllowed?: boolean;
     allowTableExport?: boolean;
+    filterRunOutcomes?: boolean;
     auditAllowed?: boolean;
     auditHref?: string;
     operationAudit?: { identity: string; workspaceId: string };
+    evidenceWorkspaceId?: string;
+    canCollectSystemLogs?: boolean;
+    canAskAgent?: boolean;
+    defectWorkspaceId?: string;
 }) {
     const { language } = useAppLocale();
     const recordAudit = useUiAudit();
     const t = useLabels(),
-        [selected, setSelected] = useState(initialRunId);
+        [selected, setSelected] = useState(initialRunId),
+        [outcome, setOutcome] = useState<(typeof runOutcomes)[number]>();
     const runs = useCollectionPage({
-        queryKey: ["workspace", "reports", adapter],
+        queryKey: ["workspace", "reports", adapter, outcome],
         queryFn: ({ pageParam, signal: querySignal }) =>
-            adapter.list(pageParam, signal ? AbortSignal.any([signal, querySignal]) : querySignal),
+            adapter.list({ ...pageParam, outcome }, signal ? AbortSignal.any([signal, querySignal]) : querySignal),
     });
     const auditPanel = auditAllowed && !adapter.readOnly && (
         <WorkspaceAudit
@@ -133,6 +183,10 @@ export function ReportWorkspaceView({
         />
     );
     const runView = { ...runs.view, rows: runs.data?.items ?? [] };
+    const reset = () => {
+        setOutcome(undefined);
+        runView.setSearch("");
+    };
     const formatDate = (value: string) => new Date(value).toLocaleString(language, { timeZone: "Asia/Shanghai" });
     return (
         <div className="veriq-reports">
@@ -141,15 +195,10 @@ export function ReportWorkspaceView({
             {runs.error && (
                 <div>
                     <p role="alert">{runs.error.message}</p>
-                    <Button size="compact" tone="secondary" onClick={() => void runs.refetch()}>
+                    <Button tone="secondary" onClick={() => void runs.refetch()}>
                         {t("retry")}
                     </Button>
                 </div>
-            )}
-            {runs.isPending && (
-                <p role="status" className="vq-table-loading">
-                    {t("loading")}
-                </p>
             )}
             {!runs.isError && (
                 <DataTable
@@ -158,6 +207,31 @@ export function ReportWorkspaceView({
                     searchLabel={t("runSearch")}
                     paginationLabel={t("history")}
                     busy={runs.isFetching || runs.isError}
+                    beforeDownload={
+                        filterRunOutcomes ? (
+                            <TableFilters
+                                filters={[
+                                    {
+                                        label: t("runOutcome"),
+                                        value: outcome ?? "",
+                                        choices: [
+                                            ["", tx("Table show all")],
+                                            ...runOutcomes.map(
+                                                (value) => [value, tx(`Run outcome: ${value}`)] as const,
+                                            ),
+                                        ],
+                                        onChange: (value) =>
+                                            setOutcome(runOutcomes.find((candidate) => candidate === value)),
+                                    },
+                                ]}
+                                onReset={reset}
+                            />
+                        ) : (
+                            <Button size="regular" tone="secondary" onClick={reset}>
+                                {tx("Table show all")}
+                            </Button>
+                        )
+                    }
                     exportAllowed={allowTableExport}
                     exportColumns={[
                         { label: t("runId"), value: ({ id }) => id },
@@ -171,14 +245,15 @@ export function ReportWorkspaceView({
                     ]}
                 >
                     {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep independent horizontal scroll. */}
-                    <section className="table-scroll" aria-label={t("history")} tabIndex={0}>
-                        <table className="report-history-table" aria-label={t("history")}>
+                    <TableViewport as="section" aria-label={t("history")} tabIndex={0}>
+                        <Table className="report-history-table" aria-label={t("history")}>
                             <colgroup>
                                 <col className="report-history-id" />
                                 <col className="report-history-time" />
                                 <col className="report-history-source" />
                                 <col className="report-history-status" />
-                                <col className="report-history-outcome" />
+                                <col />
+                                <col className="report-history-action" />
                             </colgroup>
                             <thead>
                                 <tr>
@@ -187,42 +262,57 @@ export function ReportWorkspaceView({
                                     <th scope="col">{t("runSource")}</th>
                                     <th scope="col">{tx("Status")}</th>
                                     <th scope="col">{t("runOutcome")}</th>
+                                    <TableActionHeader scope="col" className="report-history-action" />
                                 </tr>
                             </thead>
-                            <tbody>
-                                {runView.filteredCount === 0 && (
+                            <TableBody
+                                columns={6}
+                                loading={runs.isFetching && !runView.rows.length}
+                                loadingLabel={t("loading")}
+                            >
+                                {!runView.rows.length && (
                                     <tr>
-                                        <td className="vq-table-empty" colSpan={5}>
-                                            {t(runs.data?.total ? "runNoMatches" : "empty")}
-                                        </td>
+                                        <TableStateCell colSpan={6}>
+                                            {t(outcome || runs.data?.total ? "runNoMatches" : "empty")}
+                                        </TableStateCell>
                                     </tr>
                                 )}
                                 {runView.rows.map((run) => (
                                     <tr key={run.id}>
+                                        <td className="report-run-id">{run.id}</td>
                                         <td>
-                                            <Button
-                                                size="compact"
+                                            <time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>
+                                        </td>
+                                        <td>{tx(`Run source: ${run.source}`)}</td>
+                                        <td>
+                                            <StatusTag>{tx(`Run state: ${run.state}`)}</StatusTag>
+                                        </td>
+                                        <td>
+                                            <StatusTag tone={run.outcome ? runOutcomeTones[run.outcome] : "neutral"}>
+                                                {run.outcome ? tx(`Run outcome: ${run.outcome}`) : tx("Pending")}
+                                            </StatusTag>
+                                        </td>
+                                        <TableActionCell className="report-history-action">
+                                            <IconButton
                                                 tone="secondary"
+                                                aria-label={t("viewRun", { id: run.id })}
+                                                title={t("viewRunAction")}
                                                 aria-pressed={selected === run.id}
                                                 onClick={() => {
                                                     setSelected(run.id);
                                                     recordAudit("viewRunReport");
                                                 }}
                                             >
-                                                {run.id}
-                                            </Button>
-                                        </td>
-                                        <td>
-                                            <time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>
-                                        </td>
-                                        <td>{tx(`Run source: ${run.source}`)}</td>
-                                        <td>{tx(`Run state: ${run.state}`)}</td>
-                                        <td>{run.outcome ? tx(`Run outcome: ${run.outcome}`) : tx("Pending")}</td>
+                                                <svg aria-hidden="true" width="16" height="16">
+                                                    <use href={`${icons}#view`} />
+                                                </svg>
+                                            </IconButton>
+                                        </TableActionCell>
                                     </tr>
                                 ))}
-                            </tbody>
-                        </table>
-                    </section>
+                            </TableBody>
+                        </Table>
+                    </TableViewport>
                 </DataTable>
             )}
             {selected ? (
@@ -232,6 +322,10 @@ export function ReportWorkspaceView({
                     runId={selected}
                     signal={signal}
                     rawEvidenceAllowed={rawEvidenceAllowed}
+                    evidenceWorkspaceId={evidenceWorkspaceId}
+                    canCollectSystemLogs={canCollectSystemLogs}
+                    canAskAgent={canAskAgent}
+                    defectWorkspaceId={defectWorkspaceId}
                 />
             ) : (
                 <p>{t("select")}</p>
@@ -282,12 +376,7 @@ function WorkspaceAudit({
             {audit.error && (
                 <>
                     <p role="alert">{audit.error.message}</p>
-                    <Button
-                        tone="secondary"
-                        size="compact"
-                        disabled={audit.isFetching}
-                        onClick={() => void audit.refetch()}
-                    >
+                    <Button tone="secondary" disabled={audit.isFetching} onClick={() => void audit.refetch()}>
                         {t("reloadAudit")}
                     </Button>
                 </>
@@ -321,11 +410,19 @@ export function ReportView({
     runId,
     signal,
     rawEvidenceAllowed = false,
+    evidenceWorkspaceId,
+    canCollectSystemLogs = false,
+    canAskAgent = false,
+    defectWorkspaceId,
 }: {
     adapter: ReportAdapter;
     runId: string;
     signal?: AbortSignal;
     rawEvidenceAllowed?: boolean;
+    evidenceWorkspaceId?: string;
+    canCollectSystemLogs?: boolean;
+    canAskAgent?: boolean;
+    defectWorkspaceId?: string;
 }) {
     useAppLocale();
     const t = useLabels(),
@@ -334,6 +431,7 @@ export function ReportView({
         [attemptId, setAttempt] = useState(""),
         [generation, setGeneration] = useState(0),
         [restart, setRestart] = useState(0);
+    const caseList = useRef<HTMLElement>(null);
     const cases = useCollectionPage({
         queryKey: ["workspace", "report-cases", adapter, runId],
         queryFn: ({ pageParam, signal: qs }) =>
@@ -371,13 +469,37 @@ export function ReportView({
                 <div>
                     <p role={error ? "alert" : "status"}>{error ? tx(error) : t("loading")}</p>
                     {error && (
-                        <Button size="compact" tone="secondary" onClick={retry}>
+                        <Button tone="secondary" onClick={retry}>
                             {t("retry")}
                         </Button>
                     )}
                 </div>
             </>
         );
+    const caseResults = (
+        <>
+            {cases.data?.items.map((c) => (
+                <CaseCard
+                    key={c.id}
+                    value={c}
+                    runId={runId}
+                    adapter={adapter}
+                    choose={setAttempt}
+                    defectWorkspaceId={
+                        report.run.triggerKind !== "DEBUG" && report.run.source !== "OFFLINE_IMPORT"
+                            ? defectWorkspaceId
+                            : undefined
+                    }
+                />
+            ))}
+            <CollectionControls label={t("cases")} view={cases.view} busy={cases.isFetching} />
+            {cases.error && (
+                <button type="button" onClick={() => void cases.refetch()}>
+                    {t("retry")}
+                </button>
+            )}
+        </>
+    );
     return (
         <>
             {subscription}
@@ -400,14 +522,37 @@ export function ReportView({
                         `${t("retryPass")}: ${report.statistics.retryPassCount} · ${t("infra")}: ` +
                         `${report.statistics.infrastructureErrorCount}`}
                 </p>
-                {cases.data?.items.map((c) => (
-                    <CaseCard key={c.id} value={c} runId={runId} adapter={adapter} choose={setAttempt} />
-                ))}
-                <CollectionControls label={t("cases")} view={cases.view} busy={cases.isFetching} />
-                {cases.error && (
-                    <button type="button" onClick={() => void cases.refetch()}>
-                        {t("retry")}
-                    </button>
+                {evidenceWorkspaceId && canAskAgent && (
+                    <Link to={agentShortcutPath(evidenceWorkspaceId, { domain: "EXECUTION_REPORT", runId })}>
+                        {tx("Analyze report with Agent")}
+                    </Link>
+                )}
+                {evidenceWorkspaceId && (
+                    <>
+                        <ReportDiagnostics
+                            workspaceId={evidenceWorkspaceId}
+                            runId={runId}
+                            signal={signal}
+                            generation={generation}
+                            onSelectCase={(id) => {
+                                cases.view.setSearch(id);
+                                caseList.current?.focus();
+                            }}
+                        />
+                        <ReportSystemLogs
+                            workspaceId={evidenceWorkspaceId}
+                            runId={runId}
+                            signal={signal}
+                            canCollect={canCollectSystemLogs && report.run.source !== "OFFLINE_IMPORT"}
+                        />
+                    </>
+                )}
+                {evidenceWorkspaceId ? (
+                    <section ref={caseList} tabIndex={-1} aria-label={t("cases")}>
+                        {caseResults}
+                    </section>
+                ) : (
+                    caseResults
                 )}
                 <details>
                     <summary>{t("technical")}</summary>
@@ -493,11 +638,13 @@ function CaseCard({
     adapter,
     runId,
     choose,
+    defectWorkspaceId,
 }: {
     value: RunReport["cases"][number];
     adapter: ReportAdapter;
     runId: string;
     choose: (id: string) => void;
+    defectWorkspaceId?: string;
 }) {
     useAppLocale();
     const t = useLabels();
@@ -515,6 +662,16 @@ function CaseCard({
                     : t("labelsAbsent")}{" "}
                 · {reportCode(t, "status", value.outcome ?? value.state, t("unknown"))}
             </h3>
+            {defectWorkspaceId && (value.outcome === "FAILED" || value.outcome === "ERROR") && (
+                <Link
+                    to={`/quality/test-defects?${new URLSearchParams({
+                        workspaceId: defectWorkspaceId,
+                        caseExecutionId: value.id,
+                    })}`}
+                >
+                    {tx("Report defect")}
+                </Link>
+            )}
             {metadata.error && <p role="alert">{metadata.error.message}</p>}
             {metadata.data && (
                 <p>
@@ -526,7 +683,7 @@ function CaseCard({
             {!value.attempts.length && <p>{t("noAttempt")}</p>}
             {value.attempts.map((a) => (
                 <article key={a.id}>
-                    <Button size="compact" tone="secondary" onClick={() => choose(a.id)}>
+                    <Button tone="secondary" onClick={() => choose(a.id)}>
                         {t("attempt")} {a.attemptNo} · {reportCode(t, "status", a.outcome ?? a.phase, t("unknown"))}
                     </Button>
                     <p>
@@ -594,19 +751,21 @@ function AttemptDetails({
     signal?: AbortSignal;
     rawEvidenceAllowed: boolean;
 }) {
-    useAppLocale();
+    const { language } = useAppLocale();
     const feedback = useOperationFeedback();
     const t = useLabels(),
         [events, setEvents] = useState<ReportEvent[]>([]),
         [more, setMore] = useState(false),
         [error, setError] = useState(""),
-        [preview, setPreview] = useState("");
+        [preview, setPreview] = useState(""),
+        [selectedTrace, setSelectedTrace] = useState<string>();
     const lifetime = useMemo(() => new AbortController(), []),
         active = useMemo(
             () => (signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal),
             [signal, lifetime],
         );
     const previewUrl = useRef("");
+    const traceTrigger = useRef<HTMLButtonElement | null>(null);
     useEffect(
         () => () => {
             lifetime.abort();
@@ -618,6 +777,23 @@ function AttemptDetails({
         queryKey: ["workspace", "report-artifacts", adapter, attemptId],
         queryFn: ({ pageParam, signal }) => adapter.artifacts(attemptId, pageParam, AbortSignal.any([signal, active])),
     });
+    const trace =
+        rawEvidenceAllowed &&
+        !active.aborted &&
+        artifacts.data?.items.some(
+            (artifact) => artifact.id === selectedTrace && artifact.kind === "TRACE" && artifact.state === "AVAILABLE",
+        )
+            ? selectedTrace
+            : undefined;
+    useEffect(() => {
+        const close = () => setSelectedTrace(undefined);
+        if (active.aborted) close();
+        else active.addEventListener("abort", close, { once: true });
+        return () => active.removeEventListener("abort", close);
+    }, [active]);
+    useEffect(() => {
+        if (!trace) setSelectedTrace(undefined);
+    }, [trace]);
     const refreshArtifacts = artifacts.refetch;
     useEffect(() => {
         if (generation) void refreshArtifacts();
@@ -678,10 +854,17 @@ function AttemptDetails({
                 const url = URL.createObjectURL(blob),
                     link = document.createElement("a");
                 link.href = url;
-                const names = { TRACE: "trace.zip", HTML: "report.html", JUNIT: "junit.xml" };
+                const evidenceName = `evidence-${artifact.id}`;
+                const names = {
+                    TRACE: "trace.zip",
+                    HTML: "report.html",
+                    JUNIT: "junit.xml",
+                    SCREENSHOT: `${evidenceName}.png`,
+                    LOG: `${evidenceName}.log`,
+                };
                 link.download = Object.hasOwn(names, artifact.kind)
                     ? names[artifact.kind as keyof typeof names]
-                    : `evidence-${artifact.id}.${artifact.kind === "SCREENSHOT" ? "png" : "bin"}`;
+                    : `${evidenceName}.bin`;
                 link.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
                 result.complete("success", t("downloadStarted"));
@@ -810,29 +993,32 @@ function AttemptDetails({
                                         {event && !event.valuesAvailable ? (
                                             <p className="vq-table-empty">{t("unavailable")}</p>
                                         ) : (
-                                            <dl className="report-assertion-values">
-                                                <div>
-                                                    <dt>{t("expected")}</dt>
-                                                    <dd>
-                                                        <pre>{event ? shown(p.expected) : t("noResult")}</pre>
-                                                    </dd>
-                                                </div>
-                                                <div>
-                                                    <dt>{t("actual")}</dt>
-                                                    <dd>
-                                                        <pre>
-                                                            {event
-                                                                ? actual.present === false
-                                                                    ? t("missing")
-                                                                    : shown(actual.value)
-                                                                : t("noResult")}
-                                                        </pre>
-                                                        {shown(actual.value).includes(tx("[REDACTED]")) && (
-                                                            <small>{t("withheld")}</small>
-                                                        )}
-                                                    </dd>
-                                                </div>
-                                            </dl>
+                                            <DetailTable
+                                                label={assertion.sourceId}
+                                                fields={[
+                                                    {
+                                                        label: t("expected"),
+                                                        value: <pre>{event ? shown(p.expected) : t("noResult")}</pre>,
+                                                    },
+                                                    {
+                                                        label: t("actual"),
+                                                        value: (
+                                                            <>
+                                                                <pre>
+                                                                    {event
+                                                                        ? actual.present === false
+                                                                            ? t("missing")
+                                                                            : shown(actual.value)
+                                                                        : t("noResult")}
+                                                                </pre>
+                                                                {shown(actual.value).includes(tx("[REDACTED]")) && (
+                                                                    <small>{t("withheld")}</small>
+                                                                )}
+                                                            </>
+                                                        ),
+                                                    },
+                                                ]}
+                                            />
                                         )}
                                     </div>
                                 );
@@ -854,16 +1040,14 @@ function AttemptDetails({
                                                     {observer.id} · {observer.method ?? observer.kind}{" "}
                                                     {observer.path ?? ""}
                                                 </strong>
-                                                <dl>
-                                                    {Object.entries(p)
-                                                        .filter(([k]) => k !== "observerId")
-                                                        .map(([k, v]) => (
-                                                            <div key={k}>
-                                                                <dt>{k}</dt>
-                                                                <dd>{shown(v)}</dd>
-                                                            </div>
-                                                        ))}
-                                                </dl>
+                                                {result && (
+                                                    <DetailTable
+                                                        label={observer.id}
+                                                        fields={Object.entries(p)
+                                                            .filter(([key]) => key !== "observerId")
+                                                            .map(([label, value]) => ({ label, value: shown(value) }))}
+                                                    />
+                                                )}
                                                 {!result && <p>{t("noResult")}</p>}
                                             </div>
                                         );
@@ -875,7 +1059,7 @@ function AttemptDetails({
                 })}
             </ol>
             {more && (
-                <Button size="compact" tone="secondary" onClick={() => void load()}>
+                <Button tone="secondary" onClick={() => void load()}>
                     {t("moreEvents")}
                 </Button>
             )}
@@ -885,9 +1069,6 @@ function AttemptDetails({
             </details>
             <h3>{t("evidence")}</h3>
             <p>{t("rawHelp")}</p>
-            <p>
-                {t("traceHelp")} <code>veriq trace open trace.zip</code>
-            </p>
             {artifacts.error && <p role="alert">{artifacts.error.message}</p>}
             <ul>
                 <CollectionControls label={t("artifacts")} view={artifacts.view} />
@@ -899,28 +1080,34 @@ function AttemptDetails({
                             {reportCode(t, "status", artifact.state, t("unknown"))} · {t("restricted")}{" "}
                             {artifact.state === "AVAILABLE" && rawEvidenceAllowed && (
                                 <>
-                                    <Button size="compact" tone="secondary" onClick={() => saveEvidence(artifact)}>
+                                    <Button tone="secondary" onClick={() => saveEvidence(artifact)}>
                                         {t("download")} {kind}
                                     </Button>
-                                    {artifact.kind === "TRACE" && adapter.nativeArtifact && (
+                                    {artifact.kind === "TRACE" && (
                                         <Button
-                                            size="compact"
                                             tone="secondary"
-                                            onClick={() =>
-                                                void adapter
-                                                    .nativeArtifact?.(attemptId, artifact.id, "trace", active)
-                                                    .catch(evidenceFailed)
-                                            }
+                                            onClick={(event) => {
+                                                if (adapter.nativeArtifact) {
+                                                    void adapter
+                                                        .nativeArtifact(
+                                                            attemptId,
+                                                            artifact.id,
+                                                            "trace",
+                                                            active,
+                                                            traceViewerPreferences(language),
+                                                        )
+                                                        .catch(evidenceFailed);
+                                                } else {
+                                                    traceTrigger.current = event.currentTarget;
+                                                    setSelectedTrace(artifact.id);
+                                                }
+                                            }}
                                         >
                                             {tx("打开 Trace / Open Trace")}
                                         </Button>
                                     )}
                                     {artifact.kind === "SCREENSHOT" && (
-                                        <Button
-                                            size="compact"
-                                            tone="secondary"
-                                            onClick={() => previewScreenshot(artifact)}
-                                        >
+                                        <Button tone="secondary" onClick={() => previewScreenshot(artifact)}>
                                             {t("preview")}
                                         </Button>
                                     )}
@@ -930,6 +1117,27 @@ function AttemptDetails({
                     );
                 })}
             </ul>
+            {!adapter.nativeArtifact && (
+                <Sheet
+                    open={!!trace}
+                    onOpenChange={(open) => {
+                        if (!open) setSelectedTrace(undefined);
+                    }}
+                    title={tx("Playwright Trace Viewer")}
+                    size="full"
+                    fallbackFocus={traceTrigger}
+                >
+                    {trace && (
+                        <TraceReplay
+                            key={trace}
+                            adapter={adapter}
+                            attemptId={attemptId}
+                            artifactId={trace}
+                            signal={active}
+                        />
+                    )}
+                </Sheet>
+            )}
             {preview && <img className="report-screenshot" src={preview} alt={t("previewAlt")} />}
         </section>
     );

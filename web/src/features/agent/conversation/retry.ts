@@ -3,6 +3,7 @@
  * reloads. Storage holds no message body, model configuration, or employee credentials.
  */
 import type { AgentSchemas } from "../adapters";
+import type { AgentContext } from "../domain-shortcut";
 
 type Submission = AgentSchemas["AgentTurnSubmit"];
 
@@ -85,6 +86,7 @@ export async function agentSubmission(
         confirmation: boolean;
         expectedProposalId?: string;
         attachments?: Submission["attachments"];
+        context?: AgentContext | null;
         delegationMode?: Exclude<AgentSchemas["AgentDelegationMode"], "AUTO">;
     },
     signal: AbortSignal,
@@ -93,7 +95,16 @@ export async function agentSubmission(
     // order, and browser storage continues to record only irreversible digests and bound IDs.
     const attachments = intent.attachments?.length ? intent.attachments : undefined;
     const materials = attachments?.map(({ name, mediaType, dataBase64 }) => [name, mediaType, dataBase64]);
-    const encoded = new TextEncoder().encode(materials ? JSON.stringify([text, materials]) : text);
+    const { domain, requirementDocumentId, runId, defectId } = intent.context ?? {};
+    const body =
+        domain || runId || defectId
+            ? JSON.stringify([text, materials ?? [], domain, requirementDocumentId, runId, defectId])
+            : requirementDocumentId
+              ? JSON.stringify([text, materials ?? [], requirementDocumentId])
+              : materials
+                ? JSON.stringify([text, materials])
+                : text;
+    const encoded = new TextEncoder().encode(body);
     const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", encoded));
     const hash = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     const digest = intent.delegationMode ? `${hash}:${intent.delegationMode}` : hash;
@@ -112,6 +123,10 @@ export async function agentSubmission(
         ...(intent.delegationMode ? { delegationMode: intent.delegationMode } : {}),
         ...(target ? { expectedProposalId: target } : {}),
         ...(attachments ? { attachments } : {}),
+        ...(domain ? { domain } : {}),
+        ...(requirementDocumentId ? { requirementDocumentId } : {}),
+        ...(runId ? { runId } : {}),
+        ...(defectId ? { defectId } : {}),
     };
 }
 

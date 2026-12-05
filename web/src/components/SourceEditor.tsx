@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { tx, useAppLocale } from "../../i18n/locale";
+import { tx, useAppLocale } from "../i18n/locale";
 /**
  * Monaco's slim editor entry does not register all feature services up front, yet asynchronous language-mode loading
  * may later enable them; import the official registration set before the first editor is created to prevent
@@ -24,6 +24,10 @@ import "monaco-editor/language/typescript/monaco.contribution";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
+import "./source-editor.css";
+
+const sourceFontSize = 12;
+
 (self as typeof self & { MonacoEnvironment: monaco.Environment }).MonacoEnvironment = {
     getWorker: (_moduleId: string, label: string) =>
         label === "json"
@@ -46,26 +50,6 @@ function useDocumentTheme() {
         observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
         return () => observer.disconnect();
     }, []);
-}
-
-/**
- * Monaco uses the editor font size for cursor and layout measurement. Read the page's font-size variable to update
- * existing instances while preserving the model, cursor position, and undo records.
- */
-function bindEditorFontSize(editor: { updateOptions: (options: { fontSize: number }) => void }, base: number) {
-    const root = document.documentElement;
-    if (!root.hasAttribute("data-veriq-web")) return () => {};
-    let previous = base;
-    const synchronize = () => {
-        const reduction = Number.parseFloat(getComputedStyle(root).getPropertyValue("--vq-font-reduction")) || 0;
-        const fontSize = base - reduction;
-        if (fontSize === previous) return;
-        editor.updateOptions({ fontSize });
-        previous = fontSize;
-    };
-    synchronize();
-    window.addEventListener("resize", synchronize);
-    return () => window.removeEventListener("resize", synchronize);
 }
 
 /**
@@ -108,7 +92,7 @@ function bindSourceTabNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
  * A caller providing bottom actions keeps passing the same layout during editing, so the source host and actions
  * occupy separate areas within the border.
  */
-export function Monaco({
+export function SourceEditor({
     value,
     onChange,
     language = "json",
@@ -145,26 +129,23 @@ export function Monaco({
         const container = host.current;
         if (!container) return;
         const model = monaco.editor.createModel(latestValue.current, language);
-        const fontSize = 13;
         const editor = monaco.editor.create(container, {
+            fontSize: sourceFontSize,
             model,
             readOnly,
             automaticLayout: true,
             minimap: { enabled: false },
             scrollBeyondLastLine: false,
             ariaLabel: tx(label),
-            fontSize,
             tabSize: 2,
             tabFocusMode: automaticTabNavigation,
             wordWrap: "on",
         });
         instance.current = editor;
-        const unbindFontSize = bindEditorFontSize(editor, fontSize);
         const unbindTabNavigation = automaticTabNavigation && !readOnly ? bindSourceTabNavigation(editor) : undefined;
         const subscription = editor.onDidChangeModelContent(() => change.current?.(editor.getValue()));
         return () => {
             unbindTabNavigation?.();
-            unbindFontSize();
             subscription.dispose();
             editor.dispose();
             model.dispose();
@@ -222,7 +203,7 @@ export function Monaco({
  * and horizontal scrolling is linked by default. Makes no network requests; the strings are already loaded by the
  * adapter.
  */
-export function MonacoDiff({ original, modified }: { original: string; modified: string }) {
+export function SourceDiff({ original, modified }: { original: string; modified: string }) {
     useAppLocale();
     useDocumentTheme();
     const localizedLabel = tx("Version difference");
@@ -236,6 +217,7 @@ export function MonacoDiff({ original, modified }: { original: string; modified:
         const left = monaco.editor.createModel(original, "json"),
             right = monaco.editor.createModel(modified, "json");
         const editor = monaco.editor.createDiffEditor(container, {
+            fontSize: sourceFontSize,
             readOnly: true,
             automaticLayout: true,
             renderSideBySide: false,
@@ -245,9 +227,7 @@ export function MonacoDiff({ original, modified }: { original: string; modified:
         });
         instance.current = editor;
         editor.setModel({ original: left, modified: right });
-        const unbindFontSize = bindEditorFontSize(editor, monaco.editor.EditorOptions.fontSize.defaultValue);
         return () => {
-            unbindFontSize();
             editor.dispose();
             left.dispose();
             right.dispose();

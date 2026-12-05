@@ -4,8 +4,63 @@
  * The toolbar and footer wrap naturally in small containers, and actions always stay outside the scroll area, so tools
  * in a drawer do not require horizontal dragging to reach.
  */
+:root {
+    --vq-table-row-height: 48px;
+    --vq-table-row-number-width: 44px;
+}
+
+table > tbody > tr {
+    height: var(--vq-table-row-height);
+}
+
+/* Let the cell surface show through, including while the row is hovered. */
+:root
+    table[data-vq-table]
+    > tbody
+    > tr
+    > :is(td, th)
+    :is(button:where(:not([role]), [role="button"]), a.vq-btn, .vq-icon-link) {
+    background: transparent;
+    filter: none;
+}
+
+:root
+    table[data-vq-table]
+    > tbody
+    > tr
+    > :is(td, th)
+    :is(button:where(:not([role]), [role="button"]), a.vq-btn, .vq-icon-link):hover:where(
+        :not(:disabled, [aria-disabled="true"], [data-disabled])
+    ) {
+    background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+table[data-vq-table] > tbody > tr > :is(td, th) button:where(:not([class], [role])) {
+    color: var(--vq-secondary, var(--vq-brand-text));
+}
+
+:root table[data-vq-table] > tbody > tr > :is(td, th) :is(.vq-primary, .vq-btn-primary, .vq-btn-ghost):is(button, a) {
+    --vq-icon-tone: var(--vq-brand-dark);
+    color: var(--vq-brand-dark);
+}
+
+:root table[data-vq-table] > tbody > tr > :is(td, th) :is(.vq-danger, .vq-btn-danger):is(button, a) {
+    color: var(--vq-icon-danger);
+}
+
+table td.vq-table-empty {
+    text-align: center;
+    vertical-align: middle;
+}
+
+/* Loading can have role=status on the cell itself or an inner live region. */
+:root table td.vq-table-empty,
+:root .vq-table-empty [role="status"],
+:root .vq-table-loading[role="status"] {
+    color: var(--vq-muted, var(--vq-brand-text));
+}
+
 .vq-data-table {
-    --vq-table-control-height: 34px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-inline-size: 0;
@@ -24,7 +79,6 @@
     min-inline-size: 0;
     gap: 8px 12px;
     padding: 10px 12px;
-    font-size: var(--vq-console-text-size, 12px);
 }
 
 .vq-data-table-toolbar {
@@ -48,6 +102,26 @@
     white-space: nowrap;
 }
 
+:root .vq-data-table-size > .vq-select-trigger {
+    border: 0;
+    background-color: transparent;
+}
+
+.vq-data-table-size > .vq-select-trigger:hover {
+    filter: none;
+}
+
+:root .vq-select-content.vq-data-table-size-menu {
+    --vq-select-option-gap: 0px;
+    padding: 4px;
+    border-radius: 6px;
+    background: var(--vq-surface, var(--vq-text-input-background));
+}
+
+:root .vq-select-content.vq-data-table-size-menu .vq-select-item {
+    border-radius: 4px;
+}
+
 .vq-data-table-controls {
     flex-wrap: wrap;
     justify-content: flex-end;
@@ -55,10 +129,8 @@
 }
 
 .vq-data-table .vq-data-table-download {
-    min-block-size: var(--vq-table-control-height);
     margin: 0;
     border-radius: 8px;
-    font-size: inherit;
 }
 
 .vq-data-table .vq-data-table-download {
@@ -67,14 +139,13 @@
     justify-content: center;
     flex: none;
     gap: 6px;
-    padding: 4px 10px;
     border-color: var(--vq-border);
     background-color: var(--vq-surface, var(--vq-text-input-background));
     color: var(--vq-secondary, var(--vq-brand-text));
     white-space: nowrap;
 }
 
-.vq-data-table .vq-data-table-download:hover:where(:not(:disabled, :focus-visible)) {
+.vq-data-table .vq-data-table-download:hover:where(:not(:disabled)) {
     background-color: var(--vq-hover, var(--vq-brand-soft));
 }
 
@@ -87,9 +158,7 @@
     align-items: center;
     min-inline-size: 0;
     max-inline-size: 100%;
-    block-size: var(--vq-table-control-height);
     gap: 8px;
-    padding-inline: 10px;
     border: 1px solid var(--vq-border);
     border-radius: 8px;
     background-color: var(--vq-text-input-background);
@@ -107,7 +176,6 @@
     min-block-size: 0;
     padding: 0;
     border: 0;
-    font-size: inherit;
 }
 
 .vq-data-table-filters {
@@ -120,6 +188,78 @@
     margin: 0;
     border: 0;
     border-radius: 0;
+}
+
+.table-scroll > table {
+    overflow: visible;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.vq-table-row-number {
+    inline-size: var(--vq-table-row-number-width);
+    min-inline-size: var(--vq-table-row-number-width);
+}
+
+table :is(th, td).vq-table-row-number {
+    padding-inline: 4px;
+    text-align: center;
+    vertical-align: middle;
+    font-variant-numeric: tabular-nums;
+}
+
+.table-scroll > table > :is(tbody, tfoot) {
+    --vq-pinned-cell-background: var(--vq-surface, var(--vq-text-input-background));
+    --vq-pinned-cell-layer: 1;
+}
+
+.table-scroll > table > thead {
+    --vq-pinned-cell-background: var(--vq-rail, var(--vq-brand-soft));
+    --vq-pinned-cell-layer: 2;
+}
+
+.table-scroll > table > tbody > tr:hover {
+    --vq-pinned-cell-background: var(--vq-hover, var(--vq-brand-soft));
+}
+
+/* A status row or grouped header that spans columns must stay with its entire span. */
+.table-scroll:where(:not([data-unpinned-columns]))
+    > table
+    > :is(thead, tbody, tfoot)
+    > tr
+    > :is(th, td):where(
+        .vq-table-row-number,
+        .vq-table-row-number + *,
+        table[data-vq-numbered] thead tr:not(:has(> .vq-table-row-number)) > :first-child,
+        .vq-table-action-column:last-child
+    ):where(:not([colspan]), [colspan="1"]) {
+    position: sticky;
+    z-index: var(--vq-pinned-cell-layer);
+    background: var(--vq-pinned-cell-background);
+}
+
+.table-scroll:where(:not([data-unpinned-columns])) > table > :is(thead, tbody, tfoot) > tr > .vq-table-row-number {
+    inset-inline-start: 0;
+}
+
+.table-scroll:where(:not([data-unpinned-columns]))
+    > table
+    > :is(thead, tbody, tfoot)
+    > tr
+    > :is(th, td):where(
+        .vq-table-row-number + *,
+        table[data-vq-numbered] thead tr:not(:has(> .vq-table-row-number)) > :first-child
+    ):where(:not([colspan]), [colspan="1"]) {
+    inset-inline-start: var(--vq-table-row-number-offset, var(--vq-table-row-number-width));
+}
+
+.table-scroll:where(:not([data-unpinned-columns]))
+    > table
+    > :is(thead, tbody, tfoot)
+    > tr
+    > .vq-table-action-column:last-child {
+    inset-inline-start: auto;
+    inset-inline-end: 0;
 }
 
 .vq-data-table > .table-scroll > table {
@@ -141,6 +281,15 @@
     border-block-end: 0;
 }
 
+.vq-data-table td:has(> :is(button, input, select, textarea, a.vq-btn, .vq-workspace-combobox)) {
+    padding-block: 4px;
+}
+
+.vq-data-table td > :is(button, input, select, textarea, a.vq-btn) {
+    margin-block: 0;
+    vertical-align: middle;
+}
+
 .vq-data-table-count {
     color: var(--vq-muted, var(--vq-brand-text));
 }
@@ -155,11 +304,78 @@
     margin: 0;
 }
 
-.vq-data-table-footer .vq-pagination button:not(.vq-page) {
-    border: 1px solid var(--vq-border);
+/*
+ * * The table width is determined by a single row of content; the outer scroll area is constrained
+ * within the parent container, and long values and the last-column actions stay visible as the
+ * table scrolls horizontally.
+ */
+.table-scroll {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-x: auto;
 }
 
-.vq-pagination input[type="number"] {
-    width: 5.5rem;
-    min-width: 0;
+.vq-table-empty,
+.vq-table-loading,
+.vq-data-table [role="status"] {
+    text-align: center;
+}
+
+/*
+ * The table toolbar's filter and reset buttons match the height of search and download, while menus keep
+ * the console font size and leave selected values within their category.
+ */
+.vq-data-table .vq-table-filter-button {
+    flex: none;
+    margin: 0;
+    border-color: var(--vq-border);
+    border-radius: 8px;
+    background: var(--vq-surface);
+    color: var(--vq-secondary);
+}
+
+.vq-data-table .vq-table-filter-button:hover {
+    background: var(--vq-hover);
+}
+
+.vq-table-filter-category > svg {
+    flex: none;
+    margin-inline-start: auto;
+}
+
+.vq-table-filter-value {
+    overflow-wrap: anywhere;
+    color: inherit;
+    opacity: 0.75;
+}
+
+/*
+ * User and member directories follow headers and data rows with separators; rows and cells use shared
+ * table font sizes and spacing, and long names can be viewed by scrolling the outer container.
+ */
+.vq-user-table {
+    width: 100%;
+    border-collapse: collapse;
+    overflow: hidden;
+    border-radius: 8px;
+    border: 1px solid var(--vq-border);
+}
+.vq-user-table th {
+    background: var(--vq-field);
+    border-top: 1px solid var(--vq-border);
+    border-bottom: 1px solid var(--vq-border);
+    padding: 6px 11px;
+    text-align: start;
+    font-weight: 500;
+    color: var(--vq-muted);
+}
+.vq-user-table td {
+    border-bottom: 1px solid var(--vq-border);
+    color: var(--vq-secondary);
+}
+.vq-user-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+.vq-user-table tbody tr:hover td {
+    background: var(--vq-hover);
 }

@@ -49,7 +49,7 @@ const publicRoutes = new Map<string, UiAction>([
 const scopedRoutes = new Map<string, UiAction>([
     ["/runtimes", "viewRuntimeDirectory"],
     ["/agent", "viewAgent"],
-    ["/ai", "viewAiProviders"],
+    ["/ai/settings", "viewAiProviders"],
     ["/reports", "viewReports"],
     ["/reports/audit", "viewWorkspaceAudit"],
     ["/execution-plans", "viewExecutionPlans"],

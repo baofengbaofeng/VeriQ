@@ -1,0 +1,57 @@
+"""Declare the ordered additions after the frozen initial MySQL schema."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from srv.migrations.evidence_connections import (
+    EVIDENCE_CONNECTIONS_NAME,
+    EVIDENCE_CONNECTIONS_PENDING,
+    EVIDENCE_CONNECTIONS_SIGNATURES,
+)
+from srv.migrations.manual_test_management import MANUAL_NAME, MANUAL_PENDING, MANUAL_SIGNATURES
+from srv.migrations.mysql_initial import APP_LABEL, INITIAL_NAME
+from srv.migrations.quality_evidence import (
+    QUALITY_EVIDENCE_NAME,
+    QUALITY_EVIDENCE_PENDING,
+    QUALITY_EVIDENCE_SIGNATURES,
+)
+from srv.migrations.requirement_documents import (
+    REQUIREMENTS_NAME,
+    REQUIREMENTS_PENDING,
+    REQUIREMENTS_SIGNATURES,
+)
+
+
+@dataclass(frozen=True)
+class SchemaAddition:
+    """An append-only set of ordered, fingerprinted tables owned by a Django migration."""
+
+    name: str
+    pending: str
+    tables: Mapping[str, str]
+
+
+ADDITIONS = (
+    SchemaAddition(REQUIREMENTS_NAME, REQUIREMENTS_PENDING, REQUIREMENTS_SIGNATURES),
+    SchemaAddition(MANUAL_NAME, MANUAL_PENDING, MANUAL_SIGNATURES),
+    SchemaAddition(QUALITY_EVIDENCE_NAME, QUALITY_EVIDENCE_PENDING, QUALITY_EVIDENCE_SIGNATURES),
+    SchemaAddition(
+        EVIDENCE_CONNECTIONS_NAME, EVIDENCE_CONNECTIONS_PENDING, EVIDENCE_CONNECTIONS_SIGNATURES
+    ),
+)
+ADDITIONAL_TABLES = {
+    name: digest for addition in ADDITIONS for name, digest in addition.tables.items()
+}
+# MySQL 8.4.8 reserializes the ASCII enum CHECK literals when ALTER raises the AUTO_INCREMENT floor.
+# These full signatures cover only the three measured 0003 definitions after that restore operation.
+# The two 0002 definitions retain their original signatures.
+MANUAL_AUTO_INCREMENT_SIGNATURES = {
+    "veriq_manual_executions": "6b5bea1cc44ece17b03a98de6342c19431ead089239f006e46b52e9c1d6d0ad2",
+    "veriq_manual_step_results": "5bf362037f560677a9992158d8b5c883a353047d497c6632f3ac7316d25b9c43",
+    "veriq_test_defects": "7bfd4e5848c8941f518ab6fa5c3df8aa1cd90a6661c64481d5633a1f4a8fd561",
+}
+RELEASE_HISTORY = (
+    (APP_LABEL, INITIAL_NAME),
+    *((APP_LABEL, addition.name) for addition in ADDITIONS),
+)
+RELEASE_HEAD = f"{APP_LABEL}.{ADDITIONS[-1].name}"

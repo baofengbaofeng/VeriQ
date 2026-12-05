@@ -167,7 +167,6 @@ def trigger_workspace_plan(
     """
     from srv.notifications.notification_write_orm import record_run_finished
     from srv.operations.domain_audit_orm import record_domain_audit
-    from srv.resources.models import ResourceRow
 
     plan = queue.plan
     assert plan is not None
@@ -187,15 +186,7 @@ def trigger_workspace_plan(
             authorize_replay(existing)
         return existing, "REUSED"
 
-    resources = ResourceRow.objects.using(queue.alias).filter(workspace_id=workspace_id)
-    selection = plan.selection
-    for value in (selection["suiteVersionId"], selection["environmentVersionId"]):
-        version = queue.version(value)
-        resource = resources.filter(business_id=version.resource_id).first()
-        if resource is None:
-            raise Problem(404, "RESOURCE_NOT_FOUND", "Resource not found")
-        if resource.status == "ARCHIVED":
-            raise Problem(409, "RESOURCE_ARCHIVED", "Plan requires an active published resource")
+    selection = queue.selection.active_plan_selection(plan)
     runtimes = queue.runtimes(selection["runtimeIds"])
     if bind_scope is not None:
         bind_scope()

@@ -6,6 +6,7 @@ import { pageQueryString, type CollectionQuery } from "../../lib/page-query";
  */
 
 import { validateSchema, type BrowserSsoResultV1, type PlatformComponents } from "@veriq/contracts";
+import type { TraceViewerPreferences } from "@veriq/ui/trace-viewer";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import {
     ApiError,
@@ -80,6 +81,7 @@ export interface ReportAdapter {
         artifactId: string,
         action: "save" | "trace" | "preview",
         signal?: AbortSignal,
+        preferences?: TraceViewerPreferences,
     ): Promise<void>;
     list(
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/runs">,

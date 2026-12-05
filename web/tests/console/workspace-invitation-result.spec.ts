@@ -106,7 +106,7 @@ test("an explicit invitation read denial suppresses deferred delivery", async ({
     const { workspaceId } = await editorScope(page, `invitation-denial-${randomUUID()}`);
     await page.goto("/workspaces?tab=members");
     await chooseWorkspace(page, workspaceId);
-    await expect(page.getByText("No invitations yet.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No invitations yet", { exact: true })).toBeVisible();
     const invite = page.getByRole("button", { name: "Invite a member", exact: true });
     await invite.click();
     const create = page.getByRole("dialog", { name: "Invite a member", exact: true });

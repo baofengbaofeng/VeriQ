@@ -7,7 +7,7 @@
 import { tx, useAppLocale } from "../../../i18n/locale";
 import type { ReactNode } from "react";
 import { Field, List, StringList, useValue, useSet } from "../fields";
-import { Button } from "@veriq/ui";
+import { Button, Section } from "@veriq/ui";
 /**
  * Edits authAdapter/secret version references and allowedIdentityIds under the given RHF path. When role=true, a
  * roleKey is additionally required; the comment warns against saving plaintext.
@@ -16,10 +16,28 @@ export function IdentityFields({ path, role = false }: { path: string; role?: bo
     useAppLocale();
     return (
         <>
-            {role && <Field name={`${path}.roleKey`} label={tx("业务角色 key / Role key")} />}
-            <Field name={`${path}.authAdapterVersionId`} label={tx("认证适配器固定版本 / Auth adapter version UUID")} />
-            <Field name={`${path}.secretRef`} label={tx("凭证引用 / Secret reference")} />
-            <Field name={`${path}.secretVersionId`} label={tx("凭证固定版本 / Secret version UUID")} />
+            {role && (
+                <Field
+                    name={`${path}.roleKey`}
+                    label={tx("业务角色 Key / Role key")}
+                    hint={tx("Use a stable key such as reader.")}
+                />
+            )}
+            <Field
+                name={`${path}.authAdapterVersionId`}
+                label={tx("认证适配器固定版本 / Auth adapter version UUID")}
+                hint={tx("Enter the UUID of a published version.")}
+            />
+            <Field
+                name={`${path}.secretRef`}
+                label={tx("凭证引用 / Secret reference")}
+                hint={tx("Use the credential reference key from Workspace settings.")}
+            />
+            <Field
+                name={`${path}.secretVersionId`}
+                label={tx("凭证固定版本 / Secret version UUID")}
+                hint={tx("Enter the UUID of a published version.")}
+            />
             <StringList name={`${path}.allowedIdentityIds`} label={tx("允许身份 ID / Allowed identity IDs")} />
             <small>
                 {tx("只保存固定版本引用，不包含密码或会话 / Version references only, no credentials or sessions.")}
@@ -39,12 +57,32 @@ export function EnvironmentFields({ authenticationSettings }: { authenticationSe
         set = useSet();
     return (
         <>
-            <Field name="content.document.baseURL" label={tx("前端 URL / Frontend URL")} />
-            <Field name="content.document.apiBaseURL" label={tx("API URL")} />
-            <Field name="content.document.locale" label={tx("语言 / Locale")} />
-            <Field name="content.document.timezone" label={tx("时区 / Timezone")} />
-            <Field name="content.document.buildSha" label={tx("应用构建 SHA / Build SHA")} optional />
-            <StringList name="content.document.allowedOrigins" label={tx("允许来源 / Allowed origins")} />
+            <Section title={tx("Environment connection settings")}>
+                <div className="vq-fields">
+                    <Field
+                        name="content.document.baseURL"
+                        label={tx("前端 URL / Frontend URL")}
+                        hint={tx("Enter an absolute HTTP or HTTPS URL.")}
+                    />
+                    <Field
+                        name="content.document.apiBaseURL"
+                        label={tx("API URL")}
+                        hint={tx("Enter an absolute HTTP or HTTPS URL.")}
+                    />
+                    <Field
+                        name="content.document.locale"
+                        label={tx("语言 / Locale")}
+                        hint={tx("Use a language tag such as zh-CN.")}
+                    />
+                    <Field
+                        name="content.document.timezone"
+                        label={tx("时区 / Timezone")}
+                        hint={tx("Use a timezone such as Asia/Shanghai.")}
+                    />
+                    <Field name="content.document.buildSha" label={tx("应用构建 SHA / Build SHA")} optional />
+                </div>
+                <StringList name="content.document.allowedOrigins" label={tx("允许来源 / Allowed origins")} />
+            </Section>
             {authenticationSettings && <div>{authenticationSettings}</div>}
             <List
                 name="content.document.roles"
@@ -60,9 +98,15 @@ export function EnvironmentFields({ authenticationSettings }: { authenticationSe
                 {(path) => <IdentityFields path={path} role />}
             </List>
             {fixture ? (
-                <>
-                    <Field name="content.document.fixtureBaseURL" label={tx("Fixture URL")} />
-                    <IdentityFields path="content.document.fixtureIdentity" />
+                <Section title={tx("Fixture identity")}>
+                    <div className="vq-fields">
+                        <Field
+                            name="content.document.fixtureBaseURL"
+                            label={tx("Fixture URL")}
+                            hint={tx("Enter an absolute HTTP or HTTPS URL.")}
+                        />
+                        <IdentityFields path="content.document.fixtureIdentity" />
+                    </div>
                     <Button
                         tone="danger"
                         onClick={() => {
@@ -72,7 +116,7 @@ export function EnvironmentFields({ authenticationSettings }: { authenticationSe
                     >
                         {tx("移除 Fixture 身份 / Remove fixture identity")}
                     </Button>
-                </>
+                </Section>
             ) : (
                 <Button
                     tone="secondary"

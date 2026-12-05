@@ -15,13 +15,15 @@ from srv.devices.services.runtime_directory_orm import (
     runtime_presence,
     workspace_runtime_rows,
 )
-from srv.execution.services.plan_queries_orm import get_workspace_plan, plan_page
+from srv.execution.services.plan_queries_orm import MAX_PLAN_REVISION, get_workspace_plan, plan_page
 from srv.mcp_api.operations import JsonObject, OrmReadOperation
 from srv.mcp_api.queries import (
     IDENTIFIER,
     INTEGER,
     KEY,
     PAGE_FIELDS,
+    WORKSPACE,
+    object_schema,
     orm_query_operation,
     page_args,
 )
@@ -54,6 +56,31 @@ _RUNTIME = {
     "status": _RUNTIME_STATUS,
     "browsers": _BROWSER_LIST,
     "allowCredentialDelivery": _BOOLEAN,
+}
+_COUNT = {"type": "integer", "minimum": 0}
+_REVISION = {**INTEGER, "maximum": MAX_PLAN_REVISION}
+_NULL = {"type": "null"}
+_VARIANT = {
+    "suiteEntryIndex": _COUNT,
+    "caseVersionId": IDENTIFIER,
+    "datasetVersionId": {"anyOf": [IDENTIFIER, _NULL]},
+    "rowKey": {"type": ["string", "null"]},
+    "roleKey": _STRING,
+    "browser": _BROWSER_LIST["items"],
+    "compatibleRuntimeIds": {"type": "array", "items": IDENTIFIER, "maxItems": 20},
+}
+_MATRIX = {
+    "planId": IDENTIFIER,
+    "revision": _REVISION,
+    "suiteVersionId": IDENTIFIER,
+    "environmentVersionId": IDENTIFIER,
+    "executionLocation": {"enum": ["MANAGED_CLOUD", "CONNECTED_LOCAL"]},
+    "engineVersion": _STRING,
+    "items": {"type": "array", "items": object_schema(_VARIANT, tuple(_VARIANT)), "maxItems": 100},
+    "page": PAGE_FIELDS["page"],
+    "size": PAGE_FIELDS["size"],
+    "total": _COUNT,
+    "totalPages": _COUNT,
 }
 
 
@@ -126,6 +153,16 @@ def _plan(alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObje
     return _summary(get_workspace_plan(alias, workspace.business_id, args["planId"]))
 
 
+def _plan_matrix(alias: str, employee_id: str, args: JsonObject) -> JsonObject:
+    from srv.execution.services.plan_matrix_orm import preview_plan_matrix
+    from srv.workspaces.services.access_orm import authorize_workspace_member
+
+    workspace = authorize_workspace_member(alias, employee_id, args["workspaceId"])
+    return preview_plan_matrix(
+        alias, employee_id, workspace, args["planId"], args["revision"], page_args(args)
+    )
+
+
 def execution_operations() -> list[OrmReadOperation]:
     """Register in-workspace queries for devices and execution plans.
 
@@ -157,5 +194,23 @@ def execution_operations() -> list[OrmReadOperation]:
             inputs={"planId": IDENTIFIER},
             required=("planId",),
             outputs=_PLAN,
+        ),
+        OrmReadOperation(
+            operation_id="previewExecutionPlanMatrix",
+            input_schema=object_schema(
+                {
+                    **WORKSPACE,
+                    "planId": IDENTIFIER,
+                    "revision": _REVISION,
+                    "page": PAGE_FIELDS["page"],
+                    "size": PAGE_FIELDS["size"],
+                },
+                ("workspaceId", "planId", "revision"),
+            ),
+            output_schema=object_schema(_MATRIX, tuple(_MATRIX)),
+            allowed_output_fields=frozenset(_MATRIX),
+            allowed_item_fields=frozenset(_VARIANT),
+            read=_plan_matrix,
+            mcp_eligible=True,
         ),
     ]

@@ -3,31 +3,6 @@
  * body also use the same font size, colors and focus markers.
  * The desktop entry continues to bundle the existing shared styles separately.
  */
-/*
- * The Outfit font is self-hosted by the repository (SIL OFL 1.1 license), avoiding a runtime
- * dependency on an external font CDN; the Latin and extended subsets cover Latin characters in the
- * UI, and other text falls back to system fonts.
- */
-@font-face {
-    font-family: "Outfit";
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-    src: url("./fonts/outfit-latin.woff2") format("woff2");
-    unicode-range:
-        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
-        U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-    font-family: "Outfit";
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-    src: url("./fonts/outfit-latin-ext.woff2") format("woff2");
-    unicode-range:
-        U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
-        U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
 :root {
     --vq-brand: #465fff;
     --vq-brand-dark: #3641f5;
@@ -45,54 +20,9 @@
     --vq-sidebar-width: 220px;
     --vq-sidebar-collapsed-width: 90px;
     --vq-header-height: 64px;
-    font-family:
-        "Outfit",
-        ui-sans-serif,
-        system-ui,
-        -apple-system,
-        "Segoe UI",
-        Roboto,
-        "Helvetica Neue",
-        Arial,
-        "PingFang SC",
-        "Microsoft YaHei",
-        sans-serif;
-    font-size: 16px;
     line-height: 1.5;
     color: var(--vq-secondary);
     background: var(--vq-canvas);
-}
-/*
- * Web-supported viewports use the standard font size from 1280px upward. Narrower viewports still
- * render compactly, keeping the root font size to preserve rem spacing and layout dimensions.
- */
-@media (max-width: 1279px) {
-    :root[data-veriq-web] {
-        --vq-font-reduction: 2px;
-    }
-}
-:root[data-veriq-web] body {
-    font-size: calc(16px - var(--vq-font-reduction, 0px));
-}
-/*
- * The console body and right-side editor share the compact font size, keeping the root font size to
- * preserve component spacing while the sidebar and account menu keep their own sizes.
- * Drawers and dialogs may be attached to the document body by Radix, so these containers are listed separately.
- */
-:root[data-veriq-web] {
-    --vq-console-text-size: calc(12px - var(--vq-font-reduction, 0px));
-    --vq-console-title-size: calc(16px - var(--vq-font-reduction, 0px));
-}
-:root[data-veriq-web] :is(.vq-shell .vq-content, .vq-sheet, .vq-dialog, .vq-workspace-dialog) {
-    font-size: var(--vq-console-text-size);
-}
-:root[data-veriq-web] :is(.vq-shell .vq-content h1, .vq-sheet-title) {
-    font-size: var(--vq-console-title-size);
-}
-:root[data-veriq-web]
-    :where(.vq-content, .vq-sheet, .vq-dialog, .vq-workspace-dialog)
-    :is(input, select, textarea, .vq-select-trigger) {
-    font-size: var(--vq-console-text-size);
 }
 /*
  * The shell becomes two horizontal columns: the left column is a full-height sidebar, and the right
@@ -118,8 +48,9 @@
     flex-direction: column;
     position: sticky;
     top: 0;
-    height: 100vh;
+    height: 100dvh;
     padding: 0;
+    overflow: visible;
 }
 .vq-sidebar[data-collapsed="true"] {
     width: var(--vq-sidebar-collapsed-width);
@@ -148,6 +79,10 @@
     background: var(--vq-surface);
     border-bottom: 1px solid var(--vq-border);
 }
+.vq-header-agent {
+    flex: none;
+    margin-inline-start: auto;
+}
 .vq-content {
     flex: 1;
     min-width: 0;
@@ -156,12 +91,7 @@
     min-inline-size: 0;
     max-width: 1536px;
     margin: 0 auto;
-    padding: 16px;
-}
-@media (min-width: 768px) {
-    .vq-content-inner {
-        padding: 20px;
-    }
+    padding: 20px;
 }
 /*
  * Panels keep a white background as content cards, while the shell and content area use the canvas
@@ -174,16 +104,13 @@
     --vq-banner-control-size: 42px;
     width: var(--vq-banner-control-size);
     justify-content: center;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
 }
 .vq-user-trigger {
     gap: 7px;
-    padding: 5px 8px;
     border: 0;
     border-radius: 6px;
 }
 .vq-user-name {
-    font-size: calc(13px - var(--vq-font-reduction, 0px));
     max-width: 16ch;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -199,15 +126,11 @@
 .vq-nav {
     gap: 3px;
 }
-.vq-mobile-menu {
-    display: none;
-}
 .vq-nav-icon {
     flex: 0 0 16px;
 }
 .vq-nav-item,
-.vq-nav-sub,
-.vq-mobile-menu {
+.vq-nav-sub {
     align-items: center;
     gap: 8px;
     width: 100%;
@@ -218,7 +141,6 @@
     background: transparent;
     color: var(--vq-secondary);
     text-align: start;
-    font-size: calc(13px - var(--vq-font-reduction, 0px));
     font-weight: 550;
 }
 .vq-nav-group {
@@ -257,39 +179,71 @@
  */
 .vq-sidebar .vq-nav {
     flex: 1;
+    min-block-size: 0;
     overflow-y: auto;
     padding: 12px 20px 16px;
     gap: 4px;
+    font-size: 14px;
     white-space: nowrap;
 }
 .vq-sidebar[data-collapsed="false"] .vq-nav {
-    padding-inline: 16px;
+    padding-inline: 12px;
+}
+.vq-sidebar-footer {
+    position: relative;
+    flex: none;
+    margin-block-start: auto;
+    padding: 12px 16px;
+    border-top: 1px solid var(--vq-border);
+    background: var(--vq-surface);
+}
+.vq-sidebar-footer .vq-user-trigger {
+    position: relative;
+    isolation: isolate;
+    width: 100%;
+    justify-content: flex-start;
+    text-align: start;
+    background-color: var(--vq-surface);
+}
+.vq-sidebar-footer .vq-user-trigger:is(:hover, [data-state="open"])::before {
+    position: absolute;
+    z-index: -1;
+    inset: -4px -6px;
+    border-radius: 10px;
+    background-color: inherit;
+    pointer-events: none;
+    content: "";
+}
+.vq-sidebar-footer .vq-user-trigger:is(:hover, [data-state="open"]) {
+    background-color: var(--vq-hover);
+    filter: none;
+}
+.vq-sidebar[data-collapsed="true"] .vq-user-trigger {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    text-align: center;
+}
+.vq-sidebar[data-collapsed="true"] .vq-user-name {
+    max-width: 100%;
 }
 /*
- * Group labels follow the demo's 12px uppercase gray text to mark the current navigation group;
- * top-level navigation items combine an icon, text and a right-aligned collapse chevron with
- * consistent line height and radius.
+ * Top-level navigation items combine an icon, text and a right-aligned collapse chevron.
  */
-.vq-nav-group-label {
-    display: block;
-    margin-bottom: 12px;
-    padding: 0 12px;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
-    line-height: 20px;
-    color: #98a2b3;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}
 .vq-nav-item {
+    --vq-current-control-inline-padding: 8px;
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 8px 12px;
+    gap: 4px;
     border-radius: 8px;
     color: var(--vq-secondary);
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
     font-weight: 500;
     text-decoration: none;
+}
+.vq-nav-item > span {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .vq-nav-item:hover {
     background: var(--vq-hover);
@@ -306,11 +260,10 @@
     transform: rotate(-90deg);
 }
 /*
- * Submenus indent 36px relative to top-level items with 8px spacing above, and links within a group
- * use 4px spacing to match the demo's hierarchy rhythm.
+ * Submenu indentation leaves room for longer labels at the navigation font size.
  */
 .vq-nav-children {
-    margin-inline-start: 36px;
+    margin-inline-start: 28px;
     margin-top: 8px;
     display: flex;
     flex-direction: column;
@@ -324,21 +277,15 @@
     display: none;
 }
 .vq-nav-sub {
-    display: block;
-    padding: 10px 12px;
+    display: flex;
+    align-items: center;
     border-radius: 8px;
     color: var(--vq-secondary);
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
     font-weight: 450;
     text-decoration: none;
 }
 .vq-nav-sub:hover {
     background: var(--vq-hover);
-}
-.vq-nav-sub[aria-current="page"] {
-    background: var(--vq-brand-soft);
-    color: var(--vq-brand);
-    font-weight: 600;
 }
 /*
  * When collapsed to icons, hide labels and submenus, keeping only top-level icons centered so the
@@ -353,7 +300,6 @@
 }
 .vq-sidebar[data-collapsed="true"] .vq-nav-item {
     justify-content: center;
-    padding: 8px;
 }
 .vq-sidebar[data-collapsed="true"] .vq-nav-item > :not(.vq-nav-icon:first-child),
 .vq-sidebar[data-collapsed="true"] .vq-nav-children {
@@ -377,7 +323,6 @@
 }
 h1,
 .vq-sheet-title {
-    font-size: calc(18px - var(--vq-font-reduction, 0px));
     line-height: 1.4;
     font-weight: 600;
 }
@@ -390,7 +335,6 @@ h4,
 h5,
 .vq-section h3,
 .report-assertion h5 {
-    font-size: calc(16px - var(--vq-font-reduction, 0px));
     line-height: 1.4;
 }
 h2 {
@@ -423,7 +367,6 @@ a {
     margin: 0;
     padding: 0;
     list-style: none;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
 }
 .vq-breadcrumb :is(li, a, span) {
     display: inline-flex;
@@ -443,21 +386,9 @@ a {
 }
 small,
 dt,
-.vq-sheet-desc,
-.vq-tooltip {
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
-}
-small,
-dt,
 .vq-field-hint,
 .vq-sheet-desc {
     color: var(--vq-muted);
-}
-.vq-menu-item {
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
-}
-.vq-select-item {
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
 }
 form {
     gap: 10px 14px;
@@ -543,17 +474,9 @@ textarea,
     background: var(--vq-surface);
     border: 1px solid var(--vq-border);
     border-radius: 8px;
-    font-size: calc(13px - var(--vq-font-reduction, 0px));
-}
-input:not([type="checkbox"], [type="radio"]),
-select,
-.vq-select-trigger {
-    min-height: 34px;
 }
 .vq-select-trigger[data-appearance="default-dropdown"] {
-    padding: 6px 16px;
     border-radius: 10px;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
     font-weight: 500;
     line-height: 20px;
 }
@@ -603,12 +526,7 @@ button:not(:disabled):hover {
 .vq-btn-ghost {
     border-color: transparent;
 }
-.vq-sheet-close,
-.vq-hint-icon {
-    color: var(--vq-secondary);
-}
 .vq-user-trigger {
-    background: transparent;
     color: var(--vq-secondary);
 }
 .vq-section {
@@ -640,7 +558,6 @@ button:not(:disabled):hover {
     block-size: 32px;
     place-items: center;
     padding: 0;
-    font-size: calc(16px - var(--vq-font-reduction, 0px));
 }
 .vq-sheet-wide {
     width: min(1000px, 96vw);
@@ -667,41 +584,6 @@ button:not(:disabled):hover {
 .vq-tooltip {
     color: white;
 }
-/*
- * Monaco draws its find and command inputs outside the composite control; this synchronizes the
- * text-box background and focus border while preserving the editor's inline validation colors.
- */
-:root :is(.monaco-editor, .monaco-diff-editor, .monaco-component) {
-    --vscode-list-focusOutline: transparent;
-    --vscode-quickInputList-focusBackground: var(--vq-focus-background);
-    --vscode-quickInputList-focusForeground: var(--vq-focus-foreground);
-    --vscode-quickInputList-focusIconForeground: var(--vq-focus-foreground);
-}
-:root :is(.monaco-editor, .monaco-component) :is(.find-widget, .quick-input-widget) .monaco-inputbox.synthetic-focus {
-    outline: none;
-}
-:root :is(.monaco-editor, .monaco-component) .monaco-inputbox:not(.info, .warning, .error) {
-    background-color: var(--vq-text-input-background) !important;
-}
-:root :is(.monaco-editor, .monaco-component) .monaco-inputbox.synthetic-focus:not(.info, .warning, .error) {
-    border-color: var(--vq-text-input-focus-border) !important;
-    forced-color-adjust: var(--vq-focus-forced-color-adjust, auto);
-}
-@media (forced-colors: active) {
-    :root :is(.monaco-editor, .monaco-component) .monaco-inputbox input:focus {
-        color: CanvasText !important;
-    }
-}
-:root :is(.quick-input-list, .quick-input-tree) .monaco-list:focus .monaco-list-row.focused {
-    outline: none !important;
-    forced-color-adjust: var(--vq-focus-forced-color-adjust, auto);
-}
-table,
-th,
-td,
-td button {
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
-}
 th,
 td {
     text-align: start;
@@ -714,9 +596,6 @@ th {
     color: var(--vq-secondary);
     font-weight: 600;
 }
-td {
-    height: 38px;
-}
 td button {
     margin: 2px;
     padding: 4px 6px;
@@ -726,7 +605,6 @@ tbody tr:hover td {
     background: var(--vq-hover);
 }
 .vq-card-heading small {
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
     color: var(--vq-muted);
 }
 .vq-library-table td button {
@@ -806,31 +684,8 @@ tbody tr:hover td {
 .vq-library-table tbody tr:last-child td {
     border-bottom: none;
 }
-.vq-library-table td:nth-child(2) {
-    font-family: ui-monospace, monospace;
+.vq-library-table td:nth-child(3) {
     color: var(--vq-muted);
-}
-.vq-state {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 7px;
-    border-radius: 999px;
-    color: var(--vq-secondary);
-    background: var(--vq-hover);
-}
-.vq-state[data-status="PUBLISHED"],
-.vq-workspace-state[data-tone="success"] {
-    color: #12654d;
-    background: #e5f5ed;
-}
-.vq-state[data-status="DRAFT"],
-.vq-workspace-state[data-tone="warning"] {
-    color: #79520e;
-    background: #fdf2d9;
-}
-.vq-workspace-state[data-tone="danger"] {
-    color: #b42318;
-    background: #fff3f0;
 }
 .panel .vq-library-form {
     grid-template-columns: 1fr;
@@ -853,48 +708,8 @@ tbody tr:hover td {
 .vq-create-actions {
     justify-content: flex-end;
 }
-@media (max-width: 700px) {
-    .vq-mobile-menu {
-        display: flex;
-        min-height: 36px;
-    }
-    .vq-mobile-menu[aria-expanded="false"] + nav {
-        display: none;
-    }
-    .vq-nav {
-        padding: 0 8px 8px;
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        align-items: start;
-    }
-    .vq-actions label {
-        min-width: min(160px, 100%);
-    }
-}
-@media (max-width: 480px) {
-    .vq-user-name {
-        max-width: 12ch;
-    }
-    .vq-library-fields > div,
-    .vq-fields,
-    form {
-        grid-template-columns: minmax(0, 1fr);
-    }
-    .vq-content {
-        overflow: visible;
-    }
-    .vq-ai label {
-        min-width: 0;
-    }
-}
 @media (pointer: coarse) {
-    input:not([type="checkbox"], [type="radio"]),
-    textarea,
-    .vq-input {
-        font-size: calc(16px - var(--vq-font-reduction, 0px));
-    }
     .vq-nav :is(a, button),
-    .vq-mobile-menu,
     .vq-page-heading button,
     .vq-create-actions button {
         min-height: 44px;
@@ -926,52 +741,6 @@ tbody tr:hover td {
     border-top: 1px solid var(--vq-border);
     margin: 4px 0;
 }
-.vq-workspace-overlay {
-    background: rgb(16 24 40 / 45%);
-    backdrop-filter: blur(3px);
-}
-[data-theme="dark"] .vq-workspace-overlay {
-    background: rgb(0 0 0 / 62%);
-}
-.vq-workspace-dialog {
-    top: 50%;
-    transform: translate(-50%, -50%);
-    width: min(400px, calc(100vw - 32px));
-    max-height: calc(100dvh - 32px);
-    overflow-y: auto;
-    padding: clamp(16px, 4vw, 24px);
-    border-radius: 16px;
-    box-shadow:
-        0 12px 24px -4px rgb(16 24 40 / 16%),
-        0 4px 8px -2px rgb(16 24 40 / 8%);
-}
-.vq-workspace-dialog .vq-card-heading {
-    min-height: 28px;
-    padding: 0;
-}
-.vq-workspace-dialog h2 {
-    color: var(--vq-profile-heading);
-    font-size: calc(16px - var(--vq-font-reduction, 0px));
-    font-weight: 600;
-}
-.vq-workspace-dialog .vq-sheet-close {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border-radius: 50%;
-    color: var(--vq-profile-muted);
-}
-.vq-workspace-dialog .vq-sheet-close:hover {
-    background: var(--vq-hover);
-}
-.vq-workspace-key-hint {
-    margin: 12px 0 0;
-    color: var(--vq-profile-muted);
-    font-size: calc(13px - var(--vq-font-reduction, 0px));
-    line-height: 18px;
-}
 /*
  * Workspace basic information is laid out as a two-column "label | value" list, read-only showing
  * the identifier, name and status; long UUIDs wrap to avoid breaking the card layout.
@@ -987,13 +756,11 @@ tbody tr:hover td {
     margin: 0;
     color: var(--vq-muted);
     font-weight: 500;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
 }
 .vq-workspace-meta dd {
     margin: 0;
     font-weight: 500;
     overflow-wrap: anywhere;
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
 }
 /*
  * The user directory toolbar places search and multi-select filters on the same row; the search
@@ -1011,9 +778,7 @@ tbody tr:hover td {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    height: 34px;
     min-width: 0;
-    padding: 0 10px;
     border: 1px solid var(--vq-border);
     border-radius: 10px;
     background: var(--vq-surface);
@@ -1026,7 +791,6 @@ tbody tr:hover td {
     width: 240px;
     background: transparent;
     color: var(--vq-secondary);
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
 }
 .vq-user-filters {
     display: flex;
@@ -1038,13 +802,10 @@ tbody tr:hover td {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 40px;
-    padding: 0 14px;
     border: 1px solid var(--vq-border);
     border-radius: 10px;
     background: var(--vq-surface);
     color: var(--vq-secondary);
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
     font-weight: 500;
 }
 .vq-filter-button:hover,
@@ -1078,7 +839,6 @@ tbody tr:hover td {
     gap: 12px;
     border-radius: 8px;
     color: var(--vq-secondary);
-    font-size: calc(14px - var(--vq-font-reduction, 0px));
     font-weight: 500;
     cursor: pointer;
     outline: none;
@@ -1086,9 +846,6 @@ tbody tr:hover td {
 .vq-select-content[data-appearance="default-dropdown"] .vq-select-item {
     border-radius: 8px;
     font-weight: 500;
-}
-.vq-select-content[data-appearance="default-dropdown"]
-    .vq-select-item:where(:not(:focus-visible), [data-vq-pointer-menu] *) {
     color: var(--vq-secondary);
 }
 .vq-dropdown-separator {
@@ -1096,48 +853,15 @@ tbody tr:hover td {
     margin: 2px -4px;
     background: var(--vq-border);
 }
-/*
- * User and member directories follow headers and data rows with separators; rows and cells use shared
- * table font sizes and spacing, and long names can be viewed by scrolling the outer container.
- */
-.vq-user-table {
-    width: 100%;
-    border-collapse: collapse;
-    overflow: hidden;
-    border-radius: 8px;
-    border: 1px solid var(--vq-border);
-}
-.vq-user-table th {
-    background: var(--vq-field);
-    border-top: 1px solid var(--vq-border);
-    border-bottom: 1px solid var(--vq-border);
-    padding: 6px 11px;
-    text-align: start;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
-    font-weight: 500;
-    color: var(--vq-muted);
-}
-.vq-user-table td {
-    border-bottom: 1px solid var(--vq-border);
-    color: var(--vq-secondary);
-}
-.vq-user-table tbody tr:last-child td {
-    border-bottom: 0;
-}
-.vq-user-table tbody tr:hover td {
-    background: var(--vq-hover);
-}
 .vq-user-table .vq-user-email {
     color: var(--vq-brand-text);
 }
 .vq-user-table .vq-user-id {
-    font-family: ui-monospace, monospace;
-    font-size: calc(12px - var(--vq-font-reduction, 0px));
     color: var(--vq-muted);
 }
 /*
  * Invite form: email, role, email toggle and submit button are arranged on one row, wrapping
- * automatically on narrow screens; the invite link is shown in a monospace font.
+ * automatically when the dialog wraps its content.
  */
 .vq-invite-form {
     display: flex;
@@ -1159,8 +883,6 @@ tbody tr:hover td {
 .vq-invite-link {
     width: 100%;
     margin: 12px 0 0;
-    font-family: ui-monospace, monospace;
-    font-size: calc(13px - var(--vq-font-reduction, 0px));
 }
 .vq-invite-add {
     display: inline-flex;
@@ -1196,42 +918,14 @@ tbody tr:hover td {
 }
 .vq-workspace-form input {
     font-weight: 500;
-    height: 36px;
-    padding-inline: 10px;
     border-radius: 8px;
 }
 /*
- * When creating a workspace, bold the label of the field being edited; the input's focus background
- * and normal border continue to follow shared rules and the system's forced colors.
- */
-.vq-workspace-form .vq-field:focus-within > label {
-    color: var(--vq-profile-heading);
-}
-.vq-workspace-form .vq-field:focus-within .vq-field-label {
-    font-weight: 700;
-}
-.vq-workspace-form-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    padding-top: 16px;
-}
-.vq-workspace-form-actions button {
-    min-height: 34px;
-    margin: 0;
-    padding: 6px 12px;
-    border-radius: 8px;
-    font-weight: 500;
-}
-/*
- * The collapse, notification and theme buttons on the left of the header share a 32px square outline
- * with theme border and surface colors, giving the three controls a consistent appearance in light
- * mode.
+ * Header and row icons share the same default square interaction area.
  */
 .vq-hamburger,
 .vq-icon-button,
-.vq-theme-toggle,
-.vq-header-more {
+.vq-theme-toggle {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1239,21 +933,16 @@ tbody tr:hover td {
     width: 32px;
     height: 32px;
     padding: 0;
-    border: 1px solid var(--vq-border);
     border-radius: 8px;
     background: var(--vq-surface);
-    color: var(--vq-secondary);
 }
 /*
- * On hover, switch to a light highlight and brand text color to give mouse and keyboard users
- * consistent feedback without changing button size, avoiding header layout jitter.
+ * Hover highlights the icon's interaction area.
  */
 .vq-hamburger:hover,
 .vq-icon-button:hover,
-.vq-theme-toggle:hover,
-.vq-header-more:hover {
+.vq-theme-toggle:hover {
     background: var(--vq-hover);
-    color: var(--vq-brand-text);
 }
 /*
  * The right tool area aligns to the end of the header via automatic margin; it uses 8px internal
@@ -1265,57 +954,8 @@ tbody tr:hover td {
     align-items: center;
     gap: 8px;
 }
-/*
- * The user menu consists of text and an avatar; its border is removed in the tool area to avoid a
- * duplicate outline against adjacent icon buttons and keep a lightweight entry appearance.
- */
-.vq-header-tools .vq-user-trigger {
-    border: 0;
-}
-/*
- * When narrow screens collapse the tool group, the hidden attribute removes it entirely from layout
- * and keyboard order; the author styles explicitly restore the browser's default hidden semantics.
- */
-.vq-header-tools[hidden] {
-    display: none;
-}
-@media (max-width: 1024px), (pointer: coarse) {
+@media (pointer: coarse) {
     .vq-header {
         --vq-header-height: 72px;
-    }
-}
-/*
- * The narrow-screen header allows wrapping: collapse, workspace and more buttons stay on the first
- * row, while the expanded tool group occupies the second row, keeping the 72px base height without
- * horizontal overflow.
- */
-@media (max-width: 1024px) {
-    .vq-header {
-        flex-wrap: wrap;
-        height: auto;
-        min-height: var(--vq-header-height);
-        /*
-         * Two rows of 32px controls plus 7px spacing and a 1px bottom edge keep the expanded
-         * toolbar's total height consistent with the existing narrow-screen layout.
-         */
-        row-gap: 7px;
-    }
-    .vq-header:has(> .vq-header-more[aria-expanded="true"]) {
-        padding-block: 0;
-    }
-    .vq-header > .vq-header-tools {
-        flex-basis: 100%;
-        margin-inline-start: 0;
-        justify-content: flex-end;
-    }
-}
-/*
- * At phone widths, tighten header padding and control spacing so the hamburger, workspace switcher
- * and "more" button fit on a single row.
- */
-@media (max-width: 560px) {
-    .vq-header {
-        padding-inline: 12px;
-        gap: 6px;
     }
 }

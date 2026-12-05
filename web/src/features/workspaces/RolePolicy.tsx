@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../transport/api";
 import {
@@ -7,12 +7,12 @@ import {
     type WorkspaceRolePolicy,
     type WorkspaceRoleGrants,
 } from "../../generated/control-client";
-import { Button, Select, SelectItem } from "../../components";
+import { Button } from "../../components";
+import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
 import { tx } from "../../i18n/locale";
 import { Notice, useAction } from "../../components/ui";
 import "./role-policy.css";
 
-const RoleGrantGraph = lazy(() => import("./RoleGrantGraph"));
 const roles = ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"] as const;
 type Role = (typeof roles)[number];
 
@@ -61,7 +61,7 @@ export function RolePolicy({
         return (
             <div>
                 <Notice error={query.error.message} />
-                <Button size="compact" tone="secondary" onClick={() => void query.refetch()}>
+                <Button tone="secondary" onClick={() => void query.refetch()}>
                     {tx("Retry")}
                 </Button>
             </div>
@@ -95,10 +95,10 @@ function RoleEditor({
     reload: () => void;
     save: (roles: WorkspaceRoleGrants, version: number) => Promise<void>;
 }) {
+    const tabPrefix = useId();
     const [role, setRole] = useState<Role>("OWNER");
     const [localDraft, setDraft] = useState({ version: saved.version, roles: saved.roles });
     const draft = localDraft.version === saved.version ? localDraft.roles : saved.roles;
-    const [graphOpen, setGraphOpen] = useState(false);
     const [conflictVersion, setConflictVersion] = useState<number>();
     const conflict = conflictVersion === saved.version;
     const feedback = useAction();
@@ -128,81 +128,86 @@ function RoleEditor({
             },
         );
     }
-    return (
-        <section className="vq-section vq-role-policy">
-            <h2>{tx("Role permissions")}</h2>
-            <form onSubmit={submit}>
-                <Select aria-label={tx("Role")} value={role} onValueChange={(value) => setRole(value as Role)}>
-                    {roles.map((role) => (
-                        <SelectItem key={role} value={role}>
-                            {tx(role)}
-                        </SelectItem>
-                    ))}
-                </Select>
-                <fieldset className="vq-role-policy-permissions" disabled={locked}>
-                    <legend>{tx("Permissions for the selected role")}</legend>
-                    {saved.permissions.map((permission) => {
-                        const fixed =
-                            (role === "OWNER" && saved.ownerFixed.includes(permission)) ||
-                            (role !== "OWNER" && (permission === "ownership" || permission === "manage_role_policy"));
-                        return (
-                            <label key={permission}>
-                                <input
-                                    type="checkbox"
-                                    checked={draft[role].includes(permission)}
-                                    disabled={fixed}
-                                    onChange={(event) => {
-                                        const checked = event.currentTarget.checked;
-                                        setDraft({
-                                            version: saved.version,
-                                            roles: {
-                                                ...draft,
-                                                [role]: checked
-                                                    ? [...draft[role], permission]
-                                                    : draft[role].filter((item) => item !== permission),
-                                            },
-                                        });
-                                    }}
-                                />
-                                {label(permission)}
-                            </label>
-                        );
-                    })}
-                </fieldset>
-                {conflict && (
-                    <div>
-                        <Notice
-                            error={tx("Role permissions changed. Reload the current policy before editing again.")}
-                        />
-                        <Button tone="secondary" size="compact" onClick={reload}>
-                            {tx("Reload current policy")}
-                        </Button>
-                    </div>
-                )}
-                <div className="vq-role-policy-actions">
-                    <Button
-                        tone="secondary"
-                        size="compact"
-                        disabled={locked || sameGrants(draft[role], saved.defaults[role])}
-                        onClick={() =>
-                            setDraft({ version: saved.version, roles: { ...draft, [role]: saved.defaults[role] } })
-                        }
-                    >
-                        {tx("Use role defaults")}
-                    </Button>
-                    <Button type="submit" size="compact" disabled={locked || !changed}>
-                        {tx("Save permissions")}
+    const permissionForm = (
+        <form onSubmit={submit}>
+            <h2 id={`${tabPrefix}-permissions`} className="vq-role-policy-heading">
+                {tx("Permissions for the selected role")}
+            </h2>
+            <fieldset
+                className="vq-role-policy-permissions"
+                aria-labelledby={`${tabPrefix}-permissions`}
+                disabled={locked}
+            >
+                {saved.permissions.map((permission) => {
+                    const fixed =
+                        (role === "OWNER" && saved.ownerFixed.includes(permission)) ||
+                        (role !== "OWNER" && (permission === "ownership" || permission === "manage_role_policy"));
+                    return (
+                        <label key={permission}>
+                            <input
+                                type="checkbox"
+                                checked={draft[role].includes(permission)}
+                                disabled={fixed}
+                                onChange={(event) => {
+                                    const checked = event.currentTarget.checked;
+                                    setDraft({
+                                        version: saved.version,
+                                        roles: {
+                                            ...draft,
+                                            [role]: checked
+                                                ? [...draft[role], permission]
+                                                : draft[role].filter((item) => item !== permission),
+                                        },
+                                    });
+                                }}
+                            />
+                            {label(permission)}
+                        </label>
+                    );
+                })}
+            </fieldset>
+            {conflict && (
+                <div>
+                    <Notice error={tx("Role permissions changed. Reload the current policy before editing again.")} />
+                    <Button tone="secondary" onClick={reload}>
+                        {tx("Reload current policy")}
                     </Button>
                 </div>
-            </form>
-            <details open={graphOpen} onToggle={(event) => setGraphOpen(event.currentTarget.open)}>
-                <summary>{tx("Permission relationships")}</summary>
-                {graphOpen && (
-                    <Suspense fallback={<p role="status">{tx("Loading VeriQ…")}</p>}>
-                        <RoleGrantGraph role={tx(role)} grants={draft[role].map(label)} />
-                    </Suspense>
-                )}
-            </details>
-        </section>
+            )}
+            <div className="vq-role-policy-actions">
+                <Button
+                    tone="secondary"
+                    disabled={locked || sameGrants(draft[role], saved.defaults[role])}
+                    onClick={() =>
+                        setDraft({ version: saved.version, roles: { ...draft, [role]: saved.defaults[role] } })
+                    }
+                >
+                    {tx("Use role defaults")}
+                </Button>
+                <Button type="submit" disabled={locked || !changed}>
+                    {tx("Save permissions")}
+                </Button>
+            </div>
+        </form>
+    );
+    return (
+        <div className="vq-role-policy">
+            <div className="vq-role-policy-layout">
+                <SettingsTabList
+                    tabs={roles.map((id) => ({ id, label: tx(id) }))}
+                    selected={role}
+                    prefix={tabPrefix}
+                    activate={setRole}
+                    label={tx("Role")}
+                    className="vq-vertical-tabs"
+                    orientation="vertical"
+                />
+                {roles.map((id) => (
+                    <SettingsPanel key={id} tab={id} prefix={tabPrefix} selected={role}>
+                        {id === role && permissionForm}
+                    </SettingsPanel>
+                ))}
+            </div>
+        </div>
     );
 }

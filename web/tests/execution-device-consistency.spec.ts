@@ -24,7 +24,7 @@ const runtime = {
     id: "device-isolated",
     workspaceId,
     name: "Synthetic runtime",
-    location: "Isolated",
+    location: "CONNECTED_LOCAL",
     ownerType: "USER",
     ownerId: "user-isolated",
     status: "OFFLINE",
@@ -41,6 +41,7 @@ async function isolatedApi(
     locale = "en",
     tokenGate?: Promise<void>,
     runtimeOverride?: Partial<typeof runtime>,
+    listResponse?: (path: string, params: URLSearchParams) => Promise<unknown>,
 ) {
     const shownRuntime = { ...runtime, ...runtimeOverride };
     const writes: { path: string; body: Record<string, unknown> }[] = [];
@@ -70,6 +71,11 @@ async function isolatedApi(
                 return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Synthetic account failure" } });
             if (path === `/workspaces/${workspaceId}/execution-plans/${plan.id}`)
                 return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Synthetic plan failure" } });
+            if (path === `/workspaces/${workspaceId}/execution-plans/${plan.id}/trigger`)
+                return route.fulfill({
+                    status: 409,
+                    json: { code: "PLAN_OVERLAP", message: "Earlier plan execution is unfinished" },
+                });
             if (path === `/workspaces/${workspaceId}/service-accounts/${account.id}/tokens`) {
                 await tokenGate;
                 return route.fulfill({
@@ -83,6 +89,8 @@ async function isolatedApi(
                 });
             throw new Error("Unexpected isolated write: " + path);
         }
+        const response = await listResponse?.(path, url.searchParams);
+        if (response) return route.fulfill({ json: { code: "OK", data: response } });
         const data: Record<string, unknown> = {
             "/setup": { initialized: true },
             "/auth/session": { user, csrfToken: "synthetic" },
@@ -96,9 +104,21 @@ async function isolatedApi(
             [`/workspaces/${workspaceId}/runtimes/${runtime.id}`]: shownRuntime,
             [`/workspaces/${workspaceId}/resource-version-options/suite-version`]: {
                 id: "suite-version",
+                kind: "SUITE",
+                resourceId: "suite-resource",
                 versionNo: 1,
             },
-            [`/workspaces/${workspaceId}/resource-version-options/env-version`]: { id: "env-version", versionNo: 1 },
+            [`/workspaces/${workspaceId}/resource-version-options/env-version`]: {
+                id: "env-version",
+                kind: "ENVIRONMENT",
+                resourceId: "env-resource",
+                versionNo: 1,
+            },
+            [`/workspaces/${workspaceId}/resources/suite-resource`]: { id: "suite-resource", name: "Pinned suite" },
+            [`/workspaces/${workspaceId}/resources/env-resource`]: { id: "env-resource", name: "Pinned environment" },
+            [`/workspaces/${workspaceId}/resources/suite-resource/versions`]: paged([
+                { id: "suite-version-newer", versionNo: 2 },
+            ]),
         };
         return route.fulfill({ json: { code: "OK", data: data[path] ?? paged([]) } });
     });
@@ -115,6 +135,15 @@ test("plan list leads to an editing dialog and failure preserves the selected pl
     await edit.click();
     const dialog = page.getByRole("dialog", { name: "Edit plan", exact: true });
     await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("combobox", { name: "Suite resource", exact: true })).toContainText("Pinned suite");
+    await expect(dialog.getByRole("combobox", { name: "Environment resource", exact: true })).toContainText(
+        "Pinned environment",
+    );
+    const suiteVersion = dialog.getByRole("combobox", { name: "Suite version", exact: true });
+    await expect(suiteVersion).toContainText("1 — suite-version");
+    await suiteVersion.click();
+    await expect(page.getByRole("option", { name: "2 — suite-version-newer", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.screenshot({ path: test.info().outputPath("plan-edit-dialog.png") });
     await dialog.getByRole("textbox", { name: "Plan name", exact: true }).fill("Retained plan input");
     await dialog.getByRole("button", { name: "Save plan", exact: true }).click();
@@ -126,6 +155,13 @@ test("plan list leads to an editing dialog and failure preserves the selected pl
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(edit).toBeFocused();
+});
+
+test("execution plan overlap feedback uses the console language", async ({ page }) => {
+    await isolatedApi(page, "OWNER", "zh");
+    await page.goto("/execution-plans");
+    await page.getByRole("button", { name: "触发", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "操作失败", exact: true })).toContainText("此计划已有运行尚未结束");
 });
 
 test("plan service accounts and tokens are separate tasks and failed creation retains input", async ({ page }) => {
@@ -171,10 +207,17 @@ for (const locale of ["en", "zh"])
             name: locale === "en" ? "Approval code" : "设备审批码",
             exact: true,
         });
+        const inspect = dialog.getByRole("button", {
+            name: locale === "en" ? "Inspect device" : "检查设备",
+            exact: true,
+        });
+        await inspect.click();
+        await expect(code).toHaveAttribute("aria-invalid", "true");
+        expect(writes).toEqual([]);
+        await code.focus();
+        await expect(code).not.toHaveAttribute("aria-invalid");
         await code.fill("ABCDEFGHJKLM");
-        await dialog
-            .getByRole("button", { name: locale === "en" ? "Inspect device" : "检查设备", exact: true })
-            .click();
+        await inspect.click();
         await expect(page.getByRole("dialog").filter({ hasText: "Synthetic approval failure" })).toBeVisible();
         await page.getByRole("button", { name: locale === "en" ? "OK" : "确定", exact: true }).click();
         await expect(code).toHaveValue("ABCDEFGHJKLM");
@@ -194,9 +237,9 @@ test("viewer has a list without creation and approval controls", async ({ page }
 });
 
 test("registered device access settings open in a dialog and return focus to the device", async ({ page }) => {
-    await isolatedApi(page);
+    const writes = await isolatedApi(page);
     await page.goto("/runtimes");
-    await expect(page.getByRole("heading", { name: runtime.name, exact: true })).toBeVisible();
+    await expect(page.getByRole("row", { name: new RegExp(runtime.name) })).toBeVisible();
     await expect(page.getByRole("button", { name: "Save sharing", exact: true })).toHaveCount(0);
     const manage = page.getByRole("button", { name: "Manage device", exact: true });
     await manage.click();
@@ -208,6 +251,101 @@ test("registered device access settings open in a dialog and return focus to the
     await expect(manage).toBeFocused();
     await manage.click();
     await expect(dialog.getByRole("checkbox", { name: "Share with the Workspace", exact: true })).toBeChecked();
+    const revoke = dialog.getByRole("button", { name: "Revoke device", exact: true });
+    await revoke.click();
+    const confirmation = page.getByRole("dialog", { name: "Revoke device", exact: true });
+    await expect(confirmation).toContainText("can no longer authenticate");
+    await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(revoke).toBeFocused();
+    expect(writes).toEqual([]);
+});
+
+test("registered device table keeps its columns and resets the backend query", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const gate = Promise.withResolvers<void>();
+    const requests: URLSearchParams[] = [];
+    await isolatedApi(page, "VIEWER", "en", undefined, undefined, async (path, params) => {
+        if (!path.endsWith("/runtimes")) return;
+        requests.push(params);
+        await gate.promise;
+        const items = params.has("q") ? [] : [runtime];
+        return { items, page: 1, size: 25, total: items.length, totalPages: Number(!!items.length) };
+    });
+    await page.goto("/runtimes", { waitUntil: "domcontentloaded" });
+    const table = page.getByRole("table", { name: "Registered devices" });
+    const rowHeight = () =>
+        table
+            .locator("tbody tr")
+            .first()
+            .evaluate((row) => row.getBoundingClientRect().height);
+    let loadingHeight = 0;
+    try {
+        await expect(table.getByRole("columnheader", { name: "Name" })).toBeVisible();
+        await expect(table.getByRole("status")).toHaveText("Loading devices…");
+        loadingHeight = await rowHeight();
+    } finally {
+        gate.resolve();
+    }
+    await expect(table.getByText(runtime.name)).toBeVisible();
+    const loadedHeight = await rowHeight();
+    expect(Math.abs(loadingHeight - loadedHeight)).toBeLessThanOrEqual(1);
+    const search = page.getByRole("searchbox", { name: "Search devices" });
+    await search.fill("missing");
+    await expect(table.getByText("No matching devices")).toBeVisible();
+    expect(requests.at(-1)?.get("q")).toBe("missing");
+    expect(await rowHeight()).toBe(loadingHeight);
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(search).toHaveValue("");
+    await expect(table.getByText(runtime.name)).toBeVisible();
+    const details = table.getByRole("button", { name: "View device details" });
+    await expect(table.getByRole("button", { name: "Manage device" })).toHaveCount(0);
+    await details.click();
+    const dialog = page.getByRole("dialog", { name: runtime.name });
+    await expect(dialog.getByRole("rowheader", { name: "Status:" })).toBeVisible();
+    await expect(dialog.getByRole("columnheader")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(details).toBeFocused();
+    const sticky = await table.evaluate((element) => {
+        const frame = element.parentElement;
+        const [first, second, middle, ...others] = element.querySelectorAll("thead th");
+        const last = others.at(-1);
+        if (!(frame && first && second && middle && last)) throw new Error("Missing scroll frame or table headings");
+        frame.style.maxInlineSize = "32rem";
+        frame.scrollLeft = 0;
+        const left = (cell: Element) => cell.getBoundingClientRect().left;
+        const before = [left(first), left(second), left(middle), left(last)];
+        frame.scrollLeft = frame.scrollWidth;
+        return [
+            left(first) === before[0],
+            left(second) === before[1],
+            left(middle) < before[2],
+            left(last) === before[3],
+        ];
+    });
+    expect(sticky).toEqual([true, true, true, true]);
+});
+
+test("reports reset search and outcome through the backend", async ({ page }) => {
+    const requests: URLSearchParams[] = [];
+    await isolatedApi(page, "OWNER", "en", undefined, undefined, async (path, params) => {
+        if (!path.endsWith("/runs")) return;
+        requests.push(params);
+        return { items: [], page: 1, size: 25, total: 0, totalPages: 0 };
+    });
+    await page.goto("/reports");
+    const search = page.getByRole("searchbox", { name: "Search run history" });
+    await search.fill("missing");
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Outcome/ }).click();
+    await page.getByRole("menuitemradio", { name: "Passed" }).click();
+    await expect
+        .poll(() => requests.some((params) => params.get("outcome") === "PASSED" && params.get("q") === "missing"))
+        .toBe(true);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(search).toHaveValue("");
+    await expect(page.getByRole("table", { name: "Run history" }).getByText("No runs in this Workspace")).toBeVisible();
 });
 
 test("token issuance blocks closing while pending and delivers the secret once after acknowledgment", async ({
@@ -232,7 +370,7 @@ test("token issuance blocks closing while pending and delivers the secret once a
     await expect(page.getByText("isolated-secret-value", { exact: true })).toHaveCount(0);
     release();
     const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
-    await expect(result).toContainText("Service token issued.");
+    await expect(result).toContainText("Service token issued");
     await result.getByRole("button", { name: "OK", exact: true }).click();
     await expect(result).toHaveCount(0);
     await expect(form).toHaveCount(0);
@@ -250,14 +388,22 @@ test("token issuance blocks closing while pending and delivers the secret once a
 });
 
 test("deployment account creation is a dialog and rejection preserves its draft", async ({ page }) => {
-    await isolatedApi(page);
+    const writes = await isolatedApi(page);
     await page.goto("/runtimes");
     await page.getByRole("tab", { name: "Deployment service accounts", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Create service account", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Create service account", exact: true });
-    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Retained deployment account");
-    await dialog.getByRole("button", { name: "Create service account", exact: true }).click();
+    const input = dialog.getByRole("textbox", { name: "Name", exact: true });
+    const submit = dialog.getByRole("button", { name: "Create service account", exact: true });
+    await input.fill("   ");
+    await submit.click();
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(writes).toEqual([]);
+    await input.focus();
+    await expect(input).not.toHaveAttribute("aria-invalid");
+    await input.fill("Retained deployment account");
+    await input.press("Enter");
     const result = page.getByRole("dialog", { name: "Operation failed", exact: true });
     await expect(result).toContainText("Synthetic account failure");
     await result.getByRole("button", { name: "OK", exact: true }).click();

@@ -2,7 +2,23 @@
  * Unify the table's search scope, current page, and accessible pagination buttons, while keeping each business table
  * in control of its search fields and server-side query boundary.
  */
-import { useState, type ReactNode } from "react";
+import {
+    Children,
+    cloneElement,
+    createContext,
+    createElement,
+    forwardRef,
+    Fragment,
+    isValidElement,
+    useContext,
+    useLayoutEffect,
+    useRef,
+    type HTMLAttributes,
+    type ReactElement,
+    type ReactNode,
+    type TableHTMLAttributes,
+    type TdHTMLAttributes,
+} from "react";
 import { Button } from "./Button";
 import { Select, SelectItem } from "./Select";
 import { tx, useAppLocale } from "../i18n/locale";
@@ -32,6 +48,146 @@ export type TableExportColumn<Row> = {
 };
 
 const standardPageSizes = [5, 10, 20, 25, 50, 100];
+const NumberedTable = createContext(false);
+
+function withTableRows(
+    children: ReactNode,
+    renderRow: (row: ReactElement<{ children?: ReactNode }>) => ReactNode,
+): ReactNode {
+    return Children.map(children, (child) => {
+        if (!isValidElement<{ children?: ReactNode }>(child)) return child;
+        if (child.type === Fragment) return cloneElement(child, {}, withTableRows(child.props.children, renderRow));
+        return child.type === "tr" ? renderRow(child) : child;
+    });
+}
+
+function numberedRows(children: ReactNode) {
+    let rowNumber = 0;
+    return withTableRows(children, (row) => {
+        const cells = Children.toArray(row.props.children);
+        const cell = cells[0];
+        // Keep an empty/loading row as one full-width cell, without consuming a row number.
+        if (cells.length === 1 && isValidElement<{ colSpan?: number }>(cell) && cell.props.colSpan !== undefined) {
+            return cloneElement(row, {}, cloneElement(cell, { colSpan: cell.props.colSpan + 1 }));
+        }
+        return cloneElement(row, {}, <td className="vq-table-row-number">{++rowNumber}</td>, row.props.children);
+    });
+}
+
+/** Add numbering only at the native table boundaries, so feature-owned rows and cell content remain intact. */
+export function Table({
+    className,
+    appearance,
+    numberRows = true,
+    children,
+    ...props
+}: TableHTMLAttributes<HTMLTableElement> & { appearance?: "standard"; numberRows?: boolean }) {
+    useAppLocale();
+    const table = useRef<HTMLTableElement>(null);
+    useLayoutEffect(() => {
+        if (!numberRows) return;
+        const element = table.current;
+        const header = element?.tHead?.querySelector<HTMLTableCellElement>(".vq-table-row-number");
+        if (!element || !header) return;
+        // Automatic table layout may distribute extra width to the row number column.
+        const measure = () => {
+            const width = header.getBoundingClientRect().width;
+            if (width) element.style.setProperty("--vq-table-row-number-offset", `${width}px`);
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(header, { box: "border-box" });
+        return () => observer.disconnect();
+    }, [numberRows]);
+
+    const classes = appearance === "standard" ? ["vq-user-table", className].filter(Boolean).join(" ") : className;
+    const sections = numberRows
+        ? Children.map(children, (section) => {
+              if (!isValidElement<{ children?: ReactNode }>(section)) return section;
+              if (section.type === "colgroup") {
+                  return cloneElement(section, {}, <col className="vq-table-row-number" />, section.props.children);
+              }
+              if (section.type === "tbody") return cloneElement(section, {}, numberedRows(section.props.children));
+              if (section.type !== "thead") return section;
+              let rowCount = 0;
+              withTableRows(section.props.children, (row) => {
+                  rowCount++;
+                  return row;
+              });
+              let first = true;
+              return cloneElement(
+                  section,
+                  {},
+                  withTableRows(section.props.children, (row) => {
+                      if (!first) return row;
+                      first = false;
+                      return cloneElement(
+                          row,
+                          {},
+                          <th
+                              className="vq-table-row-number"
+                              scope="col"
+                              rowSpan={rowCount > 1 ? rowCount : undefined}
+                              aria-label={tx("Line number")}
+                          >
+                              #
+                          </th>,
+                          row.props.children,
+                      );
+                  }),
+              );
+          })
+        : children;
+    return (
+        <NumberedTable.Provider value={numberRows}>
+            <table
+                {...props}
+                ref={table}
+                className={classes}
+                data-vq-table=""
+                data-vq-numbered={numberRows || undefined}
+            >
+                {sections}
+            </table>
+        </NumberedTable.Provider>
+    );
+}
+
+/** Tables with wide rows scroll within the viewport. Import previews can opt out of edge pinning. */
+export const TableViewport = forwardRef<
+    HTMLElement,
+    HTMLAttributes<HTMLElement> & { as?: "div" | "section"; pinEdges?: boolean }
+>(({ as = "div", pinEdges = true, className, ...props }, ref) =>
+    createElement(as, {
+        ...props,
+        ref,
+        className: className ? `table-scroll ${className}` : "table-scroll",
+        "data-unpinned-columns": pinEdges ? undefined : true,
+    }),
+);
+TableViewport.displayName = "TableViewport";
+
+function tableStateContent(children: ReactNode): ReactNode {
+    return Children.map(children, (child) => {
+        if (typeof child === "string") return child.replace(/(?<!\.)[.。](\s*)$/u, "$1");
+        if (
+            isValidElement<{ children?: ReactNode }>(child) &&
+            (child.type === "span" || child.type === "p" || child.type === Fragment)
+        ) {
+            return cloneElement(child, {}, tableStateContent(child.props.children));
+        }
+        return child;
+    });
+}
+
+/** Empty, loading and no-match states occupy a normal row without affecting the table headings. */
+export function TableStateCell({ className, children, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
+    return (
+        <td {...props} className={className ? `vq-table-empty ${className}` : "vq-table-empty"}>
+            {tableStateContent(children)}
+        </td>
+    );
+}
 
 /**
  * A leading formula marker, tab, or carriage-return/newline in text is interpreted specially by spreadsheets; export
@@ -75,7 +231,7 @@ function downloadTablePage<Row>(label: string, rows: readonly Row[], columns: re
  * Data tables across the site use a unified toolbar, native table, and footer. The layout does not define business
  * columns, nor does it decide for the caller which query scope needs pagination.
  * A filter menu and reset entry can be placed between search and download; other tables keep the original toolbar and
- * existing standalone filter row.
+ * existing standalone filter row. Fixed detail tables omit the paginated view and use just the shared frame.
  */
 export function DataTable<Row>({
     label,
@@ -87,7 +243,6 @@ export function DataTable<Row>({
     pageSizes = standardPageSizes,
     pageSizeLabel,
     paginationLabel,
-    allowPageJump = true,
     actions,
     filters,
     beforeDownload,
@@ -95,7 +250,7 @@ export function DataTable<Row>({
     busy = false,
 }: {
     label: string;
-    view: TableDataView<Row>;
+    view?: TableDataView<Row>;
     searchLabel?: string;
     searchMaxLength?: number;
     exportColumns?: readonly TableExportColumn<Row>[];
@@ -103,7 +258,6 @@ export function DataTable<Row>({
     pageSizes?: readonly number[];
     pageSizeLabel?: string;
     paginationLabel?: string;
-    allowPageJump?: boolean;
     actions?: ReactNode;
     filters?: ReactNode;
     beforeDownload?: ReactNode;
@@ -111,6 +265,8 @@ export function DataTable<Row>({
     busy?: boolean;
 }) {
     const { language } = useAppLocale();
+    if (!view) return <div className="vq-data-table">{children}</div>;
+
     const sizes = [...new Set([...pageSizes, view.pageSize])].sort((a, b) => a - b);
     const format = new Intl.NumberFormat(language);
     const start = view.rows.length ? (view.page - 1) * view.pageSize + 1 : 0;
@@ -136,6 +292,7 @@ export function DataTable<Row>({
                 aria-label={pageSizeLabel ?? tx("Rows per page")}
                 appearance="default-dropdown"
                 size="compact"
+                contentClassName="vq-data-table-size-menu"
                 disabled={busy}
                 escapeClosesSelectOnly
             >
@@ -187,15 +344,38 @@ export function DataTable<Row>({
                         summary,
                     )}
                 </span>
-                <TablePagination
-                    view={view}
-                    label={paginationLabel ?? label}
-                    busy={busy}
-                    allowPageJump={allowPageJump}
-                />
+                <TablePagination view={view} label={paginationLabel ?? label} busy={busy} />
             </div>
         </div>
     );
+}
+
+/** Keep the headers and controls visible while the current page is loading without rows. */
+export function TableBody({
+    columns,
+    loading,
+    loadingLabel,
+    children,
+}: {
+    columns: number;
+    loading?: boolean;
+    loadingLabel?: ReactNode;
+    children: ReactNode;
+}) {
+    useAppLocale();
+    const numberRows = useContext(NumberedTable);
+    if (loading) {
+        return (
+            <tbody>
+                <tr>
+                    <TableStateCell colSpan={columns + Number(numberRows)}>
+                        <span role="status">{loadingLabel ?? tx("正在加载 / Loading…")}</span>
+                    </TableStateCell>
+                </tr>
+            </tbody>
+        );
+    }
+    return <tbody>{numberRows ? numberedRows(children) : children}</tbody>;
 }
 
 /**
@@ -232,22 +412,18 @@ export function TableSearch({
 }
 
 /**
- * Pagination buttons are generated from the real total page count returned by the backend and show a specific-page
- * input as needed, without requiring a walk or cache of all previous pages first.
+ * Page buttons are generated from the real total page count and navigate directly to the selected server page.
  */
 export function TablePagination({
     view: { page, pageCount, setPage },
     label,
     busy = false,
-    allowPageJump = true,
 }: {
     view: PaginationView;
     label: string;
     busy?: boolean;
-    allowPageJump?: boolean;
 }) {
     useAppLocale();
-    const [jump, setJump] = useState("");
     const first = Math.max(1, Math.min(page - 2, pageCount - 4));
     const pages = Array.from({ length: Math.min(pageCount, first + 4) - first + 1 }, (_, index) => first + index);
     return (
@@ -270,27 +446,6 @@ export function TablePagination({
             <button type="button" disabled={busy || page >= pageCount} onClick={() => setPage(page + 1)}>
                 {tx("Next")}
             </button>
-            {allowPageJump && pageCount > 5 && (
-                <input
-                    type="number"
-                    min={1}
-                    max={pageCount}
-                    step={1}
-                    aria-label={tx("Go to page")}
-                    value={jump}
-                    disabled={busy}
-                    onChange={(event) => setJump(event.target.value)}
-                    onKeyDown={(event) => {
-                        if (event.key !== "Enter") return;
-                        event.preventDefault();
-                        const target = Number(jump);
-                        if (Number.isSafeInteger(target) && target >= 1 && target <= pageCount) {
-                            setPage(target);
-                            setJump("");
-                        }
-                    }}
-                />
-            )}
         </nav>
     );
 }

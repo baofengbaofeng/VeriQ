@@ -6,13 +6,21 @@
     min-width: 0;
 }
 
+.report-trace-frame {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 24rem;
+    border: 0;
+}
+
 .report-history-heading {
     margin: 0 0 10px;
     white-space: nowrap;
 }
 
 .report-history-table {
-    min-width: 44rem;
+    min-width: 47rem;
 }
 
 .report-history-table :is(td, th) {
@@ -24,13 +32,17 @@
     margin: 0;
 }
 
-.report-history-table .vq-btn[aria-pressed="true"]:where(:not(:focus-visible)) {
-    background: var(--vq-brand-soft);
-    color: var(--vq-brand-text);
+.report-history-table .vq-btn[aria-pressed="true"] {
+    --vq-icon-tone: var(--vq-brand-dark);
 }
 
 .report-history-id {
-    width: 42%;
+    width: 27%;
+}
+
+.report-history-table .report-run-id {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .report-history-time {
@@ -45,8 +57,26 @@
     width: 15%;
 }
 
-.report-history-outcome {
-    width: 8%;
+.report-history-action {
+    width: 1%;
+}
+
+.report-history-table :is(td, th).report-history-action {
+    padding-inline: 12px;
+}
+
+.report-diagnostics {
+    margin-block: 1.5rem;
+}
+
+.report-diagnostics-table :is(th, td) {
+    white-space: nowrap;
+}
+
+.vq-system-log-message {
+    min-width: 180px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .veriq-reports pre {
@@ -74,25 +104,7 @@
     border: 1px solid var(--vq-border);
 }
 .report-assertion h5 {
-    font-size: calc(1rem - var(--vq-font-reduction, 0px));
     margin: 0;
-}
-.report-assertion-values {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    border: 1px solid var(--vq-border);
-}
-.report-assertion-values > div + div {
-    border-inline-start: 1px solid var(--vq-border);
-}
-.report-assertion-values dt,
-.report-assertion-values dd {
-    margin: 0;
-    padding: 0.5rem;
-}
-.report-assertion-values dt {
-    border-bottom: 1px solid var(--vq-border);
-    font-weight: 700;
 }
 .report-assertion pre {
     margin: 0;

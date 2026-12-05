@@ -107,18 +107,17 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     const otherRow = table.getByRole("row").filter({ hasText: "Firefox 137.0.2 / Linux" });
     const revoke = otherRow.getByRole("button", { name: "Revoke session", exact: true });
     await expect(table.getByRole("columnheader")).toHaveText([
+        "#",
         "Session",
         "Browser / System",
         "Recent activity",
         "Signed in",
         "Expires",
-        "Actions",
+        "",
     ]);
     await expect(currentRow.getByText("Chrome 142.0.7444.175 / Windows 11", { exact: true })).toBeVisible();
-    await expect(currentRow.getByText("This session", { exact: true })).toHaveCSS(
-        "background-color",
-        "rgba(0, 0, 0, 0)",
-    );
+    await expect(currentRow.getByText("This session", { exact: true })).toBeVisible();
+    await expect(currentRow.locator(".vq-status-tag")).toHaveCount(0);
     await expect(currentRow.getByRole("button", { name: "This session", exact: true })).toBeDisabled();
     await expect(currentRow.getByRole("button").locator("svg")).toHaveCount(1);
     await expect(revoke.locator("svg")).toHaveCount(1);
@@ -154,7 +153,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
 
     await revoke.click();
     await confirmButton.click();
-    await acknowledgeOperation(page, "Unable to revoke this session.", "failed");
+    await acknowledgeOperation(page, "Unable to revoke this session", "failed");
     await expect(revoke).toBeEnabled();
     await expect(revoke).toBeFocused();
     await revoke.click();
@@ -166,7 +165,7 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     } finally {
         releaseRevocation();
     }
-    await acknowledgeOperation(page, "Session revoked.");
+    await acknowledgeOperation(page, "Session revoked");
     await expect(otherRow).toHaveCount(0);
     await expect(search).toHaveValue("Linux");
     await expect(page.getByText("Sessions could not be loaded.", { exact: true })).toBeVisible();

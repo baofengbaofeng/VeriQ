@@ -8,7 +8,7 @@ import { createElement, memo, useMemo, type ReactNode } from "react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { tx, useAppLocale } from "../../../i18n/locale";
-import { DataTable } from "../../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
 import { useTemporaryTable, TemporaryTableStatus } from "../../temporary-tables/temporary-table";
 
 // Conversations may display common document formatting; elements and attributes are kept within the allowed set, and
@@ -132,9 +132,9 @@ function MarkdownTable({
                 value: (row) => row.cells[position]?.text,
             }))}
         >
-            <TemporaryTableStatus state={state} />
-            <div className="table-scroll">
-                <table aria-label={label}>
+            {state.error && <TemporaryTableStatus state={state} />}
+            <TableViewport>
+                <Table aria-label={label}>
                     <thead>
                         {headers.length ? (
                             headers.map((row) => (
@@ -154,12 +154,12 @@ function MarkdownTable({
                             </tr>
                         )}
                     </thead>
-                    <tbody>
+                    <TableBody columns={width} loading={state.busy && !state.error && !view.rows.length}>
                         {view.rows.length === 0 && (
                             <tr>
-                                <td className="vq-table-empty" colSpan={width}>
+                                <TableStateCell colSpan={width}>
                                     {tx(rows.length ? "No matching rows." : "No message table rows.")}
-                                </td>
+                                </TableStateCell>
                             </tr>
                         )}
                         {view.rows.map((row) => (
@@ -183,9 +183,9 @@ function MarkdownTable({
                                 })}
                             </tr>
                         ))}
-                    </tbody>
-                </table>
-            </div>
+                    </TableBody>
+                </Table>
+            </TableViewport>
         </DataTable>
     );
 }

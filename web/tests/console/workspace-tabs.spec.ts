@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { expect, type APIResponse, type Locator, type Page } from "@playwright/test";
 import { test, acknowledgeOperation, editorScope, resourceCreateForm } from "../editor-fixture";
 import { installed } from "../support/install-console";
-import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
+import { chooseLanguage, chooseWorkspace, openAiSection, setConsoleTheme } from "../support/console-controls";
 
 /**
  * Measure the rendered brand image and navigation text, checking item by item that actual glyphs neither wrap
@@ -26,7 +26,11 @@ async function expectCompactSidebar(sidebar: Locator) {
     expect(Math.abs(bounds.left - bounds.right)).toBeLessThanOrEqual(1);
     await expect(sidebar).toHaveCSS("width", "220px");
 
-    const labels = sidebar.locator(".vq-nav-item > span:visible, .vq-nav-sub:visible, .vq-nav-group-label:visible");
+    const nav = sidebar.getByRole("navigation");
+    await expect(nav.getByText(/^(Menu|菜单)$/u)).toHaveCount(0);
+    await expect(nav).toHaveCSS("font-size", "14px");
+    await expect(sidebar.locator(".vq-user-name")).toHaveCSS("font-size", "12px");
+    const labels = nav.locator(".vq-nav-item > span:visible, .vq-nav-sub:visible");
     expect(await labels.count()).toBeGreaterThan(15);
     const clipped = await labels.evaluateAll((items) =>
         items
@@ -41,7 +45,11 @@ async function expectCompactSidebar(sidebar: Locator) {
                 const boxes = Array.from(text.getClientRects());
                 const left = Math.max(itemBounds.left, navBounds.left);
                 const right = Math.min(itemBounds.right, navBounds.right);
-                return boxes.length !== 1 || boxes.some((box) => box.left < left - 0.5 || box.right > right + 0.5);
+                return (
+                    getComputedStyle(label).fontSize !== "14px" ||
+                    boxes.length !== 1 ||
+                    boxes.some((box) => box.left < left - 0.5 || box.right > right + 0.5)
+                );
             })
             .map((label) => label.textContent),
     );
@@ -49,7 +57,7 @@ async function expectCompactSidebar(sidebar: Locator) {
 }
 
 /**
- * Check the sidebar layout at two desktop font sizes and in two languages, enter existing routes through the
+ * Check the sidebar layout at two desktop viewport widths and in two languages, enter existing routes through the
  * menu, and retain the target page name and path description.
  */
 test("desktop sidebar keeps its compact width and concise authoring links", async ({ page }) => {
@@ -113,7 +121,26 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
     const overview = basics.getByRole("region", { name: key, exact: true });
     await expect(overview.getByRole("heading", { name: key, exact: true })).toBeVisible();
     await expect(overview.getByText("Active", { exact: true })).toBeVisible();
-    await expect(overview.getByText(workspaceId, { exact: true })).toBeVisible();
+    const workspaceIdText = overview.getByText(workspaceId, { exact: true });
+    for (const width of [1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect(workspaceIdText).toBeVisible();
+        await expect(overview.getByRole("button", { name: "Copy Workspace ID", exact: true })).toBeInViewport({
+            ratio: 1,
+        });
+        const idFits = await workspaceIdText.evaluate((element) => {
+            const bounds = element.getBoundingClientRect();
+            const text = document.createRange();
+            text.selectNodeContents(element);
+            const lines = text.getClientRects();
+            const line = lines.item(0);
+            return (
+                lines.length === 1 && line !== null && line.left >= bounds.left - 1 && line.right <= bounds.right + 1
+            );
+        });
+        expect(idFits, `Workspace ID fits on one line at ${width}px`).toBe(true);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
     const creation = overview.locator("time");
     await expect(creation).toHaveAttribute("datetime", createdAt);
     await expect(creation).toHaveText(new Date(createdAt).toLocaleString("en", { timeZone: "Asia/Shanghai" }));
@@ -135,15 +162,13 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
     expect(renameBox.y).toBeGreaterThan(titleBox.y + titleBox.height);
     expect(Math.abs(identityBox.y - keyBox.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(keyBox.y - createdBox.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(identityBox.width - keyBox.width)).toBeLessThanOrEqual(1);
-    expect(Math.abs(keyBox.width - createdBox.width)).toBeLessThanOrEqual(1);
     expect(keyBox.x).toBeGreaterThanOrEqual(identityBox.x + identityBox.width);
     const role = overview.getByText("My role", { exact: true }).locator("..");
     await expect(role.locator("dd")).toHaveText("Owner");
     const roleBox = await role.boundingBox();
     if (!roleBox) throw new Error("Current workspace role must be visible");
     expect(Math.abs(roleBox.y - createdBox.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(roleBox.width - createdBox.width)).toBeLessThanOrEqual(1);
+    expect(roleBox.width).toBeLessThan(identityBox.width);
     expect(roleBox.x).toBeGreaterThanOrEqual(keyBox.x + keyBox.width);
     expect(createdBox.x).toBeGreaterThanOrEqual(roleBox.x + roleBox.width);
     await expect(overview.getByText("Key", { exact: true }).locator("..")).toHaveCSS("text-align", "center");
@@ -184,8 +209,7 @@ test("Workspace overview shows metadata, copy feedback and acknowledged changes"
     expect(await copy.boundingBox()).toEqual(copyBox);
     await basics.screenshot({ path: testInfo.outputPath("workspace-overview-light-en.png") });
 
-    const theme = page.getByRole("banner").getByRole("button", { name: "Dark mode", exact: true });
-    await theme.click();
+    await setConsoleTheme(page, true);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await chooseLanguage(page, "zh");
     const localized = page.getByRole("tabpanel", { name: "基本信息", exact: true });
@@ -310,7 +334,7 @@ test("Workspace lists group tools and keyboard filters in both languages", async
             language: "en",
             panelName: "Members",
             prefix: "Help for",
-            controls: ["Rows per page", "Filter", "See all", "Download"],
+            controls: ["Rows per page", "Filter", "All", "Download"],
             toolbars: [
                 ["Search users", "Role", "Membership", "Account status", "System administrator"],
                 ["Search email", "Role", "Status"],
@@ -465,9 +489,9 @@ test("execution environments link to Workspace authentication and credentials", 
     const panel = page.getByRole("tabpanel", { name: "Authentication and credentials" });
     const credentialTab = panel.getByRole("tab", { name: "Credential versions" });
     const adapterTable = panel.getByRole("table", { name: "Authentication adapter versions" });
-    const emptyAdapters = adapterTable.getByRole("cell", { name: "No adapters.", exact: true });
+    const emptyAdapters = adapterTable.getByRole("cell", { name: "No adapters", exact: true });
     const credentialTable = panel.getByRole("table", { name: "Credential version list", exact: true });
-    const emptyCredentials = credentialTable.getByRole("cell", { name: "No credentials.", exact: true });
+    const emptyCredentials = credentialTable.getByRole("cell", { name: "No credentials", exact: true });
     await expect(emptyAdapters).toHaveCSS("text-align", "center");
     await credentialTab.click();
     await expect(emptyCredentials).toHaveCSS("text-align", "center");
@@ -555,7 +579,7 @@ test("Workspace viewers can open the credential tab without loading identity sum
         await viewer.getByLabel("Password").fill(password);
         await viewer.getByRole("button", { name: "Accept invitation" }).click();
         const accepted = viewer.getByRole("dialog", { name: "Operation succeeded", exact: true });
-        await expect(accepted).toContainText("Invitation accepted.");
+        await expect(accepted).toContainText("Invitation accepted");
         await accepted.getByRole("button", { name: "OK" }).click();
         await expect(viewer.getByRole("status")).toContainText("Invitation accepted");
         await viewer.goto(new URL("/login", invitation).href);
@@ -589,7 +613,7 @@ test("Workspace viewers can open the credential tab without loading identity sum
         await search.fill("absent provider");
         await expect(
             providers.getByRole("cell", {
-                name: "No matching providers.",
+                name: "No matching providers",
                 exact: true,
             }),
         ).toBeVisible();
@@ -623,6 +647,7 @@ test("workspace settings tabs isolate member management and provider configurati
         "Authentication and credentials",
         "AI providers",
         "Role permissions",
+        "Evidence sources",
     ]);
     const basic = tabs.getByRole("tab", { name: "Basic information" });
     const members = tabs.getByRole("tab", { name: "Members" });
@@ -639,7 +664,7 @@ test("workspace settings tabs isolate member management and provider configurati
     await expect(members).toBeFocused();
     await expect(basic).toHaveAttribute("aria-selected", "true");
     await expect(members).toHaveCSS("outline-style", "none");
-    await expect(members).toHaveCSS("background-color", "rgb(110, 143, 210)");
+    await expect(members).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await members.press("Enter");
     await expect(page).toHaveURL(/view=compact&tab=members#settings$/);
     await expect(
@@ -723,13 +748,14 @@ test("workspace settings tabs isolate member management and provider configurati
     await ai.press("Home");
     await expect(basic).toBeFocused();
     await expect(ai).toHaveAttribute("aria-selected", "true");
-    await page.getByRole("banner").getByRole("button", { name: "Dark mode" }).click();
+    await setConsoleTheme(page, true);
     await expect(ai).toHaveCSS("border-bottom-color", "rgb(117, 146, 255)");
     await expect(ai).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(basic).toHaveCSS("border-bottom-color", "rgba(0, 0, 0, 0)");
-    await expect(tabs).toHaveCSS("height", "48px");
+    await expect(tabs).toHaveCSS("height", "36px");
     for (const button of await tabs.getByRole("tab").all()) {
-        await expect(button).toHaveCSS("font-size", "14px");
+        await expect(button).toHaveCSS("height", "36px");
+        await expect(button).toHaveCSS("font-size", "12px");
         await expect(button.locator("svg")).toHaveCSS("width", "16px");
         await expect(button).toBeInViewport({ ratio: 1 });
     }
@@ -762,8 +788,9 @@ test("workspace settings tabs isolate member management and provider configurati
         await expect(page.getByRole("option", { name: label, exact: true })).toHaveAttribute("aria-selected", "true");
         await page.keyboard.press("Escape");
     };
-    await page.getByRole("link", { name: "AI", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Call history" })).toBeVisible();
+    await openAiSection(page, "history");
+    await expect(page.getByRole("region", { name: "Call history" })).toBeVisible();
+    await openAiSection(page, "settings");
     await expectSelectedProvider(originalId, "Disabled UI provider");
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     await ai.click();
@@ -868,6 +895,6 @@ test("workspace settings tabs isolate member management and provider configurati
     await page.keyboard.press("Escape");
     await expect(edited).toHaveCount(0);
     await expect(remaining.getByRole("cell", { name: /Available 4(?:\.0+)?$/ })).toBeVisible();
-    await page.getByRole("link", { name: "AI", exact: true }).click();
+    await openAiSection(page, "settings");
     await expectSelectedProvider(remainingId, "Remaining UI provider");
 });

@@ -45,6 +45,8 @@ def turn_data(row: AgentHistoryTurnRow) -> dict[str, Any]:
 
     Optional fields that were not actually recorded are omitted according to presence flags.
     """
+    from srv.agent.services.agent_domains import ROUTING_SOURCE
+
     return turn_payload(
         row.business_id,
         row.text,
@@ -61,6 +63,7 @@ def turn_data(row: AgentHistoryTurnRow) -> dict[str, Any]:
         thinking=row.reasoning_summary,
         steps=row.steps,
         attachments=row.attachments,
+        routing=(row.receipt or {}).get(ROUTING_SOURCE),
     )
 
 

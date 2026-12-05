@@ -7,10 +7,10 @@ import { tx, useAppLocale } from "../../i18n/locale";
 import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { FormProvider, useForm, useWatch } from "react-hook-form";
+import { FormProvider, get, useForm, useWatch, type FieldPath } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { validateSchema, type DatasetV2, type ResourceDocumentV1, type ResourceKind } from "@veriq/contracts";
-import { Section } from "@veriq/ui";
+import { DialogActions, Section } from "@veriq/ui";
 import { ConfirmDialog } from "../../i18n/locale-ui";
 import { type Workspace } from "../workspaces/adapters";
 import { ApiError, inheritAgentFormSignal } from "../../transport/api";
@@ -22,8 +22,10 @@ import { CloudResourceAdapter, type ResourceAdapter, type Resource, type Draft, 
 import { formJson } from "./datasets/dataset-import";
 import { ImportRows } from "./datasets/DatasetImportRows";
 import { ResourceForms } from "./ResourceForms";
-import { Monaco, MonacoDiff } from "./Monaco";
+import { additionalResourceKinds } from "./resource-routes";
+import { SourceEditor, SourceDiff } from "../../components/SourceEditor";
 import { FormDialog } from "../../components/FormDialog";
+import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { useEditorTranslationOptions } from "./i18n";
 import type { EditorValues, VersionOption } from "./fields";
 import "./resources.css";
@@ -32,6 +34,7 @@ import {
     type ValidationCandidate,
     type PublicationWaiter,
     receiptMatchesCandidate,
+    ValidationDiagnostics,
     ValidationState,
 } from "./publication";
 import { VersionHistory } from "./VersionHistory";
@@ -137,11 +140,14 @@ function ScopedResourceEditor({
     const standaloneDatasetSource = dataset && standalone;
     const standaloneCatalog = standalone && resource.kind === "ELEMENT_CATALOG";
     const standaloneSourceEditor = standalone;
+    const inlineDraftValidation =
+        webConsole && standalone && additionalResourceKinds.some((kind) => kind === resource.kind);
     const [defaultValues] = useState(() => ({ content: formJson(initial.content) }));
     const form = useForm<EditorValues>({
         defaultValues,
         shouldUnregister: false,
     });
+    const dirtyFields = inlineDraftValidation ? form.formState.dirtyFields : undefined;
     const watched = useWatch({ control: form.control, name: "content" });
     const content = useMemo(() => clean(watched) as ResourceDocumentV1, [watched]);
     const serialized = useMemo(() => pretty(content), [content]);
@@ -171,6 +177,7 @@ function ScopedResourceEditor({
     const publicationRequest = useRef<AbortController | null>(null);
     const publicationWaiter = useRef<PublicationWaiter | null>(null);
     const importSaveButton = useRef<HTMLButtonElement>(null);
+    const formFields = useRef<HTMLFieldSetElement>(null);
     const reportedValidation = useRef<number>();
     const reportedReceiptError = useRef<{ generation: number; attempt: number }>();
     useEffect(() => () => validationDialog.current?.dismiss(), []);
@@ -221,7 +228,10 @@ function ScopedResourceEditor({
         receipt && validation && candidateIsCurrent && receiptMatchesCandidate(receipt, validation) ? receipt : null;
     // The content snapshot changes only on actual editing, so validation need not parse another full JSON copy, and
     // UI state changes do not repeatedly process a large draft.
-    const issues = useMemo(() => validateSchema(schemas[resource.kind], content.document), [resource.kind, content]);
+    const issues = useMemo(
+        () => validateSchema(schemas[resource.kind], content.document, inlineDraftValidation),
+        [resource.kind, content, inlineDraftValidation],
+    );
     // Field hints read only the dataset versions referenced by the current draft, preserving each selected
     // reference's authorization boundary without loading the whole workspace's resources or version bodies.
     const referenceIds =
@@ -290,11 +300,22 @@ function ScopedResourceEditor({
                 return;
             }
             dialog.complete("failure", requestErrorMessage(jobError), {
-                message: t("queued"),
+                message: t("validationStates.QUEUED"),
                 onRetry: () => void reloadJob(),
             });
         } else if (sameJob) {
-            dialog.update(<ValidationState job={sameJob} receipt={null} awaitingReceipt />);
+            if (sameJob.state !== "FINISHED") {
+                dialog.update(
+                    [
+                        t(`validationStates.${sameJob.state}`),
+                        sameJob.waitReason && t(`validationWaitReasons.${sameJob.waitReason}`),
+                    ]
+                        .filter(Boolean)
+                        .join(" · "),
+                );
+            } else if (sameJob.outcome === "PASSED") {
+                dialog.update(t("checkingValidationReceipt"));
+            }
         }
     }, [validation, candidateIsCurrent, signal, finishedJob, jobError, jobFetching, reloadJob, t]);
     // The success dialog relies on a verified receipt; on a failed or cancelled terminal state, publish the result
@@ -313,12 +334,14 @@ function ScopedResourceEditor({
             reportedValidation.current = validation.generation;
             const message = t(finishedJob.outcome === "CANCELLED" ? "validationCancelled" : "validationFailed");
             if (standaloneSourceEditor) {
+                const diagnostics = finishedJob.diagnostics;
                 validationDialog.current?.complete(
                     "failure",
-                    <>
-                        <p>{message}</p>
-                        <ValidationState job={finishedJob} receipt={null} />
-                    </>,
+                    diagnostics?.length
+                        ? { text: message, details: <ValidationDiagnostics diagnostics={diagnostics} /> }
+                        : finishedJob.errorCode
+                          ? `${message.replace(/[.。]$/u, "")} · ${finishedJob.errorCode}`
+                          : message,
                 );
             } else showFailure(finishedJob.errorCode ?? message);
             const waiting = publicationWaiter.current;
@@ -358,15 +381,12 @@ function ScopedResourceEditor({
                 reportedReceiptError.current = { generation, attempt: receiptRetry };
                 const message = requestErrorMessage(reason);
                 if (standaloneSourceEditor) {
+                    const text = t("validationReceiptFailed");
                     validationDialog.current?.complete(
                         "failure",
-                        <>
-                            <p>{t("validationReceiptFailed")}</p>
-                            <p>{message}</p>
-                            <ValidationState job={finishedJob} receipt={null} />
-                        </>,
+                        reason instanceof ApiError ? { text, details: message } : text,
                         {
-                            message: <ValidationState job={finishedJob} receipt={null} awaitingReceipt />,
+                            message: t("checkingValidationReceipt"),
                             onRetry: () => setReceiptRetry((attempt) => attempt + 1),
                         },
                     );
@@ -453,6 +473,55 @@ function ScopedResourceEditor({
     const selectedDatasetTab = datasetTab === "import" && !importDataset ? "form" : datasetTab;
     const showJsonDraftActions = standaloneSourceEditor && selectedDatasetTab === "json";
     const showDatasetRowActions = standaloneDatasetSource && v2Dataset && selectedDatasetTab === "form";
+    const showFieldValidation = inlineDraftValidation && selectedDatasetTab === "form";
+    function checkDraftFields() {
+        if (!showFieldValidation || !issues.length) return true;
+        const paths = new Set(
+            issues.map(({ path }) =>
+                [
+                    "content",
+                    "document",
+                    ...path
+                        .slice(1)
+                        .split("/")
+                        .map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~")),
+                ].join("."),
+            ),
+        );
+        form.clearErrors();
+        const targets = new Map<string, HTMLElement>();
+        for (const target of formFields.current?.querySelectorAll<HTMLElement>("[data-resource-field]") ?? []) {
+            if (target.dataset.resourceField) targets.set(target.dataset.resourceField, target);
+        }
+        const affected = new Set<string>();
+        for (const issuePath of paths) {
+            let path = issuePath;
+            while (path.startsWith("content.document.")) {
+                const target = targets.get(path);
+                if (target && (path === issuePath || target.dataset.resourceFieldGroup)) {
+                    affected.add(path);
+                    break;
+                }
+                path = path.slice(0, path.lastIndexOf("."));
+            }
+        }
+        const editedFields = [...affected].filter((path) => get(dirtyFields, path));
+        const pathMatches = editedFields.length ? editedFields : [...affected];
+        // A failed union can also report paths from another variant. Prefer affected edited values, and highlight
+        // the collection itself only if its visible children cannot show the error.
+        const visibleIssues = new Set(
+            pathMatches.filter((path) => !pathMatches.some((other) => other.startsWith(`${path}.`))),
+        );
+        let first: Element | undefined;
+        for (const [path, target] of targets) {
+            if (!visibleIssues.has(path)) continue;
+            form.setError(path as FieldPath<EditorValues>, { type: "schema" });
+            first ??= target.querySelector("input:not([type=hidden]), textarea, [role=combobox]") ?? target;
+        }
+        if (first) first.scrollIntoView({ block: "center" });
+        else showFailure(t("invalid"));
+        return false;
+    }
     const allowDatasetExport = canExportWorkspaceTable(workspace);
     const activateMode = (next: "form" | "json") => {
         if (next === "json" && !jsonDirty) discardBuffer();
@@ -464,31 +533,6 @@ function ScopedResourceEditor({
         if (next === "form" || next === "json") activateMode(next);
         setDatasetTab(next);
     }
-    const importFields = importDataset && (
-        <fieldset className="vq-editor-fields vq-dataset-import-fields" disabled={busy}>
-            <ImportRows
-                dataset={importDataset}
-                readOnly={!writable}
-                allowTableExport={allowDatasetExport}
-                standalone
-                apply={(rows, fields) => {
-                    if (!writable || busy) return;
-                    // Write imported fields and data rows to the draft together, then rebuild row controls, avoiding
-                    // old rows' edit state carrying over to newly imported data.
-                    invalidateValidation();
-                    form.setValue(
-                        "content.document",
-                        formJson({ ...importDataset, fields, source: { kind: "STATIC", rows } }),
-                        { shouldDirty: true },
-                    );
-                    setDatasetImportGeneration((previous) => previous + 1);
-                    showSuccess(tx("Import applied to the draft. Save the draft to keep the changes."), () =>
-                        importSaveButton.current?.focus(),
-                    );
-                }}
-            />
-        </fieldset>
-    );
     const jsonActionsDisabled = !writable || busy;
     const discardJson = () => {
         discardBuffer();
@@ -515,7 +559,13 @@ function ScopedResourceEditor({
     // a write task is active, it still uses the native button's disabled semantics.
     const sourceAction = (label: string, icon: string, onClick: (event: MouseEvent<HTMLButtonElement>) => void) => (
         <Tooltip content={label}>
-            <Button tone="ghost" size="compact" disabled={jsonActionsDisabled} aria-label={label} onClick={onClick}>
+            <Button
+                tone="ghost"
+                disabled={jsonActionsDisabled}
+                aria-label={label}
+                data-vq-icon-only=""
+                onClick={onClick}
+            >
                 <svg aria-hidden="true" width="16" height="16">
                     <use href={`${adminIcons}#${icon}`} />
                 </svg>
@@ -525,7 +575,7 @@ function ScopedResourceEditor({
     const jsonFields =
         mode === "json" ? (
             <fieldset className="vq-editor-fields" disabled={jsonActionsDisabled}>
-                <Monaco
+                <SourceEditor
                     value={buffer}
                     onChange={setBuffer}
                     readOnly={!writable}
@@ -564,7 +614,7 @@ function ScopedResourceEditor({
                     ),
             )}
             {jsonDirty && <p role="alert">{t("pendingJson")}</p>}
-            {issues.length > 0 && (
+            {!showFieldValidation && issues.length > 0 && (
                 <ul role="alert">
                     {diagnosticRows(issues).map(({ issue, key }) => (
                         <li key={key}>
@@ -575,7 +625,7 @@ function ScopedResourceEditor({
             )}
             {conflict && (
                 <Section title={t("conflict")}>
-                    <MonacoDiff original={pretty(conflict.content)} modified={serialized} />
+                    <SourceDiff original={pretty(conflict.content)} modified={serialized} />
                     <ConfirmDialog title={t("reload")} trigger={t("reload")} onConfirm={() => restore(conflict)}>
                         <p>{tx("远端内容将替换本地草稿 / Replace local content with the remote draft.")}</p>
                     </ConfirmDialog>
@@ -599,6 +649,7 @@ function ScopedResourceEditor({
     // The graphical editor and source entry share one compilation flow: first validate the draft state, then track
     // the receipt matching the current document digest and revision.
     function compileDraft(event: MouseEvent<HTMLButtonElement>) {
+        if (!checkDraftFields()) return;
         const feedback = standaloneSourceEditor
             ? startFeedback(t("preparingValidation"), event.currentTarget)
             : undefined;
@@ -626,7 +677,7 @@ function ScopedResourceEditor({
         );
         request.throwIfAborted();
         if (validationGeneration.current !== generation) return;
-        feedback?.update(t("queued"));
+        feedback?.update(t("validationStates.QUEUED"));
         setValidation({
             workspaceId: workspace.id,
             resourceId: resource.id,
@@ -731,11 +782,11 @@ function ScopedResourceEditor({
     const draftButtons = (
         <>
             <Button
-                size="compact"
                 tone={showJsonDraftActions ? "secondary" : undefined}
                 ref={selectedDatasetTab === "import" ? importSaveButton : undefined}
                 disabled={!writable || busy}
                 onClick={(event) => {
+                    if (!checkDraftFields()) return;
                     const feedback = standaloneSourceEditor
                         ? startFeedback(t("saving"), event.currentTarget)
                         : undefined;
@@ -757,34 +808,57 @@ function ScopedResourceEditor({
                 {t("save")}
             </Button>
             {!showJsonDraftActions && (
-                <Button size="compact" disabled={!writable || busy} onClick={compileDraft}>
+                <Button disabled={!writable || busy} onClick={compileDraft}>
                     {t("validate")}
                 </Button>
             )}
-            <Button
-                size="compact"
-                disabled={!canPublish || busy || (!showJsonDraftActions && !currentReceipt)}
-                onClick={publishDraft}
-            >
+            <Button disabled={!canPublish || busy || (!showJsonDraftActions && !currentReceipt)} onClick={publishDraft}>
                 {t("publish")}
             </Button>
         </>
     );
+    const importFields = importDataset && (
+        <fieldset className="vq-editor-fields vq-dataset-import-fields" disabled={busy}>
+            <ImportRows
+                dataset={importDataset}
+                readOnly={!writable}
+                allowTableExport={allowDatasetExport}
+                standalone
+                draftActions={draftButtons}
+                apply={(rows, fields) => {
+                    if (!writable || busy) return;
+                    // Write imported fields and data rows to the draft together, then rebuild row controls, avoiding
+                    // old rows' edit state carrying over to newly imported data.
+                    invalidateValidation();
+                    form.setValue(
+                        "content.document",
+                        formJson({ ...importDataset, fields, source: { kind: "STATIC", rows } }),
+                        { shouldDirty: true },
+                    );
+                    setDatasetImportGeneration((previous) => previous + 1);
+                    showSuccess(tx("Import applied to the draft. Save the draft to keep the changes."), () =>
+                        importSaveButton.current?.focus(),
+                    );
+                }}
+            />
+        </fieldset>
+    );
     const draftActions = (
         <>
-            {!((standaloneCatalog && selectedDatasetTab === "form") || showDatasetRowActions) && (
-                <div
-                    className={
-                        showJsonDraftActions
-                            ? "vq-actions vq-dataset-json-actions"
-                            : standaloneDatasetSource
-                              ? "vq-actions vq-dataset-draft-actions"
-                              : "vq-actions"
-                    }
-                >
-                    {draftButtons}
-                </div>
-            )}
+            {selectedDatasetTab !== "import" &&
+                !((standaloneCatalog && selectedDatasetTab === "form") || showDatasetRowActions) && (
+                    <div
+                        className={
+                            showJsonDraftActions
+                                ? "vq-actions vq-dataset-json-actions"
+                                : standaloneDatasetSource
+                                  ? "vq-actions vq-dataset-draft-actions"
+                                  : "vq-actions"
+                        }
+                    >
+                        {draftButtons}
+                    </div>
+                )}
             {!standaloneSourceEditor && (
                 <>
                     {candidateIsCurrent && !finishedJob && jobPending && <p role="status">{t("queued")}</p>}
@@ -801,6 +875,7 @@ function ScopedResourceEditor({
     );
     const visualFields = (
         <fieldset
+            ref={formFields}
             className="vq-editor-fields"
             disabled={busy || (!writable && !v2Dataset && resource.kind !== "ELEMENT_CATALOG")}
         >
@@ -850,7 +925,30 @@ function ScopedResourceEditor({
     }
     const settings = (
         <Section title={tx("资源设置 / Resource settings")}>
-            <div className="vq-field">
+            <form
+                className="vq-field vq-resource-rename-form"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (!writable || busy) return;
+                    const feedback =
+                        standalone && !dataset
+                            ? showPending(tx("Updating resource…"), {
+                                  trigger: (event.nativeEvent as SubmitEvent).submitter as HTMLElement,
+                                  dismissible: false,
+                                  onClose() {},
+                              })
+                            : undefined;
+                    run(async () => {
+                        const next = await adapter.update(resource.id, { name: rename }, signal);
+                        signal.throwIfAborted();
+                        onResource(next);
+                        if (feedback) feedback.complete("success", t("renamed"));
+                        else showSuccess(t("renamed"));
+                        void refresh();
+                    }, feedback);
+                }}
+            >
                 <div className="vq-resource-settings-row">
                     <input
                         id={renameId}
@@ -858,37 +956,17 @@ function ScopedResourceEditor({
                         aria-describedby={`${renameId}-hint`}
                         value={rename}
                         disabled={!writable}
+                        required
+                        pattern={nonBlankTextPattern(160)}
                         onChange={(e) => setRename(e.target.value)}
                     />
-                    <Button
-                        size={webConsole ? "compact" : undefined}
-                        disabled={!writable || busy || !rename.trim()}
-                        onClick={(event) => {
-                            const feedback =
-                                standalone && !dataset
-                                    ? showPending(tx("Updating resource…"), {
-                                          trigger: event.currentTarget,
-                                          dismissible: false,
-                                          onClose() {},
-                                      })
-                                    : undefined;
-                            run(async () => {
-                                const next = await adapter.update(resource.id, { name: rename }, signal);
-                                signal.throwIfAborted();
-                                onResource(next);
-                                if (feedback) feedback.complete("success", t("renamed"));
-                                else showSuccess(t("renamed"));
-                                void refresh();
-                            }, feedback);
-                        }}
-                    >
+                    <Button disabled={!writable || busy} type="submit">
                         {tx("更新名称 / Rename")}
                     </Button>
                     {!adapter.readOnly && editableRole(workspace, resource.kind) && (
                         <Button
                             ref={archiveButton}
                             tone="secondary"
-                            size={webConsole ? "compact" : undefined}
                             disabled={busy}
                             onClick={() => setArchivePrompt(true)}
                         >
@@ -899,7 +977,7 @@ function ScopedResourceEditor({
                 <p className="vq-field-hint" id={`${renameId}-hint`}>
                     {t("renameHint")}
                 </p>
-            </div>
+            </form>
             <FormDialog
                 open={archivePrompt}
                 onOpenChange={setArchivePrompt}
@@ -939,7 +1017,7 @@ function ScopedResourceEditor({
                     }, feedback);
                 }}
             >
-                <div className="vq-workspace-form-actions">
+                <DialogActions>
                     <Button tone="secondary" onClick={() => setArchivePrompt(false)}>
                         {tx("Cancel")}
                     </Button>
@@ -951,7 +1029,7 @@ function ScopedResourceEditor({
                     >
                         {resource.status === "ARCHIVED" ? t("restore") : t("archive")}
                     </Button>
-                </div>
+                </DialogActions>
             </FormDialog>
         </Section>
     );

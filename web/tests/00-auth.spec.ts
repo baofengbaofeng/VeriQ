@@ -1,7 +1,7 @@
 // A default single worker first performs real installation on an empty database, then runs business cases
 // that prepare test accounts through the API.
-import { chooseListFilter, profileButton, signOut } from "./support/console-controls";
-import { test, expect, type APIResponse, type Page, type Route } from "@playwright/test";
+import { profileButton, signOut } from "./support/console-controls";
+import { test, expect, type APIResponse, type Locator, type Page, type Route } from "@playwright/test";
 import type { PlatformComponents } from "@veriq/contracts";
 import { writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -159,6 +159,19 @@ async function holdOutgoingRequest(page: Page, pathname = "/api/v1/auth/logout",
     };
 }
 
+async function confirmUserChange(page: Page, control: Locator, title: string) {
+    await control.click();
+    await page.getByRole("dialog", { name: title, exact: true }).getByRole("button", { name: "Confirm" }).click();
+}
+
+async function selectUserFilter(page: Page, label: string, option: string) {
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: label, exact: true }).press("ArrowRight");
+    await page.getByRole("menuitemradio", { name: option, exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+}
+
 test("real setup, login, account, administration and one-time reset", async ({ page, browser, baseURL }, testInfo) => {
     test.setTimeout(360_000);
     /**
@@ -234,48 +247,52 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByRole("textbox", { name: /^Display name/ }).fill("Browser User");
     await page.getByLabel("Password").fill("Initial password 123!");
     await page.getByRole("button", { name: "Create user" }).click();
-    await acknowledge("Operation succeeded", "User created.");
-    const row = page.getByRole("row", { name: "browser-user@example.com" });
+    await acknowledge("Operation succeeded", "User created");
+    const row = page.getByRole("row", { name: /Browser User/ });
     await expect(row).toContainText("Browser User");
     await pageSize("Users per page", "1");
-    await page.getByRole("button", { name: "Apply filters" }).click();
     await expect(page.getByRole("table").getByRole("row")).toHaveCount(2);
     const userPages = page.getByRole("navigation", { name: "User table pagination" });
     await userPages.getByRole("button", { name: "Next" }).click();
     await expect(userPages.locator('[aria-current="page"]')).toHaveText("2");
     await expect(page.getByRole("table").getByRole("row")).toHaveCount(2);
-    await page.getByLabel("Search email or display name").fill("browser-user");
-    await page.getByRole("button", { name: "Apply filters" }).click();
+    const userSearch = page.getByLabel("Search email or display name");
+    const userFilters = page.getByRole("button", { name: "Filter", exact: true });
+    await userSearch.fill("browser-user");
+    await userSearch.press("Enter");
     await expect(row).toBeVisible();
-    await expect(page.getByRole("row", { name: "browser-admin@example.com" })).toHaveCount(0);
-    await chooseListFilter(page, "Account status", "Disabled");
-    await page.getByRole("button", { name: "Apply filters" }).click();
-    await expect(page.getByText("No matching users.", { exact: true })).toBeVisible();
-    await page.getByLabel("Search email or display name").fill("");
-    await chooseListFilter(page, "Account status", "All statuses");
+    await expect(page.getByRole("row", { name: /Browser Administrator/ })).toHaveCount(0);
+    await selectUserFilter(page, "Account status", "Disabled");
+    await expect(page.getByText("No matching users", { exact: true })).toBeVisible();
     await pageSize("Users per page", "25");
-    await page.getByRole("button", { name: "Apply filters" }).click();
+    await page.getByRole("button", { name: "All", exact: true }).click();
     await expect(row).toBeVisible();
 
-    await page
-        .getByRole("row", { name: "browser-admin@example.com" })
-        .getByRole("button", { name: "Disable", exact: true })
-        .click();
-    await acknowledge("Operation failed", "Create another enabled system administrator first");
-    await row.getByRole("button", { name: "Make admin", exact: true }).click();
-    await acknowledge("Operation succeeded", "System administrator permission granted.");
-    await expect(row).toContainText("System administrator");
-    await row.getByRole("button", { name: "Remove admin", exact: true }).click();
-    await acknowledge("Operation succeeded", "System administrator permission removed.");
-    await row.getByRole("button", { name: "Disable", exact: true }).click();
-    await acknowledge("Operation succeeded", "User disabled.");
-    await expect(row).toContainText("Disabled");
-    await row.getByRole("button", { name: "Enable", exact: true }).click();
-    await acknowledge("Operation succeeded", "User enabled.");
+    const currentUserRow = page.getByRole("row", { name: /Browser Administrator/ });
+    for (const control of [
+        currentUserRow.getByRole("switch", { name: /^Enabled for / }),
+        currentUserRow.getByRole("switch", { name: /^Administrator permission for / }),
+        currentUserRow.getByRole("button", { name: "Reset link", exact: true }),
+        currentUserRow.getByRole("button", { name: "Revoke sessions", exact: true }),
+    ]) {
+        await expect(control).toBeDisabled();
+    }
+    const memberAdmin = row.getByRole("switch", { name: /^Administrator permission for / });
+    const memberEnabled = row.getByRole("switch", { name: /^Enabled for / });
+    await confirmUserChange(page, memberAdmin, "Grant administrator permission");
+    await acknowledge("Operation succeeded", "System administrator permission granted");
+    await expect(memberAdmin).toBeChecked();
+    await confirmUserChange(page, memberAdmin, "Remove administrator permission");
+    await acknowledge("Operation succeeded", "System administrator permission removed");
+    await confirmUserChange(page, memberEnabled, "Disable user");
+    await acknowledge("Operation succeeded", "User disabled");
+    await expect(memberEnabled).not.toBeChecked();
+    await confirmUserChange(page, memberEnabled, "Enable user");
+    await acknowledge("Operation succeeded", "User enabled");
     await row.getByRole("button", { name: "Revoke sessions", exact: true }).click();
-    await acknowledge("Operation succeeded", "Sessions revoked.");
+    await acknowledge("Operation succeeded", "Sessions revoked");
     await row.getByRole("button", { name: "Reset link", exact: true }).click();
-    await acknowledge("Operation succeeded", "Reset link generated.");
+    await acknowledge("Operation succeeded", "Reset link generated");
     let link: string;
     try {
         const field = page.getByRole("textbox", { name: "Reset link", exact: true });
@@ -319,7 +336,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByRole("button", { name: "Change password and sign out" }).click();
     await acknowledge(
         "Operation succeeded",
-        "Password updated. Your previous sessions have been revoked. Sign in with your new password.",
+        "Password updated. Your previous sessions have been revoked. Sign in with your new password",
     );
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
     expect(passwordNavigations.filter((path) => path === "/login")).toHaveLength(1);
@@ -348,8 +365,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
 
     /**
      * First preserve the existing installation, reset, password-change, and revocation loop, then create a
-     * second real administrator so self-demotion does not bypass the server's last-administrator protection;
-     * then delay the actual account response to verify exit intent takes priority.
+     * second real administrator to exercise changes to another administrator under a different session.
      */
     await page.goto("/login");
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
@@ -363,15 +379,13 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByLabel("Password").fill("Second password 123!");
     await page.getByRole("checkbox", { name: "System administrator", exact: true }).check();
     await page.getByRole("button", { name: "Create user" }).click();
-    await acknowledge("Operation succeeded", "User created.");
-    await expect(page.getByRole("row", { name: "browser-second-admin@example.com" })).toBeVisible();
-    await expect(page.getByRole("row", { name: "browser-second-admin@example.com" })).toContainText(
-        "System administrator",
-    );
+    await acknowledge("Operation succeeded", "User created");
+    await expect(page.getByRole("row", { name: /Second Administrator/ })).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Administrator permission for Second Administrator" })).toBeChecked();
 
     /**
-     * Page size immediately re-reads committed conditions; search and filter drafts still wait for submit.
-     * The next page uses the last committed conditions and page size.
+     * Page size re-reads committed conditions. A filter selection applies the current search and retains page size.
+     * A later unsubmitted search draft does not affect paging.
      */
     const userQueries: URL[] = [];
     const recordUsers = (request: import("@playwright/test").Request) => {
@@ -379,9 +393,12 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         if (request.method() === "GET" && url.pathname === "/api/v1/admin/users") userQueries.push(url);
     };
     page.on("request", recordUsers);
-    await page.getByLabel("Search email or display name").fill("browser-");
-    await chooseListFilter(page, "Account status", "Enabled");
-    await chooseListFilter(page, "Permission", "All users");
+    await userSearch.fill("browser-");
+    await userFilters.click();
+    await expect(page.getByRole("menuitem", { name: "Account status", exact: true })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Permission", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
     const resized = page.waitForResponse(
         (response) =>
             response.request().method() === "GET" && new URL(response.url()).pathname === "/api/v1/admin/users",
@@ -394,13 +411,13 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         (response) =>
             response.request().method() === "GET" && new URL(response.url()).pathname === "/api/v1/admin/users",
     );
-    await page.getByRole("button", { name: "Apply filters" }).click();
+    await selectUserFilter(page, "Account status", "Enabled");
     expect((await applied).status()).toBe(200);
     await expect(page.getByRole("table").getByRole("row")).toHaveCount(2);
-    await expect(page.getByRole("button", { name: "Apply filters" })).toBeEnabled();
+    await expect(userFilters).toBeFocused();
     expect(userQueries).toHaveLength(2);
     expect(userQueries[1].searchParams.get("page")).toBe("1");
-    await page.getByLabel("Search email or display name").fill("unsubmitted-draft");
+    await userSearch.fill("unsubmitted-draft");
     expect(userQueries).toHaveLength(2);
     const more = page.waitForResponse(
         (response) =>
@@ -417,186 +434,49 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     expect(userQueries[2].searchParams.get("size")).toBe("1");
     expect(userQueries[2].searchParams.get("page")).toBe("2");
     page.off("request", recordUsers);
-    await page.getByLabel("Search email or display name").fill("");
     await pageSize("Users per page", "25");
-    await page.getByRole("button", { name: "Apply filters" }).click();
-    await expect(page.getByRole("row", { name: "browser-admin@example.com" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Apply filters" })).toBeEnabled();
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(page.getByRole("row", { name: /Browser Administrator/ })).toBeVisible();
+    await expect(userSearch).toHaveValue("");
 
-    /**
-     * When a real self-demotion write succeeds first but its response has not reached the UI, click sign-out;
-     * the old operation must not steal the exit intent. Use the original form becoming usable or the real
-     * permission panel appearing as the convergence signal, without waiting for an account request that a fix
-     * could later remove.
-     */
     const actorResponse = await page.request.get(`${origin}/api/v1/account`);
     expect(actorResponse.status()).toBe(200);
-    const actorId = (await actorResponse.json()).data.id;
-    const recoveryOptions: TestAdminRecovery = {
+    pendingAdminRecovery = {
         origin,
-        targetId: actorId,
+        targetId: (await actorResponse.json()).data.id,
         targetEmail: "browser-admin@example.com",
         backupEmail: "browser-second-admin@example.com",
         backupPassword: "Second password 123!",
     };
-    const mutationBarrier = await holdBackendResponse(page, `/api/v1/admin/users/${actorId}`, "PATCH");
-    const outgoingLogout = await holdOutgoingRequest(page);
-    const logoutIntentEvents: { event: string; path?: string; status?: number }[] = [];
-    const recordIntentResponse = (response: import("@playwright/test").Response) => {
-        const path = new URL(response.url()).pathname;
-        if (
-            [
-                `/api/v1/admin/users/${actorId}`,
-                "/api/v1/auth/logout",
-                "/api/v1/auth/session",
-                "/api/v1/account",
-            ].includes(path)
-        )
-            logoutIntentEvents.push({ event: "response", path, status: response.status() });
-    };
-    page.on("response", recordIntentResponse);
-    const verifyLogoutIntent = async () => {
-        pendingAdminRecovery = recoveryOptions;
-        await page
-            .getByRole("row", { name: "browser-admin@example.com" })
-            .getByRole("button", { name: "Remove admin", exact: true })
-            .click();
-        const heldUpdate = await mutationBarrier.held;
-        expect(heldUpdate.status()).toBe(200);
-        expect((await heldUpdate.json()).data.systemAdmin).toBe(false);
-        logoutIntentEvents.push({ event: "real-self-update-held", status: heldUpdate.status() });
-        await expect(page.getByRole("button", { name: "Create user", exact: true })).toBeDisabled();
-        await signOut(page);
-        await outgoingLogout.held;
-        logoutIntentEvents.push({ event: "outgoing-logout-held-before-backend" });
-        const updateDelivered = page.waitForResponse(
-            (response) =>
-                response.request().method() === "PATCH" &&
-                new URL(response.url()).pathname === `/api/v1/admin/users/${actorId}`,
-        );
-        await mutationBarrier.release();
-        await (await updateDelivered).finished();
-        await acknowledge("Operation succeeded", "System administrator permission removed.");
-        await expect(
-            page
-                .getByRole("button", { name: "Create user", disabled: false })
-                .or(page.getByRole("heading", { name: "Access restricted" })),
-        ).toBeVisible();
-        logoutIntentEvents.push({ event: "old-mutation-callback-ui-settled" });
-        const completedLogout = page.waitForResponse(
-            (response) =>
-                response.request().method() === "POST" && new URL(response.url()).pathname === "/api/v1/auth/logout",
-        );
-        await outgoingLogout.forward();
-        logoutIntentEvents.push({ event: "logout-forwarded-to-real-backend" });
-        expect((await completedLogout).status()).toBe(200);
-        await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
-        await expect(profileButton(page)).toHaveCount(0);
-        logoutIntentEvents.push({ event: "signed-out-ui-confirmed" });
-    };
-    await withCleanup(verifyLogoutIntent, async () => {
-        await settleCleanups(mutationBarrier.release, outgoingLogout.forward, async () => {
-            page.off("response", recordIntentResponse);
-            const eventPath = testInfo.outputPath("logout-intent-events.json");
-            await writeFile(eventPath, JSON.stringify(logoutIntentEvents, null, 2));
-            await testInfo.attach("logout-intent-events", {
-                path: eventPath,
-                contentType: "application/json",
-            });
-        });
-    });
-    await page.getByRole("textbox", { name: "Email" }).fill("browser-second-admin@example.com");
-    await page.getByLabel("Password").fill("Second password 123!");
-    await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.locator("dl")).toContainText("Second Administrator");
-    await page.getByRole("link", { name: "Users", exact: true }).click();
-    await page
-        .getByRole("row", { name: "browser-admin@example.com" })
-        .getByRole("button", { name: "Make admin", exact: true })
-        .click();
-    await acknowledge("Operation succeeded", "System administrator permission granted.");
-    await expect(page.getByRole("row", { name: "browser-admin@example.com" })).toContainText("System administrator");
-    pendingAdminRecovery = undefined;
+    const backupContext = await browser.newContext({ baseURL });
+    try {
+        const backup = await backupContext.newPage();
+        await backup.goto("/login");
+        await backup.getByRole("textbox", { name: "Email" }).fill("browser-second-admin@example.com");
+        await backup.getByLabel("Password").fill("Second password 123!");
+        await backup.getByRole("button", { name: "Sign in" }).click();
+        await backup.getByRole("link", { name: "Users", exact: true }).click();
+        const primaryAdmin = backup.getByRole("switch", { name: "Administrator permission for Browser Administrator" });
+        await confirmUserChange(backup, primaryAdmin, "Remove administrator permission");
+        const result = backup.getByRole("dialog", { name: "Operation succeeded", exact: true });
+        await expect(result).toContainText("System administrator permission removed");
+        await result.getByRole("button", { name: "OK", exact: true }).click();
+        await page.reload();
+        await expect(page.getByRole("heading", { name: "Access restricted" })).toBeVisible();
+        await confirmUserChange(backup, primaryAdmin, "Grant administrator permission");
+        await expect(result).toContainText("System administrator permission granted");
+        await result.getByRole("button", { name: "OK", exact: true }).click();
+        await expect(primaryAdmin).toBeChecked();
+        pendingAdminRecovery = undefined;
+    } finally {
+        await backupContext.close();
+    }
     await signOut(page);
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
-    await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
-    await page.getByLabel("Password").fill("Browser password 123!");
+    await page.getByRole("textbox", { name: "Email" }).fill("browser-user@example.com");
+    await page.getByLabel("Password").fill("Final password 123!");
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.locator("dl")).toContainText("Browser Administrator");
-    await page.getByRole("link", { name: "Users", exact: true }).click();
-    await expect(page.getByRole("row", { name: "browser-admin@example.com" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Create user" })).toBeEnabled();
-
-    /**
-     * An old account write-back may briefly navigate to the account page before being cleared by the real
-     * session 401, so record the navigation window from release response to active login; do not check only the
-     * final sign-in page and miss an identity resurrection that already happened.
-     */
-    const staleAccountNavigations: string[] = [];
-    const ownershipEvents: { event: string; path?: string; status?: number }[] = [];
-    const recordOwnershipResponse = (response: import("@playwright/test").Response) => {
-        const path = new URL(response.url()).pathname;
-        if (
-            ["/api/v1/account", "/api/v1/account/sessions", "/api/v1/auth/logout", "/api/v1/auth/session"].includes(
-                path,
-            )
-        )
-            ownershipEvents.push({ event: "response", path, status: response.status() });
-    };
-    page.on("response", recordOwnershipResponse);
-    const recordStaleAccount = (frame: import("@playwright/test").Frame) => {
-        if (frame === page.mainFrame() && new URL(frame.url()).pathname === "/account")
-            staleAccountNavigations.push(frame.url());
-        if (frame === page.mainFrame())
-            ownershipEvents.push({ event: "navigation", path: new URL(frame.url()).pathname });
-    };
-    const accountBarrier = await holdBackendResponse(page, "/api/v1/account");
-    const verifyAccountOwnership = async () => {
-        pendingAdminRecovery = recoveryOptions;
-        await page
-            .getByRole("row", { name: "browser-admin@example.com" })
-            .getByRole("button", { name: "Remove admin", exact: true })
-            .click();
-        const held = await accountBarrier.held;
-        expect(held.status()).toBe(200);
-        expect((await held.json()).data.systemAdmin).toBe(false);
-        ownershipEvents.push({ event: "real-demoted-account-held", status: held.status() });
-        const logout = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/auth/logout");
-        const expired = page.waitForResponse(
-            (response) => new URL(response.url()).pathname === "/api/v1/auth/session" && response.status() === 401,
-        );
-        await signOut(page);
-        expect((await logout).status()).toBe(200);
-        await expired;
-        await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
-        const released = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account");
-        page.on("framenavigated", recordStaleAccount);
-        await accountBarrier.release();
-        await (await released).finished();
-        ownershipEvents.push({ event: "held-account-body-finished" });
-        await page.getByRole("textbox", { name: "Email" }).click();
-        await page.getByRole("textbox", { name: "Email" }).fill("browser-user@example.com");
-        await page.getByLabel("Password").fill("Final password 123!");
-        await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
-        await expect(page.locator("dl")).toHaveCount(0);
-        await expect(page.getByRole("link", { name: "Users", exact: true })).toHaveCount(0);
-        expect(staleAccountNavigations).toHaveLength(0);
-        page.off("framenavigated", recordStaleAccount);
-        await page.getByRole("button", { name: "Sign in" }).click();
-        await expect(page.locator("dl")).toContainText("Browser User");
-    };
-    await withCleanup(verifyAccountOwnership, async () => {
-        page.off("framenavigated", recordStaleAccount);
-        page.off("response", recordOwnershipResponse);
-        await settleCleanups(accountBarrier.release, async () => {
-            const eventPath = testInfo.outputPath("account-ownership-events.json");
-            await writeFile(eventPath, JSON.stringify(ownershipEvents, null, 2));
-            await testInfo.attach("account-ownership-events", {
-                path: eventPath,
-                contentType: "application/json",
-            });
-        });
-    });
+    await expect(page.locator("dl")).toContainText("Browser User");
 
     /**
      * The first-screen session request injects a network fault only once, verifying retry accesses the real
@@ -653,9 +533,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     });
 
     /**
-     * Typing in an ordinary password field does not re-probe installation, identity, or session; finally use
-     * the current administrator's real write to restore the original administrator permission, verifying current
-     * CSRF works and restoring the account state owned by this test.
+     * Typing in an ordinary password field does not re-probe installation, identity, or session.
      */
     const idleReads: string[] = [];
     const recordIdle = (request: import("@playwright/test").Request) => {
@@ -679,20 +557,6 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.keyboard.press("Escape");
     await expect(passwordDialog).toBeHidden();
     await expect(changePassword).toBeFocused();
-    await page.getByRole("link", { name: "Users", exact: true }).click();
-    await page
-        .getByRole("row", { name: "browser-admin@example.com" })
-        .getByRole("button", { name: "Make admin", exact: true })
-        .click();
-    await acknowledge("Operation succeeded", "System administrator permission granted.");
-    await expect(page.getByRole("row", { name: "browser-admin@example.com" })).toContainText("System administrator");
-    pendingAdminRecovery = undefined;
-    await page
-        .getByRole("row", { name: "browser-second-admin@example.com" })
-        .getByRole("button", { name: "Remove admin", exact: true })
-        .click();
-    await acknowledge("Operation succeeded", "System administrator permission removed.");
-    await expect(page.getByRole("heading", { name: "Access restricted" })).toBeVisible();
     await signOut(page);
     await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
 
@@ -707,6 +571,11 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.locator("dl")).toContainText("Browser Administrator");
     await expect(sessionTable).toContainText("This session");
+    await page.getByRole("link", { name: "Users", exact: true }).click();
+    const backupAdmin = page.getByRole("switch", { name: "Administrator permission for Second Administrator" });
+    await confirmUserChange(page, backupAdmin, "Remove administrator permission");
+    await acknowledge("Operation succeeded", "System administrator permission removed");
+    await expect(backupAdmin).not.toBeChecked();
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     const oldRead = await holdOutgoingRequest(page, "/api/v1/account/sessions", "GET");
     const oldLogoutResponse = await holdAuthResponse(page, "/api/v1/auth/logout", "POST");

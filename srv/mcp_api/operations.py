@@ -103,6 +103,17 @@ class OrmQueueOperation(OperationContract):
     effect: Literal["async"] = field(default="async", init=False)
 
 
+@dataclass(frozen=True, kw_only=True)
+class ExternalOperation(OperationContract):
+    """Own explicit authorization transactions around an approved external I/O phase."""
+
+    perform: Callable[
+        [Database, OAuthIdentity, str, JsonObject, Callable[[], Awaitable[OAuthIdentity]] | None],
+        Awaitable[tuple[JsonObject, str]],
+    ]
+    effect: Literal["async", "query"] = "async"
+
+
 @dataclass(frozen=True)
 class OrmApprovalCall:
     """Identify the revalidated original employee and authorization.
@@ -158,7 +169,11 @@ class ApprovalLifecycleOperation(OperationContract):
 
 
 type RegisteredOperation = (
-    OrmApprovalOperation | OrmReadOperation | OrmQueueOperation | ApprovalLifecycleOperation
+    OrmApprovalOperation
+    | OrmReadOperation
+    | OrmQueueOperation
+    | ApprovalLifecycleOperation
+    | ExternalOperation
 )
 
 

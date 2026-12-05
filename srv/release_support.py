@@ -16,6 +16,8 @@ import re
 import stat
 from typing import Any, cast
 
+TRACE_VIEWER_DOCUMENTS = frozenset({"trace-viewer/index.html", "trace-viewer/snapshot.html"})
+
 
 def safe_path(path: Path) -> None:
     """Check the target and parent directories level by level, rejecting any symlink component and special node.
@@ -118,7 +120,7 @@ def validate_static(root: Path, version: str) -> dict[str, Any]:
                 not isinstance(v, str) or v not in allowed for v in values
             ):
                 raise ValueError("Invalid frontend Vite reference")
-    for name in published - {"index.html"}:
+    for name in published - ({"index.html"} | TRACE_VIEWER_DOCUMENTS):
         mime, encoding = mimetypes.guess_type(name)
         if Path(name).suffix.lower() in {".html", ".htm", ".shtml", ".xhtml", ".xht"} or (
             encoding is None

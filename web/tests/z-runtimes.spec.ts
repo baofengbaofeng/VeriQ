@@ -83,8 +83,8 @@ test("Runtime account operations retain the one-time enrollment token dialog", a
     const createAccount = page.getByRole("dialog", { name: "Create service account", exact: true });
     await createAccount.getByRole("textbox", { name: "Name", exact: true }).fill("Deployment dialog fixture");
     await createAccount.getByRole("button", { name: "Create service account", exact: true }).click();
-    await acknowledgeOperation(page, "Service account created.");
-    const account = page.getByRole("article").filter({ hasText: "Deployment dialog fixture" });
+    await acknowledgeOperation(page, "Service account created");
+    const account = page.getByRole("row").filter({ hasText: "Deployment dialog fixture" });
     await account.getByRole("button", { name: "Issue enrollment token" }).click();
     await acknowledgeOperation(page, "Enrollment token issued");
     const issued = page.getByRole("dialog", { name: "Enrollment token issued", exact: true });
@@ -92,6 +92,10 @@ test("Runtime account operations retain the one-time enrollment token dialog", a
     await issued.getByRole("button", { name: "Dismiss token" }).click();
     await expect(issued).toHaveCount(0);
     await account.getByRole("button", { name: "Disable service account" }).click();
+    await page
+        .getByRole("dialog", { name: "Disable service account" })
+        .getByRole("button", { name: "Disable service account" })
+        .click();
     await acknowledgeOperation(page, "Service account disabled");
     await expect(account).toContainText("Disabled");
 });
@@ -133,7 +137,7 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
         ).json()
     ).data.id;
     await selectRuntimeWorkspace(page, ws);
-    await expect(page.getByText("No registered Runtimes in this Workspace.")).toBeVisible();
+    await expect(page.getByText("No registered Runtimes in this Workspace")).toBeVisible();
     const directory = await mkdtemp(join(await realpath(tmpdir()), "veriq-browser-device-"));
     const child = spawn(
         process.execPath,
@@ -198,12 +202,12 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
                 !stderr.includes(config.deviceToken),
             "Runtime output must not contain device credentials",
         ).toBe(true);
-        const card = page
-            .getByRole("article")
-            .filter({ has: page.getByRole("heading", { name: "Browser laptop", exact: true }) });
-        await expect(card).toContainText("OFFLINE");
+        const row = page
+            .getByRole("row")
+            .filter({ has: page.getByRole("cell", { name: "Browser laptop", exact: true }) });
+        await expect(card).toContainText("Offline");
         await expect(card).toContainText("User registered");
-        await card.getByRole("button", { name: "Manage device", exact: true }).click();
+        await row.getByRole("button", { name: "Manage device", exact: true }).click();
         const settings = page.getByRole("dialog", { name: "Browser laptop", exact: true });
         await settings.getByLabel("Share with the Workspace").check();
         await settings.getByRole("button", { name: "Save sharing" }).click();
@@ -211,11 +215,11 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
         await settings.getByRole("combobox", { name: "Current trust", exact: true }).click();
         await page.getByRole("option", { name: "Managed", exact: true }).click();
         await settings.getByRole("button", { name: "Save trust" }).click();
-        await acknowledgeOperation(page, "Current trust updated.");
+        await acknowledgeOperation(page, "Current trust updated");
         await settings.getByRole("button", { name: "Close", exact: true }).click();
         await expect(settings).toHaveCount(0);
-        await expect(card.getByText("Current trust:")).toContainText("Managed");
-        await card.getByRole("button", { name: "Manage device", exact: true }).click();
+        await expect(row.getByRole("cell", { name: "Managed", exact: true })).toBeVisible();
+        await row.getByRole("button", { name: "Manage device", exact: true }).click();
         await settings.getByLabel("Allow platform credential delivery").check();
         await settings.getByRole("button", { name: "Save credential delivery" }).click();
         await acknowledgeOperation(page, "Workspace credential delivery updated");
@@ -225,11 +229,15 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
             path: "../.superpowers/sdd/veriq-1/evidence/t08/runtime-managed.png",
             fullPage: true,
         });
-        await card.getByRole("button", { name: "Manage device", exact: true }).click();
+        await row.getByRole("button", { name: "Manage device", exact: true }).click();
         await settings.getByRole("button", { name: "Revoke device" }).click();
+        await page
+            .getByRole("dialog", { name: "Revoke device" })
+            .getByRole("button", { name: "Revoke device" })
+            .click();
         await acknowledgeOperation(page, "Runtime revoked");
         await expect(settings).toHaveCount(0);
-        await expect(card.getByText("Current trust:")).toContainText("Revoked");
+        await expect(row.getByRole("cell", { name: "Revoked", exact: true }).first()).toBeVisible();
         const rejected = await page.request.get("/api/v1/runtime/self", {
             headers: { Authorization: "Bearer " + config.deviceToken },
         });
@@ -282,12 +290,9 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
     const createAccount = page.getByRole("dialog", { name: "Create service account", exact: true });
     await createAccount.getByRole("textbox", { name: "Name", exact: true }).fill("Browser deployment");
     await createAccount.getByRole("button", { name: "Create service account", exact: true }).click();
-    await acknowledgeOperation(page, "Service account created.");
-    const account = page.getByRole("article").filter({
-        has: page.getByRole("heading", {
-            name: "Browser deployment",
-            exact: true,
-        }),
+    await acknowledgeOperation(page, "Service account created");
+    const account = page.getByRole("row").filter({
+        has: page.getByRole("cell", { name: "Browser deployment", exact: true }),
     });
     await account.getByRole("button", { name: "Issue enrollment token" }).click();
     await acknowledgeOperation(page, "Enrollment token issued");
@@ -351,9 +356,9 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
         await page.getByRole("button", { name: "Refresh devices" }).click();
         await expect(
             page
-                .getByRole("article")
-                .filter({ has: page.getByRole("heading", { name: "Cloud browser worker", exact: true }) }),
-        ).toContainText("MANAGED_CLOUD");
+                .getByRole("row")
+                .filter({ has: page.getByRole("cell", { name: "Cloud browser worker", exact: true }) }),
+        ).toContainText("Managed cloud");
         expect((await run(["logout"])).status).toBe(0);
         expect(
             (
@@ -364,6 +369,10 @@ test("deployment account UI registers a real service Runtime through CLI stdin a
         ).toBe(401);
         await page.getByRole("tab", { name: "Deployment service accounts", exact: true }).click();
         await account.getByRole("button", { name: "Disable service account" }).click();
+        await page
+            .getByRole("dialog", { name: "Disable service account" })
+            .getByRole("button", { name: "Disable service account" })
+            .click();
         await acknowledgeOperation(page, "Service account disabled");
         await expect(account).toContainText("Disabled");
     } finally {

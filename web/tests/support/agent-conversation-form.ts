@@ -99,7 +99,7 @@ export async function conversationForm(
         if (sheet) {
             await page.goto("/account");
             await chooseWorkspace(page, workspaceId);
-            await page.getByRole("button", { name: "Test Agent", exact: true }).click();
+            await page.getByRole("button", { name: "Open Agent window", exact: true }).click();
         } else await page.goto(`/agent?workspaceId=${workspaceId}`);
         await page.getByRole("button", { name: "New conversation", exact: true }).click();
         await page.getByRole("textbox", { name: "Message", exact: true }).fill("Open my workspace configuration form.");

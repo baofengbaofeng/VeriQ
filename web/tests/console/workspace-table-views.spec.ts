@@ -44,9 +44,9 @@ test("Workspace invitation search covers records beyond the first server page", 
     await expect(pagination.getByRole("button", { name: "Next" })).toBeDisabled();
     await search.fill(`unmatched-${key}`);
     await expect(table.getByRole("columnheader", { name: "Email", exact: true })).toBeVisible();
-    await expect(table.getByRole("cell", { name: "No matching invitations.", exact: true })).toHaveAttribute(
+    await expect(table.getByRole("cell", { name: "No matching invitations", exact: true })).toHaveAttribute(
         "colspan",
-        "7",
+        "8",
     );
 
     const wrapper = page.locator(".vq-data-table").filter({ has: table });
@@ -62,13 +62,15 @@ test("Workspace invitation search covers records beyond the first server page", 
         }
     });
     await search.fill(key);
-    const jump = pagination.getByRole("spinbutton", { name: "Go to page" });
-    await jump.fill("6");
-    await jump.press("Enter");
+    await expect(pagination.getByRole("spinbutton")).toHaveCount(0);
+    await expect(wrapper.getByText("Showing 1 to 5 of 26 entries", { exact: true })).toBeVisible();
+    await pagination.getByRole("button", { name: "5", exact: true }).click();
+    await expect(wrapper.getByText("Showing 21 to 25 of 26 entries", { exact: true })).toBeVisible();
+    await pagination.getByRole("button", { name: "6", exact: true }).click();
     await expect(pagination.getByRole("button", { name: "6", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(wrapper.getByText("Showing 26 to 26 of 26 entries", { exact: true })).toBeVisible();
-    expect(visited).toEqual([1, 6]);
-    await wrapper.getByRole("button", { name: "See all", exact: true }).click();
+    expect(visited).toEqual([1, 5, 6]);
+    await wrapper.getByRole("button", { name: "All", exact: true }).click();
     await expect(pagination.getByRole("button", { name: "1", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(size).toContainText("5");
     await expect(search).toHaveValue("");
@@ -77,8 +79,8 @@ test("Workspace invitation search covers records beyond the first server page", 
     await page.getByRole("menuitemradio", { name: "Revoked", exact: true }).press("Enter");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await expect(table.getByRole("cell", { name: "No matching invitations.", exact: true })).toBeVisible();
-    await wrapper.getByRole("button", { name: "See all", exact: true }).click();
+    await expect(table.getByRole("cell", { name: "No matching invitations", exact: true })).toBeVisible();
+    await wrapper.getByRole("button", { name: "All", exact: true }).click();
     await expect(table.getByRole("row")).toHaveCount(6);
     await expect(wrapper.getByText("Showing 1 to 5 of 26 entries", { exact: true })).toBeVisible();
 });
@@ -102,7 +104,7 @@ test("Members filters use server roles and reset only the current table", async 
     await page.getByRole("option", { name: "5", exact: true }).click();
     await invitationSearch.fill(key);
     await search.fill(key);
-    await expect(table.getByRole("cell", { name: "No matching users.", exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "No matching users", exact: true })).toBeVisible();
     const filter = wrapper.getByRole("button", { name: "Filter", exact: true });
     await filter.press("Enter");
     await page.getByRole("menuitem", { name: "Role", exact: true }).press("ArrowRight");
@@ -135,7 +137,7 @@ test("Members filters use server roles and reset only the current table", async 
             ["q", "role", "membership", "disabled", "systemAdmin", "cursor"].every((key) => !searchParams.has(key))
         );
     });
-    await wrapper.getByRole("button", { name: "See all", exact: true }).click();
+    await wrapper.getByRole("button", { name: "All", exact: true }).click();
     expect((await resetRequest).ok()).toBe(true);
     await expect(search).toHaveValue("");
     await expect(invitationSearch).toHaveValue(key);
@@ -157,8 +159,8 @@ test("Run history search retains the real empty result and clears on Workspace c
     const search = page.getByRole("searchbox", { name: "Search run history" });
     await expect(search).toBeVisible();
     await search.fill("completed");
-    await expect(page.getByText("No runs in this Workspace.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
     await chooseWorkspace(page, otherId);
     await expect(search).toHaveValue("");
-    await expect(page.getByText("No runs in this Workspace.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
 });

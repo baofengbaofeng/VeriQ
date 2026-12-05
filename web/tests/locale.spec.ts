@@ -56,7 +56,7 @@ test("editor and AI locale events synchronize without replacing unsaved resource
     });
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
     await expect(page.getByRole("link", { name: "工作区设置", exact: true, includeHidden: true })).toBeVisible();
-    const localizedName = page.getByLabel("数据行 key", { exact: true });
+    const localizedName = page.getByLabel("数据行 Key", { exact: true });
     await expect(localizedName).toHaveValue("unsaved_localized_row");
     expect(await localizedName.evaluate((current, retained) => current === retained, node)).toBe(true);
     await page.evaluate(async () => {

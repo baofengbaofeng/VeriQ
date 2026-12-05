@@ -5,6 +5,41 @@
  * conversion.
  */
 export const editorMessages: Record<string, readonly [string, string]> = {
+    "Fixture service endpoints": ["夹具服务端点", "Fixture service endpoints"],
+    "Environment connection settings": ["环境连接设置", "Environment connection settings"],
+    "Fixture identity": ["夹具身份", "Fixture identity"],
+    "Case settings": ["用例设置", "Case settings"],
+    "Use a path starting with /.": ["填写以 / 开头的路径。", "Use a path starting with /."],
+    "Enter the fixture lifetime in seconds.": ["以秒为单位填写夹具有效期。", "Enter the fixture lifetime in seconds."],
+    "Enter an absolute HTTP or HTTPS URL.": ["填写完整的 HTTP 或 HTTPS URL。", "Enter an absolute HTTP or HTTPS URL."],
+    "Use a language tag such as zh-CN.": ["填写语言标记，例如 zh-CN。", "Use a language tag such as zh-CN."],
+    "Use a timezone such as Asia/Shanghai.": [
+        "填写时区，例如 Asia/Shanghai。",
+        "Use a timezone such as Asia/Shanghai.",
+    ],
+    "Enter the UUID of a published version.": ["填写已发布版本的 UUID。", "Enter the UUID of a published version."],
+    "Select a published version in this workspace.": [
+        "选择当前工作区中已发布的固定版本。",
+        "Select a published version in this workspace.",
+    ],
+    "Use the credential reference key from Workspace settings.": [
+        "填写工作区设置中的凭证引用 Key。",
+        "Use the credential reference key from Workspace settings.",
+    ],
+    "Use a stable key such as reader.": ["填写固定的 Key，例如 reader。", "Use a stable key such as reader."],
+    "Use a stable key such as check_profile.": [
+        "填写固定的 Key，例如 check_profile。",
+        "Use a stable key such as check_profile.",
+    ],
+    "Choose the request method for cleanup.": [
+        "选择清理夹具时使用的请求方法。",
+        "Choose the request method for cleanup.",
+    ],
+    "Enter the element key to check.": ["填写要检查的元素 Key。", "Enter the element key to check."],
+    "Describe where the expected result comes from.": [
+        "填写预期结果的依据。",
+        "Describe where the expected result comes from.",
+    ],
     "HTTP 数据源实参 / HTTP source arguments": ["HTTP 数据源实参", "HTTP source arguments"],
     "采样时间 / Sampled at": ["采样时间", "Sampled at"],
     "查询别名 / Query alias": ["查询别名", "Query alias"],
@@ -27,11 +62,11 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "Dataset field pagination": ["数据集字段分页", "Dataset field pagination"],
     "Dataset row pagination": ["数据行分页", "Dataset row pagination"],
     "Search column mappings": ["搜索列映射", "Search column mappings"],
+    "Import column pagination": ["导入列分页", "Import column pagination"],
     "No dataset fields.": ["数据集没有字段。", "No dataset fields."],
     "No matching dataset fields.": ["没有匹配的数据集字段。", "No matching dataset fields."],
     "No dataset rows.": ["数据集没有数据行。", "No dataset rows."],
     "No matching rows.": ["没有匹配的数据行。", "No matching rows."],
-    "No column mappings.": ["没有可映射的数据列。", "No column mappings."],
     "No matching column mappings.": ["没有匹配的列映射。", "No matching column mappings."],
     "HTTP table": ["HTTP 表格", "HTTP table"],
     "HTTP tree": ["HTTP 树", "HTTP tree"],
@@ -88,7 +123,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "No matching entries.": ["没有匹配的配置项。", "No matching entries."],
     "Remove request entry prompt": ["确定要从草稿中删除以下配置项吗？", "Remove this request entry from the draft?"],
     "Duplicate request entry name": ["配置项名称已存在。", "An entry with this name already exists."],
-    "Invalid request parameter name": [
+    "Request parameter name format": [
         "参数名须以字母或下划线开头，且仅包含字母、数字和下划线。",
         "Parameter names must start with a letter or underscore and contain only letters, digits and underscores.",
     ],
@@ -150,9 +185,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "Sibling order": ["同级排序", "Sibling order"],
     "Remove row": ["删除行", "Remove row"],
     "Add row": ["添加行", "Add row"],
-    "Invalid dataset row key": ["数据行标识格式不正确。", "Invalid dataset row key."],
     "Duplicate dataset row key": ["数据行标识已存在。", "Duplicate dataset row key."],
-    "Invalid dataset row value": ["请检查字段值及其类型。", "Check the field value and its type."],
     "Dataset row unavailable": ["暂时无法添加数据行，请重试。", "Unable to add the row. Please retry."],
     "Include value": ["填写此字段", "Include value"],
     "Import rows": ["导入数据行", "Import rows"],
@@ -175,8 +208,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     ],
     "Import text": ["导入文本", "Import text"],
     "Import preview": ["导入预览", "Import preview"],
-    "Preview import": ["预检导入", "Preview import"],
-    "Rows ready to apply": ["可应用行数", "Rows ready to apply"],
+    "Checking import…": ["正在预检导入…", "Checking import…"],
     "Apply import": ["应用导入", "Apply import"],
     Text: ["文本", "Text"],
     "Paste CSV with headers or a JSON array of row objects. Up to {{size}} MiB.": [
@@ -205,14 +237,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "与元数据同名或以 values. 开头的字段请在列名前加上 values.。",
         "Use values.<field> for metadata names or names starting with values.",
     ],
-    "Imported column mapping": ["导入列映射", "Imported column mapping"],
-    "File header": ["文件表头", "File header"],
     "Dataset field": ["数据集字段名", "Dataset field"],
-    "Row key uses column {{header}}.": ["行键使用 {{header}} 列。", "Row key uses column {{header}}."],
-    "Row keys will be generated in file order.": [
-        "行键将按文件顺序生成。",
-        "Row keys will be generated in file order.",
-    ],
     "Parent key uses column {{header}}.": ["父节点键使用 {{header}} 列。", "Parent key uses column {{header}}."],
     "Sibling order uses column {{header}}.": ["同级顺序使用 {{header}} 列。", "Sibling order uses column {{header}}."],
     "Sibling order will be generated within each parent group in file order.": [
@@ -223,7 +248,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "空白的初始字段 name 将被移除。",
         "The blank starter field name will be removed.",
     ],
-    "Reading Excel workbook…": ["正在读取 Excel 工作簿…", "Reading Excel workbook…"],
+    "Import file progress": ["导入文件读取进度", "Import file progress"],
     "语言 / Language": ["语言", "Language"],
     Adapter: ["适配器", "Adapter"],
     "tokens · USD": ["Token · 美元", "tokens · USD"],
@@ -245,16 +270,16 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "断言模板版本 / Template version": ["断言模板版本", "Template version"],
     "模板实参 / Template bindings": ["模板实参", "Template bindings"],
     "运算符 / Operator": ["运算符", "Operator"],
-    "元素 key / Target": ["元素 key", "Target"],
+    "元素 Key / Target": ["元素 Key", "Target"],
     "页面 / Page (省略=原始页面 / original)": ["页面（省略为原始页面）", "Page (omit for original page)"],
     "仅显式选择；公共流程内部新页面不泄漏到调用方 / Explicit lexical page scope": [
         "仅显式选择；公共流程内部新页面不泄漏到调用方",
         "Explicit lexical page scope",
     ],
-    ["可填写调用方页面 key；实际调用时验证作用域，省略仍为原始页面。 / Symbolic ca" +
+    ["可填写调用方页面 Key；实际调用时验证作用域，省略仍为原始页面。 / Symbolic ca" +
     "ller page key; checked at the calling case. Omission means o" +
     "riginal page."]: [
-        "可填写调用方页面 key；实际调用时验证作用域，省略仍为原始页面。",
+        "可填写调用方页面 Key；实际调用时验证作用域，省略仍为原始页面。",
         "Symbolic caller page key; checked at the calling case. Omission means original page.",
     ],
     "网络来源 / Network source": ["网络来源", "Network source"],
@@ -302,7 +327,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "更多离线包 / More bundles": ["更多离线包", "More bundles"],
     "处理中 / Working…": ["处理中", "Working…"],
     "流程参数声明 / Flow parameters": ["流程参数声明", "Flow parameters"],
-    "用例 key / Case key": ["用例 key", "Case key"],
+    "用例 Key / Case key": ["用例 Key", "Case key"],
     "标题 / Title": ["标题", "Title"],
     "读写类型 / Case kind": ["读写类型", "Case kind"],
     "业务角色 / Business role": ["业务角色", "Business role"],
@@ -328,11 +353,11 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "关键步骤 / Critical": ["关键步骤", "Critical"],
     "失败策略 / Failure policy": ["失败策略", "Failure policy"],
     "动作页面 / Action page": ["动作页面", "Action page"],
-    ["可填写调用方或流程内先前捕获的页面 key；实际调用时检查词法作用域。流程内部页" +
+    ["可填写调用方或流程内先前捕获的页面 Key；实际调用时检查词法作用域。流程内部页" +
     "面不会泄漏给调用方。 / Caller or preceding flow page key; resolved in the ca" +
     "l" +
     "ling case. Flow-local pages do not escape."]: [
-        "可填写调用方或流程内先前捕获的页面 key；实际调用时检查词法作用域。流程内部页面不会泄漏给调用方。",
+        "可填写调用方或流程内先前捕获的页面 Key；实际调用时检查词法作用域。流程内部页面不会泄漏给调用方。",
         "Caller or preceding flow page key; resolved in the calling case. Flow-local pages do not escape.",
     ],
     ["省略=原始页面；本步骤捕获的新页面只供之后的断言和步骤使用 / Omitted means or" +
@@ -376,7 +401,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "仅接受的 prompt 可填写 promptText",
         "Prompt input only when accepting a prompt.",
     ],
-    "捕获页面 key / Captured page key": ["捕获页面 key", "Captured page key"],
+    "捕获页面 Key / Captured page key": ["捕获页面 Key", "Captured page key"],
     "显式词法作用域，无全局活动页切换 / Explicit lexical scope, no implicit active page.": [
         "显式词法作用域，无全局活动页切换",
         "Explicit lexical scope, no implicit active page.",
@@ -385,7 +410,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
         "下载路径由运行时安全分配，此处不能指定路径",
         "Runtime owns safe download destinations.",
     ],
-    "业务角色 key / Role key": ["业务角色 key", "Role key"],
+    "业务角色 Key / Role key": ["业务角色 Key", "Role key"],
     "认证适配器固定版本 / Auth adapter version UUID": ["认证适配器固定版本", "Auth adapter version UUID"],
     "凭证引用 / Secret reference": ["凭证引用", "Secret reference"],
     "凭证固定版本 / Secret version UUID": ["凭证固定版本", "Secret version UUID"],
@@ -519,7 +544,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     ],
     "创建引用 / Create reference": ["创建引用", "Create reference"],
     "新版本 / New version": ["新版本", "New version"],
-    "引用 key / Secret ref": ["引用 key", "Secret ref"],
+    "引用 Key / Secret ref": ["引用 Key", "Secret ref"],
     "New credential reference hint": [
         "以英文字母或下划线开头，可继续使用英文字母、数字、下划线或连字符。" +
             "最多 160 个字符，在当前工作区内须唯一，例如 employee_sso_login。",
@@ -527,12 +552,12 @@ export const editorMessages: Record<string, readonly [string, string]> = {
             "Use at most 160 characters and a unique key in this Workspace, for example employee_sso_login.",
     ],
     "Select an existing reference": ["选择已有引用", "Select an existing reference"],
+    "Search credential references": ["搜索凭证引用", "Search credential references"],
+    "No matching credential references.": ["未找到符合条件的凭证引用。", "No matching credential references."],
     "Existing credential reference hint": [
         "选择要追加版本的已有引用，例如 employee_sso_login。",
         "Choose the existing reference to update, for example employee_sso_login.",
     ],
-    "Select an existing credential reference.": ["请选择已有凭证引用。", "Select an existing credential reference."],
-    "At least one allowed identity required": ["至少指定一个允许身份", "At least one allowed identity required"],
     "Adapter created: {{versionId}}": ["已创建适配器：{{versionId}}", "Adapter created: {{versionId}}"],
     "Credential saved: {{versionId}}": ["已保存凭证版本：{{versionId}}", "Credential saved: {{versionId}}"],
     "Adapter version revoked.": ["适配器版本已撤销。", "Adapter version revoked."],
@@ -590,7 +615,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "页面元素 / Elements": ["页面元素", "Elements"],
     "数据列类型 / Column types": ["数据列类型", "Column types"],
     "数据行 / Dataset rows": ["数据行", "Dataset rows"],
-    "数据行 key / Row key": ["数据行 key", "Row key"],
+    "数据行 Key / Row key": ["数据行 Key", "Row key"],
     "套件用例 / Suite cases": ["套件用例", "Suite cases"],
     "用例固定版本 / Case version": ["用例固定版本", "Case version"],
     "数据集固定版本 / Dataset version": ["数据集固定版本", "Dataset version"],
@@ -602,9 +627,9 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "TTL 秒 / TTL seconds": ["TTL 秒", "TTL seconds"],
     "输入 Schema / Input schema": ["输入 Schema", "Input schema"],
     "输出 Schema / Output schema": ["输出 Schema", "Output schema"],
-    "元素 key / Element key": ["元素 key", "Element key"],
-    "父作用域 key / Parent scope": ["父作用域 key", "Parent scope"],
-    "记录 key / Record key": ["记录 key", "Record key"],
+    "元素 Key / Element key": ["元素 Key", "Element key"],
+    "父作用域 Key / Parent scope": ["父作用域 Key", "Parent scope"],
+    "记录 Key / Record key": ["记录 Key", "Record key"],
     "定位方式 / Locator": ["定位方式", "Locator"],
     "可访问名称 / Accessible name": ["可访问名称", "Accessible name"],
     "精确匹配 / Exact": ["精确匹配", "Exact"],
@@ -636,8 +661,8 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "JSON source": ["JSON 源码", "JSON source"],
     "资源设置 / Resource settings": ["资源设置", "Resource settings"],
     "更新名称 / Rename": ["更新名称", "Rename"],
-    "版本及 key 会保留 / Immutable versions and keys are retained.": [
-        "版本及 key 会保留",
+    "版本及 Key 会保留 / Immutable versions and keys are retained.": [
+        "版本及 Key 会保留",
         "Immutable versions and keys are retained.",
     ],
     "Compiler diagnostics": ["编译诊断", "Compiler diagnostics"],

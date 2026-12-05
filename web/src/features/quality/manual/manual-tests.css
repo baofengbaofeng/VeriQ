@@ -1,0 +1,80 @@
+.vq-manual-form,
+.vq-manual-detail,
+.vq-manual-steps {
+    display: grid;
+    gap: 12px;
+}
+
+.vq-manual-form,
+.vq-manual-detail {
+    margin-block-start: 12px;
+}
+
+.vq-dialog:has(> :is(.vq-manual-form, .vq-manual-detail)) {
+    width: min(580px, calc(100vw - 32px));
+}
+
+.vq-manual-steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.vq-manual-step {
+    display: grid;
+    gap: 8px;
+    min-inline-size: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+}
+
+.vq-manual-step legend {
+    padding-inline: 4px;
+}
+
+.vq-manual-step > .vq-btn,
+.vq-manual-form > .vq-btn {
+    justify-self: start;
+}
+
+.vq-manual-step-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+}
+
+.vq-manual-step-heading h3,
+.vq-manual-step legend,
+.vq-manual-step-text dt {
+    font-weight: 600;
+}
+
+.vq-manual-step-text {
+    margin: 0;
+}
+
+.vq-manual-step-text dd {
+    margin: 0 0 6px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.vq-manual-table th:nth-child(n + 3),
+.vq-manual-table td:nth-child(n + 3) {
+    white-space: nowrap;
+}
+
+.vq-manual-open {
+    max-inline-size: 36ch;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.vq-manual-detail .vq-workspace-form-actions,
+.vq-manual-form .vq-workspace-form-actions {
+    padding-block-start: 0;
+}

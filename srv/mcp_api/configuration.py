@@ -12,9 +12,11 @@ from srv.mcp_api.assets import asset_operations
 from srv.mcp_api.catalog import Tool, load_catalog, manifest_entries
 from srv.mcp_api.execution import execution_operations
 from srv.mcp_api.execution_actions import execution_action_operations
+from srv.mcp_api.evidence import evidence_operations
 from srv.mcp_api.operations import OrmApprovalOperation
 from srv.mcp_api.reports import report_operations
 from srv.mcp_api.resources import resource_operations
+from srv.mcp_api.agent import agent_operations
 from srv.mcp_api.workspaces import workspace_operation
 
 
@@ -26,6 +28,9 @@ def configured_tools(settings: Settings) -> dict[str, Tool]:
     """
     if settings.mcp is None:
         return {}
+    from srv.mcp_api.quality import quality_operations
+    from srv.mcp_api.requirements import requirement_operations
+
     custom_directory = settings.mcp.tool_manifest_dir
     return load_catalog(
         manifest_entries(Path(custom_directory) if custom_directory else None),
@@ -35,6 +40,10 @@ def configured_tools(settings: Settings) -> dict[str, Tool]:
             *execution_operations(),
             *execution_action_operations(settings),
             *report_operations(settings),
+            *requirement_operations(),
+            *quality_operations(),
+            *evidence_operations(settings),
+            *agent_operations(settings),
             *approval_operations(),
             *asset_operations(settings),
         ],

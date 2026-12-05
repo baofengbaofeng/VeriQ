@@ -305,6 +305,43 @@ async def test_r4_first_pass_uses_attempt_number_not_uuid_order(site):
     assert report["statistics"]["retryPassCount"] == 1
     assert report["run"]["outcome"] == report["cases"][0]["outcome"] == "UNSTABLE"
     assert [a["attemptNo"] for a in report["cases"][0]["attempts"]] == [1, 2]
+    diagnostic = f"/api/v1/workspaces/{ws}/runs/{run_id}/diagnostics"
+    failures = await c.get(diagnostic, params={"kind": "FAILURE", "q": "fail", "size": 1})
+    assert failures.status_code == 200, failures.text
+    assert failures.json()["data"]["items"] == [
+        {"kind": "FAILURE", "code": "FAILED", "occurrences": 1}
+    ]
+    cases = await c.get(diagnostic, params={"kind": "RETRY_RECOVERY"})
+    assert cases.status_code == 200, cases.text
+    assert cases.json()["data"]["items"] == [
+        {
+            "kind": "RETRY_RECOVERY",
+            "caseExecutionId": report["cases"][0]["id"],
+            "firstOutcome": "FAILED",
+            "attemptCount": 2,
+        }
+    ]
+    distant = await c.get(diagnostic, params={"kind": "RETRY_RECOVERY", "page": 2, "size": 1})
+    assert distant.json()["data"] == {
+        "items": [],
+        "page": 2,
+        "size": 1,
+        "total": 1,
+        "totalPages": 1,
+    }
+    assert (await c.get(diagnostic, params={"kind": "UNKNOWN"})).status_code == 400
+    assert (await c.get(diagnostic.replace(ws, await workspace(c, "other")))).status_code == 404
+
+    await run_orm_transaction(
+        alias,
+        lambda: (
+            AttemptRow.objects.using(alias)
+            .filter(business_id=claim["attemptId"])
+            .update(facts={"metadataExpiredAt": "2026-11-11T00:00:00Z"})
+        ),
+        lock_installation=True,
+    )
+    assert (await c.get(diagnostic)).status_code == 410
 
 
 @pytest.mark.parametrize("site", ["FILE", "S3"], indirect=True)

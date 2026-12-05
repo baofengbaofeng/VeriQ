@@ -7,6 +7,8 @@ for later execution.
 from srv.config.settings import Settings
 from srv.credentials.crypto import Keyring
 
+EVIDENCE_CONNECTION_PURPOSE = "veriq-evidence-connection-v1"
+
 
 def configured_keyring(settings: Settings, *, purpose: str = "veriq-credential-v1") -> Keyring:
     """Assemble a Keyring containing historical master keys from Settings, so admin writes.

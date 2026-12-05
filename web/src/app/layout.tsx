@@ -6,29 +6,20 @@ import { resourcePageAt } from "../features/resources/resource-routes";
  * through tx, re-rendering when the current language changes.
  */
 
-import {
-    useContext,
-    useEffect,
-    useLayoutEffect,
-    useId,
-    useRef,
-    useState,
-    type MouseEvent,
-    type ReactNode,
-} from "react";
+import { useContext, useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, matchPath, NavLink, useLocation, useNavigate } from "react-router-dom";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Avatar } from "../components";
+import { SheetLayoutProvider } from "../components/sheet-layout";
 import { Auth } from "../features/accounts/auth-context";
 import { tx, useAppLocale } from "../i18n/locale";
 import { LanguageDropdown } from "../i18n/locale-ui";
 import { WorkspaceControls } from "../features/workspaces/WorkspaceControls";
-import { AgentSheet } from "./agent-forms/AgentSheet";
+import { AgentPanel } from "./agent-forms/AgentPanel";
 import { useInbox } from "../features/notifications/InboxProvider";
-import { NotificationBell } from "../features/notifications/NotificationBell";
 import { catalogDetailRoute, catalogListPath } from "../features/resources/catalog/catalog-routes";
 import { datasetDetailRoute, datasetListPath } from "../features/resources/datasets/dataset-routes";
-import { ThemeToggle } from "./theme-toggle";
+import { ThemeToggle, useThemePreference } from "./theme-toggle";
 
 import adminIcons from "../styles/admin-icons.svg?no-inline";
 import logoLight from "../../../assets/branding/verifyquality-logo-light.svg";
@@ -56,6 +47,7 @@ const authoring: MenuGroup = {
     icon: "design",
     label: "测试设计",
     items: [
+        { path: "/resources/requirements", label: "Requirement docs", breadcrumbLabel: "Requirement documents" },
         { path: "/resources/element-catalogs", label: "Element catalogs" },
         { path: datasetListPath, label: "Datasets" },
         { path: "/resources/fixtures", label: "Fixtures" },
@@ -64,7 +56,6 @@ const authoring: MenuGroup = {
         { path: "/resources/flows", label: "Flows" },
         { path: "/resources/cases", label: "Cases" },
         { path: "/resources/suites", label: "Suites" },
-        { path: "/ai", label: "AI" },
     ],
 };
 const execution: MenuGroup = {
@@ -73,6 +64,24 @@ const execution: MenuGroup = {
     items: [
         { path: "/execution-plans", label: "Plans" },
         { path: "/runtimes", label: "Runtimes" },
+        { path: "/reports", label: "Reports" },
+    ],
+};
+const quality: MenuGroup = {
+    icon: "code-check",
+    label: "Quality management",
+    items: [
+        { path: "/quality/dashboard", label: "Quality dashboard" },
+        { path: "/quality/manual-tests", label: "Manual tests" },
+        { path: "/quality/test-defects", label: "Test defects" },
+    ],
+};
+const aiNavigation: MenuGroup = {
+    icon: "ai-settings",
+    label: "AI",
+    items: [
+        { path: "/ai/settings", label: "Settings" },
+        { path: "/ai/history", label: "Call history" },
     ],
 };
 const administration: MenuGroup = {
@@ -93,15 +102,17 @@ const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
     ["/account", [{ label: "Profile" }]],
     ["/workspaces", [{ label: "Workspace settings" }]],
     ["/agent", [{ label: "Test Agent" }]],
-    ["/reports", [{ label: "Reports" }]],
-    ["/reports/audit", [{ label: "Reports", to: "/reports" }, { label: "Operation audit" }]],
+    [
+        "/reports/audit",
+        [{ label: execution.label }, { label: "Reports", to: "/reports" }, { label: "Operation audit" }],
+    ],
     ["/notifications", [{ label: "Notifications" }]],
     ["/invitations/accept", [{ label: "Accept Workspace invitation" }]],
     ["/login", [{ label: "Sign in to VeriQ" }]],
     ["/setup", [{ label: "Set up VeriQ" }]],
     ["/reset", [{ label: "Reset your password" }]],
     ["/reset/confirm", [{ label: "Reset your password", to: "/reset" }, { label: "Choose a new password" }]],
-    ...[authoring, execution, administration].flatMap((group) =>
+    ...[authoring, execution, quality, aiNavigation, administration].flatMap((group) =>
         group.items.map(
             (item) => [item.path, [{ label: group.label }, { label: item.breadcrumbLabel ?? item.label }]] as const,
         ),
@@ -175,17 +186,7 @@ export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
  * When a deep link is opened directly or the browser navigates forward and back, the group containing the target
  * expands with the route; a manual collapse affects only the current group.
  */
-function SidebarGroup({
-    group,
-    open,
-    onSelect,
-    onToggle,
-}: {
-    group: MenuGroup;
-    open: boolean;
-    onSelect: (event: MouseEvent<HTMLAnchorElement>) => void;
-    onToggle: () => void;
-}) {
+function SidebarGroup({ group, open, onToggle }: { group: MenuGroup; open: boolean; onToggle: () => void }) {
     const id = useId();
     return (
         <div className="vq-nav-group">
@@ -203,7 +204,7 @@ function SidebarGroup({
             </button>
             <div className="vq-nav-children" id={id} hidden={!open}>
                 {group.items.map((item) => (
-                    <NavLink className="vq-nav-sub" key={item.path} to={item.path} onClick={onSelect}>
+                    <NavLink className="vq-nav-sub" key={item.path} to={item.path}>
                         {tx(item.label)}
                     </NavLink>
                 ))}
@@ -219,42 +220,19 @@ function SidebarGroup({
 function revealCurrentGroup(groups: MenuGroup[], pathname: string) {
     return groups.filter((group) => !group.items.some((item) => matchPath({ path: item.path, end: false }, pathname)));
 }
-/*
- * After sign-in the sidebar occupies the full height of the left column, and the top brand area switches between the
- * horizontal logo and the square icon as it collapses; on narrow screens the button, together with the navigation,
- * leaves the keyboard order after closing, while the desktop keeps each group's independent expansion state and the
- * accordion logic continues to expand the branch under the current route.
- */
-function Sidebar({ collapsed }: { collapsed: boolean }) {
+/* The sidebar keeps independent group expansion and reveals the active route's group on navigation. */
+function Sidebar({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => void }) {
     useAppLocale();
     const { user } = useContext(Auth);
-    const { pathname } = useLocation();
-    const [openedAt, setOpenedAt] = useState<string | null>(null);
+    const location = useLocation();
     const [collapsedGroups, setCollapsedGroups] = useState<MenuGroup[]>([]);
-    const menuTrigger = useRef<HTMLButtonElement>(null);
-    const open = openedAt === pathname;
     useEffect(() => {
-        setOpenedAt((path) => (path === pathname ? path : null));
-        setCollapsedGroups((groups) => revealCurrentGroup(groups, pathname));
-    }, [pathname]);
-    // The same path does not trigger heading focus, so when closing navigation on a narrow screen, hand focus to the
-    // menu button that is still in the layout; desktop links keep their original focus.
-    const close = (event: MouseEvent<HTMLAnchorElement>) => {
-        setOpenedAt(null);
-        const trigger = menuTrigger.current;
-        if (open && event.currentTarget.pathname === pathname && trigger?.getClientRects().length) {
-            trigger.focus({ preventScroll: true });
-        }
-    };
-    const toggleMenu = () => {
-        if (!open) setCollapsedGroups((groups) => revealCurrentGroup(groups, pathname));
-        setOpenedAt(open ? null : pathname);
-    };
+        setCollapsedGroups((groups) => revealCurrentGroup(groups, location.pathname));
+    }, [location]);
     const renderGroup = (group: MenuGroup) => (
         <SidebarGroup
             group={group}
             open={!collapsedGroups.includes(group)}
-            onSelect={close}
             onToggle={() =>
                 setCollapsedGroups((groups) =>
                     groups.includes(group) ? groups.filter((item) => item !== group) : [...groups, group],
@@ -276,27 +254,14 @@ function Sidebar({ collapsed }: { collapsed: boolean }) {
                     )}
                 </Link>
             </div>
-            <button
-                ref={menuTrigger}
-                type="button"
-                className="vq-mobile-menu"
-                aria-controls="vq-navigation"
-                aria-expanded={open}
-                onClick={toggleMenu}
-            >
-                <Icon name="menu" />
-                {tx("Menu")}
-            </button>
             <nav className="vq-nav" id="vq-navigation" aria-label={tx("Main navigation")}>
-                <span className="vq-nav-group-label">{tx("Menu")}</span>
                 {renderGroup(authoring)}
                 {renderGroup(execution)}
-                <NavLink className="vq-nav-item" to="/reports" aria-label={tx("Reports")} onClick={close}>
-                    <Icon name="reports" />
-                    <span>{tx("Reports")}</span>
-                </NavLink>
+                {renderGroup(quality)}
+                {renderGroup(aiNavigation)}
                 {user?.systemAdmin && renderGroup(administration)}
             </nav>
+            <UserMenu collapsed={collapsed} onLogout={onLogout} />
         </aside>
     );
 }
@@ -366,133 +331,134 @@ function LanguageMenu() {
 }
 
 /**
- * The login menu provides language radio items and account actions in a Portal; the keyboard context and focus
- * restoration are owned by Radix's menu primitives.
+ * The sidebar account menu hands off focus to the selected route.
  */
-function UserMenu({ onLogout }: { onLogout: () => void }) {
+function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => void }) {
     useAppLocale();
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
+    const unreadDescription = useId();
     const { user } = useContext(Auth);
+    const { snapshot } = useInbox();
+    const { dark, toggle } = useThemePreference();
     const navigate = useNavigate();
     const { pathname } = useLocation();
     const leaving = useRef(false);
+    const unreadCount = snapshot?.unreadCount ?? 0;
     if (!user) return null;
     return (
-        <DropdownMenu.Root
-            open={open}
-            onOpenChange={(next) => {
-                // A later navigation intent must override all old menu refocusing; only reopening the menu can reset
-                // it, and a stale callback must not consume the marker.
-                if (next) leaving.current = false;
-                setOpen(next);
-            }}
-            modal={false}
-        >
-            <DropdownMenu.Trigger ref={trigger} className="vq-user-trigger">
-                <Avatar name={user.displayName} size={32} fontSize={13} />
-                <span className="vq-user-name">{user.displayName}</span>
-                <Icon name="account-chevron" />
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                    className="vq-menu vq-profile-menu"
-                    sideOffset={6}
-                    collisionPadding={8}
-                    onKeyDown={(event) => {
-                        // After the submenu closes, the handoff listened for at the root layer may span the next
-                        // keypress; only re-take an unhandled exit key that originates from the current menu.
-                        if (
-                            !event.defaultPrevented &&
-                            event.key === "Escape" &&
-                            event.target instanceof Element &&
-                            event.target.closest('[role="menu"]') === event.currentTarget
-                        ) {
-                            event.preventDefault();
-                            setOpen(false);
-                        }
-                    }}
-                    align="end"
-                    onCloseAutoFocus={(event) => {
-                        // An old menu's unmount refocus may arrive after a new menu for the same entry is committed;
-                        // at that point do not pull focus from the new option back to the trigger and close the new
-                        // menu.
-                        if (
-                            leaving.current ||
-                            !trigger.current?.isConnected ||
-                            trigger.current.getAttribute("aria-expanded") === "true"
-                        )
-                            event.preventDefault();
-                    }}
+        <div className="vq-sidebar-footer">
+            {unreadCount > 0 && (
+                <span id={unreadDescription} className="vq-visually-hidden" role="status">
+                    {tx("Unread notifications: {{count}}", { count: unreadCount })}
+                </span>
+            )}
+            <DropdownMenu.Root
+                open={open}
+                onOpenChange={(next) => {
+                    // A later navigation intent must override all old menu refocusing; only reopening the menu can reset
+                    // it, and a stale callback must not consume the marker.
+                    if (next) leaving.current = false;
+                    setOpen(next);
+                }}
+                modal={false}
+            >
+                <DropdownMenu.Trigger
+                    ref={trigger}
+                    className="vq-user-trigger"
+                    aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
                 >
-                    <DropdownMenu.Label className="vq-menu-identity">
-                        <strong>{user.displayName}</strong>
-                        <span>{user.email}</span>
-                    </DropdownMenu.Label>
-                    <DropdownMenu.Separator className="vq-menu-separator" />
-                    <DropdownMenu.Item
-                        className="vq-menu-item"
-                        onSelect={() => {
-                            leaving.current = pathname !== "/account";
-                            void navigate("/account");
+                    <Avatar name={user.displayName} size={collapsed ? 16 : 32} />
+                    <span className="vq-user-name">{user.displayName}</span>
+                    {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                        className="vq-menu vq-profile-menu"
+                        data-collapsed={collapsed || undefined}
+                        side="top"
+                        sideOffset={10}
+                        collisionPadding={8}
+                        onKeyDown={(event) => {
+                            // After the submenu closes, the handoff listened for at the root layer may span the next
+                            // keypress; only re-take an unhandled exit key that originates from the current menu.
+                            if (
+                                !event.defaultPrevented &&
+                                event.key === "Escape" &&
+                                event.target instanceof Element &&
+                                event.target.closest('[role="menu"]') === event.currentTarget
+                            ) {
+                                event.preventDefault();
+                                setOpen(false);
+                            }
+                        }}
+                        align={collapsed ? "start" : "center"}
+                        onCloseAutoFocus={(event) => {
+                            // An old menu's unmount refocus may arrive after a new menu for the same entry is committed;
+                            // at that point do not pull focus from the new option back to the trigger and close the new
+                            // menu.
+                            if (
+                                leaving.current ||
+                                !trigger.current?.isConnected ||
+                                trigger.current.getAttribute("aria-expanded") === "true"
+                            )
+                                event.preventDefault();
                         }}
                     >
-                        <Icon name="settings" />
-                        {tx("Account settings")}
-                    </DropdownMenu.Item>
-                    <LanguageMenu />
-                    <DropdownMenu.Separator className="vq-menu-separator" />
-                    <DropdownMenu.Item className="vq-menu-item vq-sign-out" onSelect={onLogout}>
-                        <Icon name="logout" />
-                        {tx("Sign out")}
-                    </DropdownMenu.Item>
-                </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+                        <DropdownMenu.Label className="vq-menu-identity">
+                            <strong>{user.displayName}</strong>
+                            <span>{user.email}</span>
+                        </DropdownMenu.Label>
+                        <DropdownMenu.Separator className="vq-menu-separator" />
+                        <DropdownMenu.Item
+                            className="vq-menu-item"
+                            onSelect={() => {
+                                leaving.current = pathname !== "/account";
+                                void navigate("/account");
+                            }}
+                        >
+                            <Icon name="settings" />
+                            {tx("Account settings")}
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item
+                            className="vq-menu-item vq-menu-notifications"
+                            aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
+                            onSelect={() => {
+                                leaving.current = pathname !== "/notifications";
+                                void navigate("/notifications");
+                            }}
+                        >
+                            <Icon name="bell" />
+                            {tx("Notifications")}
+                            {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
+                        </DropdownMenu.Item>
+                        <DropdownMenu.CheckboxItem className="vq-menu-item" checked={dark} onCheckedChange={toggle}>
+                            <Icon name={dark ? "sun" : "moon"} />
+                            {tx("Dark mode")}
+                            <DropdownMenu.ItemIndicator className="vq-menu-theme-indicator">
+                                <Icon name="check" />
+                            </DropdownMenu.ItemIndicator>
+                        </DropdownMenu.CheckboxItem>
+                        <LanguageMenu />
+                        <DropdownMenu.Separator className="vq-menu-separator" />
+                        <DropdownMenu.Item className="vq-menu-item vq-sign-out" onSelect={onLogout}>
+                            <Icon name="logout" />
+                            {tx("Sign out")}
+                        </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+        </div>
     );
 }
 
 /*
- * The top bar occupies only the right column: after sign-in the hamburger button at the left end collapses the
- * sidebar, the middle keeps the workspace switcher, and the right end holds theme, notifications, and account actions
- * in order; guests have no sidebar, so the left end instead shows the horizontal brand mark, and language selection
- * stays directly exposed in the tools area to avoid leading guests to an unavailable account menu.
- * On narrow screens a "more" button collapses the right-side tool group, the workspace switcher stays always visible,
- * and once expanded the tool group takes a full row to avoid horizontal overflow.
+ * The authenticated top bar groups workspace controls at the left and keeps the Test Agent at its right edge.
  */
-function Header({
-    collapsed,
-    onToggleCollapse,
-    onLogout,
-}: {
-    collapsed: boolean;
-    onToggleCollapse: () => void;
-    onLogout: () => void;
-}) {
+function Header({ collapsed, onToggleCollapse }: { collapsed: boolean; onToggleCollapse: () => void }) {
     useAppLocale();
     const { user } = useContext(Auth);
     const { agentTarget, clearAgentTarget } = useInbox();
-    const [breakpoint] = useState(() => window.matchMedia("(max-width: 1024px)"));
-    const [compact, setCompact] = useState(breakpoint.matches);
-    const [expanded, setExpanded] = useState(false);
-    const toolsId = useId();
-    const more = useRef<HTMLButtonElement>(null);
-    const actions = useRef<HTMLDivElement>(null);
-    useLayoutEffect(() => {
-        const synchronize = () => setCompact(breakpoint.matches);
-        breakpoint.addEventListener("change", synchronize);
-        return () => breakpoint.removeEventListener("change", synchronize);
-    }, [breakpoint]);
-    // Wide screens always show the tool group inline; clearing the temporary expanded state when leaving the compact
-    // layout means a re-narrowed window still starts collapsed.
-    useEffect(() => {
-        if (!compact) setExpanded(false);
-    }, [compact]);
-    const collapsible = Boolean(user) && compact;
-    const toolsVisible = !collapsible || expanded;
-    function toggleTools() {
-        setExpanded(!expanded);
-    }
     return (
         <header className="vq-header">
             {user ? (
@@ -513,31 +479,16 @@ function Header({
                 </Link>
             )}
             {user && <WorkspaceControls visible />}
-            {user && <AgentSheet target={agentTarget} clearTarget={clearAgentTarget} />}
-            {collapsible && (
-                <button
-                    ref={more}
-                    type="button"
-                    className="vq-header-more"
-                    aria-label={tx("Toggle application menu")}
-                    aria-controls={toolsId}
-                    aria-expanded={expanded}
-                    onClick={toggleTools}
-                >
-                    <Icon name="horizontal-dots" />
-                </button>
-            )}
-            <div ref={actions} className="vq-header-tools" id={toolsId} hidden={!toolsVisible}>
-                <ThemeToggle />
-                {user ? (
-                    <>
-                        <NotificationBell />
-                        <UserMenu onLogout={onLogout} />
-                    </>
-                ) : (
+            {user ? (
+                <div className="vq-header-agent">
+                    <AgentPanel target={agentTarget} clearTarget={clearAgentTarget} />
+                </div>
+            ) : (
+                <div className="vq-header-tools">
+                    <ThemeToggle />
                     <LanguageDropdown />
-                )}
-            </div>
+                </div>
+            )}
         </header>
     );
 }
@@ -551,18 +502,21 @@ function Header({
 export function AppShell({ children, onLogout }: { children: ReactNode; onLogout: () => void }) {
     const { user } = useContext(Auth);
     const [collapsed, setCollapsed] = useState(false);
+    const body = useRef<HTMLElement>(null);
     return (
-        <div className="vq-shell">
-            {user ? <Sidebar collapsed={collapsed} /> : null}
-            <div className="vq-main">
-                <Header collapsed={collapsed} onToggleCollapse={() => setCollapsed(!collapsed)} onLogout={onLogout} />
-                <main id="main-content" className="vq-content" tabIndex={-1}>
-                    <div className="vq-content-inner">
-                        <PageBreadcrumb />
-                        {children}
-                    </div>
-                </main>
+        <SheetLayoutProvider body={body}>
+            <div className="vq-shell">
+                {user ? <Sidebar collapsed={collapsed} onLogout={onLogout} /> : null}
+                <div className="vq-main">
+                    <Header collapsed={collapsed} onToggleCollapse={() => setCollapsed(!collapsed)} />
+                    <main id="main-content" className="vq-content vq-sheet-layout-body" ref={body} tabIndex={-1}>
+                        <div className="vq-content-inner">
+                            <PageBreadcrumb />
+                            {children}
+                        </div>
+                    </main>
+                </div>
             </div>
-        </div>
+        </SheetLayoutProvider>
     );
 }

@@ -1,0 +1,20 @@
+[
+    {
+        "name": "create_test_agent_session",
+        "operationId": "createAgentSession",
+        "description": "Create a private Test Agent session for the current employee.",
+        "mode": "async",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "title"],
+        "outputFields": ["id", "workspaceId", "title", "archived", "createdAt"]
+    },
+    {
+        "name": "send_test_agent_turn",
+        "operationId": "submitAgentTurn",
+        "description": "Submit a routed Test Agent turn with a request ID. Confirm proposed changes in the private Web conversation.",
+        "mode": "async",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "sessionId", "turn"],
+        "outputFields": ["sessionId", "turnId", "status", "domains", "requiresConfirmation", "reply", "errorCode", "relatedRunId"]
+    }
+]

@@ -1,3 +1,5 @@
+import { Button } from "../../../components";
+import { ActionDialog } from "../../../components/ActionDialog";
 import { hasWorkspacePermission } from "../../workspaces/workspace-access";
 import { useConversationHistory } from "./useConversationHistory";
 import { createPortal } from "react-dom";
@@ -5,13 +7,11 @@ import { createPortal } from "react-dom";
  * A single conversation has its own read/write and report cancellation boundary. It shows the server-recorded turn
  * order first, then fills in in-progress attempts from authoritative state after a re-read.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
-import { useDropzone } from "react-dropzone";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import { tx } from "../../../i18n/locale";
-import * as Dialog from "@radix-ui/react-dialog";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { Avatar, Select, SelectItem } from "../../../components";
 import { ApiError } from "../../../transport/api";
@@ -22,6 +22,7 @@ import { agentErrorCode, observeAgentRead, type AgentSchemas, type CloudAgentAda
 import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { canExportWorkspaceTable } from "../../workspaces/workspace-access";
 import { agentSubmission, clearAgentSubmission, pendingAgentConfirmationTarget } from "./retry";
+import { originalAgentContext, type AgentContext } from "../domain-shortcut";
 import { AgentError, agentOperationError, agentProblem } from "../feedback";
 import { useOperationFeedback } from "../../../components/operation-feedback";
 import { copyForAudit, useUiAudit } from "../../audit/audit-context";
@@ -33,10 +34,11 @@ import { BackgroundTasks, useAgentTasks } from "../tasks/BackgroundTasks";
 import { Markdown } from "./Markdown";
 import { agentConfirmation, canConfirmAgentAction } from "./confirmations";
 import { useAgentReplyVisibility } from "./reply-visibility";
+import { AgentConversationPresentation, KeepElement } from "./presentation";
 import type { AgentNotificationTarget } from "../../notifications/model";
 import {
     AgentAttachmentList,
-    agentAttachmentAccept,
+    AgentAttachmentPicker,
     encodeAgentAttachments,
     stageAgentAttachments,
     type StagedAgentAttachment,
@@ -55,7 +57,6 @@ type Step = {
 };
 
 const stepStatus = { RUNNING: "Running", SUCCEEDED: "Succeeded", FAILED: "Failed" };
-const paperclipPath = "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3 3 0 0 1 4 4l-8.5 8.5a1 1 0 0 1-1.5-1.5L16 7";
 
 // When the same page reopens a session, the query cache may still show an old proposal; the pending-review denial
 // stays in the retry scope until the new proposal actually displays.
@@ -98,6 +99,14 @@ export function Conversation({ parentSignal, ...props }: ConversationProps) {
     return signal ? <Thread {...props} signal={signal} /> : <p role="status">{tx("Loading VeriQ…")}</p>;
 }
 
+export interface ConversationDraft {
+    text: string;
+    editedContext?: AgentContext | null;
+    delegationMode: AgentSchemas["AgentDelegationMode"];
+    attachments: StagedAgentAttachment[];
+    reattach: boolean;
+}
+
 /**
  * Thread input is bounded jointly by the authorized workspace and selected session; the timeline, temporary input,
  * and reports belong to the same valid render generation.
@@ -107,6 +116,8 @@ interface ConversationProps {
     owner: string;
     sessionId: string;
     initialMessage: string;
+    draftState?: { draft?: ConversationDraft };
+    context?: AgentContext;
     focusTurnId?: string;
     onReplyVisible?: (target: AgentNotificationTarget, signal: AbortSignal) => Promise<void>;
     adapter: CloudAgentAdapter;
@@ -130,6 +141,8 @@ function Thread({
     owner,
     sessionId: id,
     initialMessage,
+    draftState,
+    context,
     focusTurnId,
     onReplyVisible,
     adapter,
@@ -146,12 +159,27 @@ function Thread({
     actionsHost,
 }: Omit<ConversationProps, "parentSignal"> & { signal: AbortSignal }) {
     const recordAudit = useUiAudit();
-    const [text, setText] = useState(initialMessage);
-    const [delegationMode, setDelegationMode] = useState<AgentSchemas["AgentDelegationMode"]>("AUTO");
+    const presentation = useContext(AgentConversationPresentation);
+    const {
+        Frame = KeepElement,
+        Viewport = KeepElement,
+        Composer = KeepElement,
+        Input = "textarea",
+    } = presentation ?? {};
+    const [text, setText] = useState(() => draftState?.draft?.text ?? initialMessage);
+    const [editedContext, setEditedContext] = useState(() => draftState?.draft?.editedContext);
+    const draftContext = editedContext === undefined ? context : editedContext;
+    const [delegationMode, setDelegationMode] = useState<AgentSchemas["AgentDelegationMode"]>(
+        () => draftState?.draft?.delegationMode ?? "AUTO",
+    );
     const { showFailure } = useOperationFeedback();
-    const [attachments, setAttachments] = useState<StagedAgentAttachment[]>([]);
-    const [reattach, setReattach] = useState(false);
-    const attachmentHelp = useId();
+    const [attachments, setAttachments] = useState<StagedAgentAttachment[]>(() => draftState?.draft?.attachments ?? []);
+    const [reattach, setReattach] = useState(() => draftState?.draft?.reattach ?? false);
+    useLayoutEffect(() => {
+        if (draftState && !signal.aborted) {
+            draftState.draft = { text, editedContext, delegationMode, attachments, reattach };
+        }
+    }, [draftState, signal, text, editedContext, delegationMode, attachments, reattach]);
     const [operation, setOperation] = useState<"send" | "confirm" | "archive">();
     const [archiveOpen, setArchiveOpen] = useState(false);
     const [copiedKey, setCopiedKey] = useState("");
@@ -300,10 +328,11 @@ function Thread({
         const messages = messagesRef.current;
         if (!sessionId || !lastTurnKey || !messages || !history.atLatest) return;
         if (focusTurnId && (revealed.current?.id !== focusTurnId || revealed.current.latest === lastTurnKey)) return;
+        if (presentation && autoScrolled.current) return;
         historyGesture.current = false;
         messages.scrollTo({ top: messages.scrollHeight, behavior: autoScrolled.current ? "smooth" : "instant" });
         autoScrolled.current = true;
-    }, [focusTurnId, lastTurnKey, sessionId, history.atLatest]);
+    }, [focusTurnId, lastTurnKey, sessionId, history.atLatest, presentation]);
     const references = runReferences(turns);
     const tasks = useAgentTasks({
         runIds: references.map((run) => run.id),
@@ -318,6 +347,14 @@ function Thread({
     const focused = references.filter((run) => !completedRuns.has(run.id)).at(-1)?.id;
     const phrase = agentConfirmation(text);
     const isConfirmation = !!phrase;
+    const contextLabel = draftContext?.requirementDocumentId
+        ? "Requirement revision"
+        : draftContext?.runId
+          ? "Report run ID"
+          : draftContext?.defectId
+            ? "Defect ID"
+            : undefined;
+    const contextId = draftContext?.requirementDocumentId ?? draftContext?.runId ?? draftContext?.defectId;
     // Authoritative reads, such as the confirmation entry after an explicit denial, show the reviewable new proposal;
     // on remount, the cache cannot lift the gate before this read completes.
     const reviewable =
@@ -403,6 +440,7 @@ function Thread({
         messageText: string,
         opts: { confirmation: boolean; expectedProposalId?: string },
         files: StagedAgentAttachment[] = [],
+        messageContext = draftContext,
     ) {
         if ((!opts.confirmation && !modelConfigured) || (!messageText.trim() && !files.length) || busy) return;
         void act("send", async () => {
@@ -413,6 +451,7 @@ function Thread({
                 {
                     ...opts,
                     attachments,
+                    context: opts.confirmation ? undefined : messageContext,
                     delegationMode: opts.confirmation || delegationMode === "AUTO" ? undefined : delegationMode,
                 },
                 signal,
@@ -443,6 +482,7 @@ function Thread({
                 clearAgentSubmission(retryKey, data.requestId);
                 setDelegationMode("AUTO");
                 setText("");
+                setEditedContext(undefined);
                 receive(turn);
                 return;
             }
@@ -469,6 +509,7 @@ function Thread({
                     turnId = turn.id;
                     signal.throwIfAborted();
                     setText("");
+                    setEditedContext(undefined);
                     setAttachments([]);
                     setReattach(false);
                     recovering.current = { id: turn.id, requestId: data.requestId };
@@ -505,6 +546,7 @@ function Thread({
                     else clearAgentSubmission(retryKey, data.requestId);
                     setDelegationMode("AUTO");
                     setText("");
+                    setEditedContext(undefined);
                     setAttachments([]);
                     setReattach(false);
                     setStreamText((previous) => {
@@ -536,18 +578,21 @@ function Thread({
         }
     }
 
-    function send(event: FormEvent) {
-        event.preventDefault();
+    function send() {
         if (!canSend || busy) return;
+        if (presentation && messagesRef.current) {
+            historyGesture.current = false;
+            messagesRef.current.scrollTo({ top: messagesRef.current.scrollHeight, behavior: "instant" });
+        }
         const expectedProposalId = isConfirmation && mayConfirmText ? latest?.id : undefined;
         submitText(text.trim() ? text : "", { confirmation: isConfirmation, expectedProposalId }, attachments);
     }
 
-    // Editing restores only the saved body and keeps no copy of historical files; regenerating a turn that involved
-    // attachments also requires selecting the corresponding files again.
+    // Restore explicit context with the saved body. Historical attachment bytes still require a fresh selection.
     function editMessage(turn: Turn) {
         if (signal.aborted) return;
         setText(turn.text);
+        setEditedContext(originalAgentContext(turn.routing));
         setAttachments([]);
         setReattach(!!turn.attachments?.length);
         inputRef.current?.focus({ preventScroll: true });
@@ -560,7 +605,13 @@ function Thread({
             return;
         }
         clearAgentSubmission(retryKey);
-        submitText(turn.text, { confirmation: false });
+        const originalContext = originalAgentContext(turn.routing);
+        submitText(
+            turn.text,
+            { confirmation: false },
+            [],
+            originalContext === undefined ? (context ?? null) : originalContext,
+        );
     }
 
     function addFiles(files: File[]) {
@@ -572,15 +623,6 @@ function Thread({
             showFailure(agentOperationError(failure));
         }
     }
-    const attachmentsPicker = useDropzone({
-        onDrop: (files) => {
-            addFiles(files);
-            attachmentsPicker.clearFiles();
-        },
-        disabled: busy,
-        noDrag: true,
-        useFsAccessApi: false,
-    });
 
     async function copyText(key: string, value: string) {
         try {
@@ -663,7 +705,7 @@ function Thread({
                                         <AgentAttachmentList attachments={turn.attachments ?? []} />
                                     </div>
                                 </div>
-                                <Avatar name={ownerName} size={32} fontSize={13} />
+                                <Avatar name={ownerName} size={32} />
                             </div>
                             <div className="vq-agent-msg-actions vq-agent-msg-actions-user">
                                 <button
@@ -713,7 +755,10 @@ function Thread({
                                     </button>
                                 )}
                             </div>
-                            {(turn.reply || turn.status === "RUNNING" || turn.errorCode) && (
+                            {(turn.reply ||
+                                turn.status === "RUNNING" ||
+                                turn.errorCode ||
+                                (turn.workspaceForm && formLauncher)) && (
                                 <>
                                     <div className="vq-agent-reply">
                                         <span className="vq-agent-avatar" aria-hidden="true">
@@ -832,6 +877,24 @@ function Thread({
                                                 <p className="vq-agent-reply-body" role="alert">
                                                     {agentProblem(turn.errorCode)}
                                                 </p>
+                                            )}
+                                            {turn.workspaceForm && formLauncher && (
+                                                <CapabilityCard
+                                                    key={turn.workspaceForm.capability}
+                                                    card={turn.workspaceForm}
+                                                    sessionId={id}
+                                                    turnId={turn.id}
+                                                    workspaceId={workspace.id}
+                                                    signal={signal}
+                                                    launcher={formLauncher}
+                                                    authorize={(current) =>
+                                                        adapter.getAgentWorkspaceForm(id, turn.id, current)
+                                                    }
+                                                    onClose={() => {
+                                                        reconcileFormUntil.current = Date.now() + 4500;
+                                                        void history.refetch();
+                                                    }}
+                                                />
                                             )}
                                         </div>
                                     </div>
@@ -955,22 +1018,6 @@ function Thread({
                                     )}
                                 </>
                             )}
-                            {turn.workspaceForm && formLauncher && (
-                                <CapabilityCard
-                                    key={turn.workspaceForm.capability}
-                                    card={turn.workspaceForm}
-                                    sessionId={id}
-                                    turnId={turn.id}
-                                    workspaceId={workspace.id}
-                                    signal={signal}
-                                    launcher={formLauncher}
-                                    authorize={(current) => adapter.getAgentWorkspaceForm(id, turn.id, current)}
-                                    onClose={() => {
-                                        reconcileFormUntil.current = Date.now() + 4500;
-                                        void history.refetch();
-                                    }}
-                                />
-                            )}
                             {turn.workspaceFormReceipts && <FormReceipts items={turn.workspaceFormReceipts} />}
                             {turn.proposal && (
                                 <Proposal
@@ -1023,13 +1070,7 @@ function Thread({
                     onClick={() => setArchiveOpen(true)}
                 >
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                        <path
-                            d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                        />
+                        <use href={`${icons}#archive`} />
                     </svg>
                 </button>
             )}
@@ -1054,182 +1095,149 @@ function Thread({
             <BackgroundTasks tasks={tasks} editable={editable} canReadAnalysis={editor} />
         </>
     );
+    const followLatest =
+        history.atLatest &&
+        (!focusTurnId || (revealed.current?.id === focusTurnId && revealed.current.latest !== lastTurnKey));
     return (
-        <article className="vq-agent-thread">
-            {actionsHost ? (
-                createPortal(toolbar, actionsHost)
-            ) : (
-                <div className="vq-agent-conversation-actions">{toolbar}</div>
-            )}
-            <section
-                className="vq-agent-message-scroll"
-                aria-label={tx("Conversation history")}
-                ref={messagesRef}
-                onPointerDown={() => {
-                    historyGesture.current = true;
-                }}
-                onKeyDown={(event) => {
-                    if (event.key === "ArrowUp" || event.key === "PageUp" || event.key === "Home") {
-                        historyGesture.current = !history.loadEarlier(event.currentTarget);
-                    }
-                }}
-                onScroll={(event) => {
-                    if (historyGesture.current && history.loadEarlier(event.currentTarget))
-                        historyGesture.current = false;
-                }}
-                onWheel={(event) => {
-                    // An upward wheel gesture can request earlier history; even when current messages do not fill the
-                    // screen, paging and automatic scrolling do not trigger this gesture request.
-                    historyGesture.current = event.deltaY < 0 && !history.loadEarlier(event.currentTarget);
-                }}
-            >
-                {history.loadingEarlier && <p role="status">{tx("Loading VeriQ…")}</p>}
-                {messages}
-            </section>
-            {execute && (plan || canRetryConfirmation || allowed(proposalType)) && (
-                <form className="vq-agent-composer" onSubmit={send}>
-                    <textarea
-                        ref={inputRef}
-                        className="vq-agent-composer-input"
-                        value={text}
-                        rows={4}
-                        maxLength={8_000}
-                        placeholder={tx("Type your message…")}
-                        aria-label={tx("Message")}
-                        onChange={(event) => setText(event.target.value)}
-                        disabled={!!operation}
-                    />
-                    <AgentAttachmentList
-                        attachments={attachments}
-                        remove={(id) => setAttachments((files) => files.filter((file) => file.id !== id))}
-                        disabled={busy}
-                    />
-                    {isConfirmation && !canSend && (
-                        <p>
-                            {tx(
-                                attachments.length
-                                    ? "Remove attachments before confirming."
-                                    : "Review a matching proposal before confirming it.",
+        <Frame turns={turns} running={busy} canSend={Boolean(canSend) && !busy} send={send}>
+            <article className="vq-agent-thread">
+                {actionsHost ? (
+                    createPortal(toolbar, actionsHost)
+                ) : (
+                    <div className="vq-agent-conversation-actions">{toolbar}</div>
+                )}
+                <Viewport follow={followLatest}>
+                    <section
+                        className="vq-agent-message-scroll"
+                        aria-label={tx("Conversation history")}
+                        tabIndex={presentation ? 0 : undefined}
+                        ref={messagesRef}
+                        onPointerDown={() => {
+                            historyGesture.current = true;
+                        }}
+                        onKeyDown={(event) => {
+                            if (event.key === "ArrowUp" || event.key === "PageUp" || event.key === "Home") {
+                                historyGesture.current = !history.loadEarlier(event.currentTarget);
+                            }
+                        }}
+                        onScroll={(event) => {
+                            if (historyGesture.current && history.loadEarlier(event.currentTarget))
+                                historyGesture.current = false;
+                        }}
+                        onWheel={(event) => {
+                            // An upward wheel gesture can request earlier history; even when current messages do not fill the
+                            // screen, paging and automatic scrolling do not trigger this gesture request.
+                            historyGesture.current = event.deltaY < 0 && !history.loadEarlier(event.currentTarget);
+                        }}
+                    >
+                        {history.loadingEarlier && <p role="status">{tx("Loading VeriQ…")}</p>}
+                        {messages}
+                    </section>
+                </Viewport>
+                {execute && (plan || canRetryConfirmation || allowed(proposalType)) && (
+                    <Composer>
+                        <form
+                            className="vq-agent-composer"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                send();
+                            }}
+                        >
+                            {!isConfirmation && contextLabel && contextId && (
+                                <p className="vq-agent-shortcut-context">
+                                    {tx(contextLabel)} · <code>{contextId}</code>
+                                </p>
                             )}
-                        </p>
-                    )}
-                    {!plan && <p>{tx("You can confirm a run proposal here.")}</p>}
-                    <div className="vq-agent-composer-footer">
-                        {plan && (
-                            <div className="vq-agent-composer-attachments">
-                                <input
-                                    {...attachmentsPicker.getInputProps({
-                                        "aria-label": tx("Select attachments"),
-                                        hidden: true,
-                                        style: { display: "none" },
-                                        accept: agentAttachmentAccept,
-                                        disabled: busy,
-                                    })}
-                                />
-                                <button
-                                    type="button"
-                                    className="vq-agent-attach"
-                                    disabled={busy}
-                                    aria-label={tx("Add attachments")}
-                                    aria-describedby={attachmentHelp}
-                                    onClick={attachmentsPicker.open}
-                                >
-                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                        <path
-                                            d={paperclipPath}
-                                            stroke="currentColor"
-                                            strokeWidth="1.5"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                        />
-                                    </svg>
-                                </button>
-                                <p id={attachmentHelp} className="vq-agent-attachment-help">
+                            <Input
+                                ref={inputRef}
+                                className="vq-agent-composer-input"
+                                value={text}
+                                rows={presentation ? 3 : 4}
+                                maxLength={8_000}
+                                placeholder={tx("Type your message…")}
+                                aria-label={tx("Message")}
+                                onChange={(event) => setText(event.target.value)}
+                                disabled={!!operation}
+                            />
+                            <AgentAttachmentList
+                                attachments={attachments}
+                                remove={(id) => setAttachments((files) => files.filter((file) => file.id !== id))}
+                                disabled={busy}
+                            />
+                            {isConfirmation && !canSend && (
+                                <p>
                                     {tx(
-                                        reattach
-                                            ? "Reattach the original files to reuse them."
-                                            : "Attachment upload guidance",
+                                        attachments.length
+                                            ? "Remove attachments before confirming."
+                                            : "Review a matching proposal before confirming it.",
                                     )}
                                 </p>
+                            )}
+                            {!plan && <p>{tx("You can confirm a run proposal here.")}</p>}
+                            <div className="vq-agent-composer-footer">
+                                {plan && <AgentAttachmentPicker disabled={busy} reattach={reattach} onAdd={addFiles} />}
+                                <div className="vq-agent-composer-actions">
+                                    <Select
+                                        aria-label={tx("Run follow-up")}
+                                        appearance="default-dropdown"
+                                        contentClassName="vq-agent-followup-menu"
+                                        escapeClosesSelectOnly
+                                        value={isConfirmation ? (latest?.delegationMode ?? "AUTO") : delegationMode}
+                                        disabled={busy || isConfirmation || !modelConfigured}
+                                        onValueChange={(mode) => {
+                                            if (mode === "AUTO" || mode === "MAIN" || mode === "SUBAGENT")
+                                                setDelegationMode(mode);
+                                        }}
+                                    >
+                                        <SelectItem value="AUTO">{tx("Auto follow-up")}</SelectItem>
+                                        <SelectItem value="SUBAGENT">{tx("Delegate follow-up")}</SelectItem>
+                                        <SelectItem value="MAIN">{tx("Main conversation only")}</SelectItem>
+                                    </Select>
+                                    <button
+                                        type="submit"
+                                        className="vq-agent-send"
+                                        disabled={busy || !canSend}
+                                        aria-label={tx("Send")}
+                                    >
+                                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                                            <path
+                                                d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"
+                                                stroke="currentColor"
+                                                strokeWidth="1.5"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                            />
+                                        </svg>
+                                    </button>
+                                </div>
                             </div>
-                        )}
-                        <div className="vq-agent-composer-actions">
-                            <Select
-                                aria-label={tx("Run follow-up")}
-                                appearance="default-dropdown"
-                                contentClassName="vq-agent-followup-menu"
-                                escapeClosesSelectOnly
-                                value={isConfirmation ? (latest?.delegationMode ?? "AUTO") : delegationMode}
-                                disabled={busy || isConfirmation || !modelConfigured}
-                                onValueChange={(mode) => {
-                                    if (mode === "AUTO" || mode === "MAIN" || mode === "SUBAGENT")
-                                        setDelegationMode(mode);
-                                }}
-                            >
-                                <SelectItem value="AUTO">{tx("Auto follow-up")}</SelectItem>
-                                <SelectItem value="SUBAGENT">{tx("Delegate follow-up")}</SelectItem>
-                                <SelectItem value="MAIN">{tx("Main conversation only")}</SelectItem>
-                            </Select>
-                            <button
-                                type="submit"
-                                className="vq-agent-send"
-                                disabled={busy || !canSend}
-                                aria-label={tx("Send")}
-                            >
-                                {operation === "send" ? (
-                                    <span className="vq-agent-spinner" aria-hidden="true" />
-                                ) : (
-                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                        <path
-                                            d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"
-                                            stroke="currentColor"
-                                            strokeWidth="1.5"
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                        />
-                                    </svg>
-                                )}
-                            </button>
-                        </div>
-                    </div>
-                </form>
-            )}
-            <Dialog.Root open={archiveOpen} onOpenChange={setArchiveOpen}>
-                <Dialog.Portal>
-                    <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                    <Dialog.Content className="vq-dialog vq-workspace-dialog">
-                        <div className="vq-card-heading">
-                            <Dialog.Title>{tx("Archive conversation")}</Dialog.Title>
-                            <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                                ×
-                            </Dialog.Close>
-                        </div>
-                        <Dialog.Description className="vq-workspace-key-hint">
-                            {tx("Archive conversation hint")}
-                        </Dialog.Description>
-                        <div className="vq-workspace-form-actions">
-                            <Dialog.Close type="button" className="vq-btn-secondary">
-                                {tx("Cancel")}
-                            </Dialog.Close>
-                            <button
-                                type="button"
-                                className="vq-btn-danger"
-                                disabled={busy}
-                                onClick={() =>
-                                    void act("archive", async () => {
-                                        await adapter.archive(id, signal);
-                                        signal.throwIfAborted();
-                                        setArchiveOpen(false);
-                                        onArchived();
-                                    })
-                                }
-                            >
-                                {tx("Archive conversation")}
-                            </button>
-                        </div>
-                    </Dialog.Content>
-                </Dialog.Portal>
-            </Dialog.Root>
-        </article>
+                        </form>
+                    </Composer>
+                )}
+                <ActionDialog
+                    open={archiveOpen}
+                    onOpenChange={setArchiveOpen}
+                    title={tx("Archive conversation")}
+                    description={tx("Archive conversation hint")}
+                    action={
+                        <Button
+                            size="regular"
+                            tone="danger"
+                            disabled={busy}
+                            onClick={() =>
+                                void act("archive", async () => {
+                                    await adapter.archive(id, signal);
+                                    signal.throwIfAborted();
+                                    setArchiveOpen(false);
+                                    onArchived();
+                                })
+                            }
+                        >
+                            {tx("Archive conversation")}
+                        </Button>
+                    }
+                />
+            </article>
+        </Frame>
     );
 }

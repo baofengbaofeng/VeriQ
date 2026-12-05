@@ -249,7 +249,7 @@ for (const scenario of [
     {
         capability: "CI_PLAN_TOKENS",
         label: "Manage CI service accounts and plan tokens",
-        reads: ["/execution-plans", "/service-accounts"],
+        reads: ["/service-accounts"],
     },
 ]) {
     test(`isolated management form renders only the selected ${scenario.capability} domain`, async ({
@@ -260,7 +260,10 @@ for (const scenario of [
             const paths = new Set<string>();
             page.on("request", (request) => paths.add(new URL(request.url()).pathname));
             await page.getByRole("button", { name: scenario.label, exact: true }).click();
-            const panel = page.getByRole("region", { name: scenario.label, exact: true });
+            const panel = page.getByRole(scenario.capability === "CI_PLAN_TOKENS" ? "dialog" : "region", {
+                name: scenario.label,
+                exact: true,
+            });
             if (scenario.capability === "WORKSPACE_MEMBERS") {
                 await expect(panel.getByRole("table", { name: "Members", exact: true })).toBeVisible();
                 await expect(panel.getByRole("tablist", { name: "Workspace settings" })).toHaveCount(0);
@@ -273,8 +276,10 @@ for (const scenario of [
                 await expect(panel.getByRole("button", { name: "Inspect device" })).toHaveCount(0);
                 expect(paths.has(`/api/v1/workspaces/${workspaceId}/service-accounts`)).toBe(false);
             } else {
-                await expect(panel.getByText("No service accounts yet.", { exact: true })).toBeVisible();
+                await expect(panel.getByText("No service accounts yet", { exact: true })).toBeVisible();
+                await expect(panel.getByRole("tab", { name: "Plan tokens", exact: true })).toBeVisible();
                 await expect(panel.getByRole("heading", { name: "Plan list", exact: true })).toHaveCount(0);
+                expect(paths.has(`/api/v1/workspaces/${workspaceId}/execution-plans`)).toBe(false);
                 expect(paths.has(`/api/v1/workspaces/${workspaceId}/runtimes`)).toBe(false);
             }
             for (const suffix of scenario.reads)

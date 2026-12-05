@@ -1,10 +1,10 @@
 /**
- * The top bar and list share the personal inbox connection and write state; switching accounts unmounts it via
- * the outer workspace container, while ordinary workspace switching keeps in-app messages.
+ * The sidebar indicator and list share the personal inbox connection. Switching accounts unmounts the inbox,
+ * while switching workspaces keeps the current account's messages.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useMatch, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { workspaceApi } from "../workspaces/adapters";
 import { ApiError } from "../../transport/api";
 import { Auth } from "../accounts/auth-context";
@@ -18,8 +18,7 @@ import type { AgentNotificationTarget, InboxNotification, InboxPage, InvitationN
 import { notificationApi, observeInbox } from "./transport";
 
 /**
- * Operation state is shared per signed-in account, preventing duplicate writes from the notification list and
- * top bar at the same time; routes and drawers are uniformly chosen by the active owner.
+ * Operation state is shared per signed-in account to prevent duplicate writes from the list and its detail view.
  */
 type InboxContext = {
     owner?: string;
@@ -28,18 +27,16 @@ type InboxContext = {
     signal?: AbortSignal;
     snapshot?: InboxPage;
     snapshotTime: number;
-    loading: boolean;
     error: boolean;
     busy: boolean;
-    bellOpen: boolean;
-    setBellOpen: (open: boolean) => void;
     agentTarget?: AgentNotificationTarget;
     retry: () => void;
     clearAgentTarget: () => void;
     markAll: (trigger: HTMLElement, current: InboxPage) => Promise<void>;
     accept: (row: InvitationNotification, trigger: HTMLElement) => Promise<void>;
     opensDetail: (row: InboxNotification) => boolean;
-    openItem: (row: InboxNotification, beforeOpen?: (movesFocus: boolean) => void) => Promise<void>;
+    itemHref: (row: InboxNotification) => string;
+    openItem: (row: InboxNotification) => Promise<void>;
 };
 const inactive = AbortSignal.abort();
 const Inbox = createContext<InboxContext | null>(null);
@@ -56,7 +53,7 @@ export function useInbox() {
 
 /**
  * The cache key belongs only to the current user and is independent of workspace selection. State notifications
- * make all pages, the top-bar count, and details re-verify read permission at once.
+ * make all pages, the sidebar indicator, and details re-verify read permission at once.
  */
 export function inboxKey(owner?: string) {
     return ["notifications", owner] as const;
@@ -93,14 +90,10 @@ export function InboxProvider({
     const lifetime = useRequestLifetime(parentSignal)?.signal;
     const cache = useQueryClient();
     const navigate = useNavigate();
-    const { search } = useLocation();
-    const onReportsPage = useMatch("/reports") !== null;
-    const onNotificationsPage = useMatch("/notifications") !== null;
     const directory = useWorkspaceDirectory();
     const { showPending, showFailure } = useOperationFeedback();
     const [agentTarget, setAgentTarget] = useState<AgentNotificationTarget>();
     const [busySignal, setBusySignal] = useState<AbortSignal>();
-    const [bellOpen, setBellOpen] = useState(false);
     const mutation = useRef<AbortSignal>();
     const overview = useQuery({
         queryKey: [...inboxKey(owner), "overview"],
@@ -112,7 +105,7 @@ export function InboxProvider({
             inboxRefreshInterval(
                 liveUpdates,
                 lifetime,
-                bellOpen && state.status === "success" ? state.data?.items : undefined,
+                undefined,
                 state.error instanceof ApiError ? state.error.status : undefined,
             ),
     });
@@ -196,40 +189,32 @@ export function InboxProvider({
         );
     }
 
+    function itemHref(row: InboxNotification) {
+        if ((row.kind === "RUN_STARTED" || row.kind === "RUN_FINISHED") && !opensDetail(row)) {
+            return `/reports?${new URLSearchParams({ workspaceId: row.workspaceId, runId: row.runId })}`;
+        }
+        return `/notifications?${new URLSearchParams({ notificationId: row.id })}`;
+    }
+
     // The view chooses the internal target solely from the read receipt; for Agent notifications it first
     // re-verifies the workspace member directory, then switches selection and lets the drawer read the exact round.
-    async function openItem(row: InboxNotification, beforeOpen?: (movesFocus: boolean) => void) {
+    async function openItem(row: InboxNotification) {
         if (!owner || !signal || signal.aborted || mutation.current === signal) return;
         mutation.current = signal;
         setBusySignal(signal);
         try {
             const current = await notificationApi.read(row.id, itemSignal(row, signal));
             signal.throwIfAborted();
-            if (opensDetail(current)) {
-                beforeOpen?.(!onNotificationsPage || new URLSearchParams(search).get("notificationId") !== current.id);
-                void navigate(`/notifications?${new URLSearchParams({ notificationId: current.id })}`);
+            if (current.kind !== "AGENT_REPLY" || opensDetail(current)) {
+                void navigate(itemHref(current));
                 return;
             }
-            switch (current.kind) {
-                case "AGENT_REPLY": {
-                    const { workspaceId, sessionId, turnId } = current;
-                    const workspace = await workspaceApi.workspace(workspaceId, signal);
-                    signal.throwIfAborted();
-                    if (workspace.id !== workspaceId) throw new Error("Notification workspace changed");
-                    beforeOpen?.(true);
-                    directory.selectAuthorized(workspace);
-                    setAgentTarget({ workspaceId, sessionId, turnId });
-                    break;
-                }
-                case "RUN_STARTED":
-                case "RUN_FINISHED":
-                    // Changing only query parameters within the reports page involves no route-title focus; after
-                    // closing, keep the bell as the entry for the next keyboard action and keep showing the report.
-                    beforeOpen?.(!onReportsPage);
-                    void navigate(
-                        `/reports?${new URLSearchParams({ workspaceId: current.workspaceId, runId: current.runId })}`,
-                    );
-            }
+            const { workspaceId, sessionId, turnId } = current;
+            const workspace = await workspaceApi.workspace(workspaceId, signal);
+            signal.throwIfAborted();
+            if (workspace.id !== workspaceId) throw new Error("Notification workspace changed");
+            directory.selectAuthorized(workspace);
+            setAgentTarget({ workspaceId, sessionId, turnId });
         } catch (error) {
             if (!signal.aborted) showFailure(operationError(error));
         } finally {
@@ -250,15 +235,13 @@ export function InboxProvider({
                 signal,
                 agentTarget,
                 busy,
-                bellOpen,
-                setBellOpen,
                 openItem,
                 opensDetail,
+                itemHref,
                 accept,
                 markAll,
                 snapshot,
                 snapshotTime: overview.dataUpdatedAt,
-                loading: overview.isPending,
                 error: overview.isError,
                 retry: () => void overview.refetch(),
                 clearAgentTarget: () => setAgentTarget(undefined),

@@ -56,7 +56,7 @@ async def rekey(
     """Under the installation lock, decrypt old key versions in bounded batches and rewrap with the current key.
 
     Credential and provider version identifiers are preserved as-is. After completion, count rows still referencing
-    historical keys, and historical keys may be considered for removal only when both tables are zero.
+    historical keys. Retiring a historical key requires all three credential inventories to be current.
     """
     validate_rekey_request(services_stopped=services_stopped, limit=limit)
     alias = orm_alias(db.settings)
@@ -64,7 +64,8 @@ async def rekey(
     # after installation alias registration.
     from srv.ai.models import AiProviderRow
     from srv.credentials.models import CredentialVersionRow
-    from srv.credentials.service import configured_keyring
+    from srv.credentials.service import EVIDENCE_CONNECTION_PURPOSE, configured_keyring
+    from srv.quality.models import EvidenceConnectionRow
 
     editor = audit_actor()
     active_key = settings.master_key_id.encode()
@@ -78,9 +79,11 @@ async def rekey(
         for model, purpose in (
             (CredentialVersionRow, "veriq-credential-v1"),
             (AiProviderRow, "veriq-ai-provider-v1"),
+            (EvidenceConnectionRow, EVIDENCE_CONNECTION_PURPOSE),
         ):
             rows = (
                 model.objects.using(alias)
+                .filter(key_id__isnull=False)
                 .alias(
                     key_bytes=Func(
                         F("key_id"), template="BINARY %(expressions)s", output_field=BinaryField()
@@ -96,15 +99,19 @@ async def rekey(
             ring = configured_keyring(settings, purpose=purpose)
             batch = rows.select_for_update().order_by("business_id")[: limit - processed]
             for row in batch:
+                assert row.key_id and row.nonce and row.ciphertext
                 if isinstance(row, CredentialVersionRow):
                     reference, version = row.secret_ref, row.business_id
+                elif isinstance(row, EvidenceConnectionRow):
+                    assert row.credential_version
+                    reference, version = row.business_id, row.credential_version
                 else:
                     reference, version = row.business_id, row.key_version
                 value = ring.decrypt(
                     row.workspace_id,
                     reference,
                     version,
-                    EncryptedValue(row.key_id, row.nonce, row.ciphertext),
+                    EncryptedValue(row.key_id, bytes(row.nonce), bytes(row.ciphertext)),
                 )
                 sealed = ring.encrypt(row.workspace_id, reference, version, value)
                 row.key_id, row.nonce, row.ciphertext = (

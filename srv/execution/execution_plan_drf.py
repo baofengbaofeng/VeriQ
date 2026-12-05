@@ -12,9 +12,12 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from srv.accounts.auth.authorization import Permission
+from srv.core.problem import Problem
 from srv.execution.models import ExecutionPlanRow
 from srv.execution.services.plan_commands_orm import archive_workspace_plan, write_workspace_plan
+from srv.execution.services.plan_matrix_orm import preview_plan_matrix
 from srv.execution.services.plan_queries_orm import (
+    MAX_PLAN_REVISION,
     get_workspace_plan,
     plan_page,
     plan_representation,
@@ -25,7 +28,7 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, boolean_filter, text_filter
+from srv.transport.pagination import Page, argument, boolean_filter, text_filter
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.native_access import authorize_workspace
 
@@ -154,6 +157,35 @@ class PlanDetail(NativeAPIView):
         return Response({})
 
 
+class PlanMatrixPreview(NativeAPIView):
+    """Read the current plan's frozen matrix for the employee who may dispatch it."""
+
+    def get(self, request: Request, workspace_id: str, plan_id: str) -> Response:
+        workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
+        args = DjangoQueryArguments(request.query_params)
+        if argument(args, "q") is not None:
+            raise Problem(400, "INVALID_FILTER", "Matrix pagination uses page and size")
+        revision = argument(args, "revision")
+        if (
+            revision is None
+            or len(revision) > 10
+            or not revision.isascii()
+            or not revision.isdecimal()
+            or not 1 <= int(revision) <= MAX_PLAN_REVISION
+        ):
+            raise Problem(400, "INVALID_REVISION", "A positive plan revision is required")
+        return Response(
+            preview_plan_matrix(
+                native_state(request).alias,
+                native_employee(request).business_id,
+                workspace,
+                plan_id,
+                int(revision),
+                Page.read(args),
+            )
+        )
+
+
 def _save_plan(
     request: Request,
     data: dict[str, Any],
@@ -188,4 +220,5 @@ def execution_plan_views() -> dict[tuple[str, str], Callable[..., Response]]:
         ("execution-plan", "GET"): detail,
         ("execution-plan", "PUT"): detail,
         ("execution-plan", "DELETE"): detail,
+        ("plan-matrix-preview", "GET"): PlanMatrixPreview.as_view(),
     }

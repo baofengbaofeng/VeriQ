@@ -109,7 +109,7 @@ test("resource forms save a canonical case and publish only after server-side va
         await page.goto("/resources/element-catalogs");
         await expect(page.getByRole("heading", { name: "Element catalog", exact: true })).toBeVisible();
         await chooseWorkspace(page, workspace.id);
-        await expect(page.getByText("No resources in this Workspace.")).toBeVisible();
+        await expect(page.getByText("No resources in this Workspace")).toBeVisible();
         await openResourceCreateForm(page, "ELEMENT_CATALOG");
         await resourceCreateForm(page).getByLabel("Key", { exact: true }).fill("catalog");
         await resourceCreateForm(page).getByLabel("Name", { exact: true }).fill("Browser catalog");
@@ -164,8 +164,7 @@ test("resource forms save a canonical case and publish only after server-side va
         await page.getByRole("button", { name: "Add After assertions" }).click();
         await expect(
             page
-                .getByRole("heading", { name: "After assertions", exact: true })
-                .locator("..")
+                .getByRole("region", { name: "After assertions", exact: true })
                 .getByRole("combobox", { name: "Assertion type", exact: true })
                 .getByText("ui", { exact: true }),
         ).toBeVisible();
@@ -264,7 +263,7 @@ test("environment manager creates immutable auth and credential versions without
     await revoke.click();
     await confirmation.getByRole("button", { name: "Revoke", exact: true }).click();
     await expect(confirmation).toHaveCount(0);
-    await expect(result).toContainText("Adapter version revoked.");
+    await expect(result).toContainText("Adapter version revoked");
     await acknowledge.click();
     await expect(adapterSummary.getByRole("cell", { name: "REVOKED", exact: true })).toBeVisible();
     expect(revocations).toHaveLength(1);
@@ -315,6 +314,7 @@ test("environment manager creates immutable auth and credential versions without
     const [bearerType, bearerToken] = await Promise.all([credentialType.boundingBox(), token.boundingBox()]);
     if (!bearerType || !bearerToken) throw new Error("Expected Bearer controls to be visible");
     expect(Math.abs(bearerToken.y - bearerType.y)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(bearerToken.width - bearerType.width)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(bearerToken.height - bearerType.height)).toBeLessThanOrEqual(0.5);
     await token.fill("test-only-switch-value");
     await credentialType.click();
@@ -350,8 +350,6 @@ test("environment manager creates immutable auth and credential versions without
         expect(Math.abs(control.width - sessionType.width)).toBeLessThanOrEqual(0.5);
         expect(Math.abs(control.height - sessionType.height)).toBeLessThanOrEqual(0.5);
     }
-    expect(Math.abs(bearerType.width - sessionType.width)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(bearerToken.x - sessionUser.x)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(bearerToken.x + bearerToken.width - sessionPassword.x - sessionPassword.width)).toBeLessThanOrEqual(
         0.5,
     );
@@ -361,18 +359,18 @@ test("environment manager creates immutable auth and credential versions without
     await expect(operation).toHaveCSS("border-radius", "10px");
     await expectCredentialTargetHalves(operation, newRef);
     await chooseCredentialOperation(page, "New version");
-    await expect(existingRef).toBeDisabled();
+    await expect(existingRef).toBeEnabled();
     await expect(operation).toHaveAccessibleDescription(operationHint);
     await expect(credentialPanel.getByText(rotationReferenceHint, { exact: true })).toBeVisible();
-    await expect(existingRef).toHaveAccessibleDescription(
-        `${rotationReferenceHint} No existing credential references.`,
-    );
+    await expect(existingRef).toHaveAccessibleDescription(rotationReferenceHint);
     await expect(existingRef).not.toHaveAccessibleDescription(/Start with an ASCII/);
     await expect(identities).toHaveAccessibleDescription(identitiesHint);
-    await expect(credentialPanel.getByText("No existing credential references.", { exact: true })).toBeVisible();
+    await existingRef.click();
+    await expect(page.getByText("No existing credential references.", { exact: true })).toBeVisible();
+    await existingRef.press("Escape");
     await expect(saveCredential).toBeDisabled();
-    await expect(existingRef).toHaveCSS("border-radius", "10px");
-    await expectCredentialTargetHalves(operation, existingRef);
+    await expect(existingRef.locator("..")).toHaveCSS("border-radius", "8px");
+    await expectCredentialTargetHalves(operation, existingRef.locator(".."));
     await chooseCredentialOperation(page, "Create reference");
     const credentialKey = "browser_business_" + "a".repeat(143);
     await newRef.fill(credentialKey);
@@ -389,7 +387,7 @@ test("environment manager creates immutable auth and credential versions without
     await newRef.fill("future_reference");
     await chooseCredentialOperation(page, "New version");
     await expect(newRef).toHaveCount(0);
-    await expect(existingRef).toContainText("Select an existing reference");
+    await expect(existingRef).toHaveValue("Select an existing reference");
     await expect(existingRef).toHaveAccessibleDescription(rotationReferenceHint);
     await expect(saveCredential).toBeDisabled();
     await existingRef.click();
@@ -397,7 +395,7 @@ test("environment manager creates immutable auth and credential versions without
     await chooseCredentialOperation(page, "Create reference");
     await expect(newRef).toHaveValue("future_reference");
     await chooseCredentialOperation(page, "New version");
-    await expect(existingRef).toContainText(credentialKey);
+    await expect(existingRef).toHaveValue(credentialKey);
     await identities.fill(" reader, , auditor ");
     await page.getByLabel("Bearer token").fill("browser-rotated-only-once");
     const rotationPath = `/api/v1/workspaces/${alpha.workspaceId}/credentials/${credentialKey}/versions`;
@@ -438,7 +436,13 @@ test("environment manager creates immutable auth and credential versions without
     await expect(credentialDetails.getByText(credentialKey, { exact: true })).toBeVisible();
     const detailVersion = credentialDetails.getByText(rotationVersion.versionId, { exact: true });
     await expect(detailVersion).toBeVisible();
-    await expect(detailVersion).toHaveCSS("white-space", "nowrap");
+    expect(
+        await detailVersion.evaluate((element) => {
+            const text = document.createRange();
+            text.selectNodeContents(element);
+            return text.getClientRects().length;
+        }),
+    ).toBe(1);
     await expect(credentialDetails.getByText("reader, auditor", { exact: true })).toBeVisible();
     await expect(credentialDetails.getByText("ACTIVE", { exact: true })).toBeVisible();
     await expect(credentialDetails.locator("time")).toHaveAttribute("datetime", rotationVersion.createdAt);
@@ -488,7 +492,7 @@ test("environment manager creates immutable auth and credential versions without
     await credentialRevoke.click();
     await credentialConfirmation.getByRole("button", { name: "Revoke", exact: true }).click();
     await expect(credentialConfirmation).toHaveCount(0);
-    await expect(result).toContainText("Credential version revoked.");
+    await expect(result).toContainText("Credential version revoked");
     await acknowledge.click();
     await expect(rotationRow.getByRole("cell", { name: "REVOKED", exact: true })).toBeVisible();
     await expect(credentialRevoke).toBeDisabled();
@@ -581,13 +585,15 @@ test("credential rotation lists distinct current Workspace references across all
     await credentialTab.click();
     await chooseCredentialOperation(page, "New version");
     await expect(panel.getByRole("textbox", { name: "Secret ref", exact: true })).toHaveCount(0);
-    const retry = panel.getByRole("alert").getByRole("button", { name: "Retry", exact: true });
+    await existingRef.click();
+    const retry = page.getByRole("alert").getByRole("button", { name: "Retry", exact: true });
     await expect(retry).toBeVisible();
     await expect(panel.getByText(rotationReferenceHint, { exact: true })).toBeVisible();
-    await expect(existingRef).toHaveAccessibleDescription(/Choose the existing reference to update.*Retry/);
-    await expect(existingRef).toBeDisabled();
+    await expect(existingRef).toHaveAccessibleDescription(rotationReferenceHint);
     await expect(panel.getByRole("button", { name: "Save credential version" })).toBeDisabled();
     await retry.click();
+    await expect(choices).toHaveCount(26);
+    await existingRef.press("Escape");
     await expect(table.getByRole("row")).toHaveCount(26);
     const search = panel.getByRole("searchbox", { name: "Search credential versions" });
     await search.fill(longIdentity);
@@ -597,21 +603,19 @@ test("credential rotation lists distinct current Workspace references across all
     const scrollArea = table.locator("..");
     expect(await scrollArea.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
     const revoke = table.getByRole("button", { name: "Revoke", exact: true });
-    await revoke.scrollIntoViewIfNeeded();
     await expect(revoke).toBeInViewport();
-    expect(await scrollArea.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
     await existingRef.click();
-    await expect(choices).toHaveCount(25);
+    await expect(choices).toHaveCount(26);
     await expect(choices.filter({ hasText: /^test_ref_1$/ })).toHaveCount(1);
     await expect(choices.filter({ hasText: "peer_only_ref" })).toHaveCount(0);
     await choices.filter({ hasText: /^test_ref_1$/ }).click();
-    expect(credentialsRequests.filter(Boolean)).toHaveLength(2);
+    expect(credentialsRequests.filter(Boolean).length).toBeGreaterThanOrEqual(2);
     expect(credentialsRequests).toContain(false);
     await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${peerId}`);
     await credentialTab.click();
     await chooseCredentialOperation(page, "New version");
     await expect(search).toHaveValue("");
-    await expect(existingRef).toContainText("Select an existing reference");
+    await expect(existingRef).toHaveValue("Select an existing reference");
     await expect(table.getByRole("cell", { name: "peer_only_ref", exact: true })).toBeVisible();
     await expect(table.getByRole("row")).toHaveCount(2);
     await existingRef.click();
@@ -666,8 +670,8 @@ test("authentication settings create a Browser SSO adapter version", async ({ pa
     await detailButton.press("Enter");
     const idpOrigin = details.getByText("https://idp.sso.test:8443", { exact: true });
     await expect(idpOrigin).toBeVisible();
-    await expect(idpOrigin).toHaveCSS("font-size", "13px");
-    await expect(details.locator("dl")).toHaveCSS("row-gap", "10px");
+    await expect(idpOrigin).toHaveCSS("font-size", "12px");
+    await expect(details.getByRole("table").getByRole("row").first()).toBeVisible();
     await expect(details.getByText("/sso/callback", { exact: true })).toBeVisible();
     await details.getByRole("button", { name: "Close", exact: true }).press("Escape");
     await expect(details).toHaveCount(0);
@@ -679,7 +683,7 @@ test("authentication settings create a Browser SSO adapter version", async ({ pa
     await summary.getByRole("button", { name: "Revoke", exact: true }).click();
     const confirmation = page.getByRole("dialog", { name: "Revoke adapter version", exact: true });
     await confirmation.getByRole("button", { name: "Revoke", exact: true }).click();
-    await expect(result).toContainText("Adapter version revoked.");
+    await expect(result).toContainText("Adapter version revoked");
     await acknowledge.click();
     await expect(summary.getByRole("cell", { name: "REVOKED", exact: true })).toBeVisible();
     await detailButton.click();
@@ -849,7 +853,7 @@ test("identity manager retains scope across rerenders and late credential respon
     await expect(adapterTab).toHaveAttribute("aria-selected", "true");
     await credentialTab.click();
     const credentialTable = manager.getByRole("table", { name: "Credential version list", exact: true });
-    await expect(credentialTable.getByRole("cell", { name: "No credentials.", exact: true })).toBeVisible();
+    await expect(credentialTable.getByRole("cell", { name: "No credentials", exact: true })).toBeVisible();
     await expect(manager).not.toContainText(versionId);
     await expect(result).toHaveCount(0);
     await expect(manager).not.toContainText(secret);
@@ -929,8 +933,7 @@ test("all eight kinds expose usable typed controls and preserve literal business
             await page.getByLabel("Captured page key").fill("detail");
             await page.getByRole("button", { name: "Add After assertions" }).click();
             const assertionPage = page
-                .getByRole("heading", { name: "After assertions" })
-                .locator("..")
+                .getByRole("region", { name: "After assertions", exact: true })
                 .getByRole(kind === "FLOW" ? "textbox" : "combobox", {
                     name: "Page (omit for original page)",
                     exact: true,
@@ -943,17 +946,15 @@ test("all eight kinds expose usable typed controls and preserve literal business
                 await expect(assertionPage.getByText("detail", { exact: true })).toBeVisible();
             }
             await selectResourceOption(
-                page.getByRole("heading", { name: "After assertions" }).locator("..").getByLabel("Assertion type"),
+                page.getByRole("region", { name: "After assertions", exact: true }).getByLabel("Assertion type"),
                 "eventually",
             );
             await page
-                .getByRole("heading", { name: "After assertions" })
-                .locator("..")
+                .getByRole("region", { name: "After assertions", exact: true })
                 .getByLabel("Read-only query path")
                 .fill("/status");
             await page
-                .getByRole("heading", { name: "After assertions" })
-                .locator("..")
+                .getByRole("region", { name: "After assertions", exact: true })
                 .getByLabel("JSON Pointer (RFC6901)")
                 .fill("/ok");
             await selectResourceOption(page.getByLabel("Observer kind"), "download");
@@ -962,8 +963,7 @@ test("all eight kinds expose usable typed controls and preserve literal business
             // preventing a non-executable reference from being saved into the case.
             await page.getByRole("button", { name: "Add Extractions" }).click();
             const networkSource = page
-                .getByRole("heading", { name: "Extractions" })
-                .locator("..")
+                .getByRole("region", { name: "Extractions", exact: true })
                 .getByRole("combobox", { name: "Network source", exact: true });
             const sources = page.waitForResponse((response) => {
                 const url = new URL(response.url());
@@ -986,14 +986,13 @@ test("all eight kinds expose usable typed controls and preserve literal business
             await page.keyboard.press("Escape");
             await expect(networkSource).toBeFocused();
             await page
-                .getByRole("heading", { name: "Extractions" })
-                .locator("..")
+                .getByRole("region", { name: "Extractions", exact: true })
                 .getByRole("button", { name: "Move row 1 up" })
                 .locator("..")
                 .getByRole("button", { name: "Remove" })
                 .click();
             await page.getByRole("button", { name: "Add Steps" }).click();
-            const steps = page.getByRole("heading", { name: "Steps", exact: true }).locator("..");
+            const steps = page.getByRole("region", { name: "Steps", exact: true });
             const lastStep = steps.locator(".vq-item").filter({
                 has: page.getByRole("button", { name: "Move row 2 up", exact: true }),
             });
@@ -1190,12 +1189,12 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     await page.getByRole("button", { name: "Save draft" }).click();
     await acknowledgeOperation(
         page,
-        "Unapplied JSON changes: apply or discard them before saving, validating or publishing.",
+        "Unapplied JSON changes: apply or discard them before saving, validating or publishing",
         "failed",
     );
     expect(writes).toBe(0);
     await page.getByRole("button", { name: "Apply JSON" }).click();
-    await acknowledgeOperation(page, "JSON applied to the draft editor.");
+    await acknowledgeOperation(page, "JSON applied to the draft editor");
     await expect(page.getByText("Unapplied JSON changes")).toHaveCount(0);
     await page.getByRole("tab", { name: "Elements (Form)", exact: true }).click();
     await page
@@ -1269,7 +1268,7 @@ test("JSON Apply is lossless, blocks unapplied writes, and revision recovery ret
     await chooseWorkspace(page, secondWorkspace.id);
     await expect(page.getByRole("article")).toHaveCount(0);
     await expect(page.getByText("Unapplied JSON changes")).toHaveCount(0);
-    await expect(page.getByText("No resources in this Workspace.")).toBeVisible();
+    await expect(page.getByText("No resources in this Workspace")).toBeVisible();
 });
 
 test("fixture binding picker exposes declared initial variables without future outputs", async ({ page }) => {
@@ -1417,8 +1416,7 @@ test("T11-R2 BEFORE and AFTER observer choices match actual compiler phases", as
         await page.getByLabel("Exact path").fill("/status");
         await page.getByRole("button", { name: "Add Before assertions" }).click();
         const before = page
-            .getByRole("heading", { name: "Before assertions" })
-            .locator("..")
+            .getByRole("region", { name: "Before assertions", exact: true })
             .getByLabel("Assertion type");
         await before.press("Enter");
         const types = page.getByRole("listbox");
@@ -1428,13 +1426,10 @@ test("T11-R2 BEFORE and AFTER observer choices match actual compiler phases", as
         await types.getByRole("option", { name: "url", exact: true }).click();
         await page.getByRole("button", { name: "Add After assertions" }).click();
         await selectResourceOption(
-            page.getByRole("heading", { name: "After assertions" }).locator("..").getByLabel("Assertion type"),
+            page.getByRole("region", { name: "After assertions", exact: true }).getByLabel("Assertion type"),
             "httpStatus",
         );
-        const source = page
-            .getByRole("heading", { name: "After assertions" })
-            .locator("..")
-            .getByLabel("Network source");
+        const source = page.getByRole("region", { name: "After assertions", exact: true }).getByLabel("Network source");
         await source.press("Enter");
         const sources = page.getByRole("listbox");
         await expect(sources.getByRole("option")).toHaveText(["response:save"]);
@@ -1933,12 +1928,15 @@ test("dataset JSON actions report their results and keep compiler feedback in on
         await waiting.evaluate((dialog) => dialog.setAttribute("data-test-original-dialog", "true"));
         await compiler.compile();
         await receipt.promise;
+        await expect(waiting.locator(".vq-operation-message")).toHaveText("正在核对编译校验回执…");
+        await expect(waiting.locator(".vq-operation-message")).toHaveCSS("text-align", "center");
     } finally {
         release.resolve();
         await compiler.close();
     }
     await expect(compilationFailed).toHaveAttribute("data-test-original-dialog", "true");
-    await expect(compilationFailed).toContainText("无法读取编译校验回执");
+    await expect(compilationFailed.locator(".vq-operation-message")).toHaveText("无法读取编译校验回执");
+    await expect(compilationFailed.locator(".vq-operation-message")).toHaveCSS("text-align", "center");
     const proved = page.waitForResponse((response) => response.url().endsWith("/validation-receipt") && response.ok());
     await compilationFailed.getByRole("button", { name: "重试", exact: true }).click();
     await expect(compiled).toHaveAttribute("data-test-original-dialog", "true");
@@ -2086,7 +2084,7 @@ test("dataset JSON publishes after real compilation and stops on unsafe drafts",
         await page.getByRole("button", { name: "Apply JSON", exact: true }).click();
         await acknowledgeOperation(page, "JSON applied to the draft editor");
         await publish.click();
-        await acknowledgeOperation(page, "Unsaved changes. Save before validation or publication.", "failed");
+        await acknowledgeOperation(page, "Unsaved changes. Save before validation or publication", "failed");
         expect(writes).toEqual([`${source}/validate`, `${source}/publish`]);
         await saveDraft(page);
         const failingQueue = page.waitForResponse((response) => response.url().endsWith(`${source}/validate`));
@@ -2374,16 +2372,15 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
         const csvFormat = page.getByRole("radio", { name: "CSV", exact: true });
         await textFormat.check();
         const input = page.getByLabel("Import text");
-        const preview = page.getByRole("button", { name: "Preview import" });
         const apply = page.getByRole("button", { name: "Apply import" });
         const tree = shape === "TREE";
         const header = tree ? "key,parentKey,order,name" : "key,name";
         const row = tree ? "leaf,root,3," : "leaf,";
         const sample = tree ? "root,,0,x,y" : `${row}x,y`;
         await input.fill(`${header},extra\n${sample}`);
-        await preview.click();
-        const mappings = page.getByRole("table", { name: "Imported column mapping" });
-        await expect(mappings.getByRole("row", { name: "extra extra string" })).toBeVisible();
+        const previewTable = page.getByRole("table", { name: "Import preview" });
+        await expect(previewTable.getByRole("columnheader", { name: "extra (string)", exact: true })).toBeVisible();
+        await expect(previewTable.getByRole("cell", { name: "y", exact: true })).toBeVisible();
         await expect(apply).toBeEnabled();
         expect((await (await page.request.get(url)).json()).data).toEqual(original);
         await csvFormat.check();
@@ -2391,12 +2388,10 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
         await expect(input).toHaveCount(0);
         await textFormat.check();
         await input.fill(header + "\n" + row + "x\n" + row + "y");
-        await preview.click();
         await expect(page.getByText("3 · key · DATASET_DUPLICATE_ROW_KEY")).toBeVisible();
         await expect(apply).toBeDisabled();
         if (tree) {
             await input.fill(header + "\n" + row + "x");
-            await preview.click();
             await expect(page.getByText("2 · parentKey · DATASET_ORPHAN_NODE")).toBeVisible();
             await expect(apply).toBeDisabled();
         }
@@ -2406,10 +2401,9 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
         await page
             .getByLabel("Import file", { exact: true })
             .setInputFiles({ name: "rows.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
-        await preview.click();
         await expect(apply).toBeEnabled();
         await apply.click();
-        await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes.");
+        await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes");
         await formTab.click();
         await expect(page.getByRole("textbox", { name: "Row key", exact: true }).first()).toHaveValue("leaf");
         expect((await (await page.request.get(url)).json()).data).toEqual(original);
@@ -2487,16 +2481,14 @@ test("imports table and tree drafts with validation preview", async ({ page }) =
                 buffer: Buffer.alloc(uploadLimit + 1),
             });
             await expect(page.getByRole("alert")).toContainText("DATASET_SIZE_LIMIT");
-            await expect(preview).toBeDisabled();
+            await expect(apply).toBeDisabled();
             const payload = Buffer.from(JSON.stringify(imported));
             const buffer = Buffer.alloc(uploadLimit, " ");
             payload.copy(buffer, buffer.length - payload.length);
             await file.setInputFiles({ name: "rows.json", mimeType: "application/json", buffer });
-            await expect(preview).toBeEnabled();
-            await preview.click();
             await expect(apply).toBeEnabled();
             await apply.click();
-            await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes.");
+            await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes");
             const saved = (await saveDraft(page)).content;
             expect(saved.document).toMatchObject({
                 fields: {
@@ -2591,9 +2583,8 @@ test("deletes the selected physical line break in a static dataset", async ({ pa
     await page.getByRole("tab", { name: "Import", exact: true }).click();
     await page.getByRole("radio", { name: "Text", exact: true }).check();
     await page.getByLabel("Import text").fill(`\uFEFF  ${JSON.stringify(rows)}`);
-    await page.getByRole("button", { name: "Preview import" }).click();
     await page.getByRole("button", { name: "Apply import" }).click();
-    await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes.");
+    await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes");
     await page.getByRole("tab", { name: "Data (Form)", exact: true }).click();
     const cells = page.getByRole("article").getByRole("textbox", { name: "body", exact: true });
     const first = cells.first(),

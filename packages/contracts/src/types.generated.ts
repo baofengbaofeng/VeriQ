@@ -2117,6 +2117,163 @@ export type StaticDatasetSelection =
     };
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "ManualExecutionState".
+ */
+export type ManualExecutionState = "PENDING" | "IN_PROGRESS" | "PASSED" | "FAILED" | "BLOCKED";
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "ManualStepOutcome".
+ */
+export type ManualStepOutcome = "PASSED" | "FAILED" | "BLOCKED";
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "TestDefectState".
+ */
+export type TestDefectState = "OPEN" | "IN_PROGRESS" | "READY_FOR_RETEST" | "CLOSED";
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "TestDefectCreate".
+ */
+export type TestDefectCreate = {
+  requestId: Id;
+  title: string;
+  description: string;
+  issueKey?: string;
+  manualExecutionId?: Id;
+  caseExecutionId?: Id;
+} & TestDefectCreate1;
+export type TestDefectCreate1 =
+  | {
+      manualExecutionId: Id;
+    }
+  | {
+      caseExecutionId: Id;
+    };
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementLocation".
+ */
+export type RequirementLocation =
+  | {
+      line: number;
+    }
+  | {
+      sheet: string;
+      cell: string;
+    };
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceConnectionWrite".
+ */
+export type EvidenceConnectionWrite =
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "LOCAL";
+      settings: EvidenceConnectionLocalSettings;
+      secret?: string | null;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "ELK";
+      settings: EvidenceConnectionElkSettings;
+      secret?: string | null;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "SSH";
+      settings: EvidenceConnectionSshSettings;
+      secret?: string | null;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "GIT";
+      settings: EvidenceConnectionGitSettings;
+      secret?: string | null;
+    };
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceConnectionUpdate".
+ */
+export type EvidenceConnectionUpdate =
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "LOCAL";
+      settings: EvidenceConnectionLocalSettings;
+      revision: number;
+      secret?: string | null;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "ELK";
+      settings: EvidenceConnectionElkSettings;
+      revision: number;
+      secret?: string | null;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "SSH";
+      settings: EvidenceConnectionSshSettings;
+      revision: number;
+      secret?: string | null;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "GIT";
+      settings: EvidenceConnectionGitSettings;
+      revision: number;
+      secret?: string | null;
+    };
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceConnectionDTO".
+ */
+export type EvidenceConnectionDTO =
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "LOCAL";
+      settings: EvidenceConnectionLocalSettings;
+      id: Id;
+      revision: number;
+      credentialConfigured: boolean;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "ELK";
+      settings: EvidenceConnectionElkSettings;
+      id: Id;
+      revision: number;
+      credentialConfigured: boolean;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "SSH";
+      settings: EvidenceConnectionSshSettings;
+      id: Id;
+      revision: number;
+      credentialConfigured: boolean;
+    }
+  | {
+      name: string;
+      enabled: boolean;
+      kind: "GIT";
+      settings: EvidenceConnectionGitSettings;
+      id: Id;
+      revision: number;
+      credentialConfigured: boolean;
+    };
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "AgentAttachmentMediaType".
  */
 export type AgentAttachmentMediaType = "text/plain" | "text/markdown" | "text/csv" | "image/png" | "image/jpeg";
@@ -2170,6 +2327,11 @@ export type AgentWorkspaceCapability =
  */
 export type AgentConfigurableResourceKind =
   "CASE" | "SUITE" | "DATASET" | "ELEMENT_CATALOG" | "ASSERTION_TEMPLATE" | "FLOW";
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "AgentDomain".
+ */
+export type AgentDomain = "AUTO" | "TEST_DESIGN" | "EXECUTION_REPORT" | "DEFECT_REPAIR";
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "AgentRunSelection".
@@ -2513,6 +2675,41 @@ export interface ContractDefinitions {
   AgentSessionCreate?: AgentSessionCreate;
   AgentSessionRename?: AgentSessionRename;
   AgentSessionDTO?: AgentSessionDTO;
+  ManualExecutionState?: ManualExecutionState;
+  ManualStepOutcome?: ManualStepOutcome;
+  ManualExecutionCreate?: ManualExecutionCreate;
+  ManualStepWrite?: ManualStepWrite;
+  ManualExecutionComplete?: ManualExecutionComplete;
+  ManualExecutionDTO?: ManualExecutionDTO;
+  TestDefectState?: TestDefectState;
+  TestDefectCreate?: TestDefectCreate;
+  TestDefectUpdate?: TestDefectUpdate;
+  TestDefectDTO?: TestDefectDTO;
+  RequirementLocation?: RequirementLocation;
+  RequirementCaseLinkWrite?: RequirementCaseLinkWrite;
+  EvidenceRepository?: EvidenceRepository;
+  EvidenceLogSource?: EvidenceLogSource;
+  EvidenceSourcesWrite?: EvidenceSourcesWrite;
+  EvidenceSourcesDTO?: EvidenceSourcesDTO;
+  EvidenceConnectionLocalSettings?: EvidenceConnectionLocalSettings;
+  EvidenceConnectionElkSettings?: EvidenceConnectionElkSettings;
+  EvidenceConnectionSshSettings?: EvidenceConnectionSshSettings;
+  EvidenceConnectionGitSettings?: EvidenceConnectionGitSettings;
+  EvidenceConnectionWrite?: EvidenceConnectionWrite;
+  EvidenceConnectionUpdate?: EvidenceConnectionUpdate;
+  EvidenceConnectionDTO?: EvidenceConnectionDTO;
+  EvidenceConnectionPageDTO?: EvidenceConnectionPageDTO;
+  EvidenceConnectionCheckDTO?: EvidenceConnectionCheckDTO;
+  SystemLogPageDTO?: SystemLogPageDTO;
+  CollectSystemLogsRequest?: CollectSystemLogsRequest;
+  SystemLogCollectionDTO?: SystemLogCollectionDTO;
+  DefectRepairContextDTO?: DefectRepairContextDTO;
+  QualityDashboardDTO?: QualityDashboardDTO;
+  RequirementEvidenceLink?: RequirementEvidenceLink;
+  RequirementCaseLinkDTO?: RequirementCaseLinkDTO;
+  RequirementDocumentImport?: RequirementDocumentImport;
+  RequirementSource?: RequirementSource;
+  RequirementDocumentDTO?: RequirementDocumentDTO;
   AgentAttachmentMediaType?: AgentAttachmentMediaType;
   AgentAttachmentUpload?: AgentAttachmentUpload;
   AgentAttachmentDTO?: AgentAttachmentDTO;
@@ -2531,6 +2728,8 @@ export interface ContractDefinitions {
   AgentResourceBatchProposal?: AgentResourceBatchProposal;
   AgentResourceDraftReceipt?: AgentResourceDraftReceipt;
   AgentResourceBatchReceipt?: AgentResourceBatchReceipt;
+  AgentDomain?: AgentDomain;
+  AgentRouting?: AgentRouting;
   AgentTurnSubmit?: AgentTurnSubmit;
   AgentPlanPreview?: AgentPlanPreview;
   AgentRunSelection?: AgentRunSelection;
@@ -4114,6 +4313,805 @@ export interface AgentSessionDTO {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "ManualExecutionCreate".
+ */
+export interface ManualExecutionCreate {
+  requestId: Id;
+  assigneeId?: Id;
+  title: string;
+  documentId?: Id;
+  caseVersionId?: Id;
+  retestOfId?: Id;
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  steps: [
+    {
+      instruction: string;
+      expected: string;
+    },
+    ...{
+      instruction: string;
+      expected: string;
+    }[]
+  ];
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "ManualStepWrite".
+ */
+export interface ManualStepWrite {
+  revision: number;
+  outcome: ManualStepOutcome;
+  observation: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "ManualExecutionComplete".
+ */
+export interface ManualExecutionComplete {
+  revision: number;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "ManualExecutionDTO".
+ */
+export interface ManualExecutionDTO {
+  id: Id;
+  assigneeId: Id;
+  title: string;
+  createdAt: Timestamp;
+  state: ManualExecutionState;
+  revision: number;
+  documentId?: Id;
+  caseVersionId?: Id;
+  retestOfId?: Id;
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  steps?: [
+    {
+      number: number;
+      instruction: string;
+      expected: string;
+      outcome?: ManualStepOutcome;
+      observation?: string;
+    },
+    ...{
+      number: number;
+      instruction: string;
+      expected: string;
+      outcome?: ManualStepOutcome;
+      observation?: string;
+    }[]
+  ];
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "TestDefectUpdate".
+ */
+export interface TestDefectUpdate {
+  revision: number;
+  state?: TestDefectState;
+  issueKey?: string;
+  retestExecutionId?: Id;
+  retestCaseExecutionId?: Id;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "TestDefectDTO".
+ */
+export interface TestDefectDTO {
+  id: Id;
+  title: string;
+  description: string;
+  issueKey: string;
+  state: TestDefectState;
+  revision: number;
+  createdAt: Timestamp;
+  manualExecutionId?: Id;
+  caseExecutionId?: Id;
+  runId?: Id;
+  retestExecutionId?: Id;
+  retestCaseExecutionId?: Id;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementCaseLinkWrite".
+ */
+export interface RequirementCaseLinkWrite {
+  caseVersionId: Id;
+  location: RequirementLocation;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceRepository".
+ */
+export interface EvidenceRepository {
+  url: string;
+  ref: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceLogSource".
+ */
+export interface EvidenceLogSource {
+  key: string;
+  kind: "LOCAL" | "ELK";
+  address: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceSourcesWrite".
+ */
+export interface EvidenceSourcesWrite {
+  revision: number;
+  sourceRepository: EvidenceRepository | null;
+  knowledgeRepository: EvidenceRepository | null;
+  logSourceKey: string | null;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceSourcesDTO".
+ */
+export interface EvidenceSourcesDTO {
+  revision: number;
+  sourceRepository: EvidenceRepository | null;
+  knowledgeRepository: EvidenceRepository | null;
+  logSource: EvidenceLogSource | null;
+  /**
+   * @maxItems 100
+   */
+  availableLogSources: EvidenceLogSource[];
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceConnectionLocalSettings".
+ */
+export interface EvidenceConnectionLocalSettings {
+  /**
+   * @minItems 1
+   * @maxItems 16
+   */
+  paths:
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ];
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceConnectionElkSettings".
+ */
+export interface EvidenceConnectionElkSettings {
+  auth?: "NONE" | "API_KEY" | "BASIC";
+  username?: string;
+  url: string;
+  /**
+   * @minItems 1
+   * @maxItems 16
+   */
+  indices:
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ];
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceConnectionSshSettings".
+ */
+export interface EvidenceConnectionSshSettings {
+  host: string;
+  port: number;
+  username: string;
+  /**
+   * @minItems 1
+   * @maxItems 16
+   */
+  paths:
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ];
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceConnectionGitSettings".
+ */
+export interface EvidenceConnectionGitSettings {
+  url: string;
+  branch: string;
+  role: "SOURCE" | "KNOWLEDGE";
+  auth: "NONE" | "HTTPS_TOKEN" | "SSH_KEY";
+  username?: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceConnectionPageDTO".
+ */
+export interface EvidenceConnectionPageDTO {
+  /**
+   * @maxItems 100
+   */
+  items: EvidenceConnectionDTO[];
+  total: number;
+  page: number;
+  size: number;
+  totalPages: number;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "EvidenceConnectionCheckDTO".
+ */
+export interface EvidenceConnectionCheckDTO {
+  status: "OK";
+  commit?: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "SystemLogPageDTO".
+ */
+export interface SystemLogPageDTO {
+  /**
+   * @maxItems 100
+   */
+  items: {
+    id: Id;
+    eventAt: Timestamp;
+    level: string;
+    service: string;
+    sourceName?: string;
+    message: string;
+  }[];
+  total: number;
+  page: number;
+  size: number;
+  totalPages: number;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "CollectSystemLogsRequest".
+ */
+export interface CollectSystemLogsRequest {}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "SystemLogCollectionDTO".
+ */
+export interface SystemLogCollectionDTO {
+  matched: number;
+  failedSources?: number;
+  saved: number;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "DefectRepairContextDTO".
+ */
+export interface DefectRepairContextDTO {
+  defectId: Id;
+  runId: Id | null;
+  sourceRepository: EvidenceRepository | null;
+  knowledgeRepository: EvidenceRepository | null;
+  logCount: number;
+  /**
+   * @maxItems 2
+   */
+  repositoryEvidence:
+    | []
+    | [
+        {
+          kind: "SOURCE" | "KNOWLEDGE";
+          commit: string;
+          path: "README.md";
+          sha256: string;
+          excerpt: string;
+        }
+      ]
+    | [
+        {
+          kind: "SOURCE" | "KNOWLEDGE";
+          commit: string;
+          path: "README.md";
+          sha256: string;
+          excerpt: string;
+        },
+        {
+          kind: "SOURCE" | "KNOWLEDGE";
+          commit: string;
+          path: "README.md";
+          sha256: string;
+          excerpt: string;
+        }
+      ];
+  repositoryConfigured?: boolean;
+  /**
+   * @maxItems 6
+   */
+  suggestedActions:
+    | []
+    | [
+        | "COMPARE_FAILED_STEP"
+        | "INSPECT_CORRELATED_LOGS"
+        | "COLLECT_SYSTEM_LOGS"
+        | "CHECK_SOURCE_REF"
+        | "CHECK_KNOWLEDGE_REF"
+        | "VERIFY_WITH_RETEST"
+      ]
+    | [
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        )
+      ]
+    | [
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        )
+      ]
+    | [
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        )
+      ]
+    | [
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        )
+      ]
+    | [
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        ),
+        (
+          | "COMPARE_FAILED_STEP"
+          | "INSPECT_CORRELATED_LOGS"
+          | "COLLECT_SYSTEM_LOGS"
+          | "CHECK_SOURCE_REF"
+          | "CHECK_KNOWLEDGE_REF"
+          | "VERIFY_WITH_RETEST"
+        )
+      ];
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "QualityDashboardDTO".
+ */
+export interface QualityDashboardDTO {
+  days: 7 | 30 | 90;
+  startDay: string;
+  asOf: string;
+  runs: {
+    total: number;
+    finished: number;
+    passed: number;
+    failed: number;
+    unstable: number;
+  };
+  manual: {
+    total: number;
+    passed: number;
+    failed: number;
+    blocked: number;
+  };
+  defects: {
+    total: number;
+    open: number;
+    inProgress: number;
+    readyForRetest: number;
+    closed: number;
+  };
+  requirements: {
+    total: number;
+    linked: number;
+  };
+  /**
+   * @minItems 7
+   * @maxItems 90
+   */
+  trend: [
+    {
+      day: string;
+      runs: number;
+      passed: number;
+      failed: number;
+      unstable: number;
+    },
+    {
+      day: string;
+      runs: number;
+      passed: number;
+      failed: number;
+      unstable: number;
+    },
+    {
+      day: string;
+      runs: number;
+      passed: number;
+      failed: number;
+      unstable: number;
+    },
+    {
+      day: string;
+      runs: number;
+      passed: number;
+      failed: number;
+      unstable: number;
+    },
+    {
+      day: string;
+      runs: number;
+      passed: number;
+      failed: number;
+      unstable: number;
+    },
+    {
+      day: string;
+      runs: number;
+      passed: number;
+      failed: number;
+      unstable: number;
+    },
+    {
+      day: string;
+      runs: number;
+      passed: number;
+      failed: number;
+      unstable: number;
+    },
+    ...{
+      day: string;
+      runs: number;
+      passed: number;
+      failed: number;
+      unstable: number;
+    }[]
+  ];
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementEvidenceLink".
+ */
+export interface RequirementEvidenceLink {
+  id: Id;
+  outcome: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementCaseLinkDTO".
+ */
+export interface RequirementCaseLinkDTO {
+  id: Id;
+  documentId: Id;
+  caseVersionId: Id;
+  caseName: string;
+  automatedEvidence?: RequirementEvidenceLink;
+  manualEvidence?: RequirementEvidenceLink;
+  version: number;
+  location: RequirementLocation;
+  status: "LINKED" | "UNCHANGED" | "RETEST";
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementDocumentImport".
+ */
+export interface RequirementDocumentImport {
+  requestId: Id;
+  key: Key;
+  file: {
+    name: string;
+    mediaType:
+      | "text/markdown"
+      | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      | "application/x-xmind";
+    dataBase64: string;
+  };
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementSource".
+ */
+export interface RequirementSource {
+  lines?: {
+    line: number;
+    text: string;
+  }[];
+  worksheets?: {
+    sheet: string;
+    rows: {
+      [k: string]: string;
+    }[];
+  }[];
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "RequirementDocumentDTO".
+ */
+export interface RequirementDocumentDTO {
+  documentId: Id;
+  key: Key;
+  revision: number;
+  sourceName: string;
+  sourceFormat: "MARKDOWN" | "XLSX" | "DOCX" | "XMIND";
+  sha256: Sha256;
+  createdAt: Timestamp;
+  source?: RequirementSource;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "AgentAttachmentUpload".
  */
 export interface AgentAttachmentUpload {
@@ -4313,11 +5311,35 @@ export interface AgentResourceBatchReceipt {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "AgentRouting".
+ */
+export interface AgentRouting {
+  /**
+   * @minItems 1
+   * @maxItems 2
+   */
+  domains:
+    | ["GENERAL" | "TEST_DESIGN" | "EXECUTION_REPORT" | "DEFECT_REPAIR"]
+    | [
+        "GENERAL" | "TEST_DESIGN" | "EXECUTION_REPORT" | "DEFECT_REPAIR",
+        "GENERAL" | "TEST_DESIGN" | "EXECUTION_REPORT" | "DEFECT_REPAIR"
+      ];
+  domain?: AgentDomain;
+  requirementDocumentId?: Id;
+  runId?: Id;
+  defectId?: Id;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "AgentTurnSubmit".
  */
 export interface AgentTurnSubmit {
   requestId: Id;
   expectedProposalId?: Id;
+  requirementDocumentId?: Id;
+  domain?: AgentDomain;
+  runId?: Id;
+  defectId?: Id;
   text: string;
   /**
    * @minItems 1
@@ -4383,6 +5405,7 @@ export interface AgentPlanPreview {
 export interface AgentTurnDTO {
   id: Id;
   text: string;
+  routing?: AgentRouting;
   /**
    * @minItems 1
    * @maxItems 3

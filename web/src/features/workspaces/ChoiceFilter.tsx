@@ -1,10 +1,9 @@
 /**
- * Single-value filters in workspace lists share the member page's inline label, compact trigger, and cross-layer
- * menu, so different tabs do not each maintain their own filter sizing.
+ * Single-value filters inside a table filter popup share the inline label and compact radio menu.
  */
 import { useId } from "react";
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Button, Field } from "../../components";
+import { Button, Menu, MenuItem, MenuTrigger, Popover, SelectionIndicator } from "react-aria-components";
+import { Field } from "../../components";
 
 /**
  * The caller owns the filter value and translated options. The visible label identifies the filter category, and
@@ -29,66 +28,63 @@ export function ChoiceFilter({
     return (
         <div className="vq-workspace-filter">
             <Field label={label} htmlFor={id}>
-                <DropdownMenu.Root>
-                    <DropdownMenu.Trigger asChild>
-                        <Button
-                            id={id}
-                            size="compact"
-                            tone="secondary"
-                            disabled={disabled}
-                            aria-describedby={summaryId}
+                <MenuTrigger>
+                    <Button
+                        id={id}
+                        className="vq-btn vq-btn-secondary"
+                        isDisabled={disabled}
+                        aria-describedby={summaryId}
+                    >
+                        <span id={summaryId}>{active}</span>
+                        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
+                            <path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
+                    </Button>
+                    <Popover
+                        className="vq-dropdown vq-workspace-filter-menu"
+                        placement="bottom start"
+                        offset={4}
+                        style={{
+                            minWidth: "min(var(--trigger-width), calc(100vw - 16px))",
+                            maxWidth: "calc(100vw - 16px)",
+                            zIndex: 1001,
+                        }}
+                    >
+                        <Menu
+                            aria-label={label}
+                            selectionMode="single"
+                            disallowEmptySelection
+                            selectedKeys={[value || "all"]}
+                            onSelectionChange={(keys) => {
+                                if (keys === "all") return;
+                                const selected = [...keys][0];
+                                if (typeof selected === "string") onChange(selected === "all" ? "" : selected);
+                            }}
                         >
-                            <span id={summaryId}>{active}</span>
-                            <FilterChevron />
-                        </Button>
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Portal>
-                        <DropdownMenu.Content
-                            className="vq-dropdown vq-workspace-filter-menu"
-                            align="start"
-                            sideOffset={4}
-                            collisionPadding={8}
-                        >
-                            <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
-                                {choices.map(([item, option]) => (
-                                    <DropdownMenu.RadioItem key={item} value={item} className="vq-dropdown-item">
-                                        {option}
-                                        <DropdownMenu.ItemIndicator className="vq-dropdown-check">
-                                            <svg
-                                                aria-hidden="true"
-                                                width="14"
-                                                height="14"
-                                                viewBox="0 0 14 14"
-                                                fill="none"
-                                            >
-                                                <path
-                                                    d="m3 7.5 2.5 2.5L11 4.5"
-                                                    stroke="currentColor"
-                                                    strokeWidth="1.5"
-                                                    strokeLinecap="round"
-                                                    strokeLinejoin="round"
-                                                />
-                                            </svg>
-                                        </DropdownMenu.ItemIndicator>
-                                    </DropdownMenu.RadioItem>
-                                ))}
-                            </DropdownMenu.RadioGroup>
-                        </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
-                </DropdownMenu.Root>
+                            {choices.map(([item, option]) => (
+                                <MenuItem
+                                    key={item || "all"}
+                                    id={item || "all"}
+                                    className="vq-dropdown-item"
+                                    textValue={option}
+                                >
+                                    <span title={option}>{option}</span>
+                                    <SelectionIndicator className="vq-dropdown-check">
+                                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
+                                            <path
+                                                d="m3 7.5 2.5 2.5L11 4.5"
+                                                stroke="currentColor"
+                                                strokeWidth="1.5"
+                                                strokeLinecap="round"
+                                            />
+                                        </svg>
+                                    </SelectionIndicator>
+                                </MenuItem>
+                            ))}
+                        </Menu>
+                    </Popover>
+                </MenuTrigger>
             </Field>
         </div>
-    );
-}
-
-/**
- * Single-select and multi-select filters use the same-sized chevron, and the icon does not participate in computing
- * the button name, avoiding screen readers announcing the expandable state twice.
- */
-export function FilterChevron() {
-    return (
-        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
-            <path d="m3 4.5 3 3 3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
     );
 }

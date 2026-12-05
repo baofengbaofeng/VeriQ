@@ -4,6 +4,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { installed } from "../support/install-console";
+import { profileButton, setConsoleTheme } from "../support/console-controls";
 
 /**
  * Check the accessible navigation and current item, with the SVG only for visual identification; the home
@@ -34,7 +35,7 @@ test("the profile breadcrumb remains visible without a second heading row", asyn
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL("/account");
     await page.goto("/admin/users");
-    await page.getByRole("button", { name: "Browser Administrator", exact: true }).press("Enter");
+    await profileButton(page).press("Enter");
     await page.getByRole("menuitem", { name: "Account settings", exact: true }).press("Enter");
     await expect(page).toHaveURL("/account");
     const breadcrumb = await expectBreadcrumb(page, "Profile");
@@ -46,9 +47,6 @@ test("the profile breadcrumb remains visible without a second heading row", asyn
     const [breadcrumbBox, profileBox] = await Promise.all([breadcrumb.boundingBox(), profile.boundingBox()]);
     if (!breadcrumbBox || !profileBox) throw new Error("Expected visible breadcrumb and profile");
     expect(profileBox.y - breadcrumbBox.y - breadcrumbBox.height).toBeCloseTo(12, 1);
-
-    await page.setViewportSize({ width: 1279, height: 800 });
-    await expect(breadcrumb.locator("ol")).toHaveCSS("font-size", "10px");
 });
 
 test("all console routes share the icon breadcrumb below the header", async ({ page }) => {
@@ -78,7 +76,9 @@ test("all console routes share the icon breadcrumb below the header", async ({ p
         ["/resources/cases", "Cases"],
         ["/resources/suites", "Suites"],
         ["/agent", "Test Agent"],
-        ["/ai", "AI"],
+        ["/ai/settings", "Settings"],
+        ["/ai/history", "Call history"],
+        ["/ai", "Page not found"],
         ["/reports", "Reports"],
         ["/execution-plans", "Plans"],
         ["/invitations/accept", "Accept Workspace invitation"],
@@ -105,10 +105,10 @@ test("all console routes share the icon breadcrumb below the header", async ({ p
     await expectBreadcrumb(page, "Fixtures");
     await page.goBack();
     await expectBreadcrumb(page, "Datasets");
-    await banner.getByRole("button", { name: "Dark mode" }).click();
+    await setConsoleTheme(page, true);
     await expect(breadcrumb).toHaveCSS("background-color", "rgb(16, 24, 40)");
     await expect(breadcrumb.locator('[aria-current="page"]')).toHaveCSS("color", "rgb(242, 244, 247)");
-    await banner.getByRole("button", { name: "Browser Administrator" }).click();
+    await profileButton(page).click();
     await page.getByRole("menuitem", { name: /Language/ }).press("ArrowRight");
     await page.getByRole("menuitemradio", { name: "中文" }).click();
     const localized = await expectBreadcrumb(page, "数据集", "面包屑导航", "首页");

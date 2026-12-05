@@ -96,6 +96,18 @@ async def test_reviewed_plan_and_run_actions(oauth_deployment, site):
         assert (await web.get(base + "/runs")).json()["data"]["total"] == 0
 
         target["revision"] = 3
+        preview = await call("preview_execution_plan_matrix", workspaceId=ws, **target, size=1)
+        assert "error" not in preview, preview
+        rest = await web.get(rest_plan + "/matrix-preview", params={"revision": 3, "size": 1})
+        assert rest.status_code == 200, rest.text
+        assert preview["data"] == rest.json()["data"]
+        assert preview["data"]["total"] == 1
+        assert "privateExisting" not in str(preview)
+        stale_preview = await call(
+            "preview_execution_plan_matrix", workspaceId=ws, **{**target, "revision": 2}
+        )
+        assert stale_preview["error"]["code"] == "PLAN_REVISION_CONFLICT"
+        assert (await web.get(base + "/runs")).json()["data"]["total"] == 0
         trigger = await approved("TRIGGER_PLAN", **target, buildSha="synthetic-build")
         first = (await call("commit_operation", **trigger))["data"]
         assert first["receipt"]["decision"] == "ENQUEUED"

@@ -320,6 +320,7 @@ export function BundleWorkspaceView({
                                         {item.resource.name} · v{item.version.versionNo} · {item.version.id}
                                         <button
                                             type="button"
+                                            className="vq-text-control"
                                             aria-label={tx("Remove {{value0}} v{{value1}}", {
                                                 value0: item.resource.name,
                                                 value1: item.version.versionNo,

@@ -4,6 +4,8 @@ import asyncio
 from collections import defaultdict
 from contextlib import nullcontext
 import re
+import subprocess
+import sys
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -43,11 +45,25 @@ async def test_django_resolves_all_live_contract_methods(control):
         example = re.sub(
             r"\{\w+\}",
             "00000000-0000-4000-8000-000000000001",
-            path.replace("{sha256}", "a" * 64).replace("{secretRef}", "sample"),
+            path.replace("{sha256}", "a" * 64)
+            .replace("{secretRef}", "sample")
+            .replace("{number}", "1"),
         )
         match = resolve(example, urlconf=control.urlconf)
         assert match.func.methods == frozenset(operation.upper() for operation in operations), path
         assert match.func.native_methods == match.func.methods, path
+
+
+def test_production_entrypoints_import_before_django_setup():
+    """Fresh serve and serve-mcp processes import their entry modules before the ORM is initialized."""
+    result = subprocess.run(
+        [sys.executable, "-c", "import srv.config.asgi; import srv.mcp_api.http"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 async def test_django_live_probe_not_found_and_method_errors(control):

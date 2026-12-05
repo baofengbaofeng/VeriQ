@@ -7,6 +7,7 @@ from rest_framework.response import Response
 
 from srv.execution.native_run_access import authorized_run
 from srv.execution.services.runs import OUTCOMES
+from srv.reports.services.run_diagnostics import DIAGNOSTIC_KINDS, diagnostics_page
 from srv.reports.services.run_report_orm import RunReport
 from srv.transport.native_control import DjangoQueryArguments, NativeAPIView, native_state
 from srv.transport.pagination import Page, enums
@@ -47,8 +48,18 @@ class _ReportCases(NativeAPIView):
         )
 
 
+class _ReportDiagnostics(NativeAPIView):
+    def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
+        """Read a diagnostic page under the employee's current report authorization."""
+        workspace, run = authorized_run(request, workspace_id, run_id)
+        args = DjangoQueryArguments(request.query_params)
+        kind = next(iter(enums(args, "kind", DIAGNOSTIC_KINDS)), "FAILURE")
+        report = RunReport(native_state(request).alias, workspace, run)
+        return Response(diagnostics_page(report, kind, Page.read(args)))
+
+
 def report_views() -> dict[tuple[str, str], Callable[..., Response]]:
-    """Provide three employee read operations: full report, report header, and case page.
+    """Provide employee reads for reports, cases, and diagnostic pages.
 
     Unified route assembly locates the corresponding view and preserves each response contract.
     """
@@ -56,4 +67,5 @@ def report_views() -> dict[tuple[str, str], Callable[..., Response]]:
         ("report", "GET"): _FullReport.as_view(),
         ("report-header", "GET"): _ReportHeader.as_view(),
         ("report-cases", "GET"): _ReportCases.as_view(),
+        ("report-diagnostics", "GET"): _ReportDiagnostics.as_view(),
     }

@@ -24,28 +24,28 @@
 
 - Verify Web in Simplified Chinese and English at 1280 × 800 CSS pixels. In the relevant case, set
   `await page.setViewportSize({ width: 1280, height: 800 })`. Use long copy and long data to read the actual computed
-  font sizes, button click dimensions, and scroll ranges of the page and table containers. Verify menus at 14px,
-  body and table text at 12px, and text at most 16px. Existing compact font-size regressions can help locate
-  breakpoints, but use the current font-size standard as authority when verifying these areas.
+  font sizes, button click dimensions, and scroll ranges of the page and table containers. Verify 12px and the shared
+  font stack for titles, menus, tables, fields, hints, dialogs, and buttons. Verify the shared source editor retains its monospace font and original size. Verify below-minimum whole-page scrolling
+  independently of feature checks. Exercise table overflow using the table's own container at a supported viewport.
   [Layout case][layout] · [UI standards][standards]
 - In forms, verify required marks and that semantics include required controls that already have default values, such
   as a dropdown with a preselected role in the invitation dialog. The red asterisk is to the left of the label text,
   and optional fields and optional filter controls omit the asterisk. Both short hints and long help entries are
   below the corresponding control. Verify that the control's accessible name is the label text, that the short hint
   can be read as a description, and that long help can be opened with the keyboard. Check that the actual computed
-  font size of both short hints and expanded input instruction copy is 10px. [Field standards][fields]
+  font size of both short hints and expanded input instruction copy is 12px. [Field standards][fields]
 - In affected toolbars such as the Members list in Workspace settings, verify that both search and filter omit the
   `?` help entry, and verify the search box's accessible name, placeholder, and the alignment of the filter label
   with its control. Read the actual computed font sizes of the dropdown value, expanded options, and adjacent label
   or body text, and confirm they are consistent. [Field standards][fields]
 - Inventory tables in pages, details, dialogs, drawers, and messages one by one, including desktop shared entries.
-  Under existing font sizes and light/dark themes, verify that the Basic Table 5 toolbar has only the page size on the
+  In light and dark themes, verify that the Basic Table 5 toolbar has only the page size on the
   left and, in order, always-visible search, filter, see all, and download on the right. Verify that the invitation
   plus button is to the right of the Invitations block title and that the download icon and text are vertically
   centered. Operate the filter panel with the keyboard and check focus after closing. After changing pages with
   search and filters active, click see all and verify that it returns to the first page, that search and filters are
   cleared, and that page size and authorization scope remain in effect.
-- Verify the original font sizes of the Data Table 3 body and footer, the record range on the left of the footer, and
+- Verify the shared 12px size in the Data Table 3 body and footer, the record range on the left of the footer, and
   the page numbers on the right. Compare visible rows and counts when changing page size, search, or page, and for
   cursor tables verify the actual range at the last page and when the total is undetermined. Check column header
   semantics, keyboard access to truncated values, and horizontal scrolling inside the table body.
@@ -57,7 +57,7 @@
 - Verify no records and no filter matches separately. In both cases, verify that the header remains visible and
   retains column header semantics, that the empty-state cell in `tbody` spans all currently visible columns, and that
   the hint text is centered within the cell and consistent with the current state. [Table empty state][empty-state]
-- At the default font size, available font-size steps, and browser zoom, compare the actual computed font sizes of
+- At the shared font size and supported browser zoom, compare the actual computed font sizes of
   previous page, page numbers, next page, and body text. Verify that the current page button box grows naturally with
   the text line height and vertical padding, that text is fully displayed, and use Tab and Enter to verify visible
   focus and page changes. [Data table standards][data-tables]

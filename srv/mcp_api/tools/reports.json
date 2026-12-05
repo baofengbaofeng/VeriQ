@@ -38,6 +38,16 @@
         "itemFields": ["caseExecutionId", "caseVersionId", "state", "outcome", "attempts", "attemptsTruncated"]
     },
     {
+        "name": "list_run_diagnostics",
+        "description": "List retained failed attempts grouped by safe code, or case executions recovered by retry.",
+        "operationId": "listRunDiagnostics",
+        "mode": "query",
+        "contractVersion": 1,
+        "inputs": ["workspaceId", "runId", "kind", "page", "size", "q"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": ["kind", "code", "occurrences", "caseExecutionId", "firstOutcome", "attemptCount"]
+    },
+    {
         "name": "get_run_attempt",
         "description": "Read actual step and assertion failures. If hasMore is true, continue with after=nextSequence even if failureEvents is empty.",
         "operationId": "getAttemptHistory",

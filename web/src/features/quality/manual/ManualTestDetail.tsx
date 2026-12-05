@@ -1,0 +1,307 @@
+import { StatusTag } from "../../../components/StatusTag";
+import { DialogActions } from "@veriq/ui";
+import { useId, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { Button, Field, Select, SelectItem, Textarea } from "../../../components";
+import { DetailTable } from "../../../components/DetailTable";
+import { FormDialog } from "../../../components/FormDialog";
+import { useAction } from "../../../components/ui";
+import { tx, useAppLocale } from "../../../i18n/locale";
+import { ConfirmDialog } from "../../../i18n/locale-ui";
+import { ApiError } from "../../../transport/api";
+import {
+    manualOutcomes,
+    type ManualOutcome,
+    type ManualState,
+    type ManualStep,
+    type ManualTest,
+    type ManualTestsApi,
+} from "./manual-api";
+
+const states = {
+    PENDING: ["Manual test pending", undefined],
+    IN_PROGRESS: ["Manual test in progress", "warning"],
+    PASSED: ["Manual test passed", "success"],
+    FAILED: ["Manual test failed", "danger"],
+    BLOCKED: ["Manual test blocked", "warning"],
+} as const satisfies Record<ManualState, readonly [string, string | undefined]>;
+
+export function ManualStateBadge({ state }: { state: ManualState }) {
+    const [label, tone] = states[state];
+    return <StatusTag tone={tone}>{tx(label)}</StatusTag>;
+}
+
+export function ManualTestDetail({
+    record,
+    api,
+    signal,
+    execute,
+    assign,
+    defectPath,
+    onOpenTest,
+    onUpdate,
+    refresh,
+    onBusyChange,
+}: {
+    record: ManualTest;
+    api: ManualTestsApi;
+    signal: AbortSignal;
+    execute: boolean;
+    assign?: () => void;
+    defectPath?: string;
+    onOpenTest: (id: string) => void;
+    onUpdate: (record: ManualTest) => void;
+    refresh: () => Promise<unknown>;
+    onBusyChange: (busy: boolean) => void;
+}) {
+    const { language } = useAppLocale();
+    const action = useAction();
+    const [editing, setEditing] = useState<number>();
+    const step = record.steps.find(({ number }) => number === editing);
+    const previousTestId = record.retestOfId;
+    const inProgress = record.state === "PENDING" || record.state === "IN_PROGRESS";
+    const ready =
+        record.steps.every(({ outcome }) => Boolean(outcome)) ||
+        record.steps.some(({ outcome }) => outcome === "BLOCKED");
+
+    async function save(
+        operation: () => Promise<ManualTest>,
+        message: string,
+        trigger: HTMLElement | null,
+        onDismiss?: () => void,
+    ) {
+        if (!execute || !inProgress || action.busy || signal.aborted) return;
+        onBusyChange(true);
+        try {
+            await action.submit(
+                async (complete) => {
+                    try {
+                        const next = await operation();
+                        signal.throwIfAborted();
+                        onUpdate(next);
+                        complete(tx(message), onDismiss);
+                    } catch (error) {
+                        if (error instanceof ApiError && error.status === 409 && !signal.aborted) void refresh();
+                        throw error;
+                    }
+                },
+                { signal, waitingFrom: trigger, dismissible: false },
+            );
+        } finally {
+            if (!signal.aborted) onBusyChange(false);
+        }
+    }
+
+    return (
+        <div className="vq-manual-detail">
+            <DetailTable
+                label={tx("Manual test details")}
+                fields={[
+                    { label: tx("Manual test ID"), value: record.id },
+                    { label: tx("Status"), value: <ManualStateBadge state={record.state} /> },
+                    { label: tx("Manual test assignee"), value: record.assigneeId },
+                    {
+                        label: tx("Time (UTC)"),
+                        value: new Date(record.createdAt).toLocaleString(language, { timeZone: "UTC" }),
+                    },
+                    ...(record.documentId ? [{ label: tx("Requirement revision ID"), value: record.documentId }] : []),
+                    ...(record.caseVersionId
+                        ? [{ label: tx("Published case version ID"), value: record.caseVersionId }]
+                        : []),
+                    ...(previousTestId
+                        ? [
+                              {
+                                  label: tx("Retest of"),
+                                  value: (
+                                      <Button tone="ghost" onClick={() => onOpenTest(previousTestId)}>
+                                          {previousTestId}
+                                      </Button>
+                                  ),
+                              },
+                          ]
+                        : []),
+                ]}
+            />
+            <ol className="vq-manual-steps" aria-label={tx("Test steps")}>
+                {record.steps.map((item) => (
+                    <li key={item.number} className="vq-manual-step">
+                        <div className="vq-manual-step-heading">
+                            <h3>{tx("Step {{number}}", { number: item.number })}</h3>
+                            {item.outcome ? (
+                                <ManualStateBadge state={item.outcome} />
+                            ) : (
+                                <span>{tx("Unrecorded result")}</span>
+                            )}
+                        </div>
+                        <dl className="vq-manual-step-text">
+                            <dt>{tx("Step instruction")}</dt>
+                            <dd>{item.instruction}</dd>
+                            <dt>{tx("Step expected result")}</dt>
+                            <dd>{item.expected}</dd>
+                            {item.observation && (
+                                <>
+                                    <dt>{tx("Observation")}</dt>
+                                    <dd>{item.observation}</dd>
+                                </>
+                            )}
+                        </dl>
+                        {execute && inProgress && (
+                            <Button tone="secondary" onClick={() => setEditing(item.number)} disabled={action.busy}>
+                                {tx(item.outcome ? "Edit result" : "Record result")}
+                            </Button>
+                        )}
+                    </li>
+                ))}
+            </ol>
+            {execute && inProgress && (
+                <>
+                    {!ready && <p>{tx("Record every step or a blocked result before completing the test.")}</p>}
+                    <DialogActions>
+                        <ConfirmDialog
+                            title="Complete this manual test?"
+                            trigger="Complete test"
+                            confirmLabel={tx("Complete test")}
+                            disabled={!ready || action.busy}
+                            confirmAfterClose
+                            onConfirm={(trigger) =>
+                                void save(
+                                    () => api.complete(record.id, { revision: record.revision }, signal),
+                                    "Manual test completed.",
+                                    trigger,
+                                )
+                            }
+                        >
+                            {tx("The saved step results determine the final result. Completed tests are read-only.")}
+                        </ConfirmDialog>
+                    </DialogActions>
+                </>
+            )}
+            {(assign || defectPath) && (
+                <DialogActions>
+                    {defectPath && (
+                        <Link className="vq-btn vq-btn-secondary" to={defectPath}>
+                            {tx("Report defect")}
+                        </Link>
+                    )}
+                    {assign && <Button onClick={assign}>{tx("Assign retest")}</Button>}
+                </DialogActions>
+            )}
+            {execute && inProgress && step && (
+                <ManualStepDialog
+                    key={step.number}
+                    step={step}
+                    busy={action.busy}
+                    close={() => setEditing(undefined)}
+                    save={(outcome, observation, trigger) =>
+                        void save(
+                            () =>
+                                api.saveStep(
+                                    record.id,
+                                    step.number,
+                                    { revision: record.revision, outcome, observation },
+                                    signal,
+                                ),
+                            "Step result saved.",
+                            trigger,
+                            () => setEditing(undefined),
+                        )
+                    }
+                />
+            )}
+        </div>
+    );
+}
+
+function ManualStepDialog({
+    step,
+    busy,
+    close,
+    save,
+}: {
+    step: ManualStep;
+    busy: boolean;
+    close: () => void;
+    save: (outcome: ManualOutcome, observation: string, trigger: HTMLElement) => void;
+}) {
+    const id = useId();
+    const [outcome, setOutcome] = useState<ManualOutcome | "">(step.outcome ?? "");
+    const [invalid, setInvalid] = useState(false);
+    const needsObservation = outcome === "FAILED" || outcome === "BLOCKED";
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const observation = String(new FormData(form).get("observation") ?? "").trim();
+        if (!outcome) return;
+        if (needsObservation && !observation) {
+            setInvalid(true);
+            return;
+        }
+        const trigger = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
+        save(outcome, observation, trigger instanceof HTMLElement ? trigger : form);
+    }
+
+    return (
+        <FormDialog
+            open
+            onOpenChange={(open) => !open && close()}
+            title={tx("Step {{number}}", { number: step.number })}
+            busy={busy}
+        >
+            <form className="vq-manual-form" onSubmit={submit}>
+                <Field
+                    htmlFor={`${id}-outcome`}
+                    label={tx("Step result")}
+                    hint={tx("Choose the observed result.")}
+                    required
+                >
+                    <Select
+                        id={`${id}-outcome`}
+                        value={outcome}
+                        appearance="default-dropdown"
+                        escapeClosesSelectOnly
+                        onValueChange={(value) => {
+                            setInvalid(false);
+                            setOutcome(value as ManualOutcome);
+                        }}
+                        required
+                    >
+                        {manualOutcomes.map((value) => (
+                            <SelectItem key={value} value={value}>
+                                {tx(states[value][0])}
+                            </SelectItem>
+                        ))}
+                    </Select>
+                </Field>
+                <Field
+                    htmlFor={`${id}-observation`}
+                    label={tx("Observation")}
+                    hint={tx(
+                        needsObservation
+                            ? "Explain why the step failed or was blocked."
+                            : "Record what happened during this step.",
+                    )}
+                    required={needsObservation}
+                    invalid={invalid}
+                >
+                    <Textarea
+                        id={`${id}-observation`}
+                        name="observation"
+                        defaultValue={step.observation ?? ""}
+                        rows={4}
+                        maxLength={8000}
+                        onFocus={() => setInvalid(false)}
+                        required={needsObservation}
+                    />
+                </Field>
+                <DialogActions>
+                    <Button tone="secondary" onClick={close} disabled={busy}>
+                        {tx("Cancel")}
+                    </Button>
+                    <Button type="submit" disabled={busy}>
+                        {tx("Save result")}
+                    </Button>
+                </DialogActions>
+            </form>
+        </FormDialog>
+    );
+}

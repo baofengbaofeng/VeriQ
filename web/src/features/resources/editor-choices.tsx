@@ -214,6 +214,8 @@ export function EditorChoiceSelect({
     onChange,
     optional,
     id,
+    "aria-describedby": ariaDescribedBy,
+    "aria-invalid": ariaInvalid,
 }: {
     field: EditorChoiceField;
     label: string;
@@ -221,6 +223,8 @@ export function EditorChoiceSelect({
     onChange: (value: string) => void;
     optional?: boolean;
     id?: string;
+    "aria-describedby"?: string;
+    "aria-invalid"?: boolean;
 }) {
     const reader = useContext(Current);
     const step = useContext(StepIndex);
@@ -267,7 +271,15 @@ export function EditorChoiceSelect({
     });
     return (
         <div ref={group} onFocusCapture={() => setEngaged(true)} onPointerDownCapture={() => setEngaged(true)}>
-            <ResourceSelect id={id} aria-label={label} value={value} onValueChange={onChange} required={!optional}>
+            <ResourceSelect
+                id={id}
+                aria-label={label}
+                aria-describedby={ariaDescribedBy}
+                aria-invalid={ariaInvalid}
+                value={value}
+                onValueChange={onChange}
+                required={!optional}
+            >
                 {optional && <ResourceSelectItem value="">—</ResourceSelectItem>}
                 {missing && (
                     <ResourceSelectItem value={value} disabled={!exact.data?.items.length}>

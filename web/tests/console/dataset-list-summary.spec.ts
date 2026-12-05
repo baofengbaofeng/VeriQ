@@ -79,13 +79,14 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Datasets" }).click();
     const table = page.getByRole("region", { name: "Resource list" }).getByRole("table");
     await expect(table.getByRole("columnheader")).toHaveText([
+        "#",
         "Name",
         "Key",
         "Format",
         "Size",
         "Status",
         "Last saved",
-        "Actions",
+        "",
     ]);
     const flat = table.getByRole("row", { name: /Flat dataset/ });
     const tree = table.getByRole("row", { name: /Tree dataset/ });
@@ -141,13 +142,14 @@ test("shows dataset format, saved size, time and pending publication", async ({ 
     await chooseLanguage(page, "zh");
     const chinese = page.getByRole("region", { name: "资源列表" }).getByRole("table");
     await expect(chinese.getByRole("columnheader")).toHaveText([
+        "#",
         "名称",
         "标识",
         "格式",
         "规模",
         "状态",
         "最近保存",
-        "操作",
+        "",
     ]);
     const savedRow = chinese.getByRole("row", { name: /Flat dataset/ });
     await expect(savedRow.getByRole("cell", { name: "1 个字段 · 2 行", exact: true })).toBeVisible();

@@ -7,6 +7,43 @@ from django.db import models
 from srv.core.models import AttributedRow, WorkspaceMetricRow
 
 
+class RequirementDocumentRow(AttributedRow):
+    """Map one immutable revision of material imported to a workspace."""
+
+    business_id: models.CharField[str, str] = models.CharField(max_length=45, unique=True)
+    workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
+    key: models.CharField[str, str] = models.CharField(max_length=200)
+    revision: models.PositiveIntegerField[int, int] = models.PositiveIntegerField()
+    source_name: models.CharField[str, str] = models.CharField(max_length=200)
+    source_format: models.CharField[str, str] = models.CharField(max_length=16)
+    content_hash: models.CharField[str, str] = models.CharField(max_length=100)
+    source_fragments = models.JSONField()
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
+    deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
+
+    class Meta(AttributedRow.Meta):
+        """Use the physical table created in the second release migration."""
+
+        db_table = "veriq_requirement_documents"
+
+
+class RequirementCaseLinkRow(AttributedRow):
+    """Keep the selection of a published case at one exact requirement location."""
+
+    business_id: models.CharField[str, str] = models.CharField(max_length=45, unique=True)
+    workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
+    document_id: models.CharField[str, str] = models.CharField(max_length=45)
+    case_version_id: models.CharField[str, str] = models.CharField(max_length=45)
+    source_location: models.CharField[str, str] = models.CharField(max_length=255)
+    expectation_hash: models.CharField[str, str] = models.CharField(max_length=100)
+    deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
+
+    class Meta(AttributedRow.Meta):
+        """The MySQL migration binds the document and case through composite workspace foreign keys."""
+
+        db_table = "veriq_requirement_case_links"
+
+
 class ResourceRow(AttributedRow):
     """The resource catalog distinguishes logical resources by workspace, kind, and business key.
 

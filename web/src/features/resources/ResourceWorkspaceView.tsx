@@ -1,3 +1,6 @@
+import { IconLink, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { StatusTag } from "../../components/StatusTag";
+import { FormDialog } from "../../components/FormDialog";
 import { ErrorState, requestErrorMessage } from "../../components/ErrorState";
 import { canExportWorkspaceTable } from "../workspaces/workspace-access";
 import { useCollectionPage } from "../../components/collection-page";
@@ -11,15 +14,16 @@ import { useReactTable, getCoreRowModel, flexRender, type ColumnDef } from "@tan
 import { useTranslation } from "react-i18next";
 import * as Dialog from "@radix-ui/react-dialog";
 import { validateSchema, type ResourceKind } from "@veriq/contracts";
-import { Section } from "@veriq/ui";
+import { DialogActions, Section } from "@veriq/ui";
 import { type Workspace } from "../workspaces/adapters";
 import { ApiError } from "../../transport/api";
-import { Button, Field, Select, SelectItem, Sheet } from "../../components";
-import { WorkspaceTableFilters } from "../workspaces/WorkspaceTableFilters";
+import { Button, Field, Select, SelectItem, Sheet, Tooltip } from "../../components";
+import adminIcons from "../../styles/admin-icons.svg?no-inline";
+import { TableFilters } from "../../components/TableFilters";
 import { useOperationFeedback } from "../../components/operation-feedback";
-import { DataTable } from "../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { type ResourceAdapter, type Resource } from "./adapters";
-import { resourceDetailHref } from "./resource-routes";
+import { additionalResourceKinds, resourceDetailHref } from "./resource-routes";
 import { type DatasetListPosition } from "./datasets/dataset-routes";
 import {
     datasetCreationFormats,
@@ -31,10 +35,17 @@ import {
 import { useEditorTranslationOptions } from "./i18n";
 import "./resources.css";
 import "./resource-console.css";
-import { datasetDialogSelect, DatasetActionDialog, DatasetCopyForm } from "./datasets/DatasetCopyForm";
+import { datasetDialogSelect, DatasetCopyForm } from "./datasets/DatasetCopyForm";
 import { ResourceTableValue } from "./ResourceTableValue";
+import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { DraftLoader } from "./ResourceEditorView";
-import { editableRole, ResourceLifetime, resourceTitle, usesLocalizedHeading } from "./editor-support";
+import {
+    editableRole,
+    ResourceLifetime,
+    resourceStatusTones,
+    resourceTitle,
+    usesLocalizedHeading,
+} from "./editor-support";
 
 const allResourceStatuses = "ALL";
 
@@ -49,6 +60,7 @@ type ResourceWorkspaceViewProps = {
     fixedKind?: ResourceKind;
     webConsole?: boolean;
     datasetPosition?: DatasetListPosition;
+    onListPositionChange?: (position: DatasetListPosition) => void;
     openDataset?: (id: string, position: DatasetListPosition) => void;
 };
 
@@ -77,6 +89,7 @@ function ResourceWorkspaceContent({
     fixedKind,
     webConsole = false,
     datasetPosition,
+    onListPositionChange,
     openDataset,
 }: ResourceWorkspaceViewProps & { signal: AbortSignal }) {
     const { language } = useAppLocale();
@@ -86,6 +99,7 @@ function ResourceWorkspaceContent({
     const [creating, setCreating] = useState(false);
     const catalog = webConsole && fixedKind === "ELEMENT_CATALOG";
     const datasetToolbar = webConsole && fixedKind === "DATASET";
+    const iconDetails = webConsole && additionalResourceKinds.some((kind) => kind === fixedKind);
     const modernToolbar = webConsole && !!fixedKind;
     const createInDialog = library && modernToolbar;
     const creatingPage = creating && !createInDialog;
@@ -131,6 +145,7 @@ function ResourceWorkspaceContent({
     const nameFieldId = useId();
     const kindFieldId = useId();
     const formatFieldId = useId();
+    const [invalidCatalogFields, setInvalidCatalogFields] = useState({ key: false, name: false });
     const kindFilterId = useId();
     const statusFilterId = useId();
     const [filterKind, setFilterKind] = useState<ResourceKind | "">(""),
@@ -199,6 +214,9 @@ function ResourceWorkspaceContent({
         }),
         [statusFilter, view.page, view.pageSize, view.search, workspace.id],
     );
+    useEffect(() => {
+        if (!accessDenied) onListPositionChange?.(listPosition);
+    }, [accessDenied, listPosition, onListPositionChange]);
     const selectStatus = (value: string) => {
         setStatusFilter(value);
         view.setPage(1);
@@ -350,9 +368,9 @@ function ResourceWorkspaceContent({
             cell: (info) =>
                 webConsole || library ? (
                     <>
-                        <span className="vq-state" data-status={info.row.original.status}>
+                        <StatusTag tone={resourceStatusTones[info.row.original.status]}>
                             {t(`statuses.${info.row.original.status}`)}
-                        </span>
+                        </StatusTag>
                         {datasetToolbar && info.row.original.datasetSummary?.hasUnpublishedChanges && (
                             <span className="vq-dataset-pending">{datasetColumns.pending}</span>
                         )}
@@ -391,26 +409,38 @@ function ResourceWorkspaceContent({
         if (datasetActions)
             cols.push({
                 id: "actions",
-                header: catalog
-                    ? () => <span className="vq-resource-actions-label">{tx("Actions")}</span>
-                    : tx("Actions"),
                 cell: ({ row }) => {
                     const resource = row.original;
-                    if (openDataset)
+                    if (openDataset) {
+                        const label = t("detailsLabel", { name: resource.name, key: resource.key });
+                        if (iconDetails)
+                            return (
+                                <Tooltip content={tx("Details")}>
+                                    <IconLink
+                                        to={resourceDetailHref(resource.kind, resource.workspaceId, resource.id)}
+                                        state={listPosition}
+                                        aria-label={label}
+                                    >
+                                        <svg aria-hidden="true" width="16" height="16">
+                                            <use href={`${adminIcons}#view`} />
+                                        </svg>
+                                    </IconLink>
+                                </Tooltip>
+                            );
                         return (
                             <Link
                                 className="vq-dataset-details-link"
                                 to={resourceDetailHref(resource.kind, resource.workspaceId, resource.id)}
                                 state={listPosition}
-                                aria-label={t("detailsLabel", { name: resource.name, key: resource.key })}
+                                aria-label={label}
                             >
                                 {tx("Details")}
                             </Link>
                         );
+                    }
                     return (
                         <Button
                             tone={webConsole ? "ghost" : "secondary"}
-                            size={webConsole ? "compact" : undefined}
                             aria-label={t("detailsLabel", { name: resource.name, key: resource.key })}
                             onClick={(event) => {
                                 // Actively focus the actual trigger on click, ensuring browsers without automatic
@@ -431,6 +461,7 @@ function ResourceWorkspaceContent({
         datasetColumns,
         datasetToolbar,
         fixedKind,
+        iconDetails,
         library,
         listPosition,
         openDataset,
@@ -440,6 +471,7 @@ function ResourceWorkspaceContent({
     const table = useReactTable({
         data: view.rows,
         columns,
+        manualPagination: true,
         getCoreRowModel: getCoreRowModel(),
         // The resource ID preserves each row's identity in the list, so after refresh and re-sorting, closing the edit
         // drawer still returns to the row that originally triggered the action.
@@ -484,65 +516,59 @@ function ResourceWorkspaceContent({
             </label>
         </div>
     );
-    // Show column headings after the first successful read; on a background refresh failure, keep the existing
-    // visible cached rows, and present the empty state based on the already successful read.
     const rows = (
         <>
-            {resources.isPending && <p role="status">{t("loading")}</p>}
             {resources.error && <ErrorState error={resources.error} retry={() => void resources.refetch()} />}
-            {!accessDenied && (resources.isSuccess || view.filteredCount > 0) && (
-                <section
-                    className="table-scroll vq-resource-table-scroll"
+            {!accessDenied && (resources.isPending || resources.isSuccess || view.filteredCount > 0) && (
+                <TableViewport
+                    as="section"
+                    className="vq-resource-table-scroll"
                     aria-label={t("resourceTable")}
                     tabIndex={webConsole ? 0 : undefined}
                 >
-                    <table>
+                    <Table>
                         <thead>
                             {table.getHeaderGroups().map((group) => (
                                 <tr key={group.id}>
-                                    {group.headers.map((h) => (
-                                        <th
-                                            key={h.id}
-                                            scope="col"
-                                            className={
-                                                catalog && h.column.id === "actions"
-                                                    ? "vq-resource-actions-column"
-                                                    : undefined
-                                            }
-                                        >
-                                            {flexRender(h.column.columnDef.header, h.getContext())}
-                                        </th>
-                                    ))}
+                                    {group.headers.map((h) =>
+                                        h.column.id === "actions" ? (
+                                            <TableActionHeader key={h.id} />
+                                        ) : (
+                                            <th key={h.id} scope="col">
+                                                {flexRender(h.column.columnDef.header, h.getContext())}
+                                            </th>
+                                        ),
+                                    )}
                                 </tr>
                             ))}
                         </thead>
-                        <tbody>
+                        <TableBody
+                            columns={table.getVisibleLeafColumns().length}
+                            loading={resources.isFetching && !view.rows.length}
+                            loadingLabel={t("loading")}
+                        >
                             {view.filteredCount === 0 && (
                                 <tr>
-                                    <td className="vq-table-empty" colSpan={table.getVisibleLeafColumns().length}>
+                                    <TableStateCell colSpan={table.getVisibleLeafColumns().length}>
                                         {t(view.search || statusFilter ? "noMatches" : "empty")}
-                                    </td>
+                                    </TableStateCell>
                                 </tr>
                             )}
                             {table.getRowModel().rows.map((row) => (
                                 <tr key={row.id}>
-                                    {row.getVisibleCells().map((cell) => (
-                                        <td
-                                            key={cell.id}
-                                            className={
-                                                catalog && cell.column.id === "actions"
-                                                    ? "vq-resource-actions-column"
-                                                    : undefined
-                                            }
-                                        >
-                                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                                        </td>
-                                    ))}
+                                    {row.getVisibleCells().map((cell) => {
+                                        const Cell = cell.column.id === "actions" ? TableActionCell : "td";
+                                        return (
+                                            <Cell key={cell.id}>
+                                                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                            </Cell>
+                                        );
+                                    })}
                                 </tr>
                             ))}
-                        </tbody>
-                    </table>
-                </section>
+                        </TableBody>
+                    </Table>
+                </TableViewport>
             )}
         </>
     );
@@ -604,13 +630,7 @@ function ResourceWorkspaceContent({
     const canCopyDataset =
         !adapter.readOnly && editableRole(workspace, "DATASET") && (!fixedKind || fixedKind === "DATASET");
     const copyButton = canCopyDataset && (
-        <Button
-            ref={copyDatasetButton}
-            tone="secondary"
-            size={webConsole ? "compact" : undefined}
-            aria-haspopup="dialog"
-            onClick={() => setCopying(true)}
-        >
+        <Button ref={copyDatasetButton} tone="secondary" aria-haspopup="dialog" onClick={() => setCopying(true)}>
             {t("copyDataset")}
         </Button>
     );
@@ -619,6 +639,7 @@ function ResourceWorkspaceContent({
             htmlFor={nameFieldId}
             label={t("columnName")}
             hint={catalog ? tx("Catalog name hint") : t(datasetToolbar ? "datasetNameHint" : "nameHint")}
+            invalid={catalog && invalidCatalogFields.name}
             required
         >
             <input
@@ -626,8 +647,10 @@ function ResourceWorkspaceContent({
                 aria-label={t("columnName")}
                 ref={createName}
                 required
+                pattern={nonBlankTextPattern(160)}
                 disabled={createInDialog && busy}
                 value={name}
+                onFocus={() => setInvalidCatalogFields((current) => ({ ...current, name: false }))}
                 onChange={(e) => setName(e.target.value)}
             />
         </Field>
@@ -636,8 +659,17 @@ function ResourceWorkspaceContent({
         <Field
             htmlFor={keyFieldId}
             label={tx("Key")}
-            hint={catalog ? tx("Catalog key hint") : datasetToolbar ? t("datasetKeyHint") : undefined}
+            hint={
+                catalog
+                    ? tx("Catalog key hint")
+                    : datasetToolbar
+                      ? t("datasetKeyHint")
+                      : createInDialog
+                        ? tx("Resource key format")
+                        : undefined
+            }
             longHint={createInDialog ? undefined : tx("Resource key format")}
+            invalid={catalog && invalidCatalogFields.key}
             required
         >
             <input
@@ -645,8 +677,11 @@ function ResourceWorkspaceContent({
                 aria-label={tx("Key")}
                 required
                 disabled={createInDialog && busy}
-                pattern={catalog ? String.raw`[A-Za-z_][A-Za-z0-9_.\-]*` : String.raw`[A-Za-z_][A-Za-z0-9_\-]*`}
+                pattern={
+                    catalog ? String.raw`[A-Za-z_][A-Za-z0-9_.\-]{0,159}` : String.raw`[A-Za-z_][A-Za-z0-9_\-]{0,159}`
+                }
                 value={key}
+                onFocus={() => setInvalidCatalogFields((current) => ({ ...current, key: false }))}
                 onChange={(e) => setKey(e.target.value)}
             />
         </Field>
@@ -661,6 +696,7 @@ function ResourceWorkspaceContent({
         </Button>
     );
     const resetCreateFields = () => {
+        setInvalidCatalogFields({ key: false, name: false });
         setKey("");
         setName("");
         setDatasetFormat(defaultDatasetCreationFormat);
@@ -707,13 +743,13 @@ function ResourceWorkspaceContent({
             onSubmit={(e) => {
                 e.preventDefault();
                 if (createRequest.current || !canWrite(createKind)) return;
-                if (catalog && validateSchema("Key", key).length) {
-                    showFailure(tx("Catalog key validation"));
-                    return;
-                }
-                if (catalog && (!name.trim() || Array.from(name).length > 160)) {
-                    showFailure(tx("Catalog name validation"));
-                    return;
+                if (catalog) {
+                    const invalid = {
+                        key: !!validateSchema("Key", key).length,
+                        name: !name.trim() || Array.from(name).length > 160,
+                    };
+                    setInvalidCatalogFields(invalid);
+                    if (invalid.key || invalid.name) return;
                 }
                 const pending =
                     webConsole && !datasetToolbar
@@ -774,14 +810,14 @@ function ResourceWorkspaceContent({
                     {nameField}
                     {datasetFormatField}
                     {keyField}
-                    <div className="vq-workspace-form-actions">
+                    <DialogActions>
                         <Dialog.Close asChild>
                             <Button tone="secondary" size="regular" disabled={busy}>
                                 {tx("Cancel")}
                             </Button>
                         </Dialog.Close>
                         {submit}
-                    </div>
+                    </DialogActions>
                 </>
             ) : library ? (
                 <>
@@ -826,7 +862,6 @@ function ResourceWorkspaceContent({
     const createButton = !adapter.readOnly && (
         <Button
             ref={newResource}
-            size={webConsole ? "compact" : undefined}
             disabled={accessDenied || !editableRole(workspace, fixedKind ?? "CASE")}
             aria-haspopup={createInDialog ? "dialog" : undefined}
             aria-label={catalog ? createLabel : undefined}
@@ -849,7 +884,7 @@ function ResourceWorkspaceContent({
             filters={modernToolbar ? undefined : listFilters}
             beforeDownload={
                 modernToolbar && (
-                    <WorkspaceTableFilters
+                    <TableFilters
                         filters={[
                             {
                                 label: t("columnStatus"),
@@ -934,12 +969,14 @@ function ResourceWorkspaceContent({
                 </>
             )}
             {createInDialog && (
-                <DatasetActionDialog
+                <FormDialog
                     open={creating}
                     title={createLabel}
                     busy={busy}
                     initialFocus={createName}
-                    onClose={leave}
+                    onOpenChange={(open) => {
+                        if (!open) leave();
+                    }}
                     onAfterClose={() => {
                         if (signal.aborted) return;
                         newResource.current?.focus({ preventScroll: true });
@@ -951,15 +988,15 @@ function ResourceWorkspaceContent({
                     }}
                 >
                     {form}
-                </DatasetActionDialog>
+                </FormDialog>
             )}
             {createInDialog ? (
-                <DatasetActionDialog
+                <FormDialog
                     open={canCopyDataset && copying}
                     title={t("copyDataset")}
                     busy={copyBusy}
-                    onClose={() => {
-                        if (!copyRequest.current) setCopying(false);
+                    onOpenChange={(open) => {
+                        if (!open && !copyRequest.current) setCopying(false);
                     }}
                     onAfterClose={() => {
                         if (signal.aborted) return;
@@ -974,14 +1011,14 @@ function ResourceWorkspaceContent({
                     }}
                 >
                     {canCopyDataset && copyForm}
-                </DatasetActionDialog>
+                </FormDialog>
             ) : (
                 canCopyDataset && (
                     <Sheet
                         open={copying}
                         onOpenChange={setCopying}
                         title={t("copyDataset")}
-                        size={webConsole ? "third" : "default"}
+                        size={webConsole ? "narrow" : "default"}
                         resizable={webConsole}
                         onAfterClose={() => {
                             // The copy dialog returns focus and releases its modal scope before opening the target
@@ -1003,7 +1040,7 @@ function ResourceWorkspaceContent({
                     if (!open) setSelected(null);
                 }}
                 title={selected?.name ?? t("resources")}
-                size={webConsole ? "third" : "wide"}
+                size={webConsole ? "narrow" : "wide"}
                 resizable={webConsole}
             >
                 {selected && (

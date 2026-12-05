@@ -1,0 +1,27 @@
+table :is(th, td).vq-table-action-column {
+    width: 1%;
+    text-align: end;
+    white-space: nowrap;
+}
+
+table td.vq-table-action-column {
+    padding-block: 4px;
+}
+
+.vq-table-row-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--vq-row-action-gap, 6px);
+    white-space: nowrap;
+}
+
+:where(.vq-table-action-column) > .vq-btn,
+.vq-table-row-actions > .vq-btn {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.vq-icon-link {
+    text-decoration: none;
+}

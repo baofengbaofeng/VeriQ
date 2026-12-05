@@ -4,9 +4,9 @@ Select Runtime under current authorization and save the snapshot and test jobs.
 """
 
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 
@@ -34,11 +34,129 @@ from srv.execution.services.runs import (
 from srv.persistence.db import Database
 from srv.reports.artifact_orm import read_native_artifact, store_native_artifact
 from srv.reports.models import ArtifactRow
-from srv.resources.models import ResourceVersionRow, ValidationReceiptRow
+from srv.resources.models import ResourceRow, ResourceVersionRow, ValidationReceiptRow
 from srv.resources.resource_references_orm import freeze_native_identities
 from srv.resources.services.snapshots import validate_initial_variables
 from srv.resources.services.validation_queries_orm import published_validation_receipt
 from srv.workspaces.models import WorkspaceRow
+
+
+@dataclass(frozen=True)
+class RunSelection:
+    """Read and validate the same frozen inputs for enqueue and plan preview."""
+
+    alias: str
+    workspace_id: str
+
+    def _artifact(self, digest: str) -> ArtifactRow:
+        return read_native_artifact(self.alias, self.workspace_id, digest)
+
+    def version(self, version_id: str) -> ResourceVersionRow:
+        """Fetch the frozen version by business ID in the authorized workspace.
+
+        Missing and out-of-workspace versions use the same query failure response.
+        """
+        version = (
+            ResourceVersionRow.objects.using(self.alias)
+            .filter(workspace_id=self.workspace_id, business_id=version_id)
+            .first()
+        )
+        if version is None:
+            raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
+        return version
+
+    def active_plan_selection(self, plan: ExecutionPlanRow) -> dict[str, Any]:
+        """Resolve the pinned roots and require active owning resources."""
+        resources = ResourceRow.objects.using(self.alias).filter(workspace_id=self.workspace_id)
+        selection = cast(dict[str, Any], plan.selection)
+        for value in (selection["suiteVersionId"], selection["environmentVersionId"]):
+            version = self.version(value)
+            resource = resources.filter(business_id=version.resource_id).first()
+            if resource is None:
+                raise Problem(404, "RESOURCE_NOT_FOUND", "Resource not found")
+            if resource.status == "ARCHIVED":
+                raise Problem(409, "RESOURCE_ARCHIVED", "Plan requires an active published resource")
+        return selection
+
+    def dispatch(self, data: dict[str, Any], selected: list[RuntimeRow]) -> _RunDispatch:
+        """Bind authorized devices to the pinned environment and common execution location."""
+        locations = {row.location for row in selected}
+        location = data.get("executionLocation") or (
+            next(iter(locations)) if len(locations) == 1 else None
+        )
+        if not location or locations != {location}:
+            raise Problem(
+                422,
+                "RUNTIME_LOCATION_MISMATCH",
+                "Selected Runtimes must match requested execution location",
+            )
+        environment = self.version(data["environmentVersionId"])
+        if environment.kind != "ENVIRONMENT":
+            raise Problem(422, "ENVIRONMENT_REQUIRED", "Selected published Environment is required")
+        return _RunDispatch(
+            [row.business_id for row in selected],
+            location,
+            environment.business_id,
+            environment.resource_id,
+            environment.document_json["document"],
+        )
+
+    def published(
+        self, version_id: str, kind: str
+    ) -> tuple[dict[str, Any], dict[str, Any], JobRow, dict[str, Any], ValidationReceiptRow]:
+        """Read one verified published source without scheduling compilation."""
+        version = self.version(version_id)
+        if version.kind != kind:
+            raise Problem(422, "INVALID_SELECTION", "Resource kind differs from selection")
+        validation, source, bundle, receipt = self._published_source(version)
+        root = next(asset for asset in source["assets"] if asset["versionId"] == version_id)
+        return root, source, validation, bundle, receipt
+
+    def _published_source(
+        self, version: ResourceVersionRow
+    ) -> tuple[JobRow, dict[str, Any], dict[str, Any], ValidationReceiptRow]:
+        validation, receipt = published_validation_receipt(self.alias, version)
+        source = json.loads(self._artifact(validation.snapshot_hash).content)
+        if (
+            asset_source_hash(source) != source["sourceHash"]
+            or source["sourceHash"] != receipt.source_hash
+        ):
+            raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs")
+        bundle = json.loads(self._artifact(receipt.compiled_bundle_sha256).content)
+        if (
+            validate_schema("CompiledAssetBundle", bundle)
+            or bundle["sourceHash"] != source["sourceHash"]
+        ):
+            raise Problem(
+                409, "COMPILED_PROVENANCE_REQUIRED", "Compiled descriptor differs from source"
+            )
+        for file in bundle["files"]:
+            if self._artifact(file["sha256"]).size_bytes != file["sizeBytes"]:
+                raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Compiled bytes differ")
+        return validation, source, bundle, receipt
+
+    def variants(
+        self,
+        entries: list[tuple[_MatrixSource, _CaseAxes]],
+        dispatch: _RunDispatch,
+        variables: dict[str, Any],
+    ) -> Iterator[_RunVariant]:
+        """Expand suite entry, role, browser, and data row in frozen run order."""
+        for source, axes in entries:
+            document = source.assets[axes.case_id]["document"]
+            validate_initial_variables(document.get("initialVariables", {}), variables)
+            for key_name in axes.roles:
+                identities = execution_identities(dispatch.environment, key_name, document)
+                adapters = freeze_native_identities(self.alias, self.workspace_id, identities)
+                validate_browser_sso_scope(dispatch.environment, adapters)
+                role = _RunRole(
+                    key_name, identities, adapters, uses_browser_sso(identities[0], adapters)
+                )
+                for browser in axes.browsers:
+                    if role.browser_sso and browser != "chromium":
+                        raise Problem(422, "SSO_SCOPE_UNAVAILABLE", "Browser SSO requires Chromium")
+                    for row in axes.rows:
+                        yield _RunVariant(source, axes, role, browser, row)
 
 
 @dataclass(frozen=True)
@@ -66,6 +184,11 @@ class RunQueue:
         return self.workspace.business_id
 
     @property
+    def selection(self) -> RunSelection:
+        """Read this run's input selection within the authorized workspace."""
+        return RunSelection(self.alias, self.workspace_id)
+
+    @property
     def token_id(self) -> str:
         """Mark machine-initiated runs with the service token business ID.
 
@@ -73,27 +196,10 @@ class RunQueue:
         """
         return self.bearer.token.business_id if self.bearer is not None else ""
 
-    def _artifact(self, digest: str) -> ArtifactRow:
-        return read_native_artifact(self.alias, self.workspace_id, digest)
-
     def _store(self, data: dict[str, Any]) -> str:
         return store_native_artifact(
             self.alias, self.workspace_id, canonical_bytes(data), self.actor
         )
-
-    def version(self, version_id: str) -> ResourceVersionRow:
-        """Fetch the frozen version by business ID in the authorized workspace.
-
-        Missing and out-of-workspace versions use the same query failure response.
-        """
-        version = (
-            ResourceVersionRow.objects.using(self.alias)
-            .filter(workspace_id=self.workspace_id, business_id=version_id)
-            .first()
-        )
-        if version is None:
-            raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
-        return version
 
     def runtimes(self, ids: list[str]) -> list[RuntimeRow]:
         """Check each requested device's current dispatch permission for an employee or plan service token.
@@ -132,26 +238,7 @@ class RunQueue:
         if not data["runtimeIds"]:
             raise Problem(422, "RUNTIME_REQUIRED", "Explicit Runtime selection required")
         selected = runtimes if runtimes is not None else self.runtimes(data["runtimeIds"])
-        locations = {row.location for row in selected}
-        location = data.get("executionLocation") or (
-            next(iter(locations)) if len(locations) == 1 else None
-        )
-        if not location or locations != {location}:
-            raise Problem(
-                422,
-                "RUNTIME_LOCATION_MISMATCH",
-                "Selected Runtimes must match requested execution location",
-            )
-        environment = self.version(data["environmentVersionId"])
-        if environment.kind != "ENVIRONMENT":
-            raise Problem(422, "ENVIRONMENT_REQUIRED", "Selected published Environment is required")
-        return _RunDispatch(
-            [row.business_id for row in selected],
-            location,
-            environment.business_id,
-            environment.resource_id,
-            environment.document_json["document"],
-        )
+        return self.selection.dispatch(data, selected)
 
     def _job(self, job_id: str) -> JobRow:
         job = (
@@ -162,29 +249,6 @@ class RunQueue:
         if job is None:
             raise Problem(404, "JOB_NOT_FOUND", "Job not found")
         return job
-
-    def _published_source(
-        self, version: ResourceVersionRow
-    ) -> tuple[JobRow, dict[str, Any], dict[str, Any], ValidationReceiptRow]:
-        validation, receipt = published_validation_receipt(self.alias, version)
-        source = json.loads(self._artifact(validation.snapshot_hash).content)
-        if (
-            asset_source_hash(source) != source["sourceHash"]
-            or source["sourceHash"] != receipt.source_hash
-        ):
-            raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Published source identity differs")
-        bundle = json.loads(self._artifact(receipt.compiled_bundle_sha256).content)
-        if (
-            validate_schema("CompiledAssetBundle", bundle)
-            or bundle["sourceHash"] != source["sourceHash"]
-        ):
-            raise Problem(
-                409, "COMPILED_PROVENANCE_REQUIRED", "Compiled descriptor differs from source"
-            )
-        for file in bundle["files"]:
-            if self._artifact(file["sha256"]).size_bytes != file["sizeBytes"]:
-                raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Compiled bytes differ")
-        return validation, source, bundle, receipt
 
     def _revalidation(
         self,
@@ -216,17 +280,14 @@ class RunQueue:
                 )
             return frozen_draft_matrix(
                 FrozenValidation(candidate.business_id, candidate.snapshot_hash),
-                json.loads(self._artifact(candidate.snapshot_hash).content),
+                json.loads(read_native_artifact(self.alias, self.workspace_id, candidate.snapshot_hash).content),
                 data,
             )
         ids = [data["suiteVersionId"]] if "suiteVersionId" in data else data["caseVersionIds"]
         selections = []
         for version_id in ids:
-            version = self.version(version_id)
-            if version.kind != ("SUITE" if "suiteVersionId" in data else "CASE"):
-                raise Problem(422, "INVALID_SELECTION", "Resource kind differs from selection")
-            validation, source, bundle, receipt = self._published_source(version)
-            root = next(asset for asset in source["assets"] if asset["versionId"] == version_id)
+            kind = "SUITE" if "suiteVersionId" in data else "CASE"
+            root, source, validation, bundle, receipt = self.selection.published(version_id, kind)
             frozen, compiled = self._revalidation(validation, source, bundle, receipt)
             selections.append((root, source, frozen, compiled))
         return _admit_matrix(selections, data, None)
@@ -345,28 +406,10 @@ class RunQueue:
             .values_list("business_id", flat=True)
         )
         matrix = []
-        for source, axes in entries:
-            document = source.assets[axes.case_id]["document"]
-            validate_initial_variables(
-                document.get("initialVariables", {}), data.get("variables", {})
+        for variant in self.selection.variants(entries, dispatch, data.get("variables", {})):
+            matrix.append(
+                self._enqueue(run, variant, variant.axes.case_id in published_ids, dispatch, data)
             )
-            for key_name in axes.roles:
-                identities = execution_identities(dispatch.environment, key_name, document)
-                adapters = freeze_native_identities(self.alias, self.workspace_id, identities)
-                validate_browser_sso_scope(dispatch.environment, adapters)
-                role = _RunRole(
-                    key_name, identities, adapters, uses_browser_sso(identities[0], adapters)
-                )
-                for browser in axes.browsers:
-                    if role.browser_sso and browser != "chromium":
-                        raise Problem(422, "SSO_SCOPE_UNAVAILABLE", "Browser SSO requires Chromium")
-                    for row in axes.rows:
-                        variant = _RunVariant(source, axes, role, browser, row)
-                        matrix.append(
-                            self._enqueue(
-                                run, variant, axes.case_id in published_ids, dispatch, data
-                            )
-                        )
         run.snapshot_hash = self._store(
             {"runId": run.business_id, "request": data, "matrix": matrix}
         )

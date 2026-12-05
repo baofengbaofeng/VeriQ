@@ -16,6 +16,8 @@ import { managedFileCredentials } from "./credentials/restricted-file.ts";
 import type { CredentialOptions } from "./credentials/profile.ts";
 import { installedCredentials } from "./credentials/host.ts";
 import { openTrace } from "./diagnostics/trace.ts";
+import { registerReportDiagnostics } from "./report-diagnostics/cli.ts";
+import { registerQualityEvidence } from "./quality/evidence-cli.ts";
 /**
  * The CLI validates the complete release inventory at the standalone role entry, and the credential mode is selected
  * only by trusted startup parameters; full inventory wiring at the source entry is still verified separately, and
@@ -36,11 +38,16 @@ import { WindowsAttemptJournal } from "./execution/windows-journal.ts";
 import { hostname } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { DeviceStore, RuntimeClient, RuntimeError } from "./agent/enrollment.ts";
+import { registerAgentConversation } from "./agent/cli.ts";
 import { doctor } from "./diagnostics/doctor.ts";
 import { diagnoseRelease } from "./diagnostics/release.ts";
 import { createDarwinDistribution } from "./execution/darwin-source.ts";
 import { darwinNative } from "./native/darwin.ts";
 import type { RuntimeDistribution } from "./distribution/runtime.ts";
+import { registerPlanPreview } from "./cli/plan-preview.ts";
+import { registerQuality } from "./quality/cli.ts";
+import { registerQualityDashboard } from "./quality/dashboard-cli.ts";
+import { registerRequirements } from "./requirements/cli.ts";
 
 const logger = getLogger("veriq_cli");
 installDiagnosticConsole("veriq_cli.console");
@@ -207,6 +214,13 @@ async function startInstalledAgent(installed: NonNullable<Awaited<ReturnType<typ
 const controller = new AbortController();
 process.once("SIGINT", () => controller.abort());
 process.once("SIGTERM", () => controller.abort());
+registerRequirements(program, controller.signal);
+registerQuality(program, controller.signal);
+registerQualityDashboard(program, controller.signal);
+registerPlanPreview(program, controller.signal);
+registerReportDiagnostics(program, controller.signal);
+registerQualityEvidence(program, controller.signal);
+registerAgentConversation(program, controller.signal);
 program
     .command("trace")
     .description("Privileged local evidence viewer")

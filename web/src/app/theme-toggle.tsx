@@ -1,18 +1,12 @@
 /**
- * The theme toggle button is shared by the post-login header and the authentication pages. Clicking it switches the
- * root node's data-theme and color-scheme and tries to persist the choice to veriq.theme; when storage is blocked by
- * privacy settings, it still takes effect for the current page. The aria-label is fixed to "Dark mode", and
- * aria-pressed reflects the current dark state.
+ * The sidebar account menu and authentication pages share the theme preference. A change updates
+ * the document theme and color scheme and persists locally when storage is available.
  */
 
 import { useState } from "react";
 import { tx } from "../i18n/locale";
 import adminIcons from "../styles/admin-icons.svg?no-inline";
-/**
- * Theme toggle: in dark mode the button shows a sun icon meaning it can switch back to light, and in light mode it
- * shows a moon icon; toggling does not remount forms or routes.
- */
-export function ThemeToggle() {
+export function useThemePreference() {
     const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
     function toggle() {
         const next = dark ? "light" : "dark";
@@ -26,6 +20,11 @@ export function ThemeToggle() {
             // current page, and the app keeps responding to further toggles.
         }
     }
+    return { dark, toggle };
+}
+
+export function ThemeToggle() {
+    const { dark, toggle } = useThemePreference();
     return (
         <button
             type="button"

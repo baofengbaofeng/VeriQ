@@ -16,7 +16,17 @@ from srv.accounts.auth.authorization import Permission, WorkspaceScope
 from srv.accounts.models import EmployeeRow
 from srv.agent.models import AgentHistoryTurnRow
 from srv.agent.services import agent_model_turn_orm
+from srv.agent.services.agent_attachments import ATTACHMENT_PROMPT
 from srv.agent.services.agent_confirmation_orm import AgentConfirmation
+from srv.agent.services.agent_domains import (
+    Domain,
+    REPOSITORY_TOOL,
+    domain_context,
+    domain_system,
+    domain_tools,
+    requests_repository_evidence,
+    route_domains,
+)
 from srv.agent.services.agent_turn_queries_orm import expire_turn
 from srv.operations.audit_context import audit_actor
 from srv.workspaces.services.access_orm import authorize_workspace_member
@@ -124,15 +134,6 @@ def _tool_catalog() -> dict[str, AgentTool]:
 
 
 @cache
-def _agent_tools() -> list[dict[str, Any]]:
-    """Expose registered versioned tools to both provider protocols from the same catalog.
-
-    Calls look up handlers by the same name.
-    """
-    return [tool.advertised() for tool in _tool_catalog().values()]
-
-
-@cache
 def _model_call_errors() -> tuple[type[Exception], ...]:
     """Run the provider SDK's first load in a worker thread.
 
@@ -158,6 +159,8 @@ class ConversationalAgent:
         refresh_identity: Callable[[], Awaitable[None]] | None = None,
         *,
         native_identity: Callable[[str], EmployeeRow],
+        mcp_origin: bool = False,
+        web_confirmation: bool = False,
     ):
         """Reconfirm the current identity for every persistence transaction using request-bound checks.
 
@@ -167,6 +170,8 @@ class ConversationalAgent:
         self.settings = settings
         self.refresh_identity = refresh_identity
         self.native_identity = native_identity
+        self.mcp_origin = mcp_origin
+        self.web_confirmation = web_confirmation
 
     async def _admit_model(
         self,
@@ -175,6 +180,7 @@ class ConversationalAgent:
         req: dict[str, Any],
         tools: list[dict[str, Any]] | None = None,
         max_rounds: int = 1,
+        system: str = SYSTEM,
     ) -> TurnReservation | dict[str, Any]:
         """Refresh the external OAuth identity outside the transaction.
 
@@ -193,9 +199,10 @@ class ConversationalAgent:
                 session_id,
                 req,
                 self.native_identity(alias),
-                SYSTEM,
+                system,
                 tools,
                 max_rounds,
+                mcp_origin=self.mcp_origin,
             ),
             lock_installation=True,
             read_committed=True,
@@ -250,6 +257,7 @@ class ConversationalAgent:
                     employee,
                     owner,
                     callbacks.append,
+                    self.web_confirmation,
                 )
             )
             return agent_model_turn_orm.visible_turn(alias, workspace, owner, turn)
@@ -288,6 +296,14 @@ class ConversationalAgent:
                     lambda: expire_turn(command.alias, command.owned, audit_actor()) is not None,
                 ),
             )
+        if not req.get("expectedProposalId") and any(
+            field in req for field in ("domain", "runId", "defectId")
+        ):
+
+            async def ignore(_event: str, _data: dict[str, Any]) -> None:
+                return
+
+            return await self.submit_stream(scope, session_id, req, ignore)
         return await self._submit_model(scope, session_id, req)
 
     async def _submit_model(
@@ -341,13 +357,32 @@ class ConversationalAgent:
         if actions or req.get("expectedProposalId"):
             return await self.submit(scope, session_id, req)
         max_rounds = 4
-        tools = _agent_tools()
-        admission = await self._admit_model(scope, session_id, req, tools, max_rounds)
+        domains = route_domains(req)
+        catalog = dict(_tool_catalog())
+        if not requests_repository_evidence(req["text"]):
+            catalog.pop(REPOSITORY_TOOL, None)
+        catalogs = [domain_tools(catalog, domain) for domain in domains]
+        tools = {name: tool for catalog in catalogs for name, tool in catalog.items()}
+        reserved_system = SYSTEM
+        for domain in domains:
+            reserved_system = domain_system(domain, reserved_system)
+        admission = await self._admit_model(
+            scope,
+            session_id,
+            req,
+            [tool.advertised() for tool in tools.values()],
+            max_rounds,
+            reserved_system,
+        )
         if isinstance(admission, dict):
             return admission
         gateway = ProviderGateway(admission.config, admission.key)
         key = admission.key
         context = admission.context
+        active_tools: dict[str, AgentTool] = {}
+        repository_revisions: dict[str, str] = {}
+        handoff: dict[str, Any] = {}
+        current_domain = Domain.GENERAL
         reasoning_summary = ""
         steps: list[dict[str, Any]] = []
         proposal: dict[str, Any] | None = None
@@ -414,7 +449,7 @@ class ConversationalAgent:
             step_id = str(uuid4())
             step_name = "unknown_tool"
             try:
-                tool = resolve_tool(_tool_catalog(), name)
+                tool = resolve_tool(active_tools, name)
                 step_name = tool.name
                 if not await publish(
                     "step", {"id": step_id, "name": step_name, "status": "RUNNING"}
@@ -423,14 +458,34 @@ class ConversationalAgent:
                 if tool.result_kind in PREVIEWS:
                     proposal = None
                 result = await self._run_tool(
-                    scope, session_id, tool, arguments, context, {key}, authorize_tool
+                    scope,
+                    session_id,
+                    tool,
+                    arguments,
+                    context,
+                    {key},
+                    authorize_tool,
+                    repository_revisions,
                 )
                 if tool.result_kind in PREVIEWS:
                     proposal = result
-                elif tool.result_kind == "run":
+                elif tool.result_kind in {"run", "run_diagnostics", "evidence"}:
                     related_run_id = result.get("runId")
-                    if name in {"get_run_report_v1", "diagnose_run_v1"}:
+                    if handoff.get("runId") not in (None, related_run_id):
+                        handoff.clear()
+                    if current_domain is not Domain.DEFECT_REPAIR and name in {
+                        "get_run_report_v1",
+                        "diagnose_run_v1",
+                    }:
                         report_projection = result
+                    for field in ("runId", "state", "outcome", "defectId", "total"):
+                        if isinstance(result.get(field), (str, int)):
+                            handoff[field] = result[field]
+                    if tool.result_kind == "run_diagnostics":
+                        handoff["diagnostics"] = {
+                            "kind": result["kind"],
+                            "items": result["items"][:5],
+                        }
                 elif tool.result_kind == "workspace_form":
                     workspace_capability = result["capability"]
                 summary = self._step_summary(tool.result_kind, result)
@@ -468,19 +523,72 @@ class ConversationalAgent:
 
         model_errors = await asyncio.to_thread(_model_call_errors)
 
+        async def routed_reply() -> ModelReply:
+            nonlocal active_tools, context, current_domain, report_projection
+            usage_in: int | None = 0
+            usage_out: int | None = 0
+            reply = ModelReply(None, 0, 0)
+            rounds = max_rounds // len(domains)
+            for index, (domain, catalog) in enumerate(zip(domains, catalogs, strict=True)):
+                current_domain = domain
+                final = index + 1 == len(domains)
+                active_tools = (
+                    catalog
+                    if final
+                    else {
+                        name: tool
+                        for name, tool in catalog.items()
+                        if tool.result_kind not in PREVIEWS
+                    }
+                )
+                context = domain_context(domain, admission.context, handoff)
+                prompt = domain_system(domain, SYSTEM)
+                if req.get("attachments") or req.get("requirementDocumentId"):
+                    prompt += ATTACHMENT_PROMPT
+                if not final:
+                    prompt += (
+                        "\nGather the requested facts with read-only tools for the next specialist."
+                    )
+                elif len(domains) > 1:
+                    report_projection = None
+                    prompt += "\nUse the verified handoff references to answer the full request."
+                draft = replace(
+                    admission.draft,
+                    context=domain_context(domain, admission.draft.context, handoff),
+                    system=prompt,
+                )
+
+                async def hold_text(_text: str) -> None:
+                    return
+
+                reply = await gateway.generate_agent_stream(
+                    draft,
+                    [tool.advertised() for tool in active_tools.values()],
+                    on_text if final else hold_text,
+                    on_thinking if final else None,
+                    execute,
+                    rounds,
+                    authorize_round=authorize_round,
+                    input_token_budget=admission.input_bound // len(domains),
+                )
+                usage_in = (
+                    usage_in + reply.input_tokens
+                    if usage_in is not None and reply.input_tokens is not None
+                    else None
+                )
+                usage_out = (
+                    usage_out + reply.output_tokens
+                    if usage_out is not None and reply.output_tokens is not None
+                    else None
+                )
+                if reply.error_code:
+                    break
+            return replace(reply, input_tokens=usage_in, output_tokens=usage_out)
+
         reply = None
         try:
             reply = await asyncio.wait_for(
-                gateway.generate_agent_stream(
-                    admission.draft,
-                    tools,
-                    on_text,
-                    on_thinking,
-                    execute,
-                    max_rounds,
-                    authorize_round=authorize_round,
-                    input_token_budget=admission.input_bound,
-                ),
+                routed_reply(),
                 timeout=AGENT_STREAM_TIMEOUT_SECONDS,
             )
         except model_errors:
@@ -552,6 +660,7 @@ class ConversationalAgent:
         context: dict[str, Any],
         protected: set[str],
         authorize_tool: Callable[[str], str | None],
+        repository_revisions: dict[str, str],
     ) -> dict[str, Any]:
         """Validate tool arguments defined by the catalog.
 
@@ -564,7 +673,7 @@ class ConversationalAgent:
             await self.refresh_identity()
         alias = orm_alias(self.db.settings)
 
-        def execute() -> dict[str, Any]:
+        def authorized_context() -> ToolExecution:
             employee = self.native_identity(alias)
             workspace = authorize_workspace_member(
                 alias, employee.business_id, scope.workspace_id, tool.permission, write=prepares
@@ -574,14 +683,39 @@ class ConversationalAgent:
             )
             if denied := authorize_tool(alias):
                 raise Problem(409, denied, "Conversation attempt is no longer authorized")
-            return tool.handler(
-                ToolExecution(alias, workspace, employee, context, self.settings, protected),
-                arguments,
-            )
+            return ToolExecution(alias, workspace, employee, context, self.settings, protected)
 
-        return await run_orm_transaction(
-            alias, execute, lock_installation=prepares, read_committed=True
+        result = await run_orm_transaction(
+            alias,
+            lambda: tool.handler(authorized_context(), arguments),
+            lock_installation=prepares,
+            read_committed=True,
         )
+        if tool.name != REPOSITORY_TOOL:
+            return result
+        from srv.quality.evidence_connections import repository_evidence, require_current_connection
+
+        connection = result["connection"]
+        evidence = await repository_evidence(
+            self.settings,
+            connection,
+            result["path"],
+            start_line=result["startLine"],
+            expected_commit=repository_revisions.get(connection.id),
+        )
+        if self.refresh_identity:
+            await self.refresh_identity()
+
+        def recheck() -> None:
+            authorized_context()
+            require_current_connection(alias, connection)
+
+        await run_orm_transaction(alias, recheck, read_committed=True)
+        repository_revisions.setdefault(connection.id, evidence["commit"])
+        protected_values = protected | ({connection.secret} if connection.secret else set())
+        clean = sanitize(evidence, protected_values)
+        assert isinstance(clean, dict)
+        return clean
 
     @staticmethod
     def _step_summary(result_kind: str, result: dict[str, Any]) -> str:

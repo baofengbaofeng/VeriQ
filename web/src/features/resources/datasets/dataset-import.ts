@@ -43,6 +43,40 @@ export type DatasetImportPlan = {
  * preventing callers from applying a partially successful result.
  */
 export type DatasetImportResult = { rows: DataRowV2[]; issues: DatasetImportIssue[]; plan?: DatasetImportPlan };
+
+export function datasetImportColumns(plan: DatasetImportPlan | undefined, fields: DatasetV2["fields"]) {
+    return plan?.columns ?? Object.entries(fields).map(([field, { type }]) => ({ header: field, field, type }));
+}
+
+/** Rename only the destination field. The candidate retains the file header, field type, and row metadata. */
+export function renameDatasetImportField(
+    result: DatasetImportResult,
+    existingFields: DatasetV2["fields"],
+    previous: string,
+    name: string,
+): DatasetImportResult | undefined {
+    if (result.issues.length || validateSchema("Key", name).length) return;
+    const fields = result.plan?.fields ?? existingFields;
+    const columns = datasetImportColumns(result.plan, fields);
+    if (!Object.hasOwn(fields, previous) || !columns.some(({ field }) => field === previous)) return;
+    if (previous === name) return result;
+    if (Object.hasOwn(fields, name)) return;
+    const rename = <Value>(entries: Record<string, Value>) =>
+        Object.fromEntries(Object.entries(entries).map(([key, value]) => [key === previous ? name : key, value]));
+    return {
+        rows: result.rows.map((row) =>
+            Object.hasOwn(row.values, previous) ? { ...row, values: rename(row.values) } : row,
+        ),
+        issues: [],
+        plan: {
+            rowKey: "key",
+            removedStarter: false,
+            ...result.plan,
+            fields: rename(fields),
+            columns: columns.map((column) => (column.field === previous ? { ...column, field: name } : column)),
+        },
+    };
+}
 type ImportCandidate = { rows: unknown; plan?: DatasetImportPlan };
 type ExcelCell = string | number | boolean | Date | { numberText: string } | null;
 type RecordLine<Cell = ExcelCell> = { line: number; cells: readonly Cell[] };

@@ -1,0 +1,68 @@
+:root {
+    --vq-text-size: 12px;
+    --vq-text-family: "Outfit", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: var(--vq-text-family);
+}
+
+body {
+    font-size: var(--vq-text-size);
+    text-size-adjust: 100%;
+}
+
+:where(
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6,
+    small,
+    big,
+    sub,
+    sup,
+    code,
+    kbd,
+    samp,
+    pre,
+    button,
+    input,
+    select,
+    textarea,
+    option,
+    optgroup
+),
+::file-selector-button {
+    font-family: inherit;
+    font-size: inherit;
+}
+
+/* The embedded viewer includes upstream text styles. Apply the interface typography to its chrome
+   while retaining icon fonts and the source and terminal fonts. The recording stays in its own frame. */
+:root[data-veriq-trace-viewer]
+    body
+    :where(
+        :not(svg, svg *, .codicon, .codicon *, .xterm, .xterm *, .CodeMirror, .CodeMirror *, .cm-editor, .cm-editor *)
+    ) {
+    font-family: var(--vq-text-family) !important;
+    font-size: var(--vq-text-size) !important;
+}
+
+:root[data-veriq-trace-viewer] body {
+    --vscode-focusBorder: transparent;
+    --vscode-list-activeSelectionBackground: var(--vscode-list-inactiveSelectionBackground);
+    --vscode-list-activeSelectionForeground: inherit;
+}
+
+:root[data-veriq-trace-viewer] :focus,
+:root[data-veriq-trace-viewer] :is(.tree-view-content, .list-view-content):focus .selected,
+:root[data-veriq-trace-viewer] .cm-wrapper:has(textarea:focus-visible) {
+    outline: none;
+}
+
+:root[data-veriq-trace-viewer] .snapshot-tab:focus .snapshot-toggle.toggled {
+    background: var(--gray);
+}
+
+:root[data-veriq-trace-viewer] .playback-scrubber:focus-visible .playback-thumb {
+    box-shadow: none;
+}

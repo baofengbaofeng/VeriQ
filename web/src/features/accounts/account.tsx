@@ -1,3 +1,5 @@
+import { TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { ActionDialog } from "../../components/ActionDialog";
 import { useCollectionPage } from "../../components/collection-page";
 /**
  * The account page shows the current account profile and session summary and supports revoking other sessions
@@ -7,14 +9,13 @@ import { useCollectionPage } from "../../components/collection-page";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { useState, useContext, useLayoutEffect, useRef, useMemo } from "react";
 import { Navigate } from "react-router-dom";
-import * as Dialog from "@radix-ui/react-dialog";
 import { accountApi, type AccountSessions } from "./adapters";
 import { ApiError } from "../../transport/api";
 import { Avatar, Button } from "../../components";
 import { Auth } from "./auth-context";
 import adminIcons from "../../styles/admin-icons.svg?no-inline";
 import { Notice, Field, useAction, values } from "../../components/ui";
-import { DataTable } from "../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { ConfirmDialog } from "../../i18n/locale-ui";
 import { FormDialog } from "../../components/FormDialog";
 import "./account-management.css";
@@ -149,7 +150,7 @@ export function Account() {
             </h1>
             <div className="vq-profile">
                 <section className="vq-profile-card vq-profile-summary">
-                    <Avatar name={user.displayName} size={80} fontSize={16} />
+                    <Avatar name={user.displayName} size={80} />
                     <div className="vq-profile-meta">
                         <h3>{user.displayName}</h3>
                         <p>{user.systemAdmin ? tx("System administrator") : tx("User")}</p>
@@ -254,21 +255,16 @@ export function Account() {
                         {sessionReadFailed && (
                             <div className="vq-account-session-read-error">
                                 <Notice error="Sessions could not be loaded." />
-                                <Button
-                                    size="compact"
-                                    tone="secondary"
-                                    onClick={() => void a.run(loadSessions)}
-                                    disabled={a.busy}
-                                >
+                                <Button tone="secondary" onClick={() => void a.run(loadSessions)} disabled={a.busy}>
                                     {tx("Retry sessions")}
                                 </Button>
                             </div>
                         )}
-                        {!sessions && !sessionReadFailed && <p role="status">{tx("Loading sessions…")}</p>}
-                        {sessions && (
-                            <div className="table-scroll">
-                                <table
-                                    className="vq-user-table vq-account-sessions-table"
+                        {(sessions || !sessionReadFailed) && (
+                            <TableViewport>
+                                <Table
+                                    appearance="standard"
+                                    className="vq-account-sessions-table"
                                     aria-label={tx("Active sessions")}
                                 >
                                     <thead>
@@ -278,21 +274,23 @@ export function Account() {
                                             <th scope="col">{tx("Recent activity")}</th>
                                             <th scope="col">{tx("Signed in")}</th>
                                             <th scope="col">{tx("Expires")}</th>
-                                            <th scope="col" className="vq-account-session-action">
-                                                <span className="vq-account-session-action-label">{tx("Actions")}</span>
-                                            </th>
+                                            <TableActionHeader scope="col" className="vq-account-session-action" />
                                         </tr>
                                     </thead>
-                                    <tbody>
+                                    <TableBody
+                                        columns={6}
+                                        loading={!sessions && !sessionReadFailed}
+                                        loadingLabel={tx("Loading sessions…")}
+                                    >
                                         {sessionTable.filteredCount === 0 && (
                                             <tr>
-                                                <td colSpan={6} className="vq-table-empty">
+                                                <TableStateCell colSpan={6}>
                                                     {tx(
                                                         sessionTable.search
                                                             ? "No matching sessions."
                                                             : "No active sessions.",
                                                     )}
-                                                </td>
+                                                </TableStateCell>
                                             </tr>
                                         )}
                                         {sessionTable.rows.map((session) => (
@@ -302,7 +300,7 @@ export function Account() {
                                                 <td>{sessionTime(session.lastActiveAt)}</td>
                                                 <td>{sessionTime(session.createdAt)}</td>
                                                 <td>{sessionTime(session.expiresAt)}</td>
-                                                <td className="vq-account-session-action">
+                                                <TableActionCell className="vq-account-session-action">
                                                     {session.current ? (
                                                         <button
                                                             type="button"
@@ -362,51 +360,36 @@ export function Account() {
                                                             </p>
                                                         </ConfirmDialog>
                                                     )}
-                                                </td>
+                                                </TableActionCell>
                                             </tr>
                                         ))}
-                                    </tbody>
-                                </table>
-                            </div>
+                                    </TableBody>
+                                </Table>
+                            </TableViewport>
                         )}
                     </DataTable>
-                    <Dialog.Root open={revokeOpen} onOpenChange={setRevokeOpen}>
-                        <Dialog.Portal>
-                            <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                            <Dialog.Content className="vq-dialog vq-workspace-dialog">
-                                <div className="vq-card-heading">
-                                    <Dialog.Title>{tx("Revoke all sessions and sign out")}</Dialog.Title>
-                                    <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                                        ×
-                                    </Dialog.Close>
-                                </div>
-                                <Dialog.Description className="vq-workspace-key-hint">
-                                    {tx("Revoke all sessions hint")}
-                                </Dialog.Description>
-                                <div className="vq-workspace-form-actions">
-                                    <Dialog.Close asChild>
-                                        <Button size="regular" tone="secondary">
-                                            {tx("Cancel")}
-                                        </Button>
-                                    </Dialog.Close>
-                                    <Button
-                                        size="regular"
-                                        tone="danger"
-                                        disabled={a.busy}
-                                        onClick={() =>
-                                            void a.submit(async () => {
-                                                await accountApi.revokeOwn();
-                                                setRevokeOpen(false);
-                                                await refresh();
-                                            })
-                                        }
-                                    >
-                                        {tx("Revoke all sessions and sign out")}
-                                    </Button>
-                                </div>
-                            </Dialog.Content>
-                        </Dialog.Portal>
-                    </Dialog.Root>
+                    <ActionDialog
+                        open={revokeOpen}
+                        onOpenChange={setRevokeOpen}
+                        title={tx("Revoke all sessions and sign out")}
+                        description={tx("Revoke all sessions hint")}
+                        action={
+                            <Button
+                                size="regular"
+                                tone="danger"
+                                disabled={a.busy}
+                                onClick={() =>
+                                    void a.submit(async () => {
+                                        await accountApi.revokeOwn();
+                                        setRevokeOpen(false);
+                                        await refresh();
+                                    })
+                                }
+                            >
+                                {tx("Revoke all sessions and sign out")}
+                            </Button>
+                        }
+                    />
                 </section>
                 <Notice error={a.error} />
             </div>

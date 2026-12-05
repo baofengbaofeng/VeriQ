@@ -65,7 +65,7 @@ test("browser navigation audit retains a lost receipt across reload and remains 
 
     // Only a real user closing the drawer writes the fixed operation through the host adapter. A scripted
     // click can still close the component but produces no audit event.
-    const openSheet = page.getByRole("button", { name: "Test Agent", exact: true });
+    const openSheet = page.getByRole("button", { name: "Open Agent window", exact: true });
     const closeSheet = page.getByRole("button", { name: "Close", exact: true });
     await openSheet.click();
     await closeSheet.evaluate((button: HTMLButtonElement) => button.click());

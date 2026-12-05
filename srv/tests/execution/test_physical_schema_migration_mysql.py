@@ -9,18 +9,40 @@ from django.db.migrations.recorder import MigrationRecorder
 import pytest
 
 from srv.migrations import bootstrap
+from srv.migrations.evidence_connections import (
+    EVIDENCE_CONNECTIONS_HEAD,
+    EVIDENCE_CONNECTIONS_NAME,
+    EVIDENCE_CONNECTIONS_PENDING,
+    WORKSPACE_EVIDENCE_CONNECTIONS,
+)
 from srv.migrations.mysql_initial import (
     APP_LABEL,
     INITIAL_NAME,
     INITIALIZING,
     initial_table_statements,
 )
+from srv.migrations.quality_evidence import (
+    QUALITY_EVIDENCE_HEAD,
+    QUALITY_EVIDENCE_NAME,
+    QUALITY_EVIDENCE_PENDING,
+    RUN_SYSTEM_LOGS,
+    WORKSPACE_EVIDENCE_SOURCES,
+)
+from srv.migrations.release_manifest import ADDITIONS, RELEASE_HISTORY
+from srv.migrations.requirement_documents import REQUIREMENTS_NAME, REQUIREMENTS_TABLE
 from srv.persistence.django_orm import orm_alias, run_orm_connection
-from srv.persistence.migrate import migrate
+from srv.persistence.migrate import (
+    _advance_addition,
+    _migrate_initial,
+    _migration_lock_name,
+    migrate,
+)
 from srv.persistence.schema_integrity import (
+    audited_rows,
     inspect_schema_integrity,
     installed_heads,
     packaged_heads,
+    recorder_rows,
 )
 
 
@@ -96,6 +118,203 @@ async def test_interrupted_django_initialization_resumes(
             assert cursor.fetchone() == (10000, packaged_heads()[0], "SYSTEM:DJANGO")
 
     await run_orm_connection(alias, verify_complete)
+
+
+@pytest.mark.parametrize("checkpoint", ["ddl", "recorder"])
+async def test_requirement_upgrade_resumes_and_preserves_existing_workspace(
+    migration_settings, monkeypatch, checkpoint
+):
+    """Retry additive DDL and recorder interruptions while preserving preexisting workspace rows."""
+    alias = orm_alias(migration_settings)
+
+    def previous_release() -> None:
+        connection = connections[alias]
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT DATABASE()")
+            lock = _migration_lock_name(cursor.fetchone()[0])
+            cursor.execute("SELECT GET_LOCK(%s, 2)", (lock,))
+            assert cursor.fetchone() == (1,)
+            try:
+                _migrate_initial(connection)
+            finally:
+                cursor.execute("SELECT RELEASE_LOCK(%s)", (lock,))
+                assert cursor.fetchone() == (1,)
+            cursor.execute(
+                "INSERT INTO veriq_workspaces (id, business_id, `key`) VALUES (18000, 'workspace', 'example')"
+            )
+            cursor.execute("ALTER TABLE veriq_workspaces AUTO_INCREMENT=19000")
+
+    await run_orm_connection(alias, previous_release)
+    real_execute = CursorWrapper.execute
+    real_record = MigrationRecorder.record_applied
+
+    def interrupt_ddl(cursor, sql, params=None):
+        result = real_execute(cursor, sql, params)
+        if sql.startswith(f"CREATE TABLE `{REQUIREMENTS_TABLE}`"):
+            raise RuntimeError("simulated requirement upgrade interruption")
+        return result
+
+    def interrupt_recorder(recorder, app, name):
+        real_record(recorder, app, name)
+        if (app, name) == (APP_LABEL, REQUIREMENTS_NAME):
+            raise RuntimeError("simulated requirement upgrade interruption")
+
+    with monkeypatch.context() as patch:
+        if checkpoint == "ddl":
+            patch.setattr(CursorWrapper, "execute", interrupt_ddl)
+        else:
+            patch.setattr(MigrationRecorder, "record_applied", interrupt_recorder)
+        with pytest.raises(RuntimeError, match="simulated requirement upgrade interruption"):
+            await migrate(migration_settings)
+
+    await migrate(migration_settings)
+
+    def verify() -> None:
+        connection = connections[alias]
+        assert installed_heads(connection) == packaged_heads()
+        assert not inspect_schema_integrity(connection)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id, business_id, `key` FROM veriq_workspaces")
+            assert cursor.fetchall() == ((18000, "workspace", "example"),)
+            cursor.execute(
+                "SELECT auto_increment FROM information_schema.tables WHERE table_schema=DATABASE() "
+                "AND table_name IN ('veriq_workspaces', 'veriq_requirement_documents') ORDER BY table_name"
+            )
+            assert cursor.fetchall() == ((10000,), (19000,))
+
+    await run_orm_connection(alias, verify)
+
+
+@pytest.mark.parametrize(
+    "release,checkpoint",
+    [
+        *(
+            ("quality", stage)
+            for stage in ("pending", "sources", "logs", "audit", "recorded", "cleanup")
+        ),
+        *(
+            ("connections", stage)
+            for stage in ("pending", "connections", "audit", "recorded", "cleanup")
+        ),
+    ],
+)
+async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
+    migration_settings, monkeypatch, release, checkpoint
+):
+    """Resume each interrupted evidence migration boundary on an independent maintenance connection."""
+    alias = orm_alias(migration_settings)
+    release_index = -2 if release == "quality" else -1
+    previous_tables = sum(len(addition.tables) for addition in ADDITIONS[:release_index])
+    name, head, pending = (
+        (QUALITY_EVIDENCE_NAME, QUALITY_EVIDENCE_HEAD, QUALITY_EVIDENCE_PENDING)
+        if release == "quality"
+        else (EVIDENCE_CONNECTIONS_NAME, EVIDENCE_CONNECTIONS_HEAD, EVIDENCE_CONNECTIONS_PENDING)
+    )
+
+    def previous_release() -> None:
+        connection = connections[alias]
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT DATABASE()")
+            lock = _migration_lock_name(cursor.fetchone()[0])
+            cursor.execute("SELECT GET_LOCK(%s, 2)", (lock,))
+            assert cursor.fetchone() == (1,)
+            try:
+                _migrate_initial(connection)
+                for _ in RELEASE_HISTORY[1:release_index]:
+                    assert _advance_addition(connection)
+                    assert _advance_addition(connection)
+                assert recorder_rows(cursor) == RELEASE_HISTORY[:release_index]
+            finally:
+                cursor.execute("SELECT RELEASE_LOCK(%s)", (lock,))
+                assert cursor.fetchone() == (1,)
+            cursor.execute(
+                "INSERT INTO veriq_workspaces (business_id, `key`) VALUES ('workspace','workspace')"
+            )
+            cursor.execute(
+                "INSERT INTO veriq_users (business_id,email) VALUES ('tester','tester@example.invalid')"
+            )
+            cursor.execute(
+                "INSERT INTO veriq_manual_executions "
+                "(id,business_id,workspace_id,assignee_id,title,steps_json,state,revision,request_hash) "
+                "VALUES (18000,'legacy','workspace','tester','Prior assignment',JSON_ARRAY(),'PENDING',1,'intent'),"
+                "(18999,'removed','workspace','tester','Removed assignment',JSON_ARRAY(),'PENDING',1,'other')"
+            )
+            cursor.execute("DELETE FROM veriq_manual_executions WHERE business_id='removed'")
+            if checkpoint == "audit":
+                cursor.execute("ALTER TABLE veriq_manual_executions AUTO_INCREMENT=19000")
+            issues = inspect_schema_integrity(connection, release_prefix=previous_tables)
+            assert not issues, issues
+
+    await run_orm_connection(alias, previous_release)
+    execute = CursorWrapper.execute
+    record_applied = MigrationRecorder.record_applied
+    record_unapplied = MigrationRecorder.record_unapplied
+
+    def interrupt_ddl_or_audit(cursor, sql, params=None):
+        result = execute(cursor, sql, params)
+        if (
+            (
+                checkpoint == "sources"
+                and sql.startswith(f"CREATE TABLE `{WORKSPACE_EVIDENCE_SOURCES}`")
+            )
+            or (checkpoint == "logs" and sql.startswith(f"CREATE TABLE `{RUN_SYSTEM_LOGS}`"))
+            or (
+                checkpoint == "connections"
+                and sql.startswith(f"CREATE TABLE `{WORKSPACE_EVIDENCE_CONNECTIONS}`")
+            )
+            or (checkpoint == "audit" and params and params[0] == head)
+        ):
+            raise RuntimeError("simulated quality evidence interruption")
+        return result
+
+    def interrupt_recorder(recorder, app, migration_name):
+        record_applied(recorder, app, migration_name)
+        if app == APP_LABEL and (
+            (checkpoint == "pending" and migration_name == pending)
+            or (checkpoint == "recorded" and migration_name == name)
+        ):
+            raise RuntimeError("simulated quality evidence interruption")
+
+    def interrupt_cleanup(recorder, app, name):
+        record_unapplied(recorder, app, name)
+        if (app, name) == (APP_LABEL, pending):
+            raise RuntimeError("simulated quality evidence interruption")
+
+    with monkeypatch.context() as patch:
+        if checkpoint == "cleanup":
+            patch.setattr(MigrationRecorder, "record_unapplied", interrupt_cleanup)
+        elif checkpoint in {"pending", "recorded"}:
+            patch.setattr(MigrationRecorder, "record_applied", interrupt_recorder)
+        else:
+            patch.setattr(CursorWrapper, "execute", interrupt_ddl_or_audit)
+        with pytest.raises(RuntimeError, match="simulated quality evidence interruption"):
+            await migrate(migration_settings)
+
+    await migrate(migration_settings)
+
+    def verify() -> None:
+        connection = connections[alias]
+        assert installed_heads(connection) == packaged_heads()
+        assert not inspect_schema_integrity(connection)
+        with connection.cursor() as cursor:
+            assert recorder_rows(cursor) == RELEASE_HISTORY
+            assert audited_rows(cursor) == ((packaged_heads()[0], 0),)
+            cursor.execute("SELECT id,business_id,title FROM veriq_manual_executions")
+            assert cursor.fetchall() == ((18000, "legacy", "Prior assignment"),)
+            cursor.execute("SET SESSION information_schema_stats_expiry=0")
+            cursor.execute(
+                "SELECT table_name,auto_increment FROM information_schema.tables WHERE table_schema=DATABASE() "
+                "AND table_name IN ('veriq_manual_executions',%s,%s,%s)",
+                [WORKSPACE_EVIDENCE_SOURCES, RUN_SYSTEM_LOGS, WORKSPACE_EVIDENCE_CONNECTIONS],
+            )
+            assert dict(cursor.fetchall()) == {
+                "veriq_manual_executions": 19000,
+                WORKSPACE_EVIDENCE_SOURCES: 10000,
+                RUN_SYSTEM_LOGS: 10000,
+                WORKSPACE_EVIDENCE_CONNECTIONS: 10000,
+            }
+
+    await run_orm_connection(alias, verify)
 
 
 async def test_exact_existing_table_without_initialization_marker_is_rejected(migration_settings):

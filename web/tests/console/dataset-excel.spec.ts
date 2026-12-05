@@ -115,48 +115,43 @@ test("previews and saves a typed Excel worksheet, rejecting a sparse workbook fi
     await format.getByRole("radio", { name: "Excel", exact: true }).check();
     await expect(importPanel.getByRole("textbox", { name: "Import text" })).toHaveCount(0);
     const file = importPanel.getByLabel("Import file", { exact: true });
-    const preview = importPanel.getByRole("button", { name: "Preview import" });
     const apply = importPanel.getByRole("button", { name: "Apply import" });
     await expect(file).toHaveAttribute("accept", /\.xlsx/u);
     await file.setInputFiles({ name: "legacy.xls", mimeType: "application/vnd.ms-excel", buffer: Buffer.from("xls") });
     await expect(importPanel.getByRole("alert")).toContainText("save it as .xlsx or export it as CSV");
-    await expect(preview).toBeDisabled();
+    await expect(apply).toBeDisabled();
     await file.setInputFiles(workbook(1_048_576, "8"));
-    await preview.click();
     await expect(editor.getByText(/EXCEL_RANGE_LIMIT/u)).toBeVisible();
     await expect(apply).toBeDisabled();
     await file.setInputFiles({ ...workbook(2, "8"), buffer: Buffer.from("not a workbook") });
-    await preview.click();
     await expect(editor.getByText(/INVALID_EXCEL/u)).toBeVisible();
     await expect(apply).toBeDisabled();
     const expandedWorkbook = workbook(2, "8", { bytes: 16 * 1024 * 1024, compressed: true });
     expect(expandedWorkbook.buffer.length).toBeLessThan(10 * 1024 * 1024);
     await file.setInputFiles(expandedWorkbook);
-    await preview.click();
     await expect(editor.getByText(/DATASET_SIZE_LIMIT/u)).toBeVisible();
     await expect(apply).toBeDisabled();
     const paddedWorkbook = workbook(2, "8", { bytes: 3 * 1024 * 1024 });
     expect(paddedWorkbook.buffer.length).toBeGreaterThan(2 * 1024 * 1024);
     await file.setInputFiles(paddedWorkbook);
-    await expect(preview).toBeEnabled();
+    await expect(apply).toBeEnabled();
     await expect(importPanel.getByRole("button", { name: "Choose import file" })).toHaveAccessibleDescription(
         ".xlsx file · up to 10 MiB",
     );
-    await preview.click();
-    await expect(editor.getByText(/Rows ready to apply.*1/u)).toBeVisible();
-    const mappings = editor.getByRole("table", { name: "Imported column mapping" });
-    await expect(mappings.getByRole("row", { name: /department department integer/u })).toBeVisible();
-    const mappingSearch = editor.getByRole("searchbox", { name: "Search column mappings" });
-    await expect(mappingSearch).toBeVisible();
-    await mappingSearch.fill("absent");
-    await expect(mappings.getByRole("columnheader")).toHaveCount(3);
-    await expect(mappings.getByText("No matching column mappings.")).toBeVisible();
+    const previewTable = importPanel.getByRole("table", { name: "Import preview" });
+    await expect(previewTable.getByRole("columnheader", { name: "department (integer)", exact: true })).toBeVisible();
+    await expect(
+        previewTable.getByRole("row", { name: /^\d+ reader/u }).locator("td:not(.vq-table-row-number)"),
+    ).toHaveText(["reader", "001\n  测试  ", "true", "8"]);
+    await importPanel.getByRole("combobox", { name: "Search row keys" }).fill("absent");
+    await expect(previewTable.locator("thead tr").last().getByRole("columnheader")).toHaveCount(4);
+    await expect(previewTable.getByText("No matching rows")).toBeVisible();
     await editor.getByRole("tab", { name: "Data (Form)", exact: true }).click();
     await expect(editor.getByRole("textbox", { name: "employee", exact: true })).toHaveValue("Original");
     await editor.getByRole("tab", { name: "Import", exact: true }).click();
-    await expect(importPanel.getByText(/Rows ready to apply.*1/u)).toBeVisible();
+    await expect(previewTable).toBeVisible();
     await apply.click();
-    await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes.");
+    await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes");
     await expect(importPanel).toBeVisible();
     await expect(importPanel.getByRole("button", { name: "Save draft", exact: true })).toBeFocused();
     expect((await saveDraft(page)).content).toEqual({
@@ -316,17 +311,16 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
     const guidanceText = "Paste CSV with headers or a JSON array of row objects. Up to 10 MiB.";
     const guidance = section.getByText(guidanceText, { exact: true });
     await expect(paste).toHaveAccessibleDescription(guidanceText);
-    await expect(guidance).toHaveCSS("font-size", "10px");
+    await expect(guidance).toHaveCSS("font-size", "12px");
     const [pasteBox, guidanceBox] = await Promise.all([paste.boundingBox(), guidance.boundingBox()]);
     if (!pasteBox || !guidanceBox) throw new Error("Expected the text area and visible import guidance");
     expect(guidanceBox.y + guidanceBox.height).toBeLessThanOrEqual(pasteBox.y);
     expect(pasteBox.height).toBeGreaterThanOrEqual(132);
     await expect(section.getByRole("button", { name: "Choose import file" })).toHaveCount(0);
     await paste.fill("key,parentKey\nmetadata_only,\n");
-    await section.getByRole("button", { name: "Preview import" }).click();
-    await expect(section.getByText(/Rows ready to apply.*1/u)).toBeVisible();
-    await expect(section.getByText("Row key uses column key.", { exact: true })).toBeVisible();
-    await expect(section.getByRole("table", { name: "Imported column mapping" })).toHaveCount(0);
+    const previewTable = section.getByRole("table", { name: "Import preview" });
+    await expect(previewTable.getByRole("columnheader")).toHaveText(["#", "key", "Row key"]);
+    await expect(previewTable.getByRole("cell", { name: "metadata_only", exact: true })).toBeVisible();
     await text.press("ArrowRight");
     await expect(csv).toBeChecked();
     await expect(section.getByRole("textbox", { name: "Import text" })).toHaveCount(0);
@@ -371,9 +365,8 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
     await dataTransfer.dispose();
     await expect(section.getByText("dropped.csv", { exact: true })).toBeVisible();
     await expect(section.getByRole("textbox", { name: "Import text" })).toHaveCount(0);
-    await section.getByRole("button", { name: "Preview import" }).click();
     await section.getByRole("button", { name: "Apply import" }).click();
-    await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes.");
+    await acknowledgeOperation(page, "Import applied to the draft. Save the draft to keep the changes");
     const saved = await saveDraft(page);
     expect(saved.content.document).toMatchObject({
         source: { rows: [{ key: "root", parentKey: null, order: 0, values: { title: "Dropped tree" } }] },

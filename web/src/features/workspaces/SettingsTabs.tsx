@@ -15,6 +15,7 @@ export const settingsTabs = [
     { id: "auth-credentials", label: "Authentication and credentials", icon: "account" },
     { id: "ai-providers", label: "AI providers", icon: "ai-settings" },
     { id: "role-policy", label: "Role permissions", icon: "admin" },
+    { id: "evidence-sources", label: "Evidence sources", icon: "table" },
 ] as const;
 /**
  * Accepts only route query values listed in the settings tab table; when an external link carries another value,
@@ -31,15 +32,20 @@ export function SettingsTabs({
     prefix,
     activate,
     canConfigurePermissions,
+    canManageEvidence,
 }: {
     selected: SettingsTab;
     prefix: string;
     activate: (tab: SettingsTab) => void;
     canConfigurePermissions: boolean;
+    canManageEvidence: boolean;
 }) {
     return (
         <SettingsTabList
-            tabs={visibleSettingsTabs(canConfigurePermissions).map((tab) => ({ ...tab, label: tx(tab.label) }))}
+            tabs={visibleSettingsTabs(canConfigurePermissions, canManageEvidence).map((tab) => ({
+                ...tab,
+                label: tx(tab.label),
+            }))}
             selected={selected}
             prefix={prefix}
             activate={activate}
@@ -49,5 +55,9 @@ export function SettingsTabs({
     );
 }
 
-export const visibleSettingsTabs = (canConfigurePermissions: boolean) =>
-    settingsTabs.filter((tab) => canConfigurePermissions || tab.id !== "role-policy");
+export const visibleSettingsTabs = (canConfigurePermissions: boolean, canManageEvidence: boolean) =>
+    settingsTabs.filter(
+        (tab) =>
+            (canConfigurePermissions || tab.id !== "role-policy") &&
+            (canManageEvidence || tab.id !== "evidence-sources"),
+    );

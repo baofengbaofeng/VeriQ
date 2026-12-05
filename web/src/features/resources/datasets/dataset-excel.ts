@@ -69,11 +69,10 @@ function checkSheetRange(xml: string) {
  * Reads only the first worksheet, preserving spaces and newlines in text, and converts parse exceptions into
  * separate preflight diagnostics so a corrupted file cannot overwrite the current data rows.
  */
-export async function readDatasetExcel(file: File, dataset: DatasetV2): Promise<DatasetImportResult> {
+export async function readDatasetExcel(buffer: ArrayBuffer, dataset: DatasetV2): Promise<DatasetImportResult> {
     try {
-        if (file.size > datasetImportLimit) throw new Error("DATASET_SIZE_LIMIT");
-        if (!/\.xlsx$/iu.test(file.name)) throw new Error("INVALID_EXCEL");
-        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (buffer.byteLength > datasetImportLimit) throw new Error("DATASET_SIZE_LIMIT");
+        const bytes = new Uint8Array(buffer);
         checkArchive(bytes);
         const cells = await readSheet(bytes, 1, {
             trim: false,

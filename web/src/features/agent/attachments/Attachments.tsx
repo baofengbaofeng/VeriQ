@@ -2,9 +2,12 @@
  * Files awaiting send exist only in the current session view, and their content is read into the submission body
  * within limits; saved turns render only the file metadata persisted by the server.
  */
-import { useEffect, useState } from "react";
-import { tx } from "../../../i18n/locale";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useDropzone } from "react-dropzone";
+import { Tooltip } from "../../../components/Tooltip";
+import { tx, useAppLocale } from "../../../i18n/locale";
 import type { AgentSchemas } from "../adapters";
+import { fileBase64 } from "../../../lib/file-base64";
 
 type Upload = NonNullable<AgentSchemas["AgentTurnSubmit"]["attachments"]>[number];
 type Metadata = NonNullable<AgentSchemas["AgentTurnDTO"]["attachments"]>[number];
@@ -23,9 +26,86 @@ const sizes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
  * The file picker accepts the same suffixes as the backend. The browser may miss textual MIME types, but actual
  * content is still checked by the server, which blocks sending on failure.
  */
-export const agentAttachmentAccept = Object.keys(fileTypes)
+const agentAttachmentAccept = Object.keys(fileTypes)
     .map((suffix) => `.${suffix}`)
     .join(",");
+
+const paperclipPath = "m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3 3 0 0 1 4 4l-8.5 8.5a1 1 0 0 1-1.5-1.5L16 7";
+// Preserve the space previously reserved for inline guidance when the footer can fit it beside the send controls.
+const inlineGuidanceWidth = 220;
+
+export function AgentAttachmentPicker({
+    disabled,
+    reattach,
+    onAdd,
+}: {
+    disabled: boolean;
+    reattach: boolean;
+    onAdd: (files: File[]) => void;
+}) {
+    useAppLocale();
+    const row = useRef<HTMLDivElement>(null);
+    const helpId = useId();
+    const [compact, setCompact] = useState(false);
+    useLayoutEffect(() => {
+        const element = row.current;
+        if (!element) return;
+        setCompact(element.getBoundingClientRect().width < inlineGuidanceWidth);
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry) setCompact(entry.contentRect.width < inlineGuidanceWidth);
+        });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, []);
+
+    const picker = useDropzone({
+        onDrop: (files) => {
+            onAdd(files);
+            picker.clearFiles();
+        },
+        disabled,
+        noDrag: true,
+        useFsAccessApi: false,
+    });
+    const guidance = tx(reattach ? "Reattach the original files to reuse them." : "Attachment upload guidance");
+    const showTooltip = compact && !reattach;
+    return (
+        <div ref={row} className="vq-agent-composer-attachments">
+            <input
+                {...picker.getInputProps({
+                    "aria-label": tx("Select attachments"),
+                    hidden: true,
+                    style: { display: "none" },
+                    accept: agentAttachmentAccept,
+                    disabled,
+                })}
+            />
+            <Tooltip content={showTooltip ? guidance : null} disableHoverableContent>
+                <button
+                    type="button"
+                    className="vq-agent-attach"
+                    disabled={disabled}
+                    aria-label={tx("Add attachments")}
+                    aria-describedby={helpId}
+                    onClick={picker.open}
+                >
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                        <path
+                            d={paperclipPath}
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
+                    </svg>
+                </button>
+            </Tooltip>
+            <p id={helpId} className={showTooltip ? "vq-visually-hidden" : "vq-agent-attachment-help"}>
+                {guidance}
+            </p>
+        </div>
+    );
+}
 
 /**
  * Staged attachments use local IDs to separate independent action areas; file name and size projections serve
@@ -71,13 +151,7 @@ export async function encodeAgentAttachments(
 ): Promise<Upload[]> {
     const encoded: Upload[] = [];
     for (const { file, name, mediaType } of attachments) {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        signal.throwIfAborted();
-        const parts: string[] = [];
-        for (let index = 0; index < bytes.length; index += 0x4000) {
-            parts.push(String.fromCharCode(...bytes.subarray(index, index + 0x4000)));
-        }
-        encoded.push({ name, mediaType, dataBase64: btoa(parts.join("")) });
+        encoded.push({ name, mediaType, dataBase64: await fileBase64(file, signal) });
     }
     return encoded;
 }

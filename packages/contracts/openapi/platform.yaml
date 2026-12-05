@@ -2864,6 +2864,1985 @@
                 }
             }
         },
+        "/api/v1/workspaces/{workspaceId}/quality/evidence-connections": {
+            "get": {
+                "operationId": "listEvidenceConnections",
+                "summary": "Page authorized evidence connections",
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 254
+                        }
+                    },
+                    {
+                        "name": "kind",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "enum": ["LOCAL", "ELK", "SSH", "GIT"]
+                        }
+                    },
+                    {
+                        "name": "group",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "enum": ["LOG"]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Workspace evidence connection",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EvidenceConnectionPageEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "operationId": "createEvidenceConnection",
+                "summary": "Create a workspace evidence connection",
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Workspace evidence connection",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EvidenceConnectionEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/EvidenceConnectionWrite"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/quality/evidence-connections/{connectionId}": {
+            "put": {
+                "operationId": "updateEvidenceConnection",
+                "summary": "Update the exact evidence connection revision",
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "connectionId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Workspace evidence connection",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EvidenceConnectionEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/EvidenceConnectionUpdate"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/quality/evidence-connections/{connectionId}/check": {
+            "post": {
+                "operationId": "checkEvidenceConnection",
+                "summary": "Test read access to an evidence connection",
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "connectionId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Workspace evidence connection",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EvidenceConnectionCheckEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CollectSystemLogsRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/quality/evidence-sources": {
+            "get": {
+                "operationId": "getEvidenceSources",
+                "summary": "Read approved workspace evidence configuration",
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Workspace configuration",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EvidenceSourcesEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "operationId": "updateEvidenceSources",
+                "summary": "Update the exact workspace evidence configuration revision",
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Saved configuration",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EvidenceSourcesEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/EvidenceSourcesWrite"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs": {
+            "get": {
+                "operationId": "listRunSystemLogs",
+                "summary": "Read retained correlated system logs for a Run",
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "runId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991,
+                            "default": 1
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "default": 25
+                        }
+                    },
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 254
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Retained log records",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SystemLogPageEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/runs/{runId}/system-logs/collect": {
+            "post": {
+                "operationId": "collectRunSystemLogs",
+                "summary": "Collect logs from the deployment-approved source",
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "runId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Collection result",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SystemLogCollectionEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CollectSystemLogsRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}/repair-context": {
+            "get": {
+                "operationId": "getDefectRepairContext",
+                "summary": "Read evidence and repair guidance for a defect",
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "defectId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Defect evidence context",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DefectRepairContextEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Stable domain error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/quality/dashboard": {
+            "get": {
+                "operationId": "getQualityDashboard",
+                "summary": "Read workspace quality metrics for a fixed UTC window",
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "days",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "enum": [7, 30, 90],
+                            "default": 30
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Workspace quality snapshot",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/QualityDashboardEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Unsupported time window",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Employee authentication required",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Workspace access denied",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Workspace not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/manual-tests": {
+            "get": {
+                "operationId": "listManualExecutions",
+                "tags": ["quality"],
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "default": 1
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "default": 25
+                        }
+                    },
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 254
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ManualExecutionPageEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "operationId": "assignManualExecution",
+                "tags": ["quality"],
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ManualExecutionCreate"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ManualExecutionEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}": {
+            "get": {
+                "operationId": "getManualExecution",
+                "tags": ["quality"],
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "executionId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ManualExecutionEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}/steps/{number}": {
+            "put": {
+                "operationId": "recordManualStep",
+                "tags": ["quality"],
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "executionId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "number",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ManualStepWrite"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ManualExecutionEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/manual-tests/{executionId}/complete": {
+            "post": {
+                "operationId": "completeManualExecution",
+                "tags": ["quality"],
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "executionId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ManualExecutionComplete"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ManualExecutionEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/test-defects": {
+            "get": {
+                "operationId": "listTestDefects",
+                "tags": ["quality"],
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "default": 1
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "default": 25
+                        }
+                    },
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 254
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TestDefectPageEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "operationId": "createTestDefect",
+                "tags": ["quality"],
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TestDefectCreate"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TestDefectEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}": {
+            "get": {
+                "operationId": "getTestDefect",
+                "tags": ["quality"],
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "defectId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TestDefectEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "operationId": "updateTestDefect",
+                "tags": ["quality"],
+                "security": [
+                    {
+                        "WebSession": [],
+                        "CsrfToken": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "defectId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TestDefectUpdate"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Success.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TestDefectEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/requirement-documents": {
+            "get": {
+                "operationId": "listRequirementDocuments",
+                "tags": ["resources"],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "default": 1 }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
+                    },
+                    { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 254 } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Page of immutable requirement document revisions.",
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": "#/components/schemas/RequirementDocumentPageEnvelope" }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "operationId": "importRequirementDocument",
+                "tags": ["resources"],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": { "schema": { "$ref": "#/components/schemas/RequirementDocumentImport" } }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Imported revision or original idempotent receipt.",
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": "#/components/schemas/RequirementDocumentEnvelope" }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}": {
+            "get": {
+                "operationId": "getRequirementDocument",
+                "tags": ["resources"],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "documentId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Exact source revision with location-preserving extracted content.",
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": "#/components/schemas/RequirementDocumentEnvelope" }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/requirement-documents/{documentId}/case-links": {
+            "get": {
+                "operationId": "listRequirementCaseLinks",
+                "tags": ["resources"],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "documentId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "default": 1 }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
+                    },
+                    { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 254 } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Case traceability and change impact for a requirement revision.",
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": "#/components/schemas/RequirementCaseLinkPageEnvelope" }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "operationId": "createRequirementCaseLink",
+                "tags": ["resources"],
+                "security": [{ "WebSession": [], "CsrfToken": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "documentId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": { "schema": { "$ref": "#/components/schemas/RequirementCaseLinkWrite" } }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "A verified requirement to case version relationship.",
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": "#/components/schemas/RequirementCaseLinkEnvelope" }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Stable error.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/workspaces/{workspaceId}/agent/sessions": {
             "get": {
                 "operationId": "listAgentSessions",
@@ -4856,6 +6835,102 @@
                 }
             }
         },
+        "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}/matrix-preview": {
+            "get": {
+                "operationId": "previewExecutionPlanMatrix",
+                "tags": ["workspaces"],
+                "description": "Read the frozen matrix of the specified active plan revision using current employee execution authorization. Compatible device IDs match registered capabilities. Variants keep frozen suite entry, role, browser, and data row order.",
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "planId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "revision",
+                        "in": "query",
+                        "required": true,
+                        "schema": { "type": "integer", "minimum": 1, "maximum": 2147483646 }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "default": 1 }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The requested page of the immutable matrix. Out-of-range pages return an empty items array.",
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": "#/components/schemas/ExecutionPlanMatrixPreviewEnvelope" }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid revision or page parameters.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "401": {
+                        "description": "Employee authentication required or a selected device authorization is inactive.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "403": {
+                        "description": "Current workspace execution authorization or device owner consent required.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "404": {
+                        "description": "The plan, a pinned resource, or a selected device was not found in the workspace.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "409": {
+                        "description": "The active revision or current frozen selection cannot be verified.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "413": {
+                        "description": "The frozen matrix exceeds 1000 variants.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "422": {
+                        "description": "The saved configuration fails an execution admission check.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "500": {
+                        "description": "The request could not be completed.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/workspaces/{workspaceId}/execution-plans/{planId}/trigger": {
             "post": {
                 "operationId": "triggerExecutionPlan",
@@ -6603,6 +8678,12 @@
                         "required": false,
                         "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
                     },
+                    {
+                        "name": "period",
+                        "in": "query",
+                        "required": false,
+                        "schema": { "$ref": "#/components/schemas/GenerationUsagePeriod" }
+                    },
                     { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } },
                     {
                         "name": "status",
@@ -6673,6 +8754,72 @@
                     }
                 },
                 "description": "Page and size select a stable ordered slice of the authorized, filtered results. Out-of-range pages return empty items and the actual total. Invalid pagination or filter values return 400."
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/ai/generations/usage": {
+            "get": {
+                "operationId": "getGenerationUsage",
+                "description": "Summarizes known cost and token usage for the same authorized and filtered generation history, independently of pagination.",
+                "tags": ["workspaces"],
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "period",
+                        "in": "query",
+                        "required": false,
+                        "schema": { "$ref": "#/components/schemas/GenerationUsagePeriod" }
+                    },
+                    { "name": "q", "in": "query", "required": false, "schema": { "type": "string", "maxLength": 254 } },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": ["RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "UTC usage buckets for the selected period.",
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": "#/components/schemas/GenerationUsageEnvelope" }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid filter.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "401": {
+                        "description": "Employee authentication required.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "403": {
+                        "description": "Workspace access denied.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "404": {
+                        "description": "Workspace not found.",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    }
+                }
             }
         },
         "/api/v1/workspaces/{workspaceId}/ai/generations/{generationId}": {
@@ -6955,6 +9102,142 @@
                         "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceRolePolicyWrite" } }
                     }
                 }
+            }
+        },
+        "/api/v1/workspaces/{workspaceId}/audit/options": {
+            "get": {
+                "operationId": "getWorkspaceAuditOptions",
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991,
+                            "default": 1
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "default": 25
+                        }
+                    },
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 254
+                        }
+                    },
+                    {
+                        "name": "field",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "enum": ["workspace", "actor"]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuditOptionsDTOEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "410": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Page distinct audit workspace or actor options in the currently authorized audit scope. Search by display name or identifier."
             }
         },
         "/api/v1/workspaces/{workspaceId}/audit": {
@@ -9604,6 +11887,132 @@
                         }
                     }
                 }
+            }
+        },
+        "/api/v1/admin/audit/options": {
+            "get": {
+                "operationId": "getSystemAuditOptions",
+                "security": [
+                    {
+                        "WebSession": []
+                    },
+                    {
+                        "EmployeeOAuth": ["veriq:employee"]
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991,
+                            "default": 1
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "default": 25
+                        }
+                    },
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 254
+                        }
+                    },
+                    {
+                        "name": "workspaceId",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "$ref": "#/components/schemas/Id"
+                        }
+                    },
+                    {
+                        "name": "field",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "enum": ["workspace", "actor"]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuditOptionsDTOEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorEnvelope"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Page distinct audit workspace or actor options in the currently authorized audit scope. Search by display name or identifier."
             }
         },
         "/api/v1/admin/audit": {
@@ -13535,6 +15944,87 @@
                 "summary": "Reuse or create a non-archived plan with an exact name and selection"
             }
         },
+        "/api/v1/workspaces/{workspaceId}/runs/{runId}/diagnostics": {
+            "get": {
+                "operationId": "listRunDiagnostics",
+                "summary": "List retained failure groups or retry recoveries for a run",
+                "security": [{ "WebSession": [] }, { "EmployeeOAuth": ["veriq:employee"] }],
+                "parameters": [
+                    {
+                        "name": "workspaceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "runId",
+                        "in": "path",
+                        "required": true,
+                        "schema": { "$ref": "#/components/schemas/Id" }
+                    },
+                    {
+                        "name": "kind",
+                        "in": "query",
+                        "schema": { "type": "string", "enum": ["FAILURE", "RETRY_RECOVERY"], "default": "FAILURE" }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "default": 1 }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
+                    },
+                    { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 254 } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Page of groups or recovery evidence",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/RunDiagnosticEnvelope" } }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid filter or page",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "401": {
+                        "description": "Employee authentication required",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "403": {
+                        "description": "Permission denied",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "404": {
+                        "description": "Run not found",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "409": {
+                        "description": "Report limit exceeded",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    },
+                    "410": {
+                        "description": "Report metadata expired",
+                        "content": {
+                            "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/workspaces/{workspaceId}/runs/{runId}/report/header": {
             "get": {
                 "operationId": "getRunReportHeader",
@@ -14495,6 +16985,211 @@
                 "required": ["data", "requestId"],
                 "additionalProperties": false
             },
+            "ManualExecutionCreate": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/ManualExecutionCreate"
+            },
+            "ManualStepWrite": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/ManualStepWrite"
+            },
+            "ManualExecutionComplete": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/ManualExecutionComplete"
+            },
+            "ManualExecutionDTO": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/ManualExecutionDTO"
+            },
+            "TestDefectCreate": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/TestDefectCreate"
+            },
+            "TestDefectUpdate": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/TestDefectUpdate"
+            },
+            "TestDefectDTO": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/TestDefectDTO"
+            },
+            "ManualExecutionEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/ManualExecutionDTO"
+                    },
+                    "requestId": {
+                        "$ref": "#/components/schemas/Id"
+                    }
+                },
+                "required": ["data", "requestId"],
+                "additionalProperties": false
+            },
+            "ManualExecutionPageEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "items": {
+                                "type": "array",
+                                "maxItems": 100,
+                                "items": {
+                                    "$ref": "#/components/schemas/ManualExecutionDTO"
+                                }
+                            },
+                            "page": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                            },
+                            "size": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100
+                            },
+                            "total": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "totalPages": {
+                                "type": "integer",
+                                "minimum": 0
+                            }
+                        },
+                        "required": ["items", "page", "size", "total", "totalPages"],
+                        "additionalProperties": false
+                    },
+                    "requestId": {
+                        "$ref": "#/components/schemas/Id"
+                    }
+                },
+                "required": ["data", "requestId"],
+                "additionalProperties": false
+            },
+            "TestDefectEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/TestDefectDTO"
+                    },
+                    "requestId": {
+                        "$ref": "#/components/schemas/Id"
+                    }
+                },
+                "required": ["data", "requestId"],
+                "additionalProperties": false
+            },
+            "TestDefectPageEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "items": {
+                                "type": "array",
+                                "maxItems": 100,
+                                "items": {
+                                    "$ref": "#/components/schemas/TestDefectDTO"
+                                }
+                            },
+                            "page": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                            },
+                            "size": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100
+                            },
+                            "total": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "totalPages": {
+                                "type": "integer",
+                                "minimum": 0
+                            }
+                        },
+                        "required": ["items", "page", "size", "total", "totalPages"],
+                        "additionalProperties": false
+                    },
+                    "requestId": {
+                        "$ref": "#/components/schemas/Id"
+                    }
+                },
+                "required": ["data", "requestId"],
+                "additionalProperties": false
+            },
+            "RequirementDocumentImport": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/RequirementDocumentImport"
+            },
+            "RequirementDocumentDTO": { "$ref": "../schemas/platform-v1.schema.json#/$defs/RequirementDocumentDTO" },
+            "RequirementCaseLinkWrite": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/RequirementCaseLinkWrite"
+            },
+            "RequirementCaseLinkDTO": { "$ref": "../schemas/platform-v1.schema.json#/$defs/RequirementCaseLinkDTO" },
+            "RequirementCaseLinkEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": { "$ref": "#/components/schemas/RequirementCaseLinkDTO" },
+                    "requestId": { "$ref": "#/components/schemas/Id" }
+                },
+                "required": ["data", "requestId"],
+                "additionalProperties": false
+            },
+            "RequirementCaseLinkPageEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "items": {
+                                "type": "array",
+                                "items": { "$ref": "#/components/schemas/RequirementCaseLinkDTO" },
+                                "maxItems": 100
+                            },
+                            "page": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                            "size": { "type": "integer", "minimum": 1, "maximum": 100 },
+                            "total": { "type": "integer", "minimum": 0 },
+                            "totalPages": { "type": "integer", "minimum": 0 }
+                        },
+                        "required": ["items", "page", "size", "total", "totalPages"],
+                        "additionalProperties": false
+                    },
+                    "requestId": { "$ref": "#/components/schemas/Id" }
+                },
+                "required": ["data", "requestId"],
+                "additionalProperties": false
+            },
+            "RequirementDocumentEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": { "$ref": "#/components/schemas/RequirementDocumentDTO" },
+                    "requestId": { "$ref": "#/components/schemas/Id" }
+                },
+                "required": ["data", "requestId"],
+                "additionalProperties": false
+            },
+            "RequirementDocumentPageEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "items": {
+                                "type": "array",
+                                "items": { "$ref": "#/components/schemas/RequirementDocumentDTO" },
+                                "maxItems": 100
+                            },
+                            "page": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                            "size": { "type": "integer", "minimum": 1, "maximum": 100 },
+                            "total": { "type": "integer", "minimum": 0 },
+                            "totalPages": { "type": "integer", "minimum": 0 }
+                        },
+                        "required": ["items", "page", "size", "total", "totalPages"],
+                        "additionalProperties": false
+                    },
+                    "requestId": { "$ref": "#/components/schemas/Id" }
+                },
+                "required": ["data", "requestId"],
+                "additionalProperties": false
+            },
             "AgentSessionDTOEnvelope": {
                 "type": "object",
                 "properties": {
@@ -14573,6 +17268,75 @@
                     "requestId": {
                         "$ref": "#/components/schemas/Id"
                     }
+                },
+                "required": ["data", "requestId"],
+                "additionalProperties": false
+            },
+            "ExecutionPlanMatrixVariant": {
+                "type": "object",
+                "properties": {
+                    "suiteEntryIndex": { "type": "integer", "minimum": 0 },
+                    "caseVersionId": { "$ref": "#/components/schemas/Id" },
+                    "datasetVersionId": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+                    "rowKey": { "type": ["string", "null"] },
+                    "roleKey": { "type": "string" },
+                    "browser": { "$ref": "#/components/schemas/Browser" },
+                    "compatibleRuntimeIds": {
+                        "type": "array",
+                        "items": { "$ref": "#/components/schemas/Id" },
+                        "maxItems": 20
+                    }
+                },
+                "required": [
+                    "suiteEntryIndex",
+                    "caseVersionId",
+                    "datasetVersionId",
+                    "rowKey",
+                    "roleKey",
+                    "browser",
+                    "compatibleRuntimeIds"
+                ],
+                "additionalProperties": false
+            },
+            "ExecutionPlanMatrixPreview": {
+                "type": "object",
+                "properties": {
+                    "planId": { "$ref": "#/components/schemas/Id" },
+                    "revision": { "type": "integer", "minimum": 1, "maximum": 2147483646 },
+                    "suiteVersionId": { "$ref": "#/components/schemas/Id" },
+                    "environmentVersionId": { "$ref": "#/components/schemas/Id" },
+                    "executionLocation": { "type": "string", "enum": ["MANAGED_CLOUD", "CONNECTED_LOCAL"] },
+                    "engineVersion": { "type": "string" },
+                    "items": {
+                        "type": "array",
+                        "items": { "$ref": "#/components/schemas/ExecutionPlanMatrixVariant" },
+                        "maxItems": 100
+                    },
+                    "page": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                    "size": { "type": "integer", "minimum": 1, "maximum": 100 },
+                    "total": { "type": "integer", "minimum": 0, "maximum": 1000 },
+                    "totalPages": { "type": "integer", "minimum": 0, "maximum": 1000 }
+                },
+                "required": [
+                    "planId",
+                    "revision",
+                    "suiteVersionId",
+                    "environmentVersionId",
+                    "executionLocation",
+                    "engineVersion",
+                    "items",
+                    "page",
+                    "size",
+                    "total",
+                    "totalPages"
+                ],
+                "additionalProperties": false
+            },
+            "ExecutionPlanMatrixPreviewEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": { "$ref": "#/components/schemas/ExecutionPlanMatrixPreview" },
+                    "requestId": { "$ref": "#/components/schemas/Id" }
                 },
                 "required": ["data", "requestId"],
                 "additionalProperties": false
@@ -15151,6 +17915,9 @@
                     "id": { "$ref": "#/components/schemas/Id" },
                     "providerId": { "$ref": "#/components/schemas/Id" },
                     "requestId": { "$ref": "#/components/schemas/Id" },
+                    "actorId": { "$ref": "#/components/schemas/Id" },
+                    "actorName": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "taskId": { "$ref": "#/components/schemas/Id" },
                     "createdAt": { "$ref": "#/components/schemas/Timestamp" },
                     "status": { "enum": ["RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"] },
                     "purpose": { "enum": ["CASE_DRAFT", "BOUNDARY_SUGGESTION", "FAILURE_ANALYSIS", "CONNECTION_TEST"] },
@@ -15180,6 +17947,38 @@
                     "reservedUsd",
                     "costState"
                 ],
+                "additionalProperties": false
+            },
+            "GenerationUsagePeriod": { "type": "string", "enum": ["ALL", "12M", "30D", "7D", "24H"] },
+            "GenerationUsagePoint": {
+                "type": "object",
+                "properties": {
+                    "at": { "$ref": "#/components/schemas/Timestamp" },
+                    "costUsd": { "type": "number", "minimum": 0 },
+                    "inputTokens": { "type": "integer", "minimum": 0 },
+                    "outputTokens": { "type": "integer", "minimum": 0 }
+                },
+                "required": ["at", "costUsd", "inputTokens", "outputTokens"],
+                "additionalProperties": false
+            },
+            "GenerationUsageEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "period": { "$ref": "#/components/schemas/GenerationUsagePeriod" },
+                            "points": {
+                                "type": "array",
+                                "items": { "$ref": "#/components/schemas/GenerationUsagePoint" }
+                            }
+                        },
+                        "required": ["period", "points"],
+                        "additionalProperties": false
+                    },
+                    "requestId": { "type": "string", "minLength": 1 }
+                },
+                "required": ["data", "requestId"],
                 "additionalProperties": false
             },
             "GenerationReview": {
@@ -17039,6 +19838,57 @@
                 "required": ["events", "accountId"],
                 "additionalProperties": false
             },
+            "AuditOptionsDTO": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "$ref": "#/components/schemas/Id"
+                                },
+                                "name": {
+                                    "type": ["string", "null"]
+                                }
+                            },
+                            "required": ["id", "name"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "page": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                    },
+                    "size": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                    },
+                    "total": {
+                        "type": "integer",
+                        "minimum": 0
+                    },
+                    "totalPages": {
+                        "type": "integer",
+                        "minimum": 0
+                    }
+                },
+                "required": ["items", "page", "size", "total", "totalPages"],
+                "additionalProperties": false
+            },
+            "AuditOptionsDTOEnvelope": {
+                "type": "object",
+                "properties": {
+                    "data": { "$ref": "#/components/schemas/AuditOptionsDTO" },
+                    "requestId": { "type": "string" }
+                },
+                "required": ["data", "requestId"],
+                "additionalProperties": false
+            },
             "ReportAuditDTO": {
                 "type": "object",
                 "properties": {
@@ -17049,7 +19899,9 @@
                             "properties": {
                                 "id": { "$ref": "#/components/schemas/Id" },
                                 "actorId": { "type": ["string", "null"] },
+                                "actorName": { "type": ["string", "null"] },
                                 "targetId": { "type": ["string", "null"] },
+                                "targetLabel": { "type": ["string", "null"] },
                                 "action": { "type": "string" },
                                 "createdAt": { "type": "string" },
                                 "source": {
@@ -17068,7 +19920,8 @@
                                     ]
                                 },
                                 "outcome": { "type": "string", "enum": ["success", "failure", "denied", "aborted"] },
-                                "workspaceId": { "type": ["string", "null"] }
+                                "workspaceId": { "type": ["string", "null"] },
+                                "workspaceName": { "type": ["string", "null"] }
                             },
                             "required": [
                                 "id",
@@ -17913,6 +20766,212 @@
                 },
                 "required": ["run", "gateAtExecution", "gateNow", "statistics", "finishedCaseCount"],
                 "additionalProperties": false
+            },
+            "EvidenceRepository": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceRepository"
+            },
+            "EvidenceLogSource": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceLogSource"
+            },
+            "EvidenceSourcesWrite": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceSourcesWrite"
+            },
+            "EvidenceSourcesDTO": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceSourcesDTO"
+            },
+            "SystemLogPageDTO": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/SystemLogPageDTO"
+            },
+            "CollectSystemLogsRequest": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/CollectSystemLogsRequest"
+            },
+            "SystemLogCollectionDTO": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/SystemLogCollectionDTO"
+            },
+            "EvidenceConnectionLocalSettings": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionLocalSettings"
+            },
+            "EvidenceConnectionElkSettings": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionElkSettings"
+            },
+            "EvidenceConnectionSshSettings": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionSshSettings"
+            },
+            "EvidenceConnectionGitSettings": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionGitSettings"
+            },
+            "EvidenceConnectionWrite": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionWrite"
+            },
+            "EvidenceConnectionUpdate": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionUpdate"
+            },
+            "EvidenceConnectionDTO": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionDTO"
+            },
+            "EvidenceConnectionPageDTO": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionPageDTO"
+            },
+            "EvidenceConnectionCheckDTO": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/EvidenceConnectionCheckDTO"
+            },
+            "EvidenceConnectionEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/EvidenceConnectionDTO"
+                    },
+                    "requestId": {
+                        "$ref": "#/components/schemas/Id"
+                    }
+                }
+            },
+            "EvidenceConnectionPageEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/EvidenceConnectionPageDTO"
+                    },
+                    "requestId": {
+                        "$ref": "#/components/schemas/Id"
+                    }
+                }
+            },
+            "EvidenceConnectionCheckEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/EvidenceConnectionCheckDTO"
+                    },
+                    "requestId": {
+                        "$ref": "#/components/schemas/Id"
+                    }
+                }
+            },
+            "DefectRepairContextDTO": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/DefectRepairContextDTO"
+            },
+            "EvidenceSourcesEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/EvidenceSourcesDTO"
+                    },
+                    "requestId": {
+                        "type": "string"
+                    }
+                }
+            },
+            "SystemLogPageEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/SystemLogPageDTO"
+                    },
+                    "requestId": {
+                        "type": "string"
+                    }
+                }
+            },
+            "SystemLogCollectionEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/SystemLogCollectionDTO"
+                    },
+                    "requestId": {
+                        "type": "string"
+                    }
+                }
+            },
+            "DefectRepairContextEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/DefectRepairContextDTO"
+                    },
+                    "requestId": {
+                        "type": "string"
+                    }
+                }
+            },
+            "QualityDashboardDTO": {
+                "$ref": "../schemas/platform-v1.schema.json#/$defs/QualityDashboardDTO"
+            },
+            "QualityDashboardEnvelope": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["data", "requestId"],
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/QualityDashboardDTO"
+                    },
+                    "requestId": {
+                        "type": "string"
+                    }
+                }
+            },
+            "RunDiagnosticEnvelope": {
+                "type": "object",
+                "required": ["data", "requestId"],
+                "additionalProperties": false,
+                "properties": {
+                    "data": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["items", "page", "size", "total", "totalPages"],
+                        "properties": {
+                            "items": {
+                                "type": "array",
+                                "items": { "$ref": "#/components/schemas/RunDiagnosticEntry" }
+                            },
+                            "page": { "type": "integer", "minimum": 1 },
+                            "size": { "type": "integer", "minimum": 1, "maximum": 100 },
+                            "total": { "type": "integer", "minimum": 0 },
+                            "totalPages": { "type": "integer", "minimum": 0 }
+                        }
+                    },
+                    "requestId": { "type": "string" }
+                }
+            },
+            "RunDiagnosticEntry": {
+                "oneOf": [
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["kind", "code", "occurrences"],
+                        "properties": {
+                            "kind": { "const": "FAILURE" },
+                            "code": { "type": "string", "maxLength": 100, "minLength": 1 },
+                            "occurrences": { "type": "integer", "minimum": 1 }
+                        }
+                    },
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["kind", "caseExecutionId", "firstOutcome", "attemptCount"],
+                        "properties": {
+                            "kind": { "const": "RETRY_RECOVERY" },
+                            "caseExecutionId": { "$ref": "#/components/schemas/Id" },
+                            "firstOutcome": { "type": "string", "enum": ["FAILED", "ERROR"] },
+                            "attemptCount": { "type": "integer", "minimum": 2 }
+                        }
+                    }
+                ]
             },
             "RunReportHeaderEnvelope": {
                 "type": "object",

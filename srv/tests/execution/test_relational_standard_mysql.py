@@ -5,7 +5,8 @@ Real relational constraints through official MySQL metadata.
 
 import re
 
-from django.db import connections
+import pytest
+from django.db import DatabaseError, connections
 
 from srv.migrations.mysql_initial import AUDITED_TABLE, RECORDER_TABLE
 from srv.persistence.django_orm import orm_alias, run_orm_connection
@@ -40,7 +41,7 @@ async def test_mysql_head_uses_the_relational_standard(migrated_settings):
             )
             tables = {name: (comment, sequence) for name, comment, sequence in cursor.fetchall()}
             assert tables.keys() == expected_tables() | {RECORDER_TABLE}
-            assert len(expected_tables()) == 84
+            assert len(expected_tables()) == 92
             for name in expected_tables():
                 comment, sequence = tables[name]
                 assert sequence == (
@@ -69,7 +70,7 @@ async def test_mysql_head_uses_the_relational_standard(migrated_settings):
                 "WHERE constraint_schema=DATABASE()"
             )
             constraints = cursor.fetchall()
-            assert len(constraints) == 136
+            assert len(constraints) == 152
             assert all(name.startswith("fk_") for (name,) in constraints)
             cursor.execute(
                 "SELECT trigger_name FROM information_schema.triggers WHERE trigger_schema=DATABASE()"
@@ -120,5 +121,71 @@ async def test_reapplying_current_head_preserves_rows_and_sequence(migrated_sett
                 "INSERT INTO veriq_users(business_id,email) VALUES ('new-user','new@example.test')"
             )
             assert cursor.lastrowid == 10000
+
+    await run_orm_connection(alias, verify)
+
+
+async def test_quality_evidence_tables_enforce_workspace_run_and_event_identity(migrated_settings):
+    """Verify defaults, source uniqueness and run-scoped deduplication through real MySQL constraints."""
+    alias = orm_alias(migrated_settings)
+
+    def verify() -> None:
+        with connections[alias].cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO veriq_workspaces (business_id, `key`) VALUES ('evidence','evidence'), ('other','other')"
+            )
+            cursor.execute(
+                "INSERT INTO veriq_workspace_evidence_sources (workspace_id) VALUES ('evidence')"
+            )
+            cursor.execute(
+                "SELECT id,revision,source_repository_url,source_repository_ref,knowledge_repository_url,"
+                "knowledge_repository_ref,log_source_key,deleted FROM veriq_workspace_evidence_sources"
+            )
+            assert cursor.fetchone() == (10000, 1, "", "", "", "", "", 0)
+            source = "INSERT INTO veriq_workspace_evidence_sources (workspace_id) VALUES (%s)"
+            with pytest.raises(DatabaseError) as duplicate:
+                cursor.execute(source, ["evidence"])
+            assert duplicate.value.args[0] == 1062
+            with pytest.raises(DatabaseError) as orphan:
+                cursor.execute(source, ["unknown"])
+            assert orphan.value.args[0] == 1452
+            with pytest.raises(DatabaseError) as invalid_revision:
+                cursor.execute("UPDATE veriq_workspace_evidence_sources SET revision=0")
+            assert invalid_revision.value.args[0] == 3819
+
+            cursor.execute(
+                "INSERT INTO veriq_users (business_id,email) VALUES ('worker','worker@example.invalid')"
+            )
+            cursor.execute(
+                "INSERT INTO veriq_artifacts (workspace_id,sha256) VALUES ('evidence','run-snapshot')"
+            )
+            cursor.execute(
+                "INSERT INTO veriq_runs (business_id,workspace_id,initiator_user_id,snapshot_hash) "
+                "VALUES ('run','evidence','worker','run-snapshot')"
+            )
+            log = (
+                "INSERT INTO veriq_run_system_logs (business_id,workspace_id,run_id,source_key,event_hash,"
+                "event_at,level,service,message) VALUES (%s,%s,%s,'collector',%s,"
+                "'2026-12-04 06:05:04.123456','INFO','api','redacted evidence')"
+            )
+            digest = "a" * 64
+            cursor.execute(log, ["first", "evidence", "run", digest])
+            assert cursor.lastrowid == 10000
+            with pytest.raises(DatabaseError) as repeated_event:
+                cursor.execute(log, ["replay", "evidence", "run", digest])
+            assert repeated_event.value.args[0] == 1062
+            with pytest.raises(DatabaseError) as cross_workspace:
+                cursor.execute(log, ["crossed", "other", "run", digest])
+            assert cross_workspace.value.args[0] == 1452
+            with pytest.raises(DatabaseError) as unknown_run:
+                cursor.execute(log, ["orphan", "evidence", "unknown", digest])
+            assert unknown_run.value.args[0] == 1452
+            with pytest.raises(DatabaseError) as invalid_digest:
+                cursor.execute(log, ["invalid", "evidence", "run", "short"])
+            assert invalid_digest.value.args[0] == 3819
+            cursor.execute(
+                "SELECT business_id, event_hash, message, deleted FROM veriq_run_system_logs"
+            )
+            assert cursor.fetchall() == (("first", digest, "redacted evidence", 0),)
 
     await run_orm_connection(alias, verify)

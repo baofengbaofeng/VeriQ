@@ -19,7 +19,8 @@ from test_auth import setup, login
 from test_workspace import workspace
 from test_lease_mysql import auth, claim_body, device
 from execution_fixture import plan_assets as plan_assets, plan_fixture as plan_fixture
-from srv.execution.models import AttemptRow, CaseExecutionRow, JobRow, RunRow
+from srv.execution.models import AttemptRow, CaseExecutionRow, ExecutionPlanRow, JobRow, RunRow
+from srv.core.validation import validate_api
 from srv.operations.models import AuditRow
 from srv.persistence.django_orm import database_utc, orm_alias, run_orm_transaction
 from srv.reports.models import ArtifactRow, OfflineAttemptRow
@@ -57,6 +58,51 @@ async def test_native_execution_plan_crud_preserves_scope_revision_and_resolutio
     assert (await c.request("DELETE", detail, json={"revision": 1})).status_code == 409
     assert (await c.request("DELETE", detail, json={"revision": 2})).status_code == 200
     assert (await c.get(detail)).json()["data"]["archived"] is True
+
+
+async def test_plan_matrix_preview_matches_enqueue_without_writing(site):
+    c, db, ws, runtime, plan = await plan_fixture(site)
+    root = f"/api/v1/workspaces/{ws}/execution-plans/{plan['id']}"
+    path = root + "/matrix-preview"
+    alias = orm_alias(db.settings)
+    original_jobs = await JobRow.objects.using(alias).filter(workspace_id=ws).acount()
+    original_artifacts = await ArtifactRow.objects.using(alias).filter(workspace_id=ws).acount()
+    response = await c.get(path, params={"revision": 1, "size": 1})
+    assert response.status_code == 200, response.text
+    validate_api("ExecutionPlanMatrixPreviewEnvelope", response.json())
+    result = response.json()["data"]
+    assert result["revision"] == plan["revision"]
+    assert result["suiteVersionId"] == plan["suiteVersionId"]
+    assert result["environmentVersionId"] == plan["environmentVersionId"]
+    assert (result["page"], result["size"], result["total"]) == (1, 1, 1)
+    assert result["items"][0]["compatibleRuntimeIds"] == [runtime["runnerId"]]
+    outside = await c.get(path, params={"revision": 1, "page": 3, "size": 1})
+    assert outside.json()["data"]["items"] == []
+    assert outside.json()["data"]["total"] == 1
+    assert (await c.get(path, params={"revision": 2})).json()["code"] == "PLAN_REVISION_CONFLICT"
+    assert (await c.get(path)).status_code == 400
+    assert (await c.get(path, params={"revision": 1, "size": 101})).status_code == 400
+    assert (await c.get(path, params={"revision": 1, "q": "reader"})).json()["code"] == "INVALID_FILTER"
+    foreign = await workspace(c, "foreign-preview")
+    assert (await c.get(path.replace(ws, foreign), params={"revision": 1})).status_code == 404
+    assert not await RunRow.objects.using(alias).filter(workspace_id=ws).aexists()
+    assert await JobRow.objects.using(alias).filter(workspace_id=ws).acount() == original_jobs
+    assert (
+        await ArtifactRow.objects.using(alias).filter(workspace_id=ws).acount()
+        == original_artifacts
+    )
+    saved = await ExecutionPlanRow.objects.using(alias).aget(business_id=plan["id"])
+    assert saved.next_sequence == 0
+
+    triggered = await c.post(root + "/trigger", json={}, headers={"Idempotency-Key": str(uuid4())})
+    assert triggered.status_code == 202, triggered.text
+    execution = await CaseExecutionRow.objects.using(alias).aget(
+        run_id=triggered.json()["data"]["runId"]
+    )
+    preview = result["items"][0]
+    assert {key: execution.provenance[key] for key in preview if key != "compatibleRuntimeIds"} == {
+        key: value for key, value in preview.items() if key != "compatibleRuntimeIds"
+    }
 
 
 async def test_native_resource_reads_and_metadata_keep_nested_scope(site):
@@ -735,6 +781,45 @@ async def test_native_historical_offline_report(site):
     download = await client.get(attempt + f"/artifacts/{upload_id}")
     assert download.status_code == 200 and len(download.content) == evidence["sizeBytes"]
     assert (await client.get(attempt + f"/artifacts/{unlisted_id}")).status_code == 404
+
+    def record_offline_retry():
+        attempts = OfflineAttemptRow.objects.using(alias).filter(
+            workspace_id=workspace_id, import_id=import_id
+        )
+        attempts.update(attempt_no=2)
+        OfflineAttemptRow.objects.using(alias).create(
+            business_id=str(uuid4()),
+            workspace_id=workspace_id,
+            import_id=import_id,
+            case_execution_id=case_id,
+            local_attempt_id=str(uuid4()),
+            attempt_no=1,
+            outcome="ERROR",
+            updated_by="SYSTEM:fixture",
+            facts={"errorCode": "UNRECOGNIZED_PRIVATE_VALUE"},
+            document={},
+        )
+        CaseExecutionRow.objects.using(alias).filter(
+            workspace_id=workspace_id, business_id=case_id
+        ).update(outcome_value="UNSTABLE")
+
+    await run_orm_transaction(alias, record_offline_retry)
+    cluster = await client.get(route + "/diagnostics")
+    recovered = await client.get(route + "/diagnostics", params={"kind": "RETRY_RECOVERY"})
+    assert cluster.status_code == recovered.status_code == 200, (cluster.text, recovered.text)
+    assert cluster.json()["data"]["items"] == [
+        {"kind": "FAILURE", "code": "ERROR", "occurrences": 1}
+    ]
+    assert recovered.json()["data"]["items"] == [
+        {
+            "kind": "RETRY_RECOVERY",
+            "caseExecutionId": case_id,
+            "firstOutcome": "ERROR",
+            "attemptCount": 2,
+        }
+    ]
+    denied = await client.get(route + "/diagnostics", headers={"Authorization": "Bearer invalid"})
+    assert denied.status_code == 401
 
 
 async def test_native_cancel_service_scope_rolls_back_with_notification(site, monkeypatch):

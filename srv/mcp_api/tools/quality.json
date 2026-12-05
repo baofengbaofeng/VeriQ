@@ -1,0 +1,226 @@
+[
+    {
+        "name": "get_quality_dashboard",
+        "operationId": "getQualityDashboard",
+        "mode": "query",
+        "contractVersion": 1,
+        "description": "Read the workspace quality snapshot and automated Run trend for 7, 30, or 90 UTC days.",
+        "inputs": ["workspaceId", "days"],
+        "outputFields": ["days", "startDay", "asOf", "runs", "manual", "defects", "requirements", "trend"]
+    },
+    {
+        "name": "list_manual_tests",
+        "operationId": "listManualExecutions",
+        "description": "Query manual test assignments in the authorized workspace.",
+        "mode": "query",
+        "inputs": [
+            "workspaceId",
+            "page",
+            "size",
+            "q"
+        ],
+        "outputFields": [
+            "items",
+            "page",
+            "size",
+            "total"
+        ],
+        "itemFields": [
+            "id",
+            "assigneeId",
+            "title",
+            "state",
+            "revision",
+            "createdAt",
+            "documentId",
+            "caseVersionId",
+            "retestOfId"
+        ]
+    },
+    {
+        "name": "get_manual_test",
+        "operationId": "getManualExecution",
+        "description": "Read the frozen steps and recorded observations for a manual test.",
+        "mode": "query",
+        "inputs": [
+            "workspaceId",
+            "executionId"
+        ],
+        "outputFields": [
+            "id",
+            "assigneeId",
+            "title",
+            "state",
+            "revision",
+            "createdAt",
+            "documentId",
+            "caseVersionId",
+            "retestOfId",
+            "steps"
+        ]
+    },
+    {
+        "name": "list_test_defects",
+        "operationId": "listTestDefects",
+        "description": "Query defects from manual or automated tests.",
+        "mode": "query",
+        "inputs": [
+            "workspaceId",
+            "page",
+            "size",
+            "q"
+        ],
+        "outputFields": [
+            "items",
+            "page",
+            "size",
+            "total"
+        ],
+        "itemFields": [
+            "id",
+            "title",
+            "description",
+            "issueKey",
+            "state",
+            "revision",
+            "createdAt",
+            "manualExecutionId",
+            "caseExecutionId",
+            "retestExecutionId",
+            "retestCaseExecutionId"
+        ]
+    },
+    {
+        "name": "get_test_defect",
+        "operationId": "getTestDefect",
+        "description": "Read a defect and its authorized source and retest identifiers.",
+        "mode": "query",
+        "inputs": [
+            "workspaceId",
+            "defectId"
+        ],
+        "outputFields": [
+            "id",
+            "title",
+            "description",
+            "issueKey",
+            "state",
+            "revision",
+            "createdAt",
+            "manualExecutionId",
+            "caseExecutionId",
+            "retestExecutionId",
+            "retestCaseExecutionId",
+            "runId"
+        ]
+    },
+    {
+        "name": "prepare_manual_assignment",
+        "operationId": "assignManualExecution",
+        "description": "Prepare a manual test assignment for employee approval.",
+        "mode": "approval",
+        "inputs": [
+            "workspaceId",
+            "clientRequestId",
+            "change"
+        ],
+        "outputFields": [
+            "operationId",
+            "action",
+            "status",
+            "expiresAt",
+            "summary",
+            "diff",
+            "referenceIds",
+            "approvalUrl"
+        ]
+    },
+    {
+        "name": "prepare_manual_step",
+        "operationId": "recordManualStep",
+        "description": "Prepare an assigned manual step observation for employee review.",
+        "mode": "approval",
+        "inputs": [
+            "workspaceId",
+            "clientRequestId",
+            "executionId",
+            "number",
+            "change"
+        ],
+        "outputFields": [
+            "operationId",
+            "action",
+            "status",
+            "expiresAt",
+            "summary",
+            "diff",
+            "referenceIds",
+            "approvalUrl"
+        ]
+    },
+    {
+        "name": "prepare_manual_completion",
+        "operationId": "completeManualExecution",
+        "description": "Prepare completion of a manual test from recorded observations.",
+        "mode": "approval",
+        "inputs": [
+            "workspaceId",
+            "clientRequestId",
+            "executionId",
+            "change"
+        ],
+        "outputFields": [
+            "operationId",
+            "action",
+            "status",
+            "expiresAt",
+            "summary",
+            "diff",
+            "referenceIds",
+            "approvalUrl"
+        ]
+    },
+    {
+        "name": "prepare_test_defect",
+        "operationId": "createTestDefect",
+        "description": "Prepare a defect attached to failed test evidence.",
+        "mode": "approval",
+        "inputs": [
+            "workspaceId",
+            "clientRequestId",
+            "change"
+        ],
+        "outputFields": [
+            "operationId",
+            "action",
+            "status",
+            "expiresAt",
+            "summary",
+            "diff",
+            "referenceIds",
+            "approvalUrl"
+        ]
+    },
+    {
+        "name": "prepare_test_defect_update",
+        "operationId": "updateTestDefect",
+        "description": "Prepare an update or a verified passing retest for a defect.",
+        "mode": "approval",
+        "inputs": [
+            "workspaceId",
+            "clientRequestId",
+            "defectId",
+            "change"
+        ],
+        "outputFields": [
+            "operationId",
+            "action",
+            "status",
+            "expiresAt",
+            "summary",
+            "diff",
+            "referenceIds",
+            "approvalUrl"
+        ]
+    }
+]

@@ -5,11 +5,13 @@
  * Non-full-width tiers can adjust width through a drag handle on the left edge.
  */
 
+import { DialogCloseButton, DialogSurface } from "@veriq/ui";
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import { tx, useAppLocale } from "../i18n/locale";
 import { useSheetDismissal } from "./sheet-interaction";
+import { useSheetLayout } from "./sheet-layout";
 import icons from "../styles/admin-icons.svg?no-inline";
 
 function SheetResizer({ content, onResize }: { content: HTMLDivElement; onResize: (width: number) => void }) {
@@ -53,12 +55,10 @@ function SheetResizer({ content, onResize }: { content: HTMLDivElement; onResize
                 panelRef={panel}
                 defaultSize={initialWidth}
                 groupResizeBehavior="preserve-pixel-size"
-                minSize="33.333333333%"
+                minSize={375}
                 onResize={({ inPixels }, _id, previous) => {
                     if (!previous || !dragged.current) return;
-                    const clamped = Math.min(inPixels, window.innerWidth * 0.8);
-                    onResize(clamped);
-                    if (clamped < inPixels) panel.current?.resize(clamped);
+                    onResize(inPixels);
                 }}
             />
         </Group>
@@ -67,7 +67,7 @@ function SheetResizer({ content, onResize }: { content: HTMLDivElement; onResize
 
 /**
  * The caller provides the initial width and accessible title; the right drawer switches between full width and
- * one-third width and clears this session's width adjustment on close.
+ * the narrow width and clears this session's width adjustment on close.
  * The body can use a render function to read the full-width state; when resizable is enabled, non-full-width tiers
  * provide a drag handle on the left edge.
  * The after-close callback is used to open subsequent result dialogs after focus is restored to the entry; a drawer
@@ -93,7 +93,7 @@ export function Sheet({
     onAfterClose?: () => void;
     headerAction?: ReactNode;
     children: ReactNode | ((fullWidth: boolean) => ReactNode);
-    size?: "default" | "wide" | "third" | "full";
+    size?: "default" | "wide" | "narrow" | "full";
     resizable?: boolean;
 }) {
     useAppLocale();
@@ -101,12 +101,13 @@ export function Sheet({
     const onDismiss = useSheetDismissal();
     const opener = useRef<HTMLElement | null>(null);
     const [content, setContent] = useState<HTMLDivElement | null>(null);
-    const [sizeOverride, setSizeOverride] = useState<"third" | "full">();
+    const [sizeOverride, setSizeOverride] = useState<"narrow" | "full">();
     const [width, setWidth] = useState<number | null>(null);
     const currentSize = sizeOverride ?? size;
     const fullWidth = currentSize === "full";
+    const push = useSheetLayout(open, content) && !fullWidth;
     const canResize = resizable && !fullWidth;
-    const sizeLabel = tx(fullWidth ? "One third width" : "Full width");
+    const sizeLabel = tx(fullWidth ? "Minimum width" : "Full width");
     useLayoutEffect(() => {
         // Save the entry only when the controlled state truly opens, earlier than the auto-focus inside the Portal; a
         // StrictMode replay must not overwrite the original node with a drawer control.
@@ -122,80 +123,69 @@ export function Sheet({
         wasOpen.current = open;
     }, [open]);
 
-    // The width range is computed from the styles together with the current viewport; when the window shrinks, an
-    // already dragged drawer stays within the viewport, and switching tiers continues to clear this adjustment.
-    const draggedWidth =
-        canResize && width !== null ? `clamp(var(--vq-sheet-min), ${width}px, var(--vq-sheet-max))` : undefined;
-
     return (
         <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
-            <DialogPrimitive.Portal>
-                <DialogPrimitive.Overlay className="vq-sheet-overlay" />
-                <DialogPrimitive.Content
-                    ref={setContent}
-                    onEscapeKeyDown={(event) => {
-                        if (event.isTrusted) onDismiss();
-                    }}
-                    onPointerDownOutside={(event) => {
-                        if (event.detail.originalEvent.isTrusted) onDismiss();
-                    }}
-                    className={currentSize === "default" ? "vq-sheet" : `vq-sheet vq-sheet-${currentSize}`}
-                    style={{ width: draggedWidth }}
-                    onCloseAutoFocus={(event) => {
-                        // The focus scope also simulates unmount in StrictMode; while still open, focus must not be
-                        // stolen, and an unmount across workspaces does not return to the old entry.
-                        event.preventDefault();
-                        if (wasOpen.current) return;
-                        const target = opener.current;
-                        opener.current = null;
-                        // A new form leaves the main area after submission, and the browser may have already returned
-                        // focus to the document when opening; in that case use the entry provided by the list.
-                        const destination =
-                            target?.isConnected && target !== document.body ? target : fallbackFocus?.current;
-                        destination?.focus({ preventScroll: true });
-                        onAfterClose?.();
-                    }}
-                >
-                    {canResize && content && <SheetResizer key={currentSize} content={content} onResize={setWidth} />}
-                    <div className="vq-sheet-header">
-                        <div className="vq-sheet-heading">
-                            <DialogPrimitive.Title className="vq-sheet-title">{title}</DialogPrimitive.Title>
-                            <button
-                                type="button"
-                                className="vq-sheet-size-toggle"
-                                aria-label={sizeLabel}
-                                title={sizeLabel}
-                                onClick={() => {
-                                    setWidth(null);
-                                    setSizeOverride(fullWidth ? "third" : "full");
-                                }}
-                            >
-                                <svg aria-hidden="true" width="16" height="16">
-                                    <use href={`${icons}#${fullWidth ? "minimize" : "maximize"}`} />
-                                </svg>
-                            </button>
-                            {headerAction}
-                        </div>
-                        <DialogPrimitive.Close
-                            className="vq-sheet-close"
-                            aria-label={tx("Close")}
-                            onClick={(event) => {
-                                if (event.isTrusted) onDismiss();
+            <DialogSurface
+                layout="sheet"
+                ref={setContent}
+                onEscapeKeyDown={(event) => {
+                    if (event.isTrusted) onDismiss();
+                }}
+                onPointerDownOutside={(event) => {
+                    if (event.detail.originalEvent.isTrusted) onDismiss();
+                }}
+                className={[currentSize !== "default" && `vq-sheet-${currentSize}`, push && "vq-sheet-push"]
+                    .filter(Boolean)
+                    .join(" ")}
+                overlayClassName={push ? "vq-sheet-push-overlay" : undefined}
+                style={{ width: canResize ? (width ?? undefined) : undefined }}
+                onCloseAutoFocus={(event) => {
+                    // The focus scope also simulates unmount in StrictMode; while still open, focus must not be
+                    // stolen, and an unmount across workspaces does not return to the old entry.
+                    event.preventDefault();
+                    if (wasOpen.current) return;
+                    const target = opener.current;
+                    opener.current = null;
+                    // A new form leaves the main area after submission, and the browser may have already returned
+                    // focus to the document when opening; in that case use the entry provided by the list.
+                    const destination =
+                        target?.isConnected && target !== document.body ? target : fallbackFocus?.current;
+                    destination?.focus({ preventScroll: true });
+                    onAfterClose?.();
+                }}
+            >
+                {canResize && content && <SheetResizer key={currentSize} content={content} onResize={setWidth} />}
+                <div className="vq-sheet-header">
+                    <div className="vq-sheet-heading">
+                        <DialogPrimitive.Title className="vq-sheet-title">{title}</DialogPrimitive.Title>
+                        <button
+                            type="button"
+                            className="vq-sheet-size-toggle"
+                            aria-label={sizeLabel}
+                            title={sizeLabel}
+                            onClick={() => {
+                                setWidth(null);
+                                setSizeOverride(fullWidth ? "narrow" : "full");
                             }}
                         >
-                            ×
-                        </DialogPrimitive.Close>
+                            <svg aria-hidden="true" width="16" height="16">
+                                <use href={`${icons}#${fullWidth ? "minimize" : "maximize"}`} />
+                            </svg>
+                        </button>
+                        {headerAction}
                     </div>
-                    {description ? (
-                        <DialogPrimitive.Description className="vq-sheet-desc">
-                            {description}
-                        </DialogPrimitive.Description>
-                    ) : null}
-                    <div className="vq-sheet-body">
-                        {typeof children === "function" ? children(fullWidth) : children}
-                    </div>
-                </DialogPrimitive.Content>
-            </DialogPrimitive.Portal>
+                    <DialogCloseButton
+                        label={tx("Close")}
+                        onClick={(event) => {
+                            if (event.isTrusted) onDismiss();
+                        }}
+                    />
+                </div>
+                {description ? (
+                    <DialogPrimitive.Description className="vq-sheet-desc">{description}</DialogPrimitive.Description>
+                ) : null}
+                <div className="vq-sheet-body">{typeof children === "function" ? children(fullWidth) : children}</div>
+            </DialogSurface>
         </DialogPrimitive.Root>
     );
 }

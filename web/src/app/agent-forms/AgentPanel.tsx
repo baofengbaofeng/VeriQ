@@ -1,0 +1,198 @@
+/**
+ * The top bar anchors a floating conversation panel. Opening it does not create a session or request the model.
+ */
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Auth } from "../../features/accounts/auth-context";
+import { tx, useAppLocale } from "../../i18n/locale";
+import { Button, IconButton } from "../../components/Button";
+import { useSheetDismissal } from "../../components/sheet-interaction";
+import icons from "../../styles/admin-icons.svg?no-inline";
+import { CloudAiAdapter } from "../../features/ai/adapters";
+import { CloudReportAdapter } from "../../features/reports/adapters";
+import { useWorkspaceDirectory, WorkspaceStatus } from "../../features/workspaces/WorkspaceDirectory";
+import { useWorkspace } from "../../features/workspaces/WorkspaceContext";
+import { CloudAgentAdapter } from "../../features/agent/adapters";
+import type { AgentPanelResume } from "../../features/agent/AgentWorkspaceView";
+import { WebAgentFormHost } from "./WebAgentFormHost";
+import { WebAgentWorkspaceView } from "../../features/agent/WebAgentWorkspaceView";
+import { AgentModelControls } from "../../features/agent/ModelSettings";
+import type { AgentNotificationTarget } from "../../features/notifications/model";
+import { acknowledgeAgentReply } from "../../features/notifications/transport";
+import { AgentPanelResizeHandle } from "./AgentPanelResizeHandle";
+import "./agent-panel.css";
+
+const dockedAgent = "(min-width: 1920px)";
+
+export function AgentPanel({ target, clearTarget }: { target?: AgentNotificationTarget; clearTarget?: () => void }) {
+    useAppLocale();
+    const { user } = useContext(Auth);
+    const { workspace } = useWorkspaceDirectory();
+    const { selected, signal } = useWorkspace();
+    const onDismiss = useSheetDismissal();
+    const [open, setOpen] = useState(false);
+    const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+    const [height, setHeight] = useState<number>();
+    const trigger = useRef<HTMLButtonElement>(null);
+    const keepOutsideFocus = useRef(false);
+    const owner = user?.id;
+    const resume = useMemo<{ current: AgentPanelResume | undefined } | undefined>(
+        () => (owner && selected && !signal?.aborted ? { current: undefined } : undefined),
+        [owner, selected, signal],
+    );
+    const activeWorkspace = !target || workspace?.id === target.workspaceId ? workspace : undefined;
+    useEffect(() => {
+        if (target) setOpen(true);
+    }, [target]);
+    const adapters = useMemo(
+        () => ({
+            agent: new CloudAgentAdapter(selected),
+            providers: new CloudAiAdapter(selected),
+            reports: new CloudReportAdapter(selected),
+        }),
+        [selected],
+    );
+    if (!user) return null;
+    const title = tx("Test Agent");
+    const toggleLabel = tx(open ? "Close Agent window" : "Open Agent window");
+    const close = tx("Close");
+    function changeOpen(value: boolean) {
+        setOpen(value);
+        if (!value) {
+            if (resume) resume.current = undefined;
+            clearTarget?.();
+        }
+    }
+    function dismissOutside() {
+        keepOutsideFocus.current = true;
+        setOpen(false);
+        clearTarget?.();
+    }
+    return (
+        <Dialog.Root open={open} modal={false} onOpenChange={changeOpen}>
+            <Dialog.Trigger asChild>
+                <Button
+                    ref={trigger}
+                    tone="ghost"
+                    size="regular"
+                    className="vq-agent-toggle"
+                    onClick={(event) => {
+                        if (open && event.isTrusted) onDismiss();
+                    }}
+                >
+                    <svg aria-hidden="true" width="16" height="16">
+                        <use href={`${icons}#agent-assistant`} />
+                    </svg>
+                    {toggleLabel}
+                </Button>
+            </Dialog.Trigger>
+            <Dialog.Content
+                ref={setPanel}
+                className="vq-agent-panel"
+                style={{ blockSize: height }}
+                aria-describedby={undefined}
+                onInteractOutside={(event) => {
+                    const target = event.target;
+                    // Shared feedback opens in its own portal while an Agent action is still running.
+                    if (
+                        window.matchMedia(dockedAgent).matches ||
+                        (target instanceof Element && target.closest('[data-vq-dialog="feedback"]'))
+                    ) {
+                        event.preventDefault();
+                        return;
+                    }
+                    event.preventDefault();
+                    if (event.detail.originalEvent.type !== "focusin") {
+                        if (!(target instanceof Node && trigger.current?.contains(target))) dismissOutside();
+                        return;
+                    }
+                    if (!panel) return;
+                    // Closing a nested dialog can focus the page while Radix returns focus to its Agent trigger.
+                    requestAnimationFrame(() => {
+                        if (!panel.isConnected || window.matchMedia(dockedAgent).matches) return;
+                        const active = panel.ownerDocument.activeElement;
+                        if (
+                            !(active instanceof HTMLElement) ||
+                            panel.contains(active) ||
+                            active.closest("[data-vq-dialog]")
+                        ) {
+                            return;
+                        }
+                        dismissOutside();
+                    });
+                }}
+                onCloseAutoFocus={(event) => {
+                    if (keepOutsideFocus.current) {
+                        keepOutsideFocus.current = false;
+                        event.preventDefault();
+                    }
+                }}
+                onEscapeKeyDown={(event) => {
+                    if (event.isTrusted) onDismiss();
+                }}
+            >
+                <div className="vq-agent-panel-header">
+                    <Dialog.Title>{title}</Dialog.Title>
+                    {activeWorkspace && (
+                        <AgentModelControls
+                            workspace={activeWorkspace}
+                            owner={user.id}
+                            adapter={adapters.agent}
+                            providers={adapters.providers}
+                            signal={signal}
+                        />
+                    )}
+                    <div className="vq-agent-panel-actions">
+                        <Dialog.Close asChild>
+                            <IconButton
+                                tone="ghost"
+                                aria-label={close}
+                                title={close}
+                                onClick={(event) => {
+                                    if (event.isTrusted) onDismiss();
+                                }}
+                            >
+                                <svg aria-hidden="true" width="16" height="16">
+                                    <use href={`${icons}#close`} />
+                                </svg>
+                            </IconButton>
+                        </Dialog.Close>
+                    </div>
+                </div>
+                <div className="vq-agent-panel-body">
+                    <WorkspaceStatus />
+                    {activeWorkspace && (
+                        <WebAgentFormHost
+                            key={`${user.id}/${activeWorkspace.id}`}
+                            workspaceId={activeWorkspace.id}
+                            signal={signal}
+                        >
+                            {(launcher) => (
+                                <WebAgentWorkspaceView
+                                    workspace={activeWorkspace}
+                                    owner={user.id}
+                                    ownerName={user.displayName}
+                                    adapter={adapters.agent}
+                                    providers={adapters.providers}
+                                    reports={adapters.reports}
+                                    parentSignal={signal}
+                                    target={target}
+                                    resume={resume}
+                                    onReplyVisible={acknowledgeAgentReply}
+                                    formLauncher={launcher}
+                                    navigate={(runId) => (
+                                        <Link to={`/reports?workspaceId=${activeWorkspace.id}&runId=${runId}`}>
+                                            {tx("Open full report")}
+                                        </Link>
+                                    )}
+                                />
+                            )}
+                        </WebAgentFormHost>
+                    )}
+                </div>
+                {panel && <AgentPanelResizeHandle panel={panel} onResize={setHeight} />}
+            </Dialog.Content>
+        </Dialog.Root>
+    );
+}

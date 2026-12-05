@@ -47,7 +47,7 @@ async function mount() {
                     <AgentWorkspaceView
                         workspace={workspace}
                         owner={session.user.id}
-                        wide
+                        archivedFilter
                         adapter={new CloudAgentAdapter(workspaceId)}
                         providers={new CloudAiAdapter(workspaceId)}
                         reports={new CloudReportAdapter(workspaceId)}

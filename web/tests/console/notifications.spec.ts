@@ -1,12 +1,18 @@
 /**
- * Verify the top-bar notification read and handling flow through real accounts and workspace invitations,
+ * Verify the sidebar notification read and handling flow through real accounts and workspace invitations,
  * isolating browser accounts to observe recipient identity boundaries.
  */
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { editorScope } from "../editor-fixture";
 import { installed } from "../support/install-console";
-import { chooseLanguage } from "../support/console-controls";
+import { chooseLanguage, profileButton, setConsoleTheme } from "../support/console-controls";
+
+async function openNotifications(page: Page) {
+    await profileButton(page).press("Enter");
+    await page.getByRole("menuitem", { name: /^(Notifications|消息)$/ }).press("Enter");
+    await expect(page).toHaveURL(/\/notifications$/u);
+}
 
 // Invitation issuance responses carry short-lived credentials; acceptance observes only notification content
 // and membership, recording neither browser traffic nor images that contain credentials.
@@ -45,8 +51,7 @@ async function shellFixture(page: Page, workspaces: unknown[]) {
 const stamp = "2026-11-24T13:00:00Z";
 
 /**
- * Viewing and quick actions of the same notification share the right boundary; after switching language,
- * entering the notification list from the top bar can still find the original action in Chinese.
+ * The sidebar opens the localized list, where notification row actions share the same right edge.
  */
 test("notification actions appear in Chinese and align to the right", async ({ page }) => {
     await shellFixture(page, []);
@@ -91,21 +96,23 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     );
     await page.goto("/account");
     await chooseLanguage(page, "zh");
-    await page.getByRole("button", { name: "通知", exact: true }).click();
-    const popover = page.getByRole("dialog", { name: "通知", exact: true });
-    const invite = popover.getByRole("listitem").filter({ hasText: workspaceName });
-    const reply = popover.getByRole("listitem").filter({ hasText: sessionTitle });
-    const accept = invite.getByRole("button", { name: "接受邀请", exact: true });
-    const viewReply = reply.getByRole("button", { name: "查看", exact: true });
-    await expect(accept).toBeVisible();
-    const [action, time] = await Promise.all([accept.boundingBox(), invite.locator("time").boundingBox()]);
-    if (!action || !time) throw new Error("Notification actions and timestamp must be visible");
-    expect.soft(action.x + action.width).toBeCloseTo(time.x + time.width, 0);
-    await expect(invite.getByRole("button", { name: "查看", exact: true })).toBeVisible();
-    await expect(viewReply).toBeVisible();
-    expect(await viewReply.evaluate((node) => node.getBoundingClientRect().right)).toBeCloseTo(time.x + time.width, 0);
-    await popover.getByRole("link", { name: "查看全部通知", exact: true }).click();
-    const table = page.getByRole("table", { name: "通知", exact: true });
+    await openNotifications(page);
+    const table = page.getByRole("table", { name: "消息", exact: true });
+    await expect(page.getByRole("heading", { name: "消息", level: 1 })).toHaveCSS("clip", "rect(0px, 0px, 0px, 0px)");
+    const toolbar = page.locator(".vq-data-table-toolbar");
+    const reset = toolbar.getByRole("button", { name: "查看全部", exact: true });
+    const markAll = toolbar.getByRole("button", { name: "全部已读", exact: true });
+    await expect(markAll).toBeEnabled();
+    await expect(reset.locator("xpath=following-sibling::*[1]")).toHaveText("全部已读");
+    const [resetBox, markAllBox] = await Promise.all([reset.boundingBox(), markAll.boundingBox()]);
+    if (!resetBox || !markAllBox) throw new Error("Notification toolbar actions are missing");
+    expect(markAllBox.y).toBeCloseTo(resetBox.y, 0);
+    expect(markAllBox.x).toBeGreaterThanOrEqual(resetBox.x + resetBox.width);
+    const invitation = table.getByRole("row").filter({ hasText: workspaceName });
+    const invitationType = invitation.getByRole("link", { name: "工作区邀请", exact: true });
+    await expect(invitation.getByRole("cell").nth(1).getByRole("link")).toHaveText("工作区邀请");
+    await expect(invitationType).toHaveCSS("text-decoration-line", "underline");
+    await expect(invitation.getByRole("cell").nth(2)).toHaveText(/^【Invitation workspace】Inviter.*（待接受）$/u);
     await expect(table.getByRole("button", { name: "查看", exact: true })).toHaveCount(2);
     const tableReply = table.getByRole("row").filter({ hasText: sessionTitle });
     const tableActions = [
@@ -119,10 +126,11 @@ test("notification actions appear in Chinese and align to the right", async ({ p
 });
 
 /**
- * When the report ID changes the route stays the same, and closing the overlay must keep usable keyboard
- * focus; reopening the list within the notification list follows the same return behavior.
+ * The account item opens the list directly. Selecting it again on that route returns focus to the account entry.
  */
-test("same-page notification navigation restores focus to the bell", async ({ page }) => {
+test("the account item opens the notification list directly and restores focus on same-page selection", async ({
+    page,
+}) => {
     const workspace = { id: randomUUID(), name: "Notification workspace", key: "reports", role: "VIEWER" };
     await shellFixture(page, [workspace]);
     const row = {
@@ -159,22 +167,49 @@ test("same-page notification navigation restores focus to the bell", async ({ pa
         route.fulfill({ json: { data: { ...row, readAt: stamp } } }),
     );
     await page.goto(`/reports?workspaceId=${workspace.id}&runId=${randomUUID()}`);
-    const bell = page.getByRole("button", { name: "Notifications", exact: true });
-    const popover = page.getByRole("dialog", { name: "Notifications", exact: true });
-    await bell.press("Enter");
-    await popover.getByRole("button", { name: "View report", exact: true }).press("Enter");
-    await expect(page).toHaveURL(`/reports?workspaceId=${workspace.id}&runId=${row.runId}`);
-    await expect(bell).toBeFocused();
-    await page.goto("/notifications");
-    await bell.press("Enter");
-    await popover.getByRole("link", { name: "View all notifications", exact: true }).press("Enter");
-    await expect(popover).toBeHidden();
-    await expect(bell).toBeFocused();
+    const account = profileButton(page);
+    await openNotifications(page);
+    const table = page.getByRole("table", { name: "Notifications", exact: true });
+    await expect(table).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Notifications", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeFocused();
+    await openNotifications(page);
+    await expect(account).toBeFocused();
+    const report = table.getByRole("button", { name: "View report", exact: true });
+    await expect(report).toHaveText("");
+    await expect(report.locator("svg")).toBeVisible();
+    await expect(report).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const reportRow = table.getByRole("row").filter({ hasText: row.planName });
+    const destination = `/reports?workspaceId=${workspace.id}&runId=${row.runId}`;
+    const reportType = reportRow.getByRole("cell").nth(1).getByRole("link", { name: "Plan run finished" });
+    await expect(reportType).toHaveAttribute("href", destination);
+    const summary = reportRow.getByRole("cell").nth(2);
+    const englishSummary = "[Notification workspace] Earlier run (Passed)";
+    await expect(summary).toHaveText(englishSummary);
+    await expect(summary.getByTitle(englishSummary, { exact: true })).toBeVisible();
+    await expect(reportRow).toHaveCSS("height", "48px");
+
+    await setConsoleTheme(page, true);
+    await chooseLanguage(page, "zh");
+    const localizedTable = page.getByRole("table", { name: "消息", exact: true });
+    await expect(
+        localizedTable.getByText("【Notification workspace】Earlier run（通过）", { exact: true }),
+    ).toBeVisible();
+    const localizedReport = localizedTable.getByRole("button", {
+        name: "查看报告",
+        exact: true,
+    });
+    await expect(localizedReport).toHaveText("");
+    await expect(localizedReport).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const read = page.waitForRequest((request) => request.url().endsWith(`/notifications/${row.id}/read`));
+    await localizedReport.click();
+    expect((await read).method()).toBe("POST");
+    await expect(page).toHaveURL(destination);
 });
 
 /**
  * Simulate an invitation expiring naturally with no new events; state is re-read at the slow interval only
- * when the overlay is actually open and still contains a pending invitation.
+ * when the list is visible and still contains a pending invitation.
  */
 test("open inbox refreshes elapsed invitation expiry without background polling", async ({ page }) => {
     await shellFixture(page, []);
@@ -212,28 +247,25 @@ test("open inbox refreshes elapsed invitation expiry without background polling"
     });
     await page.clock.install();
     await page.goto("/account");
-    const bell = page.getByRole("button", { name: "Notifications", exact: true });
-    const popover = page.getByRole("dialog", { name: "Notifications", exact: true });
-    await bell.click();
-    await expect(popover.getByRole("button", { name: "Accept invitation", exact: true })).toBeVisible();
+    await openNotifications(page);
+    const table = page.getByRole("table", { name: "Notifications", exact: true });
+    const accept = table.getByRole("button", { name: "Accept invitation", exact: true });
+    await expect(accept).toBeVisible();
     expired = true;
     await page.clock.runFor(31_000);
-    await expect(popover.getByText("Expired", { exact: true })).toBeVisible();
-    await expect(popover.getByRole("button", { name: "Accept invitation", exact: true })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    expired = false;
-    await bell.click();
-    await expect(popover.getByRole("button", { name: "Accept invitation", exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(table.getByText(/\(Expired\)$/u)).toBeVisible();
+    await expect(accept).toHaveCount(0);
+
+    await profileButton(page).press("Enter");
+    await page.getByRole("menuitem", { name: "Account settings", exact: true }).press("Enter");
+    await expect(page).toHaveURL(/\/account$/u);
     const closed = lookups;
     await page.clock.runFor(61_000);
     expect(lookups).toBe(closed);
-    await page.goto("/notifications");
-    const table = page.getByRole("table", { name: "Notifications", exact: true });
-    await expect(table.getByRole("button", { name: "Accept invitation", exact: true })).toBeVisible();
-    expired = true;
-    await page.clock.runFor(31_000);
-    await expect(table.getByText("Expired", { exact: true })).toBeVisible();
+
+    expired = false;
+    await openNotifications(page);
+    await expect(accept).toBeVisible();
 });
 
 test("marking all as read keeps notices arriving behind the inbox watermark unread", async ({ page }) => {
@@ -274,15 +306,18 @@ test("marking all as read keeps notices arriving behind the inbox watermark unre
         return route.fulfill({ json: { data: { updated: 1 } } });
     });
     await page.goto("/account");
-    await page.getByRole("button", { name: "Notifications", exact: true }).click();
-    const popover = page.getByRole("dialog", { name: "Notifications", exact: true });
-    await expect(popover.getByText("Previously queued plan", { exact: true })).toBeVisible();
-    await expect(popover.getByRole("button", { name: "Mark all as read", exact: true })).toBeEnabled();
-    await popover.getByRole("button", { name: "Mark all as read", exact: true }).click();
+    await openNotifications(page);
+    const table = page.getByRole("table", { name: "Notifications", exact: true });
+    const markAll = page.getByRole("button", { name: "Mark all as read", exact: true });
+    await expect(table.getByText("[Inbox workspace] Previously queued plan", { exact: true })).toBeVisible();
+    await expect(markAll).toBeEnabled();
+    await markAll.click();
     const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     await result.getByRole("button", { name: "OK", exact: true }).click();
-    await expect(popover.getByText("New plan", { exact: true })).toBeVisible();
-    await expect(popover.getByRole("button", { name: "Mark all as read", exact: true })).toBeEnabled();
+    await expect(
+        table.getByRole("row").filter({ hasText: "New plan" }).getByText("Unread", { exact: true }),
+    ).toBeVisible();
+    await expect(markAll).toBeEnabled();
 });
 
 /**
@@ -363,11 +398,12 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
         return route.fulfill({ json: { data: { acknowledged: true } } });
     });
     await page.goto("/account");
-    await page.getByRole("button", { name: "Dark mode", exact: true }).click();
-    const bell = page.getByRole("button", { name: "Notifications", exact: true });
-    await bell.click();
-    const popover = page.getByRole("dialog", { name: "Notifications", exact: true });
-    await expect(popover.getByText("Earlier reply preview", { exact: true })).toBeVisible();
+    await setConsoleTheme(page, true);
+    await openNotifications(page);
+    const table = page.getByRole("table", { name: "Notifications", exact: true });
+    await expect(
+        table.getByText("[Target workspace] Private conversation: Earlier reply preview", { exact: true }),
+    ).toBeVisible();
     const selected = page.waitForRequest(
         (request) =>
             request.url().endsWith("/notifications/agent-seen") && request.postDataJSON()?.turnId === row.turnId,
@@ -375,7 +411,7 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
     // Keep document and reply rendering real, simulating only that the host window is not yet focused;
     // verify intersection results cannot send a displayed receipt in that state either.
     await page.evaluate(() => Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false }));
-    await popover.getByRole("button", { name: "Agent reply", exact: true }).click();
+    await table.getByRole("link", { name: "Agent reply", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Test Agent", exact: true });
     const target = drawer.locator("[tabindex='-1']").filter({ hasText: "Exact earlier reply" });
     await expect(target).toBeFocused();
@@ -423,32 +459,31 @@ test("workspace invitations support separate read and accept actions in the inbo
         await inbox.getByRole("textbox", { name: "Email" }).fill(email);
         await inbox.getByLabel("Password").fill(password);
         await inbox.getByRole("button", { name: "Sign in" }).click();
-        const bell = inbox.getByRole("button", { name: "Notifications", exact: true });
-        await expect(bell).toBeVisible();
+        const account = profileButton(inbox);
+        await expect(account).toBeVisible();
         const issueInvitation = () =>
             page.request.post(`/api/v1/workspaces/${workspaceId}/invitations`, {
                 headers,
                 data: { email, role: "VIEWER", sendEmail: false },
             });
         expect((await issueInvitation()).status()).toBe(201);
-        await bell.press("Enter");
-        const popover = inbox.getByRole("dialog", { name: "Notifications", exact: true });
-        await expect(popover.getByRole("button", { name: "Mark all as read", exact: true })).toBeEnabled();
-        await expect(popover.getByText(name, { exact: true })).toBeVisible();
-        await inbox.keyboard.press("Escape");
-        await expect(bell).toBeFocused();
+        await openNotifications(inbox);
+        const table = inbox.getByRole("table", { name: "Notifications", exact: true });
+        const invitation = table.getByRole("row").filter({ hasText: name });
+        const view = invitation.getByRole("button", { name: "View", exact: true });
+        await expect(inbox.getByRole("button", { name: "Mark all as read", exact: true })).toBeEnabled();
+        await expect(invitation).toBeVisible();
 
-        // Viewing only reads the current message and its read state; an invitation quick action still requires
-        // an explicit account trigger before it can obtain workspace member permissions.
-        await bell.click();
-        await popover.getByRole("button", { name: "View", exact: true }).click();
+        // Viewing the notification marks it as read. Acceptance requires an explicit action.
+        await view.click();
         await expect(inbox).toHaveURL(/\/notifications\?notificationId=/u);
         const detail = inbox.getByRole("region", { name: "Notification details", exact: true });
         await expect(detail.getByText(name, { exact: true })).toBeVisible();
-        await bell.press("Enter");
-        await popover.getByRole("button", { name: "View", exact: true }).press("Enter");
-        await expect(popover).toBeHidden();
-        await expect(bell).toBeFocused();
+        await openNotifications(inbox);
+        await expect(detail).toHaveCount(0);
+        await expect(account).toBeFocused();
+        await view.press("Enter");
+        await expect(detail).toBeVisible();
         const accept = detail.getByRole("button", { name: "Accept invitation", exact: true });
         await expect(accept).toBeEnabled();
         await expect(inbox.getByRole("button", { name: "Mark all as read", exact: true })).toBeDisabled();
@@ -459,7 +494,7 @@ test("workspace invitations support separate read and accept actions in the inbo
         expect((await inbox.request.get(`/api/v1/workspaces/${workspaceId}`)).status()).toBe(200);
 
         await chooseLanguage(inbox, "zh");
-        await expect(inbox.getByRole("heading", { name: "通知", exact: true })).toBeVisible();
+        await expect(inbox.getByRole("table", { name: "消息", exact: true })).toBeVisible();
         const localized = inbox.getByRole("region", { name: "通知详情", exact: true });
         await expect(localized.getByText("已接受", { exact: true })).toBeVisible();
 

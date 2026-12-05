@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { editorScope } from "../editor-fixture";
-import { chooseWorkspace } from "../support/console-controls";
+import { chooseLanguage, chooseWorkspace, setConsoleTheme } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -17,7 +17,7 @@ test.use({ viewport: { width: 1280, height: 800 } });
 async function expectBadge(badge: Locator, background: string) {
     await expect(badge).toBeVisible();
     await expect(badge).toHaveCSS("display", "inline-flex");
-    await expect(badge).toHaveCSS("border-radius", "999px");
+    await expect(badge).toHaveCSS("border-radius", "6px");
     await expect(badge).toHaveCSS("background-color", background);
     await expect.poll(() => badge.evaluate((element) => getComputedStyle(element, "::before").content)).toBe("none");
 }
@@ -27,7 +27,7 @@ async function expectBadge(badge: Locator, background: string) {
  * same status row still uses the corresponding theme's contrast colors.
  */
 async function enableDarkMode(page: Page) {
-    await page.getByRole("banner").getByRole("button", { name: "Dark mode", pressed: false }).click();
+    await setConsoleTheme(page, true);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 }
 
@@ -117,7 +117,7 @@ test("Workspace providers use enablement badges and a keyboard-accessible edit i
 test("Workspace invitation badges distinguish pending and revoked records", async ({ page }) => {
     await installed(page);
     const key = `invitation-badges-${randomUUID()}`;
-    const { workspaceId, headers } = await editorScope(page, key);
+    const { workspaceId, headers } = await editorScope(page, key, null);
     const email = `${key}@example.com`;
     const invite = await page.request.post(`/api/v1/workspaces/${workspaceId}/invitations`, {
         headers,
@@ -126,18 +126,25 @@ test("Workspace invitation badges distinguish pending and revoked records", asyn
     expect(invite.status()).toBe(201);
     await page.goto("/workspaces?tab=members");
     await chooseWorkspace(page, workspaceId);
+    await chooseLanguage(page, "zh");
+    await chooseLanguage(page, "en");
     const row = page.getByRole("row").filter({ hasText: email });
     const pending = row.getByText("Pending", { exact: true });
     await expectBadge(pending, "rgb(253, 242, 217)");
     const revoke = row.getByRole("button", { name: "Revoke invitation", exact: true });
     await expect(revoke).toHaveText("");
     await expect(revoke.locator("svg")).toBeVisible();
-    const actionsLabel = page
+    const actionsHeader = page
         .getByRole("table", { name: "Invitations", exact: true })
-        .locator(".vq-workspace-invitation-actions-label");
-    const [actionsLabelBox, revokeBox] = await Promise.all([actionsLabel.boundingBox(), revoke.boundingBox()]);
-    if (!actionsLabelBox || !revokeBox) throw new Error("Invitation action heading and button must be visible");
-    expect(Math.abs(actionsLabelBox.x - revokeBox.x)).toBeLessThanOrEqual(1);
+        .getByRole("columnheader", { name: "Actions", exact: true });
+    await expect(actionsHeader).toHaveText("");
+    const endPadding = await revoke.evaluate((element) => {
+        const cell = element.closest("td");
+        if (!cell) throw new Error("The invitation action must be in a table cell");
+        return cell.getBoundingClientRect().right - element.getBoundingClientRect().right;
+    });
+    expect(endPadding).toBeGreaterThanOrEqual(10);
+    await expect(row.locator(".vq-table-action-column")).toHaveCSS("text-align", "end");
     await expect(revoke).toHaveCSS("background-color", "rgb(253, 242, 217)");
     await enableDarkMode(page);
     await expectBadge(pending, "rgb(66, 51, 25)");
@@ -156,6 +163,13 @@ test("Workspace invitation badges distinguish pending and revoked records", asyn
     await revoke.click();
     const confirm = page.getByRole("dialog", { name: "Revoke invitation", exact: true });
     await expect(confirm).toContainText(email);
+    await expect(confirm).toHaveCSS("position", "fixed");
+    await expect(confirm).toHaveCSS("border-radius", "16px");
+    const modal = await confirm.boundingBox();
+    const viewport = page.viewportSize();
+    if (!modal || !viewport) throw new Error("Confirmation must be visible in the page viewport");
+    expect(Math.abs(modal.x + modal.width / 2 - viewport.width / 2)).toBeLessThanOrEqual(1);
+    expect(Math.abs(modal.y + modal.height / 2 - viewport.height / 2)).toBeLessThanOrEqual(1);
     expect(sent).toBe(0);
     await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirm).toBeHidden();
@@ -178,6 +192,6 @@ test("Workspace invitation badges distinguish pending and revoked records", asyn
     await result.getByRole("button", { name: "OK" }).click();
     const revoked = row.getByText("Revoked", { exact: true });
     await expectBadge(revoked, "rgb(56, 36, 39)");
-    await page.getByRole("banner").getByRole("button", { name: "Dark mode", pressed: true }).click();
+    await setConsoleTheme(page, false);
     await expectBadge(revoked, "rgb(255, 243, 240)");
 });

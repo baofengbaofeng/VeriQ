@@ -12,13 +12,14 @@ import { Tooltip } from "./Tooltip";
 /**
  * Establish an explicit label association using htmlFor and the control ID; when omitted, the native label wraps the
  * control. A short hint associates with a child control that can directly receive the attribute.
- * When longHint is passed, the full description opens by keyboard or pointer, and required shows a visual marker to
- * the left of the label text.
+ * When longHint is passed, the full description opens by keyboard or pointer, and required shows a marker to the
+ * left of the label text. Invalid fields highlight the existing hint.
  */
 export function Field({
     label,
     htmlFor,
     hint,
+    invalid,
     longHint,
     required,
     children,
@@ -26,6 +27,7 @@ export function Field({
     label: ReactNode;
     htmlFor?: string;
     hint?: string;
+    invalid?: boolean;
     longHint?: string;
     required?: boolean;
     children: ReactNode;
@@ -36,9 +38,16 @@ export function Field({
     let control = children;
     // Preserve validation or status descriptions the caller has already associated; the added short hint is announced
     // together with them as the control description and does not enter the accessible name.
-    if (shortHint && isValidElement<Pick<AriaAttributes, "aria-describedby">>(children) && children.type !== Fragment) {
+    if (
+        (shortHint || invalid) &&
+        isValidElement<Pick<AriaAttributes, "aria-describedby" | "aria-invalid">>(children) &&
+        children.type !== Fragment
+    ) {
         const describedBy = children.props["aria-describedby"];
-        control = cloneElement(children, { "aria-describedby": describedBy ? `${describedBy} ${hintId}` : hintId });
+        control = cloneElement(children, {
+            ...(shortHint ? { "aria-describedby": describedBy ? `${describedBy} ${hintId}` : hintId } : {}),
+            ...(invalid ? { "aria-invalid": true } : {}),
+        });
     }
     const caption = (
         <span className="vq-field-label">
@@ -51,7 +60,7 @@ export function Field({
         </span>
     );
     return (
-        <div className="vq-field">
+        <div className="vq-field" data-invalid={invalid ? "true" : undefined}>
             <label htmlFor={htmlFor} className={htmlFor ? undefined : "vq-field-implicit"}>
                 {caption}
                 {htmlFor ? null : control}

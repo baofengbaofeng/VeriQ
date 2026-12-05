@@ -8,8 +8,9 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 from typing import Any, TYPE_CHECKING
+from uuid import uuid4
 
-from srv.core.clock import stamp
+from srv.core.clock import now, stamp
 
 if TYPE_CHECKING:
     from srv.agent.models import AgentSessionRow
@@ -50,6 +51,37 @@ def update_automatic_title(row: AgentSessionRow, text: str) -> None:
 
 
 CONFIRMATION_SOURCE = "_proposalTurnId"
+MCP_CONFIRMATION_SOURCE = "_agentWebConfirmation"
+
+
+def new_private_session(
+    alias: str, workspace_id: str, employee_id: str, title: str | None, actor: str
+) -> AgentSessionRow:
+    """Create a session after the entry point has verified current workspace access."""
+    from srv.agent.models import AgentSessionRow
+
+    return AgentSessionRow.objects.using(alias).create(
+        business_id=str(uuid4()),
+        workspace_id=workspace_id,
+        user_id=employee_id,
+        title=title.strip() if title is not None else DEFAULT_SESSION_TITLE,
+        title_locked=title is not None,
+        created_at=now(),
+        archived=False,
+        created_by=actor,
+        updated_by=actor,
+    )
+
+
+def session_data(row: AgentSessionRow) -> dict[str, Any]:
+    """Project a private session through the existing client shape."""
+    return {
+        "id": row.business_id,
+        "workspaceId": row.workspace_id,
+        "title": row.title,
+        "createdAt": stamp(row.created_at),
+        "archived": row.archived,
+    }
 
 
 def receipt_dto(receipt: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -59,7 +91,13 @@ def receipt_dto(receipt: dict[str, Any] | None) -> dict[str, Any] | None:
     """
     if receipt is None:
         return None
-    return {key: value for key, value in receipt.items() if key != CONFIRMATION_SOURCE}
+    from srv.agent.services.agent_domains import ROUTING_SOURCE
+
+    return {
+        key: value
+        for key, value in receipt.items()
+        if key not in {CONFIRMATION_SOURCE, ROUTING_SOURCE, MCP_CONFIRMATION_SOURCE}
+    } or None
 
 
 def turn_payload(

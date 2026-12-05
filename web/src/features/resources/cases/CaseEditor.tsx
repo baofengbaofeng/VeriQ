@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { FormProvider, useForm, useFormContext } from "react-hook-form";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import type { CaseDslV1, StepV1, ObserverV1 } from "@veriq/contracts";
-import { Button } from "@veriq/ui";
+import { Button, Section } from "@veriq/ui";
 import {
     Field,
     JsonField,
@@ -206,14 +206,26 @@ export function CaseEditor({ versions, flow = false }: { versions: VersionOption
                 <TypeMap name="content.document.parameters" label={tx("流程参数声明 / Flow parameters")} />
             ) : (
                 <>
-                    <Field name="content.document.caseKey" label={tx("用例 key / Case key")} />
-                    <Field name="content.document.title" label={tx("标题 / Title")} />
-                    <Field
-                        name="content.document.kind"
-                        label={tx("读写类型 / Case kind")}
-                        options={["READ", "WRITE"]}
-                    />
-                    <Field name="content.document.roleKey" label={tx("业务角色 / Business role")} />
+                    <Section title={tx("Case settings")}>
+                        <div className="vq-fields">
+                            <Field
+                                name="content.document.caseKey"
+                                label={tx("用例 Key / Case key")}
+                                hint={tx("Use a stable key such as check_profile.")}
+                            />
+                            <Field name="content.document.title" label={tx("标题 / Title")} />
+                            <Field
+                                name="content.document.kind"
+                                label={tx("读写类型 / Case kind")}
+                                options={["READ", "WRITE"]}
+                            />
+                            <Field
+                                name="content.document.roleKey"
+                                label={tx("业务角色 / Business role")}
+                                hint={tx("Use a stable key such as reader.")}
+                            />
+                        </div>
+                    </Section>
                     <VersionField
                         name="content.document.catalogVersionId"
                         label={tx("元素目录版本 / Catalog version")}
@@ -389,7 +401,7 @@ function StepFields({
                 hint={
                     scope === "FLOW"
                         ? tx(
-                              "可填写调用方或流程内先前捕获的页面 key；实际调用时检查词法作用域。流程内部页" +
+                              "可填写调用方或流程内先前捕获的页面 Key；实际调用时检查词法作用域。流程内部页" +
                                   "面不会泄漏给调用方。 / Caller or preceding flow page ke" +
                                   "y; resolved in the calling case. Flow-local pages do not escape.",
                           )
@@ -405,7 +417,7 @@ function StepFields({
             )}
             {!recordingBindings &&
                 ["click", "check", "uncheck", "fill", "press", "selectOption", "upload"].includes(step.action) && (
-                    <Field name={`${path}.target`} label={tx("元素 key / Target")} />
+                    <Field name={`${path}.target`} label={tx("元素 Key / Target")} />
                 )}
             {["fill", "press"].includes(step.action) && (
                 <Field name={`${path}.value`} label={tx("值 / Value (bindings allowed)")} />
@@ -642,7 +654,7 @@ function ObserverFields({ path }: { path: string }) {
             )}
             {kind === "newPage" && (
                 <>
-                    <Field name={`${path}.pageKey`} label={tx("捕获页面 key / Captured page key")} />
+                    <Field name={`${path}.pageKey`} label={tx("捕获页面 Key / Captured page key")} />
                     <small>
                         {tx("显式词法作用域，无全局活动页切换 / Explicit lexical scope, no implicit active page.")}
                     </small>

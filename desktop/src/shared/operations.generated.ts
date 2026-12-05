@@ -206,6 +206,183 @@ export type CloudOperation =
           data: S["AgentSettingsWrite"];
       }
     | {
+          operation: "listEvidenceConnections";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "createEvidenceConnection";
+          params: {
+              workspaceId: string;
+          };
+          data: S["EvidenceConnectionWrite"];
+      }
+    | {
+          operation: "updateEvidenceConnection";
+          params: {
+              workspaceId: string;
+              connectionId: string;
+          };
+          data: S["EvidenceConnectionUpdate"];
+      }
+    | {
+          operation: "checkEvidenceConnection";
+          params: {
+              workspaceId: string;
+              connectionId: string;
+          };
+          data: S["CollectSystemLogsRequest"];
+      }
+    | {
+          operation: "getEvidenceSources";
+          params: {
+              workspaceId: string;
+          };
+      }
+    | {
+          operation: "updateEvidenceSources";
+          params: {
+              workspaceId: string;
+          };
+          data: S["EvidenceSourcesWrite"];
+      }
+    | {
+          operation: "listRunSystemLogs";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "collectRunSystemLogs";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+          data: S["CollectSystemLogsRequest"];
+      }
+    | {
+          operation: "getDefectRepairContext";
+          params: {
+              workspaceId: string;
+              defectId: string;
+          };
+      }
+    | {
+          operation: "getQualityDashboard";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "listManualExecutions";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "assignManualExecution";
+          params: {
+              workspaceId: string;
+          };
+          data: S["ManualExecutionCreate"];
+      }
+    | {
+          operation: "getManualExecution";
+          params: {
+              workspaceId: string;
+              executionId: string;
+          };
+      }
+    | {
+          operation: "recordManualStep";
+          params: {
+              workspaceId: string;
+              executionId: string;
+              number: string;
+          };
+          data: S["ManualStepWrite"];
+      }
+    | {
+          operation: "completeManualExecution";
+          params: {
+              workspaceId: string;
+              executionId: string;
+          };
+          data: S["ManualExecutionComplete"];
+      }
+    | {
+          operation: "listTestDefects";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "createTestDefect";
+          params: {
+              workspaceId: string;
+          };
+          data: S["TestDefectCreate"];
+      }
+    | {
+          operation: "getTestDefect";
+          params: {
+              workspaceId: string;
+              defectId: string;
+          };
+      }
+    | {
+          operation: "updateTestDefect";
+          params: {
+              workspaceId: string;
+              defectId: string;
+          };
+          data: S["TestDefectUpdate"];
+      }
+    | {
+          operation: "listRequirementDocuments";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "importRequirementDocument";
+          params: {
+              workspaceId: string;
+          };
+          data: S["RequirementDocumentImport"];
+      }
+    | {
+          operation: "getRequirementDocument";
+          params: {
+              workspaceId: string;
+              documentId: string;
+          };
+      }
+    | {
+          operation: "listRequirementCaseLinks";
+          params: {
+              workspaceId: string;
+              documentId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
+          operation: "createRequirementCaseLink";
+          params: {
+              workspaceId: string;
+              documentId: string;
+          };
+          data: S["RequirementCaseLinkWrite"];
+      }
+    | {
           operation: "listAgentSessions";
           params: {
               workspaceId: string;
@@ -395,6 +572,14 @@ export type CloudOperation =
           };
           data: S["ServiceAccountCreate"];
           agentFormTurnId?: string;
+      }
+    | {
+          operation: "previewExecutionPlanMatrix";
+          params: {
+              workspaceId: string;
+              planId: string;
+          };
+          query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "triggerExecutionPlan";
@@ -969,6 +1154,14 @@ export type CloudOperation =
               workspaceId: string;
           };
           data: S["ExecutionPlanWrite"];
+      }
+    | {
+          operation: "listRunDiagnostics";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+          query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "getRunReportHeader";

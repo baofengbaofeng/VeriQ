@@ -15,7 +15,16 @@ import { Notice } from "../../components/ui";
 import { useWorkspace } from "./WorkspaceContext";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const linkedRoutes = ["/reports", "/reports/audit", "/agent", "/execution-plans"];
+const linkedRoutes = [
+    "/reports",
+    "/reports/audit",
+    "/agent",
+    "/execution-plans",
+    "/quality/dashboard",
+    "/quality/manual-tests",
+    "/quality/test-defects",
+    "/resources/requirements",
+];
 type Directory = {
     items: Workspace[];
     workspace?: Workspace;
@@ -66,11 +75,23 @@ export function WorkspaceDirectory({
     const resourceList = resourceListPathForDetail(location.pathname);
     const formTarget = params.get("fromAgentForm") === "1" && isScopedFormPath(location.pathname);
     const auditTarget = !!matchPath("/reports/audit", location.pathname) && params.has("workspaceId");
+    const agentShortcut = !!matchPath("/agent", location.pathname) && params.has("domain");
+    const qualityTarget =
+        params.has("workspaceId") &&
+        ["/quality/dashboard", "/resources/requirements"].some((path) => matchPath(path, location.pathname));
     const invalidTarget =
-        (formTarget || resourceList || auditTarget || (credentialTab && params.has("workspaceId"))) && !uuid.test(raw);
+        ((formTarget ||
+            resourceList ||
+            auditTarget ||
+            qualityTarget ||
+            agentShortcut ||
+            (credentialTab && params.has("workspaceId"))) &&
+            !uuid.test(raw)) ||
+        (agentShortcut && params.getAll("workspaceId").length !== 1);
     const linked =
         formTarget || resourceList || credentialTab || linkedRoutes.some((path) => matchPath(path, location.pathname));
-    const candidate = linked && superseded.current !== location.key && uuid.test(raw) ? raw.toLowerCase() : "";
+    const candidate =
+        linked && !invalidTarget && superseded.current !== location.key && uuid.test(raw) ? raw.toLowerCase() : "";
     const directory = useCollectionPage({
         queryKey: ["workspaces", user?.id],
         queryFn: ({ pageParam, signal }) => workspaceApi.workspaces(pageParam, signal),
@@ -126,7 +147,18 @@ export function WorkspaceDirectory({
     function choose(id: string) {
         const targetKeys = credentialTab
             ? ["workspaceId", "fromAgentForm"]
-            : ["workspaceId", "runId", "planId", "fromAgentForm"];
+            : [
+                  "workspaceId",
+                  "runId",
+                  "planId",
+                  "requirementDocumentId",
+                  "domain",
+                  "defectId",
+                  "manualExecutionId",
+                  "documentId",
+                  "caseExecutionId",
+                  "fromAgentForm",
+              ];
         if (resourceList) {
             if (id === requested) return;
             superseded.current = location.key;
@@ -189,7 +221,7 @@ export function WorkspaceStatus() {
         return (
             <div className="vq-workspace-query-error">
                 <Notice error={error.message} />
-                <Button size="compact" tone="secondary" onClick={retry}>
+                <Button tone="secondary" onClick={retry}>
                     {tx("Retry Workspaces")}
                 </Button>
             </div>

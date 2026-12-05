@@ -1,9 +1,11 @@
 /**
- * The top bar and list reuse the same notification summaries and actions; wording comes from the constrained
+ * The list and detail view reuse the same notification summaries and actions; wording comes from the constrained
  * event kinds, and user and model text is rendered only as plain nodes.
  */
-import { Button } from "../../components";
+import { RowActions } from "../../components/TableActions";
+import { Button, IconButton } from "../../components";
 import { tx, useAppLocale } from "../../i18n/locale";
+import icons from "../../styles/admin-icons.svg?no-inline";
 import { useInbox } from "./InboxProvider";
 import type { InboxNotification, InboxPage } from "./model";
 
@@ -40,35 +42,43 @@ export function NoticeTime({ stamp }: { stamp: string }) {
     );
 }
 
-/**
- * The current authorized target's name and summary are shown by message kind; invitation details use separate
- * status text, and Agent summaries are never interpreted as HTML.
- */
-export function NoticeSummary({ row }: { row: InboxNotification }) {
-    const { kind } = row;
-    if (kind === "WORKSPACE_INVITED") {
+function summaryParts(row: InboxNotification): [heading: string, description: string, status?: string] {
+    if (row.kind === "WORKSPACE_INVITED") {
+        return [
+            row.workspaceName,
+            tx("Invited by {{name}} as {{role}}", { name: row.actorName, role: tx(row.invitationRole) }),
+            tx(`Invitation notice state: ${row.invitationStatus}`),
+        ];
+    }
+    if (row.kind === "AGENT_REPLY") return [row.sessionTitle, row.preview];
+    return [row.planName, row.workspaceName, row.outcome ? tx(`Run outcome: ${row.outcome}`) : undefined];
+}
+
+/** Show a single-line list summary and expose its full text when clipped. */
+export function NoticeSummary({ row, inline = false }: { row: InboxNotification; inline?: boolean }) {
+    const { language } = useAppLocale();
+    const [heading, description, status] = summaryParts(row);
+    if (inline) {
+        const chinese = language === "zh";
+        let message = heading;
+        if (row.kind === "WORKSPACE_INVITED") message = description;
+        if (row.kind === "AGENT_REPLY" && description) {
+            message = `${heading}${chinese ? "：" : ": "}${description}`;
+        }
+        const workspace = chinese ? `【${row.workspaceName}】` : `[${row.workspaceName}]`;
+        const suffix = status ? (chinese ? `（${status}）` : ` (${status})`) : "";
+        const text = `${workspace}${chinese ? "" : " "}${message}${suffix}`;
         return (
-            <div className="vq-notice-summary">
-                <strong>{row.workspaceName}</strong>
-                <span>
-                    {tx("Invited by {{name}} as {{role}}", { name: row.actorName, role: tx(row.invitationRole) })}
-                </span>
-                <span>{tx(`Invitation notice state: ${row.invitationStatus}`)}</span>
+            <div className="vq-notice-summary-inline" title={text}>
+                {text}
             </div>
         );
     }
-    if (kind === "AGENT_REPLY")
-        return (
-            <div className="vq-notice-summary">
-                <strong>{row.sessionTitle}</strong>
-                <span>{row.preview}</span>
-            </div>
-        );
     return (
         <div className="vq-notice-summary">
-            <strong>{row.planName}</strong>
-            <span>{row.workspaceName}</span>
-            {row.outcome && <span>{tx(`Run outcome: ${row.outcome}`)}</span>}
+            <strong>{heading}</strong>
+            {description && <span>{description}</span>}
+            {status && <span>{status}</span>}
         </div>
     );
 }
@@ -77,15 +87,7 @@ export function NoticeSummary({ row }: { row: InboxNotification }) {
  * Builds a separate action area per business kind; viewing never implicitly accepts an invitation, and expired or
  * revoked invitations remain readable without an accept entry.
  */
-export function NoticeActions({
-    row,
-    details = false,
-    beforeOpen,
-}: {
-    row: InboxNotification;
-    details?: boolean;
-    beforeOpen?: (movesFocus: boolean) => void;
-}) {
+export function NoticeActions({ row, details = false }: { row: InboxNotification; details?: boolean }) {
     const { openItem, opensDetail, accept, busy } = useInbox();
     const viewLabel = opensDetail(row)
         ? "View"
@@ -95,18 +97,30 @@ export function NoticeActions({
             ? "View report"
             : "View";
     return (
-        <div className="vq-notice-actions">
-            {!details && (
-                <Button size="compact" tone="secondary" disabled={busy} onClick={() => void openItem(row, beforeOpen)}>
+        <RowActions className="vq-notice-actions">
+            {!details && viewLabel === "View report" && (
+                <IconButton
+                    disabled={busy}
+                    aria-label={tx(viewLabel)}
+                    title={tx(viewLabel)}
+                    onClick={() => void openItem(row)}
+                >
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
+                        <use href={`${icons}#view`} />
+                    </svg>
+                </IconButton>
+            )}
+            {!details && viewLabel !== "View report" && (
+                <Button tone="secondary" disabled={busy} onClick={() => void openItem(row)}>
                     {tx(viewLabel)}
                 </Button>
             )}
             {row.kind === "WORKSPACE_INVITED" && row.invitationStatus === "PENDING" && (
-                <Button size="compact" disabled={busy} onClick={(event) => void accept(row, event.currentTarget)}>
+                <Button disabled={busy} onClick={(event) => void accept(row, event.currentTarget)}>
                     {tx("Accept invitation")}
                 </Button>
             )}
-        </div>
+        </RowActions>
     );
 }
 
@@ -119,7 +133,6 @@ export function MarkInboxRead({ list, receivedAt = 0 }: { list?: InboxPage; rece
     const current = list && (!snapshot || receivedAt >= snapshotTime) ? list : snapshot;
     return (
         <Button
-            size="compact"
             tone="secondary"
             disabled={busy || !current?.unreadCount}
             onClick={(event) => {

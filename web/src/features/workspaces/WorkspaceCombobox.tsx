@@ -3,7 +3,7 @@
  * search, authorization, and ordering are still performed by the workspace API.
  */
 import { useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { usePagedOptions } from "../../components/PagedSearchCombobox";
 import { workspaceApi, type Workspace } from "./adapters";
 import { Auth } from "../accounts/auth-context";
 import icons from "../../styles/admin-icons.svg?no-inline";
@@ -26,43 +26,24 @@ export function WorkspaceCombobox() {
     const input = useRef<HTMLInputElement>(null);
     const listId = useId();
     const [open, setOpen] = useState(false);
-    const [search, setSearch] = useState("");
-    const [query, setQuery] = useState({ search: "", pages: 1 });
     const [active, setActive] = useState(-1);
-    const [keyboard, setKeyboard] = useState(false);
-    const searching = search.trim() !== query.search;
-    useEffect(() => {
-        if (!searching) return;
-        const timer = setTimeout(() => setQuery({ search: search.trim(), pages: 1 }), 250);
-        return () => clearTimeout(timer);
-    }, [search, searching]);
-    // Each cache key corresponds to one backend request with size=100; loading fewer pages removes the last page's
-    // subscription directly while keeping the selected item's separate authorization object.
-    const batches = useQueries({
-        queries: Array.from({ length: query.pages }, (_, index) => {
-            const params = { page: index + 1, size: 100, q: query.search || undefined };
-            return {
-                queryKey: ["workspaces", user?.id, params],
-                queryFn: ({ signal }: { signal: AbortSignal }) => workspaceApi.workspaces(params, signal),
-                enabled: open && !!user && !searching,
-                staleTime: 15_000,
-            };
-        }),
-    });
-    const items = searching
-        ? []
-        : [...new Map(batches.flatMap((batch) => batch.data?.items ?? []).map((item) => [item.id, item])).values()];
-    const busy = searching || batches.some((batch) => batch.isFetching || batch.isPending);
-    const failed = batches.some((batch) => batch.isError);
-    const more = !failed && !!batches[0]?.data && query.pages < batches[0].data.totalPages;
+    const { rows, search, setSearch, term, searching, busy, error, more, less, loadMore, loadLess, retry, reset } =
+        usePagedOptions({
+            queryKey: ["workspaces", user?.id],
+            read: workspaceApi.workspaces,
+            rowId: (item) => item.id,
+            enabled: open && !!user,
+            staleTime: 15_000,
+        });
+    const items = searching ? [] : rows;
+    const failed = !!error;
     const label = workspace ? workspaceLabel(workspace) : tx("Select Workspace");
     const option = items[active];
     const close = useCallback(() => {
         setOpen(false);
-        setSearch("");
-        setQuery({ search: "", pages: 1 });
+        reset();
         setActive(-1);
-    }, []);
+    }, [reset]);
     function choose(item: Workspace) {
         selectAuthorized(item);
         close();
@@ -88,7 +69,6 @@ export function WorkspaceCombobox() {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
             setOpen(true);
-            setKeyboard(true);
             setActive((index) => {
                 if (!items.length) return -1;
                 if (event.key === "ArrowDown") return Math.min(index + 1, items.length - 1);
@@ -170,12 +150,10 @@ export function WorkspaceCombobox() {
                                 tabIndex={-1}
                                 aria-selected={item.id === workspace?.id}
                                 data-workspace-id={item.id}
-                                data-highlighted={index === active || undefined}
-                                data-keyboard={keyboard || undefined}
                                 className="vq-workspace-combobox-option"
+                                title={workspaceLabel(item)}
                                 onMouseDown={(event) => event.preventDefault()}
                                 onPointerMove={() => {
-                                    setKeyboard(false);
                                     setActive(index);
                                 }}
                                 onClick={() => choose(item)}
@@ -199,29 +177,22 @@ export function WorkspaceCombobox() {
                         {busy
                             ? tx("Loading Workspaces…")
                             : !items.length && !failed
-                              ? tx(query.search ? "No matching Workspaces." : "No Workspaces yet.")
+                              ? tx(term ? "No matching Workspaces." : "No Workspaces yet.")
                               : null}
                     </div>
                     {failed && (
-                        <button
-                            type="button"
-                            className="vq-workspace-combobox-action"
-                            disabled={busy}
-                            onClick={() => {
-                                for (const batch of batches) if (batch.isError) void batch.refetch();
-                            }}
-                        >
+                        <button type="button" className="vq-workspace-combobox-action" disabled={busy} onClick={retry}>
                             {tx("Retry Workspaces")}
                         </button>
                     )}
-                    {(more || query.pages > 1) && (
+                    {(more || less) && (
                         <div className="vq-workspace-combobox-actions">
-                            {query.pages > 1 && (
+                            {less && (
                                 <button
                                     type="button"
                                     disabled={busy}
                                     onClick={() => {
-                                        setQuery((current) => ({ ...current, pages: current.pages - 1 }));
+                                        loadLess();
                                         setActive(-1);
                                     }}
                                 >
@@ -229,11 +200,7 @@ export function WorkspaceCombobox() {
                                 </button>
                             )}
                             {more && (
-                                <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => setQuery((current) => ({ ...current, pages: current.pages + 1 }))}
-                                >
+                                <button type="button" disabled={busy} onClick={loadMore}>
                                     {tx("Load more")}
                                 </button>
                             )}

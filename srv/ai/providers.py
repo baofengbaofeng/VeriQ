@@ -659,6 +659,8 @@ class ProviderGateway:
                                     await on_thinking(event.content_block.thinking)
                         final = await stream.get_final_message()
                     record_usage(getattr(final.usage, "input_tokens", None), final_output_tokens)
+                    if final.stop_reason == "max_tokens":
+                        return model_reply(None, "AI_INCOMPLETE_OUTPUT")
                     if final.stop_reason != "tool_use":
                         break
                     assistant: list[ContentBlockParam] = []
@@ -757,6 +759,8 @@ class ProviderGateway:
                         getattr(round_usage, "prompt_tokens", None),
                         getattr(round_usage, "completion_tokens", None),
                     )
+                    if finish_reason == "length":
+                        return model_reply(None, "AI_INCOMPLETE_OUTPUT")
                     assistant_message: ChatCompletionAssistantMessageParam = {
                         "role": "assistant",
                         "content": "".join(text_parts) or None,

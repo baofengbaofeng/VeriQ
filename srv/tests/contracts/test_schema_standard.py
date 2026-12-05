@@ -20,6 +20,11 @@ from srv.migrations.mysql_initial import (
     initial_table_statements,
     initial_trigger_statements,
 )
+from srv.migrations.manual_test_management import manual_statements
+from srv.migrations.quality_evidence import quality_evidence_statements
+from srv.migrations.evidence_connections import EVIDENCE_CONNECTIONS_NAME, evidence_connection_statements
+from srv.migrations.release_manifest import ADDITIONAL_TABLES, RELEASE_HEAD
+from srv.migrations.requirement_documents import requirements_statements
 from srv.persistence.schema_integrity import expected_tables, packaged_heads, witness_tables
 
 
@@ -29,7 +34,13 @@ def table_statements():
 
     Provide the complete physical table set for structure assertions.
     """
-    return initial_table_statements()
+    return {
+        **initial_table_statements(),
+        **requirements_statements(),
+        **manual_statements(),
+        **quality_evidence_statements(),
+        **evidence_connection_statements(),
+    }
 
 
 def test_migration_graph_and_inventory_match_runtime_models(table_statements):
@@ -38,13 +49,16 @@ def test_migration_graph_and_inventory_match_runtime_models(table_statements):
     Also verify the specific physical tables used by runtime unmanaged models.
     """
     graph = MigrationLoader(None).graph
-    assert graph.root_nodes(APP_LABEL) == graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, INITIAL_NAME)]
-    assert packaged_heads() == (f"{APP_LABEL}.{INITIAL_NAME}",)
+    assert graph.root_nodes(APP_LABEL) == [(APP_LABEL, INITIAL_NAME)]
+    assert graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, EVIDENCE_CONNECTIONS_NAME)]
+    assert packaged_heads() == (RELEASE_HEAD,)
     inventory = initial_inventory()
     assert (
-        set(table_statements) == expected_tables() == inventory["tables"].keys() - {RECORDER_TABLE}
+        set(table_statements)
+        == expected_tables()
+        == (inventory["tables"].keys() - {RECORDER_TABLE}) | ADDITIONAL_TABLES.keys()
     )
-    assert len(table_statements) == 84 and AUDITED_TABLE in table_statements
+    assert len(table_statements) == 92 and AUDITED_TABLE in table_statements
     assert len(witness_tables()) == 26 and witness_tables() <= table_statements.keys()
     assert len(initial_trigger_statements()) == 104
     assert initial_trigger_statements().keys() == inventory["triggers"].keys()
@@ -84,7 +98,7 @@ def test_frozen_primary_and_audit_fields_generate_current_table_identity(table_s
             for name in re.findall(r"^  KEY `([^`]+)`", statement, re.MULTILINE)
         )
         foreign_keys.extend(re.findall(r"CONSTRAINT `([^`]+)` FOREIGN KEY", statement))
-    assert len(set(foreign_keys)) == len(foreign_keys) == 136
+    assert len(set(foreign_keys)) == len(foreign_keys) == 152
     assert all(name.startswith("fk_") for name in foreign_keys)
 
 

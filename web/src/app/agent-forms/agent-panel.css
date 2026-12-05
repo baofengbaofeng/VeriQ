@@ -1,0 +1,110 @@
+:root {
+    --vq-agent-panel-width: 450px;
+    --vq-agent-panel-inset: 16px;
+}
+
+.vq-header-agent > .vq-agent-toggle {
+    border: 0;
+}
+
+.vq-header-agent > .vq-agent-toggle {
+    color: var(--vq-icon-foreground);
+}
+
+.vq-header-agent > .vq-agent-toggle:hover {
+    background: var(--vq-hover);
+}
+
+.vq-agent-panel {
+    position: absolute;
+    inset-block-start: calc(100% + 10px);
+    inset-inline-end: var(--vq-agent-panel-inset);
+    display: flex;
+    flex-direction: column;
+    inline-size: var(--vq-agent-panel-width);
+    block-size: 680px;
+    min-block-size: 450px;
+    max-block-size: max(450px, calc(100dvh - var(--vq-header-height) - 26px));
+    padding: 0 16px;
+    border: 1px solid var(--vq-border);
+    border-radius: 16px;
+    background: var(--vq-popup);
+    box-shadow: 0 6px 24px rgb(16 24 40 / 12%);
+}
+
+@media (min-width: 1920px) {
+    .vq-main:has(> .vq-header .vq-agent-panel[data-state="open"]) > .vq-content {
+        margin-inline-end: max(
+            var(--vq-agent-panel-width) + var(--vq-agent-panel-inset),
+            var(--vq-sheet-reserved-width, 0px) - var(--removed-body-scroll-bar-size, 0px)
+        );
+    }
+}
+
+.vq-agent-panel-header,
+.vq-agent-panel-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+}
+
+.vq-agent-panel-header {
+    padding-block: 12px;
+    border-block-end: 1px solid var(--vq-border);
+}
+
+.vq-agent-panel-header h2 {
+    margin: 0;
+}
+
+.vq-agent-panel-actions {
+    margin-inline-start: auto;
+}
+
+.vq-agent-panel-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-block-size: 0;
+    padding-block-end: 16px;
+}
+
+.vq-agent-panel-resize {
+    position: absolute;
+    inset-inline: 16px;
+    inset-block-end: 0;
+    block-size: 16px;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    border: 0;
+    border-radius: 6px;
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
+}
+
+.vq-agent-panel-resize::before {
+    inline-size: 32px;
+    block-size: 3px;
+    border-radius: 2px;
+    background: var(--vq-muted);
+    content: "";
+}
+
+.vq-agent-panel-resize:hover::before {
+    background: var(--vq-brand);
+}
+
+.vq-agent-panel-body > .vq-agent,
+.vq-agent-panel-body .vq-agent-thread {
+    flex: 1;
+    min-block-size: 0;
+}
+
+.vq-agent-panel-body .vq-agent-thread {
+    block-size: auto;
+    padding: 0;
+    border: 0;
+}

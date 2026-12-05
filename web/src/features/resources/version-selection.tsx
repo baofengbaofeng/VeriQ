@@ -44,12 +44,16 @@ export function VersionSelection({
     value,
     onChange,
     required,
+    hint,
+    invalid,
 }: {
     label: string;
     kind: ResourceKind;
     value: string;
     onChange: (id: string) => void;
     required?: boolean;
+    hint?: string;
+    invalid?: boolean;
 }) {
     const { workspaceId, adapter, signal, filters } = useVersionSource();
     const options = useCollectionPage({
@@ -72,6 +76,8 @@ export function VersionSelection({
             <ResourceSelectField
                 label={label}
                 required={required}
+                hint={hint}
+                invalid={invalid}
                 value={value}
                 onValueChange={onChange}
                 placeholder={tx("选择固定版本 / Select pinned version")}

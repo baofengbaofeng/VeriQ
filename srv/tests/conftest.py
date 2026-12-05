@@ -38,9 +38,7 @@ def site_environment(tmp_path, monkeypatch, django_db_blocker):
 
     Changing the approved inventory in one test then cannot affect other tests or a shared engine release.
     """
-    source = Path(
-        os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-    )
+    source = Path(os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json"))
     env = json.loads(source.read_text(encoding="utf-8"))
     dsn = env.get("mysql_dsn")
     if dsn:
@@ -74,7 +72,7 @@ def static_package(tmp_path, monkeypatch):
     Tests can independently delete or corrupt files to check production startup failures while avoiding
     writes to the source package directory that would pollute later development checks.
 
-    index.html is the only permitted HTML entry. JS and CSS names match Vite's default fingerprint style.
+    Only the console and installed Trace Viewer documents are HTML entries. The JS and CSS fixture names match Vite's fingerprint style.
     favicon deliberately stays outside Vite's assets references; this out-of-graph file must be
     authorized by the complete inventory before it is served. .vite/manifest.json preserves the real
     entry and CSS reference structure. The isEntry flag verifies that the build truly has a loadable
@@ -101,6 +99,11 @@ def static_package(tmp_path, monkeypatch):
     (root / "assets" / "app-Abc123xy.js").write_text('console.log("VeriQ");')
     (root / "assets" / "app-Def456xy.css").write_text("body { color: black; }")
     (root / "favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    viewer = root / "trace-viewer"
+    viewer.mkdir()
+    (viewer / "index.html").write_text("<!doctype html><title>Test Trace Viewer</title>")
+    (viewer / "snapshot.html").write_text("<!doctype html><title>Test Trace Snapshot</title>")
+    (viewer / "sw.bundle.js").write_text('self.addEventListener("install", () => {});')
     manifest = {
         "index.html": {
             "file": "assets/app-Abc123xy.js",

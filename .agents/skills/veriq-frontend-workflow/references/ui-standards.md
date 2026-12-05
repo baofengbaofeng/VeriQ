@@ -2,18 +2,16 @@
 
 ## Font Sizes, Viewports, and Layout
 
-- UI text is at most 16px, menus 14px, body text, table headers, and cells 12px, and field input hints 10px. Set
-  the size of regular action buttons explicitly and check their actual footprint and click area. If these conflict
-  with existing font-size preferences, explain the impact and how it will be handled in the plan. Obtain the user's
-  explicit consent before adjusting font-size preferences.
-- The minimum supported Web viewport is 1280 × 800 CSS pixels. Preserve the font-size requirements at that size and
-  check the impact of existing compact breakpoints on the changed areas. Keep UI and table text on a single line;
-  handle long dropdown option copy according to component rules. Set table header and content column widths first;
-  if truncation is still needed, provide an entry to access the full value via the keyboard. Wide tables scroll
-  horizontally within their own area, and the page as a whole keeps a stable width without horizontal overflow.
+- Interface text uses the font stack and 12px size from `@veriq/ui/typography.css`. Source code content retains the editor's original monospace typography. Use font weight and color
+  to establish hierarchy. Pages and components inherit typography and set their interaction dimensions independently.
+- The minimum supported Web viewport is 1280 × 800 CSS pixels. Below 1280 pixels wide, retain the desktop layout and
+  scroll the page horizontally. Check wide tables inside supported viewports with long content or constrained table
+  containers. Keep table text on one line and provide keyboard access to truncated values.
 - Arrange the title, page actions, filter area, and table within the existing page shell. Keep table headers and
   column alignment when filtering or changing pages. Indicate hierarchy through breadcrumbs and the current
   navigation state, and clarify the scope of primary actions and row actions. [Component index][components]
+- The outer Web page content container is transparent and has zero padding, no border, and no shadow in either
+  theme. Nested tables, cards, dialogs, and form controls keep their own component styles.
 - Shared views must also be verified at Electron's existing standalone window sizes, preserving host window size
   rules. [Electron window]
 
@@ -21,7 +19,7 @@
 
 - All tables reuse VeriQ's `DataTable`, and the table body and footer use only Data Table 3. This applies to Web and
   Electron shared views, read-only details, editing or preview tables in dialogs and drawers, and data tables
-  actually rendered in messages. Preserve existing font sizes, themes, and control styles.
+  actually rendered in messages. Use shared typography and preserve themes and control styles.
   [TailAdmin React example][Data Table 3] · [Shared table][DataTable]
 - Toolbars use Basic Table 5's grouping. On the left, place only the page size; on the right, place the
   always-visible standalone search box, filter, see all, and download, in that order. The download icon and text are
@@ -30,6 +28,10 @@
   own responsibilities and authorization. Place the add-member plus button to the right of the Invitations block
   title.
   [TailAdmin React example][Basic Table 5]
+- The rows-per-page trigger is transparent and borderless in both themes. The table surface shows through in the resting, hovered, focused, and expanded states. The open options use the same surface as the table.
+- Table-body buttons and icon links show the cell background through their transparent surface in both themes,
+  including on hovered rows. Apply a tint only while the pointer is directly over an enabled action. Retain the
+  foreground color that communicates the action's intent.
 - See all clears this table's search and filters and returns to the first page, preserving page size and the
   authorization scope of currently visible data. The filter panel and toolbar preserve existing font sizes and
   light/dark themes. The filter entry supports keyboard opening and operation, and focus returns to the trigger
@@ -42,8 +44,7 @@
   previous page, page numbers, and next page on the right. Support specifying a page directly; return to the first
   page after changing page size, search, or filters. In narrow containers, the toolbar and footer may wrap, and the
   table body scrolls horizontally on its own. Pagination uses body font size; page-number button height grows
-  naturally from line height and vertical padding, and supports keyboard value selection, page changes, and visible
-  focus.
+  naturally from line height and vertical padding. Focus retains the resting appearance.
 - Download writes the currently visible and authorized business columns of the current page to CSV, with the caller
   explicitly declaring exported fields. Filtering, pagination, and read permissions follow the scope currently shown
   on screen. Exclude the action column and hidden internal fields, and correctly escape delimiters, quotes, newlines,
@@ -99,7 +100,7 @@
   semantics, and the asterisk is hidden from the accessible name. Associate a visible label with the control, and
   associate its visible hint below through `aria-describedby`. Dense layouts may use a `?` help entry below the
   control associated with the field, supporting keyboard focus and expanding full instructions. Both short hints and
-  expanded input instruction copy use 10px. Placeholders only add input examples. Field validation errors use a
+  expanded input instruction copy inherit the shared 12px. Placeholders only add input examples. Field validation errors use a
   reserved area or floating layer to avoid form content jumping with feedback. [Field entry][Field]
 - Search and filters in list toolbars omit the `?` help entry. The search box uses a short placeholder and an
   accessible name, and the filter's visible label is on the same line as the control. Dropdown values and expanded
@@ -109,17 +110,13 @@
   wrap at the width limit. Single-line options are the same height as the collapsed trigger control, with text
   vertically centered. Multi-line options grow with content, and the menu's top and bottom edges and adjacent options
   stay compact. Shared dropdowns use the TailAdmin default background and mark the selected item with a checkmark.
-  Use a subtle background color change on mouse hover and a distinguishable separate background color when arrow
-  keys move focus.
-- Web and desktop controls usually present focus and selection through background color changes, and a selected
-  control's background can still indicate focus entering. When ordinary inputs and text areas are focused, keep the
-  TailAdmin default background and indicate focus through their own brand-color border. Omit extra gray outer borders
-  or shadow outlines. Visible keyboard focus must be preserved in light and dark themes and in system forced colors;
-  forced colors use system colors. Preserve borders used to identify control boundaries and express validation state.
+  Use a subtle background color change on mouse hover.
+- Web and desktop controls keep their resting border, background, text, and shadow when focus changes. Mouse hover,
+  active selections, and validation have their own styles. The Web account trigger uses the sidebar surface at rest
+  and the current theme's neutral hover color while hovered or open, including when the pointer enters the menu.
+  The light theme uses white at rest and light gray for hover and open.
   [Web styles][web-styles] · [Desktop styles][desktop-styles]
-- Tabs use the Line Variant. Horizontal tabs mark the current item with a brand-color underline at the bottom and use
-  a background color change to indicate keyboard focus. The current tab keeps its underline when focused, and the tab
-  returns to its normal background after focus leaves. Omit extra gray outer borders or shadow outlines.
+- Tabs use the Line Variant. Horizontal tabs mark the active tab with a brand-color underline.
 - Provide accessible names for icon buttons, and use the keyboard to complete activation, selection, closing, and
   focus return. Escape in nested floating layers closes the topmost layer first. After closing, focus returns to an
   operable entry still on the page. When the entry has been removed, use an appropriate focus target of the current

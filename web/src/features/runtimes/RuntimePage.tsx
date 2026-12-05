@@ -1,3 +1,6 @@
+import { StatusTag } from "../../components/StatusTag";
+import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { IconButton } from "../../components/Button";
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { useCollectionPage, CollectionControls } from "../../components/collection-page";
 /**
@@ -7,18 +10,23 @@ import { useCollectionPage, CollectionControls } from "../../components/collecti
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
+import { ConfirmDialog } from "../../i18n/locale-ui";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { FormDialog } from "../../components/FormDialog";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
+import { DetailTable } from "../../components/DetailTable";
+import { nonBlankTextPattern } from "../../components/inline-form-validation";
 import { Navigate } from "react-router-dom";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { workspaceApi, type Workspace } from "../workspaces/adapters";
 import { runtimeApi, type Runtime } from "./adapters";
 import { Auth } from "../accounts/auth-context";
-import { Button, Field, Select, SelectItem } from "../../components";
+import { Button, Field, Select, SelectItem, type ButtonProps } from "../../components";
 import { Notice, Panel, useAction } from "../../components/ui";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
+import icons from "../../styles/admin-icons.svg?no-inline";
 import "./runtimes.css";
 
 type DeviceForm = "access" | "credential-delivery";
@@ -53,7 +61,8 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
     const [code, setCode] = useState(""),
         [preview, setPreview] = useState<Awaited<ReturnType<typeof runtimeApi.inspect>> | null>(null),
         [sharing, setSharing] = useState("private"),
-        [users, setUsers] = useState<string[]>([]);
+        [users, setUsers] = useState<string[]>([]),
+        [membersRequired, setMembersRequired] = useState(false);
     const inspectGeneration = useRef(0);
     const sharingId = useId();
     const runtimes = useCollectionPage({
@@ -103,6 +112,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                             inspectGeneration.current += 1;
                             setCode(e.target.value.toUpperCase());
                             setPreview(null);
+                            setMembersRequired(false);
                         }}
                         autoComplete="off"
                     />
@@ -115,6 +125,10 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                 <form
                     onSubmit={(e) => {
                         e.preventDefault();
+                        if (sharing === "members" && !users.length) {
+                            setMembersRequired(true);
+                            return;
+                        }
                         void a.submit(
                             async (complete) => {
                                 await runtimeApi.approve(
@@ -156,7 +170,10 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                             id={sharingId}
                             appearance="default-dropdown"
                             value={sharing}
-                            onValueChange={setSharing}
+                            onValueChange={(value) => {
+                                setSharing(value);
+                                setMembersRequired(false);
+                            }}
                             required
                         >
                             <SelectItem value="private">{tx("Private — only me")}</SelectItem>
@@ -164,19 +181,40 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
                             <SelectItem value="members">{tx("Share with selected members")}</SelectItem>
                         </Select>
                     </Field>
-                    {sharing === "members" && <MemberShares ws={workspace.id} selected={users} onChange={setUsers} />}
-                    <Button
-                        type="submit"
-                        tone="primary"
-                        size="regular"
-                        disabled={a.busy || (sharing === "members" && !users.length)}
-                    >
+                    {sharing === "members" && (
+                        <MemberShares
+                            ws={workspace.id}
+                            selected={users}
+                            onChange={setUsers}
+                            required
+                            invalid={membersRequired}
+                            onFocus={() => setMembersRequired(false)}
+                        />
+                    )}
+                    <Button type="submit" tone="primary" size="regular" disabled={a.busy}>
                         {tx("Approve device")}
                     </Button>
                 </form>
             )}
             <Notice error={a.error} />
         </section>
+    );
+    const runtimeRows = (runtimes.data?.items ?? []).map((runtime) => (
+        <RuntimeEntry
+            key={runtime.id}
+            runtime={runtime}
+            refresh={refresh}
+            accessControls={form !== "credential-delivery"}
+            direct={!!form}
+            writable={writable}
+            archived={workspace.archived}
+            canDeliver={
+                form !== "access" && !workspace.archived && hasWorkspacePermission(workspace, "manage_environment")
+            }
+        />
+    ));
+    const empty = tx(
+        runtimes.view.search.trim() ? "No matching devices." : "No registered Runtimes in this Workspace.",
     );
     return (
         <div className="vq-runtime-workspace">
@@ -229,32 +267,63 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
             <DeviceListPanel direct={!!form} selected={tab}>
                 <header className="vq-runtime-toolbar">
                     <h2>{tx("Registered devices")}</h2>
-                    <Button size="compact" tone="secondary" onClick={() => void runtimes.refetch()}>
+                    <Button tone="secondary" onClick={() => void runtimes.refetch()}>
                         {tx("Refresh devices")}
                     </Button>
                 </header>
-                {runtimes.isPending && <p role="status">{tx("Loading Runtimes…")}</p>}
                 {runtimes.error && <Notice error={runtimes.error.message} />}
-                {runtimes.isSuccess && !runtimes.data.items.length && (
-                    <p>{tx("No registered Runtimes in this Workspace.")}</p>
-                )}
-                {runtimes.data?.items.map((runtime) => (
-                    <RuntimeCard
-                        key={runtime.id}
-                        runtime={runtime}
-                        refresh={refresh}
-                        accessControls={form !== "credential-delivery"}
-                        direct={!!form}
-                        writable={writable}
-                        archived={workspace.archived}
-                        canDeliver={
-                            form !== "access" &&
-                            !workspace.archived &&
-                            hasWorkspacePermission(workspace, "manage_environment")
+                {form ? (
+                    <>
+                        {runtimes.isPending && <p role="status">{tx("Loading devices…")}</p>}
+                        {runtimes.isSuccess && !runtimeRows.length && <p>{empty}</p>}
+                        {runtimeRows}
+                        <CollectionControls
+                            label={tx("Load more devices")}
+                            view={runtimes.view}
+                            busy={runtimes.isFetching}
+                        />
+                    </>
+                ) : (
+                    <DataTable
+                        label={tx("Registered devices")}
+                        view={{ ...runtimes.view, rows: runtimes.data?.items ?? [] }}
+                        searchLabel={tx("Search devices")}
+                        busy={runtimes.isFetching}
+                        beforeDownload={
+                            <Button size="regular" tone="secondary" onClick={() => runtimes.view.setSearch("")}>
+                                {tx("Table show all")}
+                            </Button>
                         }
-                    />
-                ))}
-                <CollectionControls label={tx("Load more devices")} view={runtimes.view} busy={runtimes.isFetching} />
+                    >
+                        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep independent horizontal scroll. */}
+                        <TableViewport as="section" tabIndex={0} aria-label={tx("Registered devices")}>
+                            <Table className="vq-runtime-devices-table" aria-label={tx("Registered devices")}>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{tx("Name")}</th>
+                                        <th scope="col">{tx("Device location")}</th>
+                                        <th scope="col">{tx("Device owner type")}</th>
+                                        <th scope="col">{tx("Status")}</th>
+                                        <th scope="col">{tx("Current trust")}</th>
+                                        <TableActionHeader scope="col" className="vq-runtime-row-actions" />
+                                    </tr>
+                                </thead>
+                                <TableBody
+                                    columns={6}
+                                    loading={runtimes.isFetching && !runtimeRows.length}
+                                    loadingLabel={tx("Loading devices…")}
+                                >
+                                    {runtimes.isSuccess && !runtimeRows.length && (
+                                        <tr>
+                                            <TableStateCell colSpan={6}>{empty}</TableStateCell>
+                                        </tr>
+                                    )}
+                                    {runtimeRows}
+                                </TableBody>
+                            </Table>
+                        </TableViewport>
+                    </DataTable>
+                )}
             </DeviceListPanel>
             {!form && hasWorkspacePermission(workspace, "manage_workspace") && (
                 <SettingsPanel tab="accounts" selected={tab} prefix="device-management">
@@ -269,12 +338,19 @@ function MemberShares({
     ws,
     selected,
     onChange,
+    required = false,
+    invalid,
+    onFocus,
 }: {
     ws: string;
     selected: string[];
     onChange: (users: string[]) => void;
+    required?: boolean;
+    invalid?: boolean;
+    onFocus?: () => void;
 }) {
     useAppLocale();
+    const hintId = useId();
     const members = useCollectionPage({
         queryKey: ["workspace", ws, "runtime-share-members"],
         queryFn: ({ pageParam, signal }) =>
@@ -296,8 +372,20 @@ function MemberShares({
     });
     const choices = [...rows, ...details.flatMap(({ isSuccess, data }) => (isSuccess && data ? [data] : []))];
     return (
-        <fieldset>
-            <legend>{tx("Members allowed to use this device")}</legend>
+        <fieldset
+            aria-describedby={required ? hintId : undefined}
+            aria-invalid={invalid || undefined}
+            onFocus={onFocus}
+            className="vq-runtime-members"
+        >
+            <legend>
+                {required && (
+                    <span className="vq-field-required" aria-hidden="true">
+                        *{" "}
+                    </span>
+                )}
+                {tx("Members allowed to use this device")}
+            </legend>
             {members.isPending && <p role="status">{tx("Loading members…")}</p>}
             {members.error && <Notice error={members.error.message} />}
             {choices.map((m) => (
@@ -323,11 +411,12 @@ function MemberShares({
                 ) : null,
             )}
             <CollectionControls label={tx("Load more members")} view={members.view} busy={members.isFetching} />
+            {required && <small id={hintId}>{tx("Select at least one member.")}</small>}
         </fieldset>
     );
 }
 
-function RuntimeCard({
+function RuntimeEntry({
     runtime,
     refresh,
     writable,
@@ -350,6 +439,7 @@ function RuntimeCard({
         a = useAction();
     const trustId = useId();
     const [settingsOpen, setSettingsOpen] = useState(false);
+    const [detailsOpen, setDetailsOpen] = useState(false);
     const controlsAvailable =
         (accessControls && runtime.canManage && writable) ||
         (accessControls &&
@@ -371,7 +461,6 @@ function RuntimeCard({
     }, [runtime]);
     const controls = (
         <div className="vq-runtime-controls">
-            {" "}
             {accessControls && runtime.canManage && writable && runtime.status !== "REVOKED" && (
                 <>
                     <form
@@ -405,23 +494,27 @@ function RuntimeCard({
                             {tx("Save sharing")}
                         </Button>
                     </form>
-                    <Button
-                        size="compact"
-                        tone="danger"
+                    <ConfirmDialog
+                        title="Revoke device"
+                        trigger="Revoke device"
+                        confirmLabel={tx("Revoke device")}
+                        confirmClassName="vq-btn-danger vq-runtime-confirm"
                         disabled={a.busy}
-                        onClick={(event) =>
+                        confirmAfterClose
+                        onConfirm={(trigger) => {
+                            if (!trigger || signal?.aborted) return;
                             void a.submit(
                                 async (complete) => {
                                     await runtimeApi.revoke(runtime.workspaceId, runtime.id, signal);
                                     complete("Runtime revoked. New device operations are denied.");
                                     await refresh();
                                 },
-                                { waitingFrom: event.currentTarget, signal },
-                            )
-                        }
+                                { waitingFrom: trigger, signal },
+                            );
+                        }}
                     >
-                        {tx("Revoke device")}
-                    </Button>
+                        {tx("Revoked devices can no longer authenticate or run tests.")}
+                    </ConfirmDialog>
                 </>
             )}
             {accessControls &&
@@ -518,62 +611,101 @@ function RuntimeCard({
             <Notice error={a.error} />
         </div>
     );
+    const location = tx(`Device location: ${runtime.location}`);
+    const owner = runtime.ownerType === "USER" ? tx("Personal device") : tx("Service account device");
+    const status = tx(`Device status: ${runtime.status}`);
+    const currentTrust = tx(`Trust: ${runtime.trustStatus}`);
+    const sharing = runtime.sharedWithWorkspace
+        ? tx("Shared with Workspace")
+        : runtime.sharedWithUserIds.length
+          ? tx("Shared with selected members")
+          : tx("Private");
+    const details = (
+        <DetailTable
+            label={tx("Device details")}
+            fields={[
+                { label: tx("Device location"), value: location },
+                { label: tx("Device owner type"), value: owner },
+                { label: tx("Status"), value: status },
+                { label: tx("Current trust"), value: currentTrust },
+                { label: tx("Sharing"), value: sharing },
+                {
+                    label: tx("Workspace credential delivery"),
+                    value: runtime.allowCredentialDelivery ? tx("Enabled") : tx("Disabled"),
+                },
+                {
+                    label: tx("Operating system and architecture"),
+                    value: `${runtime.capabilities.os} / ${runtime.capabilities.arch}`,
+                },
+                { label: tx("Reported engine version"), value: runtime.capabilities.engineVersion },
+                {
+                    label: tx("Reported browsers"),
+                    value: runtime.capabilities.browsers.join(", ") || tx("no browsers"),
+                },
+            ]}
+        />
+    );
+    if (direct) {
+        return (
+            <article>
+                <h3>{runtime.name}</h3>
+                {details}
+                {controls}
+            </article>
+        );
+    }
     return (
-        <article>
-            <h3>{runtime.name}</h3>
-            <p>
-                {runtime.location} ·{" "}
-                {runtime.ownerType === "USER" ? tx("Personal device") : tx("Service account device")} · {runtime.status}
-            </p>
-            <p>
-                {tx("Current trust: ")}
-                {tx(`Trust: ${runtime.trustStatus}`)}
-            </p>
-            <p>
-                {tx("Reported capabilities: ")}
-                {runtime.capabilities.os} / {runtime.capabilities.arch}
-                {tx("; engine ")}
-                {runtime.capabilities.engineVersion}; {runtime.capabilities.browsers.join(", ") || tx("no browsers")}
-                {tx(". These reports do not approve an engine release.")}
-            </p>
-            <p>
-                {runtime.sharedWithWorkspace
-                    ? tx("Shared with Workspace")
-                    : runtime.sharedWithUserIds.length
-                      ? tx("Shared with selected members")
-                      : tx("Private")}
-                {tx(". Platform credential delivery:")}{" "}
-                {runtime.allowCredentialDelivery ? tx("allowed") : tx("disabled")}.
-            </p>
-            <p>
-                {tx("Worker is ")}
-                {runtime.status === "REVOKED" ? tx("revoked") : tx("offline")}
-                {tx(
-                    ". Execution history becomes available after runs exist; current trust does not rewrite past res" +
-                        "ults.",
-                )}
-            </p>
-            {direct
-                ? controls
-                : controlsAvailable &&
-                  runtime.status !== "REVOKED" && (
-                      <>
-                          <Button size="compact" tone="secondary" onClick={() => setSettingsOpen(true)}>
-                              {tx("Manage device")}
-                          </Button>
-                          <FormDialog
-                              open={settingsOpen}
-                              onOpenChange={setSettingsOpen}
-                              title={runtime.name}
-                              description={tx("Manage device")}
-                              busy={a.busy}
-                          >
-                              <div className="vq-runtime-workspace">{controls}</div>
-                          </FormDialog>
-                      </>
-                  )}
-            <Notice error={a.error} />
-        </article>
+        <tr>
+            <td className="vq-runtime-name">{runtime.name}</td>
+            <td>{location}</td>
+            <td>{owner}</td>
+            <td>
+                <StatusTag tone={runtimeStatusTones[runtime.status]}>{status}</StatusTag>
+            </td>
+            <td>{currentTrust}</td>
+            <TableActionCell className="vq-runtime-row-actions">
+                <RowActions>
+                    <RuntimeRowButton
+                        icon="view"
+                        label={tx("View device details")}
+                        onClick={() => setDetailsOpen(true)}
+                    />
+                    <FormDialog open={detailsOpen} onOpenChange={setDetailsOpen} title={runtime.name}>
+                        {details}
+                    </FormDialog>
+                    {controlsAvailable && runtime.status !== "REVOKED" && (
+                        <>
+                            <RuntimeRowButton
+                                icon="settings"
+                                label={tx("Manage device")}
+                                onClick={() => setSettingsOpen(true)}
+                            />
+                            <FormDialog
+                                open={settingsOpen}
+                                onOpenChange={setSettingsOpen}
+                                title={runtime.name}
+                                description={tx("Manage device")}
+                                busy={a.busy}
+                            >
+                                <div className="vq-runtime-workspace">{controls}</div>
+                            </FormDialog>
+                        </>
+                    )}
+                </RowActions>
+            </TableActionCell>
+        </tr>
+    );
+}
+
+const runtimeStatusTones = { PENDING: "warning", ONLINE: "success", OFFLINE: "neutral", REVOKED: "danger" } as const;
+
+function RuntimeRowButton({ icon, label, ...button }: ButtonProps & { icon: string; label: string }) {
+    return (
+        <IconButton tone="secondary" {...button} aria-label={label} title={label}>
+            <svg aria-hidden="true" width="16" height="16">
+                <use href={`${icons}#${icon}`} />
+            </svg>
+        </IconButton>
     );
 }
 
@@ -640,6 +772,7 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                                     name="name"
                                     required
                                     maxLength={160}
+                                    pattern={nonBlankTextPattern(160)}
                                     value={name}
                                     onChange={(event) => setName(event.target.value)}
                                 />
@@ -651,67 +784,132 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                     </FormDialog>
                 </>
             )}
-            {accounts.isPending && <p role="status">{tx("Loading service accounts…")}</p>}
             {accounts.error && <Notice error={accounts.error.message} />}
-            {accounts.isSuccess && !accounts.data.items.length && <p>{tx("No deployment service accounts.")}</p>}
-            {accounts.data?.items.map((account) => (
-                <article key={account.id}>
-                    <h3>{account.name}</h3>
-                    <p>{account.disabled ? tx("Disabled") : tx("Enabled")}</p>
-                    {!account.disabled && !workspace.archived && (
-                        <>
-                            <Button
-                                size="compact"
-                                tone="primary"
-                                disabled={a.busy}
-                                onClick={(event) =>
-                                    void a.submit(
-                                        async (complete) => {
-                                            const result = await runtimeApi.issueToken(
-                                                workspace.id,
-                                                account.id,
-                                                signal,
-                                            );
-                                            if (!signal?.aborted)
-                                                complete("Enrollment token issued", () => {
-                                                    if (!signal?.aborted) setToken(result.token);
-                                                });
-                                        },
-                                        { waitingFrom: event.currentTarget, signal, dismissible: false },
-                                    )
-                                }
-                            >
-                                {tx("Issue enrollment token")}
-                            </Button>
-                            <Button
-                                size="compact"
-                                tone="danger"
-                                disabled={a.busy}
-                                onClick={(event) =>
-                                    void a.submit(
-                                        async (complete) => {
-                                            await runtimeApi.disableAccount(workspace.id, account.id, signal);
-                                            setToken("");
-                                            complete(
-                                                "Service account disabled; its devices can no longer authenticate.",
-                                            );
-                                            await accounts.refetch();
-                                        },
-                                        { waitingFrom: event.currentTarget, signal },
-                                    )
-                                }
-                            >
-                                {tx("Disable service account")}
-                            </Button>
-                        </>
-                    )}
-                </article>
-            ))}
-            <CollectionControls
-                label={tx("Load more service accounts")}
-                view={accounts.view}
+            <DataTable
+                label={tx("Deployment service accounts")}
+                view={{ ...accounts.view, rows: accounts.data?.items ?? [] }}
+                searchLabel={tx("Search deployment accounts")}
                 busy={accounts.isFetching}
-            />
+                beforeDownload={
+                    <Button size="regular" tone="secondary" onClick={() => accounts.view.setSearch("")}>
+                        {tx("Table show all")}
+                    </Button>
+                }
+            >
+                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep independent horizontal scroll. */}
+                <TableViewport as="section" tabIndex={0} aria-label={tx("Deployment service accounts")}>
+                    <Table className="vq-runtime-accounts-table" aria-label={tx("Deployment service accounts")}>
+                        <thead>
+                            <tr>
+                                <th scope="col">{tx("Name")}</th>
+                                <th scope="col">{tx("Status")}</th>
+                                {!workspace.archived && (
+                                    <TableActionHeader scope="col" className="vq-runtime-row-actions" />
+                                )}
+                            </tr>
+                        </thead>
+                        <TableBody
+                            columns={workspace.archived ? 2 : 3}
+                            loading={accounts.isFetching && !accounts.data?.items.length}
+                            loadingLabel={tx("Loading service accounts…")}
+                        >
+                            {accounts.isSuccess && !accounts.data.items.length && (
+                                <tr>
+                                    <TableStateCell colSpan={workspace.archived ? 2 : 3}>
+                                        {tx(
+                                            accounts.view.search.trim()
+                                                ? "No matching deployment accounts."
+                                                : "No deployment service accounts.",
+                                        )}
+                                    </TableStateCell>
+                                </tr>
+                            )}
+                            {accounts.data?.items.map((account) => (
+                                <tr key={account.id}>
+                                    <td className="vq-runtime-name">{account.name}</td>
+                                    <td>
+                                        <StatusTag tone={account.disabled ? "neutral" : "success"}>
+                                            {tx(account.disabled ? "Disabled" : "Enabled")}
+                                        </StatusTag>
+                                    </td>
+                                    {!workspace.archived && (
+                                        <TableActionCell className="vq-runtime-row-actions">
+                                            <RowActions>
+                                                {!account.disabled && (
+                                                    <>
+                                                        <RuntimeRowButton
+                                                            icon="log-in"
+                                                            label={tx("Issue enrollment token")}
+                                                            disabled={a.busy}
+                                                            onClick={(event) =>
+                                                                void a.submit(
+                                                                    async (complete) => {
+                                                                        const result = await runtimeApi.issueToken(
+                                                                            workspace.id,
+                                                                            account.id,
+                                                                            signal,
+                                                                        );
+                                                                        if (!signal?.aborted)
+                                                                            complete("Enrollment token issued", () => {
+                                                                                if (!signal?.aborted)
+                                                                                    setToken(result.token);
+                                                                            });
+                                                                    },
+                                                                    {
+                                                                        waitingFrom: event.currentTarget,
+                                                                        signal,
+                                                                        dismissible: false,
+                                                                    },
+                                                                )
+                                                            }
+                                                        />
+                                                        <ConfirmDialog
+                                                            title="Disable service account"
+                                                            trigger="Disable service account"
+                                                            confirmLabel={tx("Disable service account")}
+                                                            triggerClassName="vq-icon-button"
+                                                            triggerIcon={
+                                                                <svg aria-hidden="true" width="16" height="16">
+                                                                    <use href={`${icons}#revoke`} />
+                                                                </svg>
+                                                            }
+                                                            confirmClassName="vq-btn-danger vq-runtime-confirm"
+                                                            disabled={a.busy}
+                                                            confirmAfterClose
+                                                            onConfirm={(trigger) => {
+                                                                if (!trigger || signal?.aborted) return;
+                                                                void a.submit(
+                                                                    async (complete) => {
+                                                                        await runtimeApi.disableAccount(
+                                                                            workspace.id,
+                                                                            account.id,
+                                                                            signal,
+                                                                        );
+                                                                        setToken("");
+                                                                        complete(
+                                                                            "Service account disabled; its devices can no longer authenticate.",
+                                                                        );
+                                                                        await accounts.refetch();
+                                                                    },
+                                                                    { waitingFrom: trigger, signal },
+                                                                );
+                                                            }}
+                                                        >
+                                                            {tx(
+                                                                "Devices registered to this account can no longer authenticate after disabling it.",
+                                                            )}
+                                                        </ConfirmDialog>
+                                                    </>
+                                                )}
+                                            </RowActions>
+                                        </TableActionCell>
+                                    )}
+                                </tr>
+                            ))}
+                        </TableBody>
+                    </Table>
+                </TableViewport>
+            </DataTable>
             <FormDialog
                 open={!!token}
                 onOpenChange={(open) => {

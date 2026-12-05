@@ -21,17 +21,19 @@ test("CI plan account writes carry the reviewed turn only inside the conversatio
         const turnId = endpoint.split("/").at(-2)!;
         const turns = endpoint.slice(0, endpoint.lastIndexOf("/" + turnId));
         const collection = `/api/v1/workspaces/${workspaceId}/service-accounts`;
-        const panel = page.getByRole("region", { name, exact: true });
-        await panel.getByRole("textbox", { name: "Service account name", exact: true }).fill("Scoped CI account");
+        const panel = page.getByRole("dialog", { name, exact: true });
+        await panel.getByRole("button", { name: "Create account", exact: true }).click();
+        const createForm = page.getByRole("dialog", { name: "Create account", exact: true });
+        await createForm.getByRole("textbox", { name: "Service account name", exact: true }).fill("Scoped CI account");
         const committed = page.waitForResponse(
             (response) => response.url().endsWith(collection) && response.request().method() === "POST",
         );
-        await panel.getByRole("button", { name: "Create account", exact: true }).click();
+        await createForm.getByRole("button", { name: "Create account", exact: true }).click();
         const response = await committed;
         expect(response.status()).toBe(201);
         expect(await response.request().headerValue("X-VeriQ-Agent-Form")).toBe(turnId);
         const account = (await response.json()).data.id;
-        await acknowledgeOperation(page, "Service account created.");
+        await acknowledgeOperation(page, "Service account created");
         const history = await page.request.get(turns);
         expect(history.status()).toBe(200);
         const stored: Turn[] = (await history.json()).data.items;
@@ -53,7 +55,7 @@ test("CI plan account writes carry the reviewed turn only inside the conversatio
         const ordinary = await plain;
         expect(ordinary.status()).toBe(201);
         expect(await ordinary.request().headerValue("X-VeriQ-Agent-Form")).toBeNull();
-        await acknowledgeOperation(page, "Service account created.");
+        await acknowledgeOperation(page, "Service account created");
         const after: Turn[] = (await (await page.request.get(turns)).json()).data.items;
         expect(after.find((row) => row.id === turnId)?.workspaceFormReceipts).toHaveLength(1);
     });

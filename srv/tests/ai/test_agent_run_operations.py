@@ -306,6 +306,27 @@ async def test_streamed_diagnosis_cancel_and_repeat_require_review_and_share_rep
         assert "USER_CANCELLED" in diagnosed["reply"]
         assert "Invented provider conclusion" not in diagnosed["reply"]
         assert "private-source-never-send" not in json.dumps(model.calls)
+        analysis = "取消原因已记录，但缺少复测结果，建议先核对同版本用例的后续证据。"
+        model.stream_responses[:] = [
+            [_tool_delta("get_run_report_v1", {"runId": original}, "details")],
+            [_completion_delta({"content": analysis}, "stop")],
+        ]
+        analyzed = await c.post(
+            f"{path}/stream",
+            json={
+                "requestId": str(uuid4()),
+                "domain": "EXECUTION_REPORT",
+                "runId": original,
+                "text": "读取报告和失败证据，说明尚不能判断的原因，并给出排查建议。",
+            },
+        )
+        assert analyzed.is_success, analyzed.text
+        lines = analyzed.text.splitlines()
+        done = json.loads(lines[lines.index("event: done") + 1].removeprefix("data: "))
+        assert done["reply"] == analysis
+        assert done["relatedRunId"] == original
+        history = (await c.get(path)).json()["data"]["items"]
+        assert next(turn for turn in history if turn["id"] == done["id"])["reply"] == analysis
     states = await run_orm_transaction(
         alias, lambda: list(scoped_runs.values_list("state", flat=True))
     )

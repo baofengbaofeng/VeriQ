@@ -1,3 +1,4 @@
+import "../src/app/agent-forms/agent-panel.css";
 import "../src/app/register-locales";
 import { canExportWorkspaceTable } from "../src/features/workspaces/workspace-access";
 import { HttpDatasetFields, newHttpDataset } from "../src/features/resources/datasets/HttpDatasetFields";
@@ -29,18 +30,27 @@ import { Field } from "../src/components/Field";
 import { Input, Textarea } from "../src/components/Input";
 import { Select, SelectItem } from "../src/components/Select";
 import { Sheet } from "../src/components/Sheet";
+import { TableActionCell, TableActionHeader } from "../src/components/TableActions";
 import { AgentModelControls } from "../src/features/agent/ModelSettings";
 import { CloudAgentAdapter } from "../src/features/agent/adapters";
 import { CloudAiAdapter } from "../src/features/ai/adapters";
 import { CloudReportAdapter } from "../src/features/reports/adapters";
 import { OperationFeedbackProvider } from "../src/components/operation-feedback";
+import { useInlineFormValidation } from "../src/components/inline-form-validation";
 import { ResourceForms, newDocument } from "../src/features/resources/ResourceForms";
 import { DatasetFields, newStaticDataset } from "../src/features/resources/datasets/DatasetFields";
 import { CloudResourceAdapter } from "../src/features/resources/adapters";
 import { ChoiceFilter } from "../src/features/workspaces/ChoiceFilter";
 import { SettingsPanel, SettingsTabList } from "../src/components/SettingsTabs";
-import { DataTable, TablePagination, TableSearch } from "../src/components/table-view";
-import "../src/components/menu-focus";
+import {
+    Table,
+    TableViewport,
+    TableStateCell,
+    DataTable,
+    TableBody,
+    TablePagination,
+    TableSearch,
+} from "../src/components/table-view";
 import "../src/features/agent/agent.css";
 import "../src/features/resources/resources.css";
 import "../src/features/resources/resource-console.css";
@@ -48,9 +58,9 @@ import "../src/styles/style.css";
 import "../src/styles/admin.css";
 import "../src/styles/web-theme.css";
 
-const FocusEditor = lazy(async () => ({ default: (await import("../src/features/resources/Monaco")).Monaco }));
+const FocusEditor = lazy(async () => ({ default: (await import("../src/components/SourceEditor")).SourceEditor }));
 const FixtureAgent = lazy(async () => ({
-    default: (await import("../src/features/agent/AgentWorkspaceView")).AgentWorkspaceView,
+    default: (await import("../src/features/agent/WebAgentWorkspaceView")).WebAgentWorkspaceView,
 }));
 const HistoryFixture = lazy(async () => ({
     default: (await import("../src/features/resources/VersionHistory")).VersionHistory,
@@ -316,15 +326,7 @@ function ResourceDirectoryFixture() {
  * intercepting requests for a synthetic workspace, avoiding reading or writing records from the development
  * database.
  */
-function AgentFixture({
-    conversation = false,
-    wide = false,
-    sheet = false,
-}: {
-    conversation?: boolean;
-    wide?: boolean;
-    sheet?: boolean;
-}) {
+function AgentFixture({ conversation = false, panel = false }: { conversation?: boolean; panel?: boolean }) {
     const workspace = {
         id: "00000000-0000-4000-8000-000000000001",
         name: "Synthetic model workspace",
@@ -337,7 +339,7 @@ function AgentFixture({
     const [adapter] = useState(() => new CloudAgentAdapter(workspace.id));
     const [providers] = useState(() => new CloudAiAdapter(workspace.id));
     const [reports] = useState(() => new CloudReportAdapter(workspace.id));
-    const renderConversation = (fullWidth: boolean) => (
+    const conversationView = (
         <Suspense>
             <FixtureAgent
                 workspace={workspace}
@@ -346,7 +348,6 @@ function AgentFixture({
                 adapter={adapter}
                 providers={providers}
                 reports={reports}
-                wide={fullWidth}
                 navigate={() => null}
             />
         </Suspense>
@@ -354,12 +355,14 @@ function AgentFixture({
     return (
         <QueryClientProvider client={client}>
             <OperationFeedbackProvider>
-                {sheet ? (
-                    <Sheet title="Test Agent" open onOpenChange={() => {}} size="third" resizable>
-                        {renderConversation}
-                    </Sheet>
+                {panel ? (
+                    <div className="vq-header">
+                        <section className="vq-agent-panel" role="dialog" aria-label="Test Agent">
+                            <div className="vq-agent-panel-body">{conversationView}</div>
+                        </section>
+                    </div>
                 ) : conversation ? (
-                    renderConversation(wide)
+                    conversationView
                 ) : (
                     <AgentModelControls
                         workspace={workspace}
@@ -408,7 +411,7 @@ function FocusFixture({ editor, longOptions }: { editor: boolean; longOptions: b
             </Field>
             <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>
-                    <Button size="compact">Synthetic dropdown</Button>
+                    <Button>Synthetic dropdown</Button>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
                     <DropdownMenu.Content className="vq-dropdown" sideOffset={4}>
@@ -422,7 +425,9 @@ function FocusFixture({ editor, longOptions }: { editor: boolean; longOptions: b
                             Disabled option
                         </DropdownMenu.CheckboxItem>
                         {longOptions ? (
-                            <DropdownMenu.Item className="vq-dropdown-item">{longOption}</DropdownMenu.Item>
+                            <DropdownMenu.Item className="vq-dropdown-item">
+                                <span title={longOption}>{longOption}</span>
+                            </DropdownMenu.Item>
                         ) : null}
                     </DropdownMenu.Content>
                 </DropdownMenu.Portal>
@@ -468,7 +473,7 @@ function PaginationFixture() {
     return (
         <div className="vq-shell">
             <main className="vq-content">
-                <table className="vq-user-table">
+                <Table appearance="standard">
                     <thead>
                         <tr>
                             <th scope="col">Name</th>
@@ -479,7 +484,7 @@ function PaginationFixture() {
                             <td>Synthetic member</td>
                         </tr>
                     </tbody>
-                </table>
+                </Table>
                 <TablePagination view={{ page, pageCount: 10002, setPage }} label="Synthetic table pages" />
             </main>
         </div>
@@ -500,31 +505,31 @@ function DataTableFixture({ exportAllowed }: { exportAllowed: boolean }) {
     });
     const view = { ...collection.view, rows: collection.data?.items ?? [] };
     const table = (
-        <div className="table-scroll">
-            <table className="vq-user-table" aria-label="Example records">
+        <TableViewport>
+            <Table appearance="standard" aria-label="Example records">
                 <thead>
                     <tr>
                         <th scope="col">Name</th>
                         <th scope="col">Note</th>
+                        <TableActionHeader scope="col" />
                     </tr>
                 </thead>
-                <tbody>
+                <TableBody columns={3} loading={collection.isFetching && !view.rows.length}>
                     {view.rows.map((row) => (
                         <tr key={row.name}>
                             <td>{row.name}</td>
                             <td>{row.note}</td>
+                            <TableActionCell>Open</TableActionCell>
                         </tr>
                     ))}
                     {view.rows.length === 0 && (
                         <tr>
-                            <td className="vq-table-empty" colSpan={2}>
-                                No matching records.
-                            </td>
+                            <TableStateCell colSpan={3}>No matching records.</TableStateCell>
                         </tr>
                     )}
-                </tbody>
-            </table>
-        </div>
+                </TableBody>
+            </Table>
+        </TableViewport>
     );
     return (
         <div className="vq-shell">
@@ -575,7 +580,7 @@ function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
             <button type="button" onClick={() => setOpen(true)}>
                 Edit {title.toLowerCase()}
             </button>
-            <Sheet open={open} onOpenChange={setOpen} title={title} size="third">
+            <Sheet open={open} onOpenChange={setOpen} title={title} size="narrow">
                 <FormProvider {...form}>
                     <SettingsTabList
                         tabs={[{ id: "form", label: "Data (Form)", icon: "design" }]}
@@ -611,6 +616,7 @@ function DatasetFixture({ shape = "TABLE" }: { shape?: "TABLE" | "TREE" }) {
 function InteractionFixture() {
     const [open, setOpen] = useState(false);
     const [archives, setArchives] = useState(0);
+    const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
     const advice = "Use a unique synthetic recovery phrase. Store it offline and never reuse an account password.";
     return (
         <main>
@@ -621,18 +627,20 @@ function InteractionFixture() {
             <button type="button" onClick={() => setOpen(true)}>
                 Create synthetic resource
             </button>
-            <Button size="compact">Compact synthetic action</Button>
+            <Button>Default synthetic action</Button>
             <Button size="regular">Regular synthetic action</Button>
-            <TemporaryTableScope workspaceId="bindings">
-                <DatasetFixture />
-                <DatasetFixture shape="TREE" />
-            </TemporaryTableScope>
+            <QueryClientProvider client={queryClient}>
+                <TemporaryTableScope workspaceId="bindings">
+                    <DatasetFixture />
+                    <DatasetFixture shape="TREE" />
+                </TemporaryTableScope>
+            </QueryClientProvider>
             <Sheet
                 open={open}
                 onOpenChange={setOpen}
                 title="Synthetic resource"
                 description="Component regression fixture"
-                size="third"
+                size="narrow"
                 resizable
             >
                 <p role="status">Archive confirmations: {archives}</p>
@@ -811,13 +819,7 @@ if (params.has("catalog-form")) content = <CatalogFormFixture />;
 if (params.has("resource-directory")) content = <ResourceDirectoryFixture />;
 if (params.has("model-settings") || params.has("agent-appearance")) {
     const appearance = params.get("agent-appearance");
-    content = (
-        <AgentFixture
-            conversation={params.has("agent-appearance")}
-            wide={appearance === "wide"}
-            sheet={appearance === "sheet"}
-        />
-    );
+    content = <AgentFixture conversation={params.has("agent-appearance")} panel={appearance === "panel"} />;
 }
 if (params.has("focus")) {
     const mode = params.get("focus");
@@ -826,4 +828,12 @@ if (params.has("focus")) {
 if (params.has("pagination") || params.has("focus") || params.has("model-settings") || params.has("agent-appearance")) {
     document.documentElement.dataset.veriqWeb = "";
 }
-createRoot(container).render(<StrictMode>{content}</StrictMode>);
+function FixtureWithValidation() {
+    useInlineFormValidation();
+    return content;
+}
+createRoot(container).render(
+    <StrictMode>
+        <FixtureWithValidation />
+    </StrictMode>,
+);

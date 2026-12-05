@@ -84,7 +84,7 @@ try {
     ]);
     if (await download.failure()) throw new Error("Actual authorized UI download failed");
     const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
-    await expect(result).toContainText("Evidence download started.");
+    await expect(result).toContainText("Evidence download started");
     await result.getByRole("button", { name: "OK", exact: true }).click();
     await page.screenshot({
         path: fileURLToPath(

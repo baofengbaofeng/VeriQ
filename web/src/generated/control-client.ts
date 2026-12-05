@@ -93,6 +93,39 @@ export type WorkspaceRolePolicyWrite = {
     roles: WorkspaceRoleGrants;
 };
 
+export type AuditOptionsDTOItemsItem = {
+    id: Id;
+    /**
+     * @nullable
+     */
+    name: string | null;
+};
+
+export type AuditOptionsDTO = {
+    /**
+     * @maxItems 100
+     */
+    items: AuditOptionsDTOItemsItem[];
+    /**
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+    page: number;
+    /**
+     * @minimum 1
+     * @maximum 100
+     */
+    size: number;
+    /**
+     * @minimum 0
+     */
+    total: number;
+    /**
+     * @minimum 0
+     */
+    totalPages: number;
+};
+
 export type ReportAuditDTOItemsItemSource =
     (typeof ReportAuditDTOItemsItemSource)[keyof typeof ReportAuditDTOItemsItemSource];
 
@@ -128,7 +161,15 @@ export type ReportAuditDTOItemsItem = {
     /**
      * @nullable
      */
+    actorName?: string | null;
+    /**
+     * @nullable
+     */
     targetId: string | null;
+    /**
+     * @nullable
+     */
+    targetLabel?: string | null;
     action: string;
     createdAt: string;
     source: ReportAuditDTOItemsItemSource;
@@ -137,6 +178,10 @@ export type ReportAuditDTOItemsItem = {
      * @nullable
      */
     workspaceId: string | null;
+    /**
+     * @nullable
+     */
+    workspaceName?: string | null;
 };
 
 export type ReportAuditDTODailyItem = {
@@ -179,6 +224,32 @@ export type ReportAuditDTO = {
      */
     daily: ReportAuditDTODailyItem[];
 };
+
+export type GetWorkspaceAuditOptionsParams = {
+    /**
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+    page?: number;
+    /**
+     * @minimum 1
+     * @maximum 100
+     */
+    size?: number;
+    /**
+     * @maxLength 254
+     */
+    q?: string;
+    field: GetWorkspaceAuditOptionsField;
+};
+
+export type GetWorkspaceAuditOptionsField =
+    (typeof GetWorkspaceAuditOptionsField)[keyof typeof GetWorkspaceAuditOptionsField];
+
+export const GetWorkspaceAuditOptionsField = {
+    workspace: "workspace",
+    actor: "actor",
+} as const;
 
 export type GetWorkspaceAuditParams = {
     /**
@@ -234,6 +305,32 @@ export const GetWorkspaceAuditOutcome = {
     failure: "failure",
     denied: "denied",
     aborted: "aborted",
+} as const;
+
+export type GetSystemAuditOptionsParams = {
+    /**
+     * @minimum 1
+     * @maximum 9007199254740991
+     */
+    page?: number;
+    /**
+     * @minimum 1
+     * @maximum 100
+     */
+    size?: number;
+    /**
+     * @maxLength 254
+     */
+    q?: string;
+    workspaceId?: Id;
+    field: GetSystemAuditOptionsField;
+};
+
+export type GetSystemAuditOptionsField = (typeof GetSystemAuditOptionsField)[keyof typeof GetSystemAuditOptionsField];
+
+export const GetSystemAuditOptionsField = {
+    workspace: "workspace",
+    actor: "actor",
 } as const;
 
 export type GetSystemAuditParams = {
@@ -351,6 +448,37 @@ export const putWorkspaceRolePolicy = async (
     });
 };
 
+export const getGetWorkspaceAuditOptionsUrl = (workspaceId: Id, params: GetWorkspaceAuditOptionsParams) => {
+    const normalizedParams = new URLSearchParams();
+
+    Object.entries(params || {}).forEach(([key, value]) => {
+        if (value !== undefined) {
+            normalizedParams.append(key, value === null ? "null" : String(value));
+        }
+    });
+
+    const stringifiedParams = normalizedParams.toString();
+
+    return stringifiedParams.length > 0
+        ? `/api/v1/workspaces/${workspaceId}/audit/options?${stringifiedParams}`
+        : `/api/v1/workspaces/${workspaceId}/audit/options`;
+};
+
+/**
+ * Page distinct audit workspace or actor options in the currently authorized audit scope. Search by display name or
+ * identifier.
+ */
+export const getWorkspaceAuditOptions = async (
+    workspaceId: Id,
+    params: GetWorkspaceAuditOptionsParams,
+    options?: Parameters<typeof controlFetch>[1],
+): Promise<AuditOptionsDTO> => {
+    return controlFetch<AuditOptionsDTO>(getGetWorkspaceAuditOptionsUrl(workspaceId, params), {
+        ...options,
+        method: "GET",
+    });
+};
+
 export const getGetWorkspaceAuditUrl = (workspaceId: Id, params?: GetWorkspaceAuditParams) => {
     const normalizedParams = new URLSearchParams();
 
@@ -377,6 +505,36 @@ export const getWorkspaceAudit = async (
     options?: Parameters<typeof controlFetch>[1],
 ): Promise<ReportAuditDTO> => {
     return controlFetch<ReportAuditDTO>(getGetWorkspaceAuditUrl(workspaceId, params), {
+        ...options,
+        method: "GET",
+    });
+};
+
+export const getGetSystemAuditOptionsUrl = (params: GetSystemAuditOptionsParams) => {
+    const normalizedParams = new URLSearchParams();
+
+    Object.entries(params || {}).forEach(([key, value]) => {
+        if (value !== undefined) {
+            normalizedParams.append(key, value === null ? "null" : String(value));
+        }
+    });
+
+    const stringifiedParams = normalizedParams.toString();
+
+    return stringifiedParams.length > 0
+        ? `/api/v1/admin/audit/options?${stringifiedParams}`
+        : `/api/v1/admin/audit/options`;
+};
+
+/**
+ * Page distinct audit workspace or actor options in the currently authorized audit scope. Search by display name or
+ * identifier.
+ */
+export const getSystemAuditOptions = async (
+    params: GetSystemAuditOptionsParams,
+    options?: Parameters<typeof controlFetch>[1],
+): Promise<AuditOptionsDTO> => {
+    return controlFetch<AuditOptionsDTO>(getGetSystemAuditOptionsUrl(params), {
         ...options,
         method: "GET",
     });

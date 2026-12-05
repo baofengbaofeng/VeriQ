@@ -1,4 +1,5 @@
 import type { PlatformComponents } from "@veriq/contracts";
+import type { TraceViewerPreferences } from "@veriq/ui/trace-viewer";
 import type { CredentialIssue } from "@veriq/runtime/credential-status";
 import type { AnnotationAction, RecordingBounds, RecordingEvent, RecordingMode, RecordingOpen } from "./recording";
 import type { CloudOperation } from "./operations.generated";
@@ -238,6 +239,7 @@ export interface DesktopBridge {
         attemptId: string;
         artifactId: string;
         action: "save" | "trace" | "preview";
+        preferences?: TraceViewerPreferences;
     }): Promise<void>;
     /**
      * Clearly distinguishes hiding the window, quitting the UI, and stopping the Agent as three lifecycle requests,

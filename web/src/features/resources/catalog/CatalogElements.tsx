@@ -4,15 +4,17 @@
  * A short form maintains a separate copy and writes it back to the draft on apply; cancel, query, and paging never
  * save or publish the resource.
  */
+import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
+import { DialogActions } from "@veriq/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FormProvider, useFieldArray, useForm, useFormContext, type Control, type FieldValues } from "react-hook-form";
 import { validateSchema, type CatalogElementV1 } from "@veriq/contracts";
-import { Button } from "../../../components/Button";
+import { IconButton, Button } from "../../../components/Button";
 import { FormDialog } from "../../../components/FormDialog";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { tx, useAppLocale } from "../../../i18n/locale";
-import { DataTable } from "../../../components/table-view";
-import { WorkspaceTableFilters } from "../../workspaces/WorkspaceTableFilters";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
+import { TableFilters } from "../../../components/TableFilters";
 import { TemporaryTableStatus, useTemporaryTable } from "../../temporary-tables/temporary-table";
 import { ResourceSelectField, ResourceSelectItem } from "../ResourceSelect";
 import { AriaRoleCombobox } from "./AriaRoleCombobox";
@@ -102,7 +104,6 @@ export function CatalogElements({
                 <div className="vq-catalog-heading-actions">
                     <Button
                         ref={addElementButton}
-                        size="compact"
                         disabled={readOnly}
                         aria-label={tx("Add element")}
                         title={tx("Add element")}
@@ -136,7 +137,7 @@ export function CatalogElements({
                 searchLabel={tx("Search elements")}
                 exportAllowed={allowTableExport}
                 beforeDownload={
-                    <WorkspaceTableFilters
+                    <TableFilters
                         filters={[
                             {
                                 label: tx("定位方式 / Locator"),
@@ -158,36 +159,34 @@ export function CatalogElements({
                     />
                 }
                 exportColumns={[
-                    { label: tx("元素 key / Element key"), value: ({ index }) => values[index]?.key },
+                    { label: tx("元素 Key / Element key"), value: ({ index }) => values[index]?.key },
                     { label: tx("定位方式 / Locator"), value: ({ index }) => locatorLabel(values[index]!.locator.by) },
                     { label: tx("Locator value"), value: ({ index }) => locatorValue(values[index]!) },
-                    { label: tx("父作用域 key / Parent scope"), value: ({ index }) => values[index]?.scope },
-                    { label: tx("记录 key / Record key"), value: ({ index }) => values[index]?.recordKey },
+                    { label: tx("父作用域 Key / Parent scope"), value: ({ index }) => values[index]?.scope },
+                    { label: tx("记录 Key / Record key"), value: ({ index }) => values[index]?.recordKey },
                     { label: tx("精确匹配 / Exact"), value: ({ index }) => exactValue(values[index]!) },
                 ]}
             >
-                <TemporaryTableStatus state={table} />
-                <div className="table-scroll vq-resource-table-scroll">
-                    <table className="vq-catalog-elements-table" aria-label={title}>
+                {table.error && <TemporaryTableStatus state={table} />}
+                <TableViewport className="vq-resource-table-scroll">
+                    <Table className="vq-catalog-elements-table" aria-label={title}>
                         <thead>
                             <tr>
-                                <th scope="col">{tx("元素 key / Element key")}</th>
+                                <th scope="col">{tx("元素 Key / Element key")}</th>
                                 <th scope="col">{tx("定位方式 / Locator")}</th>
                                 <th scope="col">{tx("Locator value")}</th>
-                                <th scope="col">{tx("父作用域 key / Parent scope")}</th>
-                                <th scope="col">{tx("记录 key / Record key")}</th>
+                                <th scope="col">{tx("父作用域 Key / Parent scope")}</th>
+                                <th scope="col">{tx("记录 Key / Record key")}</th>
                                 <th scope="col">{tx("精确匹配 / Exact")}</th>
-                                <th scope="col" className="vq-resource-actions-column">
-                                    <span className="vq-catalog-actions-label">{tx("Actions")}</span>
-                                </th>
+                                <TableActionHeader scope="col" />
                             </tr>
                         </thead>
-                        <tbody>
+                        <TableBody columns={7} loading={table.busy && !table.error && !table.view.rows.length}>
                             {!table.busy && !table.error && !table.view.rows.length && (
                                 <tr>
-                                    <td className="vq-table-empty" colSpan={7}>
+                                    <TableStateCell colSpan={7}>
                                         {tx(values.length ? "No matching elements." : "No elements.")}
-                                    </td>
+                                    </TableStateCell>
                                 </tr>
                             )}
                             {table.view.rows.map(({ id, index }) => {
@@ -205,12 +204,10 @@ export function CatalogElements({
                                         <td>{element.scope ? <code>{element.scope}</code> : "—"}</td>
                                         <td>{element.recordKey ? <code>{element.recordKey}</code> : "—"}</td>
                                         <td>{exactValue(element)}</td>
-                                        <td className="vq-resource-actions-column">
-                                            <div className="vq-catalog-element-actions">
-                                                <Button
+                                        <TableActionCell>
+                                            <RowActions className="vq-catalog-element-actions">
+                                                <IconButton
                                                     tone="secondary"
-                                                    size="compact"
-                                                    className="vq-icon-button"
                                                     disabled={readOnly}
                                                     aria-label={tx("Edit element")}
                                                     title={tx("Edit element")}
@@ -221,11 +218,9 @@ export function CatalogElements({
                                                     <svg aria-hidden="true" width="16" height="16">
                                                         <use href={`${icons}#edit`} />
                                                     </svg>
-                                                </Button>
-                                                <Button
+                                                </IconButton>
+                                                <IconButton
                                                     tone="danger"
-                                                    size="compact"
-                                                    className="vq-icon-button"
                                                     aria-label={tx("Remove element")}
                                                     title={tx("Remove element")}
                                                     disabled={readOnly}
@@ -241,15 +236,15 @@ export function CatalogElements({
                                                             strokeLinejoin="round"
                                                         />
                                                     </svg>
-                                                </Button>
-                                            </div>
-                                        </td>
+                                                </IconButton>
+                                            </RowActions>
+                                        </TableActionCell>
                                     </tr>
                                 );
                             })}
-                        </tbody>
-                    </table>
-                </div>
+                        </TableBody>
+                    </Table>
+                </TableViewport>
             </DataTable>
             <FormDialog
                 open={!!removal && !readOnly}
@@ -266,7 +261,7 @@ export function CatalogElements({
                 <p className="vq-catalog-removal-key">
                     <code>{removal?.key}</code>
                 </p>
-                <div className="vq-workspace-form-actions">
+                <DialogActions>
                     <Button tone="secondary" size="regular" onClick={() => setRemoval(undefined)}>
                         {tx("Cancel")}
                     </Button>
@@ -283,7 +278,7 @@ export function CatalogElements({
                     >
                         {tx("Remove element")}
                     </Button>
-                </div>
+                </DialogActions>
             </FormDialog>
             {editing && !readOnly && (
                 <ElementDialog
@@ -342,11 +337,23 @@ function ElementDialog({
                     onSubmit={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
+                        form.clearErrors();
+                        setError("");
                         void form.handleSubmit((data) => {
                             const element = formJson(data.content.document.elements[0]!);
-                            const issues = validateSchema("CatalogElementV1", element);
+                            const issues = validateSchema("CatalogElementV1", element, true);
                             if (issues.length) {
-                                setError(issues.map((issue) => `${issue.path}: ${issue.message}`).join("\n"));
+                                const fields = [
+                                    "/key",
+                                    "/scope",
+                                    "/recordKey",
+                                    element.locator.by === "role" ? "/locator/name" : "/locator/value",
+                                ];
+                                for (const { path: pointer } of issues) {
+                                    if (!fields.includes(pointer)) continue;
+                                    const field = `${path}.0${pointer.replaceAll("/", ".")}`;
+                                    form.setError(field as Parameters<typeof form.setError>[0], { type: "validate" });
+                                }
                                 return;
                             }
                             if (duplicate(element.key)) {
@@ -359,12 +366,12 @@ function ElementDialog({
                 >
                     <ElementFields path={`${path}.0`} />
                     {error && <p role="alert">{error}</p>}
-                    <div className="vq-workspace-form-actions">
+                    <DialogActions>
                         <Button tone="secondary" onClick={close}>
                             {tx("Cancel")}
                         </Button>
                         <Button type="submit">{tx("Apply")}</Button>
-                    </div>
+                    </DialogActions>
                 </form>
             </FormProvider>
         </FormDialog>
@@ -379,16 +386,16 @@ function ElementFields({ path }: { path: string }) {
     const textLocator = by === "text" || by === "label" || by === "placeholder";
     return (
         <>
-            <Field name={`${path}.key`} label={tx("元素 key / Element key")} />
+            <Field name={`${path}.key`} label={tx("元素 Key / Element key")} />
             <Field
                 name={`${path}.scope`}
-                label={tx("父作用域 key / Parent scope")}
+                label={tx("父作用域 Key / Parent scope")}
                 optional
                 hint={tx("Catalog scope hint")}
             />
             <Field
                 name={`${path}.recordKey`}
-                label={tx("记录 key / Record key")}
+                label={tx("记录 Key / Record key")}
                 optional
                 hint={tx("Catalog record hint")}
             />

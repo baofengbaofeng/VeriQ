@@ -18,6 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, m
 from srv.resources.datasets.connection import DatasetConnection
 from srv.accounts.auth.oauth_settings import EmployeeOAuthSettings, McpSettings
 from srv.persistence.mysql_url import parse_mysql_url
+from srv.quality.git_mirror import GitMirrorPath, GitMirrorURL
+from srv.quality.system_log_sources import SystemLogSource, SystemLogSourceKey
 
 
 class Settings(BaseModel):
@@ -85,6 +87,15 @@ class Settings(BaseModel):
     cleanup_slots: int = Field(default=2, ge=1, le=100)
 
     dataset_connections: dict[str, DatasetConnection] = Field(default_factory=dict)
+    quality_log_sources: dict[SystemLogSourceKey, SystemLogSource] = Field(
+        default_factory=dict, max_length=32
+    )
+    quality_git_mirrors: dict[GitMirrorURL, GitMirrorPath] = Field(default_factory=dict, max_length=32)
+    quality_log_roots: list[GitMirrorPath] = Field(default_factory=list, max_length=32)
+    quality_elk_ca_bundle: GitMirrorPath | None = None
+    quality_evidence_https_origins: list[str] = Field(default_factory=list, max_length=64)
+    quality_evidence_ssh_hosts: dict[str, str] = Field(default_factory=dict, max_length=64)
+    quality_git_checkout_root: GitMirrorPath | None = None
 
     ai_allowed_base_urls: list[str] = Field(
         default_factory=lambda: ["https://api.openai.com/v1", "https://api.anthropic.com/v1"],
@@ -115,6 +126,10 @@ class Settings(BaseModel):
             self.key(value)
         if self.environment == "production" and not self.public_url.startswith("https://"):
             raise ValueError("Production requires HTTPS public URL")
+        if self.environment == "production" and any(
+            source.development_only for source in self.quality_log_sources.values()
+        ):
+            raise ValueError("Production log sources require HTTPS")
         if (
             self.environment == "production"
             and self.employee_oauth
@@ -214,6 +229,11 @@ def resolve_settings_values(path: Path, overrides: dict[str, Any] | None = None)
                     "previous_master_keys",
                     "ai_allowed_base_urls",
                     "dataset_connections",
+                    "quality_git_mirrors",
+                    "quality_log_sources",
+                    "quality_log_roots",
+                    "quality_evidence_https_origins",
+                    "quality_evidence_ssh_hosts",
                     "server_compiler_release_dirs",
                     "employee_oauth",
                     "mcp",

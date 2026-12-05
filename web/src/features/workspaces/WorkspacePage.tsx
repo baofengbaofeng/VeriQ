@@ -1,3 +1,7 @@
+import { TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { StatusTag } from "../../components/StatusTag";
+import { IconButton } from "../../components/Button";
+import { DialogHeading, DialogCloseButton, DialogDescription, DialogActions, DialogSurface } from "@veriq/ui";
 import { useCollectionPage } from "../../components/collection-page";
 /**
  * Workspace management page: create/rename/archive spaces, and manage member roles, invitations, and invitation
@@ -7,7 +11,7 @@ import { useCollectionPage } from "../../components/collection-page";
 
 import { tx, useAppLocale } from "../../i18n/locale";
 import { ConfirmDialog } from "../../i18n/locale-ui";
-import { DataTable } from "../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { useCallback, useContext, useEffect, useLayoutEffect, useId, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,10 +31,11 @@ import { useWorkspace } from "./WorkspaceContext";
 import { SettingsPanel } from "../../components/SettingsTabs";
 import { WorkspaceIdentityManager } from "./identities/IdentityManager";
 import { SettingsTabs, visibleSettingsTabs, type SettingsTab } from "./SettingsTabs";
+import { EvidenceSourcesSettings } from "../quality/evidence/EvidenceSourcesSettings";
 import { RolePolicy } from "./RolePolicy";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "./workspace-access";
 import { MemberActions, MemberRoster } from "./MemberActions";
-import { WorkspaceTableFilters } from "./WorkspaceTableFilters";
+import { TableFilters } from "../../components/TableFilters";
 import "./workspace-management.css";
 const invitationRevokeClass = "vq-icon-button vq-workspace-revoke-trigger";
 
@@ -56,16 +61,12 @@ function deniesWorkspaceAccess(error: Error | null) {
  * Each query reports loading and failure in its owning table or detail area; a button retries only that request,
  * and published write receipts are managed independently by the shared result dialog.
  */
-function WorkspaceQueryFeedback({
-    loading,
+function WorkspaceQueryError({
     error,
-    loadingLabel,
     retryLabel,
     retry,
 }: {
-    loading: boolean;
     error: Error | null;
-    loadingLabel: string;
     retryLabel: string;
     retry: () => void;
 }) {
@@ -73,16 +74,10 @@ function WorkspaceQueryFeedback({
         return (
             <div className="vq-workspace-query-error">
                 <Notice error={message(error)} />
-                <Button size="compact" tone="secondary" onClick={retry}>
+                <Button tone="secondary" onClick={retry}>
                     {tx(retryLabel)}
                 </Button>
             </div>
-        );
-    if (loading)
-        return (
-            <p role="status" className="vq-table-loading">
-                {tx(loadingLabel)}
-            </p>
         );
     return null;
 }
@@ -162,7 +157,8 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
     });
     const canConfigurePermissions =
         !!detail.data?.permissions && hasWorkspacePermission(detail.data, "manage_role_policy");
-    const tabs = visibleSettingsTabs(canConfigurePermissions);
+    const canManageEvidence = detail.isSuccess && hasWorkspacePermission(detail.data, "manage_workspace");
+    const tabs = visibleSettingsTabs(canConfigurePermissions, canManageEvidence);
     const tab = pinned ?? tabs.find((entry) => entry.id === params.get("tab"))?.id ?? "basic";
     const [invitation, setInvitation] = useState("");
     const accessGeneration = useRef(0);
@@ -195,14 +191,10 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
             client.invalidateQueries({ queryKey: ["workspace-users", id] }),
         ]);
     };
-    const status = (
-        <WorkspaceQueryFeedback
-            loading={detail.isPending}
-            error={detail.error}
-            loadingLabel="Loading Workspace…"
-            retryLabel="Retry Workspace"
-            retry={() => void detail.refetch()}
-        />
+    const status = detail.isPending ? (
+        <p role="status">{tx("Loading Workspace…")}</p>
+    ) : (
+        <WorkspaceQueryError error={detail.error} retryLabel="Retry Workspace" retry={() => void detail.refetch()} />
     );
     const ws = detail.data;
     if (!ws || accessFailure) return status;
@@ -225,6 +217,9 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
         "role-policy": tab === "role-policy" && canConfigurePermissions && (
             <RolePolicy workspaceId={id} identity={identity} signal={signal} archived={ws.archived} onSaved={refresh} />
         ),
+        "evidence-sources": tab === "evidence-sources" && canManageEvidence && (
+            <EvidenceSourcesSettings workspaceId={id} archived={ws.archived} signal={signal} />
+        ),
     };
     return (
         <article className="vq-workspace-settings">
@@ -238,6 +233,7 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
                         prefix={prefix}
                         activate={activate}
                         canConfigurePermissions={canConfigurePermissions}
+                        canManageEvidence={canManageEvidence}
                     />
                     {tabs.map(({ id: tabId }) => (
                         <SettingsPanel key={tabId} tab={tabId} prefix={prefix} selected={tab}>
@@ -308,12 +304,9 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                     <header className="vq-workspace-overview-head">
                         <div className="vq-workspace-overview-title">
                             <h2 id={titleId}>{ws.name}</h2>
-                            <span
-                                className="vq-state vq-workspace-state"
-                                data-tone={ws.archived ? "neutral" : "success"}
-                            >
+                            <StatusTag tone={ws.archived ? "neutral" : "success"}>
                                 {tx(ws.archived ? "Workspace state: archived" : "Workspace state: active")}
-                            </span>
+                            </StatusTag>
                         </div>
                     </header>
                     <dl className="vq-workspace-overview-details">
@@ -323,9 +316,8 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                                 <span className="vq-workspace-overview-id" title={id}>
                                     {id}
                                 </span>
-                                <button
+                                <IconButton
                                     type="button"
-                                    className="vq-icon-button"
                                     title={tx("Copy Workspace ID")}
                                     aria-label={tx("Copy Workspace ID")}
                                     onClick={() => void copyWorkspaceId()}
@@ -344,7 +336,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                                             </>
                                         )}
                                     </svg>
-                                </button>
+                                </IconButton>
                                 <span className="vq-visually-hidden" role="status">
                                     {copyState === "done" && tx("Workspace ID copied.")}
                                     {copyState === "failed" && tx("Workspace ID could not be copied.")}
@@ -369,70 +361,61 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         </div>
                     </dl>
                 </section>
-                <Dialog.Portal>
-                    <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                    <Dialog.Content
-                        className="vq-dialog vq-workspace-dialog"
-                        onCloseAutoFocus={(event) => {
-                            if (renameTrigger.current) {
-                                event.preventDefault();
-                                renameTrigger.current.focus({ preventScroll: true });
-                            }
+                <DialogSurface
+                    onCloseAutoFocus={(event) => {
+                        if (renameTrigger.current) {
+                            event.preventDefault();
+                            renameTrigger.current.focus({ preventScroll: true });
+                        }
+                    }}
+                >
+                    <DialogHeading title={tx("Rename Workspace")}>
+                        <DialogCloseButton label={tx("Close")} />
+                    </DialogHeading>
+                    <Dialog.Description className="vq-visually-hidden">
+                        {tx("Rename Workspace hint")}
+                    </Dialog.Description>
+                    <form
+                        className="vq-workspace-form vq-workspace-compact-form"
+                        onSubmit={(event) => {
+                            const v = values(event);
+                            const submitter = (event.nativeEvent as SubmitEvent).submitter;
+                            void a.submit(
+                                async (complete) => {
+                                    await workspaceApi.renameWorkspace(id, v.name, signal);
+                                    complete("Workspace updated", () => setRenameOpen(false));
+                                    await refresh();
+                                },
+                                { waitingFrom: submitter, signal, dismissible: false },
+                            );
                         }}
                     >
-                        <div className="vq-card-heading">
-                            <Dialog.Title>{tx("Rename Workspace")}</Dialog.Title>
-                            <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-                                    <path d="m4 4 8 8m0-8-8 8" stroke="currentColor" strokeWidth="1.5" />
-                                </svg>
-                            </Dialog.Close>
-                        </div>
-                        <Dialog.Description className="vq-visually-hidden">
-                            {tx("Rename Workspace hint")}
-                        </Dialog.Description>
-                        <form
-                            className="vq-workspace-form vq-workspace-compact-form"
-                            onSubmit={(event) => {
-                                const v = values(event);
-                                const submitter = (event.nativeEvent as SubmitEvent).submitter;
-                                void a.submit(
-                                    async (complete) => {
-                                        await workspaceApi.renameWorkspace(id, v.name, signal);
-                                        complete("Workspace updated", () => setRenameOpen(false));
-                                        await refresh();
-                                    },
-                                    { waitingFrom: submitter, signal, dismissible: false },
-                                );
-                            }}
+                        <FormField
+                            htmlFor="workspace-new-name"
+                            label={tx("Name")}
+                            hint={tx("Workspace name guidance")}
+                            required
                         >
-                            <FormField
-                                htmlFor="workspace-new-name"
-                                label={tx("Name")}
-                                hint={tx("Workspace name guidance")}
+                            <Input
+                                id="workspace-new-name"
+                                name="name"
+                                defaultValue={ws.name}
                                 required
-                            >
-                                <Input
-                                    id="workspace-new-name"
-                                    name="name"
-                                    defaultValue={ws.name}
-                                    required
-                                    maxLength={160}
-                                />
-                            </FormField>
-                            <div className="vq-workspace-form-actions">
-                                <Dialog.Close asChild>
-                                    <Button size="regular" tone="secondary">
-                                        {tx("Cancel")}
-                                    </Button>
-                                </Dialog.Close>
-                                <Button type="submit" size="regular" disabled={a.busy}>
-                                    {tx("Rename Workspace")}
+                                maxLength={160}
+                            />
+                        </FormField>
+                        <DialogActions>
+                            <Dialog.Close asChild>
+                                <Button size="regular" tone="secondary">
+                                    {tx("Cancel")}
                                 </Button>
-                            </div>
-                        </form>
-                    </Dialog.Content>
-                </Dialog.Portal>
+                            </Dialog.Close>
+                            <Button type="submit" size="regular" disabled={a.busy}>
+                                {tx("Rename Workspace")}
+                            </Button>
+                        </DialogActions>
+                    </form>
+                </DialogSurface>
             </Dialog.Root>
             {!canManage && (
                 <p className="vq-workspace-overview-readonly">
@@ -476,46 +459,38 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         )}
                     </div>
                 )}
-                <Dialog.Portal>
-                    <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                    <Dialog.Content className="vq-dialog vq-workspace-dialog">
-                        <div className="vq-card-heading">
-                            <Dialog.Title>{tx("Archive Workspace")}</Dialog.Title>
-                            <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-                                    <path d="m4 4 8 8m0-8-8 8" stroke="currentColor" strokeWidth="1.5" />
-                                </svg>
-                            </Dialog.Close>
-                        </div>
-                        <Dialog.Description className="vq-workspace-key-hint">
-                            {tx("Archive Workspace hint")}
-                        </Dialog.Description>
-                        <div className="vq-workspace-form-actions">
-                            <Dialog.Close asChild>
-                                <Button size="regular" tone="secondary">
-                                    {tx("Cancel")}
-                                </Button>
-                            </Dialog.Close>
-                            <Button
-                                size="regular"
-                                tone="danger"
-                                disabled={a.busy}
-                                onClick={(event) =>
-                                    void a.submit(
-                                        async (complete) => {
-                                            await workspaceApi.archiveWorkspace(id, signal);
-                                            complete("Workspace archived", () => setArchiveOpen(false));
-                                            await refresh();
-                                        },
-                                        { waitingFrom: event.currentTarget, signal, dismissible: false },
-                                    )
-                                }
-                            >
-                                {tx("Archive Workspace")}
+                <DialogSurface>
+                    <DialogHeading title={tx("Archive Workspace")}>
+                        <DialogCloseButton label={tx("Close")} />
+                    </DialogHeading>
+                    <DialogDescription className="vq-workspace-key-hint">
+                        {tx("Archive Workspace hint")}
+                    </DialogDescription>
+                    <DialogActions>
+                        <Dialog.Close asChild>
+                            <Button size="regular" tone="secondary">
+                                {tx("Cancel")}
                             </Button>
-                        </div>
-                    </Dialog.Content>
-                </Dialog.Portal>
+                        </Dialog.Close>
+                        <Button
+                            size="regular"
+                            tone="danger"
+                            disabled={a.busy}
+                            onClick={(event) =>
+                                void a.submit(
+                                    async (complete) => {
+                                        await workspaceApi.archiveWorkspace(id, signal);
+                                        complete("Workspace archived", () => setArchiveOpen(false));
+                                        await refresh();
+                                    },
+                                    { waitingFrom: event.currentTarget, signal, dismissible: false },
+                                )
+                            }
+                        >
+                            {tx("Archive Workspace")}
+                        </Button>
+                    </DialogActions>
+                </DialogSurface>
             </Dialog.Root>
         </>
     );
@@ -679,7 +654,7 @@ function WorkspaceMembers({
                         },
                     ]}
                     beforeDownload={
-                        <WorkspaceTableFilters
+                        <TableFilters
                             filters={[
                                 {
                                     label: tx("Role"),
@@ -742,16 +717,14 @@ function WorkspaceMembers({
                         />
                     }
                 >
-                    <WorkspaceQueryFeedback
-                        loading={users.isPending}
+                    <WorkspaceQueryError
                         error={users.error}
-                        loadingLabel="Loading users…"
                         retryLabel="Retry members"
                         retry={() => void users.refetch()}
                     />
-                    {memberRows && (
-                        <div className="table-scroll">
-                            <table className="vq-user-table vq-workspace-table">
+                    {(memberRows || users.isPending) && (
+                        <TableViewport>
+                            <Table appearance="standard" className="vq-workspace-table">
                                 <caption className="vq-visually-hidden">{tx("Members")}</caption>
                                 <thead>
                                     <tr>
@@ -762,35 +735,30 @@ function WorkspaceMembers({
                                         <th>{tx("System administrator")}</th>
                                         <th>{tx("Created")}</th>
                                         <th>{tx("Membership")}</th>
-                                        {canManage && (
-                                            <th className="vq-workspace-actions-column">
-                                                <span className="vq-workspace-member-actions-label">
-                                                    {tx("Actions")}
-                                                </span>
-                                            </th>
-                                        )}
+                                        {canManage && <TableActionHeader className="vq-workspace-actions-column" />}
                                     </tr>
                                 </thead>
-                                <tbody>
-                                    {memberRows.length === 0 && (
+                                <TableBody
+                                    columns={canManage ? 8 : 7}
+                                    loading={users.isFetching && !memberRows?.length}
+                                    loadingLabel={tx("Loading users…")}
+                                >
+                                    {memberRows?.length === 0 && (
                                         <tr>
-                                            <td className="vq-table-empty" colSpan={canManage ? 8 : 7}>
+                                            <TableStateCell colSpan={canManage ? 8 : 7}>
                                                 {tx(hasMemberFilters ? "No matching users." : "No users found.")}
-                                            </td>
+                                            </TableStateCell>
                                         </tr>
                                     )}
-                                    {memberRows.map((user) => (
+                                    {memberRows?.map((user) => (
                                         <tr key={user.id}>
                                             <td className="vq-user-id">{user.id}</td>
                                             <td className="vq-user-email">{user.email}</td>
                                             <td>{user.displayName}</td>
                                             <td>
-                                                <span
-                                                    className="vq-state vq-workspace-state"
-                                                    data-tone={user.disabled ? "neutral" : "success"}
-                                                >
+                                                <StatusTag tone={user.disabled ? "neutral" : "success"}>
                                                     {user.disabled ? tx("Disabled") : tx("Active")}
-                                                </span>
+                                                </StatusTag>
                                             </td>
                                             <td>{user.systemAdmin ? tx("Yes") : tx("No")}</td>
                                             <td>{workspaceTimestamp(user.createdAt)}</td>
@@ -799,7 +767,7 @@ function WorkspaceMembers({
                                                 {user.role && !user.isMember && <> · {tx("Disabled")}</>}
                                             </td>
                                             {canManage && (
-                                                <td className="vq-workspace-actions-column">
+                                                <TableActionCell className="vq-workspace-actions-column">
                                                     {user.role && (
                                                         <MemberActions
                                                             ws={ws}
@@ -813,13 +781,13 @@ function WorkspaceMembers({
                                                             }}
                                                         />
                                                     )}
-                                                </td>
+                                                </TableActionCell>
                                             )}
                                         </tr>
                                     ))}
-                                </tbody>
-                            </table>
-                        </div>
+                                </TableBody>
+                            </Table>
+                        </TableViewport>
                     )}
                 </DataTable>
             )}
@@ -933,7 +901,7 @@ function WorkspaceMembers({
                                     {tx("Invite email delivery guidance")}
                                 </p>
                             </div>
-                            <div className="vq-workspace-form-actions">
+                            <DialogActions>
                                 <Button
                                     size="regular"
                                     tone="secondary"
@@ -945,58 +913,49 @@ function WorkspaceMembers({
                                 <Button type="submit" size="regular" disabled={a.busy}>
                                     {tx("Create invitation")}
                                 </Button>
-                            </div>
+                            </DialogActions>
                         </form>
                     </FormDialog>
                     <Dialog.Root open={linkOpen && !!link && !invitationAccessDenied} onOpenChange={setLinkOpen}>
-                        <Dialog.Portal>
-                            <Dialog.Overlay className="vq-overlay vq-workspace-overlay" />
-                            <Dialog.Content
-                                className="vq-dialog vq-workspace-dialog"
-                                onCloseAutoFocus={(event) => {
-                                    event.preventDefault();
-                                    inviteTrigger.current?.focus();
-                                }}
-                            >
-                                <div className="vq-card-heading">
-                                    <Dialog.Title>{tx("Invitation link")}</Dialog.Title>
-                                    <Dialog.Close className="vq-sheet-close" aria-label={tx("Close")}>
-                                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
-                                            <path d="m4 4 8 8m0-8-8 8" stroke="currentColor" strokeWidth="1.5" />
-                                        </svg>
-                                    </Dialog.Close>
-                                </div>
-                                <Dialog.Description className="vq-workspace-key-hint">
-                                    {tx(deliveryMessage)} {tx("Share this link privately with the invited user.")}
-                                </Dialog.Description>
-                                <Input
-                                    className="vq-invite-link"
-                                    aria-label={tx("Invitation link")}
-                                    readOnly
-                                    value={link}
-                                    onFocus={(e) => e.currentTarget.select()}
-                                />
-                                <div className="vq-workspace-form-actions">
-                                    <Dialog.Close asChild>
-                                        <Button size="regular" tone="secondary">
-                                            {tx("Close")}
-                                        </Button>
-                                    </Dialog.Close>
-                                    <Button
-                                        size="regular"
-                                        disabled={a.busy}
-                                        onClick={() =>
-                                            void a.submit(async (complete) => {
-                                                await copyForAudit(recordAudit, "copyInvitationLink", link, ws.id);
-                                                complete("Link copied.");
-                                            })
-                                        }
-                                    >
-                                        {tx("Copy link")}
+                        <DialogSurface
+                            onCloseAutoFocus={(event) => {
+                                event.preventDefault();
+                                inviteTrigger.current?.focus();
+                            }}
+                        >
+                            <DialogHeading title={tx("Invitation link")}>
+                                <DialogCloseButton label={tx("Close")} />
+                            </DialogHeading>
+                            <DialogDescription className="vq-workspace-key-hint">
+                                {tx(deliveryMessage)} {tx("Share this link privately with the invited user.")}
+                            </DialogDescription>
+                            <Input
+                                className="vq-invite-link"
+                                aria-label={tx("Invitation link")}
+                                readOnly
+                                value={link}
+                                onFocus={(e) => e.currentTarget.select()}
+                            />
+                            <DialogActions>
+                                <Dialog.Close asChild>
+                                    <Button size="regular" tone="secondary">
+                                        {tx("Close")}
                                     </Button>
-                                </div>
-                            </Dialog.Content>
-                        </Dialog.Portal>
+                                </Dialog.Close>
+                                <Button
+                                    size="regular"
+                                    disabled={a.busy}
+                                    onClick={() =>
+                                        void a.submit(async (complete) => {
+                                            await copyForAudit(recordAudit, "copyInvitationLink", link, ws.id);
+                                            complete("Link copied.");
+                                        })
+                                    }
+                                >
+                                    {tx("Copy link")}
+                                </Button>
+                            </DialogActions>
+                        </DialogSurface>
                     </Dialog.Root>
                     <header className="vq-workspace-table-heading">
                         <h3>{tx("Invitations")}</h3>
@@ -1036,7 +995,7 @@ function WorkspaceMembers({
                             { label: tx("Expires"), value: (invite) => workspaceTimestamp(invite.expiresAt) },
                         ]}
                         beforeDownload={
-                            <WorkspaceTableFilters
+                            <TableFilters
                                 filters={[
                                     {
                                         label: tx("Role"),
@@ -1072,16 +1031,14 @@ function WorkspaceMembers({
                             />
                         }
                     >
-                        <WorkspaceQueryFeedback
-                            loading={invites.isPending}
+                        <WorkspaceQueryError
                             error={invites.error}
-                            loadingLabel="Loading invitations…"
                             retryLabel="Retry invitations"
                             retry={() => void invites.refetch()}
                         />
                         {!invitationAccessDenied && !invites.isError && (
-                            <div className="table-scroll">
-                                <table className="vq-user-table vq-workspace-table">
+                            <TableViewport>
+                                <Table appearance="standard" className="vq-workspace-table">
                                     <caption className="vq-visually-hidden">{tx("Invitations")}</caption>
                                     <thead>
                                         <tr>
@@ -1091,23 +1048,26 @@ function WorkspaceMembers({
                                             <th>{tx("Status")}</th>
                                             <th>{tx("Created")}</th>
                                             <th>{tx("Expires")}</th>
-                                            <th className="vq-workspace-actions-column">
-                                                <span className="vq-workspace-invitation-actions-label">
-                                                    {tx("Actions")}
-                                                </span>
-                                            </th>
+                                            <TableActionHeader
+                                                scope="col"
+                                                className="vq-workspace-invitation-actions-column"
+                                            />
                                         </tr>
                                     </thead>
-                                    <tbody>
+                                    <TableBody
+                                        columns={7}
+                                        loading={invites.isFetching && !inviteView.rows.length}
+                                        loadingLabel={tx("Loading invitations…")}
+                                    >
                                         {inviteView.filteredCount === 0 && (
                                             <tr>
-                                                <td className="vq-table-empty" colSpan={7}>
+                                                <TableStateCell colSpan={7}>
                                                     {tx(
                                                         inviteView.search || inviteRoles.length || inviteStatus
                                                             ? "No matching invitations."
                                                             : "No invitations yet.",
                                                     )}
-                                                </td>
+                                                </TableStateCell>
                                             </tr>
                                         )}
                                         {inviteView.rows.map((invite) => (
@@ -1116,16 +1076,13 @@ function WorkspaceMembers({
                                                 <td>{invite.email}</td>
                                                 <td>{tx(invite.role)}</td>
                                                 <td>
-                                                    <span
-                                                        className="vq-state vq-workspace-state"
-                                                        data-tone={invitationStatusTones[invite.status]}
-                                                    >
+                                                    <StatusTag tone={invitationStatusTones[invite.status]}>
                                                         {tx(invite.status)}
-                                                    </span>
+                                                    </StatusTag>
                                                 </td>
                                                 <td>{workspaceTimestamp(invite.createdAt)}</td>
                                                 <td>{workspaceTimestamp(invite.expiresAt)}</td>
-                                                <td className="vq-workspace-actions-column">
+                                                <TableActionCell className="vq-workspace-invitation-actions-column">
                                                     {invite.status === "PENDING" && (
                                                         <ConfirmDialog
                                                             title="Revoke invitation"
@@ -1138,21 +1095,8 @@ function WorkspaceMembers({
                                                                     width="16"
                                                                     height="16"
                                                                     viewBox="0 0 24 24"
-                                                                    fill="none"
                                                                 >
-                                                                    <circle
-                                                                        cx="12"
-                                                                        cy="12"
-                                                                        r="9"
-                                                                        stroke="currentColor"
-                                                                        strokeWidth="1.6"
-                                                                    />
-                                                                    <path
-                                                                        d="m5.6 5.6 12.8 12.8"
-                                                                        stroke="currentColor"
-                                                                        strokeWidth="1.6"
-                                                                        strokeLinecap="round"
-                                                                    />
+                                                                    <use href={`${icons}#revoke`} />
                                                                 </svg>
                                                             }
                                                             confirmClassName="vq-workspace-revoke-confirm"
@@ -1184,12 +1128,12 @@ function WorkspaceMembers({
                                                             <p>{revokeWarning}</p>
                                                         </ConfirmDialog>
                                                     )}
-                                                </td>
+                                                </TableActionCell>
                                             </tr>
                                         ))}
-                                    </tbody>
-                                </table>
-                            </div>
+                                    </TableBody>
+                                </Table>
+                            </TableViewport>
                         )}
                     </DataTable>
                 </>

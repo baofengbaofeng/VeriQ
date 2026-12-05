@@ -1,0 +1,20 @@
+.vq-agent-viewport {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-block-size: 0;
+}
+
+.vq-agent-jump {
+    position: absolute;
+    inset-block-end: 8px;
+    inset-inline-end: 10px;
+}
+
+.vq-agent-jump:disabled {
+    display: none;
+}
+
+.vq-agent [data-aui-composer-type] > .vq-agent-composer-input {
+    max-block-size: max(80px, 25dvh);
+}

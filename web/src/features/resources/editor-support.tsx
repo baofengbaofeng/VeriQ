@@ -3,6 +3,14 @@ import { Fragment, type ReactNode } from "react";
 import { type ResourceKind } from "@veriq/contracts";
 import { type Workspace } from "../workspaces/adapters";
 import { useRequestLifetime } from "../../transport/request-lifetime";
+import type { Resource } from "./adapters";
+import type { StatusTone } from "../../components/StatusTag";
+
+export const resourceStatusTones = {
+    DRAFT: "warning",
+    PUBLISHED: "success",
+    ARCHIVED: "neutral",
+} as const satisfies Record<Resource["status"], StatusTone>;
 
 export const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 

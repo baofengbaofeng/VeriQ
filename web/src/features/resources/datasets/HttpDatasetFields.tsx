@@ -15,7 +15,7 @@ import {
 import type { DatasetHttpSource, DatasetV2, PlatformComponents, JsonValue } from "@veriq/contracts";
 import { Section } from "@veriq/ui";
 import { Button as ActionButton } from "../../../components/Button";
-import { DataTable } from "../../../components/table-view";
+import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
 import { DatasetFields } from "./DatasetFields";
 import { HttpRequestEntries } from "./HttpRequestEntries";
 import { ApiError } from "../../../transport/api";
@@ -418,7 +418,6 @@ export function HttpDatasetFields({
                     <div className="vq-dataset-row-actions">
                         {preview && (
                             <ActionButton
-                                size="compact"
                                 disabled={busy || readOnly}
                                 onClick={(event) => void run(false, event.currentTarget)}
                             >
@@ -429,7 +428,6 @@ export function HttpDatasetFields({
                         {receipt?.baseline === owner.baseline && receipt.context === owner.context && (
                             <ActionButton
                                 tone="secondary"
-                                size="compact"
                                 onClick={() => {
                                     const context = owner.context;
                                     owner.context = undefined;
@@ -503,7 +501,6 @@ export function HttpDatasetFields({
                                     <input value={expected} onChange={(e) => setExpected(e.target.value)} />
                                 </label>
                                 <ActionButton
-                                    size="compact"
                                     disabled={busy || readOnly || !/^[a-f0-9]{64}$/.test(expected)}
                                     onClick={(event) => void run(true, event.currentTarget)}
                                 >
@@ -576,12 +573,11 @@ function MaskedSample({
                 searchLabel={tx("Masked preview")}
                 pageSizeLabel={tx("Dataset rows per page")}
                 paginationLabel={tx("Dataset row pagination")}
-                allowPageJump={false}
                 exportAllowed={allowTableExport}
                 exportColumns={[{ label: tx("Mapped fields"), value: (row) => row.value.fields.join(", ") }]}
             >
-                <div className="table-scroll vq-dataset-table-scroll">
-                    <table
+                <TableViewport className="vq-dataset-table-scroll">
+                    <Table
                         className="vq-dataset-table vq-dataset-record-table"
                         aria-label={tx("Masked preview")}
                         aria-busy={results.isFetching}
@@ -596,18 +592,12 @@ function MaskedSample({
                                 <th scope="col">{tx("Mapped fields")}</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <TableBody columns={2} loading={results.isFetching && !view.rows.length}>
                             {view.rows.length === 0 && (
                                 <tr>
-                                    <td colSpan={2} className="vq-table-empty">
-                                        {tx(
-                                            results.isFetching
-                                                ? "正在加载 / Loading…"
-                                                : results.error
-                                                  ? "Preview unavailable"
-                                                  : "No matching rows.",
-                                        )}
-                                    </td>
+                                    <TableStateCell colSpan={2}>
+                                        {tx(results.error ? "Preview unavailable" : "No matching rows.")}
+                                    </TableStateCell>
                                 </tr>
                             )}
                             {view.rows.map((row, index) => (
@@ -616,9 +606,9 @@ function MaskedSample({
                                     <td title={row.value.fields.join(", ")}>{row.value.fields.join(", ")}</td>
                                 </tr>
                             ))}
-                        </tbody>
-                    </table>
-                </div>
+                        </TableBody>
+                    </Table>
+                </TableViewport>
             </DataTable>
         </>
     );

@@ -15,7 +15,7 @@ from rest_framework.routers import SimpleRouter
 from rest_framework.viewsets import ViewSetMixin
 from rest_framework_nested.routers import NestedSimpleRouter
 
-from srv.operations.audit_drf import AuditCollection
+from srv.operations.audit_drf import AuditCollection, AuditOptions
 from srv.config.control_schema import PublishedOperationSchema, workspace_openapi
 from srv.workspaces.workspace_drf import (
     AcceptWorkspaceInvitation,
@@ -106,9 +106,13 @@ class _AcceptInvitationRoutes(ViewSetMixin, AcceptWorkspaceInvitation):
     accept = AcceptWorkspaceInvitation.post
 
 
-class _AuditRoutes(ViewSetMixin, AuditCollection):
+class _AuditRoutes(ViewSetMixin, AuditCollection, AuditOptions):
     schema = PublishedOperationSchema()
     list = AuditCollection.get
+
+    @action(detail=False, methods=["get"], url_path="options")
+    def options_list(self, request: Request, workspace_id: str) -> Response:
+        return AuditOptions.get(self, request, workspace_id)
 
 
 class _RoutedView(Protocol):  # pylint: disable=too-few-public-methods
@@ -154,6 +158,7 @@ def workspace_router_views() -> dict[tuple[str, str], Callable[..., Response]]:
         "workspace-invitation-detail": "invitation",
         "workspace-invitation-accept": "accept-invitation",
         "workspace-audit-list": "report-audit",
+        "workspace-audit-options-list": "report-audit-options",
     }
     patterns = workspace_router_patterns()
     workspace_openapi(patterns)

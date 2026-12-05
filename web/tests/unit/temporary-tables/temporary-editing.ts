@@ -58,7 +58,10 @@ function Editing() {
 const dataset = {schemaVersion:"2.0",shape:"TABLE",fields:{
   text:{type:"string",required:true,nullable:false}},source:{kind:"STATIC",rows:[]}};
 const root = createRoot(document.querySelector("main"));
-const scope = child => <TemporaryTableScope workspaceId="test" transport={transport}>{child}</TemporaryTableScope>;
+const client = new QueryClient();
+const scope = child => <QueryClientProvider client={client}>
+  <TemporaryTableScope workspaceId="test" transport={transport}>{child}</TemporaryTableScope>
+</QueryClientProvider>;
 window.showImport = () => {hold=false; root.render(scope(<ImportRows dataset={dataset} readOnly={false}
   allowTableExport={false} apply={()=>{}}/>));};
 function Tree() {
@@ -68,7 +71,7 @@ function Tree() {
   return <FormProvider {...form}><DatasetFields dataset={tree} readOnly={false}/></FormProvider>;
 }
 window.showTree=()=>root.render(scope(<Tree/>));
-const client=new QueryClient(); window.versionQueries=[];
+window.versionQueries=[];
 const versionAdapter={versionOptions:async options=>{
   window.versionQueries.push(options);
   const names=options.excludeArchived?["Active"]:["Active","Archived"];
@@ -149,13 +152,14 @@ void appI18n.changeLanguage("en").then(()=>root.render(scope(<Editing/>)));
         await page.getByRole("combobox", { name: "Import format" }).click();
         await page.getByRole("option", { name: "JSON", exact: true }).click();
         await page.getByRole("textbox", { name: "Import text" }).fill(JSON.stringify(rowsToImport));
-        await page.getByRole("button", { name: "Preview import" }).click();
         const preview = page.getByRole("table", { name: "Import preview", exact: true });
         await preview.getByRole("cell", { name: "row_0", exact: true }).waitFor();
+        await preview.getByRole("columnheader", { name: "text (string)", exact: true }).waitFor();
         const section = page.locator(".vq-data-table").filter({ has: preview });
         await section.getByRole("button", { name: "3", exact: true }).click();
         await preview.getByRole("cell", { name: "row_50", exact: true }).waitFor();
-        await section.getByRole("searchbox").fill("row_60");
+        await preview.getByRole("cell", { name: "value 50", exact: true }).waitFor();
+        await section.getByRole("combobox", { name: "Search row keys", exact: true }).fill("row_60");
         await preview.getByRole("cell", { name: "row_60", exact: true }).waitFor();
         const queries = await page.evaluate(
             () =>

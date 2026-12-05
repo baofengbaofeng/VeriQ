@@ -54,15 +54,15 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
     // does not interrupt the employee's already-started next action.
     await page.getByRole("link", { name: "Reports", exact: true }).evaluate((link: HTMLAnchorElement) => {
         link.click();
-        link.ownerDocument.querySelector<HTMLButtonElement>("header button.vq-user-trigger")?.focus();
+        link.ownerDocument.querySelector<HTMLButtonElement>(".vq-sidebar-footer button.vq-user-trigger")?.focus();
     });
     await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
     await expect(profileButton(page)).toBeFocused();
     await chooseLanguage(page, "en");
     await chooseWorkspace(page, (await a.json()).data.id);
-    await expect(page.getByText("No runs in this Workspace.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
     await chooseWorkspace(page, (await b.json()).data.id);
-    await expect(page.getByText("No runs in this Workspace.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
     await expect(page.getByText("Select a run to inspect its report.", { exact: true })).toBeVisible();
 });
 
@@ -343,7 +343,7 @@ test("workspace audit reads on demand and requests the selected page", async ({ 
     await chooseLanguage(page, "en");
     await chooseWorkspace(page, workspace);
     await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", workspace);
-    await expect(page.getByText("No runs in this Workspace.", { exact: true })).toBeVisible();
+    await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
     expect(requests).toEqual([]);
     await page.getByText("Workspace audit", { exact: true }).click();
     await expect(page.getByText(/service_account\.created/)).toBeVisible();

@@ -1,5 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { traceViewerAssets } from "./trace-viewer-assets";
+const controlOrigin = "http://127.0.0.1:" + (process.env.VERIQ_TEST_API_PORT ?? "8888");
 // Vite's manifest retains the actual output paths of entries, lazy-loaded chunks, and dependency assets; the
 // production control service exposes only manifest resources. The development proxy passes the browser Origin
 // and Cookie through unchanged, and CSRF is still verified by the existing API. The module graph is generated
@@ -11,7 +13,7 @@ import react from "@vitejs/plugin-react";
 // service configuration or credentials into the compile environment; the release identity is written
 // separately into build metadata by the later packaging phase.
 export default defineConfig({
-    plugins: [react()],
+    plugins: [react(), traceViewerAssets()],
     // Excel parsing still loads on demand; the development service prebundles dependencies early so the first
     // preview does not trigger an automatic reload and lose an unsaved dataset draft.
     optimizeDeps: { include: ["fflate", "read-excel-file/browser"] },
@@ -38,8 +40,9 @@ export default defineConfig({
         // forwarding preserves SSE; current subscriptions need no separate WebSocket service. The /internal proxy
         // only provides reachability and does not imply granting its device or service token permissions.
         proxy: {
-            "/api": "http://127.0.0.1:" + (process.env.VERIQ_TEST_API_PORT ?? "8888"),
-            "/internal": "http://127.0.0.1:" + (process.env.VERIQ_TEST_API_PORT ?? "8888"),
+            "^/component-preview/data(?:\\?|$)": controlOrigin,
+            "/api": controlOrigin,
+            "/internal": controlOrigin,
         },
     },
 });

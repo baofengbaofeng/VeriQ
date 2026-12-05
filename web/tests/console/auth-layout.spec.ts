@@ -34,20 +34,8 @@ test("sign-in page renders the standalone split layout", async ({ page }) => {
     await expect(email).toHaveAccessibleDescription(emailGuidance);
     await expect(password).toHaveAccessibleDescription("Enter the password you currently use to sign in.");
     const hint = page.getByText(emailGuidance, { exact: true });
-    await expect(hint).toHaveCSS("font-size", "10px");
+    await expect(hint).toHaveCSS("font-size", "12px");
     const [inputBox, hintBox] = await Promise.all([email.boundingBox(), hint.boundingBox()]);
     if (!inputBox || !hintBox) throw new Error("Expected visible sign-in field with guidance");
     expect(hintBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
-});
-
-/**
- * Narrow screens hide the left brand panel, keeping only the centered form and the top-right tool row,
- * ensuring the sign-in form is fully operable on small screens.
- */
-test("sign-in page hides the brand panel on narrow viewports", async ({ page }) => {
-    await page.setViewportSize({ width: 700, height: 844 });
-    await page.goto("/login");
-    await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
-    await expect(page.getByRole("complementary")).toBeHidden();
-    await expect(page.getByRole("button", { name: "Dark mode" })).toBeVisible();
 });

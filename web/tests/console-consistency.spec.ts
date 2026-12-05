@@ -6,6 +6,15 @@ import { expect, test } from "@playwright/test";
 import { additionalResourceKinds, resourcePages } from "../src/features/resources/resource-routes";
 import { serveFormPages } from "./support/form-pages";
 
+const draftFieldLabels = {
+    FIXTURE: ["Prepare path", "准备 POST 路径"],
+    ASSERTION_TEMPLATE: ["Target", "元素 Key"],
+    ENVIRONMENT: ["Frontend URL", "前端 URL"],
+    FLOW: ["Step ID", "步骤 ID"],
+    CASE: ["Case key", "用例 Key"],
+    SUITE: ["Case version", "用例固定版本"],
+} as const;
+
 for (const language of ["en", "zh"] as const) {
     for (const kind of additionalResourceKinds) {
         test(`${kind} shares creation and detail structure in ${language}`, async ({ page }) => {
@@ -20,8 +29,10 @@ for (const language of ["en", "zh"] as const) {
             let draft: unknown;
             let reject = true;
             let writes = 0;
+            let draftWrites = 0;
             const errors: string[] = [];
             page.on("pageerror", (error) => errors.push(error.message));
+            await page.context().route("**/api/v1/**", (route) => route.abort());
             await page.route("**/api/v1/**", async (route) => {
                 const req = route.request(),
                     url = new URL(req.url()),
@@ -66,7 +77,10 @@ for (const language of ["en", "zh"] as const) {
                     });
                 }
                 if (current === `${base}/resources/${id}`) return reply(resource);
-                if (current === `${base}/resources/${id}/draft`) return reply(draft);
+                if (current === `${base}/resources/${id}/draft`) {
+                    if (req.method() === "PUT") draftWrites++;
+                    return reply(draft);
+                }
                 if (current.endsWith("/resource-version-options/00000000-0000-4000-8000-000000000000"))
                     return route.fulfill({ status: 404, json: { code: "VERSION_NOT_FOUND", message: "No version" } });
                 if (current.includes("/table-queries")) return route.fallback();
@@ -106,6 +120,40 @@ for (const language of ["en", "zh"] as const) {
             await expect(page).toHaveURL(`${path}/${id}?workspaceId=${ws}`);
             const tabs = main.getByRole("tablist", { name: language === "en" ? "Resource editor" : "资源编辑器" });
             await expect(tabs.getByRole("tab")).toHaveCount(4);
+            const field = main.getByRole(kind === "SUITE" ? "combobox" : "textbox", {
+                name: draftFieldLabels[kind][language === "en" ? 0 : 1],
+                exact: true,
+            });
+            if (kind === "SUITE") {
+                await field.click();
+                await page
+                    .getByRole("option", {
+                        name: language === "en" ? "Select pinned version" : "选择固定版本",
+                        exact: true,
+                    })
+                    .click();
+            } else {
+                await field.fill("");
+            }
+            await main
+                .getByRole("button", { name: language === "en" ? "Save draft" : "保存草稿", exact: true })
+                .click();
+            await expect(field).toHaveAttribute("aria-invalid", "true");
+            await expect(main.locator('[aria-invalid="true"]:visible')).toHaveCount(1);
+            expect
+                .soft(
+                    await field.evaluate((control) => {
+                        const bounds = control.getBoundingClientRect();
+                        const headerBottom = document.querySelector(".vq-header")?.getBoundingClientRect().bottom ?? 0;
+                        return bounds.top >= headerBottom && bounds.bottom <= innerHeight;
+                    }),
+                    "the invalid field stays visible beneath the sticky header",
+                )
+                .toBe(true);
+            await expect(page.getByRole("dialog")).toHaveCount(0);
+            expect(draftWrites).toBe(0);
+            await field.focus();
+            await expect(field).not.toHaveAttribute("aria-invalid", "true");
             await tabs
                 .getByRole("tab", { name: language === "en" ? "Content (JSON)" : "内容（JSON）", exact: true })
                 .click();
@@ -127,6 +175,16 @@ for (const language of ["en", "zh"] as const) {
                 .click();
             await expect(page).toHaveURL(path);
             await expect(search).toHaveValue("narrow");
+            const details = main.getByRole("link", { name: new RegExp(`narrow ${kind}`) });
+            await expect(details.locator("svg use")).toHaveAttribute("href", /#view$/u);
+            await expect(details).toHaveAttribute("href", `${path}/${id}?workspaceId=${ws}`);
+            await search.fill("narrow sample");
+            await search.press("Enter");
+            await details.click();
+            await expect(page).toHaveURL(`${path}/${id}?workspaceId=${ws}`);
+            await page.goBack();
+            await expect(page).toHaveURL(path);
+            await expect(search).toHaveValue("narrow sample");
             expect(writes).toBe(2);
             expect(errors).toEqual([]);
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

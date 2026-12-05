@@ -20,6 +20,8 @@ export type Provider = S["ProviderDTO"];
  * DTO; the UI must not write output directly into the Resource publish path.
  */
 export type Generation = S["GenerationDTO"];
+export type GenerationUsage = S["GenerationUsageEnvelope"]["data"];
+export type GenerationUsagePeriod = S["GenerationUsagePeriod"];
 /**
  * Request body for starting a preview or generation: target resource version, prompt, and privacy-filtered context
  * references. The request body must not carry raw Trace or screenshot bytes. preview returns AiContextDTO;
@@ -46,6 +48,10 @@ export interface AiAdapter {
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/ai/generations">,
         signal?: AbortSignal,
     ): Promise<S["GenerationDTOPageEnvelope"]["data"]>;
+    usage?(
+        options: CollectionQuery<"/api/v1/workspaces/{workspaceId}/ai/generations/usage">,
+        signal?: AbortSignal,
+    ): Promise<GenerationUsage>;
     get(id: string, signal?: AbortSignal): Promise<Generation>;
     review(id: string, data: S["GenerationReview"], signal?: AbortSignal): Promise<Generation>;
     cancel(id: string, signal?: AbortSignal): Promise<Generation>;
@@ -88,6 +94,13 @@ export class CloudAiAdapter implements AiAdapter {
         );
     get = (id: string, signal?: AbortSignal) =>
         request<Generation>(this.base() + "/generations/" + id, "GET", undefined, signal);
+    usage: NonNullable<AiAdapter["usage"]> = (options, signal) =>
+        request<GenerationUsage>(
+            this.base() + "/generations/usage" + pageQueryString({ ...options, page: undefined, size: undefined }),
+            "GET",
+            undefined,
+            signal,
+        );
     review = (id: string, data: S["GenerationReview"], signal?: AbortSignal) =>
         request<Generation>(this.base() + "/generations/" + id + "/review", "POST", data, signal);
     cancel = (id: string, signal?: AbortSignal) =>

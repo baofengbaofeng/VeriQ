@@ -13,6 +13,7 @@ from test_lease_mysql import device
 from compiler_fixture import compiler_settings
 from srv.execution.services.server_compilation import _claim as claim_validation
 from srv.execution.models import AttemptRow, CaseExecutionRow, JobRow, RunRow
+from srv.devices.models import RuntimeRow
 from srv.execution.services import candidate_sources_orm
 from srv.persistence.django_orm import orm_alias, run_orm_connection, run_orm_transaction
 from srv.reports.artifact_orm import read_native_artifact, store_native_artifact
@@ -243,6 +244,42 @@ async def test_suite_matrix_preserves_dataset_row_provenance_and_frozen_variable
     alias = orm_alias(db.settings)
     assert not await CaseExecutionRow.objects.using(alias).filter(workspace_id=ws).aexists()
     assert not await JobRow.objects.using(alias).filter(workspace_id=ws, kind="TEST").aexists()
+    plan_path = f"/api/v1/workspaces/{ws}/execution-plans"
+    registration = await RuntimeRow.objects.using(alias).aget(business_id=d["runnerId"])
+    registered_caps = registration.capabilities
+    registered = RuntimeRow.objects.using(alias).filter(business_id=d["runnerId"])
+    await registered.aupdate(capabilities={**registered_caps, "connectedDatasets": "2.0"})
+    saved_plan = await c.post(
+        plan_path,
+        json={**data, "name": "Frozen matrix", "overlapPolicy": "QUEUE", "maxCaseRetries": 0},
+    )
+    assert saved_plan.status_code == 201, saved_plan.text
+    plan = saved_plan.json()["data"]
+    preview = f"{plan_path}/{plan['id']}/matrix-preview"
+    jobs_before = await JobRow.objects.using(alias).filter(workspace_id=ws).acount()
+    for index, dataset_id in enumerate(datasets):
+        response_page = await c.get(
+            preview, params={"revision": plan["revision"], "page": index + 1, "size": 1}
+        )
+        assert response_page.status_code == 200, response_page.text
+        matrix = response_page.json()["data"]
+        assert matrix["total"] == matrix["totalPages"] == 2
+        assert matrix["items"] == [
+            {
+                "suiteEntryIndex": index,
+                "caseVersionId": case,
+                "datasetVersionId": dataset_id,
+                "rowKey": "same",
+                "roleKey": "reader",
+                "browser": "chromium",
+                "compatibleRuntimeIds": [d["runnerId"]],
+            }
+        ]
+    assert await JobRow.objects.using(alias).filter(workspace_id=ws).acount() == jobs_before
+    await registered.aupdate(capabilities=registered_caps)
+    incompatible = await c.get(preview, params={"revision": plan["revision"]})
+    assert incompatible.status_code == 200, incompatible.text
+    assert [v["compatibleRuntimeIds"] for v in incompatible.json()["data"]["items"]] == [[], []]
     response = await c.post(endpoint, json=data, headers={"Idempotency-Key": key})
     assert response.status_code == 202, response.text
     run = response.json()["data"]

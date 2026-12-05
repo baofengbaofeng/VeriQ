@@ -49,7 +49,6 @@
     z-index: 1;
     max-width: 24em;
     margin: 0;
-    font-size: calc(24px - var(--vq-font-reduction, 0px));
     line-height: 1.4;
     font-weight: 600;
     color: #f2f4f7;
@@ -95,7 +94,6 @@
     min-width: 0;
 }
 .vq-auth-card h1 {
-    font-size: calc(28px - var(--vq-font-reduction, 0px));
     margin: 0 0 8px;
 }
 /*
@@ -110,11 +108,3 @@
  * Narrow screens hide the left brand panel, keeping only the centered form and the top-right tools row
  * so the login form remains fully operable on small screens.
  */
-@media (max-width: 1024px) {
-    .vq-auth {
-        grid-template-columns: 1fr;
-    }
-    .vq-auth-panel {
-        display: none;
-    }
-}

@@ -1,0 +1,39 @@
+.vq-toggle-switch {
+    position: relative;
+    display: inline-block;
+    box-sizing: border-box;
+    inline-size: 44px;
+    block-size: 20px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--vq-muted) 36%, var(--vq-surface));
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.vq-toggle-switch::before {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 24px;
+    block-size: 16px;
+    border-radius: inherit;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 18%);
+    content: "";
+}
+
+.vq-toggle-switch[aria-checked="true"] {
+    background: var(--vq-button-fill, var(--vq-brand));
+}
+
+.vq-toggle-switch[aria-checked="true"]::before {
+    inset-inline-start: 18px;
+}
+
+.vq-toggle-switch:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}

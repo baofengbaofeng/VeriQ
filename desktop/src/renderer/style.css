@@ -1,11 +1,7 @@
 :root {
-    font-family: Inter, "Noto Sans SC", system-ui, sans-serif;
     color: #202c32;
     background: #f4f6f5;
     font-synthesis: none;
-    --vq-focus-background: #8ab5a1;
-    --vq-focus-foreground: #163629;
-    --vq-select-focus-background: var(--vq-focus-background);
 }
 * {
     box-sizing: border-box;
@@ -64,11 +60,9 @@ textarea {
     min-height: 90px;
 }
 h1 {
-    font-size: 27px;
     margin: 5px 0;
 }
 h2 {
-    font-size: 18px;
     margin: 0 0 14px;
 }
 p {
@@ -86,7 +80,6 @@ pre {
     min-height: 100vh;
 }
 .desktop-sidebar {
-    --vq-focus-background: #b1d4c3;
     position: fixed;
     inset: 0 auto 0 0;
     width: 220px;
@@ -103,12 +96,8 @@ pre {
     align-items: center;
     margin: 0 4px 36px;
 }
-.desktop-brand strong {
-    font-size: 25px;
-}
 .desktop-brand small {
     display: block;
-    font-size: 10px;
     letter-spacing: 1px;
     color: #a0b9ad;
 }
@@ -119,7 +108,6 @@ pre {
     height: 42px;
     border: 1px solid #8db99f;
     border-radius: 9px;
-    font-size: 26px;
     color: #b5d9a8;
 }
 .desktop-sidebar nav {
@@ -143,25 +131,13 @@ pre {
 .desktop-sidebar button:hover {
     background: #24493b;
 }
-/*
- * The desktop toolbar keeps the light-green selected state, reuses the shared control fill style for keyboard focus,
- * and follows the system highlight setting in forced-colors mode.
- */
 .toolbar button[aria-pressed="true"] {
     background: #deeee5;
-}
-@media (forced-colors: active) {
-    :root,
-    .desktop-sidebar {
-        --vq-focus-background: Highlight;
-        --vq-focus-foreground: HighlightText;
-    }
 }
 .sidebar-status {
     margin-top: auto;
     padding: 22px 10px;
     color: #cbdace;
-    font-size: 12px;
 }
 .sidebar-status small {
     display: block;
@@ -193,7 +169,6 @@ pre {
     background: #fafcfb;
 }
 .eyebrow {
-    font-size: 10px;
     letter-spacing: 2px;
     color: #71877c;
     font-weight: 700;
@@ -207,7 +182,6 @@ pre {
     width: 110px;
 }
 .connection {
-    font-size: 12px;
     color: #65796e;
 }
 main {
@@ -253,12 +227,10 @@ main {
 }
 .metric {
     display: block;
-    font-size: 38px;
     margin-top: 12px;
     color: #234e3b;
 }
 .summary-grid p {
-    font-size: 12px;
     color: #748279;
 }
 .notice {
@@ -275,7 +247,6 @@ main {
     overflow-wrap: anywhere;
 }
 .muted {
-    font-size: 12px;
     color: #77837c;
 }
 .danger {
@@ -294,7 +265,6 @@ main {
     align-items: center;
 }
 .run-list li > button:first-child {
-    font-family: monospace;
     flex: 1;
     text-align: left;
 }
@@ -339,7 +309,6 @@ main {
     grid-template-columns: clamp(268px, 24vw, 400px) minmax(0, 1fr);
     gap: 12px;
     min-height: 300px;
-    font-size: 12px;
 }
 
 .recording-toolbox,
@@ -410,7 +379,6 @@ main {
 }
 
 .recording-workspace h2 {
-    font-size: 16px;
     margin: 0 0 8px;
 }
 
@@ -491,10 +459,6 @@ main {
 .recording-context-actions {
     margin-top: 8px;
 }
-.recording-capture-scroll {
-    width: 100%;
-    overflow-x: auto;
-}
 .recording-capture-scroll th,
 .recording-capture-scroll td {
     white-space: nowrap;
@@ -551,16 +515,5 @@ main {
 }
 
 /*
- * Host workbench titles, branding, and statistics follow font-size limits, and dedicated classes affect only the
- * desktop shell without changing font-size inheritance for shared resource and dataset views.
+ * Host workbench branding and statistics keep their shared typography and semantic weight.
  */
-.desktop-header h1,
-.desktop-brand strong,
-.desktop-brand .brand-mark,
-.desktop-task-panel > h2,
-.desktop-shell .metric {
-    font-size: 16px;
-}
-.desktop-sidebar nav > button {
-    font-size: 14px;
-}

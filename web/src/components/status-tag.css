@@ -1,0 +1,41 @@
+.vq-state {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 6px;
+    color: var(--vq-secondary);
+    background: var(--vq-hover);
+}
+.vq-state[data-tone="success"] {
+    color: #12654d;
+    background: #e5f5ed;
+}
+.vq-state[data-tone="warning"] {
+    color: #79520e;
+    background: #fdf2d9;
+}
+.vq-state[data-tone="danger"] {
+    color: #b42318;
+    background: #fff3f0;
+}
+
+[data-theme="dark"] .vq-state {
+    background: #344054;
+    color: #e4e7ec;
+}
+[data-theme="dark"] .vq-state[data-tone="success"] {
+    background: #123b31;
+    color: #a9efc5;
+}
+[data-theme="dark"] .vq-state[data-tone="warning"] {
+    background: #423319;
+    color: #fedf89;
+}
+[data-theme="dark"] .vq-state[data-tone="danger"] {
+    background: #382427;
+    color: #fda29b;
+}
+.vq-state[data-tone="accent"] {
+    color: var(--vq-brand);
+    background: var(--vq-brand-soft);
+}

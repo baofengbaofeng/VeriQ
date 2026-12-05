@@ -1,0 +1,45 @@
+[
+    {
+        "name": "list_requirement_documents",
+        "operationId": "listRequirementDocuments",
+        "description": "List test requirement revisions. Select an exact revision before designing tests.",
+        "mode": "query",
+        "inputs": ["workspaceId", "page", "size", "q"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": ["documentId", "key", "revision", "sourceName", "sourceFormat", "sha256", "createdAt"]
+    },
+    {
+        "name": "get_requirement_document",
+        "operationId": "getRequirementDocument",
+        "description": "Read source-located Markdown lines or Excel cells for one requirement document revision.",
+        "mode": "query",
+        "inputs": ["workspaceId", "documentId"],
+        "outputFields": ["documentId", "key", "revision", "sourceName", "sourceFormat", "sha256", "createdAt", "source"]
+    },
+    {
+        "name": "list_requirement_case_links",
+        "operationId": "listRequirementCaseLinks",
+        "description": "List case links and source-change impact for an exact requirement document revision.",
+        "mode": "query",
+        "inputs": ["workspaceId", "documentId", "page", "size", "q"],
+        "outputFields": ["items", "page", "size", "total"],
+        "itemFields": ["id", "documentId", "caseVersionId", "caseName", "version", "location", "status", "automatedEvidence", "manualEvidence"]
+    },
+    {
+        "name": "prepare_requirement_case_link",
+        "operationId": "createRequirementCaseLink",
+        "description": "Prepare an exact requirement-to-case link for employee approval in VeriQ.",
+        "mode": "approval",
+        "inputs": ["workspaceId", "clientRequestId", "documentId", "caseVersionId", "location"],
+        "outputFields": [
+            "operationId",
+            "action",
+            "status",
+            "expiresAt",
+            "approvalUrl",
+            "summary",
+            "diff",
+            "referenceIds"
+        ]
+    }
+]

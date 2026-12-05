@@ -34,6 +34,7 @@ SERVICE_PACKAGES = (
     "persistence",
     "reports",
     "resources",
+    "quality",
     "table_queries",
     "transport",
     "workspaces",
@@ -46,6 +47,14 @@ SERVICE_DATA = (
     "migrations/mysql_initial_inventory.json",
     "migrations/mysql_initial_tables.sql",
     "migrations/mysql_initial_triggers.sql",
+    "migrations/mysql_requirement_documents.sql",
+    "migrations/mysql_requirement_case_links.sql",
+    "migrations/mysql_manual_executions.sql",
+    "migrations/mysql_manual_step_results.sql",
+    "migrations/mysql_test_defects.sql",
+    "migrations/mysql_workspace_evidence_sources.sql",
+    "migrations/mysql_run_system_logs.sql",
+    "migrations/mysql_workspace_evidence_connections.sql",
     "release/version.json",
 )
 

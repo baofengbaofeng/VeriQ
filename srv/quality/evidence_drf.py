@@ -1,0 +1,290 @@
+"""Expose approved evidence configuration, correlated logs and defect context."""
+
+from collections.abc import Callable
+from typing import Any
+
+from rest_framework import serializers
+from rest_framework.request import Request
+from rest_framework.response import Response
+
+from srv.accounts.auth.authorization import Permission
+from srv.accounts.auth.oauth import OAuthVerifier
+from srv.config.settings import Settings
+from srv.core.problem import Problem
+from srv.persistence.django_orm import run_orm_transaction
+from srv.quality.evidence_connections import (
+    KINDS,
+    check_connection,
+    connection_page,
+    connection_row,
+    open_connection,
+    require_current_connection,
+    write_connection,
+)
+from srv.quality.evidence_sources import evidence_source, source_configuration, update_sources
+from srv.quality.repair_context import mirror_evidence, mirror_targets, repair_context
+from srv.quality.system_logs import fetch_collections, log_page, plan_collections, save_collections
+from srv.transport.native_control import (
+    DjangoQueryArguments,
+    EmployeeAuthentication,
+    NativeAPIView,
+    native_employee,
+    native_state,
+)
+from srv.transport.pagination import Page, enums
+from srv.transport.serializers import RequestSerializer
+from srv.workspaces.native_access import authorize_workspace
+from srv.workspaces.services.access_orm import workspace_actor
+
+
+class _Sources(RequestSerializer[Any]):
+    revision = serializers.IntegerField(min_value=0)
+    sourceRepository = serializers.DictField(allow_null=True)
+    knowledgeRepository = serializers.DictField(allow_null=True)
+    logSourceKey = serializers.CharField(allow_null=True, max_length=100, trim_whitespace=False)
+
+
+class _Empty(RequestSerializer[Any]):
+    pass
+
+
+class _ConnectionWrite(RequestSerializer[Any]):
+    name = serializers.CharField(trim_whitespace=False)
+    kind = serializers.CharField(trim_whitespace=False)
+    enabled = serializers.BooleanField()
+    settings = serializers.DictField()
+    secret = serializers.CharField(required=False, allow_null=True, trim_whitespace=False)
+
+
+class _ConnectionUpdate(_ConnectionWrite):
+    revision = serializers.IntegerField(min_value=1)
+
+
+class _EvidenceView(NativeAPIView):
+    configuration: Settings | None = None
+    oauth_verifier: OAuthVerifier | None = None
+
+    @property
+    def installation(self) -> Settings:
+        assert self.configuration is not None
+        return self.configuration
+
+    async def refresh_oauth(self, request: Request) -> None:
+        state = native_state(request)
+        if state.oauth_identity is not None and self.oauth_verifier is not None:
+            identity = await self.oauth_verifier.verify(request.headers["Authorization"])
+            if identity.user_id != state.oauth_identity.user_id:
+                raise Problem(401, "EMPLOYEE_SESSION_REQUIRED", "Employee authorization changed")
+            state.oauth_identity = identity
+
+
+class EvidenceSources(_EvidenceView):
+    def get(self, request: Request, workspace_id: str) -> Response:
+        workspace = authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
+        return Response(
+            source_configuration(
+                self.installation,
+                evidence_source(native_state(request).alias, workspace.business_id),
+            )
+        )
+
+    def put(self, request: Request, workspace_id: str) -> Response:
+        workspace = authorize_workspace(
+            request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
+        )
+        change = self.body(request, "EvidenceSourcesWrite", _Sources)
+        return Response(
+            update_sources(
+                native_state(request).alias,
+                self.installation,
+                workspace.business_id,
+                native_employee(request).business_id,
+                change,
+            )
+        )
+
+
+class EvidenceConnections(_EvidenceView):
+    def get(self, request: Request, workspace_id: str) -> Response:
+        workspace = authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
+        query = DjangoQueryArguments(request.query_params)
+        kinds = enums(query, "kind", set(KINDS))
+        return Response(
+            connection_page(
+                native_state(request).alias,
+                workspace.business_id,
+                Page.read(query),
+                kind=kinds[0] if kinds else None,
+                logs=bool(enums(query, "group", {"LOG"})),
+            )
+        )
+
+    def post(self, request: Request, workspace_id: str) -> Response:
+        workspace = authorize_workspace(
+            request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
+        )
+        change = self.body(request, "EvidenceConnectionWrite", _ConnectionWrite)
+        return Response(
+            write_connection(
+                native_state(request).alias,
+                self.installation,
+                workspace.business_id,
+                native_employee(request).business_id,
+                change,
+            ),
+            status=201,
+        )
+
+
+class EvidenceConnection(_EvidenceView):
+    def put(self, request: Request, workspace_id: str, connection_id: str) -> Response:
+        workspace = authorize_workspace(
+            request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
+        )
+        change = self.body(request, "EvidenceConnectionUpdate", _ConnectionUpdate)
+        return Response(
+            write_connection(
+                native_state(request).alias,
+                self.installation,
+                workspace.business_id,
+                native_employee(request).business_id,
+                change,
+                identifier=connection_id,
+            )
+        )
+
+
+class EvidenceConnectionCheck(_EvidenceView):
+    lock_installation_on_write = False
+
+    def post(self, request: Request, workspace_id: str, connection_id: str) -> Response:
+        workspace = authorize_workspace(
+            request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
+        )
+        self.body(request, "CollectSystemLogsRequest", _Empty)
+        state = native_state(request)
+        connection = open_connection(
+            self.installation, connection_row(state.alias, workspace.business_id, connection_id)
+        )
+        response = Response()
+
+        def recheck() -> None:
+            EmployeeAuthentication().authenticate(request)
+            authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE, write=True)
+            require_current_connection(state.alias, connection)
+
+        async def check() -> None:
+            result = await check_connection(self.installation, connection)
+            await self.refresh_oauth(request)
+            await run_orm_transaction(state.alias, recheck, read_committed=True)
+            response.data = result
+
+        state.after_commit = check
+        return response
+
+
+class RunSystemLogs(_EvidenceView):
+    def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
+        workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
+        page = Page.read(DjangoQueryArguments(request.query_params))
+        return Response(
+            log_page(
+                native_state(request).alias, self.installation, workspace.business_id, run_id, page
+            )
+        )
+
+
+class CollectRunSystemLogs(_EvidenceView):
+    lock_installation_on_write = False
+
+    def post(self, request: Request, workspace_id: str, run_id: str) -> Response:
+        workspace = authorize_workspace(request, workspace_id, Permission.EXECUTE, write=True)
+        self.body(request, "CollectSystemLogsRequest", _Empty)
+        state = native_state(request)
+        selection = plan_collections(state.alias, self.installation, workspace.business_id, run_id)
+        employee_id = native_employee(request).business_id
+        response = Response()
+
+        async def collect() -> None:
+            results = await fetch_collections(self.installation, selection)
+            await self.refresh_oauth(request)
+
+            def commit() -> dict[str, int]:
+                EmployeeAuthentication().authenticate(request)
+                authorize_workspace(request, workspace.business_id, Permission.EXECUTE, write=True)
+                return save_collections(state.alias, selection, results, employee_id=employee_id)
+
+            response.data = await run_orm_transaction(
+                state.alias,
+                commit,
+                lock_installation=True,
+                read_committed=True,
+            )
+
+        state.after_commit = collect
+        return response
+
+
+class DefectRepairContext(_EvidenceView):
+    def get(self, request: Request, workspace_id: str, defect_id: str) -> Response:
+        workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
+        state = native_state(request)
+        current = repair_context(state.alias, self.installation, workspace.business_id, defect_id)
+        response = Response(current)
+        if not workspace_actor(native_employee(request).business_id, workspace).allows(
+            Permission.MANAGE_WORKSPACE
+        ):
+            return response
+        targets = mirror_targets(self.installation, current)
+        if not targets:
+            return response
+
+        def recheck() -> tuple[dict[str, Any], list[tuple[str, str, str]]]:
+            EmployeeAuthentication().authenticate(request)
+            current_workspace = authorize_workspace(request, workspace.business_id, Permission.VIEW)
+            current = repair_context(
+                state.alias, self.installation, current_workspace.business_id, defect_id
+            )
+            if not workspace_actor(native_employee(request).business_id, current_workspace).allows(
+                Permission.MANAGE_WORKSPACE
+            ):
+                return current, []
+            return current, mirror_targets(self.installation, current)
+
+        async def read_mirrors() -> None:
+            excerpts = await mirror_evidence(self.installation, targets)
+            await self.refresh_oauth(request)
+            confirmed, permitted = await run_orm_transaction(
+                state.alias, recheck, read_committed=True
+            )
+            if permitted == targets:
+                confirmed["repositoryEvidence"] = excerpts
+            response.data = confirmed
+
+        state.after_commit = read_mirrors
+        return response
+
+
+def evidence_views(
+    settings: Settings, verifier: OAuthVerifier | None
+) -> dict[tuple[str, str], Callable[..., Response]]:
+    """Publish native reads and the explicit split-transaction collection request."""
+    sources = EvidenceSources.as_view(configuration=settings)
+    connections = EvidenceConnections.as_view(configuration=settings)
+    return {
+        ("evidence-sources", "GET"): sources,
+        ("evidence-sources", "PUT"): sources,
+        ("evidence-connections", "GET"): connections,
+        ("evidence-connections", "POST"): connections,
+        ("evidence-connection", "PUT"): EvidenceConnection.as_view(configuration=settings),
+        ("evidence-connection-check", "POST"): EvidenceConnectionCheck.as_view(
+            configuration=settings, oauth_verifier=verifier
+        ),
+        ("run-system-logs", "GET"): RunSystemLogs.as_view(configuration=settings),
+        ("collect-system-logs", "POST"): CollectRunSystemLogs.as_view(
+            configuration=settings, oauth_verifier=verifier
+        ),
+        ("defect-repair-context", "GET"): DefectRepairContext.as_view(
+            configuration=settings, oauth_verifier=verifier
+        ),
+    }

@@ -3,27 +3,13 @@
  * and focus, without calling a model or replacing the application's network responses.
  */
 import { randomUUID } from "node:crypto";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { editorScope } from "../editor-fixture";
 import { chooseLanguage, chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
 const viewport = { width: 1440, height: 900 };
 test.use({ viewport });
-
-/**
- * Use real rendered dimensions to verify both the switch result and the right anchor; narrow and full-width
- * drawers must hug the viewport's top and bottom edges and keep square corners.
- */
-async function expectDrawerWidth(drawer: Locator, width: number) {
-    await expect(drawer).toHaveCSS("border-radius", "0px");
-    await expect.poll(async () => Math.round((await drawer.boundingBox())?.width ?? 0)).toBe(Math.round(width));
-    const box = await drawer.boundingBox();
-    if (!box) throw new Error("The drawer must have a visible bounding box");
-    expect(Math.round(box.x + box.width)).toBe(viewport.width);
-    expect(box.y).toBe(0);
-    expect(box.height).toBe(viewport.height);
-}
 
 /**
  * After the fixture detail becomes a standalone page, the drawer width control no longer appears; content
@@ -74,78 +60,34 @@ test("fixture details retain drafts on the standalone page", async ({ page }) =>
     await expect(value).toHaveValue("/prepare");
 });
 
-/**
- * Test Agent shows a compact picker or a full conversation bar under real settings; a dragged width must
- * not override a subsequently explicit one-third width selection.
- */
-test("Test Agent resets dragged width when switching modes or reopening", async ({ page }) => {
+test("Test Agent restores main width when its fixed panel closes", async ({ page }) => {
     await installed(page);
-    const { workspaceId, headers } = await editorScope(page, `sheet-agent-${randomUUID()}`);
-    const base = `/api/v1/workspaces/${workspaceId}`;
-    const provider = await page.request.post(`${base}/ai/providers`, {
-        headers,
-        data: {
-            name: "Drawer fixture provider",
-            adapter: "OPENAI_COMPATIBLE",
-            baseURL: "https://api.openai.com/v1",
-            model: "drawer-layout-only",
-            apiKey: "drawer-fixture-transport-unused",
-            enabled: true,
-            monthlyBudgetUsd: 1,
-            inputUsdPerMillion: 1,
-            outputUsdPerMillion: 2,
-            maxOutputTokens: 1024,
-            maxRequestUsd: 0.5,
-        },
-    });
-    expect(provider.status()).toBe(201);
-    const { id } = (await provider.json()).data;
-    const settings = await page.request.put(`${base}/agent/settings`, {
-        headers,
-        data: { defaultProviderId: id, agentProviderId: null },
-    });
-    expect(settings.status()).toBe(200);
-
-    const trigger = page.getByRole("banner").getByRole("button", { name: "Test Agent", exact: true });
+    const { workspaceId } = await editorScope(page, `panel-agent-${randomUUID()}`);
+    await chooseWorkspace(page, workspaceId);
+    const trigger = page.getByRole("banner").getByRole("button", { name: "Open Agent window", exact: true });
+    const panel = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    const main = page.locator("#main-content");
+    const sidebar = page.locator("#vq-sidebar");
+    await page.setViewportSize({ width: 1920, height: viewport.height });
+    const originalWidth = (await main.boundingBox())?.width;
+    const sidebarWidth = (await sidebar.boundingBox())?.width;
     await trigger.press("Enter");
-    const drawer = page.getByRole("dialog", { name: "Test Agent", exact: true });
-    const conversations = drawer.getByRole("complementary", { name: "Conversations", exact: true });
-    const chooser = drawer.getByRole("button", { name: "Choose a conversation", exact: true });
-    const full = drawer.getByRole("button", { name: "Full width", exact: true });
-    const third = drawer.getByRole("button", { name: "One third width", exact: true });
-    await expectDrawerWidth(drawer, viewport.width / 3);
-    await expect(chooser).toBeVisible();
-    const handle = drawer.locator(".vq-sheet-resizer");
-    const edge = await handle.boundingBox();
-    if (!edge) throw new Error("The compact Agent drawer must be draggable");
-    const pointer = { x: edge.x + edge.width / 2, y: edge.y + edge.height / 2 };
-    await page.mouse.move(pointer.x, pointer.y);
-    await page.mouse.down();
-    await page.mouse.move(pointer.x - 96, pointer.y, { steps: 5 });
-    await page.mouse.up();
-    await expectDrawerWidth(drawer, viewport.width / 3 + 96);
-    await full.click();
-    await expectDrawerWidth(drawer, viewport.width);
-    await expect(conversations).toBeVisible();
-    await expect(handle).toHaveCount(0);
-    await third.click();
-    await expectDrawerWidth(drawer, viewport.width / 3);
-    await expect(conversations).toHaveCount(0);
-    await expect(chooser).toBeVisible();
-    await expect(handle).toBeVisible();
-    await full.click();
+    await expect(panel).toHaveCSS("width", "450px");
+    const panelBox = await panel.boundingBox();
+    const contentBox = await main.boundingBox();
+    if (!panelBox || !contentBox || originalWidth === undefined) throw new Error("Agent panel layout is missing");
+    expect(contentBox.x + contentBox.width).toBeCloseTo(panelBox.x, 0);
+    expect((await sidebar.boundingBox())?.width).toBe(sidebarWidth);
     await page.keyboard.press("Escape");
-    await expect(drawer).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
     await expect(trigger).toBeFocused();
-    await trigger.press("Enter");
-    await expectDrawerWidth(drawer, viewport.width / 3);
-    await expect(chooser).toBeVisible();
-    await drawer.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(trigger).toBeFocused();
+    expect((await main.boundingBox())?.width).toBe(originalWidth);
 
     await chooseLanguage(page, "zh");
-    await page.getByRole("banner").getByRole("button", { name: "测试 Agent", exact: true }).press("Enter");
-    const localized = page.getByRole("dialog", { name: "测试 Agent", exact: true });
-    await localized.getByRole("button", { name: "全宽", exact: true }).press("Enter");
-    await expect(localized.getByRole("button", { name: "三分之一宽度", exact: true })).toBeFocused();
+    const localizedTrigger = page.getByRole("banner").getByRole("button", { name: "打开 Agent 窗口", exact: true });
+    await localizedTrigger.press("Enter");
+    const localizedClose = page.getByRole("banner").getByRole("button", { name: "关闭 Agent 窗口", exact: true });
+    await expect(localizedClose).toHaveText("关闭 Agent 窗口");
+    await localizedClose.press("Enter");
+    await expect(localizedTrigger).toHaveText("打开 Agent 窗口");
 });

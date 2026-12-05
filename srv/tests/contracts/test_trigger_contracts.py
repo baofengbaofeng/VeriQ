@@ -114,6 +114,20 @@ def test_history_queries_and_ai_authentication_match_implemented_routes():
         if parameter["in"] == "query"
     }
     assert history_query == {"after"}
+    generation_query = paths[workspace + "/ai/generations"]["get"]["parameters"]
+    generation_usage_query = paths[workspace + "/ai/generations/usage"]["get"]["parameters"]
+    assert {p["name"] for p in generation_query if p["in"] == "query"} == {
+        "period",
+        "page",
+        "size",
+        "q",
+        "status",
+    }
+    assert {p["name"] for p in generation_usage_query if p["in"] == "query"} == {
+        "period",
+        "q",
+        "status",
+    }
     for path, operations in paths.items():
         if path.endswith("/audit") or ("/attempts/" in path and path.endswith("/history")):
             queries = {p["name"] for p in operations["get"]["parameters"] if p["in"] == "query"}

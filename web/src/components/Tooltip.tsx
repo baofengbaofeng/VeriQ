@@ -16,21 +16,25 @@ export function Tooltip({
     content,
     children,
     side = "top",
+    disableHoverableContent,
 }: {
     content: ReactNode;
     children: ReactNode;
     side?: "top" | "right" | "bottom" | "left";
+    disableHoverableContent?: boolean;
 }) {
     return (
         <TooltipPrimitive.Provider>
-            <TooltipPrimitive.Root>
+            <TooltipPrimitive.Root disableHoverableContent={disableHoverableContent}>
                 <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-                <TooltipPrimitive.Portal>
-                    <TooltipPrimitive.Content className="vq-tooltip" side={side} sideOffset={6}>
-                        {content}
-                        <TooltipPrimitive.Arrow className="vq-tooltip-arrow" />
-                    </TooltipPrimitive.Content>
-                </TooltipPrimitive.Portal>
+                {content != null && (
+                    <TooltipPrimitive.Portal>
+                        <TooltipPrimitive.Content className="vq-tooltip" side={side} sideOffset={6}>
+                            {content}
+                            <TooltipPrimitive.Arrow className="vq-tooltip-arrow" />
+                        </TooltipPrimitive.Content>
+                    </TooltipPrimitive.Portal>
+                )}
             </TooltipPrimitive.Root>
         </TooltipPrimitive.Provider>
     );

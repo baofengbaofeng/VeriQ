@@ -11,6 +11,7 @@ from srv.agent.services.agent_capabilities import workspace_form_tool
 from srv.agent.services.agent_resource_batch import RESOURCE_BATCH_ACTION, resource_batch_tool
 from srv.agent.services.agent_resource_drafts import RESOURCE_ACTION, find_configuration
 from srv.agent.services.agent_resource_lifecycle import resource_lifecycle_tools
+from srv.agent.services.domain_evidence import domain_evidence_tools
 from srv.agent.services.tool_contract import AgentTool, ToolExecution
 from srv.ai.services.output_policy import sanitize
 from srv.core.contracts import _schema
@@ -291,6 +292,7 @@ def configuration_tools(definitions: dict[str, Any]) -> dict[str, AgentTool]:
     return {
         **{tool.name: tool for tool in tools},
         **resource_lifecycle_tools(_prepare_lifecycle, _validation_progress),
+        **{tool.name: tool for tool in domain_evidence_tools(definitions)},
     }
 
 

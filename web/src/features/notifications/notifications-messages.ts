@@ -26,7 +26,6 @@ export const notificationMessages = {
     ],
     "Notification type": ["通知类型", "Notification type"],
     View: ["查看", "View"],
-    "View all notifications": ["查看全部通知", "View all notifications"],
     "View run": ["查看运行", "View run"],
     "View report": ["查看报告", "View report"],
     "Mark all as read": ["全部已读", "Mark all as read"],

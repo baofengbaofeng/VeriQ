@@ -46,3 +46,27 @@ test("a rejected login uses the shared failure dialog and keeps the form usable"
     await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
 });
+
+test("failure feedback shows guidance or the specific error without a status prefix", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("veriq.language", "en"));
+    await page.route("**/api/v1/setup", (route) => route.fulfill({ json: { data: { initialized: true } } }));
+    let message = "Operation failed.";
+    await page.route("**/api/v1/auth/login", (route) =>
+        route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message } }),
+    );
+    await page.goto("/login");
+    await page.getByRole("textbox", { name: "Email" }).fill("feedback-check@example.com");
+    await page.getByLabel("Password").fill("Synthetic password");
+    const signIn = page.getByRole("button", { name: "Sign in" });
+    const failure = page.getByRole("dialog", { name: "Operation failed", exact: true });
+    const detail = failure.locator(".vq-operation-message");
+    await signIn.click();
+    await expect(detail).toHaveText("Please try again, or contact your administrator");
+    await expect(failure.locator("h2")).toBeHidden();
+    await failure.getByRole("button", { name: "OK", exact: true }).click();
+
+    message = "Operation failed.\nCheck the account name.\nEnter the current password.";
+    await signIn.click();
+    await expect(detail).toHaveText("Check the account name. Enter the current password");
+    await expect(detail).toHaveCSS("text-align", "start");
+});

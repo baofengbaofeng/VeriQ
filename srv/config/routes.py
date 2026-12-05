@@ -22,9 +22,32 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
         ("/api/v1/build-info", "build-info", ("GET", "HEAD")),
         ("/api/v1/examples/sample-workspace", "sample-workspace-example", ("GET",)),
         ("/api/v1/admin/audit", "admin-audit", ("GET",)),
+        ("/api/v1/admin/audit/options", "admin-audit-options", ("GET",)),
         ("/api/v1/audit/desktop-events", "desktop-audit-ingest", ("POST",)),
         ("/api/v1/audit/ui-events", "ui-audit-ingest", ("POST",)),
         ("/api/v1/workspaces/([0-9a-fA-F-]{36})/role-policy", "role-policy", ("GET", "PUT")),
+        ("/api/v1/workspaces/([0-9a-fA-F-]{36})/manual-tests", "manual-tests", ("GET", "POST")),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/manual-tests/([0-9a-fA-F-]{36})",
+            "manual-test",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/manual-tests/([0-9a-fA-F-]{36})/steps/([0-9]{1,3})",
+            "manual-test-step",
+            ("PUT",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/manual-tests/([0-9a-fA-F-]{36})/complete",
+            "manual-test-complete",
+            ("POST",),
+        ),
+        ("/api/v1/workspaces/([0-9a-fA-F-]{36})/test-defects", "test-defects", ("GET", "POST")),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/test-defects/([0-9a-fA-F-]{36})",
+            "test-defect",
+            ("GET", "PATCH"),
+        ),
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/mcp-operations/([0-9a-fA-F-]{36})",
             "mcp-review",
@@ -44,6 +67,21 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/resource-version-options",
             "version-options",
             ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/requirement-documents",
+            "requirement-documents",
+            ("GET", "POST"),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/requirement-documents/([0-9a-fA-F-]{36})",
+            "requirement-document",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/requirement-documents/([0-9a-fA-F-]{36})/case-links",
+            "requirement-case-links",
+            ("GET", "POST"),
         ),
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/resource-version-options/([0-9a-fA-F-]{36})",
@@ -84,6 +122,11 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/execution-plans/([0-9a-fA-F-]{36})/trigger",
             "plan-trigger",
             ("POST",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/execution-plans/([0-9a-fA-F-]{36})/matrix-preview",
+            "plan-matrix-preview",
+            ("GET",),
         ),
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/ci-report",
@@ -152,6 +195,11 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
         ("/api/v1/workspaces/([0-9a-fA-F-]{36})/ai/context", "ai-context", ("POST",)),
         ("/api/v1/workspaces/([0-9a-fA-F-]{36})/ai/generations", "ai-generations", ("POST", "GET")),
         (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/ai/generations/usage",
+            "ai-generation-usage",
+            ("GET",),
+        ),
+        (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/ai/generations/([0-9a-fA-F-]{36})",
             "ai-generation",
             ("GET",),
@@ -179,6 +227,11 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/report/cases",
             "report-cases",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/diagnostics",
+            "report-diagnostics",
             ("GET",),
         ),
         (
@@ -212,7 +265,44 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
             ("GET",),
         ),
         ("/api/v1/workspaces/([0-9a-fA-F-]{36})/audit", "report-audit", ("GET",)),
+        ("/api/v1/workspaces/([0-9a-fA-F-]{36})/audit/options", "report-audit-options", ("GET",)),
         ("/api/v1/workspaces/([0-9a-fA-F-]{36})/runs", "runs", ("GET", "POST")),
+        ("/api/v1/workspaces/([0-9a-fA-F-]{36})/quality/dashboard", "quality-dashboard", ("GET",)),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/quality/evidence-sources",
+            "evidence-sources",
+            ("GET", "PUT"),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/quality/evidence-connections",
+            "evidence-connections",
+            ("GET", "POST"),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/quality/evidence-connections/([0-9a-fA-F-]{36})",
+            "evidence-connection",
+            ("PUT",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/quality/evidence-connections/([0-9a-fA-F-]{36})/check",
+            "evidence-connection-check",
+            ("POST",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/system-logs",
+            "run-system-logs",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/system-logs/collect",
+            "collect-system-logs",
+            ("POST",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/test-defects/([0-9a-fA-F-]{36})/repair-context",
+            "defect-repair-context",
+            ("GET",),
+        ),
         ("/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})", "run", ("GET",)),
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/cancel",

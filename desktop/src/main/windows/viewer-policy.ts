@@ -1,3 +1,6 @@
+import type { TraceViewerPreferences } from "@veriq/ui/trace-viewer";
+import { object } from "../../shared/ipc-payload";
+
 /**
  * The random prefix of the official Trace service is a private entry that flows only between the Agent and the main
  * process, and the main process must first check the complete address shape before creating a window; arbitrary
@@ -49,4 +52,10 @@ export function allowedTraceRequest(value: string, resourceType: string, origin:
         value.startsWith(`blob:${origin}/`) ||
         (resourceType === "subFrame" && value.startsWith("data:text/html;base64,"))
     );
+}
+export function parseTraceViewerPreferences(input: unknown): TraceViewerPreferences {
+    const { language, theme } = object(input, ["language", "theme"]);
+    if ((language !== "zh" && language !== "en") || (theme !== "light" && theme !== "dark"))
+        throw new Error("IPC_PAYLOAD_INVALID");
+    return { language, theme };
 }
