@@ -2161,6 +2161,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /**
+         * @description The target must be another employee. Targeting the authenticated employee returns 409
+         * SELF_USER_OPERATION_FORBIDDEN.
+         */
         patch: operations["updateGlobalUser"];
         trace?: never;
     };
@@ -2173,6 +2177,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * @description The target must be another employee. Targeting the authenticated employee returns 409
+         * SELF_USER_OPERATION_FORBIDDEN.
+         */
         post: operations["issueUserResetLink"];
         delete?: never;
         options?: never;
@@ -2189,6 +2197,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * @description The target must be another employee. Targeting the authenticated employee returns 409
+         * SELF_USER_OPERATION_FORBIDDEN.
+         */
         post: operations["revokeUserSessions"];
         delete?: never;
         options?: never;
@@ -7107,12 +7119,19 @@ export interface components {
             data: components["schemas"]["ValidationPreviewDTO"];
             requestId: string;
         };
+        CredentialValue: {
+            token?: string;
+            username?: string;
+            password?: string;
+        } & {
+            [key: string]: components["schemas"]["JsonValue"];
+        };
         CredentialRotate: {
-            value: components["schemas"]["JsonObject"];
+            value: components["schemas"]["CredentialValue"];
             allowedIdentityIds: string[];
         };
         CredentialCreate: {
-            value: components["schemas"]["JsonObject"];
+            value: components["schemas"]["CredentialValue"];
             allowedIdentityIds: string[];
             secretRef: string;
         };
@@ -18271,7 +18290,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
         responses: {
             /**
              * @description Success.

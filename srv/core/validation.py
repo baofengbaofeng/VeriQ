@@ -12,6 +12,8 @@ from functools import lru_cache
 from pathlib import Path
 from importlib.resources import files
 from typing import Any, cast
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from jsonschema import Draft202012Validator, FormatChecker
 from referencing import Registry, Resource
 
@@ -20,6 +22,16 @@ from srv.core.contracts import (
     _JSON_VALUE_BRANCHES as _JSON_VALUE_BRANCHES,
     _TABLE_ROW_SCHEMA as _TABLE_ROW_SCHEMA,
 )
+
+_FORMAT_CHECKER = FormatChecker()
+
+
+@_FORMAT_CHECKER.checks("email", raises=ValidationError)
+def _is_email(value: object) -> bool:
+    """Validate the complete address with the same rules as the Django service."""
+    if isinstance(value, str):
+        validate_email(value)
+    return True
 
 
 @lru_cache
@@ -83,7 +95,7 @@ def _component_validator(name: str) -> Draft202012Validator:
     return _FastValidator(
         {"$ref": "https://veriq.local/openapi/platform.yaml#/components/schemas/" + name},
         registry=_schema_registry(),
-        format_checker=FormatChecker(),
+        format_checker=_FORMAT_CHECKER,
     )
 
 

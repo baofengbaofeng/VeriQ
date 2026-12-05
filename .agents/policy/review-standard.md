@@ -34,6 +34,8 @@ independent review opinion.
 ### 3.2 Security and Authorization
 
 - [ ] Workspace/role checks are complete
+- [ ] Every changed submission path validates syntax and format on the service and enforces current business rules
+  before side effects. Negative tests call the server without client checks and verify unchanged business state.
 - [ ] No secrets, tokens or plaintext credentials enter the repository or logs
 - [ ] Electron IPC/upload paths/maintenance interfaces introduce no back door
 
@@ -85,6 +87,7 @@ Reject or require rework in the following cases:
 - Skipping commit hooks or disabling commit signing without explicit user approval, force pushing the main branch, or
   committing secrets
 - Claiming a feature is complete with placeholder UI/TODO modules/default skips
+- Depending on client checks to enforce a server submission rule
 - Meeting the comment gate by pasting slogans to "pad the ratio"
 - New lists, or lists declared migrated, that still paginate, search or filter on the frontend, use `cursor`/`limit`
   instead of `page`/`size`, or fake specific-page queries by chasing a cursor page by page on the frontend

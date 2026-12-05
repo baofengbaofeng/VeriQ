@@ -359,6 +359,7 @@ class WorkspaceDetail(NativeAPIView):
         The domain audit, Agent receipt, and notification visibility updates complete in the same
         transaction.
         """
+        self.require_no_body(request)
         workspace = authorize_workspace(request, workspace_id, Permission.OWNERSHIP, write=True)
         record_workspace_form_receipt(
             request,
@@ -518,6 +519,7 @@ class WorkspaceMemberDetail(NativeAPIView):
         The last active owner is preserved; the target relation is removed and audited in the
         transaction.
         """
+        self.require_no_body(request)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_MEMBERS, write=True
         )
@@ -772,6 +774,7 @@ class WorkspaceInvitationDetail(NativeAPIView):
         After checking the original invitation role, revoke it, record the audit, and advance related
         inboxes in the current transaction.
         """
+        self.require_no_body(request)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_MEMBERS, write=True
         )

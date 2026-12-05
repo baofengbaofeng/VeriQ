@@ -133,6 +133,7 @@ class TableQueryDetail(_TableQueryAPIView):
 
         Return a successful status with no body, avoiding leaking deleted rows or other query content.
         """
+        self.require_no_body(request)
         native_queries.delete_table_query(request, workspace_id, query_id)
         return Response(status=204)
 

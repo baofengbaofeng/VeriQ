@@ -104,6 +104,14 @@ points, following Section 15.6 of the Coding Standard:
 - Selectors, message tables, import previews, capture previews and desktop local history are accepted through their actual
   entry points; static source scanning cannot replace behavior tests.
 
+### 5.2 Server Submission Validation
+
+Use the affected production HTTP or tool entry point directly for negative tests. Cover missing, null, blank, wrong-type,
+malformed, out-of-range, or unknown inputs where relevant. Cover missing privileges, cross-workspace or invalid
+references, self-operation restrictions, and stale or concurrent state where relevant. Check the returned status and
+error code and verify the server preserves business state, success receipts, and success audits after rejection. Exercise
+the valid authorized operation through the same entry point. Include the frontend feedback check when the client changes.
+
 ## 6. Coverage and Quality Gates
 
 - Unless the task explicitly narrows the scope, the line coverage target for Python and core TypeScript packages is

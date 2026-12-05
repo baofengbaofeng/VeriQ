@@ -8137,6 +8137,10 @@
                             "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } }
                         }
                     }
+                },
+                "requestBody": {
+                    "required": true,
+                    "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EmptyObject" } } }
                 }
             }
         },
@@ -12394,6 +12398,7 @@
         "/api/v1/admin/users/{userId}": {
             "patch": {
                 "operationId": "updateGlobalUser",
+                "description": "The target must be another employee. Targeting the authenticated employee returns 409 SELF_USER_OPERATION_FORBIDDEN.",
                 "tags": ["accounts"],
                 "responses": {
                     "200": {
@@ -12459,6 +12464,7 @@
         "/api/v1/admin/users/{userId}/reset-link": {
             "post": {
                 "operationId": "issueUserResetLink",
+                "description": "The target must be another employee. Targeting the authenticated employee returns 409 SELF_USER_OPERATION_FORBIDDEN.",
                 "tags": ["accounts"],
                 "responses": {
                     "200": {
@@ -12522,6 +12528,7 @@
         "/api/v1/admin/users/{userId}/sessions/revoke": {
             "post": {
                 "operationId": "revokeUserSessions",
+                "description": "The target must be another employee. Targeting the authenticated employee returns 409 SELF_USER_OPERATION_FORBIDDEN.",
                 "tags": ["accounts"],
                 "responses": {
                     "200": {
@@ -16317,7 +16324,7 @@
                 "properties": {
                     "token": { "type": "string", "minLength": 1, "maxLength": 256 },
                     "password": { "type": "string", "minLength": 12, "maxLength": 1024 },
-                    "displayName": { "type": "string", "minLength": 1, "maxLength": 160 }
+                    "displayName": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" }
                 },
                 "required": ["token"],
                 "additionalProperties": false,
@@ -16423,14 +16430,14 @@
                 "type": "object",
                 "properties": {
                     "key": { "$ref": "#/components/schemas/Key" },
-                    "name": { "type": "string", "minLength": 1, "maxLength": 160 }
+                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" }
                 },
                 "required": ["key", "name"],
                 "additionalProperties": false
             },
             "WorkspaceRename": {
                 "type": "object",
-                "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 160 } },
+                "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" } },
                 "required": ["name"],
                 "additionalProperties": false
             },
@@ -16632,7 +16639,8 @@
                     "name": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 160
+                        "maxLength": 160,
+                        "pattern": "\\S"
                     }
                 },
                 "required": ["sourceWorkspaceId", "sourceDatasetVersionId", "key", "name"],
@@ -16699,7 +16707,7 @@
                 "properties": {
                     "kind": { "$ref": "#/components/schemas/ResourceKind" },
                     "key": { "$ref": "#/components/schemas/Key", "maxLength": 160, "type": "string" },
-                    "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
                     "content": { "$ref": "#/components/schemas/ResourceDocumentV1" },
                     "clientDraftId": {
                         "$ref": "#/components/schemas/Id",
@@ -16712,7 +16720,7 @@
             "ResourceUpdate": {
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
                     "archived": { "type": "boolean" }
                 },
                 "required": ["name"],
@@ -16812,7 +16820,7 @@
             "EnrollmentRequest": {
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
                     "location": { "type": "string", "enum": ["CONNECTED_LOCAL"] },
                     "capabilities": { "$ref": "#/components/schemas/RuntimeCapabilitiesV1" }
                 },
@@ -17344,7 +17352,7 @@
             "ExecutionPlanWrite": {
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
                     "suiteVersionId": { "$ref": "#/components/schemas/Id" },
                     "environmentVersionId": { "$ref": "#/components/schemas/Id" },
                     "browsers": {
@@ -17823,10 +17831,10 @@
             "ProviderWrite": {
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
                     "adapter": { "enum": ["OPENAI_COMPATIBLE", "ANTHROPIC"] },
                     "baseURL": { "type": "string", "minLength": 1, "maxLength": 2048 },
-                    "model": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "model": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
                     "enabled": { "type": "boolean" },
                     "supportsImages": { "type": "boolean" },
                     "monthlyBudgetUsd": { "type": "number", "minimum": 0, "maximum": 10000 },
@@ -17834,7 +17842,7 @@
                     "outputUsdPerMillion": { "type": "number", "minimum": 0, "maximum": 1000 },
                     "maxOutputTokens": { "type": "integer", "minimum": 32, "maximum": 8192 },
                     "maxRequestUsd": { "type": "number", "minimum": 0, "maximum": 5 },
-                    "apiKey": { "type": "string", "minLength": 1, "maxLength": 4096, "writeOnly": true }
+                    "apiKey": { "type": "string", "minLength": 1, "maxLength": 4096, "pattern": "\\S", "writeOnly": true }
                 },
                 "required": [
                     "name",
@@ -17895,7 +17903,7 @@
                     "purpose": { "enum": ["CASE_DRAFT", "BOUNDARY_SUGGESTION", "FAILURE_ANALYSIS"] },
                     "resourceId": { "$ref": "#/components/schemas/Id" },
                     "runId": { "$ref": "#/components/schemas/Id" },
-                    "prompt": { "type": "string", "minLength": 1, "maxLength": 16000 },
+                    "prompt": { "type": "string", "minLength": 1, "maxLength": 16000, "pattern": "[^\\s\\uFEFF]" },
                     "openapi": { "$ref": "#/components/schemas/JsonObject" },
                     "data": { "$ref": "#/components/schemas/JsonValue" },
                     "versionIds": {
@@ -17986,7 +17994,7 @@
                 "properties": {
                     "decision": { "enum": ["ACCEPT_DRAFT", "REJECT"] },
                     "key": { "$ref": "#/components/schemas/Key" },
-                    "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
                     "revision": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
                 },
                 "required": ["decision"],
@@ -18916,7 +18924,7 @@
                 "properties": {
                     "installationSecret": { "type": "string", "minLength": 1, "maxLength": 256 },
                     "email": { "type": "string", "format": "email", "maxLength": 254 },
-                    "displayName": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "displayName": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
                     "password": { "type": "string", "minLength": 12, "maxLength": 1024 }
                 },
                 "required": ["installationSecret", "email", "displayName", "password"],
@@ -18953,7 +18961,7 @@
                 "type": "object",
                 "properties": {
                     "email": { "type": "string", "format": "email", "maxLength": 254 },
-                    "displayName": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "displayName": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
                     "password": { "type": "string", "minLength": 12, "maxLength": 1024 },
                     "systemAdmin": { "type": "boolean" }
                 },
@@ -19203,13 +19211,28 @@
                 "required": ["data", "requestId"],
                 "additionalProperties": false
             },
+            "CredentialValue": {
+                "type": "object",
+                "minProperties": 1,
+                "properties": {
+                    "token": { "type": "string", "pattern": "[^\\s\\uFEFF]" },
+                    "username": { "type": "string", "pattern": "[^\\s\\uFEFF]" },
+                    "password": { "type": "string", "minLength": 1 }
+                },
+                "additionalProperties": { "$ref": "#/components/schemas/JsonValue" },
+                "if": { "propertyNames": { "enum": ["username", "password"] } },
+                "then": {
+                    "properties": { "username": true, "password": true },
+                    "required": ["username", "password"]
+                }
+            },
             "CredentialRotate": {
                 "type": "object",
                 "properties": {
-                    "value": { "$ref": "#/components/schemas/JsonObject" },
+                    "value": { "$ref": "#/components/schemas/CredentialValue" },
                     "allowedIdentityIds": {
                         "type": "array",
-                        "items": { "type": "string", "minLength": 1 },
+                        "items": { "type": "string", "minLength": 1, "pattern": "[^\\s\\uFEFF]" },
                         "minItems": 1,
                         "maxItems": 100,
                         "uniqueItems": true
@@ -19221,10 +19244,10 @@
             "CredentialCreate": {
                 "type": "object",
                 "properties": {
-                    "value": { "$ref": "#/components/schemas/JsonObject" },
+                    "value": { "$ref": "#/components/schemas/CredentialValue" },
                     "allowedIdentityIds": {
                         "type": "array",
-                        "items": { "type": "string", "minLength": 1 },
+                        "items": { "type": "string", "minLength": 1, "pattern": "[^\\s\\uFEFF]" },
                         "minItems": 1,
                         "maxItems": 100,
                         "uniqueItems": true
@@ -19359,7 +19382,7 @@
             },
             "ServiceAccountCreate": {
                 "type": "object",
-                "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 160 } },
+                "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" } },
                 "required": ["name"],
                 "additionalProperties": false
             },
@@ -19439,7 +19462,7 @@
             "ServiceEnrollmentRequest": {
                 "type": "object",
                 "properties": {
-                    "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+                    "name": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
                     "capabilities": { "$ref": "#/components/schemas/RuntimeCapabilitiesV1" },
                     "sharedWithWorkspace": { "type": "boolean" }
                 },

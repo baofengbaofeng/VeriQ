@@ -60,6 +60,10 @@ async def test_provider_key_is_write_only_and_generation_disabled(site):
         "maxOutputTokens": 1024,
         "maxRequestUsd": 1,
     }
+    for field in ("name", "model", "apiKey"):
+        invalid = await c.post(base + "/providers", json={**config, field: " \t\u3000 "})
+        assert invalid.status_code == 400, invalid.text
+        assert invalid.json()["code"] == "INVALID_REQUEST"
     response = await c.post(base + "/providers", json=config)
     assert response.status_code == 201, response.text
     provider = response.json()["data"]
@@ -143,6 +147,21 @@ def request(pid, **changes):
         "prompt": "Boundary suggestions based on REQ-1: login accepts valid passwords.",
         **changes,
     }
+
+
+async def test_generation_rejects_blank_prompt_before_model_call(site):
+    """Reject blank prompts in preview and generation before any model request or reservation."""
+    c, _ = site
+    async with emulator() as model:
+        _, base, provider = await ai_setup(c, model.base_url)
+        for path in ("/context", "/generations"):
+            response = await c.post(
+                base + path, json=request(provider["id"], prompt=" \t\u3000\ufeff ")
+            )
+            assert response.status_code == 400, response.text
+            assert response.json()["code"] == "INVALID_REQUEST"
+        assert not model.calls
+        assert (await c.get(base + "/generations")).json()["data"]["items"] == []
 
 
 @pytest.mark.parametrize("adapter", ["OPENAI_COMPATIBLE", "ANTHROPIC"])
@@ -264,7 +283,13 @@ async def test_concurrent_budget_cancel_unknown_cost_and_revocation(site):
         assert rejected.status_code == 429, rejected.text
         history = (await c.get(base + "/generations")).json()["data"]["items"]
         assert len(history) == 1 and history[0]["costState"] == "UNKNOWN"
-        cancelled = await c.post(base + "/generations/" + history[0]["id"] + "/cancel")
+        cancel_path = base + "/generations/" + history[0]["id"] + "/cancel"
+        unexpected_body = await c.post(cancel_path, json={})
+        assert unexpected_body.status_code == 400
+        assert (await c.get(base + "/generations/" + history[0]["id"])).json()["data"][
+            "status"
+        ] == "RUNNING"
+        cancelled = await c.post(cancel_path)
         assert cancelled.json()["data"]["status"] == "CANCELLED"
         budget = (await c.get(base + "/providers/" + p["id"])).json()["data"]["budget"]
         assert budget["heldUsd"] == reserve
@@ -410,8 +435,17 @@ async def test_provider_delete_matches_contract_and_history_is_withheld(site):
         data = generated.json()["data"]
         path = base + "/generations/" + data["id"]
         detail = await c.get(path)
-        assert detail.status_code == 200 and detail.json()["data"] == data
-        deleted = await c.delete(base + "/providers/" + p["id"])
+        actor = (await c.get("/api/v1/account")).json()["data"]
+        assert detail.status_code == 200
+        assert detail.json()["data"] == {
+            **data,
+            "actorId": actor["id"],
+            "actorName": actor["displayName"],
+        }
+        provider_path = base + "/providers/" + p["id"]
+        assert (await c.request("DELETE", provider_path, json={})).status_code == 400
+        assert (await c.get(provider_path)).status_code == 200
+        deleted = await c.delete(provider_path)
         assert deleted.status_code == 200, deleted.text
         assert deleted.json()["data"] == {}
         assert (await c.get(base + "/providers")).json()["data"]["items"] == []

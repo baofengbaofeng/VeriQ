@@ -426,6 +426,8 @@ async def test_bounded_chunk_upload_retains_exact_large_bytes_and_rejects_wrong_
         "X-VeriQ-Fencing-Token": str(claim["fencingToken"]),
     }
     assert (await c.put(target + "?offset=1", content=b"x", headers=headers)).status_code == 409
+    duplicate = await c.put(target + "?offset=1&offset=0", content=b"x", headers=headers)
+    assert duplicate.status_code == 400 and duplicate.json()["code"] == "INVALID_FILTER"
     assert (
         await c.put(
             target + "?offset=0",

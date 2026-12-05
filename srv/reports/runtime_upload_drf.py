@@ -30,7 +30,8 @@ from srv.reports.models import ArtifactPublicationRow, ArtifactRow, AttemptUploa
 from srv.reports.services.artifact import RAW_KINDS, ArtifactStore, verify
 from srv.resources.datasets.services.connected_datasets import protected_subject
 from srv.resources.services.content import CHUNK_BYTES, MAX_ATTEMPT_BYTES, upload_metadata
-from srv.transport.native_control import NativeMachineAPIView, native_state
+from srv.transport.native_control import DjangoQueryArguments, NativeMachineAPIView, native_state
+from srv.transport.pagination import argument
 from srv.transport.serializers import RequestSerializer
 
 
@@ -218,7 +219,7 @@ class WriteUpload(NativeMachineAPIView):
         assert settings is not None
         if request.headers.get("Content-Type") != "application/octet-stream":
             raise Problem(415, "BINARY_REQUIRED", "Binary upload required")
-        raw_offset = request.query_params.get("offset", "").strip()
+        raw_offset = (argument(DjangoQueryArguments(request.query_params), "offset") or "").strip()
         if not raw_offset.isascii() or not raw_offset.isdecimal() or len(raw_offset) > 10:
             raise Problem(400, "INVALID_OFFSET", "Nonnegative bounded offset required")
         offset = int(raw_offset)

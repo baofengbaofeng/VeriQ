@@ -160,6 +160,10 @@ export const accountsMessages: Record<string, readonly [string, string]> = {
     "User enabled.": ["用户已启用。", "User enabled."],
     "User disabled.": ["用户已禁用。", "User disabled."],
     "Account already exists": ["该账号已存在", "Account already exists"],
+    "You cannot perform this action on your own account": [
+        "无法对当前登录账号执行此操作",
+        "You cannot perform this action on your own account",
+    ],
     "Create another enabled system administrator first": [
         "请先创建另一个已启用的系统管理员账号",
         "Create another enabled system administrator first",

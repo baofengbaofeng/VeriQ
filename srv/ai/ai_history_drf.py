@@ -322,6 +322,7 @@ class GenerationCancel(NativeAPIView):
 
     def post(self, request: Request, workspace_id: str, item_id: str) -> Response:
         assert self.configuration is not None
+        self.require_no_body(request)
         workspace = authorize_workspace(request, workspace_id, Permission.EDIT, write=True)
         alias = native_state(request).alias
         row = _generation(_generations(alias, workspace_id), item_id)

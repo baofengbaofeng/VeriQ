@@ -279,6 +279,7 @@ class RevokeSession(NativeAPIView):
         The target is revoked separately while the current session is kept, and its audit is
         recorded in this transaction.
         """
+        self.require_no_body(request)
         state = native_state(request)
         current = cast(SessionRow, request.auth)
         session_id = session_id.lower()

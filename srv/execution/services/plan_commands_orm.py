@@ -56,6 +56,8 @@ def check_plan_write(
     """
     from srv.execution.services.dispatch_orm import check_runtime_dispatch
 
+    if not data["name"].strip():
+        raise Problem(400, "INVALID_REQUEST", "Plan name must contain non-whitespace characters")
     workspace_id = workspace.business_id
     if current is not None and (
         current.archived

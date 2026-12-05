@@ -222,6 +222,7 @@ class ModelProvider(NativeAPIView):
         )
 
     def delete(self, request: Request, workspace_id: str, item_id: str) -> Response:
+        self.require_no_body(request)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
         )

@@ -80,6 +80,8 @@ async def test_copy_dataset_checks_both_workspaces(site):
     route, _, body = await _copy_fixture(site, content)
     source = body["sourceWorkspaceId"]
     target = route.split("/")[4]
+    invalid = await owner.post(route, json={**body, "name": " \t "})
+    assert invalid.status_code == 400 and invalid.json()["code"] == "INVALID_REQUEST"
     email = "member@example.com"
     uid = await new_member(owner, source, email, "VIEWER")
     token = await invite(owner, target, email, "EDITOR")

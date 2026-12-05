@@ -11,6 +11,7 @@ import json
 import pathlib
 
 import httpx
+from employee_fixture import client as independent_client
 
 from srv.persistence import db
 from srv.core import validation
@@ -113,7 +114,10 @@ async def test_web_recovery_uses_real_login_and_account_contract(
     )
     assert backup.status_code == 201
     assert backup.json()["data"]["systemAdmin"] is True
-    demotion = await client.patch(f"/api/v1/admin/users/{owner_id}", json={"systemAdmin": False})
+    async with independent_client(client, backup_email, password) as administrator:
+        demotion = await administrator.patch(
+            f"/api/v1/admin/users/{owner_id}", json={"systemAdmin": False}
+        )
     assert demotion.status_code == 200
     assert demotion.json()["data"]["systemAdmin"] is False
     denied = await client.get("/api/v1/admin/users")

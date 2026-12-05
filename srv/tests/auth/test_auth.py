@@ -12,6 +12,7 @@ from ipaddress import ip_address
 from pathlib import Path
 
 import httpx
+from employee_fixture import client as employee_browser
 from employee_fixture import login as login, setup as setup
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -28,6 +29,25 @@ from srv.config.settings import Settings
 from srv.core.validation import validate_api
 from srv.persistence.django_orm import orm_alias, run_orm_connection
 from srv.persistence.schema_integrity import installed_heads, packaged_heads
+
+
+async def _issue_reset_as_other_admin(browser, user_id):
+    """Use a second administrator to issue a reset link for the account under test."""
+    email = "backup-admin@example.test"
+    backup = await browser.post(
+        "/api/v1/admin/users",
+        json={
+            "email": email,
+            "displayName": "Backup administrator",
+            "password": "Long password 123!",
+            "systemAdmin": True,
+        },
+    )
+    assert backup.status_code == 201
+    async with employee_browser(browser, email) as other:
+        reset = await other.post(f"/api/v1/admin/users/{user_id}/reset-link", json={})
+    assert reset.status_code == 200, reset.text
+    return reset.json()["data"]["url"]
 
 
 async def test_setup_guard_and_session_security(site):
@@ -85,22 +105,19 @@ async def test_native_setup_and_auth_use_published_transactions(site):
     account = (await c.get("/api/v1/auth/session")).json()["data"]["user"]
     assert account["email"] == "admin@example.com"
     assert (
-        await c.post(
-            "/api/v1/auth/password-reset", json={"email": "absent@example.com"}
-        )
+        await c.post("/api/v1/auth/password-reset", json={"email": "absent@example.com"})
     ).status_code == 200
-    reset = await c.post(f"/api/v1/admin/users/{account['id']}/reset-link", json={})
-    assert reset.status_code == 200, reset.text
-    token = parse_qs(urlsplit(reset.json()["data"]["url"]).fragment)["token"][0]
+    reset_url = await _issue_reset_as_other_admin(c, account["id"])
+    token = parse_qs(urlsplit(reset_url).fragment)["token"][0]
     password = "Replacement password 123!"
     confirmation = {"token": token, "newPassword": password}
     assert (
         await c.post("/api/v1/auth/password-reset/confirm", json=confirmation)
     ).status_code == 200
     assert (await c.get("/api/v1/auth/session")).status_code == 401
-    assert (
-        await c.post("/api/v1/auth/password-reset/confirm", json=confirmation)
-    ).json()["code"] == "INVALID_RESET_TOKEN"
+    assert (await c.post("/api/v1/auth/password-reset/confirm", json=confirmation)).json()[
+        "code"
+    ] == "INVALID_RESET_TOKEN"
     assert (await login(c, password=password)).status_code == 200
     assert (await c.post("/api/v1/auth/logout", json={})).status_code == 200
     assert (await c.get("/api/v1/auth/session")).status_code == 401
@@ -188,9 +205,7 @@ async def test_expiry_revoke_password_origin_and_safe_errors(site):
     uid = (await c.get("/api/v1/account")).json()["data"]["id"]
     session_cookie = c.cookies.get("veriq_session")
     alias = orm_alias(db.settings)
-    await SessionRow.objects.using(alias).aupdate(
-        expires_at=now() - timedelta(seconds=1)
-    )
+    await SessionRow.objects.using(alias).aupdate(expires_at=now() - timedelta(seconds=1))
     assert (await c.get("/api/v1/auth/session")).status_code == 401
     await login(c)
     stored = await SessionRow.objects.using(alias).aget(
@@ -204,13 +219,9 @@ async def test_expiry_revoke_password_origin_and_safe_errors(site):
             headers={"Origin": "https://attacker.example"},
         )
     ).status_code == 403
-    link = (await c.post(f"/api/v1/admin/users/{uid}/reset-link", json={})).json()[
-        "data"
-    ]["url"]
+    link = await _issue_reset_as_other_admin(c, uid)
     reset_token = link.split("token=")[1]
-    await ResetTokenRow.objects.using(alias).aupdate(
-        expires_at=now() - timedelta(seconds=1)
-    )
+    await ResetTokenRow.objects.using(alias).aupdate(expires_at=now() - timedelta(seconds=1))
     assert (
         await c.post(
             "/api/v1/auth/password-reset/confirm",
@@ -248,7 +259,7 @@ async def test_expiry_revoke_password_origin_and_safe_errors(site):
 
 
 async def test_concurrent_last_admin_and_disabled_session(site):
-    """Two independent browsers concurrently disable their own administrator accounts.
+    """Two independent browsers concurrently disable each other's administrator account.
 
     Only one succeeds, and the disabled session can no longer read.
     """
@@ -267,20 +278,18 @@ async def test_concurrent_last_admin_and_disabled_session(site):
             },
         )
     ).json()["data"]["id"]
-    # Use two independent administrator sessions to concurrently disable their own accounts; assert only one
-    # request succeeds and one enabled administrator remains in the database.
     async with httpx.AsyncClient(
         base_url=str(c.base_url), headers={"Origin": str(c.base_url).rstrip("/")}
     ) as other:
         state = await other.get("/api/v1/setup")
         other.headers["X-CSRF-Token"] = state.json()["data"]["csrfToken"]
-        await login(other, "second@example.com")
+        assert (await login(other, "second@example.com")).status_code == 200
         results = await asyncio.gather(
-            c.patch(f"/api/v1/admin/users/{admin1}", json={"disabled": True}),
-            other.patch(f"/api/v1/admin/users/{admin2}", json={"disabled": True}),
+            c.patch(f"/api/v1/admin/users/{admin2}", json={"disabled": True}),
+            other.patch(f"/api/v1/admin/users/{admin1}", json={"disabled": True}),
         )
-        assert sorted(r.status_code for r in results) == [200, 409]
-        disabled_client = c if results[0].status_code == 200 else other
+        assert sorted(r.status_code for r in results) == [200, 401]
+        disabled_client = other if results[0].status_code == 200 else c
         assert (await disabled_client.get("/api/v1/auth/session")).status_code == 401
     enabled = EmployeePasswordRow.objects.using(orm_alias(db.settings)).filter(
         system_admin=True, disabled=False

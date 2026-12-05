@@ -12,6 +12,52 @@ from test_auth import setup, login
 from test_workspace import workspace, new_member, client
 
 
+async def test_credential_write_rejects_invalid_standard_values(site):
+    """Invalid credentials leave the version list unchanged and custom login JSON remains usable."""
+    c, _ = site
+    await setup(c)
+    await login(c)
+    ws = await workspace(c)
+    base = f"/api/v1/workspaces/{ws}/credentials"
+    payload = {"secretRef": "check", "allowedIdentityIds": ["reader"]}
+    invalid_values = (
+        {},
+        {"token": None},
+        {"token": ""},
+        {"token": " \u3000\ufeff "},
+        {"username": "reader"},
+        {"password": "password"},
+        {"username": " \t ", "password": "password"},
+        {"username": "reader", "password": ""},
+    )
+    for value in invalid_values:
+        response = await c.post(base, json={**payload, "value": value})
+        assert response.status_code == 400, response.text
+        assert response.json()["code"] == "INVALID_REQUEST"
+    assert not (await c.get(base)).json()["data"]["items"]
+    invalid = await c.post(
+        base, json={**payload, "value": {"token": "synthetic"}, "allowedIdentityIds": [" \t "]}
+    )
+    assert invalid.status_code == 400
+    created = await c.post(
+        base, json={**payload, "value": {"username": "reader", "pin": "synthetic"}}
+    )
+    assert created.status_code == 201, created.text
+    versions = base + "/check/versions"
+    for value in invalid_values:
+        response = await c.post(versions, json={"value": value, "allowedIdentityIds": ["reader"]})
+        assert response.status_code == 400, response.text
+    assert len((await c.get(base)).json()["data"]["items"]) == 1
+    positive = await c.post(
+        versions,
+        json={
+            "value": {"username": "reader", "password": "synthetic password"},
+            "allowedIdentityIds": ["reader"],
+        },
+    )
+    assert positive.status_code == 201, positive.text
+
+
 async def test_version_management_encrypts_never_echoes_and_revokes(site):
     """Compare the synthetic token in creation and listing responses and in database ciphertext.
 

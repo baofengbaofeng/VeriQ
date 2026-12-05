@@ -29,6 +29,10 @@ def create_resource_draft(
     from srv.operations.domain_audit_orm import record_domain_audit
     from srv.resources.models import ResourceDraftRow, ResourceRow
 
+    if not data["name"].strip():
+        raise Problem(
+            400, "INVALID_REQUEST", "Resource name must contain non-whitespace characters"
+        )
     kind = data["kind"]
     content = data["content"]
     check_draft_document(workspace_id, user_id, kind, content, config)
@@ -142,6 +146,10 @@ def update_resource_metadata(
     """
     from srv.operations.domain_audit_orm import record_domain_audit
 
+    if not name.strip():
+        raise Problem(
+            400, "INVALID_REQUEST", "Resource name must contain non-whitespace characters"
+        )
     previous = (resource.name, resource.status)
     resource.name = name
     if archived is not None:

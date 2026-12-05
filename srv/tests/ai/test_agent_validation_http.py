@@ -42,8 +42,11 @@ async def test_turn_validation_confirmation_replays_only_with_current_access(sit
         from srv.execution.models import JobRow
 
         alias = orm_alias(db.settings)
-        assert not await run_orm_transaction(alias, lambda: JobRow.objects.using(alias).exists())
         confirm = f"{turns}/{turn['id']}/confirm"
+        unexpected_body = await client.post(confirm, json={})
+        assert unexpected_body.status_code == 400
+        assert unexpected_body.json()["code"] == "INVALID_REQUEST"
+        assert not await run_orm_transaction(alias, lambda: JobRow.objects.using(alias).exists())
         first = await client.post(confirm)
         assert first.is_success, first.text
         receipt = first.json()["data"]["receipt"]

@@ -353,6 +353,11 @@ class NativeAPIView(APIView):
         except (ValueError, ValidationError, RecursionError, ParseError):
             raise Problem(400, "INVALID_REQUEST", "Request body is invalid") from None
 
+    def require_no_body(self, request: Request) -> None:
+        """Reject submitted bytes when the published operation has no request body."""
+        if request._request.body:
+            raise Problem(400, "INVALID_REQUEST", "This operation does not take a request body")
+
 
 class NativeMachineAPIView(NativeAPIView):
     """Machine methods use their own credential or enrollment key.

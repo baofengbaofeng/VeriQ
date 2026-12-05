@@ -64,12 +64,19 @@ def _admin_payload(employee: EmployeeRow | EmployeePasswordRow) -> dict[str, str
     return {**employee_payload(employee), "systemAdmin": employee.system_admin}
 
 
-def _target(request: Request, user_id: str) -> EmployeeRow:
+def _other_target(request: Request, user_id: str) -> EmployeeRow:
+    """Resolve the persisted target and reject management operations on the authenticated account."""
     employee = (
         EmployeeRow.objects.using(native_state(request).alias).filter(business_id=user_id).first()
     )
     if employee is None:
         raise Problem(404, "USER_NOT_FOUND", "User not found")
+    if employee.business_id == native_employee(request).business_id:
+        raise Problem(
+            409,
+            "SELF_USER_OPERATION_FORBIDDEN",
+            "You cannot perform this action on your own account",
+        )
     return employee
 
 
@@ -177,7 +184,7 @@ class _UpdateUser(_AdminView):
     def patch(self, request: Request, user_id: str) -> Response:
         data = self.body(request, "UpdateUserRequest", _UpdateEmployee)
         state = native_state(request)
-        user = _target(request, user_id)
+        user = _other_target(request, user_id)
         disabled = data.get("disabled", user.disabled)
         admin = data.get("systemAdmin", user.system_admin)
         if user.system_admin and not user.disabled and (disabled or not admin):
@@ -205,7 +212,7 @@ class _ResetLink(_AdminView):
 
     def post(self, request: Request, user_id: str) -> Response:
         self.body(request, "Empty", _Empty)
-        user = _target(request, user_id)
+        user = _other_target(request, user_id)
         if user.disabled:
             raise Problem(409, "USER_DISABLED", "Enable this user before issuing a reset link")
         state = native_state(request)
@@ -225,7 +232,7 @@ class _ResetLink(_AdminView):
 class _RevokeUserSessions(_AdminView):
     def post(self, request: Request, user_id: str) -> Response:
         self.body(request, "Empty", _Empty)
-        user = _target(request, user_id)
+        user = _other_target(request, user_id)
         state = native_state(request)
         invalidate_employee_sessions(state.alias, user.business_id, state.actor)
         self.audit(request, "sessions.revoked", user.business_id)

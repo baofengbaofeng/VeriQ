@@ -188,8 +188,7 @@ class _StopTask(NativeAPIView):
         The original run state and any existing terminal result are preserved.
         """
         session = owned_agent_session(request, workspace_id, session_id, write=True, active=True)
-        if request._request.body:
-            raise Problem(400, "INVALID_REQUEST", "The stop operation does not take a request body")
+        self.require_no_body(request)
         state = native_state(request)
         task = (
             AgentTaskRow.objects.using(state.alias)

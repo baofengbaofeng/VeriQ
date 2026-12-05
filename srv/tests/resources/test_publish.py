@@ -72,9 +72,14 @@ async def test_recorded_draft_create_retry_and_revision_conflict(site):
         "content": CATALOG,
         "clientDraftId": str(uuid4()),
     }
+    invalid = await c.post(route, json={**data, "name": " \t "})
+    assert invalid.status_code == 400 and invalid.json()["code"] == "INVALID_REQUEST"
     first = await c.post(route, json=data)
     assert first.status_code == 201, first.text
     resource_id = first.json()["data"]["id"]
+    invalid = await c.patch(f"{route}/{resource_id}", json={"name": " \t "})
+    assert invalid.status_code == 400 and invalid.json()["code"] == "INVALID_REQUEST"
+    assert (await c.get(f"{route}/{resource_id}")).json()["data"]["name"] == data["name"]
     draft_path = f"{route}/{resource_id}/draft"
     changed = copy.deepcopy(CATALOG)
     changed["document"]["elements"][0]["key"] = "other"

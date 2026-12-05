@@ -8,6 +8,8 @@ fail-closed behavior. Implementation details follow the specifications and ADRs;
 
 - An attacker may hold guessed or leaked resource IDs from another Workspace.
 - Renderer/frontend code is untrusted; high-privilege capabilities must not be exposed directly to the UI layer.
+- The service independently verifies submissions and checks current authorization before side effects. See the
+  [server submission validation standard](coding-standard.md#51-server-submission-validation).
 - Historical offline packages may be tampered with. Failed signature verification must be rejected. Offline
   compatibility scope and revocation state are handled in Section 7.
 - A malicious or compromised process on the local Runtime may try to read the credential store. IPC must follow least

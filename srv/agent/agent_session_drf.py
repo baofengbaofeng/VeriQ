@@ -292,6 +292,7 @@ class AgentSessionDetails(NativeAPIView):
 
         The original session keeps its record, and repeated operations return an empty object.
         """
+        self.require_no_body(request)
         row = owned_agent_session(request, workspace_id, session_id, write=True)
         if not row.archived:
             row.archived = True

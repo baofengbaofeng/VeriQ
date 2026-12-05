@@ -393,8 +393,7 @@ class AgentTurnConfirmation(_AgentWrite):
 
         After the native transaction commits, resume the given turn and complete confirmation.
         """
-        if request._request.body:
-            raise Problem(400, "INVALID_REQUEST", "Turn confirmation does not take a request body")
+        self.require_no_body(request)
         call = self.bind(request, workspace_id, session_id, Permission.VIEW)
 
         async def execute() -> JsonResponse:

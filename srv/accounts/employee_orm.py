@@ -23,6 +23,7 @@ from srv.accounts.models import (
 )
 from srv.accounts.auth.passwords import hash_password
 from srv.core.clock import now, stamp
+from srv.core.problem import Problem
 from srv.core.token_digest import digest
 
 
@@ -48,6 +49,8 @@ def create_employee(
     The lowercase email and audit subject are stored; this is usable for first administrator
     registration.
     """
+    if not name.strip():
+        raise Problem(400, "INVALID_REQUEST", "Display name must contain non-whitespace characters")
     return EmployeePasswordRow.objects.using(alias).create(
         business_id=str(uuid4()),
         email=email.lower(),

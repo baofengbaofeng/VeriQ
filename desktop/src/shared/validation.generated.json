@@ -8445,9 +8445,19 @@
             "required": ["requestId", "title", "description"],
             "oneOf": [
                 {
+                    "properties": {
+                        "manualExecutionId": {
+                            "$ref": "#/$defs/Id"
+                        }
+                    },
                     "required": ["manualExecutionId"]
                 },
                 {
+                    "properties": {
+                        "caseExecutionId": {
+                            "$ref": "#/$defs/Id"
+                        }
+                    },
                     "required": ["caseExecutionId"]
                 }
             ],
@@ -8478,6 +8488,14 @@
             "required": ["revision"],
             "minProperties": 2,
             "not": {
+                "properties": {
+                    "retestExecutionId": {
+                        "$ref": "#/$defs/Id"
+                    },
+                    "retestCaseExecutionId": {
+                        "$ref": "#/$defs/Id"
+                    }
+                },
                 "required": ["retestExecutionId", "retestCaseExecutionId"]
             },
             "additionalProperties": false
@@ -8725,6 +8743,14 @@
             "additionalProperties": false,
             "required": ["url", "indices"],
             "properties": {
+                "auth": {
+                    "enum": ["NONE", "API_KEY", "BASIC"]
+                },
+                "username": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                },
                 "url": {
                     "type": "string",
                     "minLength": 1,
@@ -9733,14 +9759,8 @@
                     }
                 }
             },
-            "oneOf": [
-                {
-                    "required": ["lines"]
-                },
-                {
-                    "required": ["worksheets"]
-                }
-            ],
+            "minProperties": 1,
+            "maxProperties": 1,
             "additionalProperties": false
         },
         "RequirementDocumentDTO": {
@@ -11348,7 +11368,8 @@
                 "displayName": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 }
             },
             "required": ["token"],
@@ -11517,7 +11538,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 }
             },
             "required": ["key", "name"],
@@ -11529,7 +11551,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 }
             },
             "required": ["name"],
@@ -11847,7 +11870,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 }
             },
             "required": ["sourceWorkspaceId", "sourceDatasetVersionId", "key", "name"],
@@ -11937,7 +11961,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 },
                 "content": {
                     "$ref": "#/$defs/api_ResourceDocumentV1"
@@ -11956,7 +11981,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 },
                 "archived": {
                     "type": "boolean"
@@ -12130,7 +12156,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 },
                 "location": {
                     "type": "string",
@@ -12836,7 +12863,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 },
                 "suiteVersionId": {
                     "$ref": "#/$defs/api_Id"
@@ -13495,7 +13523,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 },
                 "adapter": {
                     "enum": ["OPENAI_COMPATIBLE", "ANTHROPIC"]
@@ -13508,7 +13537,8 @@
                 "model": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 },
                 "enabled": {
                     "type": "boolean"
@@ -13545,6 +13575,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4096,
+                    "pattern": "\\S",
                     "writeOnly": true
                 }
             },
@@ -13668,7 +13699,8 @@
                 "prompt": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 16000
+                    "maxLength": 16000,
+                    "pattern": "[^\\s\\uFEFF]"
                 },
                 "openapi": {
                     "$ref": "#/$defs/api_JsonObject"
@@ -13702,6 +13734,17 @@
                     "$ref": "#/$defs/api_Id"
                 },
                 "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "actorId": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "actorName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                },
+                "taskId": {
                     "$ref": "#/$defs/api_Id"
                 },
                 "createdAt": {
@@ -13780,6 +13823,59 @@
             "required": ["id", "providerId", "requestId", "createdAt", "status", "purpose", "reservedUsd", "costState"],
             "additionalProperties": false
         },
+        "api_GenerationUsagePeriod": {
+            "type": "string",
+            "enum": ["ALL", "12M", "30D", "7D", "24H"]
+        },
+        "api_GenerationUsagePoint": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "$ref": "#/$defs/api_Timestamp"
+                },
+                "costUsd": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "inputTokens": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "outputTokens": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            },
+            "required": ["at", "costUsd", "inputTokens", "outputTokens"],
+            "additionalProperties": false
+        },
+        "api_GenerationUsageEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "period": {
+                            "$ref": "#/$defs/api_GenerationUsagePeriod"
+                        },
+                        "points": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/$defs/api_GenerationUsagePoint"
+                            }
+                        }
+                    },
+                    "required": ["period", "points"],
+                    "additionalProperties": false
+                },
+                "requestId": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
         "api_GenerationReview": {
             "type": "object",
             "properties": {
@@ -13792,7 +13888,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 },
                 "revision": {
                     "type": "integer",
@@ -15404,7 +15501,8 @@
                 "displayName": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 },
                 "password": {
                     "type": "string",
@@ -15474,7 +15572,8 @@
                 "displayName": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 },
                 "password": {
                     "type": "string",
@@ -15864,17 +15963,51 @@
             "required": ["data", "requestId"],
             "additionalProperties": false
         },
+        "api_CredentialValue": {
+            "type": "object",
+            "minProperties": 1,
+            "properties": {
+                "token": {
+                    "type": "string",
+                    "pattern": "[^\\s\\uFEFF]"
+                },
+                "username": {
+                    "type": "string",
+                    "pattern": "[^\\s\\uFEFF]"
+                },
+                "password": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "additionalProperties": {
+                "$ref": "#/$defs/api_JsonValue"
+            },
+            "if": {
+                "propertyNames": {
+                    "enum": ["username", "password"]
+                }
+            },
+            "then": {
+                "properties": {
+                    "username": true,
+                    "password": true
+                },
+                "required": ["username", "password"]
+            }
+        },
         "api_CredentialRotate": {
             "type": "object",
             "properties": {
                 "value": {
-                    "$ref": "#/$defs/api_JsonObject"
+                    "$ref": "#/$defs/api_CredentialValue"
                 },
                 "allowedIdentityIds": {
                     "type": "array",
                     "items": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "pattern": "[^\\s\\uFEFF]"
                     },
                     "minItems": 1,
                     "maxItems": 100,
@@ -15888,13 +16021,14 @@
             "type": "object",
             "properties": {
                 "value": {
-                    "$ref": "#/$defs/api_JsonObject"
+                    "$ref": "#/$defs/api_CredentialValue"
                 },
                 "allowedIdentityIds": {
                     "type": "array",
                     "items": {
                         "type": "string",
-                        "minLength": 1
+                        "minLength": 1,
+                        "pattern": "[^\\s\\uFEFF]"
                     },
                     "minItems": 1,
                     "maxItems": 100,
@@ -16126,7 +16260,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 }
             },
             "required": ["name"],
@@ -16240,7 +16375,8 @@
                 "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 160
+                    "maxLength": 160,
+                    "pattern": "\\S"
                 },
                 "capabilities": {
                     "$ref": "#/$defs/api_RuntimeCapabilitiesV1"
@@ -16872,6 +17008,61 @@
             "required": ["events", "accountId"],
             "additionalProperties": false
         },
+        "api_AuditOptionsDTO": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "$ref": "#/$defs/api_Id"
+                            },
+                            "name": {
+                                "type": ["string", "null"]
+                            }
+                        },
+                        "required": ["id", "name"],
+                        "additionalProperties": false
+                    }
+                },
+                "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                },
+                "size": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                },
+                "total": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "totalPages": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            },
+            "required": ["items", "page", "size", "total", "totalPages"],
+            "additionalProperties": false
+        },
+        "api_AuditOptionsDTOEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/$defs/api_AuditOptionsDTO"
+                },
+                "requestId": {
+                    "type": "string"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
         "api_ReportAuditDTO": {
             "type": "object",
             "properties": {
@@ -16886,7 +17077,13 @@
                             "actorId": {
                                 "type": ["string", "null"]
                             },
+                            "actorName": {
+                                "type": ["string", "null"]
+                            },
                             "targetId": {
+                                "type": ["string", "null"]
+                            },
+                            "targetLabel": {
                                 "type": ["string", "null"]
                             },
                             "action": {
@@ -16915,6 +17112,9 @@
                                 "enum": ["success", "failure", "denied", "aborted"]
                             },
                             "workspaceId": {
+                                "type": ["string", "null"]
+                            },
+                            "workspaceName": {
                                 "type": ["string", "null"]
                             }
                         },

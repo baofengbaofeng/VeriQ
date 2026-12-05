@@ -11,6 +11,79 @@ from test_workspace import client, workspace
 from srv.core.token_digest import digest
 
 
+async def test_admin_self_operations_are_rejected_even_with_a_backup_administrator(site):
+    """Use native HTTP to check the authenticated target and preserve the original session and permissions."""
+    browser, db = site
+    assert (await setup(browser)).status_code == 201
+    assert (await login(browser)).status_code == 200
+    current = (await browser.get("/api/v1/account")).json()["data"]
+    directory = "/api/v1/admin/users"
+    backup = await browser.post(
+        directory,
+        json={
+            "email": "backup@example.test",
+            "displayName": "Backup administrator",
+            "password": "Backup password 123!",
+            "systemAdmin": True,
+        },
+    )
+    assert backup.status_code == 201
+    own_path = f"{directory}/{current['id']}"
+    for method, endpoint, payload in (
+        ("PATCH", own_path, {"disabled": True}),
+        ("PATCH", own_path, {"systemAdmin": False}),
+        ("POST", f"{own_path}/reset-link", {}),
+        ("POST", f"{own_path}/sessions/revoke", {}),
+    ):
+        response = await browser.request(method, endpoint, json=payload)
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "SELF_USER_OPERATION_FORBIDDEN"
+    assert (await browser.get("/api/v1/account")).json()["data"] == current
+    alias = orm_alias(db.settings)
+    assert not await ResetTokenRow.objects.using(alias).filter(user_id=current["id"]).aexists()
+    assert (
+        not await AuditRow.objects.using(alias)
+        .filter(
+            target_id=current["id"], action__in=["user.updated", "reset.issued", "sessions.revoked"]
+        )
+        .aexists()
+    )
+
+
+async def test_admin_user_submission_rejects_blank_names_and_invalid_fields(site):
+    """Verify field validation on the server independently of any client form."""
+    browser, _ = site
+    assert (await setup(browser)).status_code == 201
+    assert (await login(browser)).status_code == 200
+    directory = "/api/v1/admin/users"
+    payload = {
+        "email": "candidate@example.test",
+        "displayName": "Candidate account",
+        "password": "Candidate password 123!",
+        "systemAdmin": False,
+    }
+    for invalid in (
+        {"displayName": ""},
+        {"displayName": " \t\u3000 "},
+        {"email": "not-an-email"},
+        {"email": "@"},
+        {"email": "user@"},
+        {"email": "a@b@c.test"},
+        {"password": "short"},
+        {"systemAdmin": "true"},
+        {"unexpected": "unused"},
+    ):
+        response = await browser.post(directory, json={**payload, **invalid})
+        assert response.status_code == 400, response.text
+        assert response.json()["code"] == "INVALID_REQUEST"
+    missing = await browser.post(
+        directory, json={key: val for key, val in payload.items() if key != "displayName"}
+    )
+    assert missing.status_code == 400
+    created = await browser.post(directory, json=payload)
+    assert created.status_code == 201, created.text
+
+
 async def test_native_admin_endpoints_use_real_mysql_transactions(site, monkeypatch):
     pytest.importorskip("MySQLdb")
     from django.db import IntegrityError
@@ -57,12 +130,10 @@ async def test_native_admin_endpoints_use_real_mysql_transactions(site, monkeypa
     assert [(item["id"], item["isMember"], item["role"]) for item in page["items"]] == [
         (user_id, True, "VIEWER")
     ]
-    assert (await browser.get(directory, params={**query, "page": 2})).json()["data"][
-        "items"
-    ] == []
-    assert (
-        await browser.patch(f"{directory}/{owner}", json={"systemAdmin": False})
-    ).json()["code"] == "LAST_ADMIN"
+    assert (await browser.get(directory, params={**query, "page": 2})).json()["data"]["items"] == []
+    assert (await browser.patch(f"{directory}/{owner}", json={"systemAdmin": False})).json()[
+        "code"
+    ] == "SELF_USER_OPERATION_FORBIDDEN"
 
     user_path = f"{directory}/{user_id}"
     async with client(browser, email) as employee:
@@ -87,9 +158,7 @@ async def test_native_admin_endpoints_use_real_mysql_transactions(site, monkeypa
         failure.setattr(admin_drf, "record_employee_audit", fail_audit)
         rejected = await browser.patch(user_path, json={"disabled": True})
     assert rejected.status_code == 409
-    still_enabled = (await browser.get(directory, params={"q": email})).json()["data"][
-        "items"
-    ]
+    still_enabled = (await browser.get(directory, params={"q": email})).json()["data"]["items"]
     assert [user["disabled"] for user in still_enabled] == [False]
     token = await stored_tokens.aget()
     assert token.token_hash == digest(tokens[1])
@@ -101,9 +170,7 @@ async def test_native_admin_endpoints_use_real_mysql_transactions(site, monkeypa
     ] == "USER_DISABLED"
     assert not await stored_tokens.aexists()
     events = (
-        AuditRow.objects.using(alias)
-        .filter(target_id=user_id)
-        .values_list("action", flat=True)
+        AuditRow.objects.using(alias).filter(target_id=user_id).values_list("action", flat=True)
     )
     domain = {action async for action in events}
     assert {

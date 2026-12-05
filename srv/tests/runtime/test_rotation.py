@@ -64,9 +64,12 @@ async def test_rotation_recovery_rejects_expired_successor_revoked_owner_and_sam
     headers = {"Authorization": "Bearer " + credential["deviceToken"]}
     body = {"clientRequestId": str(uuid4()), "replacementToken": secrets.token_urlsafe(32)}
     assert (await c.post(path, json=body, headers=headers)).status_code == 200
-    assert (
-        await c.post(f"/api/v1/workspaces/{ws}/runtimes/{credential['runnerId']}/revoke", json={})
-    ).status_code == 200
+    revoke = f"/api/v1/workspaces/{ws}/runtimes/{credential['runnerId']}/revoke"
+    assert (await c.post(revoke)).status_code == 415
+    invalid = await c.post(revoke, json={"unexpected": True})
+    assert invalid.status_code == 400 and invalid.json()["code"] == "INVALID_REQUEST"
+    assert (await c.post(path, json=body, headers=headers)).status_code == 200
+    assert (await c.post(revoke, json={})).status_code == 200
     assert (await c.post(path, json=body, headers=headers)).status_code == 401
 
 

@@ -679,6 +679,7 @@ export type CloudOperation =
               workspaceId: string;
               runtimeId: string;
           };
+          data: S["EmptyObject"];
           agentFormTurnId?: string;
       }
     | {
@@ -726,6 +727,13 @@ export type CloudOperation =
           query?: Record<string, string | number | boolean>;
       }
     | {
+          operation: "getGenerationUsage";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
           operation: "getGeneration";
           params: {
               workspaceId: string;
@@ -752,6 +760,13 @@ export type CloudOperation =
               workspaceId: string;
           };
           data: S["WorkspaceRolePolicyWrite"];
+      }
+    | {
+          operation: "getWorkspaceAuditOptions";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "getWorkspaceAudit";
@@ -842,6 +857,10 @@ export type CloudOperation =
           params: {
               sessionId: string;
           };
+      }
+    | {
+          operation: "getSystemAuditOptions";
+          query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "getSystemAudit";
