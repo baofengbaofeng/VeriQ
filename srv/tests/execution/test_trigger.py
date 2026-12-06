@@ -82,7 +82,9 @@ async def test_plan_matrix_preview_matches_enqueue_without_writing(site):
     assert (await c.get(path, params={"revision": 2})).json()["code"] == "PLAN_REVISION_CONFLICT"
     assert (await c.get(path)).status_code == 400
     assert (await c.get(path, params={"revision": 1, "size": 101})).status_code == 400
-    assert (await c.get(path, params={"revision": 1, "q": "reader"})).json()["code"] == "INVALID_FILTER"
+    assert (await c.get(path, params={"revision": 1, "q": "reader"})).json()[
+        "code"
+    ] == "INVALID_FILTER"
     foreign = await workspace(c, "foreign-preview")
     assert (await c.get(path.replace(ws, foreign), params={"revision": 1})).status_code == 404
     assert not await RunRow.objects.using(alias).filter(workspace_id=ws).aexists()
@@ -151,6 +153,57 @@ async def test_trigger_reuses_key_and_conflicts_on_changed_input(site):
     assert repeated.json()["data"]["decision"] == "REUSED"
     conflict = await c.post(path, json={"buildSha": "build-b"}, headers=headers)
     assert conflict.status_code == 409, conflict.text
+
+
+async def test_service_trigger_recovers_discarded_receipt_once_under_current_grant(site):
+    """Discard the first service receipt, recover its committed Run, and revoke the grant before another replay."""
+    c, db, ws, runtime, plan = await plan_fixture(site)
+    path = f"/api/v1/workspaces/{ws}/execution-plans/{plan['id']}/trigger"
+    account, token = await service_token(c, ws, plan)
+    shared = await c.put(
+        f"/api/v1/workspaces/{ws}/runtimes/{runtime['runnerId']}/grants",
+        json={"workspaceId": ws, "userIds": [], "sharedWithWorkspace": True},
+    )
+    assert shared.status_code == 200, shared.text
+    headers = {"Authorization": "Bearer " + token["token"], "Idempotency-Key": str(uuid4())}
+    alias = orm_alias(db.settings)
+    runs = RunRow.objects.using(alias).filter(workspace_id=ws, plan_id=plan["id"])
+
+    async with httpx.AsyncClient(base_url=str(c.base_url), trust_env=False) as external:
+        # Observe the admission status, then close the response without consuming its receipt.
+        async with external.stream(
+            "POST", path, json={"buildSha": "build-a"}, headers=headers
+        ) as lost:
+            assert lost.status_code == 202
+        original = await runs.aget()
+        repeated = await external.post(path, json={"buildSha": "build-a"}, headers=headers)
+        assert repeated.status_code == 200, repeated.text
+        receipt = repeated.json()["data"]
+        assert receipt["runId"] == original.business_id and receipt["decision"] == "REUSED"
+        assert receipt["statusUrl"] == f"/api/v1/workspaces/{ws}/runs/{original.business_id}"
+        conflict = await external.post(path, json={"buildSha": "build-b"}, headers=headers)
+        assert conflict.status_code == 409 and conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
+        revoked = await c.post(
+            f"/api/v1/workspaces/{ws}/service-accounts/{account}/tokens/{token['id']}/revoke",
+            json={},
+        )
+        assert revoked.status_code == 200, revoked.text
+        denied = await external.post(path, json={"buildSha": "build-a"}, headers=headers)
+        assert denied.status_code == 401, denied.text
+
+    assert await runs.acount() == 1
+    assert original.idempotency_key == headers["Idempotency-Key"]
+    assert await JobRow.objects.using(alias).filter(run_id=original.business_id).acount() == 1
+    assert (
+        await AuditRow.objects.using(alias)
+        .filter(
+            workspace_id=ws,
+            action="execution_plan.triggered",
+            target_id=original.business_id,
+        )
+        .acount()
+        == 1
+    )
 
 
 async def test_maintenance_requires_independent_authentication(site):

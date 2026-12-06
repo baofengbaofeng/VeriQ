@@ -41,7 +41,7 @@ def _ci_report(run_id, *outcomes):
     }
 
 
-def _assert_ci_result(tmp_path, status, report, xml, code):
+def _assert_ci_result(tmp_path, status, report, xml, code, *, trigger=None, timeout=10):
     """Run the gate with an independent child process and real HTTP responses.
 
     Check the exit code, delivered file, and temporary-file cleanup each time.
@@ -65,7 +65,9 @@ def _assert_ci_result(tmp_path, status, report, xml, code):
 
             The status and summary responses can then independently provide a wrong identifier.
             """
-            self.send_response(202)
+            if trigger is not None and not trigger(self):
+                return
+            self.send_response(200 if trigger is not None else 202)
             self.end_headers()
             self.wfile.write(json.dumps({"data": {"runId": _TRIGGER_RUN_ID}}).encode())
 
@@ -100,6 +102,10 @@ def _assert_ci_result(tmp_path, status, report, xml, code):
                 str(uuid4()),
                 "--key",
                 str(uuid4()),
+                "--timeout",
+                str(timeout),
+                "--build-sha",
+                "build-a",
                 "--junit",
                 str(output),
             ],
@@ -115,6 +121,44 @@ def _assert_ci_result(tmp_path, status, report, xml, code):
     else:
         assert tostring(fromstring(output.read_bytes())) == tostring(fromstring(xml))
     assert list(tmp_path.iterdir()) == [output]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "attempts", "exit_code"),
+    [("recover", 2, 0), ("all-disconnected", 3, 2), ("deadline", 1, 2)],
+)
+def test_ci_replays_trigger_closed_before_response_headers(tmp_path, scenario, attempts, exit_code):
+    """Read the complete POST before closing the connection without sending a response."""
+    requests = []
+
+    def trigger(handler):
+        requests.append(
+            (
+                handler.path,
+                handler.headers["Authorization"],
+                handler.headers["Idempotency-Key"],
+                handler.rfile.read(int(handler.headers["Content-Length"])),
+            )
+        )
+        if scenario == "deadline":
+            time.sleep(1.2)
+        return scenario == "recover" and len(requests) == 2
+
+    report = _ci_report(_TRIGGER_RUN_ID, "PASSED")
+    _assert_ci_result(
+        tmp_path,
+        report["run"],
+        report,
+        sanitized_junit(report),
+        exit_code,
+        trigger=trigger,
+        timeout=1 if scenario == "deadline" else 10,
+    )
+    assert len(requests) == attempts
+    path, bearer, key, body = requests[0]
+    assert path.endswith("/trigger") and bearer == "Bearer synthetic-protocol-token"
+    assert key and body == b'{"buildSha": "build-a"}'
+    assert requests == [requests[0]] * attempts
 
 
 @pytest.mark.parametrize(
@@ -426,7 +470,8 @@ def _status_listener(handler):
 
 
 @pytest.mark.parametrize(
-    ("status", "attempts"), [(301, 1), (302, 1), (303, 1), (307, 1), (308, 1), (403, 1), (503, 3)]
+    ("status", "attempts"),
+    [(301, 1), (302, 1), (303, 1), (307, 1), (308, 1), (401, 1), (403, 1), (503, 3)],
 )
 def test_ci_retains_trigger_request_across_http_status_retries(tmp_path, status, attempts):
     """Have the real script trigger a plan against the loopback service, reject redirects and client errors outright.

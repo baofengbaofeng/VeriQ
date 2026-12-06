@@ -406,7 +406,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             try:
                 receipt = client.request(trigger_path, "POST", body, args.key)
                 break
-            except (URLError, TimeoutError) as error:
+            except (URLError, TimeoutError, http.client.RemoteDisconnected) as error:
                 if isinstance(error, HTTPError) and _reject_trigger_http_error(error):
                     raise
                 client.remaining()

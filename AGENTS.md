@@ -76,6 +76,8 @@ Django `veriq_schema.0005_evidence_connections` adds one workspace-owned connect
 
 Django `veriq_schema.0006_assertion_resource_kind` upgrades catalog assertions, drafts, and version digests in one transaction. The public resource kind is `ASSERTION`. Retain V1 frozen asset encoding and verify replay of compilation receipts. Web login issues a default 336-hour database session and Cookie. Existing sessions retain their original expiry.
 
+External CI trigger recovery reuses the same token, idempotency key, body and absolute deadline after a connection closes before the response headers. Verify one Run, one dispatch and one successful trigger receipt, and reject replay after revocation.
+
 Device claiming checks the device, candidate dispatch, fencing, and capacity through Django ORM in the same installation-lock transaction. Only after committing the closure of the expired unactivated original claim does it return `UNACTIVATED_CLAIM_CLOSED` with the original request number; a disconnected client resumes under the same number. Acceptance separately verifies the business commit and the 499 audit of an interrupted response; the device and workspace must come from the current credential binding.
 
 Runtime directories first restrict members, ownership, and sharing scope within the same database snapshot, then perform conditional filtering and paging. Device credential generation, revocation, trust, and delivery reuse the installation write lock. Run `srv/tests/runtime/test_rotation.py` and `srv/tests/runtime/test_grants.py` in a targeted manner, and also verify that old credentials can no longer call the device's own endpoints.
