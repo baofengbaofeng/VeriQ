@@ -793,9 +793,17 @@ function installBridge() {
                 }
                 return scopedLocalCommand(input, local, clearTableScope);
             }
-            case "streamOpen":
+            case "streamOpen": {
+                const raw = object(input);
+                if ("handle" in raw) {
+                    const value = object(input, ["handle", "request"]);
+                    if (typeof value.handle !== "string") throw new Error("IPC_PAYLOAD_INVALID");
+                    resolveOperation(value.request, host.workspace?.id);
+                    return host.openStream(value.request as CloudOperation, value.handle);
+                }
                 resolveOperation(input, host.workspace?.id);
                 return host.openStream(input as CloudOperation);
+            }
             case "streamPull":
             case "streamClose": {
                 const value = object(input, ["id"]);

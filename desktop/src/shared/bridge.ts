@@ -215,7 +215,7 @@ export interface DesktopBridge {
      * connections and open streams; the returned identifier is only for subsequent pulls and close, and cannot be used
      * to establish a network connection to another address.
      */
-    streamOpen(operation: CloudOperation): Promise<string>;
+    streamOpen(operation: CloudOperation, handle?: string): Promise<string>;
     /**
      * Reads the next bounded chunk from an already held stream and explicitly reports completion, with backpressure
      * driven by the page's pull cadence; after a session switch or close the old identifier becomes invalid at

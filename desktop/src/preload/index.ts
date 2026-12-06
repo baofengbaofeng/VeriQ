@@ -40,7 +40,8 @@ const bridge: DesktopBridge = {
     cloud: (operation) => ipcRenderer.invoke("veriq:desktop", "cloud", operation),
     saveDownload: (operation) => ipcRenderer.invoke("veriq:desktop", "saveDownload", operation),
     local: (operation) => ipcRenderer.invoke("veriq:desktop", "local", operation),
-    streamOpen: (operation) => ipcRenderer.invoke("veriq:desktop", "streamOpen", operation),
+    streamOpen: (request, handle) =>
+        ipcRenderer.invoke("veriq:desktop", "streamOpen", handle === undefined ? request : { request, handle }),
     streamPull: (id) => ipcRenderer.invoke("veriq:desktop", "streamPull", { id }),
     streamClose: (id) => ipcRenderer.invoke("veriq:desktop", "streamClose", { id }),
     artifact: (input) => ipcRenderer.invoke("veriq:desktop", "artifact", input),

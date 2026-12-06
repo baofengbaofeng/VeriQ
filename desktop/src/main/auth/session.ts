@@ -71,7 +71,7 @@ export class HostSession {
     private authentication: Promise<unknown> = Promise.resolve();
     private retired = false;
     private streams = new Map<string, ReadableStreamDefaultReader<Uint8Array>>();
-    private pendingStreams = new Set<string>();
+    private pendingStreams = new Map<string, AbortController>();
     workspace: S["WorkspaceDTO"] | undefined;
     user: PublicSession | undefined;
     readonly origin: string;
@@ -111,19 +111,33 @@ export class HostSession {
         // If the workspace switches while waiting for a token, cancel the not-yet-sent creation request; sent requests
         // still receive a receipt for cleanup under the original employee identity.
         if (lifetime.aborted || dispatchScope?.aborted) throw new Error("HOST_SESSION_CHANGED");
-        return diagnosticFetch(this.session.fetch.bind(this.session), "desktop.control", this.origin + operation.path, {
-            method: operation.method,
-            credentials: "omit",
-            redirect: "error",
-            signal: AbortSignal.any([lifetime, AbortSignal.timeout(60000)]),
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${token}`,
-                ...(operation.agentFormTurnId ? { "X-VeriQ-Agent-Form": operation.agentFormTurnId } : {}),
-                ...(operation.idempotencyKey ? { "Idempotency-Key": operation.idempotencyKey } : {}),
-            },
-            ...(operation.data === undefined ? {} : { body: JSON.stringify(operation.data) }),
-        });
+        const connection = operation.kind === "stream" ? new AbortController() : undefined;
+        const timer = connection
+            ? setTimeout(() => connection.abort(new DOMException("Timed out", "TimeoutError")), 60000)
+            : undefined;
+        const deadline = connection?.signal ?? AbortSignal.timeout(60000);
+        try {
+            return await diagnosticFetch(
+                this.session.fetch.bind(this.session),
+                "desktop.control",
+                this.origin + operation.path,
+                {
+                    method: operation.method,
+                    credentials: "omit",
+                    redirect: "error",
+                    signal: AbortSignal.any([lifetime, deadline]),
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`,
+                        ...(operation.agentFormTurnId ? { "X-VeriQ-Agent-Form": operation.agentFormTurnId } : {}),
+                        ...(operation.idempotencyKey ? { "Idempotency-Key": operation.idempotencyKey } : {}),
+                    },
+                    ...(operation.data === undefined ? {} : { body: JSON.stringify(operation.data) }),
+                },
+            );
+        } finally {
+            clearTimeout(timer);
+        }
     }
 
     /**
@@ -605,13 +619,15 @@ export class HostSession {
      * status also cancels the existing response body. Only a valid stream moves to the active reader table. finally
      * releases the pending slot on both success and failure.
      */
-    async openStream(operation: CloudOperation): Promise<string> {
+    async openStream(operation: CloudOperation, id: string = crypto.randomUUID()): Promise<string> {
         const resolved = resolveOperation(operation, this.workspace?.id);
         if (resolved.kind !== "stream" || this.streams.size + this.pendingStreams.size >= 4)
             throw new Error("STREAM_OPERATION_DENIED");
-        const id = crypto.randomUUID();
-        const lifetime = this.lifetime.signal;
-        this.pendingStreams.add(id);
+        if (!/^[0-9a-f-]{36}$/.test(id) || this.pendingStreams.has(id) || this.streams.has(id))
+            throw new Error("IPC_PAYLOAD_INVALID");
+        const pending = new AbortController();
+        const lifetime = AbortSignal.any([this.lifetime.signal, pending.signal]);
+        this.pendingStreams.set(id, pending);
         try {
             const response = await this.response(resolved, lifetime).catch((error: unknown) => {
                 if (lifetime.aborted) throw new Error("STREAM_SESSION_CHANGED");
@@ -640,7 +656,7 @@ export class HostSession {
             this.streams.set(id, response.body.getReader());
             return id;
         } finally {
-            this.pendingStreams.delete(id);
+            if (this.pendingStreams.get(id) === pending) this.pendingStreams.delete(id);
         }
     }
 
@@ -656,9 +672,13 @@ export class HostSession {
     async pullStream(id: string): Promise<{ done: boolean; bytes?: Uint8Array }> {
         const reader = this.streams.get(id);
         if (!reader) throw new Error("STREAM_NOT_FOUND");
-        const next = await reader.read().catch(() => undefined);
+        const next = await reader.read().catch(() => {
+            if (this.streams.get(id) !== reader) throw new Error("STREAM_NOT_FOUND");
+            this.streams.delete(id);
+            throw new Error("STREAM_TRANSPORT_UNAVAILABLE");
+        });
         if (this.streams.get(id) !== reader) throw new Error("STREAM_NOT_FOUND");
-        if (!next || next.done) {
+        if (next.done) {
             this.streams.delete(id);
             return { done: true };
         }
@@ -677,6 +697,8 @@ export class HostSession {
      * A completed or already cancelled handle can be closed idempotently.
      */
     async closeStream(id: string): Promise<void> {
+        this.pendingStreams.get(id)?.abort();
+        this.pendingStreams.delete(id);
         const reader = this.streams.get(id);
         this.streams.delete(id);
         await reader?.cancel();

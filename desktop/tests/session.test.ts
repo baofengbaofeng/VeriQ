@@ -34,6 +34,60 @@ function fixture() {
     return { host, pending };
 }
 
+test("a healthy report response still delivers frames on its original handle after 60 seconds", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.method(AbortSignal, "timeout", (ms: number) => {
+        const timer = new AbortController();
+        setTimeout(() => timer.abort(new DOMException("Timed out", "TimeoutError")), ms);
+        return timer.signal;
+    });
+    let source!: ReadableStreamDefaultController<Uint8Array>;
+    let signal!: AbortSignal;
+    const host = new HostSession(
+        {
+            fetch: async (_url: string | Request, init?: RequestInit) => {
+                signal = init!.signal!;
+                return new Response(new ReadableStream<Uint8Array>({ start: (controller) => (source = controller) }));
+            },
+            clearStorageData: async () => {},
+        } as Pick<Session, "fetch" | "clearStorageData">,
+        "https://platform.example",
+        undefined,
+        employeeAuthorization(),
+    );
+    host.workspace = { id: workspaceId, key: "unit", name: "Unit", role: "OWNER", archived: false };
+    const handle = await host.openStream(operation);
+    t.mock.timers.tick(75000);
+    assert.equal(signal.aborted, false);
+    source.enqueue(Uint8Array.of(61));
+    assert.deepEqual(await host.pullStream(handle), { done: false, bytes: Uint8Array.of(61) });
+    await host.closeStream(handle);
+});
+
+test("a stalled report connection times out before response headers and releases its slot", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let started!: () => void;
+    const dispatched = new Promise<void>((resolve) => (started = resolve));
+    const host = new HostSession(
+        {
+            fetch: (_url: string | Request, init?: RequestInit) =>
+                new Promise<Response>((_, reject) => {
+                    init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
+                    started();
+                }),
+            clearStorageData: async () => {},
+        } as Pick<Session, "fetch" | "clearStorageData">,
+        "https://platform.example",
+        undefined,
+        employeeAuthorization(),
+    );
+    host.workspace = { id: workspaceId, key: "unit", name: "Unit", role: "OWNER", archived: false };
+    const rejected = assert.rejects(host.openStream(operation), /STREAM_TRANSPORT_UNAVAILABLE/);
+    await dispatched;
+    t.mock.timers.tick(60000);
+    await rejected;
+});
+
 /**
  * A subscription that has not yet returned response headers also consumes the four-stream budget, and the fifth
  * must be rejected before it sends a network request; once any actual reader is released a new subscription is
@@ -833,3 +887,17 @@ for (const operation of [createTable, sampleRequest]) {
         },
     );
 }
+
+test("cancelling four pending opens releases their slots before any response headers", async () => {
+    const { host, pending } = fixture();
+    const handles = Array.from({ length: 4 }, () => crypto.randomUUID());
+    const denied = handles.map((id) => assert.rejects(host.openStream(operation, id), /STREAM_SESSION_CHANGED/));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    for (const id of handles) await host.closeStream(id);
+    const reopened = host.openStream(operation, handles[0]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    for (const resolve of pending) resolve(new Response("event: report\n\n"));
+    await Promise.all(denied);
+    assert.equal(await reopened, handles[0]);
+    await host.closeStream(await reopened);
+});

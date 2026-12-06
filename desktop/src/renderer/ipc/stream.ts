@@ -12,10 +12,19 @@ export async function openDesktopStream(
     signal: AbortSignal,
 ): Promise<Response> {
     signal.throwIfAborted();
-    const id = await bridge.streamOpen(operation).catch((error: unknown) => {
+    const pending = crypto.randomUUID();
+    const cancelPending = () => void bridge.streamClose(pending).catch(() => {});
+    signal.addEventListener("abort", cancelPending, { once: true });
+    let id: string;
+    try {
+        id = await bridge.streamOpen(operation, pending);
+    } catch (error) {
+        signal.throwIfAborted();
         if (desktopErrorCode(error) === "STREAM_TRANSPORT_UNAVAILABLE") throw new Error("STREAM_TRANSPORT_UNAVAILABLE");
         throw error;
-    });
+    } finally {
+        signal.removeEventListener("abort", cancelPending);
+    }
     let closed = false;
     const close = () => {
         if (closed) return;
@@ -23,10 +32,8 @@ export async function openDesktopStream(
         signal.removeEventListener("abort", close);
         void bridge.streamClose(id).catch(() => {});
     };
-    // Cancellation may occur before the IPC returns, in which case the already allocated host handle cannot rely on a
-    // later abort event or consumer read to be released.
     if (signal.aborted) {
-        close();
+        if (id !== pending) close();
         signal.throwIfAborted();
     }
     signal.addEventListener("abort", close, { once: true });
@@ -43,7 +50,11 @@ export async function openDesktopStream(
                 } else if (part.bytes) controller.enqueue(part.bytes);
             } catch (error) {
                 close();
-                controller.error(error);
+                controller.error(
+                    desktopErrorCode(error) === "STREAM_TRANSPORT_UNAVAILABLE"
+                        ? new Error("STREAM_TRANSPORT_UNAVAILABLE")
+                        : error,
+                );
             }
         },
         cancel: close,

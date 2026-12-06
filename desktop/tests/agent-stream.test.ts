@@ -11,8 +11,12 @@ test("closing the conversation while Electron opens a stream releases the late h
     const runId = "00000000-0000-4000-8000-000000000002";
     const opening = Promise.withResolvers<string>();
     const closed: string[] = [];
+    let pending: string | undefined;
     const transport = {
-        streamOpen: () => opening.promise,
+        streamOpen: (_request: unknown, handle?: string) => {
+            pending = handle;
+            return opening.promise;
+        },
         streamClose: async (id: string) => {
             closed.push(id);
         },
@@ -25,8 +29,9 @@ test("closing the conversation while Electron opens a stream releases the late h
         lifetime.signal,
     );
     lifetime.abort();
+    assert.deepEqual(closed, [pending]);
     opening.resolve("late-handle");
     const result = await Promise.allSettled([stream]);
-    assert.deepEqual(closed, ["late-handle"]);
+    assert.deepEqual(closed, [pending, "late-handle"]);
     assert.equal(result[0]?.status, "rejected");
 });
