@@ -26,13 +26,24 @@ def test_production_django_registers_domain_models():
         "veriq_notifications": ("NotificationRow", "veriq_notifications"),
         "veriq_operations": ("InstallationRow", "veriq_installation"),
     }
-    assert set(apps.app_configs) == set(domains) | {APP_LABEL}
+    assert set(apps.app_configs) == set(domains) | {APP_LABEL, "quality"}
     assert apps.get_app_config(APP_LABEL).name == "srv.migrations"
     assert apps.get_app_config("veriq_table_queries").name == "srv.table_queries"
     for label, (name, table) in domains.items():
         model = apps.get_model(label, name)
         assert model._meta.db_table == table
         assert not model._meta.managed
+
+    assert apps.get_app_config("quality").name == "srv.quality"
+    quality_tables = {
+        "EvidenceConnectionRow": "veriq_workspace_evidence_connections",
+        "RunSystemLogRow": "veriq_run_system_logs",
+        "ManualExecutionRow": "veriq_manual_executions",
+        "ManualStepResultRow": "veriq_manual_step_results",
+        "TestDefectRow": "veriq_test_defects",
+    }
+    for name, table in quality_tables.items():
+        assert apps.get_model("quality", name)._meta.db_table == table
 
     assert all(not model._meta.managed for model in apps.get_models())
 
@@ -47,9 +58,7 @@ def test_django_retention_maps_the_registered_artifact_reference_columns():
 
     columns = {}
     for model, hashes, documents in _reference_tables():
-        field_names = {
-            field.attname: field.column for field in model._meta.local_concrete_fields
-        }
+        field_names = {field.attname: field.column for field in model._meta.local_concrete_fields}
         columns.setdefault(model._meta.db_table, set()).update(
             {*hashes, *(field_names[field] for field in documents)}
         )
