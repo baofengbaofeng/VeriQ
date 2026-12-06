@@ -19,22 +19,6 @@
     min-width: 200px;
     flex: 1;
 }
-.vq-ai textarea {
-    min-height: 100px;
-}
-:is(.vq-ai, .vq-ai-generation-detail) pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 400px;
-    overflow: auto;
-    background: var(--vq-field);
-    padding: 1rem;
-}
-.vq-ai-diff {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-}
 .vq-ai li {
     margin: 0.5rem 0;
 }
@@ -95,9 +79,6 @@
     fill: var(--vq-muted);
 }
 @media (max-width: 700px) {
-    :where(:root:not([data-veriq-web])) .vq-ai-diff {
-        grid-template-columns: 1fr;
-    }
     :where(:root:not([data-veriq-web])) .vq-ai fieldset {
         display: block;
     }
@@ -105,35 +86,123 @@
         margin: 1rem 0;
     }
 }
-/*
- * * The AI workbench and history detail share the form field layout; selectors and direct input use the same
- * * height, while hints and inline filters keep their own spacing.
- */
-.vq-ai-workbench :is(.vq-ai-request, .vq-ai-request-options),
-.vq-ai-review {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+.vq-ai-generation-workbench {
+    max-width: none;
+}
+.vq-ai-request-intro,
+.vq-ai-context-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
     gap: 12px;
+}
+.vq-ai-request-intro p,
+.vq-ai-request-note,
+.vq-ai-request-note p,
+.vq-ai-context-preview :is(h3, h4, dl, dd) {
+    margin: 0;
+}
+.vq-ai-request-intro a {
+    color: var(--vq-brand);
+}
+.vq-ai-request-note {
+    color: var(--vq-muted);
+}
+.vq-ai-request,
+.vq-ai .vq-ai-request-group,
+.vq-ai-context-preview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-inline-size: 0;
+    gap: 12px;
+}
+.vq-ai .vq-ai-request {
+    gap: 16px;
+}
+.vq-ai .vq-ai-request,
+.vq-ai .vq-ai-request-group {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+}
+.vq-ai-request-fields,
+.vq-ai-request-references {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 12px;
+}
+.vq-ai-request-references {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.vq-ai-workbench .vq-ai-request .vq-field > label {
+    margin: 0;
     min-inline-size: 0;
 }
-.vq-ai-workbench :is(.vq-ai-request, .vq-ai-request-options) > .vq-field,
-.vq-ai-review > .vq-field {
-    grid-column: span 3;
+.vq-ai-request :is(.vq-field, .vq-select-trigger) {
     min-inline-size: 0;
+    inline-size: 100%;
 }
-.vq-ai-workbench .vq-ai-request > .vq-field:has(> input) {
-    grid-column: span 2;
-}
-.vq-ai-workbench .vq-ai-request-options .vq-select-trigger {
-    max-inline-size: 100%;
-    min-inline-size: 0;
-}
-.vq-ai-workbench .vq-ai-request-options .vq-select-trigger > span:first-child {
+.vq-ai-request .vq-select-trigger > span:first-child {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.vq-ai-workbench :is(.vq-ai-request, .vq-ai-request-options, .vq-ai-call-filters) .vq-field > label,
+:is(.vq-ai :is(.vq-ai-request-json, .vq-ai-context-preview), .vq-ai-generation-result) .vq-monaco-field {
+    display: block;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+}
+:is(.vq-ai-request-json, .vq-ai-context-preview, .vq-ai-generation-result) .vq-monaco:not(.vq-monaco-compact) {
+    block-size: 176px;
+    margin: 0;
+}
+.vq-ai-request-json .vq-field[data-invalid="true"] .vq-monaco {
+    border-color: var(--vq-field-error-color);
+}
+.vq-ai-request-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+.vq-ai .vq-ai-context-preview .vq-monaco-field {
+    margin-block-start: 4px;
+}
+.vq-ai-context-actions dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+}
+.vq-ai-generation-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
+    white-space: nowrap;
+}
+.vq-ai-context-actions dl > div {
+    display: grid;
+    gap: 4px;
+}
+.vq-ai-context-actions dt {
+    color: var(--vq-muted);
+}
+.vq-ai-context-actions dd {
+    font-weight: 650;
+}
+.vq-ai-review {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    min-inline-size: 0;
+}
+.vq-ai-review > .vq-field {
+    min-inline-size: 0;
+}
+.vq-ai-workbench .vq-ai-call-filters .vq-field > label,
 .vq-ai-review .vq-field > label {
     margin: 0;
     min-inline-size: 0;
@@ -141,28 +210,15 @@
 .vq-ai-workbench .vq-ai-call-filters {
     justify-content: flex-start;
 }
-.vq-ai-workbench .vq-ai-wide-field,
-.vq-ai-review .vq-ai-wide-field {
-    grid-column: 1 / -1;
-}
-.vq-ai-workbench .vq-ai-request > button {
-    grid-column: 1 / -1;
-    justify-self: start;
-}
 .vq-ai-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
 }
-.vq-ai-request > details[open] > :not(summary) {
-    margin-block-start: 8px;
-}
 @media (max-width: 700px) {
-    :where(:root:not([data-veriq-web])) .vq-ai-workbench :is(.vq-ai-request, .vq-ai-request-options) > .vq-field,
-    :where(:root:not([data-veriq-web])) .vq-ai-workbench .vq-ai-request > .vq-field:has(> input),
-    :where(:root:not([data-veriq-web])) .vq-ai-review > .vq-field {
-        grid-column: 1 / -1;
+    :where(:root:not([data-veriq-web])) :is(.vq-ai-request-fields, .vq-ai-request-references) {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 .vq-ai-validated-form {
@@ -321,10 +377,29 @@
     align-items: center;
     gap: 0.5rem;
 }
-.vq-ai-generation-detail .vq-ai-dialog-diagnostics {
+.vq-ai-generation-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+.vq-ai-generation-detail > p {
+    margin: 0;
+}
+.vq-ai-generation-detail h4 {
+    margin: 0 0 4px;
+}
+.vq-ai-diagnostic-note {
+    margin: 0 0 6px;
+    color: var(--vq-muted);
+}
+.vq-ai-generation-detail .vq-ai-review {
     margin: 0;
     padding: 0;
-    background: none;
+    border: 0;
+    background: transparent;
+}
+.vq-ai-generation-detail .vq-ai-actions {
+    justify-content: flex-end;
 }
 .vq-ai-history-table {
     min-inline-size: 43rem;

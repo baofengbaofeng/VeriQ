@@ -267,7 +267,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     "严重性 / Severity": ["严重性", "Severity"],
     "预期依据 / Expected source": ["预期依据", "Expected source"],
     "超时 ms / Timeout": ["超时 ms", "Timeout"],
-    "断言模板版本 / Template version": ["断言模板版本", "Template version"],
+    "断言版本 / Assertion version": ["断言版本", "Assertion version"],
     "模板实参 / Template bindings": ["模板实参", "Template bindings"],
     "运算符 / Operator": ["运算符", "Operator"],
     "元素 Key / Target": ["元素 Key", "Target"],

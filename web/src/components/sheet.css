@@ -56,9 +56,6 @@
 
     .vq-sheet.vq-sheet-push {
         --vq-sheet-max: calc(100vw - var(--vq-web-min-width));
-        top: var(--vq-header-height, 64px);
-        border: 0;
-        border-inline-start: 1px solid var(--vq-border);
         box-shadow: none;
     }
 

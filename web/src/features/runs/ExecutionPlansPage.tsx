@@ -1,5 +1,6 @@
 import { StatusTag } from "../../components/StatusTag";
-import { IconLink, RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { useAgentWindow } from "../agent/agent-window";
 import { DialogActions } from "@veriq/ui";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { pageQueryString, type Page } from "../../lib/page-query";
@@ -54,7 +55,6 @@ const emptyPlanErrors = { roles: false, variables: false, browsers: false, runti
  * Execution plans accept only workspaces already authorized in the current directory; the page is keyed by user
  * and space, and a plan ID from the link is valid only for that space.
  */
-const planAgentHref = (workspaceId: string, planId: string) => `/agent?workspaceId=${workspaceId}&planId=${planId}`;
 
 export function ExecutionPlansPage({ tokenForm = false }: { tokenForm?: boolean } = {}) {
     useAppLocale();
@@ -299,6 +299,7 @@ function PlanTokenForm({ workspaceId, signal }: { workspaceId: string; signal: A
  * are cancelled on page unmount, and old-space results never update the new space's state.
  */
 function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; requestedPlanId: string }) {
+    const agentWindow = useAgentWindow();
     useAppLocale();
     const base = `/workspaces/${workspace.id}`,
         cache = useQueryClient();
@@ -594,20 +595,28 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                                                         <use href={`${icons}#revoke`} />
                                                                     </svg>
                                                                 </IconButton>
-                                                                <IconLink
-                                                                    to={planAgentHref(workspace.id, p.id)}
-                                                                    aria-label={tx("Discuss with Test Agent")}
-                                                                    title={tx("Discuss with Test Agent")}
-                                                                >
-                                                                    <svg
-                                                                        aria-hidden="true"
-                                                                        width="16"
-                                                                        height="16"
-                                                                        viewBox="0 0 24 24"
+                                                                {agentWindow && (
+                                                                    <IconButton
+                                                                        onClick={() =>
+                                                                            agentWindow.open({
+                                                                                kind: "plan",
+                                                                                workspaceId: workspace.id,
+                                                                                planId: p.id,
+                                                                            })
+                                                                        }
+                                                                        aria-label={tx("Discuss with Test Agent")}
+                                                                        title={tx("Discuss with Test Agent")}
                                                                     >
-                                                                        <use href={`${icons}#robot`} />
-                                                                    </svg>
-                                                                </IconLink>
+                                                                        <svg
+                                                                            aria-hidden="true"
+                                                                            width="16"
+                                                                            height="16"
+                                                                            viewBox="0 0 24 24"
+                                                                        >
+                                                                            <use href={`${icons}#robot`} />
+                                                                        </svg>
+                                                                    </IconButton>
+                                                                )}
                                                             </>
                                                         )}
                                                         {canExecute && !p.archived && (

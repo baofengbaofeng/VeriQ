@@ -52,7 +52,7 @@
     "scripts": {
         "dev": "vite",
         "build": "tsc --noEmit && vite build",
-        "check": "tsc --noEmit && biome lint src tests vite.config.ts playwright.config.ts && prettier --check src tests vite.config.ts playwright.config.ts",
+        "check": "tsc --noEmit && biome lint src tests ../tests/e2e/browser vite.config.ts playwright*.config.ts && prettier --check src tests ../tests/e2e/browser vite.config.ts playwright*.config.ts",
         "test:e2e": "pnpm test:unit && playwright test",
         "build:desktop": "pnpm build:desktop:types && vite build --config vite.desktop.config.ts",
         "build:desktop:types": "tsc -p tsconfig.desktop.json",

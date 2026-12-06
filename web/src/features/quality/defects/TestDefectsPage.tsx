@@ -1,11 +1,15 @@
 import { StatusTag } from "../../../components/StatusTag";
-import { useContext, useId, useRef, useState, type FormEvent } from "react";
+import { useContext, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import type { components } from "@veriq/contracts/openapi";
 import { Button, Field, Input, Select, SelectItem, Textarea } from "../../../components";
+import { IconButton } from "../../../components/Button";
 import { DetailTable } from "../../../components/DetailTable";
 import { FormDialog } from "../../../components/FormDialog";
+import { Sheet } from "../../../components/Sheet";
+import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
+import { TableFilters } from "../../../components/TableFilters";
 import { useCollectionPage } from "../../../components/collection-page";
 import { nonBlankTextPattern } from "../../../components/inline-form-validation";
 import {
@@ -19,13 +23,16 @@ import {
 import { Notice, Panel, useAction, values } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { pageQueryString } from "../../../lib/page-query";
+import icons from "../../../styles/admin-icons.svg?no-inline";
 import { request } from "../../../transport/api";
 import { Auth } from "../../accounts/auth-context";
+import { useAgentWindow, type AgentWindowTarget } from "../../agent/agent-window";
 import { useWorkspace } from "../../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../../workspaces/WorkspaceDirectory";
 import type { Workspace } from "../../workspaces/adapters";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../../workspaces/workspace-access";
 import { RepairContext } from "./RepairContext";
+import { DefectExecutionCombobox } from "./DefectExecutionCombobox";
 import "./defects.css";
 
 type Schemas = components["schemas"];
@@ -41,10 +48,11 @@ const transitions = {
 } satisfies Record<DefectState, DefectState[]>;
 type EvidenceType = "manual" | "automated";
 type SourceEvidenceDraft = { type: EvidenceType; executionId: string };
-type DialogMode = { type: "create" } | { type: "detail"; id: string };
+type DrawerMode = { type: "create"; open: boolean } | { type: "detail"; id: string; open: boolean };
+type DateRange = { from: string; to: string };
+const emptyDates: DateRange = { from: "", to: "" };
 
-const uuidPattern = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-const uuid = new RegExp(String.raw`^${uuidPattern}$(?![\s\S])`);
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$(?![\s\S])/i;
 const evidenceLabels = {
     manual: "Test defect manual execution",
     automated: "Test defect automated execution",
@@ -95,7 +103,7 @@ export function TestDefectsPage() {
     if (!user) return <Navigate to="/login" />;
     if (!workspace) {
         return (
-            <Panel title="Test defects">
+            <Panel title="Test defects" hideTitle>
                 <WorkspaceStatus />
             </Panel>
         );
@@ -107,17 +115,24 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
     const { language } = useAppLocale();
     const client = useQueryClient();
     const [params, setParams] = useSearchParams();
-    const [dialog, setDialog] = useState<DialogMode>();
+    const [drawer, setDrawer] = useState<DrawerMode>();
+    const createTrigger = useRef<HTMLButtonElement>(null);
+    const viewTrigger = useRef<HTMLButtonElement | null>(null);
+    const [states, setStates] = useState<string[]>([]);
+    const [sources, setSources] = useState<string[]>([]);
+    const [dates, setDates] = useState(emptyDates);
+    const [dateFilterOpen, setDateFilterOpen] = useState(false);
     const viewAllowed = hasWorkspacePermission(workspace, "view");
     const writable = viewAllowed && !workspace.archived && hasWorkspacePermission(workspace, "edit");
     const root = `/workspaces/${workspace.id}/test-defects`;
     const listKey = ["workspace", workspace.id, "test-defects"] as const;
+    const filters = { ...dates, state: [...states].sort().join(","), source: [...sources].sort().join(",") };
     const list = useCollectionPage({
-        queryKey: listKey,
+        queryKey: [...listKey, filters],
         enabled: viewAllowed,
         queryFn: ({ pageParam, signal: current }) =>
             request<DefectPage>(
-                root + pageQueryString(pageParam),
+                root + pageQueryString({ ...pageParam, ...filters }),
                 "GET",
                 undefined,
                 workspaceQuerySignal(current, signal),
@@ -126,9 +141,10 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
     const data = list.isSuccess && list.isFetchedAfterMount ? list.data : undefined;
     const rows = data?.items ?? [];
     const title = tx("Test defects");
+    const hasFilters = Boolean(list.params.q || Object.values(filters).some(Boolean));
     const draft = writable ? draftFromLink(params, workspace.id) : undefined;
-    const clear = () => {
-        setDialog(undefined);
+    const finishCreate = () => {
+        setDrawer(undefined);
         if (draft) {
             setParams(
                 (current) => {
@@ -154,9 +170,18 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
     return (
         <Panel
             title="Test defects"
+            hideTitle
             action={
                 writable && (
-                    <Button size="regular" onClick={() => setDialog({ type: "create" })}>
+                    <Button
+                        ref={createTrigger}
+                        className="vq-test-defect-register"
+                        size="regular"
+                        onClick={() => setDrawer({ type: "create", open: true })}
+                    >
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                            <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
                         {tx("Create test defect")}
                     </Button>
                 )
@@ -166,18 +191,51 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
             {viewAllowed && (
                 <DataTable
                     label={title}
-                    searchLabel={tx("Search test defects")}
+                    searchLabel={tx("Search defect titles or external issue keys")}
                     view={{ ...list.view, rows, filteredCount: data?.total }}
                     busy={list.isFetching}
                     beforeDownload={
-                        <Button tone="secondary" onClick={() => list.view.setSearch("")}>
-                            {tx("Table show all")}
-                        </Button>
+                        <TableFilters
+                            filters={[
+                                {
+                                    label: tx("Status"),
+                                    multiple: true,
+                                    choices: (Object.keys(transitions) as DefectState[]).map((state) => [
+                                        state,
+                                        stateLabel(state),
+                                    ]),
+                                    value: states,
+                                    onChange: setStates,
+                                },
+                                {
+                                    label: tx("Test defect source type"),
+                                    multiple: true,
+                                    choices: [
+                                        ["MANUAL", tx(evidenceLabels.manual)],
+                                        ["AUTOMATED", tx(evidenceLabels.automated)],
+                                    ],
+                                    value: sources,
+                                    onChange: setSources,
+                                },
+                            ]}
+                            action={{
+                                label: tx("Registration dates (UTC)"),
+                                summary:
+                                    dates.from || dates.to ? `${dates.from || "…"} – ${dates.to || "…"}` : undefined,
+                                onSelect: () => setDateFilterOpen(true),
+                            }}
+                            onReset={() => {
+                                setStates([]);
+                                setSources([]);
+                                setDates(emptyDates);
+                                list.view.setSearch("");
+                                refresh();
+                            }}
+                        />
                     }
                     exportAllowed={canExportWorkspaceTable(workspace)}
                     exportColumns={columns}
                 >
-                    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the table area can scroll independently. */}
                     <TableViewport as="section" aria-label={title} tabIndex={0}>
                         <Table className="vq-test-defect-table" aria-label={title}>
                             <thead>
@@ -187,16 +245,17 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                                             {label}
                                         </th>
                                     ))}
+                                    <TableActionHeader />
                                 </tr>
                             </thead>
-                            <TableBody columns={columns.length} loading={list.isFetching && !data}>
+                            <TableBody columns={columns.length + 1} loading={list.isFetching && !data}>
                                 {rows.length === 0 && (
                                     <tr>
-                                        <TableStateCell colSpan={columns.length}>
+                                        <TableStateCell colSpan={columns.length + 1}>
                                             {list.error ? (
                                                 <Notice error={list.error.message} />
                                             ) : (
-                                                tx(list.params.q ? "No matching test defects." : "No test defects yet.")
+                                                tx(hasFilters ? "No matching test defects." : "No test defects yet.")
                                             )}
                                         </TableStateCell>
                                     </tr>
@@ -204,12 +263,9 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                                 {rows.map((row) => (
                                     <tr key={row.id}>
                                         <th scope="row">
-                                            <Button
-                                                tone="ghost"
-                                                onClick={() => setDialog({ type: "detail", id: row.id })}
-                                            >
-                                                <span className="vq-test-defect-title">{row.title}</span>
-                                            </Button>
+                                            <span className="vq-test-defect-title" title={row.title}>
+                                                {row.title}
+                                            </span>
                                         </th>
                                         <td>
                                             <StatusTag tone={stateTones[row.state]}>{stateLabel(row.state)}</StatusTag>
@@ -217,6 +273,23 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                                         <td>{row.issueKey || "—"}</td>
                                         <td>{sourceLabel(row)}</td>
                                         <td>{time(row.createdAt)}</td>
+                                        <TableActionCell>
+                                            <RowActions>
+                                                <IconButton
+                                                    tone="secondary"
+                                                    aria-label={tx("View test defect")}
+                                                    title={tx("View test defect")}
+                                                    onClick={(event) => {
+                                                        viewTrigger.current = event.currentTarget;
+                                                        setDrawer({ type: "detail", id: row.id, open: true });
+                                                    }}
+                                                >
+                                                    <svg aria-hidden="true" width="16" height="16">
+                                                        <use href={`${icons}#view`} />
+                                                    </svg>
+                                                </IconButton>
+                                            </RowActions>
+                                        </TableActionCell>
                                     </tr>
                                 ))}
                             </TableBody>
@@ -224,26 +297,44 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                     </TableViewport>
                 </DataTable>
             )}
-            {writable && (dialog?.type === "create" || (!dialog && draft)) && (
-                <CreateDefectDialog
+            {dateFilterOpen && (
+                <DefectDateFilter
+                    value={dates}
+                    close={() => setDateFilterOpen(false)}
+                    apply={(value) => {
+                        setDates(value);
+                        setDateFilterOpen(false);
+                    }}
+                />
+            )}
+            {writable && (drawer?.type === "create" || (!drawer && draft)) && (
+                <CreateDefectDrawer
                     key={draft?.executionId}
+                    open={drawer?.open ?? true}
+                    fallbackFocus={createTrigger}
                     root={root}
                     sourceDraft={draft}
                     signal={signal}
-                    close={clear}
+                    close={() => setDrawer({ type: "create", open: false })}
+                    afterClose={finishCreate}
                     saved={refresh}
                 />
             )}
-            {viewAllowed && dialog?.type === "detail" && (
-                <DefectDetailsDialog
-                    key={dialog.id}
-                    path={`${root}/${encodeURIComponent(dialog.id)}`}
+            {viewAllowed && drawer?.type === "detail" && (
+                <DefectDetailsDrawer
+                    key={drawer.id}
+                    open={drawer.open}
+                    fallbackFocus={viewTrigger}
+                    path={`${root}/${encodeURIComponent(drawer.id)}`}
                     workspaceId={workspace.id}
                     signal={signal}
                     writable={writable}
                     canAskAgent={writable && hasWorkspacePermission(workspace, "execute")}
                     canInspectRepository={hasWorkspacePermission(workspace, "manage_workspace")}
-                    close={clear}
+                    close={() => setDrawer({ ...drawer, open: false })}
+                    afterClose={() =>
+                        setDrawer((current) => (current?.type === "detail" && !current.open ? undefined : current))
+                    }
                     saved={refresh}
                 />
             )}
@@ -251,31 +342,114 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
     );
 }
 
-function CreateDefectDialog({
+function DefectDateFilter({
+    value,
+    close,
+    apply,
+}: {
+    value: DateRange;
+    close: () => void;
+    apply: (value: DateRange) => void;
+}) {
+    const id = useId();
+    const [range, setRange] = useState(value);
+    const [invalid, setInvalid] = useState(false);
+    return (
+        <FormDialog open onOpenChange={close} title={tx("Registration dates (UTC)")}>
+            <form
+                className="vq-form"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    if (range.from && range.to && range.from > range.to) {
+                        setInvalid(true);
+                        return;
+                    }
+                    apply(range);
+                }}
+            >
+                <div className="vq-test-defect-date-range">
+                    {(
+                        [
+                            ["from", "Registration start date"],
+                            ["to", "Registration end date"],
+                        ] as const
+                    ).map(([field, label]) => (
+                        <Field key={field} label={tx(label)} htmlFor={`${id}-${field}`} invalid={invalid}>
+                            <Input
+                                type="date"
+                                id={`${id}-${field}`}
+                                min="1000-01-01"
+                                max="9999-12-31"
+                                value={range[field]}
+                                onFocus={() => setInvalid(false)}
+                                onChange={(event) => {
+                                    setRange({ ...range, [field]: event.target.value });
+                                    setInvalid(false);
+                                }}
+                            />
+                        </Field>
+                    ))}
+                </div>
+                <div className="vq-actions">
+                    {(range.from || range.to) && (
+                        <Button
+                            tone="ghost"
+                            onClick={() => {
+                                setRange(emptyDates);
+                                setInvalid(false);
+                            }}
+                        >
+                            {tx("Clear dates")}
+                        </Button>
+                    )}
+                    <Button tone="secondary" onClick={close}>
+                        {tx("Cancel")}
+                    </Button>
+                    <Button type="submit">{tx("Apply filters")}</Button>
+                </div>
+            </form>
+        </FormDialog>
+    );
+}
+
+function CreateDefectDrawer({
+    open,
+    fallbackFocus,
     root,
     sourceDraft,
     signal,
     close,
+    afterClose,
     saved,
 }: {
+    open: boolean;
+    fallbackFocus: RefObject<HTMLButtonElement>;
     root: string;
     sourceDraft?: SourceEvidenceDraft;
     signal?: AbortSignal;
     close: () => void;
+    afterClose: () => void;
     saved: () => void;
 }) {
     const id = useId();
     const [source, setSource] = useState<EvidenceType>(sourceDraft?.type ?? "manual");
+    const [sourceExecutionId, setSourceExecutionId] = useState(sourceDraft?.executionId ?? "");
+    const [invalidExecution, setInvalidExecution] = useState(false);
     const replay = useRef<{ fingerprint: string; requestId: string }>();
     const action = useAction();
 
     function submit(event: FormEvent<HTMLFormElement>) {
         const form = values(event);
+        if (action.busy || signal?.aborted) return;
+        if (!uuid.test(sourceExecutionId)) {
+            setInvalidExecution(true);
+            return;
+        }
         const input: Omit<Schemas["TestDefectCreate"], "requestId"> = {
             title: form.title.trim(),
             description: form.description.trim(),
             issueKey: form.issueKey.trim(),
-            [source === "manual" ? "manualExecutionId" : "caseExecutionId"]: form.sourceExecutionId.toLowerCase(),
+            [source === "manual" ? "manualExecutionId" : "caseExecutionId"]: sourceExecutionId,
         };
         const fingerprint = JSON.stringify(input);
         if (replay.current?.fingerprint !== fingerprint) {
@@ -293,7 +467,17 @@ function CreateDefectDialog({
     }
 
     return (
-        <FormDialog open onOpenChange={close} title={tx("Create test defect")} busy={action.busy}>
+        <Sheet
+            open={open}
+            title={tx("Create test defect")}
+            size="narrow"
+            resizable
+            fallbackFocus={fallbackFocus}
+            onAfterClose={afterClose}
+            onOpenChange={(next) => {
+                if (!next && !action.busy) close();
+            }}
+        >
             <form className="vq-form" onSubmit={submit}>
                 <Field
                     label={tx("Test defect title")}
@@ -336,7 +520,14 @@ function CreateDefectDialog({
                     <Select
                         id={`${id}-type`}
                         value={source}
-                        onValueChange={(value) => setSource(value === "manual" ? "manual" : "automated")}
+                        onValueChange={(value) => {
+                            const next = value === "manual" ? "manual" : "automated";
+                            if (next !== source) {
+                                setSource(next);
+                                setSourceExecutionId("");
+                                setInvalidExecution(false);
+                            }
+                        }}
                         required
                         escapeClosesSelectOnly
                     >
@@ -348,18 +539,30 @@ function CreateDefectDialog({
                     label={tx("Source execution ID")}
                     htmlFor={`${id}-source`}
                     required
-                    hint={tx("Enter a failed execution ID from this Workspace.")}
+                    hint={tx(
+                        source === "manual"
+                            ? "Select a failed or blocked manual execution."
+                            : "Select a failed execution of a published test case.",
+                    )}
+                    invalid={invalidExecution}
                 >
-                    <Input
+                    <DefectExecutionCombobox
+                        key={source}
                         id={`${id}-source`}
-                        name="sourceExecutionId"
+                        root={root}
+                        scope={{ source }}
+                        signal={signal}
+                        value={sourceExecutionId}
                         required
-                        pattern={uuidPattern}
-                        maxLength={36}
-                        defaultValue={sourceDraft?.executionId}
+                        disabled={action.busy}
+                        onChange={(value) => {
+                            setSourceExecutionId(value);
+                            setInvalidExecution(false);
+                        }}
+                        onFocus={() => setInvalidExecution(false)}
                     />
                 </Field>
-                <div className="vq-actions">
+                <div className="vq-actions vq-test-defect-form-actions">
                     <Button size="regular" tone="secondary" onClick={close} disabled={action.busy}>
                         {tx("Cancel")}
                     </Button>
@@ -368,11 +571,13 @@ function CreateDefectDialog({
                     </Button>
                 </div>
             </form>
-        </FormDialog>
+        </Sheet>
     );
 }
 
-function DefectDetailsDialog({
+function DefectDetailsDrawer({
+    open,
+    fallbackFocus,
     path,
     workspaceId,
     signal,
@@ -380,8 +585,11 @@ function DefectDetailsDialog({
     canAskAgent,
     canInspectRepository,
     close,
+    afterClose,
     saved,
 }: {
+    open: boolean;
+    fallbackFocus: RefObject<HTMLButtonElement>;
     path: string;
     workspaceId: string;
     signal?: AbortSignal;
@@ -389,13 +597,17 @@ function DefectDetailsDialog({
     canAskAgent: boolean;
     canInspectRepository: boolean;
     close: () => void;
+    afterClose: () => void;
     saved: () => void;
 }) {
     const { language } = useAppLocale();
     const [editing, setEditing] = useState<Defect>();
+    const agentWindow = useAgentWindow();
+    const pendingAgent = useRef<AgentWindowTarget>();
     const action = useAction();
     const detail = useQuery({
         queryKey: ["workspace", workspaceId, "test-defect", path],
+        enabled: open,
         queryFn: ({ signal: current }) =>
             request<Defect>(path, "GET", undefined, workspaceQuerySignal(current, signal)),
     });
@@ -403,13 +615,30 @@ function DefectDetailsDialog({
     const showEdit = writable && Boolean(editing);
     const title = tx(showEdit ? "Edit test defect" : "Test defect details");
     return (
-        <FormDialog open onOpenChange={close} title={title} busy={action.busy}>
+        <Sheet
+            open={open}
+            title={title}
+            size="narrow"
+            resizable
+            fallbackFocus={fallbackFocus}
+            onAfterClose={() => {
+                const pending = pendingAgent.current;
+                pendingAgent.current = undefined;
+                afterClose();
+                if (pending && writable && canAskAgent && !signal?.aborted) agentWindow?.open(pending);
+            }}
+            onOpenChange={(next) => {
+                if (!next && !action.busy) close();
+            }}
+        >
             {detail.error && <Notice error={detail.error.message} />}
             {!defect && !detail.error && <p role="status">{tx("Loading VeriQ…")}</p>}
             {defect &&
                 (showEdit && editing ? (
                     <EditDefectForm
                         defect={editing}
+                        root={`/workspaces/${workspaceId}/test-defects`}
+                        signal={signal}
                         busy={action.busy}
                         cancel={() => setEditing(undefined)}
                         submit={(event, change) =>
@@ -465,19 +694,32 @@ function DefectDetailsDialog({
                             path={path}
                             workspaceId={workspaceId}
                             signal={signal}
-                            canAskAgent={canAskAgent}
+                            canAskAgent={canAskAgent && Boolean(agentWindow)}
                             canInspectRepository={canInspectRepository}
+                            onAnalyze={(repository) => {
+                                pendingAgent.current = {
+                                    kind: "context",
+                                    workspaceId,
+                                    context: { domain: "DEFECT_REPAIR", defectId: defect.id },
+                                    prompt: repository
+                                        ? tx(
+                                              "Review this defect against the configured Git repositories. Cite commits and lines.",
+                                          )
+                                        : undefined,
+                                };
+                                close();
+                            }}
+                            editAction={
+                                writable && (
+                                    <Button size="regular" onClick={() => setEditing(defect)}>
+                                        {tx("Edit defect action")}
+                                    </Button>
+                                )
+                            }
                         />
-                        {writable && (
-                            <div className="vq-actions">
-                                <Button size="regular" onClick={() => setEditing(defect)}>
-                                    {tx("Edit test defect")}
-                                </Button>
-                            </div>
-                        )}
                     </>
                 ))}
-        </FormDialog>
+        </Sheet>
     );
 }
 
@@ -501,11 +743,15 @@ function SourceEvidence({ defect, workspaceId }: { defect: Defect; workspaceId: 
 
 function EditDefectForm({
     defect,
+    root,
+    signal,
     busy,
     cancel,
     submit,
 }: {
     defect: Defect;
+    root: string;
+    signal?: AbortSignal;
     busy: boolean;
     cancel: () => void;
     submit: (event: FormEvent<HTMLFormElement>, input: DefectChange) => void;
@@ -515,19 +761,24 @@ function EditDefectForm({
     const manual = Boolean(defect.manualExecutionId);
     const existingRetest = (manual ? defect.retestExecutionId : defect.retestCaseExecutionId) ?? "";
     const [retestId, setRetestId] = useState(existingRetest);
+    const [invalidRetest, setInvalidRetest] = useState(false);
     const closing = defect.state !== "CLOSED" && state === "CLOSED";
     const showRetest = state === "READY_FOR_RETEST" || closing;
     const availableStates: DefectState[] = [defect.state, ...transitions[defect.state]];
 
     function save(event: FormEvent<HTMLFormElement>) {
         const form = values(event);
+        if (busy || signal?.aborted) return;
+        if (showRetest && (closing || retestId) && !uuid.test(retestId)) {
+            setInvalidRetest(true);
+            return;
+        }
         const next: DefectChange = { revision: defect.revision };
         const issueKey = form.issueKey.trim();
-        const retest = form.retest?.toLowerCase();
         if (state !== defect.state) next.state = state;
         if (issueKey !== (defect.issueKey ?? "")) next.issueKey = issueKey;
-        if (retest && (closing || retest !== existingRetest)) {
-            next[manual ? "retestExecutionId" : "retestCaseExecutionId"] = retest;
+        if (showRetest && retestId && (closing || retestId !== existingRetest)) {
+            next[manual ? "retestExecutionId" : "retestCaseExecutionId"] = retestId;
         }
         if (next.state || next.issueKey !== undefined || next.retestExecutionId || next.retestCaseExecutionId) {
             submit(event, next);
@@ -544,7 +795,10 @@ function EditDefectForm({
                     value={state}
                     onValueChange={(value) => {
                         const selected = availableStates.find((option) => option === value);
-                        if (selected) setState(selected);
+                        if (selected) {
+                            setState(selected);
+                            setInvalidRetest(false);
+                        }
                     }}
                     required
                     escapeClosesSelectOnly
@@ -564,24 +818,31 @@ function EditDefectForm({
                     label={tx("Retest execution ID")}
                     htmlFor={`${id}-retest`}
                     required={closing}
+                    invalid={invalidRetest}
                     hint={tx(
                         manual
-                            ? "Enter a passing manual retest of the source execution."
-                            : "Enter a later passing execution of the same published case version.",
+                            ? "Select a passing manual retest of the source execution."
+                            : "Select a later passing execution of the same published case version.",
                     )}
                 >
-                    <Input
+                    <DefectExecutionCombobox
                         id={`${id}-retest`}
-                        name="retest"
+                        root={root}
+                        scope={{ defectId: defect.id }}
+                        signal={signal}
                         required={closing}
+                        disabled={busy}
+                        allowEmpty={!closing && !existingRetest}
                         value={retestId}
-                        onChange={(event) => setRetestId(event.target.value)}
-                        pattern={uuidPattern}
-                        maxLength={36}
+                        onChange={(value) => {
+                            setRetestId(value);
+                            setInvalidRetest(false);
+                        }}
+                        onFocus={() => setInvalidRetest(false)}
                     />
                 </Field>
             )}
-            <div className="vq-actions">
+            <div className="vq-actions vq-test-defect-form-actions">
                 <Button size="regular" tone="secondary" onClick={cancel} disabled={busy}>
                     {tx("Cancel")}
                 </Button>

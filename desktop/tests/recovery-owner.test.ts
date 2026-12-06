@@ -10,8 +10,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { updatePrivate } from "@veriq/runtime/private-files";
-import { stopTestAgent } from "../../tests/e2e/agent-owner.ts";
-import { bindAgentControl } from "../../tests/e2e/agent-wire.ts";
+import { stopTestAgent } from "../../tests/e2e/desktop/agent-owner.ts";
+import { bindAgentControl } from "../../tests/e2e/desktop/agent-wire.ts";
 
 /**
  * The original timeout must remain in the framework report, the exclusive file lock must still be reclaimed in

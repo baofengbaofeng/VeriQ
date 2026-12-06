@@ -64,7 +64,7 @@ Dependency changes follow the repository's approval and ADR rules.
   · [Resource page][resources]
 - **Preserve list context and edit complex content.** Upstream `Sheet`, `SheetContent` provide a drawer structure
   reference. Reuse VeriQ's `Sheet` based on Radix Dialog; see resource editing or dataset duplication. Square corners,
-  one-third width, left-edge dragging, and full-width toggling follow VeriQ's own layout and explicit parameters.
+  width presets, left-edge dragging, and full-width toggling follow VeriQ's shared layout and explicit parameters.
   [Upstream Sheet][u-sheet] · [Web Sheet][sheet] · [Resource drawer][resources] · [UI standards][standards]
 - **Input, validation, and help.** Upstream `Field`, `Input`, `Textarea`, and `Tooltip`. Reuse Web `Input` and
   `Textarea` for single-line and multi-line input respectively, and use `Field` to associate descriptions and

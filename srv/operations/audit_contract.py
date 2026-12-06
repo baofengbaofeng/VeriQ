@@ -5,11 +5,10 @@ Client events submitted by the same authenticated subject can be reliably identi
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-import re
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from srv.transport.pagination import QueryArguments, argument, enums, identifier_filter
+from srv.transport.pagination import QueryArguments, date_filter, enums, identifier_filter
 from srv.core.problem import Problem
 
 HTTP_SOURCES = ("anonymous", "cookie", "oauth", "device", "service")
@@ -19,21 +18,6 @@ CLIENT_INGEST_ACTIONS = frozenset({"desktop-audit-ingest", "ui-audit-ingest"})
 PROBE_ACTIONS = frozenset({"public-live", "public-ready", "live", "health", "build-info"})
 DOMAIN_FAILURE_ACTIONS = ("agent.task_worker_failed", "resource.server_compilation_failed")
 _CLIENT_STATUS = {"success": 200, "failure": 400, "denied": 403, "aborted": 499}
-
-
-def _date(args: QueryArguments, parameter: str) -> date | None:
-    value = argument(args, parameter)
-    if value is None:
-        return None
-    try:
-        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None:
-            raise ValueError
-        parsed = date.fromisoformat(value)
-        if parsed.year < 1000:
-            raise ValueError
-        return parsed
-    except ValueError:
-        raise Problem(400, "INVALID_FILTER", f"Invalid {parameter} date") from None
 
 
 @dataclass(frozen=True)
@@ -55,7 +39,7 @@ class AuditFilters:
 
         Flow statistics use consistent filter values.
         """
-        start, end = _date(args, "from"), _date(args, "to")
+        start, end = date_filter(args, "from"), date_filter(args, "to")
         if start is not None and end is not None and start >= end:
             raise Problem(400, "INVALID_FILTER", "The audit date range must be increasing")
         return cls(

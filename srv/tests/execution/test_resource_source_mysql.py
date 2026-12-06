@@ -76,7 +76,7 @@ async def test_published_source_exact_bytes_integrity_scope_and_current_membersh
     # into the approved list; an independent Worker uses the release bytes directly.
     process = await asyncio.create_subprocess_exec(
         "node",
-        "web/tests/prepare-editor-agent.mjs",
+        "tests/e2e/browser/support/prepare-editor-agent.mjs",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -700,7 +700,7 @@ async def test_legacy_published_dataset_revalidation_uses_frozen_original(
 
     process = await asyncio.create_subprocess_exec(
         "node",
-        "web/tests/prepare-editor-agent.mjs",
+        "tests/e2e/browser/support/prepare-editor-agent.mjs",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -2201,7 +2201,7 @@ def test_lifecycle_dependencies_and_protected_occurrences_share_compiler_paths()
     def wire(path):
         return "v_" + sha256(("/assets/0/document/" + path).encode()).hexdigest()
 
-    assert asset_references(case) == [("check", "ASSERTION_TEMPLATE"), ("setup_flow", "FLOW")]
+    assert asset_references(case) == [("check", "ASSERTION"), ("setup_flow", "FLOW")]
     steps, assertions = protected_occurrences(source, "case", {})
     cleanup = "lifecycle/cleanup/0/steps/0"
     assert set(steps) == {

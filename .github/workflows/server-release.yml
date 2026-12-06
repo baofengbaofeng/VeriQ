@@ -272,7 +272,7 @@ jobs:
                   }))
                   path.chmod(0o600)
                   PYTHON
-                  node web/tests/prepare-editor-agent.mjs 2>&1 | tee "$VERIQ_WEB_EVIDENCE/test-engine.log"
+                  node tests/e2e/browser/support/prepare-editor-agent.mjs 2>&1 | tee "$VERIQ_WEB_EVIDENCE/test-engine.log"
                   cp .superpowers/cache/t11/release/inventory.json \
                       .superpowers/sdd/veriq-1/state/approved-engine-inventory.json
                   printf '%s\n' 'TEST_ONLY_ENGINE_INVENTORY; NOT_DISTRIBUTION_ACCEPTANCE' \

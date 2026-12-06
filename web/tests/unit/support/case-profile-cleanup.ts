@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanupCaseProfile, withCleanup } from "../../support/case-profile-cleanup.js";
+import { cleanupCaseProfile, withCleanup } from "../../../../tests/e2e/browser/support/case-profile-cleanup.js";
 
 // All four settlement combinations and the thrown-undefined case must distinguish error presence; a single
 // failure checks original object identity, a double failure checks error order and cause, ensuring cleanup

@@ -22,6 +22,7 @@ from srv.persistence.db import Database
 from srv.persistence.migrate import migrate
 from srv.config.installation import provision_setup_secret
 from srv.config.settings import Settings
+from srv.persistence.mysql_url import parse_mysql_url
 
 
 async def main():
@@ -41,6 +42,11 @@ async def serve(directory: Path):
     )
     model_port = int(os.environ.get("VERIQ_TEST_MODEL_PORT", "18890"))
     assert_isolated_database(env["mysql_dsn"])
+    database_address = parse_mysql_url(env["mysql_dsn"])
+    if not database_address.query.get("unix_socket") and database_address.port == 3306:
+        raise RuntimeError(
+            "Browser E2E requires a dedicated MySQL socket or a non-default TCP port"
+        )
     issuer_path = directory / "issuer" / "issuer.json"
     Issuer.initialize(issuer_path)
     settings = Settings(

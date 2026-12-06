@@ -6,8 +6,8 @@ import { defineConfig } from "@playwright/test";
  * directory rather than into product source or masquerading as target-OS installation acceptance.
  */
 export default defineConfig({
-    globalSetup: "../tests/e2e/desktop-setup.ts",
-    testDir: "../tests/e2e",
+    globalSetup: "../tests/e2e/desktop/desktop-setup.ts",
+    testDir: "../tests/e2e/desktop",
     testMatch: ["desktop.spec.ts", "desktop-agent-panel.spec.ts"],
     workers: 1,
     retries: 0,

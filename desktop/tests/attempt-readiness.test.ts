@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { observeAttemptReadiness, requireUnfinishedAttempt } from "../../tests/e2e/attempt-readiness.ts";
+import { observeAttemptReadiness, requireUnfinishedAttempt } from "../../tests/e2e/desktop/attempt-readiness.ts";
 
 const attemptId = "11111111-1111-4111-8111-111111111111";
 const runtimeId = "22222222-2222-4222-8222-222222222222";

@@ -46,7 +46,7 @@ export function resourceTitle(kind?: ResourceKind) {
 
 // Fixtures and assertions use the same user-facing name across the create page and detail heading, while saving
 // and draft validation continue to read contract enum values.
-export const usesLocalizedHeading = (kind?: ResourceKind) => kind === "FIXTURE" || kind === "ASSERTION_TEMPLATE";
+export const usesLocalizedHeading = (kind?: ResourceKind) => kind === "FIXTURE" || kind === "ASSERTION";
 
 export function diagnosticRows<T extends { code: string; path?: string; message: string }>(issues: T[]) {
     // Read-only diagnostics have no editable row state; path, code, message, and the full snapshot item form a

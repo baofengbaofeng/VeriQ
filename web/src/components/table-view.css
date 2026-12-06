@@ -277,7 +277,7 @@ table :is(th, td).vq-table-row-number {
     background: var(--vq-rail, var(--vq-brand-soft));
 }
 
-.vq-data-table > .table-scroll > table tbody tr:last-child td {
+.vq-data-table > .table-scroll > table > tbody > tr:last-child > :is(th, td) {
     border-block-end: 0;
 }
 
@@ -338,15 +338,34 @@ table :is(th, td).vq-table-row-number {
     background: var(--vq-hover);
 }
 
+.vq-table-filter-menu {
+    inline-size: max-content;
+    max-inline-size: calc(100vw - 16px);
+}
+
+.vq-table-filter-menu .vq-dropdown-item {
+    white-space: nowrap;
+}
+
+.vq-table-filter-menu .vq-dropdown-item > span:not(.vq-dropdown-check, .vq-visually-hidden) {
+    display: block;
+    flex-shrink: 0;
+}
+
 .vq-table-filter-category > svg {
     flex: none;
     margin-inline-start: auto;
 }
 
 .vq-table-filter-value {
-    overflow-wrap: anywhere;
     color: inherit;
     opacity: 0.75;
+}
+
+.vq-table-filter-count {
+    flex: 0 0 2ch;
+    margin-inline-start: auto;
+    text-align: end;
 }
 
 /*

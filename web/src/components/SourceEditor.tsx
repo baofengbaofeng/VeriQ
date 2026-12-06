@@ -4,7 +4,7 @@
  * No code is executed here; large files are limited by the caller to avoid blocking the UI thread.
  */
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type FocusEventHandler, type ReactNode } from "react";
 import { tx, useAppLocale } from "../i18n/locale";
 /**
  * Monaco's slim editor entry does not register all feature services up front, yet asynchronous language-mode loading
@@ -59,7 +59,8 @@ function useDocumentTheme() {
 function bindSourceTabNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
     const tabMovesFocus = editor.createContextKey<boolean>("editorTabMovesFocus", true);
     let released = false;
-    const synchronize = () => tabMovesFocus.set(released || !editor.hasTextFocus());
+    const synchronize = () =>
+        tabMovesFocus.set(editor.getOption(monaco.editor.EditorOption.readOnly) || released || !editor.hasTextFocus());
     const subscriptions = [
         editor.onDidFocusEditorText(() => {
             released = false;
@@ -70,7 +71,7 @@ function bindSourceTabNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
         editor.addAction({
             id: "veriq.releaseSourceTab",
             label: tx("Move keyboard focus out of the source editor"),
-            keybindingContext: "editorTextFocus",
+            keybindingContext: "editorTextFocus && !editorReadonly",
             keybindings: [
                 monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyM,
                 monaco.KeyMod.WinCtrl | monaco.KeyMod.Shift | monaco.KeyCode.KeyM,
@@ -83,6 +84,7 @@ function bindSourceTabNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
     ];
     return () => {
         for (const subscription of subscriptions) subscription.dispose();
+        tabMovesFocus.reset();
     };
 }
 
@@ -95,34 +97,47 @@ function bindSourceTabNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
 export function SourceEditor({
     value,
     onChange,
+    id,
+    onFocus,
+    "aria-describedby": fieldHint,
+    "aria-invalid": invalid,
     language = "json",
     readOnly = false,
     label = "JSON source",
     automaticTabNavigation = false,
+    compact = false,
     footer,
 }: {
     value: string;
     onChange?: (value: string) => void;
+    id?: string;
+    onFocus?: FocusEventHandler<HTMLFieldSetElement>;
+    "aria-describedby"?: string;
+    "aria-invalid"?: boolean;
     language?: string;
     readOnly?: boolean;
     label?: string;
     automaticTabNavigation?: boolean;
+    compact?: boolean;
     footer?: ReactNode;
 }) {
     useAppLocale();
     useDocumentTheme();
     const helpId = useId();
-    const describedBy = automaticTabNavigation && readOnly ? undefined : helpId;
+    const describedBy = [fieldHint, automaticTabNavigation && readOnly ? undefined : helpId].filter(Boolean).join(" ");
     const localizedLabel = tx(label);
+    const labelRef = useRef(localizedLabel);
+    labelRef.current = localizedLabel;
+    const readOnlyRef = useRef(readOnly);
+    readOnlyRef.current = readOnly;
     const host = useRef<HTMLDivElement>(null),
         instance = useRef<monaco.editor.IStandaloneCodeEditor>(),
         change = useRef(onChange),
         latestValue = useRef(value);
     change.current = onChange;
     /**
-     * The model is created only when language, read-only, or label changes; text and callbacks read the latest value
-     * through refs updated on each render. Ordinary controlled input keeps reusing the same model and undo stack, and
-     * external text changes are still handled by a separate sync effect.
+     * Changing text or the accessible label keeps the model and undo stack. External text and locale changes
+     * are applied by the sync effects below.
      */
     latestValue.current = value;
     useEffect(() => {
@@ -132,38 +147,58 @@ export function SourceEditor({
         const editor = monaco.editor.create(container, {
             fontSize: sourceFontSize,
             model,
-            readOnly,
+            readOnly: readOnlyRef.current,
             automaticLayout: true,
             minimap: { enabled: false },
             scrollBeyondLastLine: false,
-            ariaLabel: tx(label),
+            ariaLabel: labelRef.current,
             tabSize: 2,
             tabFocusMode: automaticTabNavigation,
             wordWrap: "on",
+            ...(compact && {
+                lineNumbers: "off",
+                folding: false,
+                lineDecorationsWidth: 8,
+                renderLineHighlight: "none",
+                padding: { top: 8, bottom: 8 },
+            }),
         });
         instance.current = editor;
-        const unbindTabNavigation = automaticTabNavigation && !readOnly ? bindSourceTabNavigation(editor) : undefined;
+        const unbindTabNavigation = automaticTabNavigation ? bindSourceTabNavigation(editor) : undefined;
         const subscription = editor.onDidChangeModelContent(() => change.current?.(editor.getValue()));
+        const resizeToContent = () => {
+            container.style.blockSize = `${editor.getContentHeight()}px`;
+        };
+        const contentSize = compact ? editor.onDidContentSizeChange(resizeToContent) : undefined;
+        if (compact) resizeToContent();
         return () => {
+            contentSize?.dispose();
+            container.style.removeProperty("block-size");
             unbindTabNavigation?.();
             subscription.dispose();
             editor.dispose();
             model.dispose();
             instance.current = undefined;
         };
-    }, [language, readOnly, label, automaticTabNavigation]);
-    // The UI language only updates the editor's existing accessible name and must not rebuild the model, clear the
-    // undo stack, or change the user's selection; when the caller explicitly changes label, read-only, or code
-    // language, the original full lifecycle behavior is still preserved.
+    }, [language, automaticTabNavigation, compact]);
+    useEffect(() => {
+        instance.current?.updateOptions({ readOnly });
+    }, [readOnly]);
     useEffect(() => {
         instance.current?.updateOptions({ ariaLabel: localizedLabel });
     }, [localizedLabel]);
     useEffect(() => {
         if (instance.current && instance.current.getValue() !== value) instance.current.setValue(value);
     }, [value]);
-    const editorHost = <div className="vq-monaco" ref={host} />;
+    const editorHost = <div className={compact ? "vq-monaco vq-monaco-compact" : "vq-monaco"} ref={host} />;
     return (
-        <fieldset className="vq-monaco-field" aria-describedby={describedBy}>
+        <fieldset
+            id={id}
+            className="vq-monaco-field"
+            aria-describedby={describedBy || undefined}
+            aria-invalid={invalid}
+            onFocus={onFocus}
+        >
             <legend className="vq-visually-hidden">{localizedLabel}</legend>
             {footer ? (
                 <div className="vq-monaco-frame">

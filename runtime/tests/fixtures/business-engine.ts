@@ -158,6 +158,7 @@ export async function fixture(
             directoryCollision?: boolean;
             suite?: boolean;
             dataset?: "1.0" | "2.0";
+            legacyAssertion?: boolean;
             inconsistent?:
                 | "entries"
                 | "adapter"
@@ -190,7 +191,24 @@ export async function fixture(
                           ],
                       },
                   ]
-                : undefined,
+                : opts.legacyAssertion
+                  ? [
+                        {
+                            id: "open",
+                            action: "goto",
+                            path: "/",
+                            afterAssertions: [
+                                {
+                                    id: "matches",
+                                    type: "template",
+                                    versionId: id(16),
+                                    severity: "BLOCK",
+                                    expectedSource: "REQ",
+                                },
+                            ],
+                        },
+                    ]
+                  : undefined,
             [
                 asset(3, "ENVIRONMENT", {
                     schemaVersion: "1.0",
@@ -223,6 +241,24 @@ export async function fixture(
                                         source: { kind: "STATIC", rows: [{ key: "row", values: {} }] },
                                     },
                           ),
+                      ]
+                    : []),
+                ...(opts.legacyAssertion
+                    ? [
+                          asset(16, "ASSERTION_TEMPLATE", {
+                              schemaVersion: "1.0",
+                              assertions: [
+                                  {
+                                      id: "url",
+                                      type: "url",
+                                      source: "page",
+                                      operator: "equals",
+                                      expected: expectedURL,
+                                      severity: "BLOCK",
+                                      expectedSource: "REQ",
+                                  },
+                              ],
+                          }),
                       ]
                     : []),
             ],
@@ -331,6 +367,7 @@ export async function fixture(
                               (x) =>
                                   x.versionId === a.versionId ||
                                   x.kind === "ELEMENT_CATALOG" ||
+                                  (opts.legacyAssertion && x.versionId === id(16)) ||
                                   x.versionId === a.document.datasetVersionId,
                           )
                         : a.kind === "SUITE"

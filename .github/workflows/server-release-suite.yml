@@ -167,7 +167,7 @@ jobs:
                   path.write_text(json.dumps({'mysql_dsn': 'mysql://root:veriq-ci-only@127.0.0.1:13306/veriq_test', 'approved_engine_inventory_path': str(root / '.superpowers/sdd/veriq-1/state/approved-engine-inventory.json')}))
                   path.chmod(0o600)
                   PY
-                  node web/tests/prepare-editor-agent.mjs
+                  node tests/e2e/browser/support/prepare-editor-agent.mjs
                   cp .superpowers/cache/t11/release/inventory.json .superpowers/sdd/veriq-1/state/approved-engine-inventory.json
             - name: Prepare the pinned source-comment parser
               run: |
@@ -196,8 +196,8 @@ jobs:
                   VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
               run: |
                   set -o pipefail
-                  python tests/e2e/test_ci_userns.py 2>&1 | tee "$VERIQ_SERVER_EVIDENCE/userns-boundary-tests.log"
-                  python tests/e2e/ci_userns.py prepare --purpose server
+                  python tests/e2e/support/test_ci_userns.py 2>&1 | tee "$VERIQ_SERVER_EVIDENCE/userns-boundary-tests.log"
+                  python tests/e2e/support/ci_userns.py prepare --purpose server
             - name: Verify production database and CLI operator lifecycle
               if: inputs.suite == 'server'
               run: |
@@ -258,7 +258,7 @@ jobs:
               if: always()
               env:
                   VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-              run: python tests/e2e/ci_userns.py cleanup --purpose server
+              run: python tests/e2e/support/ci_userns.py cleanup --purpose server
             - name: Preserve evidence even when a real gate fails
               if: always()
               uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

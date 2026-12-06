@@ -52,7 +52,7 @@ function references(content: S["ResourceDocumentV1"]) {
             if (item.datasetVersionId) refs.push(item.datasetVersionId);
         }
     }
-    if (content.kind === "ASSERTION_TEMPLATE") assertions.push(...content.document.assertions);
+    if (content.kind === "ASSERTION") assertions.push(...content.document.assertions);
     for (const step of steps) {
         if (step.action === "callFlow") refs.push(step.versionId);
         assertions.push(...(step.beforeAssertions ?? []), ...(step.afterAssertions ?? []));

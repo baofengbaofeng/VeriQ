@@ -6,6 +6,7 @@ excluded subjects or conditions.
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Protocol
 
 
@@ -31,6 +32,22 @@ def argument(handler: QueryArguments, name: str) -> str | None:
     if len(values) > 1:
         raise Problem(400, "INVALID_FILTER", f"{name} must appear only once")
     return values[0] if values else None
+
+
+def date_filter(handler: QueryArguments, name: str) -> date | None:
+    """Read a calendar day in the supported database range."""
+    value = argument(handler, name)
+    if value is None:
+        return None
+    try:
+        if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None:
+            raise ValueError
+        parsed = date.fromisoformat(value)
+        if parsed.year < 1000:
+            raise ValueError
+        return parsed
+    except ValueError:
+        raise Problem(400, "INVALID_FILTER", f"Invalid {name} date") from None
 
 
 def identifier_filter(handler: QueryArguments, name: str) -> str | None:
@@ -120,7 +137,6 @@ class Page:
         if len(term) > 254:
             raise Problem(400, "INVALID_FILTER", "Search query is limited to 254 characters")
         return cls(numbers[0], numbers[1], term.strip())
-
 
     def result(self, items: list[Any], total: int) -> dict[str, Any]:
         """Assemble pagination metadata for the current conditions.

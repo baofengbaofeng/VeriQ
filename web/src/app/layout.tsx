@@ -1,4 +1,5 @@
 import { resourcePageAt } from "../features/resources/resource-routes";
+import { aiGenerationAnalysisPath, aiHistoryPath } from "../features/ai/ai-routes";
 /**
  * App shell: after sign-in the left column is a full-height sidebar, and the right column's sticky header groups
  * workspace, theme, notifications, and account actions while the content area scrolls independently. Guests have no
@@ -6,7 +7,7 @@ import { resourcePageAt } from "../features/resources/resource-routes";
  * through tx, re-rendering when the current language changes.
  */
 
-import { useContext, useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, matchPath, NavLink, useLocation, useNavigate } from "react-router-dom";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Avatar } from "../components";
@@ -80,8 +81,8 @@ const aiNavigation: MenuGroup = {
     icon: "ai-settings",
     label: "AI",
     items: [
-        { path: "/ai/settings", label: "Settings" },
-        { path: "/ai/history", label: "Call history" },
+        { path: aiGenerationAnalysisPath, label: "Generation & Analysis" },
+        { path: aiHistoryPath, label: "Call history" },
     ],
 };
 const administration: MenuGroup = {
@@ -101,7 +102,6 @@ type BreadcrumbItem = { label: string; to?: string };
 const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
     ["/account", [{ label: "Profile" }]],
     ["/workspaces", [{ label: "Workspace settings" }]],
-    ["/agent", [{ label: "Test Agent" }]],
     [
         "/reports/audit",
         [{ label: execution.label }, { label: "Reports", to: "/reports" }, { label: "Operation audit" }],
@@ -455,12 +455,19 @@ function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout: () =>
 /*
  * The authenticated top bar groups workspace controls at the left and keeps the Test Agent at its right edge.
  */
-function Header({ collapsed, onToggleCollapse }: { collapsed: boolean; onToggleCollapse: () => void }) {
+function Header({
+    collapsed,
+    onToggleCollapse,
+    headerRef,
+}: {
+    collapsed: boolean;
+    onToggleCollapse: () => void;
+    headerRef: RefObject<HTMLElement>;
+}) {
     useAppLocale();
     const { user } = useContext(Auth);
-    const { agentTarget, clearAgentTarget } = useInbox();
     return (
-        <header className="vq-header">
+        <header className="vq-header" ref={headerRef}>
             {user ? (
                 <button
                     type="button"
@@ -481,7 +488,7 @@ function Header({ collapsed, onToggleCollapse }: { collapsed: boolean; onToggleC
             {user && <WorkspaceControls visible />}
             {user ? (
                 <div className="vq-header-agent">
-                    <AgentPanel target={agentTarget} clearTarget={clearAgentTarget} />
+                    <AgentPanel />
                 </div>
             ) : (
                 <div className="vq-header-tools">
@@ -503,12 +510,17 @@ export function AppShell({ children, onLogout }: { children: ReactNode; onLogout
     const { user } = useContext(Auth);
     const [collapsed, setCollapsed] = useState(false);
     const body = useRef<HTMLElement>(null);
+    const header = useRef<HTMLElement>(null);
     return (
-        <SheetLayoutProvider body={body}>
+        <SheetLayoutProvider body={body} header={header}>
             <div className="vq-shell">
                 {user ? <Sidebar collapsed={collapsed} onLogout={onLogout} /> : null}
                 <div className="vq-main">
-                    <Header collapsed={collapsed} onToggleCollapse={() => setCollapsed(!collapsed)} />
+                    <Header
+                        collapsed={collapsed}
+                        onToggleCollapse={() => setCollapsed(!collapsed)}
+                        headerRef={header}
+                    />
                     <main id="main-content" className="vq-content vq-sheet-layout-body" ref={body} tabIndex={-1}>
                         <div className="vq-content-inner">
                             <PageBreadcrumb />

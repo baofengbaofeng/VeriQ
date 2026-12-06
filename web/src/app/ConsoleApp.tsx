@@ -9,8 +9,9 @@ import { additionalResourceKinds, resourcePages } from "../features/resources/re
 
 import { tx, useAppLocale } from "../i18n/locale";
 import { ExecutionPlansPage } from "../features/runs/ExecutionPlansPage";
-import { AgentPage } from "./agent-forms/AgentPage";
+import { AgentWindowProvider } from "../features/agent/agent-window";
 import { AiPage } from "../features/ai/AiPage";
+import { aiGenerationAnalysisPath, aiHistoryPath } from "../features/ai/ai-routes";
 import { RequirementsPage } from "../features/resources/RequirementsPage";
 import { ManualTestsPage } from "../features/quality/manual/ManualTestsPage";
 import { TestDefectsPage } from "../features/quality/defects/TestDefectsPage";
@@ -190,11 +191,13 @@ export function ConsoleApp() {
                                 isScopedFormPath={isScopedFormPath}
                                 resourceListPathForDetail={resourceListPathForDetail}
                             >
-                                <InboxProvider>
-                                    <AppShell onLogout={() => void logout()}>
-                                        <Outlet />
-                                    </AppShell>
-                                </InboxProvider>
+                                <AgentWindowProvider>
+                                    <InboxProvider>
+                                        <AppShell onLogout={() => void logout()}>
+                                            <Outlet />
+                                        </AppShell>
+                                    </InboxProvider>
+                                </AgentWindowProvider>
                             </WorkspaceDirectory>
                         </ConsoleAudit>
                     </WorkspaceProvider>
@@ -217,7 +220,7 @@ export function ConsoleApp() {
                 <Route path={datasetListPath} element={<ResourcePage fixedKind="DATASET" />} />
                 <Route path={datasetDetailRoute} element={<DatasetDetailPage />} />
                 <Route path="/resources/fixtures" element={<ResourcePage fixedKind="FIXTURE" />} />
-                <Route path="/resources/assertion" element={<ResourcePage fixedKind="ASSERTION_TEMPLATE" />} />
+                <Route path="/resources/assertion" element={<ResourcePage fixedKind="ASSERTION" />} />
                 <Route path="/resources/environments" element={<EnvironmentPage />} />
                 <Route path="/resources/flows" element={<ResourcePage fixedKind="FLOW" />} />
                 <Route path="/resources/cases" element={<ResourcePage fixedKind="CASE" />} />
@@ -226,9 +229,8 @@ export function ConsoleApp() {
                 <Route path="/quality/manual-tests" element={<ManualTestsPage />} />
                 <Route path="/quality/test-defects" element={<TestDefectsPage />} />
                 <Route path="/resources/suites" element={<ResourcePage fixedKind="SUITE" />} />
-                <Route path="/agent" element={<AgentPage />} />
-                <Route path="/ai/settings" element={<AiPage section="settings" />} />
-                <Route path="/ai/history" element={<AiPage section="history" />} />
+                <Route path={aiGenerationAnalysisPath} element={<AiPage section="generation-analysis" />} />
+                <Route path={aiHistoryPath} element={<AiPage section="history" />} />
                 <Route path="/reports" element={<ReportPage />} />
                 <Route path="/reports/audit" element={<OperationAuditPage />} />
                 <Route path={mcpOperationReviewPath} element={<McpOperationReviewPage />} />

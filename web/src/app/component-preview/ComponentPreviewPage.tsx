@@ -159,6 +159,7 @@ export function ComponentPreviewPage() {
     const t = usePreviewCopy();
     const title = t("title");
     const body = useRef<HTMLElement>(null);
+    const header = useRef<HTMLElement>(null);
     const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
     const [selected, setSelected] = useState(currentSection);
     useEffect(() => {
@@ -175,7 +176,7 @@ export function ComponentPreviewPage() {
     }, [title]);
     return (
         <QueryClientProvider client={client}>
-            <SheetLayoutProvider body={body}>
+            <SheetLayoutProvider body={body} header={header}>
                 <div className="vq-shell vq-preview">
                     <aside className="vq-sidebar vq-preview-sidebar">
                         <div className="vq-sidebar-header">
@@ -201,7 +202,7 @@ export function ComponentPreviewPage() {
                         </nav>
                     </aside>
                     <div className="vq-main">
-                        <header className="vq-header vq-preview-header">
+                        <header className="vq-header vq-preview-header" ref={header}>
                             <h1>{title}</h1>
                             <div className="vq-header-tools">
                                 <ThemeToggle />

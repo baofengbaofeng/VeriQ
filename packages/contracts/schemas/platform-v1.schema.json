@@ -254,7 +254,7 @@
             "enum": [
                 "CASE",
                 "ELEMENT_CATALOG",
-                "ASSERTION_TEMPLATE",
+                "ASSERTION",
                 "DATASET",
                 "FLOW",
                 "FIXTURE",
@@ -4146,7 +4146,7 @@
                     "type": "object",
                     "properties": {
                         "kind": {
-                            "const": "ASSERTION_TEMPLATE"
+                            "const": "ASSERTION"
                         },
                         "document": {
                             "$ref": "#/$defs/AssertionTemplateV1"
@@ -10101,7 +10101,7 @@
         },
         "AgentConfigurableResourceKind": {
             "type": "string",
-            "enum": ["CASE", "SUITE", "DATASET", "ELEMENT_CATALOG", "ASSERTION_TEMPLATE", "FLOW"]
+            "enum": ["CASE", "SUITE", "DATASET", "ELEMENT_CATALOG", "ASSERTION", "FLOW"]
         },
         "AgentResourceDraftProposal": {
             "type": "object",

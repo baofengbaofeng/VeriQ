@@ -30,7 +30,7 @@ async def _recover_by_node(options: dict[str, str]) -> None:
     # standard input; exception text is not written to child output, preventing future low-level errors from
     # carrying credentials.
     script = """
-import { restoreTestAdmin } from './web/tests/support/restore-test-admin.ts';
+import { restoreTestAdmin } from './tests/e2e/browser/support/restore-test-admin.ts';
 let input = '';
 for await (const chunk of process.stdin) input += chunk;
 try {

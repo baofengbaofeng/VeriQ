@@ -319,7 +319,7 @@ async def build_generation_context(
             "ELEMENT_CATALOG",
             "DATASET",
             "FLOW",
-            "ASSERTION_TEMPLATE",
+            "ASSERTION",
             "FIXTURE",
         }:
             raise Problem(422, "AI_SOURCE_KIND", "Selected version kind is not permitted")

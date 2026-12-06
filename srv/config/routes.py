@@ -44,6 +44,11 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
         ),
         ("/api/v1/workspaces/([0-9a-fA-F-]{36})/test-defects", "test-defects", ("GET", "POST")),
         (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/test-defects/execution-options",
+            "test-defect-execution-options",
+            ("GET",),
+        ),
+        (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/test-defects/([0-9a-fA-F-]{36})",
             "test-defect",
             ("GET", "PATCH"),

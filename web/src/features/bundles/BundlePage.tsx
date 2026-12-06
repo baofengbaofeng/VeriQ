@@ -86,7 +86,7 @@ export function BundleWorkspaceView({
                 {
                     ...pageParam,
                     ...(kind === "DRAFT"
-                        ? { excludeKind: "ELEMENT_CATALOG,ASSERTION_TEMPLATE,DATASET,FLOW,FIXTURE,ENVIRONMENT" }
+                        ? { excludeKind: "ELEMENT_CATALOG,ASSERTION,DATASET,FLOW,FIXTURE,ENVIRONMENT" }
                         : { kind }),
                 },
                 AbortSignal.any([combined, querySignal]),

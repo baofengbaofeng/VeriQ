@@ -9,8 +9,8 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { test } from "node:test";
 import { request, type Page, type Route, type APIResponse } from "@playwright/test";
-import { withCleanup } from "../../support/case-profile-cleanup.js";
-import { holdValidationReceipt } from "../../support/hold-validation-receipt.js";
+import { withCleanup } from "../../../../tests/e2e/browser/support/case-profile-cleanup.js";
+import { holdValidationReceipt } from "../../../../tests/e2e/browser/support/hold-validation-receipt.js";
 
 /**
  * The upstream sends only a fixed non-authentication body, and the real response must be read and released;

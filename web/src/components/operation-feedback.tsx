@@ -15,7 +15,7 @@ import "./operation-feedback.css";
  */
 type OperationFeedback = {
     showSuccess: (message: string, onDismiss?: () => void) => void;
-    showFailure: (message: string) => void;
+    showFailure: (message: string, trigger?: HTMLElement | null) => void;
     showPending: (message: string, options: PendingOptions) => PendingOperation;
 };
 type TerminalVariant = "success" | "failure";
@@ -43,6 +43,7 @@ type OperationResult = {
     message: FeedbackMessage;
     onDismiss?: () => void;
     pending?: PendingOptions;
+    trigger?: HTMLElement | null;
     retry?: OperationRetry;
 };
 const OperationFeedbackContext = createContext<OperationFeedback | null>(null);
@@ -93,8 +94,8 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
             showSuccess: (message, onDismiss) => {
                 append({ variant: "success", message, onDismiss });
             },
-            showFailure: (message) => {
-                append({ variant: "failure", message });
+            showFailure: (message, trigger) => {
+                append({ variant: "failure", message, trigger });
             },
             showPending: (message, options) => {
                 const id = append({ variant: "pending", message, pending: options });
@@ -165,7 +166,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                         onPointerDownOutside={(event) => event.preventDefault()}
                         onOpenAutoFocus={(event) => {
                             event.preventDefault();
-                            const previous = current.pending?.trigger ?? document.activeElement;
+                            const previous = current.trigger ?? current.pending?.trigger ?? document.activeElement;
                             returnFocus.current = previous instanceof HTMLElement ? previous : null;
                             if (waiting && current.pending?.dismissible === false) dialogContent.current?.focus();
                             else acknowledge.current?.focus();

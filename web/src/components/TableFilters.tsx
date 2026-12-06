@@ -24,7 +24,15 @@ type TableFilter = {
  * One table shows only one filter group and one see-all entry; downloads are still controlled by the shared table
  * according to the current visible range and permissions, unaffected by the popup menu.
  */
-export function TableFilters({ filters, onReset }: { filters: readonly TableFilter[]; onReset: () => void }) {
+export function TableFilters({
+    filters,
+    action,
+    onReset,
+}: {
+    filters: readonly TableFilter[];
+    action?: { label: string; summary?: string; onSelect: () => void };
+    onReset: () => void;
+}) {
     useAppLocale();
     const [open, setOpen] = useState(false);
     const [section, setSection] = useState<string>();
@@ -32,6 +40,7 @@ export function TableFilters({ filters, onReset }: { filters: readonly TableFilt
     const content = useRef<HTMLDivElement>(null);
     const sectionTrigger = useRef<HTMLDivElement>(null);
     const sectionContent = useRef<HTMLDivElement>(null);
+    const actionSelected = useRef(false);
     const updateOpen = (next: boolean) => {
         setOpen(next);
         if (!next) setSection(undefined);
@@ -86,6 +95,13 @@ export function TableFilters({ filters, onReset }: { filters: readonly TableFilt
                         sideOffset={4}
                         collisionPadding={8}
                         className="vq-dropdown vq-table-filter-menu"
+                        onCloseAutoFocus={(event) => {
+                            if (!actionSelected.current) return;
+                            actionSelected.current = false;
+                            event.preventDefault();
+                            trigger.current?.focus({ preventScroll: true });
+                            action?.onSelect();
+                        }}
                     >
                         {filters.map((filter) => {
                             const active = section === filter.label;
@@ -104,6 +120,21 @@ export function TableFilters({ filters, onReset }: { filters: readonly TableFilt
                                 />
                             );
                         })}
+                        {action && (
+                            <DropdownMenu.Item
+                                className="vq-dropdown-item vq-table-filter-category"
+                                onSelect={() => {
+                                    actionSelected.current = true;
+                                }}
+                            >
+                                <span title={action.label}>{action.label}</span>
+                                {action.summary && (
+                                    <span className="vq-table-filter-value" title={action.summary}>
+                                        {action.summary}
+                                    </span>
+                                )}
+                            </DropdownMenu.Item>
+                        )}
                     </DropdownMenu.Content>
                 </DropdownMenu.Portal>
             </DropdownMenu.Root>
@@ -152,11 +183,24 @@ function FilterSection({
                 aria-label={filter.label}
                 aria-describedby={selected ? summaryId : undefined}
             >
-                {filter.label}
-                {selected && (
-                    <span id={summaryId} className="vq-table-filter-value">
-                        {selected}
-                    </span>
+                <span title={filter.label}>{filter.label}</span>
+                {filter.multiple ? (
+                    <>
+                        <span className="vq-table-filter-value vq-table-filter-count" aria-hidden="true">
+                            {filter.value.length || ""}
+                        </span>
+                        {selected && (
+                            <span id={summaryId} className="vq-visually-hidden">
+                                {selected}
+                            </span>
+                        )}
+                    </>
+                ) : (
+                    selected && (
+                        <span id={summaryId} className="vq-table-filter-value" title={selected}>
+                            {selected}
+                        </span>
+                    )
                 )}
                 <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
                     <path d="m4.5 3 3 3-3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />

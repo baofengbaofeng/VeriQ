@@ -11,7 +11,7 @@ const zh = {
     kinds: {
         CASE: "用例",
         ELEMENT_CATALOG: "元素目录",
-        ASSERTION_TEMPLATE: "断言",
+        ASSERTION: "断言",
         DATASET: "数据集",
         FLOW: "流程",
         FIXTURE: "夹具",
@@ -20,7 +20,7 @@ const zh = {
     },
     newByKind: {
         CASE: "新建用例",
-        ASSERTION_TEMPLATE: "新建断言",
+        ASSERTION: "新建断言",
         DATASET: "新建数据集",
         FLOW: "新建流程",
         FIXTURE: "新建夹具",
@@ -150,7 +150,7 @@ const en: typeof zh = {
     kinds: {
         CASE: "Case",
         ELEMENT_CATALOG: "Element catalog",
-        ASSERTION_TEMPLATE: "Assertion",
+        ASSERTION: "Assertion",
         DATASET: "Dataset",
         FLOW: "Flow",
         FIXTURE: "Fixture",
@@ -159,7 +159,7 @@ const en: typeof zh = {
     },
     newByKind: {
         CASE: "New case",
-        ASSERTION_TEMPLATE: "New assertion",
+        ASSERTION: "New assertion",
         DATASET: "New dataset",
         FLOW: "New flow",
         FIXTURE: "New fixture",

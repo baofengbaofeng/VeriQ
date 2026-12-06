@@ -339,8 +339,8 @@ function AssertionFields({
                 <>
                     <VersionField
                         name={`${path}.versionId`}
-                        label={tx("断言模板版本 / Template version")}
-                        kind="ASSERTION_TEMPLATE"
+                        label={tx("断言版本 / Assertion version")}
+                        kind="ASSERTION"
                         versions={versions}
                     />
                     <JsonField name={`${path}.parameters`} label={tx("模板实参 / Template bindings")} allowBinding />

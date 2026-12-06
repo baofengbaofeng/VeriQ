@@ -56,7 +56,7 @@ async def test_real_service_plan_agent_ci_is_independent_of_creator_login(site, 
     assert trust.status_code == 200, trust.text
     process = await asyncio.create_subprocess_exec(
         "node",
-        "web/tests/prepare-editor-agent.mjs",
+        "tests/e2e/browser/support/prepare-editor-agent.mjs",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )

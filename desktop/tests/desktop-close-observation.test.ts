@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { desktopCloseObservation } from "../../tests/e2e/desktop-close-observation";
+import { desktopCloseObservation } from "../../tests/e2e/desktop/desktop-close-observation";
 const message = "退出界面后后台继续。 / Quit UI while Agent continues?";
 const options = { type: "warning", message, buttons: ["取消 / Cancel", "确认 / Confirm"], defaultId: 0, cancelId: 0 };
 const rows = (path: string) =>

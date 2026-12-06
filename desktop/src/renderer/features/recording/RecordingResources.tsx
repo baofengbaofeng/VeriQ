@@ -9,7 +9,7 @@ const labels: Record<Tool, [string, string]> = {
     ELEMENT_CATALOG: ["元素目录", "Element catalogs"],
     DATASET: ["数据集", "Datasets"],
     FIXTURE: ["夹具", "Fixtures"],
-    ASSERTION_TEMPLATE: ["断言模板", "Assertion templates"],
+    ASSERTION: ["断言", "Assertions"],
     ENVIRONMENT: ["环境", "Environments"],
     IDENTITY: ["鉴权与凭证", "Authentication and credentials"],
     FLOW: ["流程", "Flows"],

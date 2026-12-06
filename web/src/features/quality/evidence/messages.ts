@@ -139,10 +139,6 @@ export const qualityEvidenceMessages = {
     "Repository excerpt commit": ["提交", "Commit"],
     "View system logs": ["查看系统日志", "View system logs"],
     "System logs in repair context": ["已关联的系统日志", "Correlated system logs"],
-    "Repair action COMPARE_FAILED_STEP": [
-        "对照预期结果检查失败步骤。",
-        "Compare the failed step with its expected result.",
-    ],
     "Repair action INSPECT_CORRELATED_LOGS": [
         "检查与原始运行关联的系统日志。",
         "Inspect system logs correlated with the source run.",
@@ -153,5 +149,4 @@ export const qualityEvidenceMessages = {
         "检查配置的知识库仓库引用。",
         "Review the configured knowledge repository ref.",
     ],
-    "Repair action VERIFY_WITH_RETEST": ["通过复测验证修复。", "Verify the fix with a retest."],
 } as const;

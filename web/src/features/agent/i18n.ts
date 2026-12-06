@@ -22,10 +22,6 @@ export const agentMessages: Record<string, readonly [string, string]> = {
         "结合已配置的 Git 仓库分析此缺陷，并引用提交和行号。",
         "Review this defect against the configured Git repositories. Cite commits and lines.",
     ],
-    "This Test Agent context link is invalid.": [
-        "此测试 Agent 上下文链接无效。",
-        "This Test Agent context link is invalid.",
-    ],
     "Explain the results of this run and suggest what to investigate.": [
         "分析此次运行结果并建议排查项。",
         "Explain the results of this run and suggest what to investigate.",
@@ -214,7 +210,6 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     Suite: ["套件", "Suite"],
     Dataset: ["数据集", "Dataset"],
     "Element catalog": ["元素库", "Element catalog"],
-    "Assertion template": ["断言模板", "Assertion template"],
     Flow: ["流程", "Flow"],
     "Saved plan run": ["已保存计划运行", "Saved plan run"],
     "One-time run": ["单次运行", "One-time run"],

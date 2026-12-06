@@ -38,7 +38,7 @@ class Settings(BaseModel):
     environment: Literal["production", "development"] = "production"
     host: str = "127.0.0.1"
     port: int = Field(default=8888, ge=1, le=65535)
-    session_hours: int = Field(default=12, ge=1, le=168)
+    session_hours: int = Field(default=336, ge=1, le=336)
     reset_minutes: int = Field(default=30, ge=1, le=60)
     employee_oauth: EmployeeOAuthSettings | None = None
     mcp: McpSettings | None = None

@@ -35,11 +35,12 @@
     .vq-audit-calendar .react-aria-CalendarCell,
     .vq-dataset-details-link,
     input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="color"], [type="image"]),
-    select,
-    textarea
+    select
 ):not(
     :where(
         [aria-hidden="true"],
+        textarea,
+        .vq-combobox-multiple-content > input,
         .monaco-editor *,
         .monaco-component *,
         .vq-icon-button,
@@ -48,7 +49,6 @@
         [data-vq-icon-only],
         .vq-hint-icon,
         .vq-dataset-dropzone,
-        .vq-agent-composer-input,
         :is(.vq-workspace-picker, .vq-user-search) > :is(input, button)
     )
 ) {
@@ -73,8 +73,8 @@ input[type="file"]::file-selector-button {
 }
 
 textarea:not(.vq-agent-composer-input, .monaco-editor *, .monaco-component *) {
-    padding-block: max(0px, calc((var(--vq-control-height) - 1lh - 2px) / 2)) !important;
-    resize: none !important;
+    padding-inline: var(--vq-control-inline-padding) !important;
+    resize: vertical;
 }
 
 :where(.vq-nav-sub, a.vq-btn) {

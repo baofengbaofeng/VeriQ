@@ -124,6 +124,8 @@ export class CloudReportAdapter implements ReportAdapter {
             undefined,
             signal,
         );
+    run = (id: string, signal?: AbortSignal) =>
+        request<S["RunDTO"]>(this.base() + "/runs/" + encodeURIComponent(id), "GET", undefined, signal);
     cases = (
         id: string,
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/runs/{runId}/report/cases">,

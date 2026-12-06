@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
  * the platform, database or native maintenance, and saves results separately in this task's temporary directory.
  */
 export default defineConfig({
-    testDir: ".",
+    testDir: "../../tests/e2e/desktop",
     testMatch: "renderer-feedback.spec.ts",
     workers: 1,
     retries: 0,

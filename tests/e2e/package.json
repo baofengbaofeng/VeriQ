@@ -1,0 +1,17 @@
+{
+    "name": "@veriq/e2e",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "devDependencies": {
+        "@playwright/test": "1.65.0",
+        "@veriq/contracts": "workspace:*",
+        "electron": "45.3.1",
+        "fflate": "0.8.3",
+        "tough-cookie": "6.1.0",
+        "monaco-editor": "0.57.0",
+        "tsx": "4.23.15",
+        "undici": "7.30.2",
+        "vite": "6.4.5"
+    }
+}

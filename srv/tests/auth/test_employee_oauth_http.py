@@ -450,7 +450,7 @@ async def test_native_host_and_installation_fixture_reach_real_resource_server(
     await EmployeeRow.objects.using(orm_alias(db.settings)).filter(
         business_id=user["id"]
     ).aupdate(email="desktop-admin@example.com")
-    fixture = Path("tests/e2e/desktop_oauth.py").resolve()
+    fixture = Path("tests/e2e/desktop/desktop_oauth.py").resolve()
     monkeypatch.syspath_prepend(str(fixture.parent))
     provider = runpy.run_path(str(fixture))["DesktopOAuth"](port=0)
     sockets = bind_loopback_sockets()

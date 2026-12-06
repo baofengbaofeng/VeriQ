@@ -15,6 +15,25 @@ import { TrustStore } from "../src/offline/trust.ts";
 import { SecretStore, SecretResolver } from "../src/credentials/store.ts";
 const sha = (raw: Uint8Array) => createHash("sha256").update(raw).digest("hex");
 import { fixture } from "./fixtures/business-engine.ts";
+
+test("signed legacy assertions retain frozen bytes and use the current catalog kind", async () => {
+    const f = await fixture();
+    try {
+        const bundle = await f.archive({ legacyAssertion: true });
+        const installed = await verifyBundle(bundle, { trust: f.trust, destination: join(f.dir, "assertion") });
+        const frozen = installed.snapshot.assets.find((asset) => asset.versionId === id(16))!;
+        const { resources, versions } = installed.resourceSnapshot();
+        const resource = resources.find((item) => item.id === frozen.resourceId)!;
+        const version = versions.find((item) => item.id === frozen.versionId)!;
+        assert.equal(frozen.kind, "ASSERTION_TEMPLATE");
+        assert.equal(resource.kind, "ASSERTION");
+        assert.deepEqual(version.content, { kind: "ASSERTION", document: frozen.document });
+        assert.equal(version.sha256, sha(canonicalBytes(version.content)));
+    } finally {
+        await f.close();
+    }
+});
+
 test(
     "signed bytes require a separately trusted root; tamper/extra/link/portable-path collisions fail before publica" +
         "tion",

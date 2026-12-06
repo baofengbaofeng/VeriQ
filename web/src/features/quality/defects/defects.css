@@ -2,6 +2,16 @@
     min-width: 40rem;
 }
 
+.vq-test-defect-register {
+    margin-inline-start: auto;
+}
+
+.vq-test-defect-date-range {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
 .vq-test-defect-title {
     display: block;
     max-width: 22rem;
@@ -13,4 +23,24 @@
 .vq-test-defect-description {
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+}
+
+.vq-test-defect-detail-actions {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    white-space: nowrap;
+}
+
+.vq-test-defect-form-actions {
+    justify-content: flex-end;
+}
+
+.vq-test-defect-detail-actions > :is(a, button) {
+    min-inline-size: 0;
+    text-decoration: none;
+}
+
+.vq-test-defect-detail-actions > :is(a, button) > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }

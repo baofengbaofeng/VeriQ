@@ -5,7 +5,7 @@ import { defineConfig } from "@playwright/test";
  * profile; it does not invoke the existing installation acceptance fixture that clears the shared database.
  */
 export default defineConfig({
-    testDir: "./tests",
+    testDir: "../tests/e2e/desktop",
     testMatch: ["oauth.e2e.ts", "operation-audit.e2e.ts"],
     workers: 1,
     retries: 0,

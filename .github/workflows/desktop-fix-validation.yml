@@ -10,7 +10,9 @@ on:
             - web/**
             - srv/**
             - packages/**
-            - tests/e2e/**
+            - tests/e2e/desktop/**
+            - tests/e2e/support/**
+            - tests/e2e/package.json
             - scripts/build_engine.mts
             - pnpm-lock.yaml
             - pnpm-workspace.yaml
@@ -24,7 +26,9 @@ on:
             - web/**
             - srv/**
             - packages/**
-            - tests/e2e/**
+            - tests/e2e/desktop/**
+            - tests/e2e/support/**
+            - tests/e2e/package.json
             - scripts/build_engine.mts
             - pnpm-lock.yaml
             - pnpm-workspace.yaml
@@ -146,9 +150,9 @@ jobs:
                   VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
               run: |
                   set -o pipefail
-                  python tests/e2e/test_cookie_session.py 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/cookie-session-tests.log"
-                  python tests/e2e/test_ci_userns.py 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/userns-boundary-tests.log"
-                  python tests/e2e/ci_userns.py prepare
+                  python tests/e2e/desktop/test_cookie_session.py 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/cookie-session-tests.log"
+                  python tests/e2e/support/test_ci_userns.py 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/userns-boundary-tests.log"
+                  python tests/e2e/support/ci_userns.py prepare
             - name: Verify full SDK coverage with the actual matched browser
               run: |
                   set -o pipefail
@@ -164,7 +168,7 @@ jobs:
             - name: Run desktop OAuth and native IPC regressions
               run: |
                   set -o pipefail
-                  python tests/e2e/cookie_session.py xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' bash -ec '
+                  python tests/e2e/desktop/cookie_session.py xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' bash -ec '
                       pnpm --filter @veriq/desktop test:e2e:oauth
                       pnpm --filter @veriq/desktop exec node --import tsx --test --test-concurrency=1 tests/native/local-pages.test.ts tests/native/locator-form.test.ts
                   ' 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/desktop-focused.log"
@@ -173,7 +177,7 @@ jobs:
                   DEBUG: pw:browser
               run: |
                   set -o pipefail
-                  python tests/e2e/cookie_session.py xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' bash -c 'pnpm --filter @veriq/desktop exec node --import tsx --test tests/native/cookie-electron.test.ts tests/native/recording-values.test.ts && pnpm desktop:test' 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/desktop-composed.log"
+                  python tests/e2e/desktop/cookie_session.py xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' bash -c 'pnpm --filter @veriq/desktop exec node --import tsx --test tests/native/cookie-electron.test.ts tests/native/recording-values.test.ts && pnpm desktop:test' 2>&1 | tee "$VERIQ_DESKTOP_EVIDENCE/desktop-composed.log"
                   python - <<'PY'
                   import json, os
                   from pathlib import Path
@@ -192,12 +196,12 @@ jobs:
                   PY
             - name: Always confirm owned Cookie service cleanup
               if: always()
-              run: python tests/e2e/cookie_session.py cleanup
+              run: python tests/e2e/desktop/cookie_session.py cleanup
             - name: Remove only this job's temporary user namespace profiles
               if: always()
               env:
                   VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-              run: python tests/e2e/ci_userns.py cleanup
+              run: python tests/e2e/support/ci_userns.py cleanup
             - name: Preserve public observations and diagnostics
               if: always()
               uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

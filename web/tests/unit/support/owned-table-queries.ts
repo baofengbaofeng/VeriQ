@@ -7,8 +7,8 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { inspect } from "node:util";
 import type { Page, Response, Route } from "@playwright/test";
-import { withCleanup } from "../../support/case-profile-cleanup";
-import { installTemporaryQueryCleanup } from "../../support/temporary-query-cleanup";
+import { withCleanup } from "../../../../tests/e2e/browser/support/case-profile-cleanup";
+import { installTemporaryQueryCleanup } from "../../../../tests/e2e/browser/support/temporary-query-cleanup";
 
 const origin = "http://127.0.0.1:5617";
 const collection = "/api/v1/workspaces/00000000-0000-4000-8000-000000000001/table-queries";

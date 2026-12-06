@@ -47,10 +47,10 @@ export type EditorValues = {
     content: { kind: ResourceKind; document: object };
 };
 /**
- * Optional scope for page references: CASE/FLOW/ASSERTION_TEMPLATE, constraining VersionField's selectable version
+ * Optional scope for page references: CASE/FLOW/ASSERTION, constraining VersionField's selectable version
  * set. The assertion editor uses it to filter template references, avoiding cross-kind misbinding.
  */
-export type PageReferenceScope = "CASE" | "FLOW" | "ASSERTION_TEMPLATE";
+export type PageReferenceScope = "CASE" | "FLOW" | "ASSERTION";
 /**
  * JSON Schema-style basic type-name list for TypeMap/JsonValueControl dropdowns. Switching a type resets the default
  * value. Kept consistent with the type strings accepted by the contract validator.

@@ -5,7 +5,7 @@ import {
     parseRendererEndpoint,
     verifyRendererBinding,
     type RendererRoleSource,
-} from "../../tests/e2e/renderer-fault";
+} from "../../tests/e2e/desktop/renderer-fault";
 
 type Metric = { pid: number; type: string; creationTime: number };
 const rendererPid = process.pid + 100000;

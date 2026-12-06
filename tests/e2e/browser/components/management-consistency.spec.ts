@@ -1,0 +1,2756 @@
+/**
+ * The browser follows real production page routes while the test provides isolated responses at the HTTP
+ * boundary, verifying console interaction without a database.
+ */
+import { expect, test } from "@playwright/test";
+import type { Runtime } from "../../../../web/src/features/runtimes/adapters";
+import { editSource, openAiSection, searchAiReference } from "../support/console-controls";
+import { consoleFixture, pageData, user, workspace } from "../support/mock-console";
+
+test("the console keeps its desktop layout and scrolls the page below the minimum width", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await consoleFixture(page, "en");
+    await page.goto("/workspaces");
+    const nav = page.getByRole("navigation", { name: "Main navigation", exact: true });
+    await expect(nav).toBeVisible();
+    const sidebarWidth = await page.locator("#vq-sidebar").evaluate((sidebar) => sidebar.getBoundingClientRect().width);
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
+    await expect(nav).toBeVisible();
+    await expect(page.locator("#vq-sidebar")).toHaveCSS("width", `${sidebarWidth}px`);
+    await expect
+        .poll(async () =>
+            page.evaluate(() => {
+                window.scrollTo(280, 0);
+                return window.scrollX;
+            }),
+        )
+        .toBe(280);
+});
+
+for (const language of ["en", "zh"] as const) {
+    test(`report deep links select the ordered Execution submenu (${language})`, async ({ page }) => {
+        const zh = language === "zh";
+        const labels = zh ? ["执行计划", "执行设备", "报告"] : ["Plans", "Runtimes", "Reports"];
+        const executionLabel = zh ? "执行" : "Execution";
+        const runId = "44444444-4444-4444-8444-444444444444";
+        const header = {
+            run: { id: runId, state: "FINISHED", source: "MANUAL", outcome: "PASSED" },
+            statistics: { caseCount: 0, firstPassCount: 0, retryPassCount: 0, infrastructureErrorCount: 0 },
+            gateAtExecution: { passed: true },
+            gateNow: { passed: true },
+        };
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await consoleFixture(page, language);
+        await page.route("**/runs/*/report/header", (route) => route.fulfill({ json: { data: header } }));
+        await page.route("**/runs/*/events/stream", (route) =>
+            route.fulfill({
+                contentType: "text/event-stream",
+                body: "event: header\ndata: " + JSON.stringify(header) + "\n\n",
+            }),
+        );
+
+        await page.goto(`/reports?workspaceId=${workspace.id}&runId=${runId}`);
+        const nav = page.getByRole("navigation", { name: zh ? "主要导航" : "Main navigation", exact: true });
+        const execution = nav.getByRole("button", { name: executionLabel, exact: true });
+        await expect(execution).toHaveAttribute("aria-expanded", "true");
+        const groupId = await execution.getAttribute("aria-controls");
+        const group = nav.locator(`[id="${groupId}"]`);
+        await expect(group.getByRole("link")).toHaveText(labels);
+        await expect(nav.getByRole("link", { name: labels[2], exact: true })).toHaveCount(1);
+        const reports = group.getByRole("link", { name: labels[2], exact: true });
+        await expect(reports).toHaveAttribute("aria-current", "page");
+        await expect(reports).toHaveCSS("font-weight", "450");
+        await expect(reports).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        const breadcrumb = page.getByRole("navigation", { name: zh ? "面包屑导航" : "Breadcrumb", exact: true });
+        await expect(breadcrumb.getByText(executionLabel, { exact: true })).toBeVisible();
+        await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(labels[2]);
+
+        if (!zh) {
+            await execution.click();
+            await expect(group).toBeHidden();
+            await nav.getByRole("link", { name: "Cases", exact: true }).click();
+            await expect(page).toHaveURL(/\/resources\/cases(?:[?#]|$)/u);
+            await page.goBack();
+            await expect(page).toHaveURL(/\/reports\?workspaceId=/u);
+            await expect(execution).toHaveAttribute("aria-expanded", "true");
+            await expect(reports).toHaveAttribute("aria-current", "page");
+
+            await page.goto(`/reports/audit?workspaceId=${workspace.id}`);
+            await expect(execution).toHaveAttribute("aria-expanded", "true");
+            await expect(reports).toHaveAttribute("aria-current", "page");
+            await expect(breadcrumb.getByRole("link", { name: "Reports", exact: true })).toHaveAttribute(
+                "href",
+                "/reports",
+            );
+        }
+    });
+
+    test(`AI submenu and breadcrumbs use Generation & Analysis (${language})`, async ({ page }) => {
+        test.setTimeout(90_000);
+        const zh = language === "zh";
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await consoleFixture(page, language);
+        await page.goto("/workspaces");
+
+        const nav = page.getByRole("navigation", { name: zh ? "主要导航" : "Main navigation", exact: true });
+        const authoring = nav.getByRole("button", { name: zh ? "测试设计" : "Authoring", exact: true });
+        const quality = nav.getByRole("button", { name: zh ? "质量管理" : "Quality management", exact: true });
+        const ai = nav.getByRole("button", { name: "AI", exact: true });
+        const generationLabel = zh ? "生成与分析" : "Generation & Analysis";
+        const historyLabel = zh ? "调用历史" : "Call history";
+        const generate = nav.getByRole("link", { name: generationLabel, exact: true });
+        const history = nav.getByRole("link", { name: historyLabel, exact: true });
+        await expect(authoring.locator("use").first()).toHaveAttribute("href", /#design$/);
+        await expect(quality.locator("use").first()).toHaveAttribute("href", /#code-check$/);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        for (const selector of ["svg:first-child", "span"]) {
+            const left = await authoring.locator(selector).evaluate((element) => element.getBoundingClientRect().left);
+            expect(await ai.locator(selector).evaluate((element) => element.getBoundingClientRect().left)).toBe(left);
+            expect(await quality.locator(selector).evaluate((element) => element.getBoundingClientRect().left)).toBe(
+                left,
+            );
+        }
+        for (const expanded of [true, false]) {
+            await expect(quality).toHaveAttribute("aria-expanded", String(expanded));
+            const geometry = await quality.evaluate((button) => {
+                const label = button.querySelector("span");
+                const arrow = button.querySelector("svg:last-child");
+                if (!label || !arrow) throw new Error("Quality management label or arrow is missing");
+                const text = document.createRange();
+                text.selectNodeContents(label);
+                const row = button.getBoundingClientRect();
+                const labelBox = label.getBoundingClientRect();
+                const textBox = text.getBoundingClientRect();
+                const arrowBox = arrow.getBoundingClientRect();
+                return {
+                    endPadding: row.right - arrowBox.right,
+                    labelToArrow: arrowBox.left - textBox.right,
+                    labelRemainder: labelBox.right - textBox.right,
+                };
+            });
+            expect(geometry.endPadding, JSON.stringify(geometry)).toBeGreaterThanOrEqual(4);
+            expect(geometry.labelToArrow).toBeGreaterThanOrEqual(0);
+            expect(geometry.labelRemainder).toBeGreaterThanOrEqual(-0.5);
+            await quality.click();
+        }
+        await authoring.click();
+        await expect(authoring).toHaveAttribute("aria-expanded", "false");
+
+        const entries = nav.locator(":scope > .vq-nav-group, :scope > .vq-nav-item");
+        await expect(
+            entries.nth(2).getByRole("button", { name: zh ? "质量管理" : "Quality management" }),
+        ).toBeVisible();
+        await expect(entries.nth(3).getByRole("button", { name: "AI", exact: true })).toBeVisible();
+        await expect(entries.nth(4).getByRole("button", { name: zh ? "系统管理" : "Administration" })).toBeVisible();
+        await expect(entries.nth(3).getByRole("link")).toHaveText([generationLabel, historyLabel]);
+        expect(await generate.evaluate((link) => link.scrollWidth <= link.clientWidth)).toBe(true);
+
+        await generate.click();
+        await expect(page).toHaveURL(/\/ai\/generation-analysis$/);
+        await expect(authoring).toHaveAttribute("aria-expanded", "false");
+        const breadcrumb = page.getByRole("navigation", { name: zh ? "面包屑导航" : "Breadcrumb", exact: true });
+        await expect(breadcrumb.getByRole("listitem")).toHaveText([zh ? "首页" : "Home", "AI", generationLabel]);
+        await expect(generate).toHaveAttribute("aria-current", "page");
+        const prompt = page.locator(".vq-ai-request textarea").first();
+        await prompt.fill("Retain this draft");
+        await expect(page.getByRole("region", { name: historyLabel, exact: true })).toHaveCount(0);
+
+        await history.click();
+        await expect(history).toHaveAttribute("aria-current", "page");
+        await expect(generate).not.toHaveAttribute("aria-current", "page");
+        await page.mouse.move(1000, 80);
+        for (const theme of ["light", "dark"]) {
+            await page.evaluate((value) => (document.documentElement.dataset.theme = value), theme);
+            await expect(history).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+            const defaultStyle = await generate.evaluate((element) => {
+                const computed = getComputedStyle(element);
+                return { color: computed.color, weight: computed.fontWeight };
+            });
+            await expect(history).toHaveCSS("color", defaultStyle.color);
+            await expect(history).toHaveCSS("font-weight", defaultStyle.weight);
+            await expect(ai).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        }
+        await expect(breadcrumb.getByRole("listitem")).toHaveText([zh ? "首页" : "Home", "AI", historyLabel]);
+        await expect(page.getByRole("region", { name: historyLabel, exact: true }).getByRole("table")).toBeVisible();
+        await expect(prompt).toHaveCount(0);
+        await page.goBack();
+        await expect(generate).toHaveAttribute("aria-current", "page");
+        await expect(prompt).toHaveValue("Retain this draft");
+        await ai.click();
+        await expect(ai).toHaveAttribute("aria-expanded", "false");
+        await page.goto(`/ai/history?workspaceId=${workspace.id}`);
+        await expect(ai).toHaveAttribute("aria-expanded", "true");
+        await expect(history).toHaveAttribute("aria-current", "page");
+        await page.goto(`/ai/settings?workspaceId=${workspace.id}#details`);
+        await expect(
+            page.getByRole("heading", { name: zh ? "页面不存在" : "Page not found", exact: true }),
+        ).toBeVisible();
+        await expect(page).toHaveURL(`/ai/settings?workspaceId=${workspace.id}#details`);
+        await page.goto(`/ai/generation-analysis?workspaceId=${workspace.id}#details`);
+        await expect(page).toHaveURL(`/ai/generation-analysis?workspaceId=${workspace.id}#details`);
+        await expect(generate).toHaveAttribute("aria-current", "page");
+        await expect(breadcrumb.getByRole("listitem")).toHaveText([zh ? "首页" : "Home", "AI", generationLabel]);
+        const manageProviders = page.getByRole("link", { name: zh ? "管理 AI 提供方" : "Manage AI providers" });
+        await expect(manageProviders).toHaveAttribute(
+            "href",
+            `/workspaces?workspaceId=${workspace.id}&tab=ai-providers`,
+        );
+        await page.reload();
+        await expect(generate).toHaveAttribute("aria-current", "page");
+        await manageProviders.click();
+        await expect(page.getByRole("tab", { name: zh ? "AI 提供方" : "AI providers" })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+        await page.goBack();
+        if (!zh) {
+            await page.getByRole("button", { name: "Toggle sidebar", exact: true }).click();
+            await expect(ai).toBeVisible();
+            await expect(ai.locator("span")).toBeHidden();
+        }
+    });
+
+    test(`the sidebar account dock includes the unread inbox and header ends with Agent (${language})`, async ({
+        page,
+    }) => {
+        const zh = language === "zh";
+        const height = 800;
+        await page.setViewportSize({ width: 1280, height });
+        await consoleFixture(page, language);
+        let unread = 1;
+        await page.route("**/api/v1/notifications?*", (route) =>
+            route.fulfill({ json: { data: { ...pageData(), unreadCount: unread, readThrough: "inbox-watermark" } } }),
+        );
+        await page.route("**/api/v1/notifications/read-all", (route) => {
+            expect(route.request().postDataJSON()).toEqual({ through: "inbox-watermark" });
+            unread = 0;
+            return route.fulfill({ json: { data: { updated: 1 } } });
+        });
+        await page.goto("/ai/generation-analysis");
+        const banner = page.getByRole("banner");
+        const agent = banner.getByRole("button", { name: zh ? "打开 Agent 窗口" : "Open Agent window", exact: true });
+        const sidebar = page.getByRole("complementary").filter({ has: page.getByRole("link", { name: "VeriQ" }) });
+        const account = sidebar.getByRole("button", { name: user.displayName, exact: true });
+        const position = async () => {
+            const headerBox = await banner.boundingBox();
+            const agentBox = await agent.boundingBox();
+            const accountBox = await account.boundingBox();
+            if (!headerBox || !agentBox || !accountBox) throw new Error("Expected visible header and dock controls");
+            expect(headerBox.x + headerBox.width - agentBox.x - agentBox.width).toBeLessThan(30);
+            expect(height - accountBox.y - accountBox.height).toBeLessThan(24);
+            return accountBox.y;
+        };
+        const beforeScroll = await position();
+        await page.evaluate(() => window.scrollBy(0, 600));
+        expect(await position()).toBeCloseTo(beforeScroll, 0);
+        await expect(banner.getByRole("button", { name: user.displayName, exact: true })).toHaveCount(0);
+        await expect(account.locator("svg")).toHaveCount(0);
+        await expect(account.locator(".vq-notification-dot")).toHaveCSS("background-color", "rgb(217, 45, 32)");
+        const avatar = account.locator(".vq-avatar");
+        const name = account.locator(".vq-user-name");
+        const beforeHover = await avatar.boundingBox();
+        const nameBeforeHover = await name.boundingBox();
+        const lightSurface = "rgb(255, 255, 255)";
+        const lightHover = "rgb(242, 244, 247)";
+        const darkSurface = "rgb(29, 41, 57)";
+        const darkHover = "rgb(38, 50, 68)";
+        await account.focus();
+        await expect(account).toBeFocused();
+        await expect(account).toHaveCSS("background-color", lightSurface);
+        await expect(account).toHaveCSS("outline-style", "none");
+        await account.blur();
+        await account.hover();
+        await expect(account).toHaveCSS("background-color", lightHover);
+        const renderedBackground = async () => {
+            const screenshot = await account.screenshot({ scale: "css" });
+            return page.evaluate(async (encoded) => {
+                const png = new Blob([Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))], {
+                    type: "image/png",
+                });
+                const image = await createImageBitmap(png);
+                const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+                if (!context) throw new Error("Cannot read the rendered account background");
+                context.drawImage(image, 0, 0);
+                const scanline = context.getImageData(image.width - 24, 0, 1, image.height).data;
+                image.close();
+                const colors = new Set<string>();
+                for (let i = 0; i < scanline.length; i += 4) colors.add(scanline.slice(i, i + 4).join(","));
+                return [...colors];
+            }, screenshot.toString("base64"));
+        };
+        const lightGrayPixels = ["242,244,247,255"];
+        expect(await renderedBackground()).toEqual(lightGrayPixels);
+        expect(
+            await account.evaluate((button) => {
+                const hover = getComputedStyle(button, "::before");
+                return [hover.top, hover.left, hover.pointerEvents];
+            }),
+        ).toEqual(["-4px", "-6px", "none"]);
+        expect(await avatar.boundingBox()).toEqual(beforeHover);
+        expect(await name.boundingBox()).toEqual(nameBeforeHover);
+        const hoverColor = await account.evaluate((button) => getComputedStyle(button, "::before").backgroundColor);
+        await page.mouse.move(0, 0);
+        await expect(account).toHaveCSS("background-color", lightSurface);
+        await account.click();
+        const menu = page.getByRole("menu");
+        await expect(menu).toBeVisible();
+        await expect(account).toHaveCSS("background-color", lightHover);
+        expect(await renderedBackground()).toEqual(lightGrayPixels);
+        await page.mouse.move(0, 0);
+        const triggerBox = await account.boundingBox();
+        const menuBox = await menu.boundingBox();
+        if (!triggerBox || !menuBox) throw new Error("Expected visible account trigger and menu");
+        expect(menuBox.x).toBeCloseTo(triggerBox.x - 6, 0);
+        expect(menuBox.x + menuBox.width).toBeCloseTo(triggerBox.x + triggerBox.width + 6, 0);
+        expect(await account.evaluate((button) => getComputedStyle(button, "::before").backgroundColor)).toBe(
+            hoverColor,
+        );
+        expect(await avatar.boundingBox()).toEqual(beforeHover);
+        expect(await name.boundingBox()).toEqual(nameBeforeHover);
+        const messages = menu.getByRole("menuitem", { name: zh ? "消息" : "Notifications", exact: true });
+        await messages.hover();
+        await expect(account).toHaveCSS("background-color", lightHover);
+        expect(await renderedBackground()).toEqual(lightGrayPixels);
+        await expect(messages.locator(".vq-notification-dot")).toHaveCSS("background-color", "rgb(217, 45, 32)");
+        await expect(menu.getByRole("menuitem", { name: zh ? "语言" : "Language" })).toBeVisible();
+        await expect(menu.getByRole("menuitem", { name: zh ? "退出登录" : "Sign out" })).toBeVisible();
+        await messages.press("Enter");
+        await expect(page).toHaveURL(/\/notifications$/u);
+        const label = zh ? "消息" : "Notifications";
+        await expect(page.getByRole("table", { name: label, exact: true })).toBeVisible();
+        await expect(page.getByRole("dialog", { name: label, exact: true })).toHaveCount(0);
+        await page.getByRole("button", { name: zh ? "全部已读" : "Mark all as read", exact: true }).click();
+        await page.getByRole("button", { name: zh ? "确定" : "OK", exact: true }).click();
+        await expect(account.locator(".vq-notification-dot")).toHaveCount(0);
+        await account.press("Enter");
+        await expect(messages.locator(".vq-notification-dot")).toHaveCount(0);
+        await menu.getByRole("menuitemcheckbox", { name: zh ? "深色模式" : "Dark mode" }).press("Enter");
+        await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+        await expect(account).toBeFocused();
+        await expect(account).toHaveCSS("background-color", darkSurface);
+        await expect(account).toHaveCSS("outline-style", "none");
+        await page.mouse.move(1000, 100);
+        await expect(account).toBeFocused();
+        await expect(account).toHaveCSS("background-color", darkSurface);
+        await account.hover();
+        await expect(account).toHaveCSS("background-color", darkHover);
+        await account.click();
+        await expect(menu).toBeVisible();
+        await expect(account).toHaveCSS("background-color", darkHover);
+        await messages.hover();
+        await expect(account).toHaveCSS("background-color", darkHover);
+        await page.mouse.move(0, 0);
+        await expect(account).toHaveCSS("background-color", darkHover);
+        await expect(name).toHaveCSS("color", "rgb(208, 213, 221)");
+        await account.click();
+        await expect(menu).toBeHidden();
+        await page.mouse.move(0, 0);
+        await expect(account).toHaveCSS("background-color", darkSurface);
+
+        for (const theme of ["dark", "light"]) {
+            const nextLanguage = theme === "dark" ? (zh ? "en" : "zh") : language;
+            await account.click();
+            await menu.getByRole("menuitem", { name: /^(Language|语言)/ }).hover();
+            await page.getByRole("menuitemradio", { name: nextLanguage === "zh" ? "中文" : "English" }).click();
+            await expect(page.locator("html")).toHaveAttribute("lang", nextLanguage === "zh" ? "zh-CN" : "en");
+            await expect(account).toBeFocused();
+            await page.mouse.move(0, 0);
+            await expect(account).toHaveCSS("background-color", theme === "dark" ? darkSurface : lightSurface);
+            await expect(account).toHaveCSS("outline-style", "none");
+            await expect(account).toHaveCSS("border-top-width", "0px");
+            if (theme === "dark") {
+                await account.click();
+                await menu.getByRole("menuitemcheckbox", { name: /^(Dark mode|深色模式)$/ }).click();
+                await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+            }
+        }
+    });
+}
+
+/**
+ * After a selected shared member is disabled it can still be removed from the real device form; saving submits
+ * only the remaining valid members and does not automatically add authorization.
+ */
+test("a device owner can remove a grant for an inactive member", async ({ page }) => {
+    await consoleFixture(page);
+    const inactive = "33333333-3333-4333-8333-333333333333";
+    const current = "44444444-4444-4444-8444-444444444444";
+    const id = "55555555-5555-4555-8555-555555555555";
+    const base = `/api/v1/workspaces/${workspace.id}`;
+    const member = {
+        userId: current,
+        role: "EDITOR",
+        status: "ACTIVE",
+        email: "current@example.com",
+        displayName: "Current member",
+        userDisabled: false,
+    };
+    let runtime: Runtime = {
+        id,
+        ownerId: user.id,
+        ownerType: "USER",
+        workspaceId: workspace.id,
+        name: "Test device",
+        location: "CONNECTED_LOCAL",
+        trustStatus: "USER_REGISTERED",
+        status: "OFFLINE",
+        capabilities: { os: "linux", arch: "x64", engineVersion: "1.0.0", browsers: [] },
+        capabilitiesSource: "DEVICE_REPORTED",
+        sharedWithWorkspace: false,
+        sharedWithUserIds: [inactive, current],
+        allowCredentialDelivery: false,
+        canManage: true,
+    };
+    await page.route(`**${base}/runtimes?*`, (route) => route.fulfill({ json: { data: pageData([runtime]) } }));
+    await page.route(`**${base}/members?*`, (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        expect(query.get("active")).toBe("true");
+        expect(query.get("userDisabled")).toBe("false");
+        return route.fulfill({ json: { data: pageData(query.get("userId") === inactive ? [] : [member]) } });
+    });
+    await page.route(`**${base}/runtimes/${id}/grants`, (route) => {
+        const data = route.request().postDataJSON();
+        expect(data).toEqual({ workspaceId: workspace.id, userIds: [current], sharedWithWorkspace: false });
+        runtime = { ...runtime, sharedWithUserIds: data.userIds };
+        return route.fulfill({ json: { data: runtime } });
+    });
+    await page.goto(`/runtimes?workspaceId=${workspace.id}`);
+    await page.getByRole("button", { name: "Manage device" }).click();
+    const form = page.getByRole("dialog", { name: "Test device" });
+    await expect(form.getByRole("checkbox", { name: /Current member/ })).toBeChecked();
+    const unavailable = form.getByRole("checkbox", { name: /Unavailable member/ });
+    await expect(unavailable).toBeChecked({ timeout: 3000 });
+    await unavailable.click();
+    await expect(unavailable).toHaveCount(0);
+    await form.getByRole("button", { name: "Save sharing" }).click();
+    await expect(page.getByRole("dialog", { name: "Operation succeeded" })).toContainText("Sharing updated");
+});
+
+for (const language of ["en", "zh"]) {
+    test(`password editing is modal and preserves input after rejection (${language})`, async ({ page }) => {
+        await consoleFixture(page, language);
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        await page.route("**/api/v1/account/password", async (route) => {
+            await gate;
+            await route.fulfill({
+                status: 409,
+                json: { error: { code: "PASSWORD_REJECTED", message: "Password rejected" } },
+            });
+        });
+        await page.goto("/account");
+        const trigger = page.getByRole("button", {
+            name: language === "en" ? "Change password" : "修改密码",
+            exact: true,
+        });
+        const table = page.getByRole("table");
+        await expect(table).toBeVisible();
+        const before = await table.boundingBox();
+        await trigger.click();
+        const form = page.getByRole("dialog", {
+            name: language === "en" ? "Change password" : "修改密码",
+            exact: true,
+        });
+        await expect(form).toBeVisible();
+        await form.locator('input[name="currentPassword"]').fill("previous-secret");
+        await form.locator('input[name="newPassword"]').fill("next-secret-1234");
+        await form
+            .getByRole("button", { name: language === "en" ? "Change password and sign out" : "修改密码并退出登录" })
+            .click();
+        const result = page.locator(".vq-operation-result");
+        await expect(result).toHaveAttribute("data-result", "pending");
+        release();
+        await expect(result).toHaveAttribute("data-result", "failure");
+        await result.getByRole("button", { name: language === "en" ? "OK" : "确定", exact: true }).click();
+        await expect(form.locator('input[name="newPassword"]')).toHaveValue("next-secret-1234");
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+        expect((await table.boundingBox())?.y).toBe(before?.y);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+}
+test("provider directory opens creation in a modal and keeps rejected values", async ({ page }) => {
+    await consoleFixture(page);
+    await page.route("**/ai/providers", async (route) =>
+        route.request().method() === "POST"
+            ? route.fulfill({
+                  status: 409,
+                  json: { error: { code: "PROVIDER_REJECTED", message: "Provider rejected" } },
+              })
+            : route.fulfill({ json: { data: pageData() } }),
+    );
+    await page.goto("/workspaces?tab=ai-providers");
+    await expect(page.getByRole("table", { name: "Provider", exact: true })).toBeVisible();
+    await expect(page.getByLabel("Write-only API key")).toHaveCount(0);
+    const trigger = page.getByRole("button", { name: "New provider", exact: true });
+    await trigger.click();
+    const form = page.getByRole("dialog", { name: "New provider", exact: true });
+    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await form.getByRole("textbox", { name: "Name", exact: true }).fill("Example model");
+    await form.getByRole("textbox", { name: "Model", exact: true }).fill("example-model");
+    await form.getByLabel("Write-only API key").fill("keep-on-failure");
+    await form.getByRole("button", { name: "Save provider", exact: true }).click();
+    const result = page.locator(".vq-operation-result");
+    await expect(result).toHaveAttribute("data-result", "failure");
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await result.getByRole("button", { name: "OK", exact: true }).press("Enter");
+    await expect(form.getByLabel("Write-only API key")).toHaveValue("keep-on-failure");
+    await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    await page.clock.runFor(1);
+    await expect(trigger).toBeFocused();
+});
+
+test("provider creation and editing validate field constraints before saving", async ({ page }) => {
+    await consoleFixture(page);
+    const providerId = "33333333-3333-4333-8333-333333333333";
+    const writes: { method: string; data: Record<string, unknown> }[] = [];
+    let provider: Record<string, unknown> | undefined;
+    await page.route(new RegExp(`/ai/providers(?:/${providerId})?(?:\\?.*)?$`), (route) => {
+        const request = route.request();
+        if (request.method() === "GET") {
+            const data = new URL(request.url()).pathname.endsWith(providerId)
+                ? provider
+                : pageData(provider ? [provider] : []);
+            return route.fulfill({ json: { data } });
+        }
+        const data = request.postDataJSON() as Record<string, unknown>;
+        writes.push({ method: request.method(), data });
+        const { apiKey: _secret, ...configuration } = data;
+        provider = {
+            ...configuration,
+            id: providerId,
+            revision: writes.length,
+            keyConfigured: true,
+            budget: { estimatedUsedUsd: 0, availableUsd: 1 },
+        };
+        return route.fulfill({ json: { data: provider } });
+    });
+    await page.goto("/workspaces?tab=ai-providers");
+    await page.getByRole("button", { name: "New provider", exact: true }).click();
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    const model = page.getByRole("textbox", { name: "Model", exact: true });
+    const endpoint = page.getByRole("textbox", { name: "Base URL", exact: true });
+    const apiKey = page.getByLabel("Write-only API key");
+    const monthly = page.getByRole("spinbutton", { name: "Monthly budget USD", exact: true });
+    const tokens = page.getByRole("spinbutton", { name: "Maximum output tokens", exact: true });
+    const save = page.getByRole("button", { name: "Save provider", exact: true });
+    await save.click();
+    for (const field of [name, model, apiKey]) await expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(writes).toHaveLength(0);
+    await expect(name).toHaveCSS("border-top-color", "rgb(166, 45, 45)");
+    const nameHint = page.getByText("Use a name that identifies this configuration in the provider list.", {
+        exact: true,
+    });
+    await expect(nameHint).toHaveCSS("color", "rgb(166, 45, 45)");
+    await name.focus();
+    await expect(name).not.toHaveAttribute("aria-invalid", "true");
+    await expect(nameHint).not.toHaveCSS("color", "rgb(166, 45, 45)");
+    await name.fill("   ");
+    await model.fill("model-id");
+    await apiKey.fill("synthetic-provider-key");
+    await endpoint.fill("https://example.test/v1?query=value");
+    await monthly.fill("");
+    await tokens.fill("32.5");
+    await save.click();
+    for (const field of [name, endpoint, monthly, tokens]) await expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(writes).toHaveLength(0);
+    await name.fill("Provider fixture");
+    await endpoint.fill("http://127.0.0.1:14999/v1");
+    await monthly.fill("0");
+    await tokens.fill("32");
+    await name.press("Enter");
+    const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
+    await expect(result).toBeVisible();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+        method: "POST",
+        data: { monthlyBudgetUsd: 0, maxOutputTokens: 32, apiKey: "synthetic-provider-key" },
+    });
+    await result.getByRole("button", { name: "OK", exact: true }).click();
+    const edit = page.getByRole("dialog", { name: "Edit · Provider fixture", exact: true });
+    await expect(edit).toBeVisible();
+    await expect(apiKey).toHaveValue("");
+    await endpoint.fill("ftp://example.test/v1");
+    await tokens.fill("8193");
+    await save.click();
+    await expect(endpoint).toHaveAttribute("aria-invalid", "true");
+    await expect(tokens).toHaveAttribute("aria-invalid", "true");
+    await expect(apiKey).not.toHaveAttribute("aria-invalid", "true");
+    expect(writes).toHaveLength(1);
+    await endpoint.fill("https://example.test/v1");
+    await tokens.fill("8192");
+    await save.click();
+    await expect(result).toBeVisible();
+    expect(writes).toHaveLength(2);
+    expect(writes[1]).toMatchObject({ method: "PUT", data: { maxOutputTokens: 8192 } });
+    expect(writes[1]?.data).not.toHaveProperty("apiKey");
+});
+/**
+ * Focus restoration after form unmount may land after the user's next action; check the focus in the filter
+ * submenu and search box separately, and verify the menu exits level by level.
+ */
+test("closing a provider form preserves focus in a newly opened filter submenu and search field", async ({ page }) => {
+    await consoleFixture(page);
+    await page.goto("/workspaces?tab=ai-providers");
+    const panel = page.getByRole("tabpanel", { name: "AI providers", exact: true });
+    const create = panel.getByRole("button", { name: "New provider", exact: true });
+    const form = page.getByRole("dialog", { name: "New provider", exact: true });
+    const filter = panel.getByRole("button", { name: "Filter", exact: true });
+    await create.press("Enter");
+    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
+    await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
+    await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    await filter.press("Enter");
+    const adapter = page.getByRole("menuitem", { name: "Adapter", exact: true });
+    await adapter.press("ArrowRight");
+    const all = page.getByRole("menuitemradio", { name: "All", exact: true });
+    await expect(all).toBeFocused();
+    await page.clock.runFor(1);
+    await expect(all).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(adapter).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.clock.runFor(1);
+    await expect(filter).toBeFocused();
+
+    await create.press("Enter");
+    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(form).toHaveCount(0);
+    const search = panel.getByRole("searchbox", { name: "Search providers", exact: true });
+    await search.fill("example");
+    await page.clock.runFor(1);
+    await expect(search).toBeFocused();
+});
+
+test("administrator creation uses a centered modal and restores focus", async ({ page }) => {
+    await consoleFixture(page);
+    await page.goto("/admin/users");
+    const trigger = page.getByRole("button", { name: "Create user", exact: true });
+    await trigger.click();
+    const form = page.getByRole("dialog", { name: "Create user", exact: true });
+    await expect(form).toHaveClass(/vq-workspace-dialog/);
+    const email = form.getByRole("textbox", { name: "Email", exact: true });
+    const name = form.getByRole("textbox", { name: "Display name", exact: true });
+    const password = form.getByLabel("Initial password (at least 12 characters)");
+    await expect(email).toBeFocused();
+    await email.fill("invalid");
+    await name.fill("   ");
+    await password.pressSequentially("short");
+    await page.getByRole("button", { name: "Create user", exact: true }).last().click();
+    for (const field of [email, name, password]) {
+        await expect(field).toHaveAttribute("aria-invalid", "true");
+        await expect(field).toHaveCSS("border-top-color", "rgb(166, 45, 45)");
+    }
+    const hint = form.getByText("Other members see this name.", { exact: true });
+    await expect(hint).toHaveCSS("color", "rgb(166, 45, 45)");
+    await expect(hint).toHaveCSS("font-size", "12px");
+    await name.focus();
+    await expect(name).not.toHaveAttribute("aria-invalid");
+    await expect(hint).not.toHaveCSS("color", "rgb(166, 45, 45)");
+    await expect(page.locator(".vq-operation-result")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+});
+
+test("administrator users keep the initial row, pinned actions and backend filter reset", async ({ page }) => {
+    await consoleFixture(page, "zh");
+    const directory = { ...user, displayName: "用于验证固定边列和完整显示名称的管理员".repeat(5) };
+    const searchLabel = "搜索邮箱或显示名称";
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const requests: URLSearchParams[] = [];
+    await page.route("**/api/v1/admin/users?*", async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        requests.push(query);
+        await gate;
+        const records = query.get("q") === "absent" ? [] : [directory];
+        await route.fulfill({ json: { data: { ...pageData(records), size: Number(query.get("size")) } } });
+    });
+    await page.goto("/admin/users");
+    const table = page.getByRole("table", { name: "全部用户", exact: true });
+    const loading = table.getByRole("row").nth(1);
+    await expect(table.getByRole("columnheader")).toHaveCount(6);
+    await expect(loading.getByRole("status")).toHaveText("正在加载用户…");
+    await expect(loading).toHaveCSS("height", "48px");
+    release();
+    const row = table.getByRole("row").filter({ hasText: directory.displayName });
+    await expect(row).toHaveCSS("height", "48px");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(table.getByRole("columnheader").nth(2)).toHaveText("角色");
+    await expect(row.getByRole("cell").nth(2)).toHaveText("系统管理员");
+    await expect(table.getByRole("columnheader", { name: "启用状态", exact: true })).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "管理员权限", exact: true })).toBeVisible();
+    await expect(row.getByRole("switch", { name: `${directory.displayName}的启用状态` })).toBeChecked();
+    await expect(row.getByRole("switch", { name: `${directory.displayName}的管理员权限` })).toBeChecked();
+    await expect(table.getByRole("columnheader").first()).toHaveCSS("position", "sticky");
+    await expect(table.getByRole("columnheader").nth(1)).toHaveCSS("position", "sticky");
+    await expect(table.getByRole("columnheader").last()).toHaveCSS("position", "sticky");
+    await expect(row.getByRole("cell").last()).toHaveCSS("padding-right", "12px");
+    await page.getByRole("combobox", { name: "每页用户数" }).click();
+    await page.getByRole("option", { name: "5", exact: true }).click();
+    await expect.poll(() => requests.at(-1)?.get("size")).toBe("5");
+    const search = page.getByRole("searchbox", { name: searchLabel });
+    const filter = page.getByRole("button", { name: "筛选", exact: true });
+    await search.fill("owner");
+    await filter.click();
+    const status = page.getByRole("menuitem", { name: "账号状态", exact: true });
+    await status.hover();
+    await page.getByRole("menuitemradio", { name: "已启用", exact: true }).click();
+    await expect.poll(() => requests.at(-1)?.get("q")).toBe("owner");
+    expect(requests.at(-1)?.get("disabled")).toBe("false");
+    await page.keyboard.press("Escape");
+    await page.getByRole("menuitem", { name: "权限", exact: true }).hover();
+    await page.getByRole("menuitemradio", { name: "系统管理员", exact: true }).click();
+    await expect.poll(() => requests.at(-1)?.get("systemAdmin")).toBe("true");
+    expect(requests.at(-1)?.get("disabled")).toBe("false");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(filter).toBeFocused();
+    await page.getByRole("button", { name: "查看全部", exact: true }).click();
+    await expect(search).toHaveValue("");
+    await expect.poll(() => requests.at(-1)?.get("q")).toBeNull();
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({ page: "1", size: "5" });
+    await search.fill("absent");
+    await search.press("Enter");
+    await expect.poll(() => requests.at(-1)?.get("q")).toBe("absent");
+    const empty = table.getByRole("cell", { name: "未找到符合条件的用户", exact: true });
+    await expect(empty).toHaveAttribute("colspan", "6");
+    await expect(table.getByRole("row").nth(1)).toHaveCSS("height", "48px");
+});
+
+test("user directory displays an avatar and changes access only after server confirmation", async ({ page }) => {
+    await consoleFixture(page);
+    const target = {
+        ...user,
+        id: "77777777-7777-4777-8777-777777777777",
+        email: "member@example.com",
+        displayName: "Directory member",
+        systemAdmin: false,
+    };
+    const changes: Record<string, boolean>[] = [];
+    let rejectAdminChange = false;
+    await page.route("**/api/v1/admin/users?*", (route) => route.fulfill({ json: { data: pageData([user, target]) } }));
+    await page.route(`**/api/v1/admin/users/${target.id}`, (route) => {
+        expect(route.request().method()).toBe("PATCH");
+        const change = route.request().postDataJSON();
+        changes.push(change);
+        if (rejectAdminChange)
+            return route.fulfill({
+                status: 409,
+                json: { code: "LAST_ADMIN", message: "Create another enabled system administrator first" },
+            });
+        Object.assign(target, change);
+        return route.fulfill({ json: { data: target } });
+    });
+    await page.goto("/admin/users");
+    await expect(page.getByRole("heading", { name: "Users" })).toHaveClass(/vq-visually-hidden/);
+    await expect(page.getByRole("button", { name: "Create user", exact: true }).locator("svg")).toBeVisible();
+    const directorySurface = page.getByRole("form", { name: "User list filters" });
+    const assertSurface = async () => {
+        await expect(directorySurface).toHaveCSS("padding", "0px");
+        await expect(directorySurface).toHaveCSS("border-top-width", "0px");
+        await expect(directorySurface).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    };
+    await assertSurface();
+    const self = page.getByRole("row").filter({ hasText: user.displayName });
+    await expect(self.getByRole("switch", { name: "Enabled for Owner" })).toBeDisabled();
+    await expect(self.getByRole("switch", { name: "Administrator permission for Owner" })).toBeDisabled();
+    await expect(self.getByRole("button", { name: "Reset link", exact: true })).toBeDisabled();
+    await expect(self.getByRole("button", { name: "Revoke sessions", exact: true })).toBeDisabled();
+    const row = page.getByRole("row").filter({ hasText: target.displayName });
+    const identity = row.getByRole("cell").nth(1);
+    await expect(identity.locator(".vq-avatar")).toHaveCSS("border-radius", "50%");
+    await expect(identity).not.toContainText(target.email);
+    await identity.getByText(target.displayName, { exact: true }).hover();
+    await expect(page.getByRole("tooltip")).toHaveText(target.id);
+
+    const enabled = row.getByRole("switch", { name: `Enabled for ${target.displayName}` });
+    const admin = row.getByRole("switch", { name: `Administrator permission for ${target.displayName}` });
+    const role = row.getByRole("cell").nth(2);
+    await expect(enabled).toBeChecked();
+    await expect(admin).not.toBeChecked();
+    await expect(role).toHaveText("Standard user");
+    await expect(enabled).toHaveCSS("width", "44px");
+    await expect(enabled).toHaveCSS("height", "20px");
+    const assertSwitchColors = async () => {
+        const color = (switchElement: Element) => getComputedStyle(switchElement).backgroundColor;
+        const on = await enabled.evaluate(color);
+        const off = await admin.evaluate(color);
+        expect(on).not.toBe("rgba(0, 0, 0, 0)");
+        expect(off).not.toBe("rgba(0, 0, 0, 0)");
+        expect(on).not.toBe(off);
+    };
+    await assertSwitchColors();
+    const result = page.locator(".vq-operation-result");
+    const acknowledge = async (message: string) => {
+        await expect(result).toContainText(message);
+        await result.getByRole("button", { name: "OK" }).click();
+    };
+    const askForChange = async (control: typeof enabled, title: string) => {
+        const button = await control.elementHandle();
+        const previousState = await button.getAttribute("aria-checked");
+        const writes = changes.length;
+        await control.click();
+        const dialog = page.getByRole("dialog", { name: title, exact: true });
+        await expect(dialog).toContainText(target.displayName);
+        expect(await button.getAttribute("aria-checked")).toBe(previousState);
+        expect(changes).toHaveLength(writes);
+        return dialog;
+    };
+    const confirm = async (control: typeof enabled, title: string) => {
+        const dialog = await askForChange(control, title);
+        await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
+    };
+    const cancel = async (control: typeof enabled, title: string) => {
+        const dialog = await askForChange(control, title);
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(control).toBeFocused();
+    };
+    await cancel(enabled, "Disable user");
+    await confirm(enabled, "Disable user");
+    await acknowledge("User disabled");
+    await expect(enabled).not.toBeChecked();
+    await expect(row.getByRole("button", { name: "Reset link" })).toBeDisabled();
+    await confirm(enabled, "Enable user");
+    await acknowledge("User enabled");
+    await expect(enabled).toBeChecked();
+    await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+    await assertSurface();
+    await assertSwitchColors();
+    await cancel(admin, "Grant administrator permission");
+    await confirm(admin, "Grant administrator permission");
+    await acknowledge("System administrator permission granted");
+    await expect(admin).toBeChecked();
+    await expect(role).toHaveText("System administrator");
+    rejectAdminChange = true;
+    await confirm(admin, "Remove administrator permission");
+    await acknowledge("Create another enabled system administrator first");
+    await expect(admin).toBeChecked();
+    await expect(role).toHaveText("System administrator");
+    rejectAdminChange = false;
+    await confirm(admin, "Remove administrator permission");
+    await acknowledge("System administrator permission removed");
+    await expect(admin).not.toBeChecked();
+    await expect(role).toHaveText("Standard user");
+    expect(changes).toEqual([
+        { disabled: true },
+        { disabled: false },
+        { systemAdmin: true },
+        { systemAdmin: false },
+        { systemAdmin: false },
+    ]);
+});
+
+test("administrator audit keeps the table during loading and clears backend filters", async ({ page }) => {
+    await consoleFixture(page);
+    const audit = {
+        id: "44444444-4444-4444-8444-444444444444",
+        createdAt: "2026-01-01T00:00:00Z",
+        action: "workspace.role_policy_updated",
+        actorId: user.id,
+        actorName: user.displayName,
+        targetId: workspace.id,
+        targetLabel: workspace.key,
+        workspaceId: workspace.id,
+        workspaceName: workspace.name,
+        source: "domain",
+        outcome: "success",
+    };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const requests: URLSearchParams[] = [];
+    const optionRequests: URLSearchParams[] = [];
+    await page.route("**/api/v1/admin/audit/options?*", (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        optionRequests.push(params);
+        const option =
+            params.get("field") === "workspace"
+                ? { id: workspace.id, name: workspace.name }
+                : { id: user.id, name: user.displayName };
+        const term = params.get("q")?.toLowerCase() ?? "";
+        const matches = option.name.toLowerCase().includes(term) || option.id === term;
+        return route.fulfill({ json: { data: pageData(matches ? [option] : []) } });
+    });
+    await page.route("**/api/v1/admin/audit?*", async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        requests.push(query);
+        await gate;
+        const records = query.get("q") === "no match" ? [] : [audit];
+        const counts = records.length ? (query.has("actorId") ? [0, 3, 6] : [8, 14, 2]) : [0, 0, 0];
+        const daily = counts.map((count, index) => ({ date: `2026-01-0${index + 1}`, count }));
+        await route.fulfill({ json: { data: { ...pageData(records), size: Number(query.get("size")), daily } } });
+    });
+    await page.goto("/admin/audit");
+    const table = page.getByRole("table", { name: "Operation audit", exact: true });
+    const loading = table.getByRole("row").nth(1);
+    await expect(page.getByRole("heading", { name: "Operation audit", level: 1 })).toHaveCSS(
+        "clip",
+        "rect(0px, 0px, 0px, 0px)",
+    );
+    await expect(table.getByRole("columnheader")).toHaveText([
+        "#",
+        "Workspace",
+        "Operation",
+        "Actor",
+        "Target",
+        "Source",
+        "Outcome",
+        "Time",
+    ]);
+    await expect(loading.getByRole("status")).toHaveText("Loading VeriQ…");
+    await expect(loading).toHaveCSS("height", "48px");
+    release();
+    await expect(table.getByRole("cell", { name: "Succeeded" })).toBeVisible();
+    const chart = page.getByRole("region", { name: "Audit activity by day", exact: true });
+    const area = chart.locator(".recharts-area-area");
+    await expect(area).toBeVisible();
+    const row = table.getByRole("row").nth(1);
+    for (const [index, name, code] of [
+        [1, workspace.name, workspace.id],
+        [3, user.displayName, user.id],
+        [4, workspace.key, workspace.id],
+    ] as const) {
+        const cell = row.getByRole("cell").nth(index);
+        await expect(cell).toHaveText(name);
+        await cell.getByText(name, { exact: true }).hover();
+        await expect(page.getByRole("tooltip")).toHaveText(code);
+    }
+    await row.getByRole("cell").first().hover();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Download", exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const moved = await table.evaluate((element) => {
+        const [first, second, middle] = element.querySelectorAll("th");
+        const last = element.querySelector("th:last-child");
+        const scroll = element.parentElement;
+        if (!scroll || !first || !second || !middle || !last) throw new Error("Expected the complete audit table");
+        scroll.style.maxInlineSize = "32rem";
+        scroll.scrollLeft = 0;
+        const cells = [first, second, middle, last];
+        const start = cells.map((item) => item.getBoundingClientRect().left);
+        scroll.scrollLeft = scroll.scrollWidth;
+        const end = cells.map((item) => item.getBoundingClientRect().left);
+        scroll.style.removeProperty("max-inline-size");
+        scroll.scrollLeft = 0;
+        return end.map((value, index) => Math.round(value - start[index]));
+    });
+    expect(moved[0]).toBe(0);
+    expect(moved[1]).toBe(0);
+    expect(moved[2]).toBeLessThan(0);
+    expect(moved[3]).toBeLessThan(0);
+
+    await expect(chart.locator(".recharts-responsive-container")).toHaveCSS("height", "200px");
+    await expect(page.getByText("Daily counts", { exact: true })).toHaveCount(0);
+    const [chartBox, tableBox] = await Promise.all([chart.boundingBox(), table.boundingBox()]);
+    if (!chartBox || !tableBox) throw new Error("Expected visible chart and audit table");
+    expect(chartBox.y + chartBox.height).toBeLessThan(tableBox.y);
+    const initialArea = await area.getAttribute("d");
+    if (!initialArea) throw new Error("Expected a gradient area for the initial results");
+    const filter = page.getByRole("button", { name: "Filter", exact: true });
+    await filter.click();
+    const dialog = page.getByRole("dialog", { name: "Filter audit records", exact: true });
+    await expect(dialog).toBeVisible();
+    const workspaceFilter = dialog.getByRole("combobox", { name: "Select Workspace", exact: true });
+    const actor = dialog.getByRole("combobox", { name: "Select audit actor", exact: true });
+    const source = dialog.getByRole("combobox", { name: "Source", exact: true });
+    const outcome = dialog.getByRole("combobox", { name: "Outcome", exact: true });
+    const startCalendar = dialog.getByRole("button", { name: /^Select start date/u });
+    const endCalendar = dialog.getByRole("button", { name: /^Select end date/u });
+    const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+    const apply = dialog.getByRole("button", { name: "Apply filters", exact: true });
+    const dates = dialog.locator(".vq-audit-date-control");
+    const [workspaceBox, actorBox, startBox, endBox, calendarBox, sourceBox, outcomeBox, cancelBox, applyBox] =
+        await Promise.all(
+            [
+                workspaceFilter.locator(".."),
+                actor.locator(".."),
+                dates.first(),
+                dates.last(),
+                endCalendar,
+                source,
+                outcome,
+                cancel,
+                apply,
+            ].map((control) => control.boundingBox()),
+        );
+    if (
+        !workspaceBox ||
+        !actorBox ||
+        !startBox ||
+        !endBox ||
+        !calendarBox ||
+        !sourceBox ||
+        !outcomeBox ||
+        !cancelBox ||
+        !applyBox
+    ) {
+        throw new Error("Expected the complete audit filter layout");
+    }
+    expect(actorBox.y).toBeCloseTo(workspaceBox.y, 0);
+    expect(startBox.y).toBeGreaterThanOrEqual(workspaceBox.y + workspaceBox.height);
+    expect(endBox.y).toBeCloseTo(startBox.y, 0);
+    expect(calendarBox.y + calendarBox.height / 2).toBeCloseTo(startBox.y + startBox.height / 2, 0);
+    expect(outcomeBox.y).toBeCloseTo(sourceBox.y, 0);
+    expect(sourceBox.y).toBeGreaterThanOrEqual(startBox.y + startBox.height);
+    expect(cancelBox.y).toBeCloseTo(applyBox.y, 0);
+    expect(applyBox.y).toBeGreaterThanOrEqual(sourceBox.y + sourceBox.height);
+    expect(startBox.x).toBeCloseTo(workspaceBox.x, 0);
+    expect(sourceBox.x).toBeCloseTo(workspaceBox.x, 0);
+    expect(endBox.x).toBeCloseTo(actorBox.x, 0);
+    expect(outcomeBox.x).toBeCloseTo(actorBox.x, 0);
+    expect(endBox.x + endBox.width).toBeCloseTo(actorBox.x + actorBox.width, 0);
+    expect(outcomeBox.x + outcomeBox.width).toBeCloseTo(actorBox.x + actorBox.width, 0);
+    expect(calendarBox.x + calendarBox.width).toBeLessThanOrEqual(endBox.x + endBox.width);
+    expect(applyBox.x + applyBox.width).toBeCloseTo(outcomeBox.x + outcomeBox.width, 0);
+    for (const box of [workspaceBox, actorBox, sourceBox, outcomeBox]) expect(box.width).toBeGreaterThan(230);
+    expect(startBox.width).toBeGreaterThan(210);
+    expect(endBox.width).toBeCloseTo(startBox.width, 0);
+    await workspaceFilter.fill("Example");
+    await dialog.getByRole("option", { name: workspace.name, exact: true }).click();
+    await actor.fill(user.displayName);
+    await dialog.getByRole("option", { name: user.displayName, exact: true }).click();
+    expect(optionRequests.some((params) => params.get("q") === "Example")).toBe(true);
+    expect(
+        optionRequests.some(
+            (params) => params.get("q") === user.displayName && params.get("workspaceId") === workspace.id,
+        ),
+    ).toBe(true);
+    await source.click();
+    await page.getByRole("option", { name: "Business operation", exact: true }).click();
+    await outcome.click();
+    await page.getByRole("option", { name: "Succeeded", exact: true }).click();
+    await expect(startCalendar.locator("svg")).toBeVisible();
+    await expect(endCalendar.locator("svg")).toBeVisible();
+    const datePopup = page.locator(".vq-audit-calendar");
+    const today = datePopup.locator("[data-today]");
+    const monthDays = datePopup.locator(".react-aria-CalendarCell:not([data-outside-month])");
+    await startCalendar.click();
+    await expect(today).toHaveCSS("height", "24px");
+    await today.click();
+    await expect(datePopup).toHaveCount(0);
+    await endCalendar.click();
+    await today.click();
+    const requestCount = requests.length;
+    const normalBorder = await dates.first().evaluate((field) => getComputedStyle(field).borderTopColor);
+    const errorBorder = "rgb(166, 45, 45)";
+    await apply.click();
+    await expect(dialog).toBeVisible();
+    await expect(dates.first()).toHaveCSS("border-top-color", errorBorder);
+    await expect(dates.last()).toHaveCSS("border-top-color", errorBorder);
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    expect(requests).toHaveLength(requestCount);
+
+    await endCalendar.click();
+    await expect(dates.last()).toHaveCSS("border-top-color", normalBorder);
+    await datePopup.getByRole("button", { name: "Previous month" }).click();
+    await monthDays.last().click();
+    await apply.click();
+    await expect(dates.first()).toHaveCSS("border-top-color", errorBorder);
+    await expect(dates.last()).toHaveCSS("border-top-color", errorBorder);
+    expect(requests).toHaveLength(requestCount);
+
+    await endCalendar.click();
+    await datePopup.getByRole("button", { name: "Next month" }).click();
+    await datePopup.getByRole("button", { name: "Next month" }).click();
+    await monthDays.first().click();
+    const clearDates = dialog.getByRole("button", { name: "Clear dates", exact: true });
+    await expect(clearDates).toBeVisible();
+    const [clearDatesBox, applyWithDatesBox] = await Promise.all([clearDates.boundingBox(), apply.boundingBox()]);
+    if (!clearDatesBox || !applyWithDatesBox) throw new Error("Expected the audit filter action row");
+    expect(clearDatesBox.y).toBeCloseTo(applyWithDatesBox.y, 0);
+    expect((await dates.first().boundingBox())?.width).toBeCloseTo(startBox.width, 0);
+    expect(requests.at(-1)?.has("source")).toBe(false);
+    await expect(area).toHaveAttribute("d", initialArea);
+    await apply.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(filter).toBeFocused();
+    await expect.poll(() => requests.at(-1)?.get("actorId")).toBe(user.id);
+    expect(requests.at(-1)?.get("workspaceId")).toBe(workspace.id);
+    expect(requests.at(-1)?.get("source")).toBe("domain");
+    expect(requests.at(-1)?.get("outcome")).toBe("success");
+    expect(requests.at(-1)?.has("from")).toBe(true);
+    expect(requests.at(-1)?.has("to")).toBe(true);
+    await expect(area).not.toHaveAttribute("d", initialArea);
+    const filteredArea = await area.getAttribute("d");
+    if (!filteredArea) throw new Error("Expected a gradient area for the filtered results");
+    await filter.click();
+    await expect(actor).toHaveValue(user.displayName);
+    await source.click();
+    await page.getByRole("option", { name: "Web session", exact: true }).click();
+    await cancel.click();
+    await expect(dialog).toHaveCount(0);
+    expect(requests.at(-1)?.get("source")).toBe("domain");
+    const search = page.getByRole("searchbox", { name: "Search audit operations" });
+    await search.fill("no match");
+    await expect(table.getByRole("cell", { name: "No matching audit entries" })).toBeVisible();
+    await expect(chart).toBeVisible();
+    await expect(area).toBeAttached();
+    await expect(area).not.toHaveAttribute("d", filteredArea);
+    expect(requests.at(-1)?.get("q")).toBe("no match");
+    expect(requests.at(-1)?.get("actorId")).toBe(user.id);
+    await expect(table.getByRole("row").nth(1)).toHaveCSS("height", "48px");
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect(search).toHaveValue("");
+    await expect(table.getByRole("cell", { name: "Succeeded" })).toBeVisible();
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({ page: "1", size: "25" });
+    await expect(area).toHaveAttribute("d", initialArea);
+    await page.evaluate(async () => {
+        const modulePath = "/src/i18n/locale.ts";
+        const { appI18n } = await import(/* @vite-ignore */ modulePath);
+        await appI18n.changeLanguage("zh");
+    });
+    const localized = page.getByRole("table", { name: "操作审计", exact: true });
+    await expect(localized.getByRole("columnheader")).toHaveText([
+        "#",
+        "工作区",
+        "创建或轮换",
+        "操作人",
+        "目标",
+        "来源",
+        "结果",
+        "时间",
+    ]);
+    await expect(localized.getByRole("cell", { name: "成功" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "查看全部", exact: true })).toBeVisible();
+
+    await page.route(`**/api/v1/workspaces/${workspace.id}/audit?*`, (route) =>
+        route.fulfill({
+            json: { data: { ...pageData([{ ...audit, targetId: "legacy-reference", targetLabel: null }]), daily: [] } },
+        }),
+    );
+    await page.goto(`/reports/audit?workspaceId=${workspace.id}`);
+    const scoped = page.getByRole("table", { name: "Operation audit", exact: true });
+    const scopedRow = scoped.getByRole("row").nth(1);
+    await expect(scopedRow.getByRole("cell").nth(1)).toHaveText(workspace.name);
+    await expect(scopedRow.getByRole("cell").nth(4)).toHaveText("legacy-reference");
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    const fixedWorkspace = page
+        .getByRole("dialog", { name: "Filter audit records" })
+        .getByRole("combobox", { name: "Select Workspace", exact: true });
+    await expect(fixedWorkspace).toBeDisabled();
+    await expect(fixedWorkspace).toHaveValue(workspace.name);
+});
+test("viewer sees provider directory without write controls", async ({ page }) => {
+    await consoleFixture(page, "en", "VIEWER");
+    await page.goto("/workspaces?tab=ai-providers");
+    await expect(page.getByRole("table", { name: "Provider", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New provider", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Provider configuration is read-only.", { exact: true })).toBeVisible();
+});
+
+test("native sign-in constraints highlight the existing hints without submitting", async ({ page }) => {
+    await consoleFixture(page);
+    await page.route("**/api/v1/account", (route) => route.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } }));
+    let attempts = 0;
+    await page.route("**/api/v1/auth/login", (route) => {
+        attempts++;
+        return route.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } });
+    });
+    await page.goto("/login");
+    const email = page.getByRole("textbox", { name: "Email", exact: true });
+    const password = page.getByLabel("Password");
+    const submit = page.getByRole("button", { name: "Sign in", exact: true });
+    const hint = page.getByText("Enter the email address used to sign in to VeriQ.", { exact: true });
+    await email.focus();
+    const focusColor = await email.evaluate((input) => getComputedStyle(input).borderTopColor);
+    await submit.click();
+    await expect(email).toHaveAttribute("aria-invalid", "true");
+    await expect(password).toHaveAttribute("aria-invalid", "true");
+    await expect(email).toHaveCSS("border-top-color", "rgb(166, 45, 45)");
+    await expect(hint).toHaveCSS("color", "rgb(166, 45, 45)");
+    await email.focus();
+    await expect(email).toHaveCSS("border-top-color", focusColor);
+    await expect(hint).not.toHaveCSS("color", "rgb(166, 45, 45)");
+    await expect(password).toHaveAttribute("aria-invalid", "true");
+    await email.fill("invalid-email");
+    await password.fill("synthetic-password");
+    await submit.click();
+    await expect(email).toHaveAttribute("aria-invalid", "true");
+    await expect(email).toHaveAccessibleDescription("Enter the email address used to sign in to VeriQ.");
+    expect(attempts).toBe(0);
+    await email.fill("owner@example.com");
+    await submit.click();
+    await expect.poll(() => attempts).toBe(1);
+});
+
+test("catalog creation marks custom format errors in the original hints", async ({ page }) => {
+    await consoleFixture(page);
+    await page.goto(`/resources/element-catalogs?workspaceId=${workspace.id}`);
+    await page.getByRole("button", { name: "New element catalog", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New element catalog", exact: true });
+    const key = dialog.getByRole("textbox", { name: "Key", exact: true });
+    const name = dialog.getByRole("textbox", { name: "Name", exact: true });
+    const hints = dialog.locator(".vq-field-hint");
+    await expect(key).toBeVisible();
+    const originalHints = await hints.allTextContents();
+    await key.fill("not a resource key");
+    await name.fill("   ");
+    await dialog.getByRole("button", { name: "Create resource", exact: true }).click();
+    await expect(key).toHaveAttribute("aria-invalid", "true");
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+    await expect(hints).toHaveText(originalHints);
+    await expect(page.getByRole("dialog")).toHaveCount(1);
+    await key.focus();
+    await expect(key).not.toHaveAttribute("aria-invalid", "true");
+    await expect(name).toHaveAttribute("aria-invalid", "true");
+});
+
+for (const locale of ["en", "zh"]) {
+    test(`credential fields show localized inline validation (${locale})`, async ({ page }) => {
+        const en = locale === "en";
+        await consoleFixture(page, locale);
+        const posts: unknown[] = [];
+        await page.route(`**/workspaces/${workspace.id}/credentials`, async (route) => {
+            if (route.request().method() !== "POST") return route.fallback();
+            posts.push(route.request().postDataJSON());
+            return route.fulfill({ json: { data: { versionId: "33333333-3333-4333-8333-333333333333" } } });
+        });
+        await page.goto(`/workspaces?tab=auth-credentials&workspaceId=${workspace.id}`);
+        await page.getByRole("tab", { name: en ? "Credential versions" : "凭证固定版本", exact: true }).click();
+        const ref = page.getByRole("textbox", { name: en ? "Secret ref" : "引用 Key", exact: true });
+        const identities = page.getByRole("textbox", { name: en ? "Allowed identities" : "允许身份", exact: true });
+        const token = page.getByLabel(en ? "Bearer token" : "Bearer 令牌");
+        const save = page.getByRole("button", { name: en ? "Save credential version" : "保存凭证新版本", exact: true });
+        const hints = page.locator("form").filter({ has: save }).locator(".vq-field-hint");
+        await expect(hints.first()).toBeVisible();
+        const originalHints = await hints.allTextContents();
+        const errorColor = "rgb(166, 45, 45)";
+        await token.focus();
+        const focusColor = await token.evaluate((input) => getComputedStyle(input).borderTopColor);
+        await save.click();
+        for (const field of [ref, identities, token]) {
+            await expect(field).toHaveAttribute("aria-invalid", "true");
+            await expect(field).toHaveCSS("border-top-color", errorColor);
+        }
+        await expect(ref).toHaveAccessibleDescription(en ? /^Start with an ASCII letter/ : /^以英文字母/);
+        await expect(identities).toHaveAccessibleDescription(en ? /^Separate identity IDs/ : /^多个身份 ID/);
+        await expect(token).toHaveAccessibleDescription(
+            en ? /^Enter your actual test token/ : /^填写实际使用的测试令牌/,
+        );
+        await expect(hints).toHaveText(originalHints);
+        const tokenHint = page.getByText(en ? /Enter your actual test token/ : /填写实际使用的测试令牌/);
+        await expect(tokenHint).toHaveCSS("color", errorColor);
+        await token.focus();
+        await expect(token).not.toHaveAttribute("aria-invalid", "true");
+        await expect(token).toHaveCSS("border-top-color", focusColor);
+        await expect(tokenHint).not.toHaveCSS("color", errorColor);
+        await expect(identities).toHaveAttribute("aria-invalid", "true");
+        await token.fill("synthetic-test-token");
+        await ref.fill("9invalid key");
+        await identities.fill(", ,");
+        await save.click();
+        for (const field of [ref, identities]) {
+            await expect(field).toHaveAttribute("aria-invalid", "true");
+            await expect(field).toHaveCSS("border-top-color", errorColor);
+        }
+        await expect(hints).toHaveText(originalHints);
+        expect(posts).toHaveLength(0);
+        await expect(token).toHaveValue("synthetic-test-token");
+
+        const kind = page.getByRole("combobox", { name: en ? "Credential type" : "凭证类型", exact: true });
+        await kind.click();
+        await page.getByRole("option", { name: "HTTP_SESSION", exact: true }).click();
+        const username = page.getByRole("textbox", { name: en ? "Username" : "用户名", exact: true });
+        const password = page.getByLabel(en ? "Password" : "密码");
+        await ref.fill("browser_credential");
+        await identities.fill(" reader, , auditor ");
+        await save.click();
+        await expect(username).toHaveAttribute("aria-invalid", "true");
+        await expect(password).toHaveAttribute("aria-invalid", "true");
+        await expect(username).toHaveAccessibleDescription(en ? /^Enter the username/ : /^填写实际测试账号的用户名/);
+        await expect(password).toHaveAccessibleDescription(en ? /^Enter the password/ : /^填写实际测试账号的密码/);
+        expect(posts).toHaveLength(0);
+        await username.fill("demo-user");
+        await password.fill("synthetic-test-password");
+        await save.click();
+        await expect(page.getByRole("dialog", { name: en ? "Operation succeeded" : "操作成功" })).toBeVisible();
+        expect(posts).toEqual([
+            {
+                secretRef: "browser_credential",
+                allowedIdentityIds: ["reader", "auditor"],
+                value: { username: "demo-user", password: "synthetic-test-password" },
+            },
+        ]);
+        await expect(password).toHaveValue("");
+    });
+}
+
+test("notification filters submit backend conditions and see all clears the query", async ({ page }) => {
+    await consoleFixture(page);
+    const queries: URL[] = [];
+    await page.route("**/api/v1/notifications?*", async (route) => {
+        queries.push(new URL(route.request().url()));
+        await route.fulfill({ json: { data: { ...pageData(), unreadCount: 0, readThrough: "2026-01-01T00:00:00Z" } } });
+    });
+    await page.goto("/notifications");
+    await expect(page.getByRole("table", { name: "Notifications", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Filter notifications", exact: true }).hover();
+    await page.getByRole("menuitemradio", { name: "Unread notifications", exact: true }).click();
+    await expect
+        .poll(() =>
+            queries.some((url) => url.searchParams.get("unread") === "true" && url.searchParams.get("page") === "1"),
+        )
+        .toBe(true);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "All", exact: true }).click();
+    await expect.poll(() => queries.at(-1)?.searchParams.has("unread")).toBe(false);
+    await expect(page.getByText("No notifications yet", { exact: true })).toBeVisible();
+});
+test("AI history uses localized business values and All refreshes the list", async ({ page }) => {
+    await consoleFixture(page, "zh");
+    const generation = {
+        id: "generation",
+        purpose: "CASE_DRAFT",
+        status: "SUCCEEDED",
+        createdAt: "2026-01-01T00:00:00Z",
+        costState: "UNKNOWN",
+    };
+    await page.route("**/ai/generations?*", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        return route.fulfill({ json: { data: pageData(params.has("q") ? [] : [generation]) } });
+    });
+    await page.route("**/ai/generations/generation", async (route) =>
+        route.fulfill({ json: { data: { ...generation, diagnostics: [{ message: "example" }] } } }),
+    );
+    await page.goto("/ai/history");
+    const history = page.getByRole("region", { name: "调用历史", exact: true });
+    await expect(history.getByRole("heading", { name: "调用历史", exact: true })).toHaveCount(0);
+    await expect(history.getByRole("button", { name: "刷新", exact: true })).toHaveCount(0);
+    const table = history.getByRole("table", { name: "调用历史", exact: true });
+    await expect(table.getByRole("cell", { name: "用例草稿", exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "已完成", exact: true })).toBeVisible();
+    const row = await table
+        .getByRole("row")
+        .nth(1)
+        .evaluate((element) => ({
+            actual: element.getBoundingClientRect().height,
+            standard: Number.parseFloat(getComputedStyle(element).getPropertyValue("--vq-table-row-height")),
+        }));
+    expect(row.actual).toBeCloseTo(row.standard, 0);
+    const view = table.getByRole("button", { name: "查看", exact: true });
+    await expect(view.locator("svg")).toBeVisible();
+    await view.click();
+    const details = page.getByRole("dialog", { name: "建议输出 · 已完成" });
+    const diagnostics = details.getByRole("heading", { name: "诊断", exact: true });
+    await expect(diagnostics).toBeVisible();
+    await expect(diagnostics.locator("..").locator(".view-lines")).toContainText("example");
+    await expect(details.getByRole("heading", { name: "原草稿", exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const dialogLayout = await details.locator(".vq-sheet-body").evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { left: style.paddingLeft, right: style.paddingRight, gutter: style.scrollbarGutter };
+    });
+    expect(dialogLayout.left).toBe(dialogLayout.right);
+    expect(dialogLayout.gutter).toBe("stable both-edges");
+    await page.keyboard.press("Escape");
+    await expect(view).toBeFocused();
+
+    const search = history.getByRole("searchbox");
+    await search.fill("absent");
+    await expect(table.getByRole("cell", { name: "已完成", exact: true })).toHaveCount(0);
+    for (const status of ["FAILED", "REVIEWED"]) {
+        generation.status = status;
+        const fresh = page.waitForResponse((response) => {
+            const { pathname, searchParams } = new URL(response.url());
+            return pathname.endsWith("/ai/generations") && searchParams.get("page") === "1" && !searchParams.has("q");
+        });
+        await history.getByRole("button", { name: "查看全部", exact: true }).click();
+        expect((await fresh).status()).toBe(200);
+        await expect(search).toHaveValue("");
+        await expect(
+            table.getByRole("cell", { name: status === "FAILED" ? "失败" : "已审核", exact: true }),
+        ).toBeVisible();
+    }
+});
+
+for (const [language, theme] of [
+    ["en", "light"],
+    ["zh", "dark"],
+] as const) {
+    test(`AI generation and analysis groups the request and context at the supported Web width (${language}, ${theme})`, async ({
+        page,
+    }) => {
+        const zh = language === "zh";
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await consoleFixture(page, language);
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
+        const providerId = "33333333-3333-4333-8333-333333333333";
+        const catalogVersion = "44444444-4444-4444-8444-444444444444";
+        const extraCatalogVersion = "99999999-9999-4999-8999-999999999999";
+        const existingCase = "55555555-5555-4555-8555-555555555555";
+        await page.route("**/ai/providers?*", (route) =>
+            route.fulfill({ json: { data: pageData([{ id: providerId, name: "Model", enabled: true }]) } }),
+        );
+        const datasetVersion = "66666666-6666-4666-8666-666666666666";
+        const runId = "77777777-7777-4777-8777-777777777777";
+        const caseRow = { id: existingCase, key: "case-b", name: "Case B", kind: "CASE", status: "PUBLISHED" };
+        const run = { id: runId, outcome: "FAILED", state: "FINISHED", createdAt: "2026-12-06T00:00:00Z" };
+        const caseSearches: string[] = [];
+        const runSearches: string[] = [];
+        const versionSearches: string[] = [];
+        const requirement = "Local requirement\nExercise the search path\nExpect one result";
+        await page.route("**/resource-version-options?*", (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            expect(params.get("excludeArchived")).toBe("true");
+            expect(params.get("size")).toBe("20");
+            const kind = params.get("kind");
+            expect(["ELEMENT_CATALOG", "DATASET", "FIXTURE", "FLOW", "ASSERTION"]).toContain(kind);
+            versionSearches.push(params.get("q") ?? "");
+            const page = Number(params.get("page"));
+            const rows =
+                kind === "ELEMENT_CATALOG" && page === 1
+                    ? [
+                          { id: catalogVersion, resourceName: "Search catalog", kind, versionNo: 2 },
+                          { id: extraCatalogVersion, resourceName: "Search extra", kind, versionNo: 7 },
+                      ]
+                    : kind === "DATASET" && page === 2
+                      ? [{ id: datasetVersion, resourceName: "Search data", kind, versionNo: 3 }]
+                      : [];
+            return route.fulfill({ json: { data: { ...pageData(rows), totalPages: kind === "DATASET" ? 2 : 1 } } });
+        });
+        await page.route("**/resources?*", (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            expect(params.get("kind")).toBe("CASE");
+            expect(params.get("excludeStatus")).toBe("ARCHIVED");
+            caseSearches.push(params.get("q") ?? "");
+            return route.fulfill({ json: { data: pageData(params.get("q") === "case-b" ? [caseRow] : []) } });
+        });
+        await page.route(`**/resources/${existingCase}`, (route) => route.fulfill({ json: { data: caseRow } }));
+        await page.route("**/runs?*", (route) => {
+            const params = new URL(route.request().url()).searchParams;
+            runSearches.push(params.get("q") ?? "");
+            return route.fulfill({ json: { data: pageData(params.get("q") === runId ? [run] : []) } });
+        });
+        await page.route(`**/runs/${runId}`, (route) => route.fulfill({ json: { data: run } }));
+        let previewBody: unknown;
+        await page.route("**/ai/context", (route) => {
+            previewBody = route.request().postDataJSON();
+            return route.fulfill({
+                json: {
+                    data: {
+                        contextHash: "synthetic",
+                        context: {
+                            requirement,
+                            examples: Array.from({ length: 60 }, (_, index) => `Example ${index}`),
+                        },
+                        provenance: [{ versionId: datasetVersion, kind: "DATASET" }],
+                        inputTokenBound: 200,
+                        reservedUsd: 0.0003,
+                    },
+                },
+            });
+        });
+        await page.route("**/ai/generations", (route) =>
+            route.fulfill({
+                status: 201,
+                json: {
+                    data: {
+                        id: "44444444-4444-4444-8444-444444444445",
+                        purpose: "CASE_DRAFT",
+                        status: "SUCCEEDED",
+                        resourceId: existingCase,
+                        revision: 2,
+                        original: { document: { title: "Current case" } },
+                        output: { document: { title: "Proposed case" } },
+                    },
+                },
+            }),
+        );
+        await page.goto("/ai/generation-analysis");
+        const basics = page.getByRole("group", { name: zh ? "本次请求" : "Request basics" });
+        const references = page.getByRole("group", { name: zh ? "参考资料" : "Reference material" });
+        const provider = basics.getByRole("combobox", { name: "Provider" });
+        const purpose = basics.getByRole("combobox", { name: zh ? "用途" : "Purpose" });
+        const prompt = basics.getByRole("textbox", {
+            name: zh ? "需求 / 预期结果依据" : "Requirement / expected-result basis",
+        });
+        const preview = page.getByRole("button", {
+            name: zh ? "预览所选上下文与预算" : "Review selected context and estimate",
+        });
+        const resourceLink = page.getByRole("link", { name: zh ? "管理 AI 提供方" : "Manage AI providers" });
+        await expect(resourceLink).toHaveAttribute("href", `/workspaces?workspaceId=${workspace.id}&tab=ai-providers`);
+        await expect(provider).toContainText("Model");
+        await expect(purpose).toBeVisible();
+        await expect(provider).toHaveCSS("height", "36px");
+        await expect(provider).toHaveCSS("font-size", "12px");
+        expect((await prompt.boundingBox())?.height).toBeGreaterThanOrEqual(96);
+        await expect(prompt).toHaveAttribute("rows", "5");
+        await expect(prompt).toHaveCSS("resize", "vertical");
+        await expect(prompt).toHaveCSS("padding-left", "5px");
+        await expect(basics.getByText(zh ? "本次请求" : "Request basics", { exact: true })).toHaveCount(0);
+        await expect(references.getByText(zh ? "参考资料" : "Reference material", { exact: true })).toHaveCount(0);
+        await expect(
+            references.getByText(zh ? /只发送经审核的非敏感材料/ : /Only send reviewed nonsecret material/),
+        ).toHaveCount(0);
+        for (const container of [basics.locator(".."), basics, references]) {
+            await expect(container).toHaveCSS("border-top-width", "0px");
+            await expect(container).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+            await expect(container).toHaveCSS("padding-left", "0px");
+        }
+        const [providerBounds, purposeBounds, promptBounds, previewBounds] = await Promise.all(
+            [provider, purpose, prompt, preview].map((locator) =>
+                locator.evaluate((element) => {
+                    const { top, right, width } = element.getBoundingClientRect();
+                    return { top, right, width };
+                }),
+            ),
+        );
+        expect(providerBounds.top).toBeCloseTo(purposeBounds.top, 0);
+        expect(providerBounds.width).toBeCloseTo(purposeBounds.width, 0);
+        expect(promptBounds.right).toBeCloseTo(purposeBounds.right, 0);
+        expect(previewBounds.right).toBeCloseTo(promptBounds.right, 0);
+        await expect(page.getByText(zh ? "单次 AI 请求" : "Single AI request", { exact: true })).toHaveCount(0);
+        await expect(references.getByRole("combobox")).toHaveCount(3);
+        await expect(references.getByRole("textbox")).toHaveCount(2);
+        await expect(page.getByRole("searchbox", { name: "Provider", exact: true })).toHaveCount(0);
+        const versions = references.getByRole("combobox", { name: zh ? "参考版本" : "Reference versions" });
+        const candidate = references.getByRole("combobox", { name: zh ? "现有用例" : "Existing case" });
+        const runPicker = references.getByRole("combobox", { name: zh ? "运行报告" : "Run report" });
+        const pickerFrame = versions.locator("xpath=ancestor::*[@data-vq-multiple][1]");
+        for (const frame of [pickerFrame, candidate.locator(".."), runPicker.locator("..")])
+            await expect(frame).toHaveCSS("height", "36px");
+        await searchAiReference(versions, "Search", /Search catalog · v2/);
+        const versionList = page.getByRole("listbox", { name: zh ? "参考版本" : "Reference versions" });
+        const selectedVersions = pickerFrame.getByRole("list", {
+            name: zh ? "已选参考版本" : "Selected reference versions",
+        });
+        const catalog = versionList.getByRole("option", { name: /Search catalog · v2/ });
+        await expect(selectedVersions.getByRole("listitem")).toHaveCount(1);
+        await expect(versionList).toHaveAttribute("aria-multiselectable", "true");
+        await expect(catalog).toHaveAttribute("aria-selected", "true");
+        await catalog.click();
+        await expect(selectedVersions).toHaveCount(0);
+        await catalog.click();
+        await expect(selectedVersions.getByRole("listitem")).toHaveCount(1);
+        await expect(versions).toHaveValue("Search");
+        await page.getByRole("button", { name: zh ? "加载更多" : "Load more", exact: true }).click();
+        const dataset = versionList.getByRole("option", { name: /Search data · v3/ });
+        await expect(dataset).toBeVisible();
+        await page.getByRole("button", { name: zh ? "减少加载" : "Load less", exact: true }).click();
+        await expect(dataset).toHaveCount(0);
+        await page.getByRole("button", { name: zh ? "加载更多" : "Load more", exact: true }).click();
+        await dataset.click();
+        const overflow = pickerFrame.getByRole("button", {
+            name: zh ? "已选参考版本 (+1)" : "Selected reference versions (+1)",
+        });
+        await expect(pickerFrame).toHaveCSS("height", "36px");
+        await expect(overflow).toHaveText("+1");
+        await expect(selectedVersions.getByRole("listitem")).toHaveCount(1);
+        await expect(versions).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await expect(versions).toHaveCSS("height", "34px");
+        await page.setViewportSize({ width: 1920, height: 900 });
+        await expect(overflow).toHaveCount(0);
+        await expect(selectedVersions.getByRole("listitem")).toHaveCount(2);
+        const extra = versionList.getByRole("option", { name: /Search extra · v7/ });
+        await extra.click();
+        const widerOverflow = pickerFrame.getByRole("button", {
+            name: zh ? /^已选参考版本 \(\+\d+\)$/ : /^Selected reference versions \(\+\d+\)$/,
+        });
+        await expect(widerOverflow).toBeVisible();
+        const [counterBounds, searchBounds] = await Promise.all([widerOverflow.boundingBox(), versions.boundingBox()]);
+        expect(searchBounds!.x - counterBounds!.x - counterBounds!.width).toBeLessThanOrEqual(5);
+        await extra.click();
+        await expect(widerOverflow).toHaveCount(0);
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await overflow.click();
+        const picked = page.getByRole("listbox", { name: zh ? "已选参考版本" : "Selected reference versions" });
+        await expect(picked.getByRole("option", { selected: true })).toHaveCount(2);
+        await picked.getByRole("option", { name: /Search data · v3/ }).click();
+        await expect(overflow).toHaveCount(0);
+        await expect(picked.getByRole("option")).toHaveCount(1);
+        await versions.fill("Search");
+        await dataset.click();
+        await selectedVersions.getByRole("button", { name: /^(移除|Remove) Search catalog/ }).click();
+        await expect(selectedVersions.getByRole("listitem")).toHaveCount(1);
+        await expect(pickerFrame).toHaveCSS("height", "36px");
+        await expect(catalog).toHaveAttribute("aria-selected", "false");
+        await versions.press("Escape");
+        await expect(versionList).toHaveCount(0);
+        await expect(selectedVersions).toContainText("Search data · v3");
+        await pickerFrame.click({ position: { x: 3, y: 3 } });
+        await expect(versionList).toBeVisible();
+        await expect(versions).toBeFocused();
+        await versions.press("Escape");
+        await searchAiReference(candidate, "case-b", /Case B · case-b/);
+        await expect(candidate).toHaveValue("Case B · case-b");
+        await searchAiReference(runPicker, runId, new RegExp(runId));
+        await expect(runPicker).toHaveValue(new RegExp(runId));
+        expect(versionSearches).toContain("Search");
+        expect(caseSearches).toContain("case-b");
+        expect(runSearches).toContain(runId);
+        const openapi = references.getByRole("textbox", { name: zh ? "提供的 OpenAPI JSON" : "Supplied OpenAPI JSON" });
+        const data = references.getByRole("textbox", {
+            name: zh ? "提供的非敏感测试数据 JSON" : "Supplied nonsecret test data JSON",
+        });
+        for (const editor of [openapi, data]) {
+            const monaco = editor.locator(
+                "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' monaco-editor ')]",
+            );
+            await expect(monaco).toHaveClass(theme === "dark" ? /\bvs-dark\b/ : /\bvs(?:\s|$)/);
+            await expect(monaco.locator(".view-lines")).toHaveCSS("font-size", "12px");
+            await expect(monaco.locator(".view-lines")).toHaveCSS("font-family", /monospace/i);
+        }
+        await editSource(openapi, '{"paths":{}}');
+        await editSource(data, '{"scenario":"sample"}');
+        await expect(references.locator(".view-lines").nth(0)).toHaveText('{"paths":{}}');
+        await expect(references.locator(".view-lines").nth(1)).toHaveText('{"scenario":"sample"}');
+        expect(previewBody).toBeUndefined();
+        await prompt.fill(requirement);
+        await preview.click();
+        const result = page.getByRole("dialog", { name: zh ? "操作成功" : "Operation succeeded" });
+        await expect(result).toBeVisible();
+        expect(previewBody).toMatchObject({
+            providerId,
+            prompt: requirement,
+            versionIds: [datasetVersion],
+            resourceId: existingCase,
+            runId,
+            openapi: { paths: {} },
+            data: { scenario: "sample" },
+        });
+        await result.getByRole("button", { name: zh ? "确定" : "OK", exact: true }).click();
+        const review = page.getByRole("region", { name: zh ? "实际脱敏上下文" : "Exact sanitized context" });
+        await expect(review.getByText(zh ? /配置价格仅为估算/ : /Configured prices are estimates/)).toHaveCount(0);
+        const sourcePanes = review.locator(".vq-monaco");
+        await expect(sourcePanes).toHaveCount(2);
+        const [contextSource, provenanceSource] = [sourcePanes.nth(0), sourcePanes.nth(1)];
+        const inputPanes = references.locator(".vq-monaco");
+        for (const pane of [inputPanes.nth(0), inputPanes.nth(1), contextSource, provenanceSource])
+            await expect(pane).toHaveCSS("height", "176px");
+        for (const pane of [contextSource, provenanceSource]) {
+            await expect(pane.locator(".monaco-editor")).toHaveClass(theme === "dark" ? /\bvs-dark\b/ : /\bvs(?:\s|$)/);
+            const lines = pane.locator(".view-lines");
+            await expect(lines).toHaveCSS("font-size", "12px");
+            await expect(lines).toHaveCSS("font-family", /monospace/i);
+            await expect(lines.locator("span[class^='mtk']").first()).toBeVisible();
+        }
+        await expect(contextSource.locator(".view-lines")).toContainText("Local requirement");
+        await expect(provenanceSource.locator(".view-lines")).toContainText(datasetVersion);
+        const versionSource = review.getByRole("textbox", { name: zh ? "资源和运行来源" : "Resource and run sources" });
+        await versionSource.focus();
+        await page.keyboard.insertText("SHOULD_NOT_EDIT");
+        await expect(provenanceSource.locator(".view-lines")).not.toContainText("SHOULD_NOT_EDIT");
+        const previewSource = review.getByRole("textbox", { name: zh ? "发给模型的数据" : "Data sent to the model" });
+        await previewSource.press(process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End");
+        await expect(contextSource.locator(".view-lines")).toContainText("Example 59");
+        await expect(review).toContainText("0.0003");
+        const generate = review.getByRole("button", {
+            name: zh ? "使用已审核上下文生成" : "Generate with reviewed context",
+        });
+        await generate.click();
+        const completed = page.getByRole("dialog", { name: zh ? "建议输出 · 已完成" : "Proposed output · Completed" });
+        await expect(completed).toHaveClass(/\bvq-sheet\b/);
+        await expect(completed).toHaveCSS("width", "375px");
+        await expect(result).toHaveCount(0);
+        const generated = completed.locator(".vq-monaco");
+        await expect(generated).toHaveCount(2);
+        for (const [index, title] of ["Current case", "Proposed case"].entries()) {
+            const pane = generated.nth(index);
+            await expect(pane).toHaveCSS("height", "176px");
+            await expect(pane.locator(".monaco-editor")).toHaveClass(theme === "dark" ? /\bvs-dark\b/ : /\bvs(?:\s|$)/);
+            const lines = pane.locator(".view-lines");
+            await expect(lines).toContainText(title);
+            await expect(lines).toHaveCSS("font-size", "12px");
+            await expect(lines.locator("span[class^='mtk']").first()).toBeVisible();
+        }
+        const proposal = completed.getByRole("textbox", { name: zh ? "建议输出" : "Proposed output" });
+        await proposal.focus();
+        await page.keyboard.insertText("SHOULD_NOT_EDIT");
+        await expect(generated.nth(1).locator(".view-lines")).not.toContainText("SHOULD_NOT_EDIT");
+        await expect(completed.getByRole("button", { name: zh ? "接受为草稿" : "Accept as DRAFT" })).toBeEnabled();
+        await completed.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
+        const reopen = page.getByRole("button", { name: zh ? "查看生成结果" : "View generation result" });
+        await expect(reopen).toBeFocused();
+        const [generateBounds, reopenBounds] = await Promise.all([generate.boundingBox(), reopen.boundingBox()]);
+        expect(reopenBounds!.y).toBeCloseTo(generateBounds!.y, 0);
+        expect(reopenBounds!.x).toBeGreaterThanOrEqual(generateBounds!.x + generateBounds!.width);
+        await reopen.click();
+        await expect(completed).toBeVisible();
+        await completed.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
+        await candidate.click();
+        await page.getByRole("option", { name: zh ? "清除选择" : "Clear selection", exact: true }).click();
+        await expect(candidate).toHaveValue("");
+        await expect(review).toHaveCount(0);
+        await expect(reopen).toBeVisible();
+    });
+}
+
+test("AI context preview validates references and JSON before sending", async ({ page }) => {
+    await consoleFixture(page);
+    const providerId = "33333333-3333-4333-8333-333333333333";
+    await page.route("**/ai/providers?*", (route) =>
+        route.fulfill({ json: { data: pageData([{ id: providerId, name: "Model", enabled: true }]) } }),
+    );
+    const previews: unknown[] = [];
+    await page.route("**/ai/context", (route) => {
+        previews.push(route.request().postDataJSON());
+        return route.fulfill({
+            json: {
+                data: { contextHash: "synthetic", context: {}, provenance: {}, inputTokenBound: 10, reservedUsd: 0 },
+            },
+        });
+    });
+    await page.goto("/ai/generation-analysis");
+    const prompt = page.getByRole("textbox", { name: "Requirement / expected-result basis", exact: true });
+    const openapi = page.getByRole("textbox", { name: "Supplied OpenAPI JSON", exact: true });
+    const run = page.getByRole("combobox", { name: "Run report", exact: true });
+    const openapiField = page.locator(".vq-monaco-field").filter({ has: openapi });
+    const preview = page.getByRole("button", { name: "Review selected context and estimate", exact: true });
+    await preview.click();
+    await expect(prompt).toHaveAttribute("aria-invalid", "true");
+    await prompt.fill("Check the synthetic result");
+    await page.getByRole("combobox", { name: "Purpose" }).click();
+    await page.getByRole("option", { name: "Failure analysis", exact: true }).click();
+    await expect(run).toHaveAttribute("aria-required", "true");
+    await editSource(openapi, "[]");
+    await preview.click();
+    await expect(openapiField).toHaveAttribute("aria-invalid", "true");
+    await expect(run).toHaveAttribute("aria-invalid", "true");
+    expect(previews).toHaveLength(0);
+    await run.click();
+    await expect(run).not.toHaveAttribute("aria-invalid", "true");
+    await run.press("Escape");
+    await editSource(openapi, "{}");
+    await expect(openapiField.locator(".view-lines")).toHaveText("{}");
+    await expect(openapiField).not.toHaveAttribute("aria-invalid", "true");
+    await page.getByRole("combobox", { name: "Purpose" }).click();
+    await page.getByRole("option", { name: "Case draft", exact: true }).click();
+    await preview.click();
+    await expect.poll(() => previews.length).toBe(1);
+    expect(previews[0]).toMatchObject({ openapi: {}, versionIds: [], providerId });
+    const previewFeedback = page.getByRole("dialog", { name: "Operation succeeded" });
+    await previewFeedback.getByRole("button", { name: "OK", exact: true }).click();
+    await page.route("**/ai/generations", (route) =>
+        route.fulfill({
+            json: {
+                data: {
+                    id: "incomplete-generation",
+                    status: "FAILED",
+                    purpose: "CASE_DRAFT",
+                    errorCode: "AI_INCOMPLETE_OUTPUT",
+                },
+            },
+        }),
+    );
+    await page.getByRole("button", { name: "Generate with reviewed context" }).click();
+    const failed = page.getByRole("dialog", { name: "Proposed output · Failed" });
+    await expect(failed).toHaveClass(/\bvq-sheet\b/);
+    await expect(failed.getByRole("alert")).toHaveText(
+        "The model returned an incomplete result. Reduce the requested output or check the provider’s output token limit",
+    );
+    await expect(failed.getByRole("button", { name: "Accept as DRAFT" })).toHaveCount(0);
+    await expect(page.locator(".vq-operation-result")).toHaveCount(0);
+    await failed.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(prompt).toHaveValue("Check the synthetic result");
+    await preview.click();
+    await previewFeedback.getByRole("button", { name: "OK", exact: true }).click();
+    await page.route("**/ai/generations", (route) =>
+        route.fulfill({
+            status: 409,
+            json: { code: "AI_CONTEXT_CHANGED", message: "Review the refreshed context" },
+        }),
+    );
+    await page.getByRole("button", { name: "Generate with reviewed context" }).click();
+    await expect(failed.getByRole("alert")).toHaveText("Review the refreshed context");
+});
+
+for (const [language, theme] of [
+    ["en", "light"],
+    ["zh", "dark"],
+] as const) {
+    test(`AI history opens its review in a resizable right drawer (${language}, ${theme})`, async ({ page }) => {
+        const zh = language === "zh";
+        const errorCode = zh ? "DEMO_REVIEW_DIAGNOSTICS" : "DEMO_SEARCH_CASE_REVIEW";
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await consoleFixture(page, language);
+        await page.addInitScript((theme) => localStorage.setItem("veriq.theme", theme), theme);
+        const generation = {
+            id: "drawer-generation",
+            purpose: "CASE_DRAFT",
+            status: "SUCCEEDED",
+            createdAt: "2026-12-06T00:00:00Z",
+            costUsd: 0,
+            errorCode,
+            diagnostics: [{ message: "Synthetic review message" }],
+            original: { document: { title: "Previous draft" } },
+            output: { document: { title: "Drawer case" } },
+        };
+        const incomplete = {
+            id: "incomplete-generation",
+            purpose: "CASE_DRAFT",
+            status: "FAILED",
+            createdAt: generation.createdAt,
+            costUsd: 0,
+            errorCode: "AI_INCOMPLETE_OUTPUT",
+        };
+        await page.route("**/ai/generations?*", (route) =>
+            route.fulfill({ json: { data: pageData([generation, incomplete]) } }),
+        );
+        await page.route("**/ai/generations/usage?*", (route) =>
+            route.fulfill({ json: { data: { period: "ALL", points: [] } } }),
+        );
+        await page.route("**/ai/generations/drawer-generation", (route) =>
+            route.fulfill({ json: { data: generation } }),
+        );
+        await page.route("**/ai/generations/incomplete-generation", (route) =>
+            route.fulfill({ json: { data: incomplete } }),
+        );
+        await page.goto("/ai/history");
+        const history = page.getByRole("table", { name: zh ? "调用历史" : "Call history" });
+        const trigger = history
+            .getByRole("row")
+            .filter({ has: page.getByText(zh ? "已完成" : "Completed", { exact: true }) })
+            .getByRole("button", { name: zh ? "查看" : "View" });
+        const drawer = page.getByRole("dialog", { name: zh ? "建议输出 · 已完成" : "Proposed output · Completed" });
+        const content = page.locator(".vq-sheet-layout-body");
+        await trigger.click();
+        await expect(drawer).toHaveClass(/\bvq-sheet\b/);
+        await expect(drawer).toHaveCSS("width", "375px");
+        await expect(drawer).toHaveCSS("right", "0px");
+        await expect(content).toHaveCSS("margin-inline-end", "0px");
+        const diagnosticNotice = drawer.locator(".vq-ai-diagnostic-note");
+        await expect(drawer.getByRole("alert")).toHaveCount(0);
+        await expect(diagnosticNotice).toHaveText(
+            zh ? "本地演示记录，用于预览草稿审核" : "Local demo for previewing search case review",
+        );
+        await diagnosticNotice.locator("span").hover();
+        await expect(page.getByRole("tooltip").filter({ hasText: errorCode })).toBeVisible();
+        await page.mouse.move(100, 100);
+        const headings = drawer.getByRole("heading", { level: 4 });
+        await expect(headings).toHaveText(
+            zh ? ["诊断", "原草稿", "建议输出"] : ["Diagnostics", "Original candidate", "Proposed output"],
+        );
+        const sources = drawer.locator(".vq-monaco-compact");
+        await expect(sources).toHaveCount(3);
+        for (const [index, content] of ["Synthetic review message", "Previous draft", "Drawer case"].entries()) {
+            const editor = sources.nth(index).locator(".monaco-editor");
+            await expect(editor).toHaveClass(theme === "dark" ? /\bvs-dark\b/ : /\bvs(?:\s|$)/);
+            const code = editor.locator(".view-lines");
+            await expect(code).toContainText(content);
+            const lines = code.locator(".view-line");
+            expect(await lines.count()).toBeGreaterThan(1);
+            await expect(lines.nth(1)).toHaveCSS("font-size", "12px");
+            await expect
+                .poll(() =>
+                    code
+                        .locator(".view-line span[class^='mtk']")
+                        .evaluateAll((tokens) => new Set(tokens.map((token) => getComputedStyle(token).color)).size),
+                )
+                .toBeGreaterThan(1);
+            const headingBottom = await headings
+                .nth(index)
+                .evaluate((heading) => heading.getBoundingClientRect().bottom);
+            expect(
+                await sources.nth(index).evaluate((source) => source.getBoundingClientRect().top),
+            ).toBeGreaterThanOrEqual(headingBottom);
+        }
+        const actions = drawer.locator(".vq-ai-review .vq-ai-actions");
+        await expect(actions.getByRole("button")).toHaveText(
+            zh ? ["接受为草稿", "拒绝"] : ["Accept as DRAFT", "Reject"],
+        );
+        const actionRight = await actions.evaluate((row) => row.getBoundingClientRect().right);
+        const rejectRight = await actions
+            .getByRole("button")
+            .last()
+            .evaluate((button) => button.getBoundingClientRect().right);
+        expect(rejectRight).toBeCloseTo(actionRight, 0);
+        await expect(drawer.locator(".vq-ai-review")).toHaveCSS("border-top-width", "0px");
+
+        await page.setViewportSize({ width: 1920, height: 900 });
+        await expect(content).toHaveAttribute("data-vq-sheet-reserved", "");
+        await expect(drawer).toHaveCSS("width", "375px");
+        await expect(drawer).toHaveCSS("top", "0px");
+        const bannerHeight = await page.locator(".vq-header").evaluate((banner) => getComputedStyle(banner).height);
+        await expect(drawer.locator(".vq-sheet-header")).toHaveCSS("height", bannerHeight);
+        await expect
+            .poll(() => content.evaluate((main) => parseFloat(getComputedStyle(main).marginInlineEnd)))
+            .toBeGreaterThan(0);
+        const key = drawer.getByRole("textbox", { name: zh ? "新资源 Key" : "New resource key" });
+        const name = drawer.getByRole("textbox", { name: zh ? "新资源名称" : "New resource name" });
+        await key.fill("drawer-case");
+        await drawer.getByRole("button", { name: zh ? "全宽" : "Full width" }).click();
+        await expect(drawer).toHaveCSS("width", "1920px");
+        const originalBottom = await sources.nth(1).evaluate((source) => source.getBoundingClientRect().bottom);
+        expect(await headings.nth(2).evaluate((heading) => heading.getBoundingClientRect().top)).toBeGreaterThan(
+            originalBottom,
+        );
+        const keyBottom = await key.evaluate((input) => input.getBoundingClientRect().bottom);
+        expect(await name.evaluate((input) => input.getBoundingClientRect().top)).toBeGreaterThan(keyBottom);
+        await drawer.getByRole("button", { name: zh ? "最小宽度" : "Minimum width" }).click();
+        await expect(drawer).toHaveCSS("width", "375px");
+        await expect(key).toHaveValue("drawer-case");
+        await expect(drawer.locator(".vq-sheet-resizer")).toBeAttached();
+        await drawer.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
+        await expect(drawer).toHaveCount(0);
+        await expect(content).not.toHaveAttribute("data-vq-sheet-reserved");
+        await expect(trigger).toBeFocused();
+        await history
+            .getByRole("row")
+            .filter({ has: page.getByText(zh ? "失败" : "Failed", { exact: true }) })
+            .getByRole("button", { name: zh ? "查看" : "View" })
+            .click();
+        const failedDrawer = page.getByRole("dialog", { name: zh ? "建议输出 · 失败" : "Proposed output · Failed" });
+        const failure = failedDrawer.getByRole("alert");
+        await expect(failure).toHaveText(
+            zh
+                ? "模型未返回完整结果，请缩小生成范围或检查 Provider 的输出 Token 上限"
+                : "The model returned an incomplete result. Reduce the requested output or check the provider’s output token limit",
+        );
+        await failure.locator("span").hover();
+        await expect(page.getByRole("tooltip").filter({ hasText: "AI_INCOMPLETE_OUTPUT" })).toBeVisible();
+    });
+}
+
+for (const existing of [true, false]) {
+    test(`AI draft acceptance opens the standard case detail (${existing ? "existing" : "new"})`, async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await consoleFixture(page);
+        const id = "22222222-2222-4222-8222-222222222222";
+        const resourcePath = `/resources/cases/${id}?workspaceId=${workspace.id}`;
+        const document = {
+            schemaVersion: "1.0",
+            caseKey: "ai-reviewed-case",
+            kind: "READ",
+            roleKey: "reader",
+            steps: [{ id: "open", action: "goto", path: "/" }],
+        };
+        const output = { kind: "CASE", document: { ...document, title: "AI-reviewed title" } };
+        const generation = {
+            id: "case-review",
+            purpose: "CASE_DRAFT",
+            status: "SUCCEEDED",
+            createdAt: "2026-12-06T00:00:00Z",
+            ...(existing ? { resourceId: id, revision: 1 } : {}),
+            output,
+        };
+        const reviewed = {
+            ...generation,
+            status: "REVIEWED",
+            resourceState: "DRAFT",
+            resourceId: id,
+            revision: existing ? 2 : 1,
+        };
+        let saved = false;
+        let rejectReview = true;
+        await page.route(`**/resources/${id}`, (route) =>
+            route.fulfill({
+                json: {
+                    data: {
+                        id,
+                        workspaceId: workspace.id,
+                        kind: "CASE",
+                        key: document.caseKey,
+                        name: "AI case",
+                        status: "DRAFT",
+                    },
+                },
+            }),
+        );
+        await page.route(`**/resources/${id}/draft`, (route) =>
+            route.fulfill({
+                json: {
+                    data: {
+                        resourceId: id,
+                        revision: saved ? reviewed.revision : 1,
+                        content: saved ? output : { kind: "CASE", document: { ...document, title: "Original title" } },
+                    },
+                },
+            }),
+        );
+        await page.route("**/ai/generations?*", (route) =>
+            route.fulfill({ json: { data: pageData([saved ? reviewed : generation]) } }),
+        );
+        await page.route("**/ai/generations/usage?*", (route) =>
+            route.fulfill({ json: { data: { period: "ALL", points: [] } } }),
+        );
+        await page.route("**/ai/generations/case-review", (route) =>
+            route.fulfill({ json: { data: saved ? reviewed : generation } }),
+        );
+        await page.route("**/ai/generations/case-review/review", async (route) => {
+            expect(route.request().postDataJSON()).toEqual({
+                decision: "ACCEPT_DRAFT",
+                ...(existing ? { revision: 1 } : { key: document.caseKey, name: "AI case" }),
+            });
+            if (rejectReview) {
+                rejectReview = false;
+                return route.fulfill({
+                    status: 409,
+                    json: { code: "STALE_REVISION", detail: "Draft revision changed" },
+                });
+            }
+            saved = true;
+            return route.fulfill({ json: { data: reviewed } });
+        });
+        const title = page.getByRole("textbox", { name: "Title", exact: true });
+        const trigger = page.getByRole("table", { name: "Call history" }).getByRole("button", { name: "View" });
+        if (existing) {
+            await page.goto(resourcePath);
+            await expect(title).toHaveValue("Original title");
+            await openAiSection(page, "history");
+            await trigger.click();
+        } else {
+            const provider = { id: "33333333-3333-4333-8333-333333333333", name: "Model", enabled: true };
+            await page.route("**/ai/providers?*", (route) => route.fulfill({ json: { data: pageData([provider]) } }));
+            await page.route("**/ai/context", (route) =>
+                route.fulfill({
+                    json: {
+                        data: {
+                            contextHash: "reviewed",
+                            context: {},
+                            provenance: [],
+                            inputTokenBound: 10,
+                            reservedUsd: 0,
+                        },
+                    },
+                }),
+            );
+            await page.route("**/ai/generations", (route) => route.fulfill({ json: { data: generation } }));
+            await page.goto("/ai/generation-analysis");
+            await page.getByRole("textbox", { name: "Requirement / expected-result basis" }).fill("Draft a test case");
+            await page.getByRole("button", { name: "Review selected context and estimate" }).click();
+            await page.getByRole("dialog", { name: "Operation succeeded" }).getByRole("button", { name: "OK" }).click();
+            await page.getByRole("button", { name: "Generate with reviewed context" }).click();
+            await expect(page.getByRole("dialog", { name: "Proposed output · Completed" })).toBeVisible();
+        }
+        const accept = page.getByRole("button", { name: "Accept as DRAFT" });
+        if (!existing) {
+            await page.getByRole("textbox", { name: "New resource key" }).fill(document.caseKey);
+            await page.getByRole("textbox", { name: "New resource name" }).fill("AI case");
+        }
+        await accept.click();
+        const failure = page.getByRole("dialog", { name: "Operation failed" });
+        await expect(failure).toBeVisible();
+        await failure.getByRole("button", { name: "OK", exact: true }).click();
+        await expect(page).toHaveURL(existing ? /\/ai\/history$/ : /\/ai\/generation-analysis$/);
+        await expect(accept).toBeVisible();
+
+        await accept.click();
+        await expect(page).toHaveURL(resourcePath);
+        const success = page.getByRole("dialog", { name: "Operation succeeded" });
+        await expect(success).toContainText("Generation review saved");
+        await success.getByRole("button", { name: "OK", exact: true }).click();
+        await expect(page.getByRole("heading", { name: "AI case", level: 1 })).toBeVisible();
+        await expect(title).toHaveValue("AI-reviewed title");
+        await page.goBack();
+        if (!existing) await openAiSection(page, "history");
+        await trigger.click();
+        await page.getByRole("button", { name: "Open case details" }).click();
+        await expect(page).toHaveURL(resourcePath);
+        await expect(title).toHaveValue("AI-reviewed title");
+    });
+}
+
+test("AI usage and history share period controls while pagination changes only the history", async ({ page }) => {
+    await consoleFixture(page);
+    const actorId = "33333333-3333-4333-8333-333333333333";
+    const taskId = "55555555-5555-4555-8555-555555555555";
+    const ordinary = {
+        id: "generation",
+        actorId,
+        actorName: "History caller",
+        purpose: "CASE_DRAFT",
+        status: "SUCCEEDED",
+        createdAt: "2026-12-05T10:00:00Z",
+        costUsd: 0.028,
+        inputTokens: 180,
+        outputTokens: 70,
+    };
+    const reads: URLSearchParams[] = [];
+    const usageReads: URLSearchParams[] = [];
+    await page.route("**/ai/generations?*", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        reads.push(params);
+        const first = params.get("page") === "1";
+        const task = { ...ordinary, id: "task-generation", taskId, purpose: "FAILURE_ANALYSIS" };
+        const items = params.get("period") === "24H" ? [task] : first ? [ordinary, task] : [ordinary];
+        return route.fulfill({ json: { data: { ...pageData(items), total: 30, totalPages: 2 } } });
+    });
+    await page.route("**/ai/generations/usage?*", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        usageReads.push(params);
+        return route.fulfill({
+            json: {
+                data: {
+                    period: params.get("period"),
+                    points: [
+                        { at: "2026-12-05T09:00:00Z", costUsd: 0.051, inputTokens: 160, outputTokens: 42 },
+                        { at: "2026-12-05T10:00:00Z", costUsd: 0.028, inputTokens: 180, outputTokens: 70 },
+                    ],
+                },
+            },
+        });
+    });
+    await page.goto("/ai/history");
+    const usage = page.getByRole("region", { name: "AI usage", exact: true });
+    const periods = usage.getByRole("group", { name: "Time range" });
+    await expect(periods.getByRole("button")).toHaveText(["All", "12 months", "30 days", "7 days", "24 hours"]);
+    await expect(usage.locator(".recharts-area-curve")).toHaveCount(3);
+    const table = page.getByRole("table", { name: "Call history", exact: true });
+    await expect(table.getByRole("columnheader", { name: "Caller" })).toBeVisible();
+    for (const [label, id] of [
+        ["History caller", actorId],
+        ["Report analysis task", taskId],
+    ]) {
+        await table.getByText(label, { exact: true }).hover();
+        await expect(page.getByRole("tooltip")).toHaveText(id);
+    }
+    const pager = page.getByRole("navigation", { name: "Call history pagination", exact: true });
+    await pager.getByRole("button", { name: "Next", exact: true }).click();
+    await expect.poll(() => reads.at(-1)?.get("page")).toBe("2");
+    expect(usageReads).toHaveLength(1);
+
+    for (const [label, filter] of [
+        ["12 months", "12M"],
+        ["30 days", "30D"],
+        ["7 days", "7D"],
+        ["24 hours", "24H"],
+    ]) {
+        const button = periods.getByRole("button", { name: label, exact: true });
+        await button.click();
+        await expect(button).toHaveAttribute("aria-pressed", "true");
+        await expect.poll(() => reads.at(-1)?.get("period")).toBe(filter);
+        await expect.poll(() => usageReads.at(-1)?.get("period")).toBe(filter);
+        expect(reads.at(-1)?.get("page")).toBe("1");
+        expect(usageReads.at(-1)?.has("page")).toBe(false);
+        expect(usageReads.at(-1)?.has("size")).toBe(false);
+    }
+    await expect(table.getByText("History caller", { exact: true })).toHaveCount(0);
+    await page.locator(".vq-data-table").getByRole("button", { name: "All", exact: true }).click();
+    await expect(periods.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => reads.at(-1)?.get("period")).toBe("ALL");
+    await expect.poll(() => usageReads.at(-1)?.get("period")).toBe("ALL");
+    await expect(table.getByText("History caller", { exact: true })).toBeVisible();
+});
+
+test("execution plan role and variable validation stays in the form", async ({ page }) => {
+    await consoleFixture(page);
+    const suite = { id: "33333333-3333-4333-8333-333333333333", name: "Synthetic suite" };
+    const environment = { id: "44444444-4444-4444-8444-444444444444", name: "Synthetic environment" };
+    const versionId = "55555555-5555-4555-8555-555555555555";
+    const runtimeId = "66666666-6666-4666-8666-666666666666";
+    await page.route("**/resources?*", (route) => {
+        const kind = new URL(route.request().url()).searchParams.get("kind");
+        return route.fulfill({ json: { data: pageData([kind === "SUITE" ? suite : environment]) } });
+    });
+    await page.route("**/resources/*/versions?*", (route) =>
+        route.fulfill({ json: { data: pageData([{ id: versionId, versionNo: 1 }]) } }),
+    );
+    await page.route("**/runtimes?*", (route) =>
+        route.fulfill({
+            json: { data: pageData([{ id: runtimeId, name: "Synthetic device", trustStatus: "MANAGED" }]) },
+        }),
+    );
+    const writes: unknown[] = [];
+    await page.route("**/execution-plans", (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        writes.push(route.request().postDataJSON());
+        return route.fulfill({ json: { data: {} } });
+    });
+    await page.goto("/execution-plans");
+    await page.getByRole("button", { name: "Create plan", exact: true }).click();
+    const plan = page.getByRole("dialog", { name: "Create plan", exact: true });
+    await plan.getByRole("textbox", { name: "Plan name", exact: true }).fill("Synthetic plan");
+    const save = plan.getByRole("button", { name: "Save plan", exact: true });
+    await save.click();
+    await expect(plan.getByRole("combobox", { name: "Suite version", exact: true })).toHaveAttribute(
+        "aria-invalid",
+        "true",
+    );
+    expect(writes).toHaveLength(0);
+    for (const [label, resource] of [
+        ["Suite", suite],
+        ["Environment", environment],
+    ] as const) {
+        await plan.getByRole("combobox", { name: `${label} resource`, exact: true }).click();
+        await page.getByRole("option", { name: resource.name, exact: true }).click();
+        await plan.getByRole("combobox", { name: `${label} version`, exact: true }).click();
+        await page.getByRole("option", { name: new RegExp(versionId + "$") }).click();
+    }
+    const device = plan.getByRole("checkbox", { name: /Synthetic device/ });
+    await save.click();
+    const devices = plan.getByRole("group", { name: "Runtimes", exact: true });
+    await expect(devices).toHaveAttribute("aria-invalid", "true");
+    expect(writes).toHaveLength(0);
+    await device.focus();
+    await expect(devices).not.toHaveAttribute("aria-invalid", "true");
+    await device.check();
+    const roles = plan.getByRole("textbox", { name: "Plan roles", exact: true });
+    const variables = plan.getByRole("textbox", { name: "Plan variables", exact: true });
+    await roles.fill("reader, reader");
+    await variables.fill("[]");
+    await save.click();
+    await expect(roles).toHaveAttribute("aria-invalid", "true");
+    await expect(variables).toHaveAttribute("aria-invalid", "true");
+    expect(writes).toHaveLength(0);
+    await roles.fill("reader");
+    await variables.fill('{"feature":true}');
+    await expect(variables).not.toHaveAttribute("aria-invalid", "true");
+    await save.click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toMatchObject({ roleKeys: ["reader"], variables: { feature: true } });
+});
+
+test("execution plan toolbar sends archive status to the server and pins the action column", async ({ page }) => {
+    await consoleFixture(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const received: URLSearchParams[] = [];
+    const plan = { id: "plan", name: "Synthetic plan", overlapPolicy: "QUEUE", revision: 1, archived: false };
+    let releaseArchive!: () => void;
+    const archiveResponse = new Promise<void>((resolve) => {
+        releaseArchive = resolve;
+    });
+    await page.route("**/execution-plans?*", async (route) => {
+        const query = new URL(route.request().url()).searchParams;
+        received.push(query);
+        if (query.has("archived")) await archiveResponse;
+        return route.fulfill({ json: { data: pageData(query.has("archived") ? [] : [plan]) } });
+    });
+    await page.goto("/execution-plans");
+    const sidebar = page.getByRole("button", { name: "Toggle sidebar", exact: true });
+    await sidebar.click();
+    await expect(sidebar).toHaveAttribute("aria-expanded", "false");
+    const panel = page.getByRole("tabpanel", { name: "Plan list", exact: true });
+    const table = panel.getByRole("table", { name: "Plan list", exact: true });
+    await expect(table.getByRole("button", { name: "Edit", exact: true }).locator("svg")).toBeVisible();
+    const pins = await table.evaluate((element) => {
+        const scroller = element.parentElement;
+        if (!scroller) throw new Error("The plan table must have a horizontal scroll container");
+        const cells = Array.from(element.querySelectorAll("thead th"));
+        scroller.style.maxInlineSize = "32rem";
+        const positions = () => cells.map((cell) => cell.getBoundingClientRect().left);
+        scroller.scrollLeft = 0;
+        const before = positions();
+        scroller.scrollLeft = Math.floor((scroller.scrollWidth - scroller.clientWidth) / 2);
+        const after = positions();
+        const scroll = scroller.scrollLeft;
+        scroller.style.removeProperty("max-inline-size");
+        scroller.scrollLeft = 0;
+        return {
+            left: before[0] - after[0],
+            second: before[1] - after[1],
+            middle: before[2] - after[2],
+            right: before[before.length - 1] - after[after.length - 1],
+            scroll,
+        };
+    });
+    expect(pins).toMatchObject({ left: 0, second: 0, middle: pins.scroll, right: 0 });
+    expect(pins.scroll).toBeGreaterThanOrEqual(30);
+    const rowHeight = await table
+        .getByRole("row")
+        .nth(1)
+        .evaluate((row) => row.getBoundingClientRect().height);
+
+    const search = panel.getByRole("searchbox", { name: "Search execution plans", exact: true });
+    await search.fill("Synthetic");
+    await panel.getByRole("button", { name: "Filter", exact: true }).press("Enter");
+    await page.getByRole("menuitem", { name: "Status", exact: true }).press("ArrowRight");
+    await page.getByRole("menuitemradio", { name: "Archived", exact: true }).press("Enter");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    const loading = table.getByRole("cell").filter({ hasText: "Loading plans…" });
+    await expect(loading).toBeVisible();
+    await expect(table.getByRole("columnheader", { name: "Actions", exact: true })).toBeVisible();
+    expect((await loading.boundingBox())?.height).toBeCloseTo(rowHeight, 0);
+    releaseArchive();
+    const empty = table.getByRole("cell", { name: "No matching execution plans", exact: true });
+    await expect(empty).toBeVisible();
+    expect((await empty.boundingBox())?.height).toBeCloseTo(rowHeight, 0);
+    expect(received.some((query) => query.get("archived") === "true" && query.get("q") === "Synthetic")).toBe(true);
+    await panel.getByRole("button", { name: "All", exact: true }).click();
+    await expect(search).toHaveValue("");
+    await expect(table.getByRole("rowheader", { name: plan.name })).toBeVisible();
+});
+
+for (const language of ["en", "zh"]) {
+    test(`Agent CI management stays attached to its reply and uses scoped accounts and token tabs (${language})`, async ({
+        page,
+    }) => {
+        await consoleFixture(page, language);
+        const zh = language === "zh";
+        const name = zh ? "管理 CI 服务账号和计划令牌" : "Manage CI service accounts and plan tokens";
+        const session = { id: "33333333-3333-4333-8333-333333333333", title: "Synthetic CI", archived: false };
+        const turnId = "44444444-4444-4444-8444-444444444444";
+        const account = { id: "55555555-5555-4555-8555-555555555555", name: "Sample CI", disabled: false };
+        const plan = { id: "66666666-6666-4666-8666-666666666666", name: "Sample plan" };
+        const api = `/api/v1/workspaces/${workspace.id}`;
+        const sessionPath = `${api}/agent/sessions/${session.id}`;
+        const card = { type: "OPEN_WORKSPACE_FORM", workspaceId: workspace.id, capability: "CI_PLAN_TOKENS" };
+        let authorizations = 0;
+        const filters: (string | null)[] = [];
+        await page.route(`**${api}/agent/settings`, (route) =>
+            route.fulfill({ json: { data: { providerStatus: "READY" } } }),
+        );
+        await page.route(`**${api}/agent/sessions?*`, (route) =>
+            route.fulfill({
+                json: {
+                    data: pageData(
+                        new URL(route.request().url()).searchParams.get("archived") === "true" ? [] : [session],
+                    ),
+                },
+            }),
+        );
+        await page.route(`**${sessionPath}`, (route) => route.fulfill({ json: { data: session } }));
+        await page.route(`**${sessionPath}/turns?*`, (route) =>
+            route.fulfill({
+                json: {
+                    data: pageData([
+                        {
+                            id: turnId,
+                            createdAt: workspace.createdAt,
+                            text: "CI setup",
+                            reply: "Review the CI configuration.",
+                            status: "COMPLETED",
+                            workspaceForm: card,
+                        },
+                    ]),
+                },
+            }),
+        );
+        await page.route(`**${sessionPath}/turns/${turnId}/workspace-form`, (route) => {
+            authorizations++;
+            return route.fulfill({ json: { data: card } });
+        });
+        await page.route(`**${api}/execution-plans?*`, (route) => route.fulfill({ json: { data: pageData([plan]) } }));
+        await page.route(`**${api}/service-accounts?*`, (route) =>
+            route.fulfill({ json: { data: pageData([account]) } }),
+        );
+        const tokenPath = `${api}/service-accounts/${account.id}/tokens`;
+        await page.route(`**${tokenPath}?*`, (route) => {
+            filters.push(new URL(route.request().url()).searchParams.get("purpose"));
+            return route.fulfill({ json: { data: pageData() } });
+        });
+        await page.route(`**${tokenPath}`, async (route) => {
+            expect(await route.request().headerValue("X-VeriQ-Agent-Form")).toBe(turnId);
+            expect(route.request().postDataJSON()).toMatchObject({ purpose: "EXECUTION", planIds: [plan.id] });
+            return route.fulfill({ status: 201, json: { data: { id: turnId, token: "synthetic-one-time-token" } } });
+        });
+
+        await page.setViewportSize({ width: 1280, height: 800 });
+        const path = `/account?workspaceId=${workspace.id}`;
+        await page.goto(path);
+        await page.getByRole("button", { name: zh ? "打开 Agent 窗口" : "Open Agent window", exact: true }).click();
+        await page.getByRole("combobox", { name: zh ? "选择会话" : "Choose a conversation", exact: true }).click();
+        await page.getByRole("option", { name: session.title, exact: true }).click();
+        const input = page.locator(".vq-agent-composer textarea");
+        await input.fill("Retained draft");
+        const reply = page.locator(".vq-agent-reply-content").filter({ hasText: "Review the CI configuration." });
+        const action = reply.getByRole("button", { name, exact: true });
+        await action.press("Enter");
+        const drawer = page.getByRole("dialog", { name, exact: true });
+        const accounts = drawer.getByRole("tabpanel", { name: zh ? "服务账号" : "Service accounts", exact: true });
+        await expect(accounts.getByRole("rowheader", { name: account.name })).toBeVisible();
+        expect(authorizations).toBe(1);
+        await expect(page).toHaveURL(new RegExp(path.replace("?", "\\?") + "$"));
+        const createName = zh ? "创建账号" : "Create account";
+        await accounts.getByRole("button", { name: createName, exact: true }).click();
+        await expect(page.getByRole("dialog", { name: createName, exact: true })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(drawer).toBeVisible();
+
+        await accounts.getByRole("button", { name: zh ? "管理计划令牌" : "Manage plan tokens" }).click();
+        const tokens = drawer.getByRole("tabpanel", { name: zh ? "计划令牌" : "Plan tokens", exact: true });
+        await expect(
+            tokens.getByRole("combobox", { name: zh ? "服务账号" : "Service account", exact: true }),
+        ).toBeFocused();
+        const issueName = zh ? "签发令牌" : "Issue token";
+        await tokens.getByRole("button", { name: issueName, exact: true }).click();
+        const issue = page.getByRole("dialog", { name: issueName, exact: true });
+        await expect(issue.getByRole("combobox")).toHaveCount(0);
+        if (!zh) {
+            await issue.getByRole("checkbox", { name: plan.name }).check();
+            await issue.getByRole("button", { name: issueName, exact: true }).click();
+            await page.getByRole("button", { name: "OK", exact: true }).click();
+            const delivery = page.getByRole("dialog", { name: "One-time token", exact: true });
+            await expect(delivery.getByText("synthetic-one-time-token", { exact: true })).toBeVisible();
+            await delivery.getByRole("button", { name: "Dismiss token", exact: true }).click();
+            await expect(drawer.getByText("synthetic-one-time-token", { exact: true })).toHaveCount(0);
+        } else {
+            await page.keyboard.press("Escape");
+        }
+        expect(filters.length).toBeGreaterThan(0);
+        expect(filters.every((filter) => filter === "EXECUTION")).toBe(true);
+        await drawer.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
+        await expect(drawer).toHaveCount(0);
+        await expect(action).toBeFocused();
+        await expect(input).toHaveValue("Retained draft");
+        await action.press("Enter");
+        await expect(drawer).toBeVisible();
+        expect(authorizations).toBe(2);
+    });
+}
+
+test("service token scope has inline validation and purpose stays a server filter", async ({ page }) => {
+    await consoleFixture(page);
+    const account = { id: "33333333-3333-4333-8333-333333333333", name: "Synthetic CI", disabled: false };
+    const plan = { id: "44444444-4444-4444-8444-444444444444", name: "Synthetic plan" };
+    await page.route("**/service-accounts?*", (route) => route.fulfill({ json: { data: pageData([account]) } }));
+    await page.route("**/execution-plans?*", (route) => route.fulfill({ json: { data: pageData([plan]) } }));
+    const tokenFilters: Array<string | null> = [];
+    await page.route("**/tokens?*", (route) => {
+        tokenFilters.push(new URL(route.request().url()).searchParams.get("purpose"));
+        return route.fulfill({ json: { data: pageData() } });
+    });
+    let writes = 0;
+    await page.route("**/tokens", (route) => {
+        if (route.request().method() === "POST") writes++;
+        return route.fulfill({ json: { data: {} } });
+    });
+
+    await page.goto("/execution-plans");
+    await page.getByRole("tab", { name: "Service accounts", exact: true }).click();
+    await page.getByRole("button", { name: "Manage service tokens", exact: true }).click();
+    const tokens = page.getByRole("tabpanel", { name: "Service tokens", exact: true });
+    await tokens.getByRole("button", { name: "Issue token", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Issue token", exact: true });
+    await dialog.getByRole("button", { name: "Issue token", exact: true }).click();
+    const plans = dialog.getByRole("group", { name: "Allowed plans", exact: true });
+    await expect(plans).toHaveAttribute("aria-invalid", "true");
+    await plans.getByRole("checkbox", { name: plan.name }).focus();
+    await expect(plans).not.toHaveAttribute("aria-invalid", "true");
+    expect(writes).toBe(0);
+    await page.keyboard.press("Escape");
+
+    await tokens.getByRole("button", { name: "Filter", exact: true }).press("Enter");
+    await page.getByRole("menuitem", { name: "Token purpose", exact: true }).press("ArrowRight");
+    await page.getByRole("menuitemradio", { name: "Maintenance", exact: true }).press("Enter");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(tokens.getByRole("cell", { name: "No matching service tokens", exact: true })).toBeVisible();
+    expect(tokenFilters).toContain("MAINTENANCE");
+    await tokens.getByRole("button", { name: "All", exact: true }).click();
+    await expect(tokens.getByRole("cell", { name: "No tokens issued for this account", exact: true })).toBeVisible();
+});
+
+test("Agent model settings keep the same feedback dialog and rejected selection", async ({ page }) => {
+    await consoleFixture(page);
+    const model = { id: "33333333-3333-4333-8333-333333333333", name: "Example model", model: "model", enabled: true };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route("**/agent/settings", async (route) => {
+        if (route.request().method() === "PUT") {
+            await gate;
+            return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Synthetic conflict" } });
+        }
+        return route.fulfill({
+            json: { data: { defaultProviderId: null, agentProviderId: null, providerStatus: "UNCONFIGURED" } },
+        });
+    });
+    await page.route("**/ai/providers?*", async (route) => route.fulfill({ json: { data: pageData([model]) } }));
+    await page.goto("/account");
+    await page.getByRole("button", { name: "Open Agent window", exact: true }).click();
+    const trigger = page.getByRole("button", { name: "Model settings", exact: true });
+    await trigger.click();
+    const settings = page.getByRole("dialog", { name: "Model settings", exact: true });
+    await settings.getByRole("combobox", { name: "Workspace default provider", exact: true }).click();
+    await page.getByRole("option", { name: "Example model · model", exact: true }).click();
+    await settings.getByRole("button", { name: "Save model settings", exact: true }).click();
+    const result = page.locator(".vq-operation-result");
+    await expect(result).toHaveAttribute("data-result", "pending");
+    await page.keyboard.press("Escape");
+    await expect(result).toHaveAttribute("data-result", "pending");
+    release();
+    await expect(result).toHaveAttribute("data-result", "failure");
+    await result.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(settings.getByRole("combobox", { name: "Workspace default provider", exact: true })).toHaveValue(
+        "Example model · model",
+    );
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+});
+test("workspace creation waits for a confirmed result and retains a rejected draft", async ({ page }) => {
+    await consoleFixture(page);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route("**/api/v1/workspaces", async (route) => {
+        if (route.request().method() === "GET") return route.fallback();
+        await gate;
+        return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Workspace rejected" } });
+    });
+    await page.goto("/account");
+    const trigger = page.getByRole("button", { name: "Add workspace", exact: true });
+    await trigger.click();
+    const form = page.getByRole("dialog", { name: "Add workspace", exact: true });
+    await expect(form.getByRole("textbox", { name: "Key", exact: true })).toBeFocused();
+    await form.getByRole("textbox", { name: "Key", exact: true }).fill("preserved_workspace");
+    await form.getByRole("textbox", { name: "Name", exact: true }).fill("Preserved workspace");
+    await form.getByRole("button", { name: "Create Workspace", exact: true }).click();
+    const result = page.locator(".vq-operation-result");
+    await expect(result).toHaveAttribute("data-result", "pending");
+    const original = await result.elementHandle();
+    await page.keyboard.press("Escape");
+    await expect(result).toHaveAttribute("data-result", "pending");
+    release();
+    await expect(result).toHaveAttribute("data-result", "failure");
+    expect(await result.evaluate((node, previous) => node === previous, original)).toBe(true);
+    await result.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(form.getByRole("textbox", { name: "Key", exact: true })).toHaveValue("preserved_workspace");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+});
+test("administrator user creation completes in the original waiting dialog", async ({ page }) => {
+    await consoleFixture(page);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route("**/api/v1/admin/users", async (route) => {
+        await gate;
+        return route.fulfill({ status: 201, json: { data: { ...user, id: "new-user" } } });
+    });
+    await page.goto("/admin/users");
+    const trigger = page.getByRole("button", { name: "Create user", exact: true });
+    await trigger.click();
+    const form = page.getByRole("dialog", { name: "Create user", exact: true });
+    await form.getByRole("textbox", { name: "Email", exact: true }).fill("new@example.com");
+    await form.getByRole("textbox", { name: "Display name", exact: true }).fill("Example user");
+    await form.getByLabel("Initial password (at least 12 characters)").fill("new-secret-1234");
+    await form.getByRole("button", { name: "Create user", exact: true }).click();
+    const result = page.locator(".vq-operation-result");
+    await expect(result).toHaveAttribute("data-result", "pending");
+    const original = await result.elementHandle();
+    release();
+    await expect(result).toHaveAttribute("data-result", "success");
+    expect(await result.evaluate((node, previous) => node === previous, original)).toBe(true);
+    await result.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(form).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+});
+for (const succeeds of [true, false]) {
+    test(`report evidence download keeps one waiting and result dialog (${succeeds ? "success" : "failure"})`, async ({
+        page,
+    }) => {
+        await consoleFixture(page);
+        const runId = "44444444-4444-4444-8444-444444444444";
+        const run = { id: runId, state: "FINISHED", source: "MANUAL", outcome: "PASSED" };
+        const header = {
+            run,
+            statistics: { caseCount: 1, firstPassCount: 1, retryPassCount: 0, infrastructureErrorCount: 0 },
+            gateAtExecution: { passed: true },
+            gateNow: { passed: true },
+        };
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        await page.route("**/api/v1/workspaces/*/**", async (route) => {
+            const path = new URL(route.request().url()).pathname;
+            if (path.endsWith("/report/header")) return route.fulfill({ json: { data: header } });
+            if (path.endsWith("/events/stream"))
+                return route.fulfill({
+                    contentType: "text/event-stream",
+                    body: "event: header\ndata: " + JSON.stringify(header) + "\n\n",
+                });
+            if (path.endsWith("/report/cases"))
+                return route.fulfill({
+                    json: {
+                        data: pageData([
+                            {
+                                id: "case",
+                                state: "FINISHED",
+                                outcome: "PASSED",
+                                attempts: [
+                                    {
+                                        id: "attempt",
+                                        attemptNo: 1,
+                                        phase: "FINISHED",
+                                        outcome: "PASSED",
+                                        facts: {},
+                                        compensations: [],
+                                    },
+                                ],
+                            },
+                        ]),
+                    },
+                });
+            if (path.endsWith("/display"))
+                return route.fulfill({
+                    json: { data: { environment: {}, display: { title: "Example case", caseKey: "case", steps: [] } } },
+                });
+            if (path.endsWith("/history"))
+                return route.fulfill({ json: { data: { items: [], nextSequence: 0, hasMore: false } } });
+            if (path.endsWith("/artifacts"))
+                return route.fulfill({
+                    json: { data: pageData([{ id: "artifact", kind: "LOG", state: "AVAILABLE", sizeBytes: 24 }]) },
+                });
+            if (path.endsWith("/artifacts/artifact")) {
+                await gate;
+                return succeeds
+                    ? route.fulfill({ body: "synthetic evidence", contentType: "application/octet-stream" })
+                    : route.fulfill({ status: 500, json: { message: "Synthetic evidence rejection" } });
+            }
+            return route.fallback();
+        });
+        await page.goto(`/reports?workspaceId=${workspace.id}&runId=${runId}`);
+        await page.getByRole("button", { name: /^Attempt 1/ }).click();
+        const trigger = page.getByRole("button", { name: /^Download Log/ });
+        await trigger.click();
+        const result = page.locator(".vq-operation-result");
+        await expect(result).toHaveAttribute("data-result", "pending");
+        const original = await result.elementHandle();
+        const download = succeeds ? page.waitForEvent("download") : undefined;
+        release();
+        await expect(result).toHaveAttribute("data-result", succeeds ? "success" : "failure");
+        expect(await result.evaluate((node, previous) => node === previous, original)).toBe(true);
+        if (download) expect((await download).suggestedFilename()).toBe("evidence-artifact.log");
+        await result.getByRole("button", { name: "OK", exact: true }).click();
+        await expect(trigger).toBeFocused();
+    });
+}
+test("inviting a member keeps one feedback dialog before handing over the private link", async ({ page }) => {
+    await consoleFixture(page);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route("**/workspaces/*/invitations", async (route) => {
+        await gate;
+        return route.fulfill({
+            status: 201,
+            json: {
+                data: { invitationUrl: "https://example.invalid/invite#token=private-fixture", delivery: "SKIPPED" },
+            },
+        });
+    });
+    await page.goto("/workspaces?tab=members");
+    const trigger = page.getByRole("button", { name: "Invite a member", exact: true });
+    await trigger.click();
+    const form = page.getByRole("dialog", { name: "Invite a member", exact: true });
+    await form.getByRole("textbox", { name: "Email", exact: true }).fill("member@example.com");
+    await form.getByRole("button", { name: "Create invitation", exact: true }).click();
+    const result = page.locator(".vq-operation-result");
+    await expect(result).toHaveAttribute("data-result", "pending");
+    const original = await result.elementHandle();
+    release();
+    await expect(result).toHaveAttribute("data-result", "success");
+    expect(await result.evaluate((node, previous) => node === previous, original)).toBe(true);
+    await expect(result).not.toContainText("private-fixture");
+    await result.getByRole("button", { name: "OK", exact: true }).click();
+    const link = page.getByRole("dialog", { name: "Invitation link", exact: true });
+    await expect(link).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+});
+test("AI accepted generation remains pending until its confirmed terminal state", async ({ page }) => {
+    await consoleFixture(page);
+    const model = { id: "33333333-3333-4333-8333-333333333333", name: "Example model", model: "model", enabled: true };
+    const generation = {
+        id: "generation",
+        purpose: "CASE_DRAFT",
+        status: "RUNNING",
+        output: {},
+        original: {},
+        createdAt: "2026-01-01T00:00:00Z",
+    };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await page.route("**/ai/providers?*", async (route) => route.fulfill({ json: { data: pageData([model]) } }));
+    await page.route("**/ai/context", async (route) =>
+        route.fulfill({
+            json: {
+                data: { context: {}, provenance: {}, inputTokenBound: 10, reservedUsd: 0.1, contextHash: "context" },
+            },
+        }),
+    );
+    await page.route("**/ai/generations", async (route) => route.fulfill({ json: { data: generation } }));
+    await page.route("**/ai/generations/generation", async (route) => {
+        await gate;
+        return route.fulfill({ json: { data: { ...generation, status: "SUCCEEDED" } } });
+    });
+    await page.goto("/ai/generation-analysis");
+    await page
+        .getByRole("textbox", { name: "Requirement / expected-result basis", exact: true })
+        .fill("Review an example case");
+    await page.getByRole("button", { name: "Review selected context and estimate", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Operation succeeded", exact: true })
+        .getByRole("button", { name: "OK", exact: true })
+        .click();
+    await page.getByRole("button", { name: "Generate with reviewed context", exact: true }).click();
+    const result = page.getByRole("dialog", { name: /^Proposed output · / });
+    await expect(result.getByRole("status")).toContainText("Call in progress");
+    const original = await result.elementHandle();
+    release();
+    await expect(result).toHaveAccessibleName("Proposed output · Completed");
+    expect(await result.evaluate((node, previous) => node === previous, original)).toBe(true);
+    const panes = result.locator(".vq-monaco");
+    const key = result.getByRole("textbox", { name: "New resource key" });
+    const name = result.getByRole("textbox", { name: "New resource name" });
+    const actions = result.locator(".vq-ai-actions");
+    await expect(actions.getByRole("button")).toHaveText(["Accept as DRAFT", "Reject"]);
+    const rows = await Promise.all([panes.nth(0), panes.nth(1), key, name, actions].map((row) => row.boundingBox()));
+    for (const [index, row] of rows.entries()) {
+        expect(row!.x).toBeCloseTo(rows[0]!.x, 0);
+        expect(row!.width).toBeCloseTo(rows[0]!.width, 0);
+        if (index > 0) expect(row!.y).toBeGreaterThanOrEqual(rows[index - 1]!.y + rows[index - 1]!.height);
+    }
+    const reject = (await actions.getByRole("button", { name: "Reject" }).boundingBox())!;
+    expect(reject.x + reject.width).toBeCloseTo(rows[4]!.x + rows[4]!.width, 0);
+});
+test("AI unresolved progress is dismissed when its workspace view leaves", async ({ page }) => {
+    await consoleFixture(page);
+    // Only shorten the observation window for the generation state, verifying that a pending hint remains after
+    // polling ends, then collapse the hint through the real leave-workspace flow.
+    await page.addInitScript(() => {
+        const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = (milliseconds) => nativeTimeout(milliseconds === 40_000 ? 20 : milliseconds);
+    });
+    const model = { id: "33333333-3333-4333-8333-333333333333", name: "Example model", model: "model", enabled: true };
+    let historyReads = 0;
+    await page.route("**/ai/providers?*", async (route) => route.fulfill({ json: { data: pageData([model]) } }));
+    await page.route("**/ai/context", async (route) =>
+        route.fulfill({
+            json: {
+                data: { context: {}, provenance: {}, inputTokenBound: 10, reservedUsd: 0.1, contextHash: "context" },
+            },
+        }),
+    );
+    await page.route("**/ai/generations?*", async (route) => {
+        historyReads++;
+        return route.fulfill({ json: { data: pageData() } });
+    });
+    await page.route("**/ai/generations", async (route) =>
+        route.fulfill({
+            json: {
+                data: { id: "generation", purpose: "CASE_DRAFT", status: "RUNNING", createdAt: "2026-01-01T00:00:00Z" },
+            },
+        }),
+    );
+    await page.goto("/account");
+    await openAiSection(page, "generation-analysis");
+    await page
+        .getByRole("textbox", { name: "Requirement / expected-result basis", exact: true })
+        .fill("Review an example case");
+    await page.getByRole("button", { name: "Review selected context and estimate", exact: true }).click();
+    await page
+        .getByRole("dialog", { name: "Operation succeeded", exact: true })
+        .getByRole("button", { name: "OK", exact: true })
+        .click();
+    await page.getByRole("button", { name: "Generate with reviewed context", exact: true }).click();
+    await expect.poll(() => historyReads).toBeGreaterThanOrEqual(2);
+    const result = page.getByRole("dialog", { name: "Proposed output · Running" });
+    await expect(result.getByRole("status")).toContainText("Call in progress");
+    await page.goBack();
+    await expect(page).toHaveURL(/\/account$/);
+    await expect(result).toHaveCount(0);
+});

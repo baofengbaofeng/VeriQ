@@ -331,6 +331,13 @@ export type CloudOperation =
           data: S["TestDefectCreate"];
       }
     | {
+          operation: "listTestDefectExecutionOptions";
+          params: {
+              workspaceId: string;
+          };
+          query?: Record<string, string | number | boolean>;
+      }
+    | {
           operation: "getTestDefect";
           params: {
               workspaceId: string;

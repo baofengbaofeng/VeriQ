@@ -89,7 +89,7 @@ export function useProviderDirectory(
     });
     // Reads keep inline failure and retry entries, while writes report uniformly after the server completes;
     // calls that judge the business result themselves pass an empty result to avoid duplicate notices.
-    const action = async (fn: () => Promise<unknown>, result?: string | null) => {
+    const action = async <T,>(fn: () => Promise<T>, result?: string | null, onSuccess?: (value: T) => void) => {
         if (busy || signal.aborted) return;
         const trigger = document.activeElement;
         const feedback =
@@ -101,10 +101,11 @@ export function useProviderDirectory(
         setBusy(true);
         setError("");
         try {
-            await fn();
+            const value = await fn();
             if (!signal.aborted) {
                 if (result) feedback?.complete("success", result);
                 else feedback?.dismiss();
+                onSuccess?.(value);
             }
         } catch (e) {
             if (!signal.aborted) {

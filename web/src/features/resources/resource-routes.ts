@@ -11,7 +11,7 @@ export const resourcePages = {
     },
     DATASET: { path: "/resources/datasets", label: "Datasets", detail: "Dataset details" },
     FIXTURE: { path: "/resources/fixtures", label: "Fixtures", detail: "Fixture details" },
-    ASSERTION_TEMPLATE: { path: "/resources/assertion", label: "Assertion", detail: "Assertion details" },
+    ASSERTION: { path: "/resources/assertion", label: "Assertion", detail: "Assertion details" },
     ENVIRONMENT: {
         path: "/resources/environments",
         label: "Execution environments",
@@ -21,14 +21,7 @@ export const resourcePages = {
     CASE: { path: "/resources/cases", label: "Cases", detail: "Case details" },
     SUITE: { path: "/resources/suites", label: "Suites", detail: "Suite details" },
 } as const satisfies Record<ResourceKind, { path: string; label: string; detail: string }>;
-export const additionalResourceKinds = [
-    "FIXTURE",
-    "ASSERTION_TEMPLATE",
-    "ENVIRONMENT",
-    "FLOW",
-    "CASE",
-    "SUITE",
-] as const;
+export const additionalResourceKinds = ["FIXTURE", "ASSERTION", "ENVIRONMENT", "FLOW", "CASE", "SUITE"] as const;
 export function resourceDetailHref(kind: ResourceKind, workspaceId: string, id: string) {
     return `${resourcePages[kind].path}/${encodeURIComponent(id)}?workspaceId=${encodeURIComponent(workspaceId)}`;
 }

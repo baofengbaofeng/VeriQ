@@ -10,6 +10,7 @@ import {
     useRef,
     useState,
     type ReactNode,
+    type FocusEventHandler,
     type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -18,11 +19,114 @@ import { tx } from "../i18n/locale";
 import "./search-combobox.css";
 
 type Option = { id: string; label: string; disabled?: boolean };
+type MultipleSelection = {
+    label: string;
+    selected: readonly (Pick<Option, "id" | "label"> & { removeLabel: string })[];
+    onRemove: (id: string) => void;
+};
+
+function SelectionTags({
+    selection,
+    disabled,
+    expanded,
+    onRemove,
+    onShowSelected,
+}: {
+    selection: MultipleSelection;
+    disabled: boolean;
+    expanded: boolean;
+    onRemove: (id: string) => void;
+    onShowSelected: () => void;
+}) {
+    const tags = useRef<HTMLUListElement>(null);
+    const counter = useRef<HTMLLIElement>(null);
+    const [visibleCount, setVisibleCount] = useState(selection.selected.length);
+    const hiddenCount = Math.max(0, selection.selected.length - visibleCount);
+    // biome-ignore lint/correctness/useExhaustiveDependencies: Rebind the observer when selection replaces mounted tags.
+    useLayoutEffect(() => {
+        const list = tags.current;
+        const summary = counter.current;
+        const content = list?.parentElement;
+        const search = content?.querySelector("input");
+        if (!list || !summary || !content || !search) return;
+        const chips = [...list.querySelectorAll<HTMLElement>("[data-vq-selection-tag]")];
+        // Size from the whole content frame so hidden tags can remain measurable outside the visible row.
+        const measure = () => {
+            const gap = Number.parseFloat(getComputedStyle(list).columnGap);
+            const available = Math.max(
+                0,
+                content.getBoundingClientRect().width -
+                    Number.parseFloat(getComputedStyle(search).minInlineSize) -
+                    Number.parseFloat(getComputedStyle(content).columnGap),
+            );
+            list.style.setProperty("--vq-combobox-tags-space", `${available}px`);
+            const widths = chips.map((chip) => chip.getBoundingClientRect().width + gap);
+            if (widths.reduce((total, width) => total + width, 0) - gap <= available) {
+                setVisibleCount(chips.length);
+                return;
+            }
+            const budget = available - summary.getBoundingClientRect().width;
+            let used = 0;
+            let count = 0;
+            for (const width of widths) {
+                used += width;
+                if (used > budget) break;
+                count += 1;
+            }
+            setVisibleCount(count);
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(content);
+        for (const chip of chips) observer.observe(chip);
+        return () => observer.disconnect();
+    }, [selection.selected]);
+
+    return (
+        // biome-ignore lint/a11y/noRedundantRoles: WebKit can drop list semantics when CSS removes list markers.
+        <ul ref={tags} className="vq-combobox-tags" role="list" aria-label={selection.label}>
+            {selection.selected.map((item, index) => (
+                <li data-vq-selection-tag key={item.id} aria-hidden={index >= visibleCount || undefined}>
+                    <span title={item.label}>{item.label}</span>
+                    <button
+                        type="button"
+                        data-vq-icon-only
+                        aria-label={item.removeLabel}
+                        disabled={disabled}
+                        onClick={() => onRemove(item.id)}
+                    >
+                        <svg aria-hidden="true" viewBox="0 0 24 24">
+                            <use href={`${icons}#close`} />
+                        </svg>
+                    </button>
+                </li>
+            ))}
+            <li
+                ref={counter}
+                className="vq-combobox-tag-overflow"
+                role="presentation"
+                aria-hidden={!hiddenCount || undefined}
+            >
+                <button
+                    type="button"
+                    aria-label={`${selection.label} (+${hiddenCount})`}
+                    aria-haspopup="listbox"
+                    aria-expanded={expanded}
+                    disabled={disabled}
+                    onClick={onShowSelected}
+                >
+                    +{hiddenCount}
+                </button>
+            </li>
+        </ul>
+    );
+}
+
 export function SearchCombobox({
     id,
     value,
     label,
-    options,
+    options: results,
     search,
     onSearch,
     onReset,
@@ -42,7 +146,10 @@ export function SearchCombobox({
     loadingLabel,
     disabled = false,
     required,
+    multiple,
     "aria-describedby": describedBy,
+    "aria-invalid": invalid,
+    onFocus,
 }: {
     id: string;
     value: string;
@@ -67,13 +174,17 @@ export function SearchCombobox({
     loadingLabel: string;
     disabled?: boolean;
     required?: boolean;
+    multiple?: MultipleSelection;
     "aria-describedby"?: string;
+    "aria-invalid"?: boolean;
+    onFocus?: FocusEventHandler<HTMLInputElement>;
 }) {
     const host = useRef<HTMLDivElement>(null);
     const input = useRef<HTMLInputElement>(null);
     const popup = useRef<HTMLDivElement>(null);
     const listId = useId();
     const [open, setOpen] = useState(false);
+    const [showSelected, setShowSelected] = useState(false);
     const [active, setActive] = useState(-1);
     const [keyboard, setKeyboard] = useState(false);
     const [bounds, setBounds] = useState({ top: false, height: 256, left: 0, edge: 0, width: 240 });
@@ -83,16 +194,21 @@ export function SearchCombobox({
         setOpen(next);
         callbacks.current.onOpenChange?.(next);
     }, []);
+    const options: readonly Option[] = showSelected && multiple ? multiple.selected : results;
     const option = options[active];
+    const isMultiple = multiple !== undefined;
+    const selectedIds = new Set(multiple ? multiple.selected.map((item) => item.id) : [value]);
     const closeMenu = useCallback(() => {
         changeOpen(false);
         callbacks.current.onReset();
         setActive(-1);
+        setShowSelected(false);
     }, [changeOpen]);
-    function choose(item: (typeof options)[number]) {
+    function choose(item: Option) {
         if (disabled || item.disabled) return;
-        onChange(item.id);
-        closeMenu();
+        if (multiple && selectedIds.has(item.id)) multiple.onRemove(item.id);
+        else onChange(item.id);
+        if (!isMultiple) closeMenu();
         input.current?.focus({ preventScroll: true });
     }
     useEffect(() => {
@@ -140,6 +256,8 @@ export function SearchCombobox({
             });
         }
         position();
+        const observer = isMultiple ? new ResizeObserver(position) : undefined;
+        observer?.observe(host.current);
         if (portal) {
             window.addEventListener("scroll", position, true);
             window.addEventListener("resize", position);
@@ -158,11 +276,12 @@ export function SearchCombobox({
         }
         window.addEventListener("keydown", handleEscape, true);
         return () => {
+            observer?.disconnect();
             window.removeEventListener("keydown", handleEscape, true);
             window.removeEventListener("scroll", position, true);
             window.removeEventListener("resize", position);
         };
-    }, [open, portal, closeMenu]);
+    }, [open, portal, isMultiple, closeMenu]);
     useEffect(() => {
         if (open && keyboard && option)
             document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
@@ -190,14 +309,21 @@ export function SearchCombobox({
             data-side={bounds.top ? "top" : "bottom"}
             style={{ maxHeight: bounds.height }}
         >
-            <div id={listId} role="listbox" aria-labelledby={id} aria-busy={busy}>
+            <div
+                id={listId}
+                role="listbox"
+                aria-label={showSelected ? multiple?.label : isMultiple ? toggleLabel : undefined}
+                aria-labelledby={isMultiple ? undefined : id}
+                aria-multiselectable={isMultiple || undefined}
+                aria-busy={!showSelected && busy}
+            >
                 {options.map((item, index) => (
                     <div
                         key={item.id}
                         id={`${listId}-${index}`}
                         role="option"
                         tabIndex={-1}
-                        aria-selected={item.id === value}
+                        aria-selected={selectedIds.has(item.id)}
                         aria-disabled={item.disabled || undefined}
                         className="vq-workspace-combobox-option"
                         title={item.label}
@@ -217,7 +343,7 @@ export function SearchCombobox({
                         }}
                     >
                         <span>{item.label}</span>
-                        {item.id === value && (
+                        {selectedIds.has(item.id) && (
                             <svg aria-hidden="true" width="14" height="14">
                                 <use href={`${icons}#check`} />
                             </svg>
@@ -225,16 +351,16 @@ export function SearchCombobox({
                     </div>
                 ))}
             </div>
-            {!busy && !error && options.length === 0 && (
+            {(showSelected || (!busy && !error)) && options.length === 0 && (
                 <div className="vq-workspace-combobox-status">{emptyLabel}</div>
             )}
-            {busy && (
+            {!showSelected && busy && (
                 <div className="vq-workspace-combobox-status" role="status">
                     {loadingLabel}
                 </div>
             )}
-            {errorContent}
-            {(more || less) && (
+            {!showSelected && errorContent}
+            {!showSelected && (more || less) && (
                 <div className="vq-workspace-combobox-actions">
                     {less && (
                         <button
@@ -265,38 +391,82 @@ export function SearchCombobox({
             )}
         </div>
     );
+    const searchInput = (
+        <input
+            ref={input}
+            id={id}
+            role="combobox"
+            aria-label={required ? undefined : toggleLabel}
+            aria-required={required || undefined}
+            aria-describedby={describedBy}
+            aria-invalid={invalid}
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            aria-controls={open ? listId : undefined}
+            aria-autocomplete="list"
+            aria-activedescendant={open && option ? `${listId}-${active}` : undefined}
+            disabled={disabled}
+            value={open ? (showSelected ? "" : search) : label}
+            title={label}
+            placeholder={!open && multiple?.selected.length ? undefined : placeholder}
+            autoComplete="off"
+            maxLength={254}
+            onFocus={(event) => {
+                if (!open) event.currentTarget.select();
+                onFocus?.(event);
+            }}
+            onClick={() => changeOpen(true)}
+            onChange={(event) => {
+                setShowSelected(false);
+                onSearch(event.target.value);
+                setActive(-1);
+                changeOpen(true);
+            }}
+            onKeyDown={navigate}
+        />
+    );
     return (
         <div ref={host} className="vq-workspace-combobox vq-agent-combobox" data-vq-combobox-open={open || undefined}>
-            <div className="vq-workspace-picker" data-state={open ? "open" : "closed"}>
-                <input
-                    ref={input}
-                    id={id}
-                    role="combobox"
-                    aria-label={required ? undefined : toggleLabel}
-                    aria-required={required || undefined}
-                    aria-describedby={describedBy}
-                    aria-haspopup="listbox"
-                    aria-expanded={open}
-                    aria-controls={open ? listId : undefined}
-                    aria-autocomplete="list"
-                    aria-activedescendant={open && option ? `${listId}-${active}` : undefined}
-                    disabled={disabled}
-                    value={open ? search : label}
-                    title={label}
-                    placeholder={placeholder}
-                    autoComplete="off"
-                    maxLength={254}
-                    onFocus={(event) => {
-                        if (!open) event.currentTarget.select();
-                    }}
-                    onClick={() => changeOpen(true)}
-                    onChange={(event) => {
-                        onSearch(event.target.value);
-                        setActive(-1);
-                        changeOpen(true);
-                    }}
-                    onKeyDown={navigate}
-                />
+            <div
+                className="vq-workspace-picker"
+                data-state={open ? "open" : "closed"}
+                data-vq-multiple={isMultiple || undefined}
+                onPointerDown={(event) => {
+                    const target = event.target;
+                    if (!isMultiple || disabled || event.button !== 0 || !(target instanceof Element)) return;
+                    if (target.closest("input, button")) return;
+                    event.preventDefault();
+                    changeOpen(true);
+                    input.current?.focus({ preventScroll: true });
+                }}
+            >
+                {multiple ? (
+                    <div className="vq-combobox-multiple-content">
+                        {multiple.selected.length > 0 && (
+                            <SelectionTags
+                                selection={multiple}
+                                disabled={disabled}
+                                expanded={showSelected}
+                                onRemove={(id) => {
+                                    multiple.onRemove(id);
+                                    input.current?.focus({ preventScroll: true });
+                                }}
+                                onShowSelected={() => {
+                                    if (showSelected) closeMenu();
+                                    else {
+                                        setShowSelected(true);
+                                        setActive(-1);
+                                        changeOpen(true);
+                                    }
+                                    input.current?.focus({ preventScroll: true });
+                                }}
+                            />
+                        )}
+                        {searchInput}
+                    </div>
+                ) : (
+                    searchInput
+                )}
                 <button
                     type="button"
                     aria-label={toggleLabel}

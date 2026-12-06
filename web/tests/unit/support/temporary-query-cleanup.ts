@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
 import { chromium, type Browser } from "@playwright/test";
-import { installTemporaryQueryCleanup } from "../../support/temporary-query-cleanup.js";
+import { installTemporaryQueryCleanup } from "../../../../tests/e2e/browser/support/temporary-query-cleanup.js";
 
 const workspace = "00000000-0000-4000-8000-000000000001";
 const owned = "00000000-0000-4000-8000-000000000002";

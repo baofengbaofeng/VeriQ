@@ -16,7 +16,7 @@ from srv.config.settings import Settings
 from srv.core.validation import validate_api
 from srv.release_support import TRACE_VIEWER_DOCUMENTS
 
-# These paths correspond one by one to actual pages in main.tsx; the client's asterisk error page is not interpreted as
+# These paths correspond to explicit routes in ConsoleApp; the client's asterisk error page is not interpreted as
 # permission for arbitrary server deep links. Adding a frontend route requires updating this table and the real HTTP
 # refresh test together. Query strings are split off by the HTTP layer, so report filters and invitation parameters do
 # not need to widen the path match. Directory suffixes, arbitrary extensions, and page subpaths do not automatically
@@ -45,9 +45,8 @@ SPA_PATHS = (
     "/quality/dashboard",
     "/quality/test-defects",
     "/resources/suites",
-    "/ai/settings",
+    "/ai/generation-analysis",
     "/ai/history",
-    "/agent",
     "/reports",
     "/notifications",
     "/integrations/mcp/review",

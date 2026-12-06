@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { seedHistoricalReports } from "../../tests/e2e/historical-profile.ts";
+import { seedHistoricalReports } from "../../tests/e2e/desktop/historical-profile.ts";
 import { DesktopAgent } from "../../runtime/src/agent/desktop-service.ts";
 import { updatePrivate } from "@veriq/runtime/private-files";
 import { DatabaseSync } from "node:sqlite";

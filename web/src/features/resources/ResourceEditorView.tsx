@@ -18,7 +18,14 @@ import { Button, Tooltip } from "../../components";
 import adminIcons from "../../styles/admin-icons.svg?no-inline";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
 import { useOperationFeedback, type PendingOperation } from "../../components/operation-feedback";
-import { CloudResourceAdapter, type ResourceAdapter, type Resource, type Draft, type Receipt } from "./adapters";
+import {
+    CloudResourceAdapter,
+    resourceDraftQueryKey,
+    type ResourceAdapter,
+    type Resource,
+    type Draft,
+    type Receipt,
+} from "./adapters";
 import { formJson } from "./datasets/dataset-import";
 import { ImportRows } from "./datasets/DatasetImportRows";
 import { ResourceForms } from "./ResourceForms";
@@ -44,7 +51,7 @@ import { clean, pretty, editableRole, ResourceLifetime, usesLocalizedHeading, di
 const schemas: Record<ResourceKind, string> = {
     CASE: "CaseDslV1",
     ELEMENT_CATALOG: "ElementCatalogV1",
-    ASSERTION_TEMPLATE: "AssertionTemplateV1",
+    ASSERTION: "AssertionTemplateV1",
     DATASET: "DatasetDocument",
     FLOW: "FlowV1",
     FIXTURE: "FixtureV1",
@@ -74,7 +81,7 @@ export function DraftLoader(props: DraftLoaderProps) {
 function DraftQuery(props: DraftLoaderProps) {
     useAppLocale();
     const draft = useQuery({
-        queryKey: ["workspace", props.workspace.id, "draft", props.resource.id],
+        queryKey: resourceDraftQueryKey(props.workspace.id, props.resource.id),
         queryFn: ({ signal: querySignal }) =>
             props.adapter.draft(props.resource.id, AbortSignal.any([props.signal, querySignal])),
     });

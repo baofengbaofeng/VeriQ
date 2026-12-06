@@ -20,6 +20,7 @@ the user's own words.
   horizontally scrollable below that width. Do routine browser checks at supported viewport sizes.
 - Continue the TailAdmin/Radix components, line-style tabs, table toolbars, required markers,
   bilingual support, and focus standards; see ui-standards.md for details.
+- Display full filter menu labels on one line and show the selected count for every active multiselect filter.
 
 ## Consistency Guidelines Adopted from the Direction Above
 - Lists handle finding and selection, short create/edit forms use controlled dialogs, and complex details are

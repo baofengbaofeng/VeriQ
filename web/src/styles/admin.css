@@ -543,8 +543,18 @@ button:not(:disabled):hover {
     margin: 8px 0;
 }
 .vq-sheet-header {
-    padding: 12px 16px;
-    min-height: var(--vq-header-height);
+    flex: none;
+    block-size: var(--vq-sheet-header-height, var(--vq-header-height));
+    padding: 8px 16px;
+}
+.vq-sheet-heading {
+    flex-wrap: nowrap;
+}
+.vq-sheet-header .vq-sheet-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
 }
 .vq-sheet-body {
     padding: 12px 16px;
@@ -577,9 +587,11 @@ button:not(:disabled):hover {
 .vq-sheet,
 .vq-dialog {
     border: 1px solid var(--vq-border);
-    box-shadow:
-        0 12px 16px -4px rgb(16 24 40 / 8%),
-        0 4px 6px -2px rgb(16 24 40 / 3%);
+    box-shadow: var(--vq-overlay-shadow, 0 12px 16px -4px rgb(16 24 40 / 8%), 0 4px 6px -2px rgb(16 24 40 / 3%));
+}
+.vq-sheet {
+    border-width: 0;
+    border-inline-start-width: 1px;
 }
 .vq-tooltip {
     color: white;

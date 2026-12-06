@@ -85,7 +85,6 @@ type ComboboxPresentation = Pick<
     ComponentProps<typeof SearchCombobox>,
     | "id"
     | "value"
-    | "onChange"
     | "disabled"
     | "required"
     | "portal"
@@ -93,10 +92,14 @@ type ComboboxPresentation = Pick<
     | "toggleLabel"
     | "loadingLabel"
     | "aria-describedby"
+    | "aria-invalid"
+    | "onFocus"
+    | "multiple"
 >;
 type PagedComboboxProps<Row> = ComboboxPresentation &
     OptionsSource<Row> & {
         rowLabel: (row: Row) => string;
+        onChange: (id: string, row?: Row) => void;
         readSelected?: (id: string, signal: AbortSignal) => Promise<Row | undefined>;
         isOptionDisabled?: (row: Row) => boolean;
         fallbackLabel: string;
@@ -131,6 +134,7 @@ export function PagedSearchCombobox<Row>({
     sourceLoading = false,
     retrySource,
     renderError,
+    onChange,
     ...presentation
 }: PagedComboboxProps<Row>) {
     const [open, setOpen] = useState(false);
@@ -173,6 +177,12 @@ export function PagedSearchCombobox<Row>({
     return (
         <SearchCombobox
             {...presentation}
+            onChange={(id) =>
+                onChange(
+                    id,
+                    available.find((row) => rowId(row) === id),
+                )
+            }
             label={selected ? rowLabel(selected) : fallbackLabel}
             options={options}
             search={page.search}

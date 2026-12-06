@@ -57,6 +57,11 @@ test("route classification omits raw IDs, authentication URLs and unknown paths"
     });
     assert.equal(browserAuditRoute("/reset/confirm"), undefined);
     assert.equal(browserAuditRoute("/unknown/path"), undefined);
+    assert.equal(browserAuditRoute("/ai/settings"), undefined);
+    assert.deepEqual(browserAuditRoute("/ai/generation-analysis"), {
+        action: "viewAiGenerationAnalysis",
+        scoped: true,
+    });
     const openapi = JSON.parse(
         readFileSync(new URL("../../../../packages/contracts/openapi/platform.yaml", import.meta.url), "utf8"),
     );

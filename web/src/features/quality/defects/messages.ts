@@ -1,9 +1,17 @@
 export const testDefectMessages = {
     "Test defects": ["测试缺陷", "Test defects"],
-    "Search test defects": ["搜索测试缺陷", "Search test defects"],
+    "Search defect titles or external issue keys": [
+        "搜索缺陷标题或外部工单 Key",
+        "Search defect titles or external issue keys",
+    ],
     "Create test defect": ["登记测试缺陷", "Create test defect"],
+    "View test defect": ["查看测试缺陷", "View test defect"],
+    "Registration dates (UTC)": ["登记日期（UTC）", "Registration dates (UTC)"],
+    "Registration start date": ["开始日期", "Start date"],
+    "Registration end date": ["结束日期", "End date"],
     "Test defect details": ["测试缺陷详情", "Test defect details"],
     "Edit test defect": ["编辑测试缺陷", "Edit test defect"],
+    "Edit defect action": ["编辑", "Edit"],
     "No test defects yet.": ["暂无测试缺陷。", "No test defects yet."],
     "No matching test defects.": ["没有匹配的测试缺陷。", "No matching test defects."],
     "Test defect created.": ["已登记测试缺陷。", "Test defect created."],
@@ -18,17 +26,25 @@ export const testDefectMessages = {
     "Test defect automated execution": ["自动化用例执行", "Automated case execution"],
     "Source execution ID": ["原始执行 ID", "Source execution ID"],
     "Retest execution ID": ["复测执行 ID", "Retest execution ID"],
-    "Enter a failed execution ID from this Workspace.": [
-        "填写当前工作区中失败的测试执行 ID。",
-        "Enter a failed execution ID from this Workspace.",
+    "Search executions by title or ID": ["搜索执行名称或 ID", "Search executions by title or ID"],
+    "No eligible test executions": ["没有符合条件的测试执行", "No eligible test executions"],
+    "No retest selected": ["暂不选择复测", "No retest selected"],
+    "Test execution blocked": ["已阻塞", "Blocked"],
+    "Select a failed or blocked manual execution.": [
+        "选择失败或阻塞的手工执行。",
+        "Select a failed or blocked manual execution.",
     ],
-    "Enter a passing manual retest of the source execution.": [
-        "填写原始执行的关联手工复测 ID，复测结果须为通过。",
-        "Enter the ID of a passing manual retest of the source execution.",
+    "Select a failed execution of a published test case.": [
+        "选择已发布测试用例的失败执行。",
+        "Select a failed execution of a published test case.",
     ],
-    "Enter a later passing execution of the same published case version.": [
-        "填写同一已发布用例版本中后续通过的执行 ID。",
-        "Enter the ID of a later passing execution of the same published case version.",
+    "Select a passing manual retest of the source execution.": [
+        "选择原始执行已通过的关联手工复测。",
+        "Select a passing manual retest of the source execution.",
+    ],
+    "Select a later passing execution of the same published case version.": [
+        "选择同一已发布用例版本中后续通过的执行。",
+        "Select a later passing execution of the same published case version.",
     ],
     "Enter a short title for this test defect.": ["填写简明的缺陷标题。", "Enter a short title for this test defect."],
     "Describe the observed failure.": ["描述观察到的失败现象。", "Describe the observed failure."],

@@ -3,12 +3,24 @@ import { createContext, useCallback, useContext, useLayoutEffect, useRef, type R
 type RegisterSheet = (sheet: HTMLElement) => () => void;
 const SheetLayout = createContext<RegisterSheet | null>(null);
 
-/** Reserve space in the owning Web page for the foremost drawer. Nested drawers restore the preceding width on close. */
-export function SheetLayoutProvider({ body, children }: { body: RefObject<HTMLElement>; children: ReactNode }) {
+/** Align portaled drawer headers to the Web banner and reserve space for the foremost drawer. */
+export function SheetLayoutProvider({
+    body,
+    header,
+    children,
+}: {
+    body: RefObject<HTMLElement>;
+    header: RefObject<HTMLElement>;
+    children: ReactNode;
+}) {
     const sheets = useRef(new Set<HTMLElement>());
     const register = useCallback<RegisterSheet>(
         (sheet) => {
+            const banner = header.current;
             const update = () => {
+                if (banner) {
+                    sheet.style.setProperty("--vq-sheet-header-height", `${banner.getBoundingClientRect().height}px`);
+                }
                 const target = body.current;
                 if (!target) return;
                 const openSheets = Array.from(sheets.current);
@@ -29,6 +41,7 @@ export function SheetLayoutProvider({ body, children }: { body: RefObject<HTMLEl
             sheets.current.add(sheet);
             const observer = new ResizeObserver(update);
             observer.observe(sheet, { box: "border-box" });
+            if (banner) observer.observe(banner, { box: "border-box" });
             update();
             return () => {
                 observer.disconnect();
@@ -36,7 +49,7 @@ export function SheetLayoutProvider({ body, children }: { body: RefObject<HTMLEl
                 update();
             };
         },
-        [body],
+        [body, header],
     );
     return <SheetLayout.Provider value={register}>{children}</SheetLayout.Provider>;
 }

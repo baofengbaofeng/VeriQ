@@ -38,7 +38,7 @@ import { Button, Section } from "@veriq/ui";
 export const resourceKinds: ResourceKind[] = [
     "CASE",
     "ELEMENT_CATALOG",
-    "ASSERTION_TEMPLATE",
+    "ASSERTION",
     "DATASET",
     "FLOW",
     "FIXTURE",
@@ -103,7 +103,7 @@ export function newDocument(
                     elements: [{ key: "name", locator: { by: "veriqId", value: "name" } }],
                 },
             };
-        case "ASSERTION_TEMPLATE":
+        case "ASSERTION":
             return { kind, document: { ...base, assertions: [newAssertion()] } };
         case "DATASET": {
             const { shape, source } = datasetCreationFormats[datasetFormat];
@@ -194,14 +194,14 @@ export function ResourceForms({
     useAppLocale();
     if (kind === "CASE" || kind === "FLOW") return <CaseEditor versions={versions} flow={kind === "FLOW"} />;
     if (kind === "ENVIRONMENT") return <EnvironmentFields authenticationSettings={authenticationSettings} />;
-    if (kind === "ASSERTION_TEMPLATE")
+    if (kind === "ASSERTION")
         return (
             <>
                 <TypeMap name="content.document.parameters" label={tx("模板参数类型 / Template parameter types")} />
                 <AssertionEditor
                     name="content.document.assertions"
                     title={tx("断言 / Assertions")}
-                    scope="ASSERTION_TEMPLATE"
+                    scope="ASSERTION"
                     phase="TEMPLATE"
                     versions={versions}
                 />

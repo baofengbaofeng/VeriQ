@@ -85,6 +85,7 @@ export const commonMessages: Record<string, readonly [string, string]> = {
     "Toggle sidebar": ["折叠或展开侧栏", "Toggle sidebar"],
     Notifications: ["消息", "Notifications"],
     Settings: ["设置", "Settings"],
+    "Generation & Analysis": ["生成与分析", "Generation & Analysis"],
     "Call history": ["调用历史", "Call history"],
     "New resource": ["新建资源", "New resource"],
     "Element catalog editor": ["元素目录编辑器", "Element catalog editor"],

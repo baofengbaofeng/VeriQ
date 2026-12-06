@@ -53,7 +53,7 @@ async def test_real_agent_report_compiler_diagnostics_credentials_and_trust(site
     origin, secret = report_business
     process = await asyncio.create_subprocess_exec(
         "node",
-        "web/tests/prepare-editor-agent.mjs",
+        "tests/e2e/browser/support/prepare-editor-agent.mjs",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -277,7 +277,7 @@ async def test_real_agent_report_compiler_diagnostics_credentials_and_trust(site
         assert secret.encode() in trace_text
         viewer_process = await asyncio.create_subprocess_exec(
             "node",
-            "web/tests/physical-report-view.mjs",
+            "tests/e2e/browser/support/physical-report-view.mjs",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )

@@ -8,13 +8,14 @@ import { useNavigate } from "react-router-dom";
 import { workspaceApi } from "../workspaces/adapters";
 import { ApiError } from "../../transport/api";
 import { Auth } from "../accounts/auth-context";
+import { useAgentWindow } from "../agent/agent-window";
 import { tx } from "../../i18n/locale";
 import { useOperationFeedback } from "../../components/operation-feedback";
 import { useRequestLifetime } from "../../transport/request-lifetime";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory } from "../workspaces/WorkspaceDirectory";
 import { inboxRefreshInterval, type InboxLiveUpdates } from "./model";
-import type { AgentNotificationTarget, InboxNotification, InboxPage, InvitationNotification } from "./model";
+import type { InboxNotification, InboxPage, InvitationNotification } from "./model";
 import { notificationApi, observeInbox } from "./transport";
 
 /**
@@ -29,9 +30,7 @@ type InboxContext = {
     snapshotTime: number;
     error: boolean;
     busy: boolean;
-    agentTarget?: AgentNotificationTarget;
     retry: () => void;
-    clearAgentTarget: () => void;
     markAll: (trigger: HTMLElement, current: InboxPage) => Promise<void>;
     accept: (row: InvitationNotification, trigger: HTMLElement) => Promise<void>;
     opensDetail: (row: InboxNotification) => boolean;
@@ -92,7 +91,7 @@ export function InboxProvider({
     const navigate = useNavigate();
     const directory = useWorkspaceDirectory();
     const { showPending, showFailure } = useOperationFeedback();
-    const [agentTarget, setAgentTarget] = useState<AgentNotificationTarget>();
+    const agentWindow = useAgentWindow();
     const [busySignal, setBusySignal] = useState<AbortSignal>();
     const mutation = useRef<AbortSignal>();
     const overview = useQuery({
@@ -185,7 +184,8 @@ export function InboxProvider({
     function opensDetail(row: InboxNotification) {
         return (
             row.kind === "WORKSPACE_INVITED" ||
-            (!!parentSignal && (row.kind === "AGENT_REPLY" || row.workspaceId !== selected))
+            (!!parentSignal && (row.kind === "AGENT_REPLY" || row.workspaceId !== selected)) ||
+            (row.kind === "AGENT_REPLY" && !agentWindow)
         );
     }
 
@@ -214,7 +214,7 @@ export function InboxProvider({
             signal.throwIfAborted();
             if (workspace.id !== workspaceId) throw new Error("Notification workspace changed");
             directory.selectAuthorized(workspace);
-            setAgentTarget({ workspaceId, sessionId, turnId });
+            agentWindow?.open({ kind: "notification", workspaceId, sessionId, turnId });
         } catch (error) {
             if (!signal.aborted) showFailure(operationError(error));
         } finally {
@@ -233,7 +233,6 @@ export function InboxProvider({
                 liveUpdates,
                 accessGeneration: access?.generation,
                 signal,
-                agentTarget,
                 busy,
                 openItem,
                 opensDetail,
@@ -244,7 +243,6 @@ export function InboxProvider({
                 snapshotTime: overview.dataUpdatedAt,
                 error: overview.isError,
                 retry: () => void overview.refetch(),
-                clearAgentTarget: () => setAgentTarget(undefined),
             }}
         >
             {children}

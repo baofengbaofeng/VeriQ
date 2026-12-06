@@ -14,13 +14,57 @@ import {
     assetSourceBytes,
     validateSchema,
     type AssetSnapshotV1,
+    type AssetVersionV1,
     type BundleManifestV1,
     type CompiledAssetBundle,
     type BundleResourcesV1,
+    type ResourceDocumentV1,
     type ApprovedEngineInventoryV1,
 } from "@veriq/contracts";
 const hash = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const equal = (a: unknown, b: unknown) => Buffer.from(canonicalBytes(a)).equals(Buffer.from(canonicalBytes(b)));
+
+function catalogKind<T>(kind: T): Exclude<T, "ASSERTION_TEMPLATE"> | "ASSERTION" {
+    return (kind === "ASSERTION_TEMPLATE" ? "ASSERTION" : kind) as Exclude<T, "ASSERTION_TEMPLATE"> | "ASSERTION";
+}
+
+/** Project authenticated v1 asset bytes into the current catalog vocabulary. */
+export function catalogAssetDocument(asset: AssetVersionV1) {
+    const content = { kind: catalogKind(asset.kind), document: asset.document } as ResourceDocumentV1;
+    return { content, sha256: hash(canonicalBytes(content)) };
+}
+
+function catalogBundleResources(value: unknown): BundleResourcesV1 {
+    // Only the two resource discriminator fields are projected. The signed members and their original digests
+    // are checked independently against the frozen asset before returning catalog data.
+    if (
+        value &&
+        typeof value === "object" &&
+        "resources" in value &&
+        "versions" in value &&
+        Array.isArray(value.resources) &&
+        Array.isArray(value.versions)
+    ) {
+        value = {
+            ...value,
+            resources: value.resources.map((row: unknown) =>
+                row && typeof row === "object" && "kind" in row ? { ...row, kind: catalogKind(row.kind) } : row,
+            ),
+            versions: value.versions.map((row: unknown) =>
+                row &&
+                typeof row === "object" &&
+                "content" in row &&
+                row.content &&
+                typeof row.content === "object" &&
+                "kind" in row.content
+                    ? { ...row, content: { ...row.content, kind: catalogKind(row.content.kind) } }
+                    : row,
+            ),
+        };
+    }
+    if (validateSchema("BundleResourcesV1", value).length) throw new Error("INVALID_BUNDLE_SCHEMA");
+    return value as BundleResourcesV1;
+}
 /**
  * Offline installation and execution both re-read the snapshot and check the complete asset set to identify suite
  * coverage that hides a new default dataset and to protect same-kind dependencies in the source snapshot.
@@ -61,7 +105,7 @@ export function validateContent(
         (dslOnly && manifest.validationStatus !== "UNVALIDATED_DEBUG")
     )
         throw new Error("INVALID_BUNDLE_MODE");
-    const resources = read<BundleResourcesV1>("resources.json", "BundleResourcesV1");
+    const resources = catalogBundleResources(read("resources.json"));
     if (snapshot.assets.length > 1000 || contents.get("snapshot.json")!.length > 16 * 1024 * 1024)
         throw new Error("BUNDLE_SIZE_LIMIT");
     const assets = new Map(snapshot.assets.map((a) => [a.versionId, a]));
@@ -195,7 +239,7 @@ export function validateContent(
             !equal(read(`assets/${asset.versionId}.json`), asset)
         )
             throw new Error("BUNDLE_ASSET_MISMATCH");
-        if (!resources.resources.some((r) => r.id === asset.resourceId && r.kind === asset.kind))
+        if (!resources.resources.some((r) => r.id === asset.resourceId && r.kind === catalogKind(asset.kind)))
             throw new Error("BUNDLE_RESOURCES_MISSING");
         if (dslOnly && asset.versionId === draft!.validationTarget!.versionId) continue;
         const version = resources.versions.find((v) => v.id === asset.versionId);
@@ -203,7 +247,7 @@ export function validateContent(
             !version ||
             version.resourceId !== asset.resourceId ||
             version.sha256 !== asset.sha256 ||
-            !equal(version.content, { kind: asset.kind, document: asset.document })
+            !equal(version.content, { kind: catalogKind(asset.kind), document: asset.document })
         )
             throw new Error("BUNDLE_ASSET_MISMATCH");
         const prefix = `provenance/${asset.versionId}`;
@@ -302,5 +346,15 @@ export function validateContent(
     if (resources.versions.length !== expectedVersionCount) throw new Error("BUNDLE_EXTRA_DEPENDENCY");
     if (draft && draft.assets.some((a) => !equal(a, assets.get(a.versionId))))
         throw new Error("BUNDLE_PROVENANCE_MISMATCH");
-    return { resources, dslOnly };
+    return {
+        resources: {
+            resources: resources.resources,
+            versions: resources.versions.map((version) =>
+                version.content.kind === "ASSERTION"
+                    ? { ...version, sha256: hash(canonicalBytes(version.content)) }
+                    : version,
+            ),
+        },
+        dslOnly,
+    };
 }

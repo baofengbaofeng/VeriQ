@@ -2,6 +2,11 @@
 
 ## Real Entry Points and Fixtures
 
+Look up the page's primary spec in the [Web page inventory](../../../../tests/e2e/WEB-PAGES.md) and update that spec
+with changes to the page's route, behavior, validation, or permissions. Web and desktop GUI tests are discovered
+independently from `tests/e2e/browser` and `tests/e2e/desktop`.
+
+
 - Enter the actual page through the corresponding Web route. Resource lists, menus, drawers, and writes can be
   verified from `/resources/datasets` or the changed resource route. Workspace members, invitations, and permissions
   are verified from the actual tabs at `/workspaces`. Admin tables and standalone login are verified from
@@ -69,8 +74,9 @@
   independently. [Result cases][operation-results] · [Resource write cases][resource-results]
 - Locate controls by role, accessible name, and label. Use Tab, arrow keys, Enter, Space, and Escape to check the
   relevant help, value selection, menu navigation, and topmost floating layer closing, and verify that focus returns
-  to the original entry or a reasonable fallback position. For drawers, also verify square corners, initial one-third
-  viewport width, left-edge dragging, round trips to full width, and draft preservation.
+  to the original entry or a reasonable fallback position. For drawers, verify square corners, the selected width
+  preset, left-edge dragging, full-width toggling, and draft preservation. Check viewport coverage and top bar divider
+  alignment in both themes and on both sides of the 1920 CSS pixel breakpoint.
   [Drawer width case][drawer] · [Component interaction cases][component-interactions]
 - Under light, dark, and system forced colors, verify with keyboard and pointer the background changes for control
   selection, focus, and re-focus while selected. Verify that ordinary inputs and text areas keep the same TailAdmin
@@ -137,13 +143,13 @@ are missing, state the affected acceptance items. Keep redacted evidence when se
 [desktop-package]: ../../../../desktop/package.json
 [business-config]: ../../../../web/playwright.config.ts
 [component-config]: ../../../../web/playwright.interactions.config.ts
-[component-interactions]: ../../../../web/tests/interactions.spec.ts
-[layout]: ../../../../web/tests/console/admin-layout.spec.ts
-[resource-menus]: ../../../../web/tests/console/resource-menus.spec.ts
-[workspace-table]: ../../../../web/tests/console/workspace-table-views.spec.ts
-[empty-state]: ../../../../web/tests/console/table-empty.spec.ts
-[operation-results]: ../../../../web/tests/console/operation-feedback.spec.ts
-[resource-results]: ../../../../web/tests/console/resource-operation-feedback.spec.ts
-[drawer]: ../../../../web/tests/console/sheet-width.spec.ts
-[workspace-permissions]: ../../../../web/tests/console/workspace-tabs.spec.ts
-[badges]: ../../../../web/tests/console/workspace-status-badges.spec.ts
+[component-interactions]: ../../../../tests/e2e/browser/components/interactions.spec.ts
+[layout]: ../../../../tests/e2e/browser/components/admin-layout.spec.ts
+[resource-menus]: ../../../../tests/e2e/browser/components/resource-menus.spec.ts
+[workspace-table]: ../../../../tests/e2e/browser/components/workspace-table-views.spec.ts
+[empty-state]: ../../../../tests/e2e/browser/pages/admin-users.spec.ts
+[operation-results]: ../../../../tests/e2e/browser/components/operation-feedback.spec.ts
+[resource-results]: ../../../../tests/e2e/browser/components/resource-operation-feedback.spec.ts
+[drawer]: ../../../../tests/e2e/browser/components/sheet-width.spec.ts
+[workspace-permissions]: ../../../../tests/e2e/browser/components/workspace-tabs.spec.ts
+[badges]: ../../../../tests/e2e/browser/components/workspace-status-badges.spec.ts

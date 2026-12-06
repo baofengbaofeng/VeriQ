@@ -9,27 +9,37 @@ import { useCollectionPage, useSelectedOptions, CollectionControls } from "../..
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
-import { lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useState } from "react";
-import { Navigate } from "react-router-dom";
-import { skipToken, useQuery } from "@tanstack/react-query";
+import {
+    lazy,
+    Suspense,
+    useCallback,
+    useContext,
+    useEffect,
+    useId,
+    useMemo,
+    useRef,
+    useState,
+    type ReactNode,
+} from "react";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
 import { ApiError } from "../../transport/api";
 import { type Workspace } from "../workspaces/adapters";
 import { Auth } from "../accounts/auth-context";
-import { Button, Field, Select, SelectItem } from "../../components";
-import { FormDialog } from "../../components/FormDialog";
+import { Button, Field, Select, SelectItem, Sheet, Textarea } from "../../components";
 import { Tooltip } from "../../components/Tooltip";
-import { useOperationFeedback } from "../../components/operation-feedback";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
-import { DetailTable } from "../../components/DetailTable";
+import { SourceEditor } from "../../components/SourceEditor";
 import { nonBlankTextPattern, parseInputJson } from "../../components/inline-form-validation";
 import { Panel } from "../../components/ui";
 import { TableFilters } from "../../components/TableFilters";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { ResourceEditorView } from "../resources/ResourceEditorView";
-import { CloudResourceAdapter, type ResourceAdapter } from "../resources/adapters";
+import { CloudResourceAdapter, resourceDraftQueryKey, type ResourceAdapter } from "../resources/adapters";
+import { resourceDetailHref } from "../resources/resource-routes";
 import {
     CloudAiAdapter,
     type AiAdapter,
@@ -38,6 +48,7 @@ import {
     type GenerationUsagePeriod,
 } from "./adapters";
 import { aiI18n } from "./i18n";
+import { AiRequestReferences, maxAiReferenceVersions, type AiReferenceInputs } from "./AiRequestReferences";
 import { trackAiGeneration, useProviderDirectory } from "./ProviderControls";
 import icons from "../../styles/admin-icons.svg?no-inline";
 type S = PlatformComponents["schemas"];
@@ -54,12 +65,9 @@ const callTones = {
     REJECTED: "danger",
     CANCELLED: "neutral",
 } as const;
-const contextReferences = [
-    ["versions", "versions", "versionsHint"],
-    ["resourceId", "resource", "resourceHint"],
-    ["runId", "run", "runHint"],
-] as const;
-type AiSection = "settings" | "history";
+type AiSection = "generation-analysis" | "history";
+type GenerationResult = { record: Generation; error?: never } | { record?: never; error: string };
+type ReviewDrawer = { source: "generation"; open: boolean } | { source: "history"; open: boolean; record: Generation };
 /**
  * Builds the model and resource adapters for the workspace selected in the top-bar directory; switching spaces
  * replaces the form and stops async tasks from the previous space.
@@ -69,12 +77,14 @@ export function AiPage({ section }: { section: AiSection }) {
     const { user } = useContext(Auth);
     const { workspace } = useWorkspaceDirectory();
     const { selected, signal } = useWorkspace();
+    const navigate = useNavigate();
+    const client = useQueryClient();
     const t = useLabels();
     const adapter = useMemo(() => new CloudAiAdapter(selected), [selected]);
     const resources = useMemo(() => new CloudResourceAdapter(selected), [selected]);
     if (!user) return <Navigate to="/login" />;
     return (
-        <Panel title={t(section === "history" ? "history" : "title")} hideTitle={section === "history"}>
+        <Panel title={section === "history" ? t("history") : tx("Generation & Analysis")} hideTitle>
             <WorkspaceStatus />
             {workspace && (
                 <AiWorkspaceView
@@ -84,6 +94,10 @@ export function AiPage({ section }: { section: AiSection }) {
                     resources={resources}
                     signal={signal}
                     section={section}
+                    onOpenCase={(id) => {
+                        client.removeQueries({ queryKey: resourceDraftQueryKey(workspace.id, id), exact: true });
+                        void navigate(resourceDetailHref("CASE", workspace.id, id));
+                    }}
                 />
             )}
         </Panel>
@@ -94,16 +108,13 @@ export function AiPage({ section }: { section: AiSection }) {
  * participate in invalidating the manual context review. The Provider editor and completed generation history have
  * separate state and must not be cleared along with input changes.
  */
-type RequestInputs = {
+interface RequestInputs extends AiReferenceInputs {
     providerId: string;
     purpose: GenerationRequest["purpose"];
     prompt: string;
-    versions: string;
     openapi: string;
     data: string;
-    resourceId: string;
-    runId: string;
-};
+}
 /**
  * The manual preview and reviewed request are stored together with the current inputs, so every real input change
  * atomically clears both review results; a successful preview merges only review data while keeping the current
@@ -126,19 +137,24 @@ export function AiWorkspaceView({
     resources,
     signal: parent,
     section,
+    onOpenCase,
 }: {
     workspace: Workspace;
     adapter: AiAdapter;
     resources: ResourceAdapter;
     signal?: AbortSignal;
     section?: AiSection;
+    onOpenCase?: (id: string) => void;
 }) {
     useAppLocale();
     const t = useLabels();
-    const { showPending } = useOperationFeedback();
-    const { signal, providers, rows, busy, error, setError, action } = useProviderDirectory(workspace, adapter, parent);
-    const showSettings = section !== "history";
-    const showHistory = section !== "settings";
+    const { signal, providers, rows, manage, busy, error, setError, action } = useProviderDirectory(
+        workspace,
+        adapter,
+        parent,
+    );
+    const showGeneration = section !== "history";
+    const showHistory = section !== "generation-analysis";
     const edit = hasWorkspacePermission(workspace, "edit") && !workspace.archived;
     const [generating, setGenerating] = useState(false);
     const [requestState, setRequestState] = useState<RequestState>({
@@ -146,7 +162,7 @@ export function AiWorkspaceView({
             providerId: "",
             purpose: "CASE_DRAFT",
             prompt: "",
-            versions: "",
+            versions: [],
             openapi: "{}",
             data: "{}",
             resourceId: "",
@@ -172,9 +188,19 @@ export function AiWorkspaceView({
                   },
         );
     }, []);
-    const [generation, setGeneration] = useState<Generation>(),
-        [viewed, setViewed] = useState<Generation | null>(null),
-        [editorId, setEditorId] = useState("");
+    const [result, setResult] = useState<GenerationResult>();
+    const [drawer, setDrawer] = useState<ReviewDrawer>();
+    const [editorId, setEditorId] = useState("");
+    const hasResult = generating || !!result;
+    const openDraft = onOpenCase ?? setEditorId;
+    const historyOpener = useRef<HTMLButtonElement | null>(null);
+    const resultOpener = useRef<HTMLButtonElement | null>(null);
+    const viewingResult = drawer?.source === "generation";
+    const drawerRecord = drawer?.source === "history" ? drawer.record : result?.record;
+    const drawerError = viewingResult ? result?.error : undefined;
+    const drawerStatus = drawerRecord?.status ?? (drawerError ? "FAILED" : "RUNNING");
+    const openResult = () => setDrawer({ source: "generation", open: true });
+    const closeDrawer = () => setDrawer((current) => current && { ...current, open: false });
     const requestField = useId();
     const [callStatus, setCallStatus] = useState("");
     const [period, setPeriod] = useState<GenerationUsagePeriod>("ALL");
@@ -196,10 +222,6 @@ export function AiWorkspaceView({
                 ? ({ signal: request }) =>
                       readUsage({ period, status, q: history.params.q }, AbortSignal.any([signal, request]))
                 : skipToken,
-    });
-    const sources = useCollectionPage({
-        queryKey: ["workspace", workspace.id, "ai", "sources"],
-        queryFn: ({ pageParam }) => resources.list({ ...pageParam, excludeKind: "ENVIRONMENT,SUITE" }, signal),
     });
     const historyDenied = history.error instanceof ApiError && [401, 403, 404].includes(history.error.status);
     const calls = historyDenied ? [] : (history.data?.items ?? []);
@@ -231,12 +253,29 @@ export function AiWorkspaceView({
     });
     const requestDisabled = !edit || busy || generating;
     const runRequired = purpose === "FAILURE_ANALYSIS";
+    const generateFromPreview = async () => {
+        if (requestDisabled || !reviewedRequest || signal.aborted) return;
+        setResult(undefined);
+        setGenerating(true);
+        setError("");
+        openResult();
+        try {
+            const accepted = await adapter.generate(reviewedRequest, signal);
+            const record = await trackAiGeneration(adapter, accepted, signal);
+            if (signal.aborted) return;
+            setResult({ record });
+            setRequestState((current) => ({ ...current, reviewedRequest: undefined }));
+            void refresh();
+        } catch (failure: unknown) {
+            if (!signal.aborted)
+                setResult({ error: (failure instanceof Error && failure.message) || t("generationFailed") });
+        } finally {
+            if (!signal.aborted) setGenerating(false);
+        }
+    };
     const previewRequest = () => {
         if (requestDisabled || !provider?.enabled) return;
-        const versionIds = versions
-            .split(",")
-            .map((value) => value.trim())
-            .filter(Boolean);
+        const versionIds = versions.map((version) => version.id);
         const apiDocument = parseInputJson(openapi.trim() || "{}");
         const contextData = parseInputJson(data.trim() || "{}");
         const invalid = {
@@ -244,7 +283,7 @@ export function AiWorkspaceView({
             resourceId: !!resourceId && validateSchema("Id", resourceId).length > 0,
             runId: (runRequired || !!runId) && validateSchema("Id", runId).length > 0,
             versions:
-                versionIds.length > 20 ||
+                versionIds.length > maxAiReferenceVersions ||
                 new Set(versionIds).size !== versionIds.length ||
                 versionIds.some((id) => validateSchema("Id", id).length > 0),
             openapi: validateSchema("JsonObject", apiDocument).length > 0,
@@ -273,254 +312,212 @@ export function AiWorkspaceView({
             }));
         }, t("contextReady"));
     };
-    const settings = (
+    const generationForm = (
         <>
-            <p>{t("independent")}</p>
-            <p>{t("privacy")}</p>
-            <p>{t("estimate")}</p>
-            {!edit && <p>{t("readonly")}</p>}
-            {providers.isPending && <p role="status">{t("loading")}</p>}
-            <CollectionControls label={t("provider")} view={providers.view} busy={providers.isFetching} />
-            {!providers.isPending && !rows.length && <p>{t("empty")}</p>}
-            <div className="vq-ai-request-options">
-                <Field label={t("provider")} htmlFor={requestField + "-provider"} hint={t("providerHint")} required>
-                    <Select
-                        id={requestField + "-provider"}
-                        appearance="default-dropdown"
-                        placeholder="—"
-                        disabled={busy || generating || !choices.length}
-                        required
-                        value={providerId}
-                        onValueChange={setProvider}
-                    >
-                        {choices.map((p) => (
-                            <SelectItem key={p.id} value={p.id}>
-                                {p.name} · {p.enabled ? t("enabled") : t("disabled")}
-                            </SelectItem>
-                        ))}
-                    </Select>
-                </Field>
-                <Field label={t("purpose")} htmlFor={requestField + "-purpose"} hint={t("purposeHint")} required>
-                    <Select
-                        id={requestField + "-purpose"}
-                        appearance="default-dropdown"
-                        disabled={requestDisabled}
-                        required
-                        value={purpose}
-                        onValueChange={(value) => changeInput("purpose", value as GenerationRequest["purpose"])}
-                    >
-                        {generationPurposes.map((value) => (
-                            <SelectItem key={value} value={value}>
-                                {t(value)}
-                            </SelectItem>
-                        ))}
-                    </Select>
-                </Field>
+            <div className="vq-ai-request-intro">
+                <p>{t("requestIntro")}</p>
+                {section === "generation-analysis" && manage && (
+                    <Link to={`/workspaces?workspaceId=${encodeURIComponent(workspace.id)}&tab=ai-providers`}>
+                        {t("manageProviders")}
+                    </Link>
+                )}
             </div>
+            {!edit && <p className="vq-ai-request-note">{t("readonly")}</p>}
+            {providers.isPending && <p role="status">{t("loading")}</p>}
+            {!providers.isPending && !providers.isError && !providers.view.search && !providers.data?.total && (
+                <div className="vq-ai-request-note">
+                    <p>{t("empty")}</p>
+                    <p>{t("independent")}</p>
+                </div>
+            )}
             <form
-                className="vq-ai-validated-form"
+                className="vq-ai-request"
                 onSubmit={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
                     previewRequest();
                 }}
             >
-                <fieldset className="vq-ai-request" disabled={requestDisabled}>
-                    <legend>{t("selected")}</legend>
-                    <div className="vq-ai-wide-field">
+                <fieldset className="vq-ai-request-group" aria-label={t("requestBasics")} disabled={requestDisabled}>
+                    <div className="vq-ai-request-fields">
+                        <div className="vq-ai-request-provider">
+                            <Field
+                                label={t("provider")}
+                                htmlFor={`${requestField}-provider`}
+                                hint={t("providerHint")}
+                                required
+                            >
+                                <Select
+                                    id={`${requestField}-provider`}
+                                    appearance="default-dropdown"
+                                    placeholder="—"
+                                    disabled={requestDisabled || !choices.length}
+                                    required
+                                    value={providerId}
+                                    onValueChange={setProvider}
+                                >
+                                    {choices.map((p) => (
+                                        <SelectItem key={p.id} value={p.id}>
+                                            {p.name} · {p.enabled ? t("enabled") : t("disabled")}
+                                        </SelectItem>
+                                    ))}
+                                </Select>
+                            </Field>
+                            {(providers.view.pageCount > 1 || providers.view.search) && (
+                                <CollectionControls
+                                    label={t("provider")}
+                                    view={providers.view}
+                                    busy={providers.isFetching}
+                                />
+                            )}
+                        </div>
                         <Field
-                            label={t("requirement")}
-                            htmlFor={requestField + "-prompt"}
-                            hint={t("requirementHint")}
-                            invalid={invalidInputs.prompt}
+                            label={t("purpose")}
+                            htmlFor={`${requestField}-purpose`}
+                            hint={t("purposeHint")}
                             required
                         >
-                            <textarea
-                                id={requestField + "-prompt"}
+                            <Select
+                                id={`${requestField}-purpose`}
+                                appearance="default-dropdown"
+                                disabled={requestDisabled}
                                 required
-                                maxLength={16000}
-                                value={prompt}
-                                onFocus={() => clearInputError("prompt")}
-                                onChange={(e) => changeInput("prompt", e.target.value)}
-                            />
+                                value={purpose}
+                                onValueChange={(value) => changeInput("purpose", value as GenerationRequest["purpose"])}
+                            >
+                                {generationPurposes.map((value) => (
+                                    <SelectItem key={value} value={value}>
+                                        {t(value)}
+                                    </SelectItem>
+                                ))}
+                            </Select>
                         </Field>
                     </div>
-                    {contextReferences.map(([field, label, hint]) => {
-                        const id = requestField + "-" + field;
-                        const required = field === "runId" && runRequired;
-                        return (
-                            <Field
-                                key={field}
-                                label={t(label)}
-                                htmlFor={id}
-                                hint={t(hint)}
-                                required={required}
-                                invalid={invalidInputs[field]}
-                            >
-                                <input
-                                    id={id}
-                                    required={required}
-                                    value={inputs[field]}
-                                    onFocus={() => clearInputError(field)}
-                                    onChange={(e) => changeInput(field, e.target.value)}
-                                />
-                            </Field>
-                        );
-                    })}
                     <Field
-                        label={t("openapi")}
-                        htmlFor={requestField + "-openapi"}
-                        hint={t("openapiHint")}
-                        invalid={invalidInputs.openapi}
+                        label={t("requirement")}
+                        htmlFor={`${requestField}-prompt`}
+                        hint={t("requirementHint")}
+                        invalid={invalidInputs.prompt}
+                        required
                     >
-                        <textarea
-                            id={requestField + "-openapi"}
-                            value={openapi}
-                            onFocus={() => clearInputError("openapi")}
-                            onChange={(e) => changeInput("openapi", e.target.value)}
+                        <Textarea
+                            id={`${requestField}-prompt`}
+                            rows={5}
+                            required
+                            maxLength={16000}
+                            value={prompt}
+                            onFocus={() => clearInputError("prompt")}
+                            onChange={(e) => changeInput("prompt", e.target.value)}
                         />
                     </Field>
-                    <Field
-                        label={t("data")}
-                        htmlFor={requestField + "-data"}
-                        hint={t("dataHint")}
-                        invalid={invalidInputs.data}
-                    >
-                        <textarea
-                            id={requestField + "-data"}
-                            value={data}
-                            onFocus={() => clearInputError("data")}
-                            onChange={(e) => changeInput("data", e.target.value)}
-                        />
-                    </Field>
-                    <details className="vq-ai-wide-field">
-                        <summary>{t("selected")}</summary>
-                        {sources.data?.items.map((r) => (
-                            <div key={r.id} className="vq-ai-actions">
-                                <span>
-                                    {r.name} · {r.kind}
-                                </span>
-                                {r.latestVersionId && (
-                                    <Button
-                                        tone="secondary"
-                                        onClick={() =>
-                                            changeInput(
-                                                "versions",
-                                                [
-                                                    ...new Set([
-                                                        ...versions.split(",").filter(Boolean),
-                                                        r.latestVersionId!,
-                                                    ]),
-                                                ].join(","),
-                                            )
-                                        }
-                                    >
-                                        {t("use")}
-                                    </Button>
-                                )}
-                                {r.kind === "CASE" && (
-                                    <Button tone="secondary" onClick={() => changeInput("resourceId", r.id)}>
-                                        {t("target")}
-                                    </Button>
-                                )}
-                            </div>
-                        ))}
-                        <CollectionControls label={t("more")} view={sources.view} busy={sources.isFetching} />
-                    </details>
-                    <Button size="regular" disabled={!provider?.enabled} type="submit">
+                </fieldset>
+                <fieldset className="vq-ai-request-group" aria-label={t("requestContext")} disabled={requestDisabled}>
+                    <AiRequestReferences
+                        workspaceId={workspace.id}
+                        resources={resources}
+                        signal={signal}
+                        fieldPrefix={requestField}
+                        value={inputs}
+                        invalid={invalidInputs}
+                        disabled={requestDisabled}
+                        runRequired={runRequired}
+                        onVersionsChange={(items) => changeInput("versions", items)}
+                        onCaseChange={(id) => changeInput("resourceId", id)}
+                        onRunChange={(id) => changeInput("runId", id)}
+                        clearError={clearInputError}
+                    />
+                    <div className="vq-ai-request-fields vq-ai-request-json">
+                        {(["openapi", "data"] as const).map((field) => {
+                            const id = `${requestField}-${field}`;
+                            const label = t(field);
+                            return (
+                                <Field
+                                    key={field}
+                                    label={label}
+                                    htmlFor={id}
+                                    hint={t(`${field}Hint`)}
+                                    invalid={invalidInputs[field]}
+                                >
+                                    <SourceEditor
+                                        id={id}
+                                        label={label}
+                                        value={inputs[field]}
+                                        readOnly={requestDisabled}
+                                        automaticTabNavigation
+                                        onFocus={() => clearInputError(field)}
+                                        onChange={(value) => changeInput(field, value)}
+                                    />
+                                </Field>
+                            );
+                        })}
+                    </div>
+                </fieldset>
+                <div className="vq-ai-request-actions">
+                    <Button size="regular" disabled={requestDisabled || !provider?.enabled} type="submit">
                         {t("preview")}
                     </Button>
-                </fieldset>
+                </div>
             </form>
-            {preview && (
-                <section>
-                    <h3>{t("context")}</h3>
-                    <pre>{json(preview.context)}</pre>
-                    <pre>{json(preview.provenance)}</pre>
-                    <p>
-                        {preview.inputTokenBound} {tx(" tokens · USD ")}
-                        {preview.reservedUsd}
-                    </p>
-                    <Button
-                        size="regular"
-                        disabled={busy || generating || !edit || !reviewedRequest}
-                        onClick={(event) => {
-                            if (!reviewedRequest) return;
-                            // Closing the waiting dialog only dismisses the notice; an already-dispatched call can
-                            // still be refreshed and cancelled from history, and only switching workspaces clears
-                            // the current feedback.
-                            let unresolved = false;
-                            let closed = false;
-                            const cleanup = () => signal.removeEventListener("abort", dismiss);
-                            const dismiss = () => {
-                                feedback.dismiss();
-                                cleanup();
-                            };
-                            const feedback = showPending(t("pending"), {
-                                trigger: event.currentTarget,
-                                onClose: () => {
-                                    closed = true;
-                                    cleanup();
-                                },
-                            });
-                            signal.addEventListener("abort", dismiss, { once: true });
-                            setGenerating(true);
-                            setError("");
-                            void adapter
-                                .generate(reviewedRequest, signal)
-                                .then((response) => trackAiGeneration(adapter, response, signal))
-                                .then(async (g) => {
-                                    if (!signal.aborted) {
-                                        setGeneration(g);
-                                        setRequestState((current) => ({
-                                            ...current,
-                                            reviewedRequest: undefined,
-                                        }));
-                                        // After the bounded observation ends, RUNNING stays in the original
-                                        // dialog and keeps showing the pending notice.
-                                        // Later view and cancel entries are provided by the history record.
-                                        if (g.status === "FAILED") {
-                                            feedback.complete("failure", g.errorCode ?? t("generationFailed"));
-                                        } else if (g.status === "SUCCEEDED") {
-                                            feedback.complete("success", t("generationSucceeded"));
-                                        } else if (g.status === "RUNNING") {
-                                            unresolved = true;
-                                            feedback.update(t("pending"));
-                                        } else {
-                                            feedback.complete("success", t(g.status));
-                                        }
-                                        await refresh();
-                                    }
-                                })
-                                .catch((failure: unknown) => {
-                                    unresolved = false;
-                                    if (!signal.aborted) {
-                                        feedback.complete(
-                                            "failure",
-                                            failure instanceof Error ? failure.message : t("generationFailed"),
-                                        );
-                                    }
-                                })
-                                .finally(() => {
-                                    if (!unresolved || closed || signal.aborted) cleanup();
-                                    if (!signal.aborted) setGenerating(false);
-                                });
-                        }}
-                    >
-                        {t("generate")}
-                    </Button>
+            {(preview || hasResult) && (
+                <section
+                    className="vq-ai-context-preview"
+                    aria-labelledby={preview ? `${requestField}-preview` : undefined}
+                >
+                    {preview && (
+                        <>
+                            <h3 id={`${requestField}-preview`}>{t("context")}</h3>
+                            <div className="vq-ai-request-fields">
+                                <GenerationJson title={t("contextData")} value={preview.context} />
+                                <GenerationJson title={t("contextSources")} value={preview.provenance} />
+                            </div>
+                        </>
+                    )}
+                    <div className="vq-ai-context-actions">
+                        {preview && (
+                            <dl>
+                                <div>
+                                    <dt>{t("tokenBound")}</dt>
+                                    <dd>{preview.inputTokenBound}</dd>
+                                </div>
+                                <div>
+                                    <dt>{t("reservedBudget")}</dt>
+                                    <dd>{preview.reservedUsd}</dd>
+                                </div>
+                            </dl>
+                        )}
+                        <div className="vq-ai-generation-actions">
+                            {preview && (
+                                <Button
+                                    size="regular"
+                                    disabled={requestDisabled || !reviewedRequest}
+                                    onClick={() => void generateFromPreview()}
+                                >
+                                    {t("generate")}
+                                </Button>
+                            )}
+                            {hasResult && (
+                                <Button ref={resultOpener} size="regular" tone="secondary" onClick={openResult}>
+                                    {t("viewGenerationResult")}
+                                </Button>
+                            )}
+                        </div>
+                    </div>
                 </section>
             )}
         </>
     );
     const relevantError =
-        error ||
-        (showSettings && (providers.error?.message || sources.error?.message)) ||
-        (showHistory && history.error?.message);
+        error || (showGeneration && providers.error?.message) || (showHistory && history.error?.message);
     return (
-        <div className="vq-ai vq-ai-workbench">
+        <div
+            className={
+                section === "generation-analysis"
+                    ? "vq-ai vq-ai-workbench vq-ai-generation-workbench"
+                    : "vq-ai vq-ai-workbench"
+            }
+        >
             {relevantError && <p role="alert">{relevantError}</p>}
-            {showSettings && settings}
+            {showGeneration && generationForm}
             {showHistory && (
                 <section
                     aria-label={t("history")}
@@ -661,12 +658,20 @@ export function AiWorkspaceView({
                                                                 tone="secondary"
                                                                 aria-label={t("view")}
                                                                 title={t("view")}
-                                                                onClick={() =>
+                                                                onClick={(event) => {
+                                                                    const entry = event.currentTarget;
                                                                     void action(async () => {
                                                                         const value = await adapter.get(g.id, signal);
-                                                                        if (!signal.aborted) setViewed(value);
-                                                                    })
-                                                                }
+                                                                        if (!signal.aborted) {
+                                                                            historyOpener.current = entry;
+                                                                            setDrawer({
+                                                                                source: "history",
+                                                                                open: true,
+                                                                                record: value,
+                                                                            });
+                                                                        }
+                                                                    });
+                                                                }}
                                                             >
                                                                 <svg
                                                                     aria-hidden="true"
@@ -712,24 +717,6 @@ export function AiWorkspaceView({
                     </DataTable>
                 </section>
             )}
-            {showSettings && generation && (
-                <section>
-                    <h3>
-                        {t("output")} · {t(generation.status)}
-                    </h3>
-                    <GenerationDetail
-                        generation={generation}
-                        onReviewed={setGeneration}
-                        onEdit={setEditorId}
-                        edit={edit}
-                        busy={busy}
-                        action={action}
-                        adapter={adapter}
-                        signal={signal}
-                        refresh={refresh}
-                    />
-                </section>
-            )}
             {editor.error && <p role="alert">{editor.error.message}</p>}
             {editor.data && (
                 <ResourceEditorView
@@ -745,51 +732,87 @@ export function AiWorkspaceView({
                     onResource={() => void editor.refetch()}
                 />
             )}
-            <FormDialog
-                open={showHistory && !!viewed}
-                size="extra-wide"
+            <Sheet
+                open={!!drawer?.open && (viewingResult ? showGeneration : showHistory)}
+                size="narrow"
+                resizable
+                fallbackFocus={viewingResult ? resultOpener : historyOpener}
+                onAfterClose={
+                    viewingResult && showGeneration
+                        ? () => resultOpener.current?.focus({ preventScroll: true })
+                        : undefined
+                }
                 onOpenChange={(open) => {
-                    if (!open) setViewed(null);
+                    if (!open && !busy) closeDrawer();
                 }}
-                title={`${t("output")} · ${viewed ? t(viewed.status) : ""}`}
-                busy={busy}
+                title={`${t("output")} · ${t(drawerStatus)}`}
             >
-                {viewed && (
-                    <div className="vq-ai-generation-detail">
-                        <GenerationDetail
-                            key={viewed.id}
-                            generation={viewed}
-                            inDialog
-                            onReviewed={setViewed}
-                            onEdit={(id) => {
-                                setViewed(null);
-                                setEditorId(id);
-                            }}
-                            edit={edit}
-                            busy={busy}
-                            action={action}
-                            adapter={adapter}
-                            signal={signal}
-                            refresh={refresh}
-                        />
-                    </div>
-                )}
-            </FormDialog>
+                <div
+                    className={
+                        viewingResult ? "vq-ai-generation-detail vq-ai-generation-result" : "vq-ai-generation-detail"
+                    }
+                >
+                    {drawerError ? (
+                        <p role="alert">{drawerError}</p>
+                    ) : drawerStatus === "RUNNING" ? (
+                        <p role="status">{t("pending")}</p>
+                    ) : (
+                        drawerRecord && (
+                            <GenerationDetail
+                                key={drawerRecord.id}
+                                generation={drawerRecord}
+                                compact={!viewingResult}
+                                onReviewed={(record) => {
+                                    if (viewingResult) setResult({ record });
+                                    else setDrawer({ source: "history", open: true, record });
+                                }}
+                                onEdit={(id) => {
+                                    closeDrawer();
+                                    openDraft(id);
+                                }}
+                                onOpenCase={onOpenCase}
+                                edit={edit}
+                                busy={busy}
+                                action={action}
+                                adapter={adapter}
+                                signal={signal}
+                                refresh={refresh}
+                            />
+                        )
+                    )}
+                </div>
+            </Sheet>
         </div>
     );
 }
 
-/**
- * Generation detail: shows one AI generation's status, diagnostics, and original/output diff, and offers
- * accept/reject review for SUCCEEDED records.
- * Shared by the inline "output" area and the "view" dialog; after review, onReviewed hands the result back to the
- * host to update the corresponding state.
- */
+function GenerationJson({
+    title,
+    value,
+    compact = false,
+    description,
+}: {
+    title: string;
+    value: unknown;
+    compact?: boolean;
+    description?: ReactNode;
+}) {
+    return (
+        <div>
+            <h4>{title}</h4>
+            {description}
+            <SourceEditor value={json(value)} label={title} readOnly automaticTabNavigation compact={compact} />
+        </div>
+    );
+}
+
+/** The latest generation and call history share the same review form and receipt handling. */
 function GenerationDetail({
     generation,
-    inDialog = false,
+    compact,
     onReviewed,
     onEdit,
+    onOpenCase,
     edit,
     busy,
     action,
@@ -798,12 +821,13 @@ function GenerationDetail({
     refresh,
 }: {
     generation: Generation;
-    inDialog?: boolean;
+    compact: boolean;
     onReviewed: (g: Generation) => void;
     onEdit: (resourceId: string) => void;
+    onOpenCase?: (resourceId: string) => void;
     edit: boolean;
     busy: boolean;
-    action: (fn: () => Promise<unknown>, result?: string | null) => void;
+    action: ReturnType<typeof useProviderDirectory>["action"];
     adapter: AiAdapter;
     signal: AbortSignal;
     refresh: () => Promise<unknown>;
@@ -812,36 +836,48 @@ function GenerationDetail({
     const reviewField = useId();
     const [key, setResourceKey] = useState("");
     const [name, setName] = useState("");
+    const errorCode = generation.errorCode;
+    const errorMessage = errorCode && t(`generationErrors.${errorCode}`, { defaultValue: errorCode });
+    const diagnosticMessage = errorCode && t(`demoDiagnostics.${errorCode}`, { defaultValue: errorCode });
+    const diagnosticNote =
+        errorCode && diagnosticMessage !== errorCode ? (
+            <p className="vq-ai-diagnostic-note">
+                <Tooltip content={errorCode} disableHoverableContent>
+                    <span>{diagnosticMessage}</span>
+                </Tooltip>
+            </p>
+        ) : null;
     return (
         <>
-            <p>{t("review")}</p>
-            {generation.errorCode && <p role="alert">{generation.errorCode}</p>}
-            {generation.diagnostics &&
-                (inDialog ? (
-                    <DetailTable
-                        label={t("diagnostics")}
-                        fields={[
-                            {
-                                label: t("diagnostics"),
-                                value: <pre className="vq-ai-dialog-diagnostics">{json(generation.diagnostics)}</pre>,
-                            },
-                        ]}
-                    />
-                ) : (
-                    <pre>
-                        {t("diagnostics")}: {json(generation.diagnostics)}
-                    </pre>
-                ))}
-            <div className="vq-ai-diff">
-                <div>
-                    <h4>{t("original")}</h4>
-                    <pre>{json(generation.original ?? null)}</pre>
-                </div>
-                <div>
-                    <h4>{t("output")}</h4>
-                    <pre>{json(generation.output ?? null)}</pre>
-                </div>
-            </div>
+            {generation.status === "SUCCEEDED" && <p>{t("review")}</p>}
+            {generation.status === "FAILED" && !errorCode && <p role="alert">{t("generationFailed")}</p>}
+            {errorCode && !diagnosticNote && (
+                <p role="alert">
+                    {errorMessage === errorCode ? (
+                        errorCode
+                    ) : (
+                        <Tooltip content={errorCode} disableHoverableContent>
+                            <span>{errorMessage}</span>
+                        </Tooltip>
+                    )}
+                </p>
+            )}
+            {generation.diagnostics ? (
+                <GenerationJson
+                    title={t("diagnostics")}
+                    value={generation.diagnostics}
+                    description={diagnosticNote}
+                    compact
+                />
+            ) : (
+                diagnosticNote
+            )}
+            {(generation.status !== "FAILED" || generation.original != null || generation.output != null) && (
+                <>
+                    <GenerationJson title={t("original")} value={generation.original ?? null} compact={compact} />
+                    <GenerationJson title={t("output")} value={generation.output ?? null} compact={compact} />
+                </>
+            )}
             {generation.status === "SUCCEEDED" && edit && (
                 <form
                     className="vq-ai-validated-form"
@@ -853,19 +889,26 @@ function GenerationDetail({
                             (generation.resourceId && generation.revision == null)
                         )
                             return;
-                        void action(async () => {
-                            const g = await adapter.review(
-                                generation.id,
-                                {
-                                    decision: "ACCEPT_DRAFT",
-                                    ...(generation.resourceId ? { revision: generation.revision } : { key, name }),
-                                },
-                                signal,
-                            );
-                            if (signal.aborted) return;
-                            onReviewed(g);
-                            await refresh();
-                        }, t("reviewSaved"));
+                        void action(
+                            async () => {
+                                const g = await adapter.review(
+                                    generation.id,
+                                    {
+                                        decision: "ACCEPT_DRAFT",
+                                        ...(generation.resourceId ? { revision: generation.revision } : { key, name }),
+                                    },
+                                    signal,
+                                );
+                                if (signal.aborted) return;
+                                onReviewed(g);
+                                if (!onOpenCase || !g.resourceId) await refresh();
+                                return g.resourceId;
+                            },
+                            t("reviewSaved"),
+                            (id) => {
+                                if (id) onOpenCase?.(id);
+                            },
+                        );
                     }}
                 >
                     <fieldset className="vq-ai-review" disabled={busy}>
@@ -901,7 +944,7 @@ function GenerationDetail({
                                 </Field>
                             </>
                         )}
-                        <div className="vq-ai-actions vq-ai-wide-field">
+                        <div className="vq-ai-actions">
                             {generation.purpose === "CASE_DRAFT" && (
                                 <Button
                                     size="regular"
@@ -931,7 +974,7 @@ function GenerationDetail({
             )}
             {generation.status === "REVIEWED" && generation.resourceId && (
                 <Button size="regular" tone="secondary" onClick={() => onEdit(generation.resourceId!)}>
-                    {t("edit")}
+                    {t(onOpenCase ? "openCase" : "edit")}
                 </Button>
             )}
         </>

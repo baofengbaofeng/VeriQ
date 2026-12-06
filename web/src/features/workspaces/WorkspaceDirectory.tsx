@@ -18,7 +18,6 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const linkedRoutes = [
     "/reports",
     "/reports/audit",
-    "/agent",
     "/execution-plans",
     "/quality/dashboard",
     "/quality/manual-tests",
@@ -75,19 +74,12 @@ export function WorkspaceDirectory({
     const resourceList = resourceListPathForDetail(location.pathname);
     const formTarget = params.get("fromAgentForm") === "1" && isScopedFormPath(location.pathname);
     const auditTarget = !!matchPath("/reports/audit", location.pathname) && params.has("workspaceId");
-    const agentShortcut = !!matchPath("/agent", location.pathname) && params.has("domain");
     const qualityTarget =
         params.has("workspaceId") &&
         ["/quality/dashboard", "/resources/requirements"].some((path) => matchPath(path, location.pathname));
     const invalidTarget =
-        ((formTarget ||
-            resourceList ||
-            auditTarget ||
-            qualityTarget ||
-            agentShortcut ||
-            (credentialTab && params.has("workspaceId"))) &&
-            !uuid.test(raw)) ||
-        (agentShortcut && params.getAll("workspaceId").length !== 1);
+        (formTarget || resourceList || auditTarget || qualityTarget || (credentialTab && params.has("workspaceId"))) &&
+        !uuid.test(raw);
     const linked =
         formTarget || resourceList || credentialTab || linkedRoutes.some((path) => matchPath(path, location.pathname));
     const candidate =

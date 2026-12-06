@@ -215,7 +215,7 @@ export type Browser = "chromium" | "firefox" | "webkit";
  * via the `definition` "ResourceKind".
  */
 export type ResourceKind =
-  "CASE" | "ELEMENT_CATALOG" | "ASSERTION_TEMPLATE" | "DATASET" | "FLOW" | "FIXTURE" | "SUITE" | "ENVIRONMENT";
+  "CASE" | "ELEMENT_CATALOG" | "ASSERTION" | "DATASET" | "FLOW" | "FIXTURE" | "SUITE" | "ENVIRONMENT";
 /**
  * Supported RFC3339 profile: real Gregorian date, year 0001-9999, T/t separator, seconds 00-59, optional fractional
  * seconds, mandatory Z/z or numeric offset (00-23:00-59). No leap seconds, spaces or surrounding whitespace. Emit UTC
@@ -1516,7 +1516,7 @@ export type ResourceDocumentV1 =
       document: ElementCatalogV1;
     }
   | {
-      kind: "ASSERTION_TEMPLATE";
+      kind: "ASSERTION";
       document: AssertionTemplateV1;
     }
   | {
@@ -2325,8 +2325,7 @@ export type AgentWorkspaceCapability =
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "AgentConfigurableResourceKind".
  */
-export type AgentConfigurableResourceKind =
-  "CASE" | "SUITE" | "DATASET" | "ELEMENT_CATALOG" | "ASSERTION_TEMPLATE" | "FLOW";
+export type AgentConfigurableResourceKind = "CASE" | "SUITE" | "DATASET" | "ELEMENT_CATALOG" | "ASSERTION" | "FLOW";
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "AgentDomain".

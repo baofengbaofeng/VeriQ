@@ -17,10 +17,26 @@ Define test layers, the TDD process, assertion honesty, coverage and platform-re
 | --- | --- | --- |
 | Contract/unit | `srv/tests`, `packages/*/tests`, each package's `*.test.ts` | Fast and stable; covers pure logic, validation, reduction and authorization decisions |
 | Component/integration | Services + MySQL, Runtime and native fixtures | Uses real protocols and fail-closed paths; avoid over-mocking security boundaries |
-| E2E/GUI | `tests/e2e`, `web`/`desktop` Playwright | Critical user paths; no flaky retries hiding product defects |
+| Web E2E | `tests/e2e/browser`, Web Playwright | Real browser, isolated MySQL and key behaviors for each registered Web page |
+| Desktop E2E | `tests/e2e/desktop`, desktop Playwright | Actual Electron workflow and platform-specific behavior |
 | Acceptance/platform | `tests/acceptance`, target OS CI | Installation, process names, stop scope, vaults and similar must be proven on the real target |
 
 Do not infer higher-level acceptance from lower-level "green".
+
+### Web page ownership
+
+- Maintain [the Web page inventory](../../tests/e2e/WEB-PAGES.md) against the registered routes. Each standalone page
+  has one primary spec under `tests/e2e/browser/pages`. Keep drawers and tabs with their owning page. Cross-page
+  operation journeys live under `browser/journeys`. Browser interaction fixtures and fault injection may have their
+  own focused specs under `browser/components`.
+- A PR changing a page's route, functionality, validation, permissions, or persisted behavior changes the corresponding
+  E2E spec in the same PR. Route additions, renames, and removals also update the page inventory. A cross-page change
+  updates its affected journey as well.
+- Verify real reads and writes through isolated test data and the running service. Intercepted responses can cover
+  timing, error and rendering states. Product HTTP validation and persistence also require real requests.
+- Keep desktop GUI specs under `tests/e2e/desktop`. Browser and desktop Playwright use independent discovery and
+  execution commands. When moving coverage, compare the discovered titles and platform classifications before and
+  after the move and update all CI and release entry points.
 
 ## 3. Playwright and Product Retry Semantics
 

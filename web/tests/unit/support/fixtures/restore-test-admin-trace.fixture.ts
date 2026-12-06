@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { test, expect } from "@playwright/test";
-import { restoreTestAdmin } from "../../../support/restore-test-admin";
+import { restoreTestAdmin } from "../../../../../tests/e2e/browser/support/restore-test-admin";
 
 /**
  * Cleanup after failure really performs the handshake, login, and fixed-target patch, with one success case and

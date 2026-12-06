@@ -82,8 +82,8 @@ async def _published(static_package, production_settings):
         "/runtimes /resources /resources/element-catalogs /resources/datasets /resources/fixtures "
         "/resources/assertion /resources/environments /resources/flows /resources/cases /resources/suites "
         "/resources/requirements /quality/dashboard /quality/manual-tests /quality/test-defects "
-        "/ai/settings /ai/history /agent /reports /notifications /execution-plans /invitations/accept "
-        "/integrations/mcp/review"
+        "/ai/generation-analysis /ai/history /reports /notifications /execution-plans "
+        "/invitations/accept /integrations/mcp/review"
     ).split(),
 )
 async def test_registered_spa_refresh_and_head(published, static_package, path):
@@ -182,7 +182,7 @@ async def test_resource_detail_spa_refresh_and_head(published, static_package, d
     "path",
     (
         "/api/missing /api/v1/missing /internal/v1/missing /unknown-page /bundles /reports/missing "
-        "/component-preview/unknown /component-preview/data/unknown /ai /ai/unknown "
+        "/component-preview/unknown /component-preview/data/unknown /ai /ai/settings /ai/unknown /agent "
         "/environments /resources/assertion-templates /resources/cases/unknown "
         "/resources/datasets/nope /resources/datasets/a049693519c14fde96208d7cf7330452 "
         "/resources/datasets/a0496935-19c1-4fde-9620-8d7cf733045g "

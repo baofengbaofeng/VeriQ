@@ -14,22 +14,29 @@ import { CloudReportAdapter } from "../../features/reports/adapters";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../../features/workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../../features/workspaces/WorkspaceContext";
 import { CloudAgentAdapter } from "../../features/agent/adapters";
+import { useAgentWindow } from "../../features/agent/agent-window";
+import { useUiAudit } from "../../features/audit/audit-context";
 import type { AgentPanelResume } from "../../features/agent/AgentWorkspaceView";
 import { WebAgentFormHost } from "./WebAgentFormHost";
 import { WebAgentWorkspaceView } from "../../features/agent/WebAgentWorkspaceView";
 import { AgentModelControls } from "../../features/agent/ModelSettings";
-import type { AgentNotificationTarget } from "../../features/notifications/model";
 import { acknowledgeAgentReply } from "../../features/notifications/transport";
 import { AgentPanelResizeHandle } from "./AgentPanelResizeHandle";
 import "./agent-panel.css";
 
 const dockedAgent = "(min-width: 1920px)";
 
-export function AgentPanel({ target, clearTarget }: { target?: AgentNotificationTarget; clearTarget?: () => void }) {
+export function AgentPanel() {
     useAppLocale();
     const { user } = useContext(Auth);
     const { workspace } = useWorkspaceDirectory();
     const { selected, signal } = useWorkspace();
+    const agentWindow = useAgentWindow();
+    const request = agentWindow?.request;
+    const target = request?.target;
+    const notification = target?.kind === "notification" ? target : undefined;
+    const shortcut = target && !notification && target.workspaceId === selected ? request?.sequence : undefined;
+    const recordAudit = useUiAudit();
     const onDismiss = useSheetDismissal();
     const [open, setOpen] = useState(false);
     const [panel, setPanel] = useState<HTMLDivElement | null>(null);
@@ -37,14 +44,23 @@ export function AgentPanel({ target, clearTarget }: { target?: AgentNotification
     const trigger = useRef<HTMLButtonElement>(null);
     const keepOutsideFocus = useRef(false);
     const owner = user?.id;
+    // Each explicit shortcut starts with its own draft while automatic dismissal retains it.
+    const conversationScope = owner && selected ? `${owner}/${selected}/${shortcut ?? "default"}` : undefined;
     const resume = useMemo<{ current: AgentPanelResume | undefined } | undefined>(
-        () => (owner && selected && !signal?.aborted ? { current: undefined } : undefined),
-        [owner, selected, signal],
+        () => (conversationScope && !signal?.aborted ? { current: undefined } : undefined),
+        [conversationScope, signal],
     );
-    const activeWorkspace = !target || workspace?.id === target.workspaceId ? workspace : undefined;
+    const activeWorkspace = !notification || workspace?.id === notification.workspaceId ? workspace : undefined;
+    const activeWorkspaceId = activeWorkspace?.id;
     useEffect(() => {
-        if (target) setOpen(true);
-    }, [target]);
+        if (request && (notification || shortcut !== undefined)) setOpen(true);
+    }, [notification, request, shortcut]);
+    useEffect(() => {
+        if (target && target.kind !== "notification" && target.workspaceId !== selected) agentWindow?.clear();
+    }, [agentWindow, selected, target]);
+    useEffect(() => {
+        if (open && activeWorkspaceId) recordAudit("viewAgent", "success", activeWorkspaceId);
+    }, [activeWorkspaceId, open, recordAudit]);
     const adapters = useMemo(
         () => ({
             agent: new CloudAgentAdapter(selected),
@@ -61,13 +77,13 @@ export function AgentPanel({ target, clearTarget }: { target?: AgentNotification
         setOpen(value);
         if (!value) {
             if (resume) resume.current = undefined;
-            clearTarget?.();
+            agentWindow?.clear();
         }
     }
     function dismissOutside() {
         keepOutsideFocus.current = true;
         setOpen(false);
-        clearTarget?.();
+        if (notification) agentWindow?.clear();
     }
     return (
         <Dialog.Root open={open} modal={false} onOpenChange={changeOpen}>
@@ -163,11 +179,7 @@ export function AgentPanel({ target, clearTarget }: { target?: AgentNotification
                 <div className="vq-agent-panel-body">
                     <WorkspaceStatus />
                     {activeWorkspace && (
-                        <WebAgentFormHost
-                            key={`${user.id}/${activeWorkspace.id}`}
-                            workspaceId={activeWorkspace.id}
-                            signal={signal}
-                        >
+                        <WebAgentFormHost key={conversationScope} workspaceId={activeWorkspace.id} signal={signal}>
                             {(launcher) => (
                                 <WebAgentWorkspaceView
                                     workspace={activeWorkspace}
@@ -177,7 +189,18 @@ export function AgentPanel({ target, clearTarget }: { target?: AgentNotification
                                     providers={adapters.providers}
                                     reports={adapters.reports}
                                     parentSignal={signal}
-                                    target={target}
+                                    target={notification}
+                                    initialPlanId={
+                                        shortcut !== undefined && target?.kind === "plan" ? target.planId : undefined
+                                    }
+                                    context={
+                                        shortcut !== undefined && target?.kind === "context"
+                                            ? target.context
+                                            : undefined
+                                    }
+                                    contextMessage={
+                                        shortcut !== undefined && target?.kind === "context" ? target.prompt : undefined
+                                    }
                                     resume={resume}
                                     onReplyVisible={acknowledgeAgentReply}
                                     formLauncher={launcher}

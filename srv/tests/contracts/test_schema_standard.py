@@ -11,6 +11,7 @@ from django.db.migrations.loader import MigrationLoader
 import pytest
 
 from srv.accounts.models import EmployeeRow
+from srv.migrations.assertion_resource_kind import ASSERTION_KIND_NAME
 from srv.migrations.mysql_initial import (
     APP_LABEL,
     AUDITED_TABLE,
@@ -22,7 +23,7 @@ from srv.migrations.mysql_initial import (
 )
 from srv.migrations.manual_test_management import manual_statements
 from srv.migrations.quality_evidence import quality_evidence_statements
-from srv.migrations.evidence_connections import EVIDENCE_CONNECTIONS_NAME, evidence_connection_statements
+from srv.migrations.evidence_connections import evidence_connection_statements
 from srv.migrations.release_manifest import ADDITIONAL_TABLES, RELEASE_HEAD
 from srv.migrations.requirement_documents import requirements_statements
 from srv.persistence.schema_integrity import expected_tables, packaged_heads, witness_tables
@@ -50,7 +51,7 @@ def test_migration_graph_and_inventory_match_runtime_models(table_statements):
     """
     graph = MigrationLoader(None).graph
     assert graph.root_nodes(APP_LABEL) == [(APP_LABEL, INITIAL_NAME)]
-    assert graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, EVIDENCE_CONNECTIONS_NAME)]
+    assert graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, ASSERTION_KIND_NAME)]
     assert packaged_heads() == (RELEASE_HEAD,)
     inventory = initial_inventory()
     assert (

@@ -705,6 +705,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/test-defects/execution-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Provide either source for registration or defectId for retest options. Requires workspace view
+         * and edit permissions.
+         */
+        get: operations["listTestDefectExecutionOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}": {
         parameters: {
             query?: never;
@@ -3143,7 +3163,7 @@ export interface components {
         /**
          * @enum {string}
          */
-        ResourceKind: "CASE" | "ELEMENT_CATALOG" | "ASSERTION_TEMPLATE" | "DATASET" | "FLOW" | "FIXTURE" | "SUITE"
+        ResourceKind: "CASE" | "ELEMENT_CATALOG" | "ASSERTION" | "DATASET" | "FLOW" | "FIXTURE" | "SUITE"
             | "ENVIRONMENT";
         /**
          * @enum {string}
@@ -4445,7 +4465,7 @@ export interface components {
             /**
              * @constant
              */
-            kind: "ASSERTION_TEMPLATE";
+            kind: "ASSERTION";
             document: components["schemas"]["AssertionTemplateV1"];
         } | {
             /**
@@ -5961,6 +5981,24 @@ export interface components {
             data: components["schemas"]["TestDefectDTO"];
             requestId: components["schemas"]["Id"];
         };
+        TestDefectExecutionOption: {
+            id: components["schemas"]["Id"];
+            title: string | null;
+            /**
+             * @enum {string}
+             */
+            outcome: "PASSED" | "FAILED" | "BLOCKED" | "ERROR";
+        };
+        TestDefectExecutionOptionsEnvelope: {
+            data: {
+                items: components["schemas"]["TestDefectExecutionOption"][];
+                page: number;
+                size: number;
+                total: number;
+                totalPages: number;
+            };
+            requestId: components["schemas"]["Id"];
+        };
         TestDefectPageEnvelope: {
             data: {
                 items: components["schemas"]["TestDefectDTO"][];
@@ -7410,7 +7448,7 @@ export interface components {
              * @enum {string}
              */
             action: "viewAccount" | "viewUserDirectory" | "viewSystemAudit" | "viewWorkspaces"
-                | "viewRuntimeDirectory" | "viewResources" | "viewResource" | "viewAgent" | "viewAiProviders"
+                | "viewRuntimeDirectory" | "viewResources" | "viewResource" | "viewAgent" | "viewAiGenerationAnalysis"
                 | "viewReports" | "viewRunReport" | "viewWorkspaceAudit" | "viewMcpReview" | "viewNotifications"
                 | "viewExecutionPlans" | "switchWorkspace" | "dismissSheet" | "copyWorkspaceId" | "copyInvitationLink"
                 | "copyPasswordResetLink" | "copyAgentReply";
@@ -7797,8 +7835,7 @@ export interface components {
             /**
              * @enum {string}
              */
-            kind: "CASE" | "ELEMENT_CATALOG" | "ASSERTION_TEMPLATE" | "DATASET" | "FLOW" | "FIXTURE" | "SUITE"
-                | "ENVIRONMENT";
+            kind: "CASE" | "ELEMENT_CATALOG" | "ASSERTION" | "DATASET" | "FLOW" | "FIXTURE" | "SUITE" | "ENVIRONMENT";
             versionNo: number;
             resourceName: string;
             resourceKey: string;
@@ -7810,8 +7847,7 @@ export interface components {
             /**
              * @enum {string}
              */
-            kind: "CASE" | "ELEMENT_CATALOG" | "ASSERTION_TEMPLATE" | "DATASET" | "FLOW" | "FIXTURE" | "SUITE"
-                | "ENVIRONMENT";
+            kind: "CASE" | "ELEMENT_CATALOG" | "ASSERTION" | "DATASET" | "FLOW" | "FIXTURE" | "SUITE" | "ENVIRONMENT";
             versionNo: number;
             resourceName: string;
             resourceKey: string;
@@ -8504,7 +8540,7 @@ export interface components {
         /**
          * @enum {string}
          */
-        AgentConfigurableResourceKind: "CASE" | "SUITE" | "DATASET" | "ELEMENT_CATALOG" | "ASSERTION_TEMPLATE" | "FLOW";
+        AgentConfigurableResourceKind: "CASE" | "SUITE" | "DATASET" | "ELEMENT_CATALOG" | "ASSERTION" | "FLOW";
         AgentResourceDraftProposal: {
             /**
              * @constant
@@ -14045,6 +14081,22 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
+                /**
+                 * @description Match any selected defect state.
+                 */
+                state?: components["schemas"]["TestDefectState"][];
+                /**
+                 * @description Match any selected original execution type.
+                 */
+                source?: ("MANUAL" | "AUTOMATED")[];
+                /**
+                 * @description First UTC registration day, inclusive.
+                 */
+                from?: string;
+                /**
+                 * @description Last UTC registration day, inclusive.
+                 */
+                to?: string;
             };
             header?: never;
             path: {
@@ -14102,6 +14154,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestDefectEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listTestDefectExecutionOptions: {
+        parameters: {
+            query?: {
+                source?: "MANUAL" | "AUTOMATED";
+                defectId?: components["schemas"]["Id"];
+                /**
+                 * @description Restrict the eligible options to one exact execution.
+                 */
+                executionId?: components["schemas"]["Id"];
+                /**
+                 * @description Search by execution ID or title.
+                 */
+                q?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Eligible execution options.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestDefectExecutionOptionsEnvelope"];
                 };
             };
             /**

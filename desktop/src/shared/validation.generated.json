@@ -250,16 +250,7 @@
         },
         "ResourceKind": {
             "type": "string",
-            "enum": [
-                "CASE",
-                "ELEMENT_CATALOG",
-                "ASSERTION_TEMPLATE",
-                "DATASET",
-                "FLOW",
-                "FIXTURE",
-                "SUITE",
-                "ENVIRONMENT"
-            ]
+            "enum": ["CASE", "ELEMENT_CATALOG", "ASSERTION", "DATASET", "FLOW", "FIXTURE", "SUITE", "ENVIRONMENT"]
         },
         "NotificationWorkspaceInviteDTO": {
             "type": "object",
@@ -4165,7 +4156,7 @@
                     "type": "object",
                     "properties": {
                         "kind": {
-                            "const": "ASSERTION_TEMPLATE"
+                            "const": "ASSERTION"
                         },
                         "document": {
                             "$ref": "#/$defs/AssertionTemplateV1"
@@ -10493,7 +10484,7 @@
         },
         "AgentConfigurableResourceKind": {
             "type": "string",
-            "enum": ["CASE", "SUITE", "DATASET", "ELEMENT_CATALOG", "ASSERTION_TEMPLATE", "FLOW"]
+            "enum": ["CASE", "SUITE", "DATASET", "ELEMENT_CATALOG", "ASSERTION", "FLOW"]
         },
         "AgentResourceDraftProposal": {
             "type": "object",
@@ -12447,6 +12438,65 @@
             "properties": {
                 "data": {
                     "$ref": "#/$defs/api_TestDefectDTO"
+                },
+                "requestId": {
+                    "$ref": "#/$defs/api_Id"
+                }
+            },
+            "required": ["data", "requestId"],
+            "additionalProperties": false
+        },
+        "api_TestDefectExecutionOption": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "$ref": "#/$defs/api_Id"
+                },
+                "title": {
+                    "type": ["string", "null"]
+                },
+                "outcome": {
+                    "type": "string",
+                    "enum": ["PASSED", "FAILED", "BLOCKED", "ERROR"]
+                }
+            },
+            "required": ["id", "title", "outcome"],
+            "additionalProperties": false
+        },
+        "api_TestDefectExecutionOptionsEnvelope": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "maxItems": 100,
+                            "items": {
+                                "$ref": "#/$defs/api_TestDefectExecutionOption"
+                            }
+                        },
+                        "page": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                        },
+                        "size": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        },
+                        "total": {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        "totalPages": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    "required": ["items", "page", "size", "total", "totalPages"],
+                    "additionalProperties": false
                 },
                 "requestId": {
                     "$ref": "#/$defs/api_Id"
@@ -16959,7 +17009,7 @@
                         "viewResources",
                         "viewResource",
                         "viewAgent",
-                        "viewAiProviders",
+                        "viewAiGenerationAnalysis",
                         "viewReports",
                         "viewRunReport",
                         "viewWorkspaceAudit",
@@ -18144,7 +18194,7 @@
                     "enum": [
                         "CASE",
                         "ELEMENT_CATALOG",
-                        "ASSERTION_TEMPLATE",
+                        "ASSERTION",
                         "DATASET",
                         "FLOW",
                         "FIXTURE",
@@ -18183,7 +18233,7 @@
                     "enum": [
                         "CASE",
                         "ELEMENT_CATALOG",
-                        "ASSERTION_TEMPLATE",
+                        "ASSERTION",
                         "DATASET",
                         "FLOW",
                         "FIXTURE",

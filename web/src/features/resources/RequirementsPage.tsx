@@ -18,7 +18,7 @@ import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceD
 import type { Workspace } from "../workspaces/adapters";
 import { hasWorkspacePermission } from "../workspaces/workspace-access";
 import { RequirementLinks } from "./RequirementLinks";
-import { agentShortcutPath } from "../agent/domain-shortcut";
+import { useAgentWindow } from "../agent/agent-window";
 import "./requirements.css";
 
 type Schemas = components["schemas"];
@@ -68,6 +68,8 @@ function RequirementDocuments({
     const root = `/workspaces/${workspace.id}/requirement-documents`;
     const [importing, setImporting] = useState(false);
     const [selected, setSelected] = useState<Revision>();
+    const agentWindow = useAgentWindow();
+    const pendingRequirement = useRef<string>();
     const requestSignal = (current: AbortSignal) => (signal ? AbortSignal.any([current, signal]) : current);
     const list = useCollectionPage({
         queryKey: ["requirement-documents", owner, workspace.id],
@@ -88,12 +90,6 @@ function RequirementDocuments({
     const data = !list.error && list.isFetchedAfterMount ? list.data : undefined;
     const rows = data?.items ?? [];
     const title = tx("Requirement documents");
-    const agentLink = selected
-        ? agentShortcutPath(workspace.id, {
-              domain: "TEST_DESIGN",
-              requirementDocumentId: selected.documentId,
-          })
-        : "";
 
     return (
         <>
@@ -156,6 +152,17 @@ function RequirementDocuments({
                 onOpenChange={(open) => {
                     if (!open) setSelected(undefined);
                 }}
+                onAfterClose={() => {
+                    const requirementDocumentId = pendingRequirement.current;
+                    pendingRequirement.current = undefined;
+                    if (requirementDocumentId && writable && !signal?.aborted) {
+                        agentWindow?.open({
+                            kind: "context",
+                            workspaceId: workspace.id,
+                            context: { domain: "TEST_DESIGN", requirementDocumentId },
+                        });
+                    }
+                }}
                 title={selected?.sourceName ?? title}
             >
                 {detail.error ? (
@@ -167,7 +174,17 @@ function RequirementDocuments({
                 )}
                 {writable && detail.data && (
                     <div className="vq-actions">
-                        <Link to={agentLink}>{tx("Design tests with Agent")}</Link>
+                        {agentWindow && (
+                            <Button
+                                tone="secondary"
+                                onClick={() => {
+                                    pendingRequirement.current = detail.data.documentId;
+                                    setSelected(undefined);
+                                }}
+                            >
+                                {tx("Design tests with Agent")}
+                            </Button>
+                        )}
                         <Link
                             to={`/quality/manual-tests?${new URLSearchParams({
                                 workspaceId: workspace.id,

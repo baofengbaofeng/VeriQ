@@ -8,8 +8,18 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from srv.accounts.auth.authorization import Permission
+from srv.core.problem import Problem
 from srv.quality.dashboard import DASHBOARD_WINDOWS, DEFAULT_DASHBOARD_DAYS, quality_dashboard
-from srv.quality.defects import create_defect, defect, defect_detail, list_defects, update_defect
+from srv.quality.defects import (
+    DEFECT_EXECUTION_SOURCES,
+    DefectFilters,
+    create_defect,
+    defect,
+    defect_detail,
+    list_defect_execution_options,
+    list_defects,
+    update_defect,
+)
 from srv.quality.manual_executions import (
     assign_manual_execution,
     complete_manual_execution,
@@ -24,7 +34,7 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, enums
+from srv.transport.pagination import Page, enums, identifier_filter
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.native_access import authorize_workspace
 
@@ -161,11 +171,13 @@ class DefectCollection(NativeAPIView):
     def get(self, request: Request, workspace_id: str) -> Response:
         """Page the defect list within the current workspace."""
         authorize_workspace(request, workspace_id, Permission.VIEW)
+        args = DjangoQueryArguments(request.query_params)
         return Response(
             list_defects(
                 native_state(request).alias,
                 workspace_id,
-                Page.read(DjangoQueryArguments(request.query_params)),
+                Page.read(args),
+                DefectFilters.read(args),
             )
         )
 
@@ -179,6 +191,29 @@ class DefectCollection(NativeAPIView):
                 workspace_id,
                 native_employee(request).business_id,
                 data,
+            )
+        )
+
+
+class DefectExecutionOptions(NativeAPIView):
+    """Find eligible executions for employees who can view and edit defects in the workspace."""
+
+    def get(self, request: Request, workspace_id: str) -> Response:
+        authorize_workspace(request, workspace_id, Permission.VIEW)
+        authorize_workspace(request, workspace_id, Permission.EDIT)
+        args = DjangoQueryArguments(request.query_params)
+        source = next(iter(enums(args, "source", set(DEFECT_EXECUTION_SOURCES))), None)
+        defect_id = identifier_filter(args, "defectId")
+        if bool(source) == bool(defect_id):
+            raise Problem(400, "INVALID_FILTER", "Select either a source type or a defect")
+        return Response(
+            list_defect_execution_options(
+                native_state(request).alias,
+                workspace_id.lower(),
+                Page.read(args),
+                source=source,
+                defect_id=defect_id,
+                execution_id=identifier_filter(args, "executionId"),
             )
         )
 
@@ -218,6 +253,7 @@ def quality_views() -> dict[tuple[str, str], Callable[..., Response]]:
         ("manual-test-complete", "POST"): ManualCompletion.as_view(),
         ("test-defects", "GET"): DefectCollection.as_view(),
         ("test-defects", "POST"): DefectCollection.as_view(),
+        ("test-defect-execution-options", "GET"): DefectExecutionOptions.as_view(),
         ("test-defect", "GET"): DefectDetail.as_view(),
         ("test-defect", "PATCH"): DefectDetail.as_view(),
     }

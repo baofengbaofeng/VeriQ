@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import { mkdtemp, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { trackFixture, stopFixture } from "../../tests/e2e/lifecycle.ts";
+import { trackFixture, stopFixture } from "../../tests/e2e/desktop/lifecycle.ts";
 
 /**
  * The child process holds a real SQLite exclusive transaction and still waits for the test to release it explicitly

@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from srv.migrations.assertion_resource_kind import ASSERTION_KIND_NAME, ASSERTION_KIND_PENDING
+
 from srv.migrations.evidence_connections import (
     EVIDENCE_CONNECTIONS_NAME,
     EVIDENCE_CONNECTIONS_PENDING,
@@ -38,6 +40,7 @@ ADDITIONS = (
     SchemaAddition(
         EVIDENCE_CONNECTIONS_NAME, EVIDENCE_CONNECTIONS_PENDING, EVIDENCE_CONNECTIONS_SIGNATURES
     ),
+    SchemaAddition(ASSERTION_KIND_NAME, ASSERTION_KIND_PENDING, {}),
 )
 ADDITIONAL_TABLES = {
     name: digest for addition in ADDITIONS for name, digest in addition.tables.items()

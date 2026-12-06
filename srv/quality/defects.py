@@ -1,21 +1,25 @@
 """Track an observed failure and its verified retest in the authorized workspace."""
 
+from dataclasses import dataclass
+from datetime import date, datetime, time
 from hashlib import sha256
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-from django.db.models import Q
+from django.db.models import F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Lower
 
 from srv.core.clock import stamp
 from srv.core.contracts import canonical_bytes
 from srv.core.problem import Problem
+from srv.execution.models import CaseExecutionRow
 from srv.execution.services.run_queries_orm import get_workspace_case_execution
 from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc
 from srv.quality.manual_executions import FAILURES, manual_execution
-from srv.quality.models import TestDefectRow
-from srv.transport.pagination import Page
+from srv.quality.models import ManualExecutionRow, TestDefectRow
+from srv.resources.models import ResourceVersionRow
+from srv.transport.pagination import Page, QueryArguments, date_filter, enums
 
 _TRANSITIONS = {
     "OPEN": {"IN_PROGRESS", "READY_FOR_RETEST"},
@@ -23,6 +27,31 @@ _TRANSITIONS = {
     "READY_FOR_RETEST": {"IN_PROGRESS", "CLOSED"},
     "CLOSED": {"OPEN"},
 }
+_SOURCES = {"MANUAL": "manual_execution_id", "AUTOMATED": "case_execution_id"}
+DEFECT_EXECUTION_SOURCES = frozenset(_SOURCES)
+_AUTOMATED_FAILURES = ("FAILED", "ERROR")
+
+
+@dataclass(frozen=True)
+class DefectFilters:
+    """Restrict the defect list by source, state, and UTC creation days."""
+
+    states: tuple[str, ...] = ()
+    sources: tuple[str, ...] = ()
+    start: date | None = None
+    end: date | None = None
+
+    @classmethod
+    def read(cls, args: QueryArguments) -> "DefectFilters":
+        start, end = date_filter(args, "from"), date_filter(args, "to")
+        if start is not None and end is not None and start > end:
+            raise Problem(400, "INVALID_FILTER", "The defect date range must be increasing")
+        return cls(
+            states=tuple(enums(args, "state", set(_TRANSITIONS), multiple=True)),
+            sources=tuple(enums(args, "source", set(_SOURCES), multiple=True)),
+            start=start,
+            end=end,
+        )
 
 
 def defect(alias: str, workspace: str, defect_id: str) -> TestDefectRow:
@@ -67,7 +96,9 @@ def defect_detail(alias: str, row: TestDefectRow) -> dict[str, Any]:
     return data
 
 
-def list_defects(alias: str, workspace: str, page: Page) -> dict[str, Any]:
+def list_defects(
+    alias: str, workspace: str, page: Page, filters: DefectFilters = DefectFilters()
+) -> dict[str, Any]:
     """Read the requested filtered page in the current authorized workspace snapshot."""
     rows = TestDefectRow.objects.using(alias).filter(workspace_id=workspace, deleted=False)
     if page.q:
@@ -75,6 +106,17 @@ def list_defects(alias: str, workspace: str, page: Page) -> dict[str, Any]:
         rows = rows.alias(search_title=Lower("title"), search_issue=Lower("issue_key")).filter(
             Q(search_title__contains=needle) | Q(search_issue__contains=needle)
         )
+    if filters.states:
+        rows = rows.filter(state__in=filters.states)
+    if filters.sources:
+        source = Q()
+        for kind in filters.sources:
+            source |= Q(**{f"{_SOURCES[kind]}__isnull": False})
+        rows = rows.filter(source)
+    if filters.start is not None:
+        rows = rows.filter(created_at__gte=datetime.combine(filters.start, time.min))
+    if filters.end is not None:
+        rows = rows.filter(created_at__lte=datetime.combine(filters.end, time.max))
     total = rows.count()
     start = (page.page - 1) * page.size
     current = rows.order_by("-id")[start : start + page.size] if start < total else []
@@ -84,6 +126,78 @@ def list_defects(alias: str, workspace: str, page: Page) -> dict[str, Any]:
 def _bad_source() -> Problem:
     return Problem(
         422, "TEST_DEFECT_SOURCE_INVALID", "Select a failed test execution from this workspace"
+    )
+
+
+def list_defect_execution_options(
+    alias: str,
+    workspace: str,
+    page: Page,
+    *,
+    source: str | None,
+    defect_id: str | None,
+    execution_id: str | None,
+) -> dict[str, Any]:
+    """Page eligible failure sources or the passing retests of a scoped defect."""
+    previous = defect(alias, workspace, defect_id) if defect_id else None
+    manual = bool(previous.manual_execution_id) if previous else source == "MANUAL"
+    options: QuerySet[ManualExecutionRow | CaseExecutionRow, tuple[str, str | None, str]]
+    if manual:
+        manual_rows = ManualExecutionRow.objects.using(alias).filter(
+            workspace_id=workspace, deleted=False
+        )
+        if previous:
+            manual_rows = manual_rows.filter(
+                retest_of_id=previous.manual_execution_id, state="PASSED"
+            )
+        else:
+            manual_rows = manual_rows.filter(state__in=FAILURES)
+        options = manual_rows.annotate(
+            option_title=F("title"), option_outcome=F("state")
+        ).values_list("business_id", "option_title", "option_outcome")
+    else:
+        cases = CaseExecutionRow.objects.using(alias).filter(
+            workspace_id=workspace, has_published_case_version_id=True, has_outcome=True
+        )
+        if previous:
+            if not previous.case_execution_id:
+                raise _bad_source()
+            original = get_workspace_case_execution(alias, workspace, previous.case_execution_id)
+            cases = cases.filter(
+                id__gt=original.id,
+                published_case_version_id=original.published_case_version_id,
+                outcome_value="PASSED",
+            )
+        else:
+            cases = cases.filter(outcome_value__in=_AUTOMATED_FAILURES)
+        published_title = (
+            ResourceVersionRow.objects.using(alias)
+            .filter(
+                workspace_id=workspace,
+                resource__workspace_id=workspace,
+                business_id=OuterRef("published_case_version_id"),
+            )
+            .values("resource__name")[:1]
+        )
+        options = cases.annotate(
+            option_title=Subquery(published_title), option_outcome=F("outcome_value")
+        ).values_list("business_id", "option_title", "option_outcome")
+    if execution_id:
+        options = options.filter(business_id=execution_id.lower())
+    if page.q:
+        term = page.q.lower()
+        options = options.alias(folded_title=Lower("option_title")).filter(
+            Q(folded_title__contains=term) | Q(business_id__contains=term)
+        )
+    total = options.count()
+    start = (page.page - 1) * page.size
+    rows = options.order_by("-id")[start : start + page.size] if start < total else ()
+    return page.result(
+        [
+            {"id": identifier, "title": title, "outcome": outcome}
+            for identifier, title, outcome in rows
+        ],
+        total,
     )
 
 
@@ -117,7 +231,7 @@ def create_defect(
     elif automated and not manual:
         execution = get_workspace_case_execution(alias, workspace, automated)
         if (
-            execution.outcome not in ("FAILED", "ERROR")
+            execution.outcome not in _AUTOMATED_FAILURES
             or not execution.has_published_case_version_id
         ):
             raise _bad_source()

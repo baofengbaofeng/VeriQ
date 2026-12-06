@@ -11,7 +11,7 @@ import { defineConfig } from "@playwright/test";
 const webPort = Number(process.env.VERIQ_TEST_WEB_PORT ?? process.env.VERIQ_INTERACTIONS_PORT ?? "5173");
 const origin = "http://127.0.0.1:" + webPort;
 export default defineConfig({
-    testDir: "./tests",
+    testDir: "../tests/e2e/browser/components",
     testMatch: "interactions.spec.ts",
     workers: 1,
     retries: 0,
@@ -27,7 +27,7 @@ export default defineConfig({
         trace: "retain-on-failure",
     },
     webServer: {
-        command: "pnpm dev --host 127.0.0.1 --port " + webPort,
+        command: "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port " + webPort,
         url: origin + "/tests/interaction-fixture.html",
         reuseExistingServer: false,
     },

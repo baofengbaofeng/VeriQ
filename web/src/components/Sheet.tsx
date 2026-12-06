@@ -157,7 +157,9 @@ export function Sheet({
                 {canResize && content && <SheetResizer key={currentSize} content={content} onResize={setWidth} />}
                 <div className="vq-sheet-header">
                     <div className="vq-sheet-heading">
-                        <DialogPrimitive.Title className="vq-sheet-title">{title}</DialogPrimitive.Title>
+                        <DialogPrimitive.Title className="vq-sheet-title" title={title}>
+                            {title}
+                        </DialogPrimitive.Title>
                         <button
                             type="button"
                             className="vq-sheet-size-toggle"

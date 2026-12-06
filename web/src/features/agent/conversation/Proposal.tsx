@@ -38,7 +38,7 @@ const resourceKinds: Record<Extract<ProposalValue, { type: "SAVE_RESOURCE_DRAFT"
     SUITE: "Suite",
     DATASET: "Dataset",
     ELEMENT_CATALOG: "Element catalog",
-    ASSERTION_TEMPLATE: "Assertion template",
+    ASSERTION: "Assertion",
     FLOW: "Flow",
 };
 const list = (values: readonly string[]) => values.join(", ") || "—";

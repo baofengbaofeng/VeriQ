@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, writeFile, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { canonicalBytes } from "@veriq/contracts";
-import { testEngine } from "../../tests/e2e/engine.ts";
+import { testEngine } from "../../tests/e2e/desktop/engine.ts";
 
 /**
  * Candidate parameters must be complete and verifiable before any platform fixture starts; the owned temporary

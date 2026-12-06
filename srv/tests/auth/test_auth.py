@@ -207,11 +207,15 @@ async def test_expiry_revoke_password_origin_and_safe_errors(site):
     alias = orm_alias(db.settings)
     await SessionRow.objects.using(alias).aupdate(expires_at=now() - timedelta(seconds=1))
     assert (await c.get("/api/v1/auth/session")).status_code == 401
-    await login(c)
+    response = await login(c)
     stored = await SessionRow.objects.using(alias).aget(
         token_hash=digest(c.cookies.get("veriq_session"))
     )
     assert stored.token_hash != session_cookie
+    assert stored.expires_at - stored.created_at == timedelta(days=14)
+    cookie = response.cookies.jar
+    expires = next(value.expires for value in cookie if value.name == "veriq_session")
+    assert expires == int(stored.expires_at.replace(tzinfo=timezone.utc).timestamp())
     assert (
         await c.post(
             "/api/v1/auth/logout",
@@ -625,7 +629,7 @@ async def test_production_https_browser_uses_built_frontend(
         # on the command line.
         process = await asyncio.create_subprocess_exec(
             "node",
-            "web/tests/production-static.mjs",
+            "tests/e2e/browser/support/production-static.mjs",
             origin,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,

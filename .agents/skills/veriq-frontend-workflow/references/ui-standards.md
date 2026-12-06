@@ -36,6 +36,8 @@
   authorization scope of currently visible data. The filter panel and toolbar preserve existing font sizes and
   light/dark themes. The filter entry supports keyboard opening and operation, and focus returns to the trigger
   button after closing.
+- Display the full text of each table filter category, option, and summary on one line. The shared menu shows the selected count for
+  every nonempty multiselect category. The submenu shows the selected options with checkmarks.
 - Pagination, search, filtering, and sorting for all lists, selectors, and temporary previews are performed by a
   trusted backend; the frontend only submits conditions and renders the current page. HTTP, IPC, and temporary
   queries use `page` and `size` uniformly, with defaults `1` and `25` and a maximum `size` of `100`. Do not fetch
@@ -130,11 +132,13 @@
 
 ## Right-Side Drawer
 
-- The right-side drawer uses square corners, has an initial width of one third of the current viewport, and can be
-  dragged from the left edge. The top button toggles between full width and one-third width, preserving edited
-  content. `Sheet` requires explicitly passing `size="third"` and `resizable`; returning to one third via the top
-  button clears the dragged width. Existing invocations may use other initial sizes; check the scenarios involved in
-  this change. [Drawer entry][Sheet]
+- Web drawers meet the top, right, and bottom viewport edges in both themes. Align the drawer header divider with
+  the actual console top bar in floating, push, and full-width modes. Choose colors through theme tokens and keep
+  dimensions and coverage consistent.
+- Use square corners and the shared width presets. The narrow preset and minimum drag width are 375px. A resizable
+  drawer drags from the left edge. The header toggles between full width and minimum width and preserves form input.
+  Below 1920 CSS pixels the drawer floats. At 1920 and above a non-full drawer reserves space beside the main content
+  while the sidebar keeps its width. [Drawer entry][Sheet]
 
 [components]: component-catalog.md
 [Field]: ../../../../web/src/components/Field.tsx

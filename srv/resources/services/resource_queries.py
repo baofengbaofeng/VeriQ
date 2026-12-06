@@ -51,7 +51,7 @@ class ResourceFilters:
 VERSION_OPTION_KINDS = {
     "CASE",
     "ELEMENT_CATALOG",
-    "ASSERTION_TEMPLATE",
+    "ASSERTION",
     "DATASET",
     "FLOW",
     "FIXTURE",

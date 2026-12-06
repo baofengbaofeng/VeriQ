@@ -48,7 +48,15 @@ def create_resource_draft(
         )
         replay = rows.filter(business_id=identifier).first()
         if replay is not None:
-            if replay.workspace_id != workspace_id or replay.creation_request_hash != request_hash:
+            matches = replay.creation_request_hash == request_hash
+            if not matches and kind == "ASSERTION" and replay.kind == kind:
+                previous = {
+                    **{key: value for key, value in data.items() if key != "clientDraftId"},
+                    "kind": "ASSERTION_TEMPLATE",
+                    "content": {**content, "kind": "ASSERTION_TEMPLATE"},
+                }
+                matches = replay.creation_request_hash == document_hash(previous)
+            if replay.workspace_id != workspace_id or not matches:
                 raise Problem(409, "IDEMPOTENCY_CONFLICT", "Draft creation request changed")
             return replay, None
     else:

@@ -415,7 +415,7 @@ function Thread({
                 if (agentErrorCode(failure) === "AUTHENTICATION_REQUIRED") {
                     onWorkspaceReadDenied(failure);
                 } else {
-                    showFailure(agentOperationError(failure));
+                    showFailure(agentOperationError(failure), inputRef.current);
                     void refresh();
                 }
             }
@@ -474,7 +474,7 @@ function Thread({
                     // wait for a normal refresh; later confirmation is still sent by the user explicitly.
                     clearAgentSubmission(retryKey, data.requestId);
                     supersededTargets.set(retryKey, data.expectedProposalId);
-                    showFailure(agentOperationError(failure));
+                    showFailure(agentOperationError(failure), inputRef.current);
                     await refresh();
                 });
                 if (!turn) return;
@@ -620,7 +620,7 @@ function Thread({
             setAttachments(stageAgentAttachments(attachments, files, supportsImages));
             setReattach(false);
         } catch (failure) {
-            showFailure(agentOperationError(failure));
+            showFailure(agentOperationError(failure), inputRef.current);
         }
     }
 

@@ -17,8 +17,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, type Dispatcher } from "undici";
 import { CookieJar } from "tough-cookie";
-import { restoreTestAdmin } from "../../support/restore-test-admin.js";
-import { withCleanup } from "../../support/case-profile-cleanup.js";
+import { restoreTestAdmin } from "../../../../tests/e2e/browser/support/restore-test-admin.js";
+import { withCleanup } from "../../../../tests/e2e/browser/support/case-profile-cleanup.js";
 
 /**
  * Successful responses must pass the repository's existing interface contract before entering the recovery

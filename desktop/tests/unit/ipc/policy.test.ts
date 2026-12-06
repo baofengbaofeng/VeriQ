@@ -244,7 +244,7 @@ test("desktop dataset creates and updates admit 10 MiB of content and reject exc
         assert.throws(() => resolveOperation(request, workspaceId), /IPC_PAYLOAD_LIMIT/);
     }
     const large = {
-        kind: "ASSERTION_TEMPLATE",
+        kind: "ASSERTION",
         document: {
             schemaVersion: "1.0",
             assertions: [

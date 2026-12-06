@@ -89,6 +89,11 @@ def document_hash(content: dict[str, Any]) -> str:
     return sha256(canonical_bytes(content)).hexdigest()
 
 
+def snapshot_document(content: dict[str, Any]) -> dict[str, Any]:
+    """Encode the resource for the immutable v1 compilation and bundle protocol."""
+    return {**content, "kind": "ASSERTION_TEMPLATE"} if content["kind"] == "ASSERTION" else content
+
+
 def _forbidden_header() -> Problem:
     """Draft writes and structural validation share diagnostics without header names or values.
 
@@ -178,7 +183,7 @@ def asset_references(content: dict[str, Any]) -> list[tuple[str, str]]:
             result.append((case["versionId"], "CASE"))
             if "datasetVersionId" in case:
                 result.append((case["datasetVersionId"], "DATASET"))
-    assertions = list(doc.get("assertions", [])) if kind == "ASSERTION_TEMPLATE" else []
+    assertions = list(doc.get("assertions", [])) if kind == "ASSERTION" else []
     if kind in {"CASE", "FLOW"}:
         for _, steps in case_step_lists(doc):
             for step in steps:
@@ -188,7 +193,7 @@ def asset_references(content: dict[str, Any]) -> list[tuple[str, str]]:
                 assertions.extend(step.get("afterAssertions", []))
     for assertion in assertions:
         if assertion["type"] == "template":
-            result.append((assertion["versionId"], "ASSERTION_TEMPLATE"))
+            result.append((assertion["versionId"], "ASSERTION"))
     return sorted(set(result))
 
 
@@ -291,10 +296,11 @@ async def validation_snapshot(
     Return limit-checked compilation input.
     """
     check_document(target.kind, target.content)
+    digest = document_hash(snapshot_document(target.content))
     root_id = str(
         uuid5(
             NAMESPACE_URL,
-            f"veriq:{target.workspace_id}:{target.resource_id}:{target.revision}:{document_hash(target.content)}",
+            f"veriq:{target.workspace_id}:{target.resource_id}:{target.revision}:{digest}",
         )
     )
     assets: dict[str, dict[str, Any]] = {}
@@ -314,11 +320,12 @@ async def validation_snapshot(
             )
         visiting.add(version_id)
         check_document(content["kind"], content)
+        serialized = snapshot_document(content)
         asset = {
             "resourceId": resource_id,
             "versionId": version_id,
-            "sha256": document_hash(content),
-            **content,
+            "sha256": document_hash(serialized),
+            **serialized,
         }
         source_size += len(canonical_bytes(asset))
         if source_size > SNAPSHOT_LIMIT:

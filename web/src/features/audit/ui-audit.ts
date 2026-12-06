@@ -1,4 +1,5 @@
 import type { PlatformComponents } from "@veriq/contracts";
+import { aiGenerationAnalysisPath } from "../ai/ai-routes";
 import { resourcePages } from "../resources/resource-routes";
 
 type Schemas = PlatformComponents["schemas"];
@@ -15,7 +16,7 @@ export const auditActions = [
     "viewResources",
     "viewResource",
     "viewAgent",
-    "viewAiProviders",
+    "viewAiGenerationAnalysis",
     "viewReports",
     "viewRunReport",
     "viewWorkspaceAudit",
@@ -48,8 +49,7 @@ const publicRoutes = new Map<string, UiAction>([
 ]);
 const scopedRoutes = new Map<string, UiAction>([
     ["/runtimes", "viewRuntimeDirectory"],
-    ["/agent", "viewAgent"],
-    ["/ai/settings", "viewAiProviders"],
+    [aiGenerationAnalysisPath, "viewAiGenerationAnalysis"],
     ["/reports", "viewReports"],
     ["/reports/audit", "viewWorkspaceAudit"],
     ["/execution-plans", "viewExecutionPlans"],

@@ -3,12 +3,16 @@
 Rejection of structures of unknown origin.
 """
 
+from hashlib import sha256
+
 from django.db import connections
 from django.db.backends.utils import CursorWrapper
 from django.db.migrations.recorder import MigrationRecorder
 import pytest
 
+from srv.core.contracts import canonical_bytes
 from srv.migrations import bootstrap
+from srv.migrations.assertion_resource_kind import ASSERTION_KIND_HEAD
 from srv.migrations.evidence_connections import (
     EVIDENCE_CONNECTIONS_HEAD,
     EVIDENCE_CONNECTIONS_NAME,
@@ -203,13 +207,13 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
 ):
     """Resume each interrupted evidence migration boundary on an independent maintenance connection."""
     alias = orm_alias(migration_settings)
-    release_index = -2 if release == "quality" else -1
-    previous_tables = sum(len(addition.tables) for addition in ADDITIONS[:release_index])
     name, head, pending = (
         (QUALITY_EVIDENCE_NAME, QUALITY_EVIDENCE_HEAD, QUALITY_EVIDENCE_PENDING)
         if release == "quality"
         else (EVIDENCE_CONNECTIONS_NAME, EVIDENCE_CONNECTIONS_HEAD, EVIDENCE_CONNECTIONS_PENDING)
     )
+    release_index = RELEASE_HISTORY.index((APP_LABEL, name))
+    previous_tables = sum(len(addition.tables) for addition in ADDITIONS[: release_index - 1])
 
     def previous_release() -> None:
         connection = connections[alias]
@@ -315,6 +319,101 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
             }
 
     await run_orm_connection(alias, verify)
+
+
+async def test_assertion_kind_upgrade_rolls_back_and_preserves_history(
+    migration_settings, monkeypatch
+):
+    alias = orm_alias(migration_settings)
+    old = {"kind": "ASSERTION_TEMPLATE", "document": {"label": "ASSERTION_TEMPLATE"}}
+    new = {**old, "kind": "ASSERTION"}
+
+    def prepare() -> None:
+        connection = connections[alias]
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT DATABASE()")
+            lock = _migration_lock_name(cursor.fetchone()[0])
+            cursor.execute("SELECT GET_LOCK(%s, 2)", (lock,))
+            assert cursor.fetchone() == (1,)
+            try:
+                _migrate_initial(connection)
+                for _ in RELEASE_HISTORY[1:-1]:
+                    assert _advance_addition(connection)
+                    assert _advance_addition(connection)
+            finally:
+                cursor.execute("SELECT RELEASE_LOCK(%s)", (lock,))
+                assert cursor.fetchone() == (1,)
+            cursor.execute(
+                "INSERT INTO veriq_workspaces (business_id, `key`) VALUES ('workspace','workspace')"
+            )
+            cursor.execute(
+                "INSERT INTO veriq_users (business_id,email) VALUES ('tester','tester@example.invalid')"
+            )
+            cursor.execute(
+                "INSERT INTO veriq_resources (id,business_id,workspace_id,kind,`key`,name,status) "
+                "VALUES (10201,'assertion','workspace','ASSERTION_TEMPLATE','assertion','Assertion','ACTIVE')"
+            )
+            document = canonical_bytes(old)
+            cursor.execute(
+                "INSERT INTO veriq_resource_drafts "
+                "(id,resource_id,workspace_id,revision,document_json,last_editor_user_id) "
+                "VALUES (10202,'assertion','workspace',7,%s,'tester')",
+                (document.decode(),),
+            )
+            cursor.execute(
+                "INSERT INTO veriq_resource_versions "
+                "(id,business_id,resource_id,workspace_id,kind,version_no,draft_revision,"
+                "document_json,sha256,source_hash,receipt_id,published_by) "
+                "VALUES (10203,'version','assertion','workspace','ASSERTION_TEMPLATE',3,6,%s,%s,'frozen','receipt','tester')",
+                (document.decode(), sha256(document).hexdigest()),
+            )
+
+    def verify(document, head):
+        with connections[alias].cursor() as cursor:
+            assert audited_rows(cursor) == ((head, 0),)
+            cursor.execute("SELECT id,business_id,kind FROM veriq_resources")
+            assert cursor.fetchall() == ((10201, "assertion", document["kind"]),)
+            cursor.execute(
+                "SELECT id,revision,document_json=CAST(%s AS JSON) FROM veriq_resource_drafts",
+                (canonical_bytes(document).decode(),),
+            )
+            assert cursor.fetchall() == ((10202, 7, 1),)
+            cursor.execute(
+                "SELECT id,business_id,kind,version_no,draft_revision,sha256,source_hash,receipt_id,"
+                "document_json=CAST(%s AS JSON) FROM veriq_resource_versions",
+                (canonical_bytes(document).decode(),),
+            )
+            assert cursor.fetchall() == (
+                (
+                    10203,
+                    "version",
+                    document["kind"],
+                    3,
+                    6,
+                    sha256(canonical_bytes(document)).hexdigest(),
+                    "frozen",
+                    "receipt",
+                    1,
+                ),
+            )
+
+    await run_orm_connection(alias, prepare)
+    execute = CursorWrapper.execute
+
+    def interrupt(cursor, sql, params=None):
+        result = execute(cursor, sql, params)
+        if params and params[0] == ASSERTION_KIND_HEAD:
+            raise RuntimeError("simulated assertion data interruption")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(CursorWrapper, "execute", interrupt)
+        with pytest.raises(RuntimeError, match="simulated assertion data interruption"):
+            await migrate(migration_settings)
+    await run_orm_connection(alias, lambda: verify(old, EVIDENCE_CONNECTIONS_HEAD))
+    await migrate(migration_settings)
+    await migrate(migration_settings)
+    await run_orm_connection(alias, lambda: verify(new, ASSERTION_KIND_HEAD))
 
 
 async def test_exact_existing_table_without_initialization_marker_is_rejected(migration_settings):

@@ -352,6 +352,63 @@ async def published(c, db, ws, key, kind, document):
     return version["id"]
 
 
+async def test_assertion_catalog_uses_canonical_kind_and_keeps_frozen_receipt(site):
+    from srv.operations.models import AuditRow
+    from srv.resources.models import ResourceRow
+
+    c, db = site
+    await setup(c)
+    await login(c)
+    ws = await workspace(c)
+    route = f"/api/v1/workspaces/{ws}/resources"
+    content = {
+        "kind": "ASSERTION",
+        "document": {
+            "schemaVersion": "1.0",
+            "assertions": [
+                {
+                    "id": "title",
+                    "type": "ui",
+                    "operator": "visible",
+                    "target": "save",
+                    "expected": True,
+                    "expectedSource": "Acceptance criteria",
+                    "severity": "BLOCK",
+                }
+            ],
+        },
+    }
+    alias = orm_alias(db.settings)
+    legacy = {**content, "kind": "ASSERTION_TEMPLATE"}
+    for kind, document in (
+        ("ASSERTION_TEMPLATE", legacy),
+        ("ASSERTION", legacy),
+        ("CASE", content),
+    ):
+        rejected = await c.post(
+            route, json={"kind": kind, "content": document, "key": "bad", "name": "bad"}
+        )
+        assert not rejected.is_success, rejected.text
+    assert (await c.get(route, params={"kind": "ASSERTION_TEMPLATE"})).status_code == 400
+    assert not await ResourceRow.objects.using(alias).filter(workspace_id=ws).aexists()
+    assert (
+        not await AuditRow.objects.using(alias)
+        .filter(workspace_id=ws, action="resource.created")
+        .aexists()
+    )
+
+    path = await create(c, ws, "assertion", content)
+    response = await c.get(route, params={"kind": "ASSERTION"})
+    assert response.status_code == 200, response.text
+    assert [row["kind"] for row in response.json()["data"]["items"]] == ["ASSERTION"]
+    version, receipt, snapshot = await publish(c, db, path)
+    assert version["content"]["kind"] == "ASSERTION"
+    assert snapshot["assets"][0]["kind"] == "ASSERTION_TEMPLATE"
+    replay = await c.post(path + "/publish", json={"revision": 1, "validationReceiptId": receipt})
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["data"] == version
+
+
 async def test_draft_revision_is_atomic_and_validation_is_pending(site):
 
     c, db = site
@@ -648,7 +705,7 @@ async def test_all_eight_kinds_share_publication_rules(site):
     versions = {}
     for kind in [
         "ELEMENT_CATALOG",
-        "ASSERTION_TEMPLATE",
+        "ASSERTION",
         "DATASET",
         "FLOW",
         "FIXTURE",
@@ -674,7 +731,7 @@ async def test_all_eight_kinds_share_publication_rules(site):
                         {
                             "id": "template",
                             "type": "template",
-                            "versionId": versions["ASSERTION_TEMPLATE"]["id"],
+                            "versionId": versions["ASSERTION"]["id"],
                             "severity": "BLOCK",
                             "expectedSource": "REQ-1",
                         }

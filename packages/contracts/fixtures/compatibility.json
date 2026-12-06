@@ -1892,10 +1892,10 @@
         "valid": false
     },
     {
-        "name": "asset-ASSERTION_TEMPLATE",
+        "name": "asset-ASSERTION",
         "schema": "ResourceDocumentV1",
         "value": {
-            "kind": "ASSERTION_TEMPLATE",
+            "kind": "ASSERTION",
             "document": {
                 "schemaVersion": "1.0",
                 "parameters": {
@@ -1917,10 +1917,10 @@
         "valid": true
     },
     {
-        "name": "asset-ASSERTION_TEMPLATE-extra",
+        "name": "asset-ASSERTION-extra",
         "schema": "ResourceDocumentV1",
         "value": {
-            "kind": "ASSERTION_TEMPLATE",
+            "kind": "ASSERTION",
             "document": {
                 "schemaVersion": "1.0",
                 "parameters": {

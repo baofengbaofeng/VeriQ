@@ -57,7 +57,7 @@ _RESOURCE_PATHS = {
     "ELEMENT_CATALOG": "element-catalogs",
     "DATASET": "datasets",
     "FIXTURE": "fixtures",
-    "ASSERTION_TEMPLATE": "assertion",
+    "ASSERTION": "assertion",
     "ENVIRONMENT": "environments",
     "FLOW": "flows",
     "CASE": "cases",

@@ -24,7 +24,7 @@ import {
     type PlatformComponents,
 } from "@veriq/contracts";
 import { readBoundedFile } from "../host/private-files.ts";
-import { validateContent } from "./content.ts";
+import { catalogAssetDocument, validateContent } from "./content.ts";
 import { publicKey, TrustStore } from "./trust.ts";
 const MAX_ARCHIVE = 64 * 1024 * 1024,
     MAX_OUTPUT = 128 * 1024 * 1024,
@@ -347,15 +347,13 @@ export async function verifyBundle(
                     const frozen = JSON.parse(contents.get("draft/metadata.json")!.toString("utf8")) as {
                         frozenAt: string;
                     };
+                    const { content, sha256 } = catalogAssetDocument(asset);
                     drafts.push({
                         resourceId: asset.resourceId,
                         revision: target.revision,
-                        content: {
-                            kind: asset.kind,
-                            document: asset.document,
-                        } as S["ResourceDocumentV1"],
+                        content,
                         updatedAt: frozen.frozenAt,
-                        documentHash: asset.sha256,
+                        documentHash: sha256,
                     });
                 }
                 return {

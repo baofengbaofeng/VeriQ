@@ -3,6 +3,7 @@ packages:
     - desktop
     - runtime
     - packages/*
+    - tests/e2e
 
 minimumReleaseAge: 1440
 strictPeerDependencies: true

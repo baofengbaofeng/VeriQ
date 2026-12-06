@@ -24,7 +24,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Auth } from "../accounts/auth-context";
 import { useUiAudit } from "../audit/audit-context";
-import { agentShortcutPath } from "../agent/domain-shortcut";
+import { useAgentWindow } from "../agent/agent-window";
 import { IconButton, Button } from "../../components/Button";
 import { Sheet } from "../../components/Sheet";
 import { DetailTable } from "../../components/DetailTable";
@@ -425,6 +425,7 @@ export function ReportView({
     defectWorkspaceId?: string;
 }) {
     useAppLocale();
+    const agentWindow = useAgentWindow();
     const t = useLabels(),
         [report, setReport] = useState<ReportHeader>(),
         [error, setError] = useState(""),
@@ -522,10 +523,19 @@ export function ReportView({
                         `${t("retryPass")}: ${report.statistics.retryPassCount} · ${t("infra")}: ` +
                         `${report.statistics.infrastructureErrorCount}`}
                 </p>
-                {evidenceWorkspaceId && canAskAgent && (
-                    <Link to={agentShortcutPath(evidenceWorkspaceId, { domain: "EXECUTION_REPORT", runId })}>
+                {evidenceWorkspaceId && canAskAgent && agentWindow && (
+                    <Button
+                        tone="secondary"
+                        onClick={() =>
+                            agentWindow.open({
+                                kind: "context",
+                                workspaceId: evidenceWorkspaceId,
+                                context: { domain: "EXECUTION_REPORT", runId },
+                            })
+                        }
+                    >
                         {tx("Analyze report with Agent")}
-                    </Link>
+                    </Button>
                 )}
                 {evidenceWorkspaceId && (
                     <>

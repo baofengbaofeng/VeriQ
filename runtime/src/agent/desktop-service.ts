@@ -10,6 +10,7 @@ import type { CredentialOptions } from "../credentials/profile.ts";
 import { TrustStore, type IssuerTrust } from "../offline/trust.ts";
 import { downloadBundle } from "../offline/download.ts";
 import { verifyBundle, reverifyInstalled } from "../offline/verify.ts";
+import { catalogAssetDocument } from "../offline/content.ts";
 import { runOffline, recoverOffline } from "../offline/run.ts";
 import { pruneLocalProfile } from "../offline/retention.ts";
 import { parseLocalRetentionCommand } from "./retention-policy.ts";
@@ -801,15 +802,13 @@ export class DesktopAgent {
                 const frozen = JSON.parse(checked.contents.get("draft/metadata.json")!.toString()) as {
                     frozenAt: string;
                 };
+                const { content, sha256 } = catalogAssetDocument(asset);
                 drafts.push({
                     resourceId: asset.resourceId,
                     revision: target.revision,
-                    content: {
-                        kind: asset.kind,
-                        document: asset.document,
-                    } as S["ResourceDocumentV1"],
+                    content,
                     updatedAt: frozen.frozenAt,
-                    documentHash: asset.sha256,
+                    documentHash: sha256,
                 });
             }
             if (operation === "readResource") {

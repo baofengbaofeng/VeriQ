@@ -21,6 +21,8 @@ export type Resource = S["ResourceDTO"];
  * in JSON mode, submission is forbidden until applied.
  */
 export type Draft = S["DraftDTO"];
+export const resourceDraftQueryKey = (workspaceId: string, resourceId: string) =>
+    ["workspace", workspaceId, "draft", resourceId] as const;
 /**
  * ResourceVersionDTO: an immutable published version containing a content digest and compiled-artifact descriptors.
  * The content digest is used only for version difference previews and is never written back.

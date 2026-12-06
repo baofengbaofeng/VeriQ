@@ -9,7 +9,10 @@ on:
             - srv/**
             - runtime/**
             - packages/**
-            - tests/e2e/**
+            - tests/e2e/browser/**
+            - tests/e2e/support/**
+            - tests/e2e/package.json
+            - tests/e2e/WEB-PAGES.md
             - pnpm-lock.yaml
             - pnpm-workspace.yaml
             - scripts/build_engine.mts
@@ -21,7 +24,10 @@ on:
             - srv/**
             - runtime/**
             - packages/**
-            - tests/e2e/**
+            - tests/e2e/browser/**
+            - tests/e2e/support/**
+            - tests/e2e/package.json
+            - tests/e2e/WEB-PAGES.md
             - pnpm-lock.yaml
             - pnpm-workspace.yaml
             - scripts/build_engine.mts
@@ -310,8 +316,8 @@ jobs:
                   VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
               run: |
                   set -o pipefail
-                  python tests/e2e/test_ci_userns.py 2>&1 | tee "$VERIQ_WEB_USERNS_EVIDENCE/userns-boundary-tests.log"
-                  python tests/e2e/ci_userns.py prepare --purpose web
+                  python tests/e2e/support/test_ci_userns.py 2>&1 | tee "$VERIQ_WEB_USERNS_EVIDENCE/userns-boundary-tests.log"
+                  python tests/e2e/support/ci_userns.py prepare --purpose web
             - name: Prepare private synthetic database and test-only engine inventory
               id: ready
               run: |
@@ -331,12 +337,12 @@ jobs:
                   }))
                   path.chmod(0o600)
                   PYTHON
-                  node web/tests/prepare-editor-agent.mjs 2>&1 | tee "$VERIQ_WEB_EVIDENCE/test-engine.log"
+                  node tests/e2e/browser/support/prepare-editor-agent.mjs 2>&1 | tee "$VERIQ_WEB_EVIDENCE/test-engine.log"
                   cp .superpowers/cache/t11/release/inventory.json \
                       .superpowers/sdd/veriq-1/state/approved-engine-inventory.json
                   printf '%s\n' 'TEST_ONLY_ENGINE_INVENTORY; NOT_DISTRIBUTION_ACCEPTANCE' \
                       > "$VERIQ_WEB_EVIDENCE/test-engine-status.log"
-            - name: Run the complete existing Web browser suite
+            - name: Run all Web page and journey E2E against isolated MySQL
               run: |
                   set -o pipefail
                   pnpm --filter @veriq/web exec playwright test --config playwright.config.ts \
@@ -371,7 +377,7 @@ jobs:
                   || steps.runtime_userns.outcome == 'cancelled') }}
               env:
                   VERIQ_CI_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-              run: python tests/e2e/ci_userns.py cleanup --purpose web
+              run: python tests/e2e/support/ci_userns.py cleanup --purpose web
             - name: Always retain this scope's bounded public test evidence
               if: always()
               uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -5,7 +5,7 @@ import { access, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { trackFixture, stopFixture } from "../../tests/e2e/lifecycle.ts";
+import { trackFixture, stopFixture } from "../../tests/e2e/desktop/lifecycle.ts";
 import { electronFixture } from "./support/electron-fixture.ts";
 
 function deferred() {

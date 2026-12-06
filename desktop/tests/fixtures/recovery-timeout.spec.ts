@@ -2,8 +2,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-import { recoveryTest as test } from "../../../tests/e2e/owned-recovery";
-import { stopFixture, trackFixture } from "../../../tests/e2e/lifecycle";
+import { recoveryTest as test } from "../../../tests/e2e/desktop/owned-recovery";
+import { stopFixture, trackFixture } from "../../../tests/e2e/desktop/lifecycle";
 
 /**
  * The outer unit test starts a real test process separately in a private directory, deliberately lets the body
