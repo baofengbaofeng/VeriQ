@@ -233,56 +233,43 @@ async def search_log_events(
         "labels.veriq_run_id",
         "labels.veriq_run_id.keyword",
     )
-    time_fields = ("@timestamp", "timestamp")
     bounds = {"gte": stamp(start), "lte": stamp(end)}
-    body = {
-        "size": _MAX_EVENTS,
-        "timeout": "3s",
-        "track_total_hits": False,
-        "_source": [
-            "veriqRunId",
-            "labels.veriq_run_id",
-            "@timestamp",
-            "timestamp",
-            "log.level",
-            "level",
-            "service.name",
-            "service",
-            "message",
-        ],
-        "query": {
-            "bool": {
-                "filter": [
-                    {
-                        "bool": {
-                            "should": [{"term": {key: run_id}} for key in run_fields],
-                            "minimum_should_match": 1,
-                        }
-                    },
-                    {
-                        "bool": {
-                            "should": [{"range": {key: bounds}} for key in time_fields],
-                            "minimum_should_match": 1,
-                        }
-                    },
-                ]
-            }
-        },
-        "sort": [{key: {"order": "desc", "unmapped_type": "date"}} for key in time_fields],
-    }
-    hits = await _search_log_indices(
-        address, _log_authorization(key, username), body, max_hits=_MAX_EVENTS, ca_bundle=ca_bundle
-    )
+    bindings = {"bool": {"should": [{"term": {field: run_id}} for field in run_fields], "minimum_should_match": 1}}
     secrets = {key} if key else set()
     if username is not None:
         secrets.add(f"{username}:{key}")
     protected = protected_string_variants(secrets)
-    return [
-        event
-        for hit in hits
-        if isinstance(hit, dict)
-        if (event := _event(hit.get("_source"), run_id, start, end, protected)) is not None
-    ]
+    events = []
+    remaining = _MAX_BYTES
+    async with asyncio.timeout(8):
+        for field in ("@timestamp", "timestamp"):
+            clauses = {"filter": [bindings, {"range": {field: bounds}}]}
+            if field == "timestamp":
+                clauses["must_not"] = [{"exists": {"field": "@timestamp"}}]
+            body: dict[str, object] = {
+                "size": _MAX_EVENTS,
+                "timeout": "3s",
+                "track_total_hits": False,
+                "_source": [
+                    "veriqRunId", "labels.veriq_run_id", "@timestamp", "timestamp",
+                    "log.level", "level", "service.name", "service", "message",
+                ],
+                "query": {"bool": clauses},
+                "sort": [{field: {"order": "desc", "unmapped_type": "date"}}],
+            }
+            hits, consumed = await _search_log_indices(
+                address, _log_authorization(key, username), body, max_hits=_MAX_EVENTS,
+                ca_bundle=ca_bundle, max_bytes=remaining,
+            )
+            remaining -= consumed
+            for hit in hits:
+                raw = hit.get("_source") if isinstance(hit, dict) else None
+                if not isinstance(raw, dict) or ("@timestamp" in raw) != (field == "@timestamp"):
+                    continue
+                event = _event(raw, run_id, start, end, protected)
+                if event is not None:
+                    events.append(event)
+    return sorted(events, key=lambda item: (item.event_at, item.service, item.level, item.message))[-_MAX_EVENTS:]
 
 
 async def check_log_indices(
@@ -311,7 +298,8 @@ async def _search_log_indices(
     *,
     max_hits: int,
     ca_bundle: str | None,
-) -> list[object]:
+    max_bytes: int = _MAX_BYTES,
+) -> tuple[list[object], int]:
     headers = {"accept": "application/json", "accept-encoding": "identity"}
     if authorization:
         headers["authorization"] = authorization
@@ -337,7 +325,7 @@ async def _search_log_indices(
             if response.headers.get("content-encoding", "identity").lower() != "identity":
                 raise SystemLogSourceError("SYSTEM_LOG_SOURCE_UNAVAILABLE")
             async for chunk in response.aiter_raw(chunk_size=64 * 1024):
-                if len(raw) + len(chunk) > _MAX_BYTES:
+                if len(raw) + len(chunk) > max_bytes:
                     raise SystemLogSourceError("SYSTEM_LOG_SOURCE_UNAVAILABLE")
                 raw.extend(chunk)
         payload = json.loads(raw.decode("utf-8"))
@@ -350,7 +338,7 @@ async def _search_log_indices(
         hits = _nested(payload, "hits", "hits")
         if not isinstance(hits, list) or len(hits) > max_hits:
             raise SystemLogSourceError("SYSTEM_LOG_SOURCE_UNAVAILABLE")
-    return hits
+    return hits, len(raw)
 
 
 def normalize_log_window(

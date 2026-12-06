@@ -194,7 +194,7 @@ async def test_elk_requests_only_configured_index_and_revalidates_response_rows(
     assert result == [
         SystemLogEvent(datetime(2026, 12, 4, 10, 1), "ERROR", "scheduler", "ELK result [REDACTED]")
     ]
-    assert len(requests) == 1
+    assert len(requests) == 2
     request = requests[0]
     assert (request.method, request.url.raw_path) == ("POST", b"/veriq-test/_search")
     assert request.headers["authorization"] == "ApiKey synthetic-elk-key"
@@ -210,7 +210,7 @@ async def test_elk_requests_only_configured_index_and_revalidates_response_rows(
                 "lte": "2026-12-04T11:00:00.000000Z",
             }
         }
-    } in time["bool"]["should"]
+    } == time
 
 
 @pytest.mark.parametrize("response", ["redirect", "too_large", "partial", "compressed"])
@@ -238,3 +238,58 @@ async def test_elk_rejects_redirect_and_unbounded_or_partial_results(response):
         with pytest.raises(SystemLogSourceError, match="SYSTEM_LOG_SOURCE_UNAVAILABLE"):
             await fetch_system_logs(cfg, "elk", RUN, START, END)
     assert paths == ["/veriq-test/_search"]
+
+
+@pytest.mark.parametrize("older_field", ["@timestamp", "timestamp"])
+async def test_mixed_timestamp_fields_select_the_latest_250_before_projection(older_field):
+    """Apply the upstream sort and size before returning hits, including events with both fields."""
+    other = "timestamp" if older_field == "@timestamp" else "@timestamp"
+    rows = []
+    for index in range(260):
+        field = older_field if index < 250 else other
+        document = row(str(index))
+        instant = f"2026-12-04T10:{index // 60:02}:{index % 60:02}Z"
+        del document["timestamp"]
+        document[field] = instant
+        if field == "@timestamp":
+            document["timestamp"] = "2026-12-04T10:59:00Z"
+        rows.append(document)
+
+    async def upstream(request):
+        body = json.loads(request.content)
+        fields = [next(iter(order)) for order in body["sort"]]
+        clauses = body["query"]["bool"]
+        matches = [doc for doc in rows if any(field in doc for field in fields)]
+        if clauses.get("must_not"):
+            assert clauses["must_not"] == [{"exists": {"field": "@timestamp"}}]
+            matches = [doc for doc in matches if "@timestamp" not in doc]
+        matches.sort(key=lambda doc: tuple(doc.get(field, "") for field in fields), reverse=True)
+        return json_response({"hits": {"hits": [{"_source": doc} for doc in matches[:body["size"]]]}})
+
+    async with listen_upstream(upstream) as origin:
+        cfg = settings(
+            {"elk": {"kind": "ELK", "address": origin + "/mixed/_search"}}, environment="development"
+        )
+        events = await fetch_system_logs(cfg, "elk", RUN, START, END)
+    assert [int(event.message) for event in events] == list(range(10, 260))
+
+
+@pytest.mark.parametrize("failure", ["combined_size", "failed_shard"])
+async def test_elk_discards_first_branch_when_the_second_exceeds_the_shared_budget_or_fails(failure):
+    """Each response fits individually. A failed second branch invalidates the entire source."""
+    count = 0
+
+    async def upstream(request):
+        nonlocal count
+        count += 1
+        data = {"hits": {"hits": [{"_source": {**row("first"), "@timestamp": "2026-12-04T10:01:00Z"}}]}}
+        if count == 2 and failure == "failed_shard":
+            data["_shards"] = {"failed": 1}
+        padding = b" " * (1024 * 1024) if failure == "combined_size" else b""
+        return httpx.Response(200, content=json.dumps(data).encode() + padding)
+
+    async with listen_upstream(upstream) as origin:
+        config = settings({"elk": {"kind": "ELK", "address": origin + "/mixed/_search"}}, environment="development")
+        with pytest.raises(SystemLogSourceError, match="SYSTEM_LOG_SOURCE_UNAVAILABLE"):
+            await fetch_system_logs(config, "elk", RUN, START, END)
+    assert count == 2

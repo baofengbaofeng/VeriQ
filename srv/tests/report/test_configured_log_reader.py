@@ -139,9 +139,10 @@ async def test_elk_queries_only_exact_indices_and_connection_check_requests_no_e
     assert [(url, auth) for url, auth, body in requests] == [
         ("https://logs.example.test/service-a,service-b/_search", "ApiKey synthetic-elk-key"),
         ("https://logs.example.test/service-a,service-b/_search", "ApiKey synthetic-elk-key"),
+        ("https://logs.example.test/service-a,service-b/_search", "ApiKey synthetic-elk-key"),
     ]
     assert requests[0][2]["size"] == 250
-    assert requests[1][2]["size"] == 0 and requests[1][2]["query"] == {"match_none": {}}
+    assert requests[2][2]["size"] == 0 and requests[2][2]["query"] == {"match_none": {}}
 
 
 async def test_elk_rejects_an_unreadable_operator_ca_bundle(reader, tmp_path):
@@ -180,7 +181,7 @@ async def test_elk_basic_auth_covers_both_checks_and_collection(reader, monkeypa
     }
     await reader.check_configured_log("ELK", config, password, **policy())
     events = await reader.read_configured_logs("ELK", config, password, **policy(), **WINDOW)
-    assert calls == [authorization, authorization]
+    assert calls == [authorization] * 3
     assert len(events) == 1 and password not in events[0].message
     assert authorization.split()[1] not in events[0].message
 
