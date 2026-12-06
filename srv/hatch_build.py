@@ -147,8 +147,7 @@ class CustomBuildHook(BuildHookInterface[BuilderConfig]):
         mappings[str(engine)] = prefix + "release/engine-inventory.json"
         mappings.update(_release_metadata(root, "_release" if source_archive else "srv/release"))
         if source_archive:
-            for name in ("hatch_build.py", "release_support.py"):
-                mappings[str(root / name)] = name
+            mappings[str(root / "hatch_build.py")] = "hatch_build.py"
 
     def _service_sources(
         self, root: Path, prefix: str, safe_path: Callable[[Path], None]
@@ -158,7 +157,7 @@ class CustomBuildHook(BuildHookInterface[BuilderConfig]):
         Checking each source file.
         """
         targets = {}
-        program = [root / "__init__.py"]
+        program = [root / "__init__.py", root / "release_support.py"]
         for package in SERVICE_PACKAGES:
             program.extend((root / package).rglob("*.py"))
         for pattern in SERVICE_DATA:

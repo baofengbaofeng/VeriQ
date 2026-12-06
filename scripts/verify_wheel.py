@@ -85,6 +85,7 @@ def verify_wheel(wheel: Path) -> dict[str, Any]:
             "srv/static/dist/index.html",
             "srv/_openapi.json",
             "srv/__init__.py",
+            "srv/release_support.py",
             "veriq_server.py",
             "srv/migrations/apps.py",
             "srv/migrations/migrations/0001_initial.py",

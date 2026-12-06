@@ -379,9 +379,11 @@ async def _serve_web(db: Database, settings: Settings) -> None:
     """
     from srv.agent.services.agent_tasks import serve_agent_tasks
     from srv.config.asgi import control_server, make_asgi_app
-    from srv.quality.system_log_worker import serve_system_log_worker
 
     application = make_asgi_app(settings, db)
+    # The collector imports ORM models and needs the registry initialized by the ASGI factory.
+    from srv.quality.system_log_worker import serve_system_log_worker
+
     server = control_server(application, settings.host, settings.port)
     workers = [
         asyncio.create_task(serve_agent_tasks(db, settings)),

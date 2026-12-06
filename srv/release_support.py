@@ -29,18 +29,14 @@ _GUIDE_ASSETS = {
 }
 
 
-def guide_documents(root: Path, published: Collection[str]) -> frozenset[str]:
-    """Allow only the help index and articles named by the verified browser guide catalog."""
-    guide_files = {name for name in published if name.startswith("guides/")}
-    if not guide_files:
-        return frozenset()
-    if not _GUIDE_ASSETS <= guide_files:
-        raise ValueError("Missing browser guide asset")
-
-    catalog = json.loads((root / _GUIDE_CATALOG).read_bytes())
+def browser_guide_files(root: Path) -> frozenset[str]:
+    """Read the browser catalog and return the fixed assets and registered article paths."""
+    catalog_path = root / _GUIDE_CATALOG
+    safe_path(catalog_path)
+    catalog = json.loads(catalog_path.read_bytes())
     if not isinstance(catalog, list) or not catalog:
         raise ValueError("Invalid browser guide catalog")
-    documents = {_GUIDE_INDEX}
+    expected = set(_GUIDE_ASSETS)
     for group in catalog:
         if (
             not isinstance(group, dict)
@@ -55,12 +51,22 @@ def guide_documents(root: Path, published: Collection[str]) -> frozenset[str]:
             ):
                 raise ValueError("Invalid browser guide identifier")
             path = f"guides/browser/{identifier}.html"
-            if path in documents:
+            if path in expected:
                 raise ValueError("Duplicate browser guide document")
-            documents.add(path)
-    if guide_files != _GUIDE_ASSETS | documents:
+            expected.add(path)
+    return frozenset(expected)
+
+
+def guide_documents(root: Path, published: Collection[str]) -> frozenset[str]:
+    """Allow HTML from the catalog only when the entire installed guide inventory matches."""
+    guide_files = {name for name in published if name.startswith("guides/")}
+    if not guide_files:
+        return frozenset()
+    if not _GUIDE_ASSETS <= guide_files:
+        raise ValueError("Missing browser guide asset")
+    if guide_files != browser_guide_files(root):
         raise ValueError("Unlisted or missing browser guide file")
-    return frozenset(documents)
+    return frozenset(name for name in guide_files if name.endswith(".html"))
 
 
 def safe_path(path: Path) -> None:
