@@ -20,6 +20,7 @@ EVIDENCE_CONNECTIONS_SIGNATURES = {
 
 
 def evidence_connection_statements() -> dict[str, str]:
+    """Load the frozen DDL for the workspace evidence connection table."""
     return {
         WORKSPACE_EVIDENCE_CONNECTIONS: Path(__file__)
         .with_name("mysql_workspace_evidence_connections.sql")

@@ -163,6 +163,15 @@ def inspect_schema_integrity(
             MANUAL_AUTO_INCREMENT_SIGNATURES.get(name),
         ):
             issues.add(SchemaViolation(name, 8, "physical_definition"))
+    issues.update(_compare_triggers(frozen_triggers, actual_triggers))
+    return issues
+
+
+def _compare_triggers(
+    frozen_triggers: dict[str, tuple[str, str]], actual_triggers: dict[str, tuple[str, str]]
+) -> set[SchemaViolation]:
+    """Identify missing, added or altered trigger definitions by owning table and name."""
+    issues = set()
     for name in frozen_triggers.keys() | actual_triggers.keys():
         expected = frozen_triggers.get(name)
         actual = actual_triggers.get(name)

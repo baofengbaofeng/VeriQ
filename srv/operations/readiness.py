@@ -4,6 +4,7 @@ Each dependency has an independent probe deadline, and the process liveness entr
 """
 
 import asyncio
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import secrets
@@ -12,9 +13,11 @@ from time import monotonic
 from collections.abc import Callable
 from typing import Any
 
+from botocore.exceptions import BotoCoreError, ClientError
 from django.db import DatabaseError, connections
 
 from srv.core.logging_context import new_trace, use_trace
+from srv.persistence import schema_integrity
 from srv.persistence.db import Database
 from srv.persistence.django_orm import orm_alias, run_orm_connection
 from srv.core.file_volume import check_volume
@@ -35,9 +38,7 @@ def packaged_heads() -> tuple[str, ...]:
 
     Restore use the same installation end state.
     """
-    from srv.persistence.schema_integrity import packaged_heads as installed_release_heads
-
-    return installed_release_heads()
+    return schema_integrity.packaged_heads()
 
 
 def file_probe(root: str) -> bool:
@@ -89,6 +90,26 @@ def file_probe(root: str) -> bool:
             os.close(directory)
 
 
+@dataclass
+class _ProbeTasks:
+    """Track ongoing probes so a timed-out response never starts another copy of the same work."""
+
+    flight: asyncio.Task[dict[str, bool]] | None = None
+    database: asyncio.Task[dict[str, bool]] | None = None
+    version: asyncio.Task[str | None] | None = None
+    schema: asyncio.Task[bool] | None = None
+    blocking: dict[str, asyncio.Task[bool]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _SchemaReading:
+    """Record the freshness, verification and associated file volume from a single schema scan."""
+
+    completed: float
+    verified: bool
+    volume_id: str | None
+
+
 class ReadinessMonitor:
     """Each application owns an on-demand monitor that coalesces simultaneous readiness requests.
 
@@ -103,16 +124,10 @@ class ReadinessMonitor:
         same published installation.
         """
         self.settings, self.db, self.site = settings, db, site
-        self._flight: asyncio.Task[dict[str, bool]] | None = None
-        self._workers: dict[str, asyncio.Task[bool]] = {}
-        self._database_worker: asyncio.Task[dict[str, bool]] | None = None
-        self._version_worker: asyncio.Task[str | None] | None = None
-        self._schema_worker: asyncio.Task[bool] | None = None
-        self._schema_result: tuple[float, bool] | None = None
-        self._result: dict[str, bool] | None = None
-        self._completed = 0.0
+        self._tasks = _ProbeTasks()
+        self._schema: _SchemaReading | None = None
+        self._cache: tuple[float, dict[str, bool]] | None = None
         self._closed = False
-        self._file_volume_id: str | None = None
 
     async def check(self) -> dict[str, bool]:
         """Request a shared single check that shields cancellation.
@@ -122,16 +137,16 @@ class ReadinessMonitor:
         """
         if self._closed:
             return dict.fromkeys(("database", "mysqlVersion", "schema", "static", "storage"), False)
-        if self._result is not None and monotonic() - self._completed < 1:
-            return {**self._result, **compiler_checks(self.db)}
-        if self._flight is None or self._flight.done():
+        if self._cache is not None and monotonic() - self._cache[0] < 1:
+            return {**self._cache[1], **compiler_checks(self.db)}
+        if self._tasks.flight is None or self._tasks.flight.done():
             with use_trace(new_trace()):
-                self._flight = asyncio.create_task(self._check())
-        return {**await asyncio.shield(self._flight), **compiler_checks(self.db)}
+                self._tasks.flight = asyncio.create_task(self._check())
+        return {**await asyncio.shield(self._tasks.flight), **compiler_checks(self.db)}
 
     async def _database(self) -> dict[str, bool]:
         result = {"database": False, "mysqlVersion": False, "schema": False}
-        if self._version_worker is not None and not self._version_worker.done():
+        if self._tasks.version is not None and not self._tasks.version.done():
             return result
         started = asyncio.get_running_loop().time()
         try:
@@ -156,13 +171,15 @@ class ReadinessMonitor:
                 except (DatabaseError, OSError):
                     return None
 
-            self._version_worker = asyncio.create_task(read_version())
+            self._tasks.version = asyncio.create_task(read_version())
             async with asyncio.timeout_at(started + _DATABASE_SECONDS) as deadline:
-                version = await asyncio.shield(self._version_worker)
+                version = await asyncio.shield(self._tasks.version)
                 if version is None:
                     return result
                 result["database"] = True
-                result["mysqlVersion"] = version.startswith("8.4.") and "mariadb" not in version.lower()
+                result["mysqlVersion"] = (
+                    version.startswith("8.4.") and "mariadb" not in version.lower()
+                )
                 deadline.reschedule(started + _SCHEMA_WAIT_SECONDS)
                 result["schema"] = await self._structure()
         except (DatabaseError, TimeoutError, OSError, ValueError):
@@ -174,17 +191,15 @@ class ReadinessMonitor:
 
         The current HTTP deadline does not cancel the full structure scan.
         """
-        if self._schema_result is not None:
-            completed, verified = self._schema_result
+        if self._schema is not None:
+            completed, verified = self._schema.completed, self._schema.verified
             if monotonic() - completed < 1:
                 return verified
-        if self._schema_worker is None or self._schema_worker.done():
-            self._schema_worker = asyncio.create_task(self._scan_structure())
-        return await asyncio.shield(self._schema_worker)
+        if self._tasks.schema is None or self._tasks.schema.done():
+            self._tasks.schema = asyncio.create_task(self._scan_structure())
+        return await asyncio.shield(self._tasks.schema)
 
     async def _scan_structure(self) -> bool:
-        from srv.persistence.schema_integrity import inspect_schema_integrity, installed_heads
-
         started = monotonic()
         try:
             alias = orm_alias(self.settings, probe_timeout=_STRUCTURE_SCAN_SECONDS)
@@ -195,7 +210,7 @@ class ReadinessMonitor:
                 Actual structure, and return the file volume identity observed by this verification.
                 """
                 connection = connections[alias]
-                if installed_heads(connection) != packaged_heads():
+                if schema_integrity.installed_heads(connection) != packaged_heads():
                     return False, None
                 with connection.cursor() as cursor:
                     cursor.execute(
@@ -205,7 +220,7 @@ class ReadinessMonitor:
                     installed = cursor.fetchone()
                 if installed is None:
                     return False, None
-                issues = inspect_schema_integrity(
+                issues = schema_integrity.inspect_schema_integrity(
                     connection, monitoring_routine=self.settings.readiness_trigger_routine
                 )
                 return not issues, installed[0]
@@ -215,8 +230,7 @@ class ReadinessMonitor:
             verified, volume_id = False, None
         completed = monotonic()
         verified = verified and completed - started <= _STRUCTURE_SCAN_SECONDS
-        self._file_volume_id = volume_id if verified else None
-        self._schema_result = (completed, verified)
+        self._schema = _SchemaReading(completed, verified, volume_id if verified else None)
         return verified
 
     def _static(self) -> bool:
@@ -240,7 +254,10 @@ class ReadinessMonitor:
         config = self.settings
         if not config.artifact_s3_bucket or config.readiness_s3_strategy == "disabled":
             return False
+        # boto3 imports a socket probe. Offline CLI and FILE deployments must not load it at startup.
+        # pylint: disable-next=import-outside-toplevel
         import boto3
+        # pylint: disable-next=import-outside-toplevel
         from botocore.config import Config as S3Config
 
         client = boto3.client(
@@ -276,7 +293,7 @@ class ReadinessMonitor:
             client.close()
 
     async def _blocking(self, name: str, function: Callable[[], bool]) -> bool:
-        previous = self._workers.get(name)
+        previous = self._tasks.blocking.get(name)
         if previous is not None:
             if not previous.done():
                 return False
@@ -285,17 +302,11 @@ class ReadinessMonitor:
         async def work() -> bool:
             try:
                 return bool(await asyncio.to_thread(function))
-            except (OSError, ValueError):
+            except (OSError, ValueError, BotoCoreError, ClientError):
                 return False
-            except Exception as error:
-                from botocore.exceptions import BotoCoreError, ClientError
-
-                if isinstance(error, (BotoCoreError, ClientError)):
-                    return False
-                raise
 
         worker = asyncio.create_task(work())
-        self._workers[name] = worker
+        self._tasks.blocking[name] = worker
         try:
             async with asyncio.timeout(2):
                 return await asyncio.shield(worker)
@@ -305,11 +316,11 @@ class ReadinessMonitor:
     async def _check(self) -> dict[str, bool]:
         defaults = {"database": False, "mysqlVersion": False, "schema": False}
         deadline = asyncio.get_running_loop().time() + _RESPONSE_SECONDS
-        if self._database_worker is None or self._database_worker.done():
-            if self._database_worker is not None:
-                self._database_worker.result()
-            self._database_worker = asyncio.create_task(self._database())
-            database_task = self._database_worker
+        if self._tasks.database is None or self._tasks.database.done():
+            if self._tasks.database is not None:
+                self._tasks.database.result()
+            self._tasks.database = asyncio.create_task(self._database())
+            database_task = self._tasks.database
         else:
             database_task = None
         static_task = asyncio.create_task(self._blocking("static", self._static))
@@ -321,32 +332,39 @@ class ReadinessMonitor:
         database = database_task.result() if database_task in done else defaults
         static = static_task.result() if static_task in done else False
         storage = storage_task.result() if storage_task in done else False
-        volume_id = self._file_volume_id
-        if storage and self.settings.artifact_backend == "FILE" and volume_id is not None:
-
-            def verify_mount() -> bool:
-                try:
-                    check_volume(Path(self.settings.artifact_directory), volume_id)
-                except Problem:
-                    return False
-                return True
-
-            try:
-                async with asyncio.timeout_at(deadline):
-                    storage = await self._blocking("file-volume", verify_mount)
-            except TimeoutError:
-                storage = False
+        if storage:
+            storage = await self._check_file_volume(deadline)
         for task in pending:
             if task is not database_task:
                 task.cancel()
-        self._result = {**database, "static": static, "storage": storage}
+        result = {**database, "static": static, "storage": storage}
         # When the structure result is reused, the outer cache must not extend the validity of that evidence.
-        self._completed = (
-            self._schema_result[0]
-            if database["schema"] and self._schema_result is not None
+        completed = (
+            self._schema.completed
+            if database["schema"] and self._schema is not None
             else monotonic()
         )
-        return self._result
+        self._cache = (completed, result)
+        return result
+
+    async def _check_file_volume(self, deadline: float) -> bool:
+        """Use only the response budget remaining after the ordinary storage probe."""
+        volume_id = self._schema.volume_id if self._schema else None
+        if self.settings.artifact_backend != "FILE" or volume_id is None:
+            return True
+
+        def verify_mount() -> bool:
+            try:
+                check_volume(Path(self.settings.artifact_directory), volume_id)
+            except Problem:
+                return False
+            return True
+
+        try:
+            async with asyncio.timeout_at(deadline):
+                return await self._blocking("file-volume", verify_mount)
+        except TimeoutError:
+            return False
 
     async def close(self) -> None:
         """Stop accepting new readiness checks and wait for checks.
@@ -355,12 +373,12 @@ class ReadinessMonitor:
         threads cannot be forcibly terminated, so shutdown does not promise hard termination of kernel calls.
         """
         self._closed = True
-        if self._flight:
-            await asyncio.gather(self._flight, return_exceptions=True)
-        if self._database_worker:
-            await asyncio.gather(self._database_worker, return_exceptions=True)
-        if self._version_worker:
-            await asyncio.gather(self._version_worker, return_exceptions=True)
-        if self._schema_worker:
-            await asyncio.gather(self._schema_worker, return_exceptions=True)
-        await asyncio.gather(*self._workers.values(), return_exceptions=True)
+        if self._tasks.flight:
+            await asyncio.gather(self._tasks.flight, return_exceptions=True)
+        if self._tasks.database:
+            await asyncio.gather(self._tasks.database, return_exceptions=True)
+        if self._tasks.version:
+            await asyncio.gather(self._tasks.version, return_exceptions=True)
+        if self._tasks.schema:
+            await asyncio.gather(self._tasks.schema, return_exceptions=True)
+        await asyncio.gather(*self._tasks.blocking.values(), return_exceptions=True)

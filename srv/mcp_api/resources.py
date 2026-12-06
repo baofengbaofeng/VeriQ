@@ -21,6 +21,19 @@ from srv.mcp_api.queries import (
     page_args,
     orm_query_operation,
 )
+from srv.resources.services.resource_queries import (
+    ResourceFilters,
+    list_resources,
+    get_workspace_resource,
+    list_resource_dependents,
+    list_resource_versions,
+    list_resource_version_options,
+    draft_representation,
+    get_workspace_draft,
+    get_workspace_version,
+    resource_metadata,
+    resource_version_representation,
+)
 
 if TYPE_CHECKING:
     from srv.workspaces.models import WorkspaceRow
@@ -51,7 +64,6 @@ def _search(alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonOb
 
     The dispatch layer then trims fields exposed by the tool manifest.
     """
-    from srv.resources.services.resource_queries import ResourceFilters, list_resources
 
     return list_resources(
         alias,
@@ -73,10 +85,6 @@ def _dependents(
     Resources depending on its published versions are then queried; counting and paging stay within
     the same workspace.
     """
-    from srv.resources.services.resource_queries import (
-        get_workspace_resource,
-        list_resource_dependents,
-    )
 
     workspace_id, resource_id = workspace.business_id, args["resourceId"]
     get_workspace_resource(alias, workspace_id, resource_id)
@@ -90,10 +98,6 @@ def _versions(
 
     Bodies are read through the detail entry point for an explicitly specified version.
     """
-    from srv.resources.services.resource_queries import (
-        get_workspace_resource,
-        list_resource_versions,
-    )
 
     workspace_id, resource_id = workspace.business_id, args["resourceId"]
     get_workspace_resource(alias, workspace_id, resource_id)
@@ -109,7 +113,6 @@ def _version_options(
 
     The archived-exclusion and single-resource summary rules are preserved.
     """
-    from srv.resources.services.resource_queries import list_resource_version_options
 
     return list_resource_version_options(
         alias,
@@ -155,14 +158,6 @@ def resource_operations(settings: Settings) -> list[OrmReadOperation]:
         The selected view reads the header, draft, or specified published version; size and
         sensitivity limits apply uniformly to bodies.
         """
-        from srv.resources.services.resource_queries import (
-            draft_representation,
-            get_workspace_draft,
-            get_workspace_resource,
-            get_workspace_version,
-            resource_metadata,
-            resource_version_representation,
-        )
 
         workspace_id, resource_id = workspace.business_id, args["resourceId"]
         asset = get_workspace_resource(alias, workspace_id, resource_id)

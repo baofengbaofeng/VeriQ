@@ -27,6 +27,11 @@ _CONNECTOR_FILENAME = "mariadb-connector-c-3.4.8.tar.gz"
 _DRIVER_TAG = Tag("cp312", "cp312", "manylinux_2_36_x86_64")
 
 
+def wheel_build_args(output: str | Path, source: str | Path = "srv") -> list[str]:
+    """Select the wheel build backend and installed build environment for a source directory."""
+    return ["-m", "build", "--wheel", "--no-isolation", str(source), "--outdir", str(output)]
+
+
 def _digest(path: Path) -> str:
     with path.open("rb") as stream:
         return file_digest(stream, "sha256").hexdigest()
@@ -40,23 +45,18 @@ def _requirements(
     Only entries matching the current host environment markers remain for later verification.
     """
     scope = ["--only-group", group] if group else ["--no-dev"]
-    exported = run_process(
-        [
-            "uv",
-            "export",
-            "--project",
-            "srv",
-            "--frozen",
-            "--no-emit-project",
-            "--format",
-            "requirements-txt",
-            *scope,
-        ],
-        cwd=root,
-        text=True,
-        check=True,
-        stdout=subprocess.PIPE,
-    ).stdout
+    command = [
+        "uv",
+        "export",
+        "--project",
+        "srv",
+        "--frozen",
+        "--no-emit-project",
+        "--format",
+        "requirements-txt",
+        *scope,
+    ]
+    exported = run_process(command, cwd=root, text=True, check=True, stdout=subprocess.PIPE).stdout
     requirements = [
         Requirement(line.rstrip(" \\"))
         for line in exported.splitlines()
@@ -147,64 +147,80 @@ def _write_requirements(destination: Path, entries: list[dict[str, str]]) -> Non
     )
 
 
+def _stage_builder_tools(
+    root: Path,
+    tools: Path,
+    packages: dict[str, Any],
+    rank: dict[Tag, int],
+    run_process: RunProcess,
+) -> None:
+    """Stage the compatible locked wheel for every dependency of the offline driver builder."""
+    tool_entries = []
+    for tool in _requirements(root, run_process, "release-wheel-builder"):
+        entry = _locked_wheel(tool, packages[canonicalize_name(tool.name)], tools, rank)
+        if entry is None:
+            raise ValueError(f"No compatible locked builder wheel: {tool.name}")
+        tool_entries.append(entry)
+    _write_requirements(tools, tool_entries)
+
+
+def _compile_driver(
+    root: Path, context: Path, destination: Path, version: str, run_process: RunProcess
+) -> tuple[Path, str]:
+    """Accept only a single driver wheel matching the requested version and platform ABI."""
+    built = context.parent / "built"
+    run_process(
+        [
+            "docker",
+            "buildx",
+            "build",
+            "--platform",
+            "linux/amd64",
+            "--file",
+            str(root / "scripts/Dockerfile.mysqlclient"),
+            "--output",
+            f"type=local,dest={built}",
+            str(context),
+        ],
+        cwd=root,
+        check=True,
+    )
+    outputs = list(built.iterdir())
+    if len(outputs) != 1 or outputs[0].is_symlink() or not outputs[0].is_file():
+        raise ValueError("Expected exactly one mysqlclient wheel")
+    wheel = outputs[0]
+    name, built_version, _, tags = parse_wheel_filename(wheel.name)
+    if name != "mysqlclient" or str(built_version) != version or _DRIVER_TAG not in tags:
+        raise ValueError("Unexpected mysqlclient wheel identity or ABI")
+    digest = _digest(wheel)
+    target = destination / wheel.name
+    if target.is_symlink() or target.exists():
+        raise ValueError("mysqlclient wheel destination already exists")
+    wheel.replace(target)
+    return target, digest
+
+
 def _build_mysqlclient(
     root: Path,
     destination: Path,
-    requirement: Requirement,
     packages: dict[str, Any],
     rank: dict[Tag, int],
     run_process: RunProcess,
 ) -> dict[str, str]:
     """Compile the locked source in the fixed Linux container and accept only a repaired wheel with the target ABI."""
-    package = packages["mysqlclient"]
-    source = package["sdist"]
-    version = package["version"]
+    source = packages["mysqlclient"]["sdist"]
+    version = packages["mysqlclient"]["version"]
     filename = f"mysqlclient-{version}.tar.gz"
-    if source["url"].rsplit("/", 1)[1] != filename or version not in requirement.specifier:
+    if source["url"].rsplit("/", 1)[1] != filename:
         raise ValueError("Invalid locked mysqlclient source")
     with TemporaryDirectory(prefix="mysqlclient-", dir=destination.parent) as scratch:
-        staging = Path(scratch)
-        context = staging / "context"
+        context = Path(scratch) / "context"
         tools = context / "tools"
         tools.mkdir(parents=True)
         source_digest = _download(source, context / filename)
         connector_digest = _download(_CONNECTOR, context / _CONNECTOR_FILENAME)
-        tool_entries = []
-        for tool in _requirements(root, run_process, "release-wheel-builder"):
-            entry = _locked_wheel(tool, packages[canonicalize_name(tool.name)], tools, rank)
-            if entry is None:
-                raise ValueError(f"No compatible locked builder wheel: {tool.name}")
-            tool_entries.append(entry)
-        _write_requirements(tools, tool_entries)
-        built = staging / "built"
-        run_process(
-            [
-                "docker",
-                "buildx",
-                "build",
-                "--platform",
-                "linux/amd64",
-                "--file",
-                str(root / "scripts/Dockerfile.mysqlclient"),
-                "--output",
-                f"type=local,dest={built}",
-                str(context),
-            ],
-            cwd=root,
-            check=True,
-        )
-        outputs = list(built.iterdir())
-        if len(outputs) != 1 or outputs[0].is_symlink() or not outputs[0].is_file():
-            raise ValueError("Expected exactly one mysqlclient wheel")
-        wheel = outputs[0]
-        name, built_version, _, tags = parse_wheel_filename(wheel.name)
-        if name != "mysqlclient" or str(built_version) != version or _DRIVER_TAG not in tags:
-            raise ValueError("Unexpected mysqlclient wheel identity or ABI")
-        digest = _digest(wheel)
-        target = destination / wheel.name
-        if target.is_symlink() or target.exists():
-            raise ValueError("mysqlclient wheel destination already exists")
-        wheel.replace(target)
+        _stage_builder_tools(root, tools, packages, rank, run_process)
+        target, digest = _compile_driver(root, context, destination, version, run_process)
     return {
         "name": "mysqlclient",
         "version": version,
@@ -234,7 +250,9 @@ def wheelhouse(
         if entry is None:
             if name != "mysqlclient" or _DRIVER_TAG not in rank:
                 raise ValueError(f"No compatible locked wheel: {requirement.name}")
-            entry = _build_mysqlclient(root, destination, requirement, packages, rank, run_process)
+            if packages[name]["version"] not in requirement.specifier:
+                raise ValueError("Invalid locked mysqlclient source")
+            entry = _build_mysqlclient(root, destination, packages, rank, run_process)
         selected.append(entry)
     _write_requirements(destination, selected)
     return selected

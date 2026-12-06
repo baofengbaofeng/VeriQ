@@ -38,12 +38,12 @@ def lock_native_installation(alias: str, *, nowait: bool = False) -> Installatio
 
     Shared capacity, and operation receipts; the release point is controlled by the outer transaction.
     """
+    # The Django registry is initialized by orm_alias before the installation row is accessed.
+    # pylint: disable-next=import-outside-toplevel
     from srv.operations.models import InstallationRow
 
     return (
-        InstallationRow.objects.using(alias)
-        .select_for_update(nowait=nowait)
-        .get(singleton_key=1)
+        InstallationRow.objects.using(alias).select_for_update(nowait=nowait).get(singleton_key=1)
     )
 
 
@@ -72,41 +72,8 @@ def orm_alias(config: Settings, *, probe_timeout: int | None = None) -> str:
             # mysqlclient interprets localhost as a local socket; preserve the TCP semantics of the installation
             # connection address here.
             host = "127.0.0.1"
-        for name in ("read_default_file", "read_default_group", "sql_mode"):
-            if name in query:
-                options[name] = query.pop(name)
-        for name in ("connect_timeout", "read_timeout", "write_timeout"):
-            if name in query:
-                options[name] = int(str(query.pop(name)))
-        if probe_timeout is not None:
-            for name in ("connect_timeout", "read_timeout", "write_timeout"):
-                options[name] = min(probe_timeout, options.get(name, probe_timeout))
-        if "local_infile" in query:
-            options["local_infile"] = mysql_option_flag(query.pop("local_infile"))
-        if "client_flag" in query:
-            # When the caller specifies client flags, also preserve matched-row counting so updates that do not change
-            # field values still return the matched row count.
-            from MySQLdb.constants.CLIENT import FOUND_ROWS  # type: ignore[import-untyped]
-
-            options["client_flag"] = int(str(query.pop("client_flag"))) | FOUND_ROWS
-        tls = {}
-        for name in ("ca", "capath", "cert", "key", "cipher"):
-            if "ssl_" + name in query:
-                tls[name] = query.pop("ssl_" + name)
-        hostname = mysql_option_flag(query.pop("ssl_check_hostname", "true"))
-        if tls:
-            options["ssl"] = tls
-            options["ssl_mode"] = (
-                ("VERIFY_IDENTITY" if hostname else "VERIFY_CA")
-                if "ca" in tls or "capath" in tls
-                else "REQUIRED"
-            )
-        if not mysql_option_flag(query.pop("use_unicode", "true")):
-            raise ValueError("Django MySQL requires Unicode decoding")
-        query.pop("charset", None)
-        query.pop("init_command", None)
-        if query:
-            raise ValueError("Unsupported Django MySQL connection options")
+        _apply_driver_options(query, options, probe_timeout)
+        _apply_tls_options(query, options)
         settings = {
             "ENGINE": "srv.persistence.mysql_backend",
             "NAME": url.database,
@@ -116,15 +83,60 @@ def orm_alias(config: Settings, *, probe_timeout: int | None = None) -> str:
             "PORT": url.port or 3306,
             "OPTIONS": options,
         }
-        connections.databases[alias] = connections.configure_settings(
-            {"default": settings}
-        )["default"]
+        connections.databases[alias] = connections.configure_settings({"default": settings})[
+            "default"
+        ]
     return alias
 
 
-async def run_orm_connection[Result](
-    alias: str, operation: Callable[[], Result]
-) -> Result:
+def _apply_driver_options(
+    query: dict[str, str], options: dict[str, Any], probe_timeout: int | None
+) -> None:
+    """Consume the driver configuration and clamp probe timeouts on the independent connection."""
+    for name in ("read_default_file", "read_default_group", "sql_mode"):
+        if name in query:
+            options[name] = query.pop(name)
+    for name in ("connect_timeout", "read_timeout", "write_timeout"):
+        if name in query:
+            options[name] = int(str(query.pop(name)))
+    if probe_timeout is not None:
+        for name in ("connect_timeout", "read_timeout", "write_timeout"):
+            options[name] = min(probe_timeout, options.get(name, probe_timeout))
+    if "local_infile" in query:
+        options["local_infile"] = mysql_option_flag(query.pop("local_infile"))
+    if "client_flag" in query:
+        # When the caller specifies client flags, also preserve matched-row counting so updates that do not change
+        # field values still return the matched row count.
+        # The optional mysqlclient library is required only for an actual MySQL connection.
+        # pylint: disable-next=import-outside-toplevel
+        from MySQLdb.constants.CLIENT import FOUND_ROWS  # type: ignore[import-untyped]
+
+        options["client_flag"] = int(str(query.pop("client_flag"))) | FOUND_ROWS
+
+
+def _apply_tls_options(query: dict[str, str], options: dict[str, Any]) -> None:
+    """Apply TLS and encoding rules before rejecting options the driver adapter cannot preserve."""
+    tls = {}
+    for name in ("ca", "capath", "cert", "key", "cipher"):
+        if "ssl_" + name in query:
+            tls[name] = query.pop("ssl_" + name)
+    hostname = mysql_option_flag(query.pop("ssl_check_hostname", "true"))
+    if tls:
+        options["ssl"] = tls
+        options["ssl_mode"] = (
+            ("VERIFY_IDENTITY" if hostname else "VERIFY_CA")
+            if "ca" in tls or "capath" in tls
+            else "REQUIRED"
+        )
+    if not mysql_option_flag(query.pop("use_unicode", "true")):
+        raise ValueError("Django MySQL requires Unicode decoding")
+    query.pop("charset", None)
+    query.pop("init_command", None)
+    if query:
+        raise ValueError("Unsupported Django MySQL connection options")
+
+
+async def run_orm_connection[Result](alias: str, operation: Callable[[], Result]) -> Result:
     """Hold the current installation connection in a worker thread; the call.
 
     Cleanup share the same physical session, and maintenance and readiness operations can divide transactions on it.

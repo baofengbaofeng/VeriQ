@@ -14,13 +14,15 @@ from srv.core.contracts import validate_schema
 from srv.core.problem import Problem
 
 
-class QueryArguments(Protocol):
+class QueryArguments(Protocol):  # pylint: disable=too-few-public-methods
     """Allow Django and legacy transport to read the same repeated and exact query parameters as-is.
 
     Shared by business validation.
     """
 
-    def get_query_arguments(self, name: str, strip: bool = True) -> list[str]: ...
+    def get_query_arguments(self, name: str, strip: bool = True) -> list[str]:
+        """Return all submitted values in order, optionally stripping outer whitespace."""
+        ...
 
 
 def argument(handler: QueryArguments, name: str) -> str | None:
@@ -74,9 +76,11 @@ def text_filter(
     Secret references follow their respective write syntax.
     """
     value = argument(handler, name)
-    if value is not None and (
-        not value
-        or len(value) > maximum
+    if value is None:
+        return None
+    invalid_length = not value or len(value) > maximum
+    if (
+        invalid_length
         or (key and bool(validate_schema("Key", value)))
         or (secret and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,159}", value) is None)
     ):

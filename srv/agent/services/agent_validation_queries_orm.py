@@ -10,12 +10,13 @@ from typing import TYPE_CHECKING, Any
 
 from django.db.models import Func, IntegerField
 
+from srv.agent.services.agent_resource_lifecycle import _unavailable
 from srv.core.contracts import validate_schema
 from srv.core.problem import Problem
 from srv.resources.services.resource import SnapshotTarget, document_hash
 from srv.resources.services.resource_queries import get_workspace_draft, get_workspace_resource
 from srv.resources.services.validation_orm import freeze_validation_draft
-from srv.resources.services.validation_queries_orm import get_validation_receipt, get_workspace_job
+from srv.resources.services.validation_queries_orm import find_validation_receipt, get_workspace_job
 
 if TYPE_CHECKING:
     from srv.accounts.models import EmployeeRow
@@ -29,8 +30,12 @@ def job_validation_progress(alias: str, job: JobRow) -> dict[str, Any]:
 
     The public receipt ID is attached only after matching the real managed receipt.
     """
-    from srv.agent.services.agent_resource_lifecycle import _unavailable
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.reports.artifact_orm import read_native_artifact
+
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.reports.models import ArtifactRow
 
     if job.kind != "VALIDATE":
@@ -67,18 +72,13 @@ def job_validation_progress(alias: str, job: JobRow) -> dict[str, Any]:
     }
     if job.outcome:
         result["outcome"] = job.outcome
-    try:
-        receipt = get_validation_receipt(alias, job)
-    except Problem as problem:
-        if problem.code != "VALIDATION_RECEIPT_UNAVAILABLE":
-            raise
-    else:
-        if (receipt.source_hash, receipt.revision, receipt.engine_version) == (
-            manifest["sourceHash"],
-            manifest["revision"],
-            manifest["engineVersion"],
-        ):
-            result["validationReceiptId"] = receipt.business_id
+    receipt = find_validation_receipt(alias, job)
+    if receipt is not None and (receipt.source_hash, receipt.revision, receipt.engine_version) == (
+        manifest["sourceHash"],
+        manifest["revision"],
+        manifest["engineVersion"],
+    ):
+        result["validationReceiptId"] = receipt.business_id
     return result
 
 
@@ -93,6 +93,8 @@ def validation_progress(
 
     New progress after a same-revision retry still corresponds to an independent validation job.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.execution.models import JobRow
 
     workspace_id = workspace.business_id

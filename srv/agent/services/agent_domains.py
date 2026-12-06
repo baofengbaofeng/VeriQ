@@ -10,6 +10,8 @@ if TYPE_CHECKING:
 
 
 class Domain(StrEnum):
+    """Identify the specialist responsible for a routed turn."""
+
     GENERAL = "GENERAL"
     TEST_DESIGN = "TEST_DESIGN"
     EXECUTION_REPORT = "EXECUTION_REPORT"
@@ -88,16 +90,18 @@ def route_domains(request: dict[str, Any]) -> tuple[Domain, ...]:
     if explicit and explicit != "AUTO":
         return (Domain(explicit),)
     text = request["text"]
-    if request.get("defectId"):
-        if request.get("runId"):
-            return Domain.EXECUTION_REPORT, Domain.DEFECT_REPAIR
-        return (Domain.DEFECT_REPAIR,)
     if request.get("runId"):
-        if _REPAIR.search(text):
+        if request.get("defectId") or _REPAIR.search(text):
             return Domain.EXECUTION_REPORT, Domain.DEFECT_REPAIR
         return (Domain.EXECUTION_REPORT,)
+    if request.get("defectId"):
+        return (Domain.DEFECT_REPAIR,)
     if request.get("requirementDocumentId"):
         return (Domain.TEST_DESIGN,)
+    return _intent_domains(text)
+
+
+def _intent_domains(text: str) -> tuple[Domain, ...]:
     repair = bool(_REPAIR.search(text))
     execution = bool(_EXECUTION.search(text))
     if repair and execution:
@@ -135,11 +139,13 @@ def domain_context(
 
 
 def domain_system(domain: Domain, base: str) -> str:
+    """Append the selected specialist instructions to the system prompt."""
     specialist = _SPECIALISTS.get(domain)
     return f"{base}\n\n{specialist.instructions}" if specialist else base
 
 
 def domain_tools(catalog: dict[str, "AgentTool"], domain: Domain) -> dict[str, "AgentTool"]:
+    """Limit the tool catalog to the capabilities of this domain."""
     specialist = _SPECIALISTS.get(domain)
     if specialist is None:
         domain_only = {

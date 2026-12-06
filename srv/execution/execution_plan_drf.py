@@ -161,6 +161,7 @@ class PlanMatrixPreview(NativeAPIView):
     """Read the current plan's frozen matrix for the employee who may dispatch it."""
 
     def get(self, request: Request, workspace_id: str, plan_id: str) -> Response:
+        """Authorize workspace viewing before previewing the execution plan matrix."""
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
         if argument(args, "q") is not None:

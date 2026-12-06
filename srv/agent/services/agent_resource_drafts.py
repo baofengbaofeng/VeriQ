@@ -5,15 +5,17 @@ Both candidates and confirmation reuse current workspace authorization and resou
 
 from typing import Any
 
+from django.db.models import OuterRef, Q, Subquery
 from jsonschema import ValidationError
 
-from srv.core.contracts import canonical_bytes
-from srv.core.problem import Problem
-from srv.core.validation import validate_api
 from srv.agent.services.agent_context import UUID_IN_TEXT
 from srv.agent.services.resource_proposal import CONFIGURABLE_KINDS, MAX_RESOURCE_PROPOSAL_BYTES
 from srv.ai.services.output_policy import sanitize
+from srv.core.contracts import canonical_bytes
+from srv.core.problem import Problem
+from srv.core.validation import validate_api
 from srv.resources.services.resource import asset_references, check_document
+from srv.resources.services.resource_queries import get_workspace_draft, workspace_resources
 
 RESOURCE_ACTION = "SAVE_RESOURCE_DRAFT"
 MAX_DISCOVERY_RESULTS = 8
@@ -86,7 +88,8 @@ def _exact_draft_projection(
 
     Configuration structure is delivered only within the currently allowed projection limit.
     """
-    from srv.resources.services.resource_queries import get_workspace_draft
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.resource_references_orm import require_active_draft_references
 
     content = get_workspace_draft(alias, workspace_id, rid).document_json
@@ -114,9 +117,9 @@ def find_configuration(
 
     Only the redacted resources and published IDs actually shown to the model are remembered.
     """
-    from django.db.models import OuterRef, Q, Subquery
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.models import ResourceDraftRow
-    from srv.resources.services.resource_queries import workspace_resources
 
     drafts = ResourceDraftRow.objects.using(alias).filter(
         workspace_id=workspace_id, resource_id=OuterRef("business_id")

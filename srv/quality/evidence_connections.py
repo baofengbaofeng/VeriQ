@@ -1,9 +1,9 @@
 """Own workspace evidence configuration and the write-only connections it uses."""
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
-import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 from uuid import uuid4
 
 from cryptography.exceptions import InvalidTag
@@ -14,7 +14,9 @@ from srv.core.problem import Problem
 from srv.credentials.crypto import EncryptedValue
 from srv.credentials.service import EVIDENCE_CONNECTION_PURPOSE, configured_keyring
 from srv.operations.domain_audit_orm import record_domain_audit
+from srv.quality import configured_log_reader, repository_checkout
 from srv.quality.models import EvidenceConnectionRow
+from srv.quality.system_log_sources import SystemLogSourceError
 from srv.transport.pagination import Page
 
 if TYPE_CHECKING:
@@ -30,10 +32,12 @@ _KEY = re.compile(
 
 
 def connection_rows(alias: str, workspace: str) -> QuerySet[EvidenceConnectionRow]:
+    """Select live connections belonging to the specified workspace."""
     return EvidenceConnectionRow.objects.using(alias).filter(workspace_id=workspace, deleted=False)
 
 
 def connection_row(alias: str, workspace: str, identifier: str) -> EvidenceConnectionRow:
+    """Resolve the connection within its owning workspace."""
     row = connection_rows(alias, workspace).filter(business_id=identifier.lower()).first()
     if row is None:
         raise Problem(
@@ -58,6 +62,7 @@ def connection_data(row: EvidenceConnectionRow) -> dict[str, Any]:
 def connection_page(
     alias: str, workspace: str, page: Page, *, kind: str | None = None, logs: bool = False
 ) -> dict[str, Any]:
+    """Page metadata after applying the workspace and kind filters."""
     if kind is not None and logs:
         raise Problem(400, "INVALID_FILTER", "Choose one evidence connection filter")
     rows = connection_rows(alias, workspace)
@@ -87,18 +92,15 @@ def _destination(kind: str, config: dict[str, Any]) -> tuple[Any, ...]:
 
 
 def _validate_destination(settings: "Settings", kind: str, config: dict[str, Any]) -> None:
-    from srv.quality.configured_log_reader import validate_log_destination
-    from srv.quality.repository_checkout import validate_repository_destination
-
     try:
         if kind == "GIT":
-            validate_repository_destination(
+            repository_checkout.validate_repository_destination(
                 config,
                 https_origins=settings.quality_evidence_https_origins,
                 ssh_hosts=settings.quality_evidence_ssh_hosts,
             )
         else:
-            validate_log_destination(
+            configured_log_reader.validate_log_destination(
                 kind,
                 config,
                 roots=settings.quality_log_roots,
@@ -116,8 +118,6 @@ def _validate_destination(settings: "Settings", kind: str, config: dict[str, Any
 def _credential_changes(
     settings: "Settings", row: EvidenceConnectionRow, change: dict[str, Any]
 ) -> dict[str, Any]:
-    from srv.quality.configured_log_reader import valid_elk_credential
-
     config = change["settings"]
     auth = config.get("auth")
     ssh_key = row.kind == "SSH" or auth == "SSH_KEY"
@@ -138,7 +138,7 @@ def _credential_changes(
             )
         return {"credential_version": None, "key_id": None, "nonce": None, "ciphertext": None}
     valid = (
-        valid_elk_credential(config, secret)
+        configured_log_reader.valid_elk_credential(config, secret)
         if row.kind == "ELK"
         else bool((_KEY if ssh_key else _TOKEN).fullmatch(secret))
     )
@@ -158,16 +158,23 @@ def _credential_changes(
     }
 
 
+@dataclass(frozen=True)
+class ConnectionTarget:
+    """Select a workspace collection or an existing member for a revision-checked write."""
+
+    workspace: str
+    identifier: str | None = None
+
+
 def write_connection(
     alias: str,
     settings: "Settings",
-    workspace: str,
+    target: ConnectionTarget,
     employee: str,
     change: dict[str, Any],
-    *,
-    identifier: str | None = None,
 ) -> dict[str, Any]:
     """Save one revision under the installation lock with its audit entry."""
+    workspace, identifier = target.workspace, target.identifier
     actor = "USER:" + employee
     if identifier is not None:
         row = connection_row(alias, workspace, identifier)
@@ -247,6 +254,7 @@ class Connection:
 
 
 def open_connection(settings: "Settings", row: EvidenceConnectionRow) -> Connection:
+    """Decrypt the credential for this specific connection revision."""
     secret = None
     if row.credential_version is not None:
         assert row.key_id is not None and row.nonce is not None and row.ciphertext is not None
@@ -273,6 +281,7 @@ def open_connection(settings: "Settings", row: EvidenceConnectionRow) -> Connect
 
 
 def require_current_connection(alias: str, connection: Connection) -> EvidenceConnectionRow:
+    """Reject evidence collected with a superseded connection revision."""
     row = connection_row(alias, connection.workspace, connection.id)
     if row.revision != connection.revision:
         raise Problem(
@@ -289,15 +298,14 @@ async def repository_evidence(
     start_line: int = 1,
     expected_commit: str | None = None,
 ) -> dict[str, Any]:
-    from srv.quality.repository_checkout import RepositoryCheckoutError, inspect_repository
-
+    """Read bounded evidence from the configured repository checkout."""
     base = (
         Path(settings.quality_git_checkout_root)
         if settings.quality_git_checkout_root
         else Path(settings.artifact_directory).absolute().parent / "git-evidence"
     )
     try:
-        return await inspect_repository(
+        return await repository_checkout.inspect_repository(
             connection.configuration,
             connection.secret,
             directory=base / connection.workspace / connection.id,
@@ -307,26 +315,40 @@ async def repository_evidence(
             start_line=start_line,
             expected_commit=expected_commit,
         )
-    except RepositoryCheckoutError as error:
+    except repository_checkout.RepositoryCheckoutError as error:
         raise Problem(502, error.code, "Git evidence is unavailable") from None
 
 
-async def check_connection(settings: "Settings", connection: Connection) -> dict[str, str]:
-    from srv.quality.configured_log_reader import check_configured_log
-    from srv.quality.system_log_sources import SystemLogSourceError
+class LogReadPolicy(TypedDict):
+    """Installation-approved destinations and trust for workspace log reads."""
 
+    roots: list[str]
+    https_origins: list[str]
+    ssh_hosts: dict[str, str]
+    ca_bundle: str | None
+
+
+def log_read_policy(settings: "Settings") -> LogReadPolicy:
+    """Project the log-specific installation settings used by checks and collection."""
+    return LogReadPolicy(
+        roots=settings.quality_log_roots,
+        https_origins=settings.quality_evidence_https_origins,
+        ssh_hosts=settings.quality_evidence_ssh_hosts,
+        ca_bundle=settings.quality_elk_ca_bundle,
+    )
+
+
+async def check_connection(settings: "Settings", connection: Connection) -> dict[str, str]:
+    """Verify access to the configured repository or log source."""
     if connection.kind == "GIT":
         result = await repository_evidence(settings, connection)
         return {"status": "OK", "commit": result["commit"]}
     try:
-        await check_configured_log(
+        await configured_log_reader.check_configured_log(
             connection.kind,
             connection.configuration,
             connection.secret,
-            roots=settings.quality_log_roots,
-            https_origins=settings.quality_evidence_https_origins,
-            ssh_hosts=settings.quality_evidence_ssh_hosts,
-            ca_bundle=settings.quality_elk_ca_bundle,
+            **log_read_policy(settings),
         )
     except SystemLogSourceError as error:
         raise Problem(502, error.code, "Cannot read the configured log source") from None

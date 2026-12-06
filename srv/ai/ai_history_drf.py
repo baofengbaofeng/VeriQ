@@ -159,6 +159,70 @@ def _filter_history(
     return query
 
 
+def _history_items(
+    settings: Settings,
+    alias: str,
+    workspace_id: str,
+    rows: list[AiGenerationRow],
+    task_ids: dict[str, str],
+) -> list[dict[str, Any]]:
+    actors = dict(
+        EmployeeRow.objects.using(alias)
+        .filter(
+            business_id__in={
+                row.actor_id
+                for row in rows
+                if row.purpose != AGENT_PURPOSE and not row.data.get("metadataExpiredAt")
+            }
+        )
+        .values_list("business_id", "display_name")
+    )
+    providers = {
+        row.business_id: row
+        for row in AiProviderRow.objects.using(alias)
+        .filter(
+            workspace_id=workspace_id,
+            business_id__in={
+                row.provider_id
+                for row in rows
+                if row.purpose != AGENT_PURPOSE and not row.data.get("metadataExpiredAt")
+            },
+            enabled=True,
+            deleted=False,
+        )
+        .only("business_id", "revision", "config")
+    }
+    payload = []
+    for row in rows:
+        provider = providers.get(row.provider_id)
+        reveal = bool(
+            provider is not None
+            and provider.revision == row.data.get("providerRevision")
+            and endpoint_allowed(settings, provider.config.get("baseURL"))
+        )
+        item = _record_response(row, reveal=reveal)
+        if task_id := task_ids.get(row.business_id):
+            item.update(purpose="FAILURE_ANALYSIS", taskId=task_id)
+        elif row.purpose != AGENT_PURPOSE and not row.data.get("metadataExpiredAt"):
+            item["actorId"] = row.actor_id
+            if name := actors.get(row.actor_id):
+                item["actorName"] = name
+        payload.append(item)
+    return payload
+
+
+def _filter_period(
+    query: QuerySet[AiGenerationRow], alias: str, args: DjangoQueryArguments
+) -> QuerySet[AiGenerationRow]:
+    period = _period(args)
+    if period != "ALL":
+        observed = database_utc(alias)
+        query = query.filter(
+            created_at__gte=_usage_buckets(period, observed)[0], created_at__lte=observed
+        )
+    return query
+
+
 class GenerationHistory(NativeAPIView):
     """Read workspace generation history and billing metadata for the employee's own analysis tasks.
 
@@ -169,6 +233,7 @@ class GenerationHistory(NativeAPIView):
     lock_installation_on_read = True
 
     def get(self, request: Request, workspace_id: str, item_id: str | None = None) -> Response:
+        """Return the current employee’s generation history in the authorized workspace."""
         assert self.configuration is not None
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
@@ -184,12 +249,7 @@ class GenerationHistory(NativeAPIView):
                 alias, workspace_id, native_employee(request).business_id
             )
             query = _filter_history(query, args, page.q)
-            period = _period(args)
-            if period != "ALL":
-                observed = database_utc(alias)
-                query = query.filter(
-                    created_at__gte=_usage_buckets(period, observed)[0], created_at__lte=observed
-                )
+            query = _filter_period(query, alias, args)
             total = query.count()
             offset = (page.page - 1) * page.size
             if offset >= total:
@@ -202,48 +262,7 @@ class GenerationHistory(NativeAPIView):
                     ]
                 ).values_list("analysis_attempt_id", "business_id")
             )
-        actors = dict(
-            EmployeeRow.objects.using(alias)
-            .filter(
-                business_id__in={
-                    row.actor_id
-                    for row in rows
-                    if row.purpose != AGENT_PURPOSE and not row.data.get("metadataExpiredAt")
-                }
-            )
-            .values_list("business_id", "display_name")
-        )
-        providers = {
-            row.business_id: row
-            for row in AiProviderRow.objects.using(alias)
-            .filter(
-                workspace_id=workspace_id,
-                business_id__in={
-                    row.provider_id
-                    for row in rows
-                    if row.purpose != AGENT_PURPOSE and not row.data.get("metadataExpiredAt")
-                },
-                enabled=True,
-                deleted=False,
-            )
-            .only("business_id", "revision", "config")
-        }
-        payload = []
-        for row in rows:
-            provider = providers.get(row.provider_id)
-            reveal = bool(
-                provider is not None
-                and provider.revision == row.data.get("providerRevision")
-                and endpoint_allowed(self.configuration, provider.config.get("baseURL"))
-            )
-            item = _record_response(row, reveal=reveal)
-            if task_id := task_ids.get(row.business_id):
-                item.update(purpose="FAILURE_ANALYSIS", taskId=task_id)
-            elif row.purpose != AGENT_PURPOSE and not row.data.get("metadataExpiredAt"):
-                item["actorId"] = row.actor_id
-                if name := actors.get(row.actor_id):
-                    item["actorName"] = name
-            payload.append(item)
+        payload = _history_items(self.configuration, alias, workspace_id, rows, task_ids)
         return Response(payload[0] if item_id is not None else page.result(payload, total))
 
 
@@ -253,6 +272,7 @@ class GenerationUsage(NativeAPIView):
     lock_installation_on_read = True
 
     def get(self, request: Request, workspace_id: str) -> Response:
+        """Authorize workspace viewing and return aggregated model usage."""
         authorize_workspace(request, workspace_id, Permission.VIEW)
         alias = native_state(request).alias
         args = DjangoQueryArguments(request.query_params)
@@ -321,6 +341,7 @@ class GenerationCancel(NativeAPIView):
     body_limit = 128 * 1024
 
     def post(self, request: Request, workspace_id: str, item_id: str) -> Response:
+        """Validate and cancel the selected generation within the current workspace."""
         assert self.configuration is not None
         self.require_no_body(request)
         workspace = authorize_workspace(request, workspace_id, Permission.EDIT, write=True)
@@ -340,6 +361,26 @@ class GenerationCancel(NativeAPIView):
         return Response(_record_response(row, reveal=reveal))
 
 
+def _review_references(alias: str, workspace_id: str, output: dict[str, Any]) -> None:
+    references = asset_references(output)
+    versions = {
+        identifier: (kind, status)
+        for identifier, kind, status in ResourceVersionRow.objects.using(alias)
+        .filter(
+            workspace_id=workspace_id,
+            resource__workspace_id=workspace_id,
+            business_id__in={identifier for identifier, _ in references},
+        )
+        .values_list("business_id", "resource__kind", "resource__status")
+    }
+    for identifier, kind in references:
+        actual = versions.get(identifier)
+        if actual is None:
+            raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
+        if actual[0] != kind or actual[1] == "ARCHIVED":
+            raise Problem(422, "INVALID_REFERENCE", "Referenced version is unavailable")
+
+
 class GenerationReview(NativeAPIView):
     """Allow manual draft acceptance only when the current provider revision and references are valid."""
 
@@ -347,6 +388,7 @@ class GenerationReview(NativeAPIView):
     body_limit = 128 * 1024
 
     def post(self, request: Request, workspace_id: str, item_id: str) -> Response:
+        """Validate the review action and update the selected generation outcome."""
         assert self.configuration is not None
         data = self.body(request, "GenerationReview", _Review)
         workspace = authorize_workspace(request, workspace_id, Permission.EDIT, write=True)
@@ -369,23 +411,7 @@ class GenerationReview(NativeAPIView):
                     "Analysis and boundary suggestions cannot be applied automatically",
                 )
             output = row.data["output"]
-            references = asset_references(output)
-            versions = {
-                identifier: (kind, status)
-                for identifier, kind, status in ResourceVersionRow.objects.using(alias)
-                .filter(
-                    workspace_id=workspace_id,
-                    resource__workspace_id=workspace_id,
-                    business_id__in={identifier for identifier, _ in references},
-                )
-                .values_list("business_id", "resource__kind", "resource__status")
-            }
-            for identifier, kind in references:
-                actual = versions.get(identifier)
-                if actual is None:
-                    raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
-                if actual[0] != kind or actual[1] == "ARCHIVED":
-                    raise Problem(422, "INVALID_REFERENCE", "Referenced version is unavailable")
+            _review_references(alias, workspace_id, output)
             if resource_id := row.data.get("resourceId"):
                 if data.get("revision") != row.data["revision"]:
                     raise Problem(
@@ -422,6 +448,7 @@ class GenerationReview(NativeAPIView):
 
 
 def ai_history_views(settings: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
+    """Register the generation history, usage, cancellation and review operations."""
     view = GenerationHistory.as_view(configuration=settings)
     return {
         ("ai-generations", "GET"): view,

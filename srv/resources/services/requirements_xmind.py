@@ -1,19 +1,17 @@
 """Extract source-addressable topic text from a bounded XMind archive."""
 
-from io import BytesIO
 import json
 import re
+from io import BytesIO
 from typing import Any, Iterator, Never
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as ZipDataError
 
 from srv.core.problem import Problem
+from srv.resources.services.requirement_archives import BoundedXmlTree, archive_parts
 
 _MAX_UPLOAD_BYTES = 2 * 1024 * 1024
-_MAX_PARTS = 256
-_MAX_PART_BYTES = 2 * 1024 * 1024
-_MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
 _MAX_DEPTH = 192
 _XML_NS = {"x": "urn:xmind:xmap:xmlns:content:2.0"}
 _BRANCHES = ("attached", "detached", "summary", "callout")
@@ -74,23 +72,6 @@ def _check_json_depth(value: Any, depth: int = 0) -> None:
             _check_json_depth(child, depth + 1)
 
 
-class _BoundedXmlTree(ElementTree.TreeBuilder):
-    depth = 0
-
-    def start(self, tag: str, attrs: dict[str, str]) -> ElementTree.Element:
-        self.depth += 1
-        if self.depth > _MAX_DEPTH:
-            raise _limit()
-        return super().start(tag, attrs)
-
-    def end(self, tag: str) -> ElementTree.Element:
-        self.depth -= 1
-        return super().end(tag)
-
-    def doctype(self, _name: str, _public_id: str | None, _system_id: str | None) -> Never:
-        raise _invalid()
-
-
 def _xml_topic(topic: ElementTree.Element) -> dict[str, Any]:
     children: dict[str, list[dict[str, Any]]] = {}
     for branch in topic.iterfind("x:children/x:topics", _XML_NS):
@@ -108,7 +89,7 @@ def _xml_topic(topic: ElementTree.Element) -> dict[str, Any]:
 
 
 def _xml_sheets(content: str) -> Iterator[dict[str, Any]]:
-    parser = ElementTree.XMLParser(target=_BoundedXmlTree())
+    parser = ElementTree.XMLParser(target=BoundedXmlTree(_MAX_DEPTH, _limit, _invalid))
     root = ElementTree.fromstring(content, parser=parser)
     if root.tag != f"{{{_XML_NS['x']}}}xmap-content":
         raise _invalid()
@@ -131,16 +112,7 @@ def _xml_sheets(content: str) -> Iterator[dict[str, Any]]:
 
 
 def _sheets(archive: ZipFile) -> Iterator[dict[str, Any]]:
-    entries = archive.infolist()
-    if (
-        len(entries) > _MAX_PARTS
-        or any(entry.file_size > _MAX_PART_BYTES for entry in entries)
-        or sum(entry.file_size for entry in entries) > _MAX_ARCHIVE_BYTES
-    ):
-        raise _limit()
-    parts = {entry.filename: entry for entry in entries}
-    if len(parts) != len(entries):
-        raise _invalid()
+    parts = archive_parts(archive, _limit, _invalid)
     name = "content.json" if "content.json" in parts else "content.xml"
     part = parts.get(name)
     if part is None or part.compress_type not in (ZIP_STORED, ZIP_DEFLATED):

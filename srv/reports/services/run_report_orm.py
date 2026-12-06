@@ -320,6 +320,40 @@ class RunReport:
             },
         }
 
+    def _online_entries(
+        self,
+        cases: list[CaseExecutionRow],
+        online: list[AttemptRow],
+        by_job: dict[str, JobRow],
+        gates: tuple[list[dict[str, Any]], list[dict[str, Any]]],
+    ) -> dict[str, list[dict[str, Any]]]:
+        cleanups: dict[str, list[dict[str, Any]]] = {}
+        for job in (
+            JobRow.objects.using(self.alias)
+            .filter(
+                workspace_id=self.workspace.business_id,
+                kind="CLEANUP",
+                has_origin_attempt_id=True,
+                origin_attempt_id__in=[row.business_id for row in online],
+            )
+            .only("business_id", "origin_attempt_id", "state", "has_outcome", "outcome_value")
+        ):
+            cleanups.setdefault(job.origin_attempt_id, []).append(
+                {"id": job.business_id, "state": job.state, "outcome": job.outcome}
+            )
+        projected: dict[str, list[dict[str, Any]]] = {case.business_id: [] for case in cases}
+        for attempt, at_execution, at_read in zip(online, *gates, strict=True):
+            projected[by_job[attempt.job_id].case_execution_id].append(
+                online_attempt_report_entry(
+                    attempt,
+                    attempt.business_id,
+                    at_execution,
+                    at_read,
+                    cleanups.get(attempt.business_id, []),
+                )
+            )
+        return projected
+
     def full(self, case_ids: list[str] | None = None) -> dict[str, Any]:
         """Load the case's real online or offline attempts.
 
@@ -339,31 +373,7 @@ class RunReport:
         else:
             cases, online, by_job = self._load_online(case_ids)
             execution, current = self._gates(by_job, online)
-            cleanups: dict[str, list[dict[str, Any]]] = {}
-            for job in (
-                JobRow.objects.using(self.alias)
-                .filter(
-                    workspace_id=self.workspace.business_id,
-                    kind="CLEANUP",
-                    has_origin_attempt_id=True,
-                    origin_attempt_id__in=[row.business_id for row in online],
-                )
-                .only("business_id", "origin_attempt_id", "state", "has_outcome", "outcome_value")
-            ):
-                cleanups.setdefault(job.origin_attempt_id, []).append(
-                    {"id": job.business_id, "state": job.state, "outcome": job.outcome}
-                )
-            projected = {case.business_id: [] for case in cases}
-            for attempt, at_execution, at_read in zip(online, execution, current, strict=True):
-                projected[by_job[attempt.job_id].case_execution_id].append(
-                    online_attempt_report_entry(
-                        attempt,
-                        attempt.business_id,
-                        at_execution,
-                        at_read,
-                        cleanups.get(attempt.business_id, []),
-                    )
-                )
+            projected = self._online_entries(cases, online, by_job, (execution, current))
             execution_gate = combined_gate(self.run, execution)
             current_gate_summary = combined_gate(self.run, current)
             errors = sum(attempt.outcome == "ERROR" for attempt in online)

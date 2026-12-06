@@ -12,6 +12,7 @@ import os
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from threading import Event
@@ -23,7 +24,7 @@ from django.db.backends.base.base import BaseDatabaseWrapper
 from srv import __version__
 from srv.config.published_site import load_published_site
 from srv.config.settings import Settings, operator_config_values
-from srv.core.file_volume import check_volume
+from srv.core.file_volume import check_volume, sync_directory
 from srv.core.outbound import s3_operation
 from srv.migrations.mysql_initial import AUDITED_TABLE, RECORDER_TABLE
 from srv.persistence.django_orm import orm_alias, run_orm_connection
@@ -87,7 +88,8 @@ async def _run_maintenance[Result](
         stopped.set()
         try:
             await asyncio.shield(worker)
-        except Exception:
+        # Preserve CancelledError after the maintenance worker releases its connection.
+        except Exception:  # pylint: disable=broad-exception-caught
             pass
         raise
 
@@ -185,7 +187,7 @@ def _next_id(value: object, error: str) -> int:
 
     Rejecting booleans and values that cannot be written back to the target.
     """
-    if type(value) is not int or not 1 <= value < 2**63:
+    if (not isinstance(value, int) or isinstance(value, bool)) or not 1 <= value < 2**63:
         raise ValueError(error)
     return value
 
@@ -323,6 +325,8 @@ def s3_client(settings: Settings) -> "mypy_boto3_s3.client.S3Client":
     The bucket name of the same configuration object has been checked before the factory returns; later request type
     conversions only express the string constraint established by that check.
     """
+    # File-only recovery does not initialize the S3 client or its dependent transport.
+    # pylint: disable=import-outside-toplevel
     import boto3
     from botocore.config import Config
 
@@ -349,6 +353,8 @@ async def backup(
     External bytes within the same global read-lock window and save the effective configuration, signing private key,
     and engine inventory; the completion manifest is written and the digest returned only after all payloads are synced.
     """
+    if not services_stopped or not destination.is_absolute() or destination.exists():
+        raise ValueError("BACKUP_REQUIRES_QUIESCENT_NEW_ABSOLUTE_DIRECTORY")
     alias = orm_alias(db.settings)
     return await _run_maintenance(
         alias,
@@ -356,7 +362,6 @@ async def backup(
             alias,
             settings,
             destination,
-            services_stopped,
             configuration_path,
             check_cancelled,
         ),
@@ -367,11 +372,10 @@ def _backup(
     alias: str,
     settings: Settings,
     destination: Path,
-    services_stopped: bool,
     configuration_path: Path,
     check_cancelled: Callable[[], None],
 ) -> str:
-    if not services_stopped or not destination.is_absolute() or destination.exists():
+    if destination.exists():
         raise ValueError("BACKUP_REQUIRES_QUIESCENT_NEW_ABSOLUTE_DIRECTORY")
     artifact_root = Path(settings.artifact_directory).absolute()
     if artifact_root == destination or artifact_root in destination.parents:
@@ -380,139 +384,16 @@ def _backup(
     with maintenance_connection(alias, freeze=True) as connection:
         metadata = installed_tables(connection)
         require_quiescent(connection)
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT file_volume_id, has_file_volume_id FROM veriq_installation WHERE singleton_key=1"
-            )
-            row = cursor.fetchone()
-        volume = row[0] if row and row[1] else None
-        if volume:
-            check_volume(artifact_root, volume)
-        next_ids = _current_auto_increments(connection, set(metadata))
-        witnesses = witness_tables()
-        quote = connection.ops.quote_name
-        destination.mkdir(mode=0o700, parents=False)
-        tables = {}
-        for name, columns in metadata.items():
-            check_cancelled()
-            path = destination / "tables" / (name + ".jsonl")
-            path.parent.mkdir(mode=0o700, exist_ok=True)
-            count = 0
-            with os.fdopen(
-                os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8"
-            ) as stream:
-                statement = f"SELECT * FROM {quote(name)}"
-                if name in witnesses:
-                    statement += " ORDER BY source_row_id"
-                with closing(snapshot_rows(connection, statement)) as rows:
-                    for row in rows:
-                        check_cancelled()
-                        stream.write(
-                            json.dumps(
-                                {key: encode_value(value) for key, value in row.items()},
-                                separators=(",", ":"),
-                            )
-                            + "\n"
-                        )
-                        count += 1
-                stream.flush()
-                os.fsync(stream.fileno())
-            tables[name] = {
-                "file": path.relative_to(destination).as_posix(),
-                "rows": count,
-                "columns": list(columns),
-                "nextId": next_ids[name],
-            }
-        table_directory = os.open(destination / "tables", os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(table_directory)
-        finally:
-            os.close(table_directory)
-        private_file(
-            destination / "configuration.json",
-            (json.dumps(operator_config_values(settings.model_dump()), indent=2) + "\n").encode(),
-        )
-        material = {}
-        installation_secret = configuration_path.with_suffix(".installation-secret")
-        if installation_secret.exists():
-            if (
-                installation_secret.is_symlink()
-                or not installation_secret.is_file()
-                or installation_secret.stat().st_size > 256
-            ):
-                raise ValueError("INSTALLATION_SECRET_UNSAFE")
-            private_file(destination / "installation-secret", installation_secret.read_bytes())
-            material["installation-secret"] = "installation-secret"
-        for label, configured in (
-            ("issuer", settings.bundle_issuer_path),
-            ("engines", settings.approved_engine_inventory_path),
-        ):
-            if configured:
-                source = Path(configured)
-                if source.is_symlink() or not source.is_file():
-                    raise ValueError("BACKUP_EXTERNAL_MATERIAL_UNSAFE")
-                private_file(destination / (label + ".json"), source.read_bytes())
-                material[label] = label + ".json"
+        _verify_backup_volume(connection, artifact_root)
+        tables = _archive_tables(connection, metadata, destination, check_cancelled)
+        material = _archive_materials(settings, destination, configuration_path)
         if artifact_root.exists():
             if (artifact_root / ".veriq-restore-incomplete").exists():
                 raise ValueError("RESTORE_INCOMPLETE")
             copy_tree(artifact_root, destination / "file-artifacts")
         elif settings.artifact_backend == "FILE":
             raise ValueError("ARTIFACT_ROOT_MISSING")
-        s3_objects = []
-        from srv.reports.services.artifact import MAX_FILE, key, verify
-
-        client: mypy_boto3_s3.client.S3Client | None = None
-        try:
-            with closing(live_s3_artifacts(connection)) as rows:
-                for row in rows:
-                    check_cancelled()
-                    if client is None:
-                        client = s3_client(settings)
-                    object_key = key(
-                        row["workspace_id"],
-                        row["sha256"],
-                        optional_snapshot_value(row, "storage_incarnation"),
-                    )
-                    with s3_operation("storage.get"):
-                        response = client.get_object(
-                            Bucket=cast(str, settings.artifact_s3_bucket),
-                            Key=object_key,
-                        )
-                        try:
-                            raw = response["Body"].read(min(row["size_bytes"], MAX_FILE) + 1)
-                            verify(raw, row["sha256"], row["size_bytes"])
-                        finally:
-                            response["Body"].close()
-                    file = "s3-artifacts/" + object_key
-                    private_file(destination / file, raw)
-                    s3_objects.append(
-                        {
-                            "key": object_key,
-                            "file": file,
-                            "sha256": row["sha256"],
-                            "size": row["size_bytes"],
-                        }
-                    )
-        finally:
-            if client:
-                client.close()
-        # Artifact deletion records are the authority that prevents late writes from resurrecting objects, so backing up
-        # only currently live objects is not enough; restore rebuilds these zero-byte barriers before rewriting live
-        # objects, accurately preserving the rejection facts of the old incarnation.
-        deletion_query = (
-            "SELECT workspace_id, sha256, storage_incarnation, has_storage_incarnation "
-            "FROM veriq_artifact_deletions WHERE storage_backend='S3'"
-        )
-        with closing(snapshot_rows(connection, deletion_query)) as rows:
-            tombstones = {
-                key(
-                    row["workspace_id"],
-                    row["sha256"],
-                    optional_snapshot_value(row, "storage_incarnation"),
-                )
-                for row in rows
-            }
+        s3_objects, tombstones = _archive_s3(connection, settings, destination, check_cancelled)
         site = load_published_site(settings)
         manifest = {
             "format": _BACKUP_FORMAT,
@@ -534,14 +415,180 @@ def _backup(
         private_file(
             destination / "manifest.json", (json.dumps(manifest, indent=2) + "\n").encode()
         )
-        directory = os.open(destination, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        sync_directory(destination)
     return file_digest(destination / "manifest.json")
 
 
+def _verify_backup_volume(connection: BaseDatabaseWrapper, artifact_root: Path) -> None:
+    """Verify the configured artifact volume belongs to this installation before reading its bytes."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT file_volume_id, has_file_volume_id FROM veriq_installation WHERE singleton_key=1"
+        )
+        row = cursor.fetchone()
+    volume = row[0] if row and row[1] else None
+    if volume:
+        check_volume(artifact_root, volume)
+
+
+def _archive_tables(
+    connection: BaseDatabaseWrapper,
+    metadata: dict[str, tuple[str, ...]],
+    destination: Path,
+    check_cancelled: Callable[[], None],
+) -> dict[str, Any]:
+    """Write the frozen table rows and their sequence floors under the backup's read lock."""
+    next_ids = _current_auto_increments(connection, set(metadata))
+    witnesses = witness_tables()
+    destination.mkdir(mode=0o700, parents=False)
+    tables = {}
+    for name, columns in metadata.items():
+        check_cancelled()
+        path = destination / "tables" / (name + ".jsonl")
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        count = 0
+        with os.fdopen(
+            os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8"
+        ) as stream:
+            statement = f"SELECT * FROM {connection.ops.quote_name(name)}"
+            if name in witnesses:
+                statement += " ORDER BY source_row_id"
+            with closing(snapshot_rows(connection, statement)) as rows:
+                for row in rows:
+                    check_cancelled()
+                    stream.write(
+                        json.dumps(
+                            {key: encode_value(value) for key, value in row.items()},
+                            separators=(",", ":"),
+                        )
+                        + "\n"
+                    )
+                    count += 1
+            stream.flush()
+            os.fsync(stream.fileno())
+        tables[name] = {
+            "file": path.relative_to(destination).as_posix(),
+            "rows": count,
+            "columns": list(columns),
+            "nextId": next_ids[name],
+        }
+    sync_directory(destination / "tables")
+    return tables
+
+
+def _archive_materials(
+    settings: Settings, destination: Path, configuration_path: Path
+) -> dict[str, str]:
+    """Archive the effective configuration and verified private installation files."""
+    private_file(
+        destination / "configuration.json",
+        (json.dumps(operator_config_values(settings.model_dump()), indent=2) + "\n").encode(),
+    )
+    material = {}
+    installation_secret = configuration_path.with_suffix(".installation-secret")
+    if installation_secret.exists():
+        if (
+            installation_secret.is_symlink()
+            or not installation_secret.is_file()
+            or installation_secret.stat().st_size > 256
+        ):
+            raise ValueError("INSTALLATION_SECRET_UNSAFE")
+        private_file(destination / "installation-secret", installation_secret.read_bytes())
+        material["installation-secret"] = "installation-secret"
+    for label, configured in (
+        ("issuer", settings.bundle_issuer_path),
+        ("engines", settings.approved_engine_inventory_path),
+    ):
+        if configured:
+            source = Path(configured)
+            if source.is_symlink() or not source.is_file():
+                raise ValueError("BACKUP_EXTERNAL_MATERIAL_UNSAFE")
+            private_file(destination / (label + ".json"), source.read_bytes())
+            material[label] = label + ".json"
+    return material
+
+
+def _archive_s3(
+    connection: BaseDatabaseWrapper,
+    settings: Settings,
+    destination: Path,
+    check_cancelled: Callable[[], None],
+) -> tuple[list[dict[str, Any]], set[str]]:
+    """Verify each live S3 object and retain the deletion fences from the same snapshot."""
+    s3_objects = []
+    # Recovery is also imported while preparing installations before report storage is configured.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.reports.services.artifact import key
+
+    client: mypy_boto3_s3.client.S3Client | None = None
+    try:
+        with closing(live_s3_artifacts(connection)) as rows:
+            for row in rows:
+                check_cancelled()
+                if client is None:
+                    client = s3_client(settings)
+                object_key = key(
+                    row["workspace_id"],
+                    row["sha256"],
+                    optional_snapshot_value(row, "storage_incarnation"),
+                )
+                file = "s3-artifacts/" + object_key
+                private_file(
+                    destination / file,
+                    _read_archived_object(
+                        client, cast(str, settings.artifact_s3_bucket), object_key, row
+                    ),
+                )
+                s3_objects.append(
+                    {
+                        "key": object_key,
+                        "file": file,
+                        "sha256": row["sha256"],
+                        "size": row["size_bytes"],
+                    }
+                )
+    finally:
+        if client:
+            client.close()
+    # Artifact deletion records are the authority that prevents late writes from resurrecting objects, so backing up
+    # only currently live objects is not enough; restore rebuilds these zero-byte barriers before rewriting live
+    # objects, accurately preserving the rejection facts of the old incarnation.
+    deletion_query = (
+        "SELECT workspace_id, sha256, storage_incarnation, has_storage_incarnation "
+        "FROM veriq_artifact_deletions WHERE storage_backend='S3'"
+    )
+    with closing(snapshot_rows(connection, deletion_query)) as rows:
+        tombstones = {
+            key(
+                row["workspace_id"],
+                row["sha256"],
+                optional_snapshot_value(row, "storage_incarnation"),
+            )
+            for row in rows
+        }
+    return s3_objects, tombstones
+
+
+def _read_archived_object(
+    client: mypy_boto3_s3.client.S3Client, bucket: str, object_key: str, row: dict[str, Any]
+) -> bytes:
+    """Read the exact size and digest of one S3 object while its backup snapshot remains locked."""
+    # The installed report artifact verifier is shared with the maintenance S3 read.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.reports.services.artifact import MAX_FILE, verify
+
+    with s3_operation("storage.get"):
+        response = client.get_object(Bucket=bucket, Key=object_key)
+        try:
+            raw = response["Body"].read(min(row["size_bytes"], MAX_FILE) + 1)
+            verify(raw, row["sha256"], row["size_bytes"])
+            return raw
+        finally:
+            response["Body"].close()
+
+
+# Maintenance callers supply the independent confirmation flags by their published keyword names.
+# pylint: disable-next=too-many-arguments
 async def restore(
     db: Database,
     settings: Settings,
@@ -560,45 +607,33 @@ async def restore(
     partially restored target must never be reported automatically as a usable service.
     """
     alias = orm_alias(db.settings)
+    policy = _RestorePolicy(
+        expected_digest,
+        services_stopped and allow_restore and confirm_empty_target,
+        allow_s3_inventory,
+        configuration_path,
+    )
     await _run_maintenance(
-        alias,
-        lambda check_cancelled: _restore(
-            alias,
-            settings,
-            source,
-            expected_digest=expected_digest,
-            services_stopped=services_stopped,
-            allow_restore=allow_restore,
-            confirm_empty_target=confirm_empty_target,
-            allow_s3_inventory=allow_s3_inventory,
-            configuration_path=configuration_path,
-            check_cancelled=check_cancelled,
-        ),
+        alias, lambda check_cancelled: _restore(alias, settings, source, policy, check_cancelled)
     )
 
 
-def _restore(
-    alias: str,
-    settings: Settings,
-    source: Path,
-    *,
-    expected_digest: str,
-    services_stopped: bool,
-    allow_restore: bool,
-    confirm_empty_target: bool,
-    allow_s3_inventory: bool,
-    configuration_path: Path,
-    check_cancelled: Callable[[], None],
-) -> None:
-    if (
-        not services_stopped
-        or not allow_restore
-        or not confirm_empty_target
-        or not source.is_absolute()
-    ):
-        raise ValueError("RESTORE_EXPLICIT_CONFIRMATION_REQUIRED")
+@dataclass(frozen=True)
+class _RestorePolicy:
+    """Capture the operator's distinct archive and target confirmations for the maintenance thread."""
+
+    expected_digest: str
+    confirmed: bool
+    allow_s3_inventory: bool
+    configuration_path: Path
+
+
+def _check_restore_manifest(
+    settings: Settings, source: Path, policy: _RestorePolicy, check_cancelled: Callable[[], None]
+) -> dict[str, Any]:
+    """Verify the archive digest, release identity, all payloads, and archived key fingerprints."""
     manifest_path = safe_snapshot_file(source, "manifest.json")
-    if len(expected_digest) != 64 or file_digest(manifest_path) != expected_digest:
+    if len(policy.expected_digest) != 64 or file_digest(manifest_path) != policy.expected_digest:
         raise ValueError("BACKUP_MANIFEST_DIGEST_MISMATCH")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     site = load_published_site(settings)
@@ -635,19 +670,18 @@ def _restore(
         != manifest["signingKeyFingerprint"]
     ):
         raise ValueError("BACKUP_KEY_MATERIAL_MISMATCH")
-    next_ids = _snapshot_auto_increments(manifest["tables"])
-    version_entry = manifest["tables"].get(AUDITED_TABLE)
-    if not isinstance(version_entry, dict):
-        raise ValueError("BACKUP_SCHEMA_PAYLOAD_MISMATCH")
-    version_rows = decode_version_rows(source, version_entry, manifest["schemaHeads"])
+    return cast(dict[str, Any], manifest)
+
+
+def _restore_targets(
+    settings: Settings, source: Path, manifest: dict[str, Any], configuration_path: Path
+) -> tuple[Path, dict[Path, bytes]]:
+    """Resolve empty artifact and trusted material targets before changing persistent state."""
     target = Path(settings.artifact_directory).absolute()
-    if (
-        target == source
-        or source in target.parents
-        or target in source.parents
-        or target.is_symlink()
-        or (target.exists() and (not target.is_dir() or any(target.iterdir())))
-    ):
+    overlaps_backup = target == source or source in target.parents or target in source.parents
+    if overlaps_backup or target.is_symlink():
+        raise ValueError("RESTORE_ARTIFACT_TARGET_NOT_EMPTY")
+    if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise ValueError("RESTORE_ARTIFACT_TARGET_NOT_EMPTY")
     for ancestor in target.parents:
         if ancestor.is_symlink():
@@ -668,11 +702,37 @@ def _restore(
             ):
                 raise ValueError("RESTORE_EXTERNAL_MATERIAL_CONFLICT")
             material_targets[path] = raw
+    return target, material_targets
+
+
+def _archived_schema_versions(source: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    """Load the audited versions from the designated, verified table payload."""
+    version_entry = manifest["tables"].get(AUDITED_TABLE)
+    if not isinstance(version_entry, dict):
+        raise ValueError("BACKUP_SCHEMA_PAYLOAD_MISMATCH")
+    return decode_version_rows(source, version_entry, manifest["schemaHeads"])
+
+
+def _restore(
+    alias: str,
+    settings: Settings,
+    source: Path,
+    policy: _RestorePolicy,
+    check_cancelled: Callable[[], None],
+) -> None:
+    if not policy.confirmed or not source.is_absolute():
+        raise ValueError("RESTORE_EXPLICIT_CONFIRMATION_REQUIRED")
+    manifest = _check_restore_manifest(settings, source, policy, check_cancelled)
+    next_ids = _snapshot_auto_increments(manifest["tables"])
+    version_rows = _archived_schema_versions(source, manifest)
+    target, material_targets = _restore_targets(
+        settings, source, manifest, policy.configuration_path
+    )
     check_cancelled()
     client: mypy_boto3_s3.client.S3Client | None = None
     try:
         if manifest["s3Objects"] or manifest["s3Tombstones"] or settings.artifact_backend == "S3":
-            if not allow_s3_inventory:
+            if not policy.allow_s3_inventory:
                 raise ValueError("RESTORE_S3_LIST_PERMISSION_CONFIRMATION_REQUIRED")
             client = s3_client(settings)
             with s3_operation("storage.list"):
@@ -695,17 +755,9 @@ def _restore(
                 private_file(marker, b"VeriQ restore is incomplete\n")
                 if (source / "file-artifacts").exists():
                     copy_tree(source / "file-artifacts", target, existing_target=True)
-                if client:
-                    bucket = cast(str, settings.artifact_s3_bucket)
-                    for object_key in manifest["s3Tombstones"]:
-                        check_cancelled()
-                        with s3_operation("storage.put"):
-                            client.put_object(Bucket=bucket, Key=object_key, Body=b"")
-                    for item in manifest["s3Objects"]:
-                        check_cancelled()
-                        raw = safe_snapshot_file(source, item["file"]).read_bytes()
-                        with s3_operation("storage.put"):
-                            client.put_object(Bucket=bucket, Key=item["key"], Body=raw)
+                _restore_s3_objects(
+                    client, settings.artifact_s3_bucket, source, manifest, check_cancelled
+                )
                 _load_restore_rows(
                     connection,
                     source,
@@ -713,21 +765,45 @@ def _restore(
                     metadata,
                     check_cancelled,
                 )
-                for path, raw in material_targets.items():
-                    check_cancelled()
-                    if not path.exists():
-                        private_file(path, raw)
+                _write_restore_materials(material_targets, check_cancelled)
                 check_cancelled()
             check_cancelled()
             marker.unlink()
-            directory = os.open(target, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+            sync_directory(target)
     finally:
         if client:
             client.close()
+
+
+def _write_restore_materials(
+    targets: dict[Path, bytes], check_cancelled: Callable[[], None]
+) -> None:
+    """Restore missing, previously verified material while preserving identical installed files."""
+    for path, raw in targets.items():
+        check_cancelled()
+        if not path.exists():
+            private_file(path, raw)
+
+
+def _restore_s3_objects(
+    client: mypy_boto3_s3.client.S3Client | None,
+    bucket: str | None,
+    source: Path,
+    manifest: dict[str, Any],
+    check_cancelled: Callable[[], None],
+) -> None:
+    """Install deletion fences before writing current S3 objects to the already checked bucket."""
+    if client is None:
+        return
+    for object_key in manifest["s3Tombstones"]:
+        check_cancelled()
+        with s3_operation("storage.put"):
+            client.put_object(Bucket=cast(str, bucket), Key=object_key, Body=b"")
+    for item in manifest["s3Objects"]:
+        check_cancelled()
+        raw = safe_snapshot_file(source, item["file"]).read_bytes()
+        with s3_operation("storage.put"):
+            client.put_object(Bucket=cast(str, bucket), Key=item["key"], Body=raw)
 
 
 def _validate_restore_tables(
@@ -754,7 +830,7 @@ def _validate_restore_tables(
             if entry.get("file") != filename or filename not in manifest["files"]:
                 raise ValueError("BACKUP_TABLE_FILE_INVALID")
             count = entry.get("rows")
-            if type(count) is not int or count < 0:
+            if (not isinstance(count, int) or isinstance(count, bool)) or count < 0:
                 raise ValueError("BACKUP_ROW_COUNT_MISMATCH")
             if name == AUDITED_TABLE:
                 continue
@@ -792,8 +868,8 @@ def _load_restore_rows(
                 if name == AUDITED_TABLE or name in witnesses:
                     continue
                 entry = entries[name]
-                sql = snapshot_insert(connection, name, columns)
                 count = 0
+                sql = snapshot_insert(connection, name, columns)
                 with safe_snapshot_file(source, entry["file"]).open(encoding="utf-8") as stream:
                     for line in stream:
                         check_cancelled()
@@ -810,12 +886,15 @@ def _load_restore_rows(
                 check_cancelled()
                 entry = entries[name]
                 with safe_snapshot_file(source, entry["file"]).open(encoding="utf-8") as stream:
-                    rows = (
-                        {key: decode_value(value) for key, value in json.loads(line).items()}
-                        for line in stream
-                    )
                     restore_witness_rows(
-                        connection, name, metadata[name], rows, expected_rows=entry["rows"]
+                        connection,
+                        name,
+                        metadata[name],
+                        (
+                            {key: decode_value(value) for key, value in json.loads(line).items()}
+                            for line in stream
+                        ),
+                        expected_rows=entry["rows"],
                     )
             _require_valid_snapshot_references(connection, witnesses)
         finally:

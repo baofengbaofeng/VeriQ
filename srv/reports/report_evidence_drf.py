@@ -1,6 +1,7 @@
 """Read authorized presentation data and history and access raw evidence storage between authorizations."""
 
 from collections.abc import Callable
+from typing import Any
 
 from asgiref.sync import sync_to_async
 from django.db import connections, transaction
@@ -168,31 +169,39 @@ class _Artifacts(_EvidenceRead):
                 | Q(folded_sha__contains=term)
                 | Q(folded_kind__contains=term)
             )
-        total = uploads.count()
-        offset = (page.page - 1) * page.size
-        rows = uploads.order_by("business_id").values_list(
-            "business_id",
-            "sha256",
-            "size_bytes",
-            "kind_value",
-            "has_expired_at",
-            "stored_expired",
+        return Response(_artifact_page(uploads, attempt_id, page))
+
+
+def _artifact_page(
+    uploads: QuerySet[AttemptUploadRow] | QuerySet[OfflineImportUploadRow],
+    attempt_id: str,
+    page: Page,
+) -> dict[str, Any]:
+    total = uploads.count()
+    offset = (page.page - 1) * page.size
+    rows = uploads.order_by("business_id").values_list(
+        "business_id",
+        "sha256",
+        "size_bytes",
+        "kind_value",
+        "has_expired_at",
+        "stored_expired",
+    )
+    data = [
+        {
+            "id": upload_id,
+            "attemptId": attempt_id,
+            "sha256": digest,
+            "sizeBytes": size,
+            "kind": kind,
+            "sensitivity": "CREDENTIAL_RESTRICTED",
+            "state": "EXPIRED" if upload_expired or stored_expired else "AVAILABLE",
+        }
+        for upload_id, digest, size, kind, upload_expired, stored_expired in (
+            rows[offset : offset + page.size] if offset < total else ()
         )
-        data = [
-            {
-                "id": upload_id,
-                "attemptId": attempt_id,
-                "sha256": digest,
-                "sizeBytes": size,
-                "kind": kind,
-                "sensitivity": "CREDENTIAL_RESTRICTED",
-                "state": "EXPIRED" if upload_expired or stored_expired else "AVAILABLE",
-            }
-            for upload_id, digest, size, kind, upload_expired, stored_expired in (
-                rows[offset : offset + page.size] if offset < total else ()
-            )
-        ]
-        return Response(page.result(data, total))
+    ]
+    return page.result(data, total)
 
 
 def _authorized_artifact(

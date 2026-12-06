@@ -148,6 +148,7 @@ class _IssuingCredential(NativeAPIView):
         *,
         new: bool,
     ) -> Response:
+        """Apply workspace authorization and issue the requested credential version."""
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_ENVIRONMENT, write=True
         )
@@ -190,6 +191,7 @@ class _IssuingCredential(NativeAPIView):
 
 class _Credentials(_IssuingCredential):
     def get(self, request: Request, workspace_id: str) -> Response:
+        """List credential versions under the workspace environment management policy."""
         authorize_workspace(request, workspace_id, Permission.MANAGE_ENVIRONMENT)
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
@@ -238,12 +240,14 @@ class _Credentials(_IssuingCredential):
         return Response(page.result([_credential(row) for row in rows], total))
 
     def post(self, request: Request, workspace_id: str) -> Response:
+        """Validate a new credential request before issuing the initial version."""
         data = self.body(request, "CredentialCreate", _CreateCredential)
         return self.issue(request, workspace_id, data["secretRef"], data, new=True)
 
 
 class _Rotate(_IssuingCredential):
     def post(self, request: Request, workspace_id: str, secret_ref: str) -> Response:
+        """Validate the rotation request before issuing the replacement credential version."""
         data = self.body(request, "CredentialRotate", _RotateCredential)
         return self.issue(request, workspace_id, secret_ref, data, new=False)
 
@@ -252,6 +256,7 @@ class _RevokeCredential(NativeAPIView):
     def post(
         self, request: Request, workspace_id: str, secret_ref: str, version_id: str
     ) -> Response:
+        """Validate the empty request and revoke the selected credential version."""
         self.body(request, "EmptyObject", _Empty)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_ENVIRONMENT, write=True
@@ -280,6 +285,7 @@ def _config_field(path: str) -> Func:
 
 class _AuthAdapters(NativeAPIView):
     def get(self, request: Request, workspace_id: str) -> Response:
+        """List authentication adapter versions authorized for the workspace."""
         authorize_workspace(request, workspace_id, Permission.MANAGE_ENVIRONMENT)
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
@@ -313,6 +319,7 @@ class _AuthAdapters(NativeAPIView):
         return Response(page.result([_adapter(row) for row in rows], total))
 
     def post(self, request: Request, workspace_id: str) -> Response:
+        """Validate and create an authentication adapter version for the workspace."""
         data = self.body(request, "AuthAdapterCreate", _CreateAdapter)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_ENVIRONMENT, write=True
@@ -335,6 +342,7 @@ class _AuthAdapters(NativeAPIView):
 
 class _RevokeAdapter(NativeAPIView):
     def post(self, request: Request, workspace_id: str, version_id: str) -> Response:
+        """Validate the empty request and revoke the selected authentication adapter version."""
         self.body(request, "EmptyObject", _Empty)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_ENVIRONMENT, write=True
@@ -384,6 +392,7 @@ class _ResolveCredential(NativeMachineAPIView):
     check_machine_origin = False
 
     def post(self, request: Request, attempt_id: str) -> Response:
+        """Authenticate the active Attempt before resolving the frozen credential version."""
         scope = require_native_attempt(request, attempt_id, native_attempt_header_proof(request))
         alias = native_state(request).alias
         identities = _attempt_identities(alias, scope)
@@ -426,6 +435,7 @@ class _ResolveCredential(NativeMachineAPIView):
 
 
 def credential_views(config: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
+    """Register employee credential administration and fixed device resolution operations."""
     credentials, adapters = _Credentials.as_view(config=config), _AuthAdapters.as_view()
     return {
         ("credentials", "GET"): credentials,

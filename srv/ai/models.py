@@ -28,6 +28,8 @@ class AiProviderRow(AttributedRow):
     ciphertext: models.BinaryField[bytes, bytes] = models.BinaryField()
     key_configured: bool
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The provider physical table keeps encrypted columns and configuration revisions.
 
@@ -59,6 +61,8 @@ class AiGenerationRow(WorkspaceMetricRow):
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
     data = models.JSONField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """The actual-cost presence flag maps the physical billing record.
 

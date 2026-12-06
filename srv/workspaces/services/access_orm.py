@@ -21,7 +21,18 @@ from srv.accounts.auth.role_policy import DEFAULTS, RolePolicy
 from srv.core.problem import Problem
 from srv.operations.audit_context import bind_audit_workspace
 from srv.transport.pagination import Page
-from srv.workspaces.models import MemberRow, WorkspaceRow
+from srv.workspaces.models import MemberRow, ServiceAccountRow, ServiceTokenRow, WorkspaceRow
+
+
+def active_token_account(alias: str, token: ServiceTokenRow | None) -> ServiceAccountRow | None:
+    """Read the enabled service account bound to the caller's purpose-checked token."""
+    if token is None:
+        return None
+    return (
+        ServiceAccountRow.objects.using(alias)
+        .filter(business_id=token.service_account_id, disabled=False)
+        .first()
+    )
 
 
 def active_memberships(

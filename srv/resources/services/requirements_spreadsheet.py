@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from io import BytesIO
 import json
-from pathlib import PurePosixPath
 import re
+from io import BytesIO
+from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 from zlib import error as ZipDataError
 
 from srv.core.problem import Problem
+from srv.resources.services.requirement_archives import archive_parts
 
 EXCEL_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _SHEET_NS = {
@@ -24,9 +25,6 @@ _DOCUMENT_NS = (
 )
 _PACKAGE_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 _WORKBOOK = "xl/workbook.xml"
-_MAX_PARTS = 256
-_MAX_PART_BYTES = 2 * 1024 * 1024
-_MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
 _CELL = re.compile(r"[A-Z]{1,3}[1-9][0-9]{0,6}\Z")
 type Rows = list[dict[str, str]]
 
@@ -52,10 +50,7 @@ def _part_path(target: str, mode: str) -> str:
     url = urlsplit(target)
     if (
         mode != "Internal"
-        or url.scheme
-        or url.netloc
-        or url.query
-        or url.fragment
+        or any((url.scheme, url.netloc, url.query, url.fragment))
         or "\\" in target
         or ".." in url.path.split("/")
         or not url.path.strip("/")
@@ -138,15 +133,7 @@ def _worksheet(
 
 
 def _workbook(archive: ZipFile, budget: int) -> list[dict[str, str | Rows]]:
-    entries = archive.infolist()
-    if (
-        len(entries) > _MAX_PARTS
-        or any(entry.file_size > _MAX_PART_BYTES for entry in entries)
-        or sum(entry.file_size for entry in entries) > _MAX_ARCHIVE_BYTES
-    ):
-        raise _limit()
-    if len({entry.filename for entry in entries}) != len(entries):
-        raise _invalid()
+    archive_parts(archive, _limit, _invalid)
     root = _xml(archive, _WORKBOOK)
     ns, local = root.tag.removeprefix("{").split("}", maxsplit=1)
     if local != "workbook" or ns not in _SHEET_NS:

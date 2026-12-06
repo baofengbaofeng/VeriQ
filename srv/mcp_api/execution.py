@@ -27,6 +27,8 @@ from srv.mcp_api.queries import (
     orm_query_operation,
     page_args,
 )
+from srv.execution.services.plan_matrix_orm import preview_plan_matrix
+from srv.workspaces.services.access_orm import authorize_workspace_member
 
 if TYPE_CHECKING:
     from srv.execution.models import ExecutionPlanRow
@@ -154,8 +156,6 @@ def _plan(alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObje
 
 
 def _plan_matrix(alias: str, employee_id: str, args: JsonObject) -> JsonObject:
-    from srv.execution.services.plan_matrix_orm import preview_plan_matrix
-    from srv.workspaces.services.access_orm import authorize_workspace_member
 
     workspace = authorize_workspace_member(alias, employee_id, args["workspaceId"])
     return preview_plan_matrix(

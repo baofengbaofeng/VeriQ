@@ -6,6 +6,7 @@ from typing import Any
 from uuid import uuid4
 
 from django.db import connections
+from django.db.backends.utils import CursorWrapper
 from django.db.models import (
     BinaryField,
     CharField,
@@ -136,13 +137,8 @@ def _from_draft(
     return context
 
 
-def _snapshot_page(alias: str, context: TableQueryContextRow, page: Page) -> tuple[list[Any], int]:
-    """Snapshot bodies never leave MySQL: search and count or narrow the JSON range first.
-
-    Then expand the current page.
-    """
-    saved = context.kind == DRAFT_DATASET
-    offset = (page.page - 1) * page.size
+def _snapshot_expansion(saved: bool, searched: bool) -> str:
+    """Build the source projection for original draft rows or packed working-copy rows."""
     columns = (
         "position FOR ORDINALITY, value JSON PATH '$', search_text MEDIUMTEXT PATH '$.key'"
         if saved
@@ -152,34 +148,48 @@ def _snapshot_page(alias: str, context: TableQueryContextRow, page: Page) -> tup
             "search_text MEDIUMTEXT PATH '$[2]'"
         )
     )
-    where = "WHERE snapshot.query_id=%s AND snapshot.row_id='rows'"
-    narrowed = "snapshot.value" if page.q else "JSON_EXTRACT(snapshot.value, %s)"
-    expanded = (
+    narrowed = "snapshot.value" if searched else "JSON_EXTRACT(snapshot.value, %s)"
+    return (
         "FROM veriq_table_query_rows AS snapshot "
         f"JOIN JSON_TABLE({narrowed}, '$[*]' COLUMNS({columns})) AS items ON TRUE"
     )
+
+
+def _snapshot_window(
+    cursor: CursorWrapper, identifier: str, page: Page, expanded: str
+) -> tuple[str, list[Any], str, int]:
+    """Count the matching rows and bind the SQL page without expanding unsearched rows."""
+    offset = (page.page - 1) * page.size
+    where = "WHERE snapshot.query_id=%s AND snapshot.row_id='rows'"
+    if page.q:
+        where += " AND LOWER(CAST(items.search_text AS CHAR)) LIKE %s ESCAPE '/'"
+        escaped = page.q.lower().replace("/", "//").replace("%", "/%").replace("_", "/_")
+        matches = [identifier, f"%{escaped}%"]
+        cursor.execute(f"SELECT COUNT(*) {expanded} {where}", matches)
+        params: list[Any] = [*matches, page.size, offset]
+        limit = " LIMIT %s OFFSET %s"
+    else:
+        cursor.execute(
+            "SELECT JSON_LENGTH(value) FROM veriq_table_query_rows "
+            "WHERE query_id=%s AND row_id='rows'",
+            [identifier],
+        )
+        params = [f"$[{offset} to {offset + page.size - 1}]", identifier]
+        limit = ""
+    count = cursor.fetchone()
+    return where, params, limit, int(count[0]) if count else 0
+
+
+def _snapshot_page(alias: str, context: TableQueryContextRow, page: Page) -> tuple[list[Any], int]:
+    """Snapshot bodies never leave MySQL: search and count or narrow the JSON range first.
+
+    Then expand the current page.
+    """
+    saved = context.kind == DRAFT_DATASET
+    offset = (page.page - 1) * page.size
+    expanded = _snapshot_expansion(saved, bool(page.q))
     with connections[alias].cursor() as cursor:
-        if page.q:
-            where += " AND LOWER(CAST(items.search_text AS CHAR)) LIKE %s ESCAPE '/'"
-            escaped = page.q.lower().replace("/", "//").replace("%", "/%").replace("_", "/_")
-            matches = [context.business_id, f"%{escaped}%"]
-            cursor.execute(f"SELECT COUNT(*) {expanded} {where}", matches)
-            params: list[Any] = matches
-            ordinal_offset = 0
-            limit = " LIMIT %s OFFSET %s"
-            pagination = [page.size, offset]
-        else:
-            cursor.execute(
-                "SELECT JSON_LENGTH(value) FROM veriq_table_query_rows "
-                "WHERE query_id=%s AND row_id='rows'",
-                [context.business_id],
-            )
-            params = [f"$[{offset} to {offset + page.size - 1}]", context.business_id]
-            ordinal_offset = offset
-            limit = ""
-            pagination = []
-        count = cursor.fetchone()
-        total = int(count[0]) if count else 0
+        where, params, limit, total = _snapshot_window(cursor, context.business_id, page, expanded)
         if offset >= total:
             return [], total
         position = "items.position + %s - 1"
@@ -187,12 +197,13 @@ def _snapshot_page(alias: str, context: TableQueryContextRow, page: Page) -> tup
             selected = (
                 f"CAST({position} AS CHAR), JSON_OBJECT('row', items.value, 'index', {position})"
             )
-            params = [ordinal_offset, ordinal_offset, *params]
+            position_offset = 0 if page.q else offset
+            params = [position_offset, position_offset, *params]
         else:
             selected = "items.row_id, items.value"
         cursor.execute(
             f"SELECT {selected} {expanded} {where} ORDER BY items.position{limit}",
-            [*params, *pagination],
+            params,
         )
         return [
             {"id": identifier, "value": json.loads(value)} for identifier, value in cursor
@@ -206,7 +217,7 @@ def _choice_rows(
     scoped = values.alias(choice_category=_text_json("$[0]")).filter(choice_category__in=categories)
     if index is not None:
         step_count = values.filter(row_id="editor").values_list("value", flat=True).first()
-        if type(step_count) is not int or index >= step_count:
+        if (not isinstance(step_count, int) or isinstance(step_count, bool)) or index >= step_count:
             raise Problem(400, "INVALID_FILTER", "Step index is outside the editor revision")
         scoped = scoped.alias(choice_position=Cast(_text_json("$[1]"), IntegerField()))
         scoped = scoped.filter(**{f"choice_position__{comparison}": index})
@@ -338,6 +349,8 @@ def create_table_query(request: Request, workspace_id: str, body: dict[str, Any]
     return _metadata(context)
 
 
+# The DRF adapter passes the checked workspace, snapshot identity, and page as separate inputs.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def read_table_query(
     request: Request,
     workspace_id: str,
@@ -405,6 +418,8 @@ def register_native_sample(
     return _metadata(context)
 
 
+# The DRF adapter passes the checked workspace, snapshot identity, and page as separate inputs.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def read_native_sample(
     request: Request,
     workspace_id: str,

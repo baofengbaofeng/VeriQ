@@ -68,13 +68,8 @@ def check_fd(fd: int, pid: int) -> None:
         raise FaultRejected("RENDERER_PIDFD_IDENTITY_MISMATCH")
 
 
-def inject(request: dict) -> dict:
-    """Open a stable process handle first, then recheck the trusted main process binding.
-
-    Verify the UI executable and the bounded ancestry chain leading to a same-identity main process; only one
-    SIGKILL induces real process loss, observed through the same handle. A successful send does not mean recovery
-    or business stop.
-    """
+def _validated_processes(request: dict) -> tuple[int, int, int, Path]:
+    """Validate the fixture request, owner and Electron executable before opening a process descriptor."""
     if sys.platform != "linux" or sys.version_info[:2] != (3, 12):
         raise FaultRejected("RENDERER_FAULT_PLATFORM_REQUIRED")
     if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
@@ -90,7 +85,7 @@ def inject(request: dict) -> dict:
         raise FaultRejected("RENDERER_FAULT_INPUT_INVALID")
     main, target, uid = request["mainPid"], request["rendererPid"], request["uid"]
     if (
-        any(type(value) is not int for value in (main, target, uid))
+        any(not isinstance(value, int) or isinstance(value, bool) for value in (main, target, uid))
         or min(main, target) <= 1
         or main == target
         or uid != os.getuid()
@@ -105,6 +100,17 @@ def inject(request: dict) -> dict:
     executable = Path(raw_executable).resolve(strict=True)
     if executable.name != "electron":
         raise FaultRejected("RENDERER_ELECTRON_EXECUTABLE_REQUIRED")
+    return main, target, uid, executable
+
+
+def inject(request: dict) -> dict:
+    """Open a stable process handle first, then recheck the trusted main process binding.
+
+    Verify the UI executable and the bounded ancestry chain leading to a same-identity main process; only one
+    SIGKILL induces real process loss, observed through the same handle. A successful send does not mean recovery
+    or business stop.
+    """
+    main, target, uid, executable = _validated_processes(request)
     fd = open_pidfd(target, 0)
     try:
         check_fd(fd, target)

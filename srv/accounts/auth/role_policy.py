@@ -80,7 +80,9 @@ class RolePolicy:
                 raise ValueError
             version = value.get("version")
             grants = _roles(value.get("roles"))
-            if type(version) is not int or not 1 <= version <= MAX_POLICY_VERSION:
+            if (
+                not isinstance(version, int) or isinstance(version, bool)
+            ) or not 1 <= version <= MAX_POLICY_VERSION:
                 raise ValueError
             if not _valid_owner(grants):
                 raise ValueError
@@ -131,7 +133,7 @@ class RolePolicy:
         concurrency version.
         """
         if (
-            type(version) is not int
+            (not isinstance(version, int) or isinstance(version, bool))
             or version != self.version
             or self.version >= MAX_POLICY_VERSION
         ):

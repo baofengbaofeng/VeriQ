@@ -205,10 +205,16 @@ def cookie_electron(root: Path, evidence: Path) -> Path:
         or info.st_nlink != 1
         or (info.st_dev, info.st_ino) == (original.st_dev, original.st_ino)
         or selected.resolve(strict=True) != selected
-        or record.get("original") != str(source)
-        or record.get("executable") != str(selected)
-        or record.get("packageVersion") != "45.3.1"
-        or record.get("toolVersion") != "1.8.0"
+    ):
+        raise ValueError("CI_COOKIE_COPY_INVALID")
+    expected = {
+        "original": str(source),
+        "executable": str(selected),
+        "packageVersion": "45.3.1",
+        "toolVersion": "1.8.0",
+    }
+    if (
+        any(record.get(key) != value for key, value in expected.items())
         or record.get("independentCopy") is not True
         or record.get("sourceUnchanged") is not True
         or record.get("after", {}).get("version") != "1"
@@ -222,12 +228,8 @@ def cookie_electron(root: Path, evidence: Path) -> Path:
     return selected
 
 
-def binaries(root: Path, evidence: Path, purpose: str = "desktop") -> dict[str, Any]:
-    """The allowlist accepts only this workspace's official Electron package and pinned Playwright1254 paths.
-
-    Each must be a real regular executable with non-SUID permissions and a byte digest; browsers also run a real version
-    probe, while Electron's embedded version is recorded separately by a later real window.
-    """
+def _selected_binaries(root: Path, evidence: Path, purpose: str):
+    """Resolve only the executable roles and launcher overrides authorized for this workflow."""
     spec = purpose_spec(purpose)
     canonical_root = root / ".superpowers/cache/playwright"
     browser_root = canonical_root.resolve(strict=True)
@@ -254,6 +256,17 @@ def binaries(root: Path, evidence: Path, purpose: str = "desktop") -> dict[str, 
         expected["electron"] = os.environ["VERIQ_TEST_ELECTRON"]
     if set(selected) != set(spec["kinds"]):
         raise ValueError("CI_PROFILE_ROLE_MISMATCH")
+    return selected, expected
+
+
+def binaries(root: Path, evidence: Path, purpose: str = "desktop") -> dict[str, Any]:
+    """The allowlist accepts only this workspace's official Electron package and pinned Playwright1254 paths.
+
+    Each must be a real regular executable with non-SUID permissions and a byte digest; browsers also run a real version
+    probe, while Electron's embedded version is recorded separately by a later real window.
+    """
+    selected, expected = _selected_binaries(root, evidence, purpose)
+    spec = purpose_spec(purpose)
     result = {}
     for kind, path in selected.items():
         actual = path.resolve(strict=True)
@@ -314,6 +327,63 @@ def owned_file(path: Path, expected: str) -> bool:
     return True
 
 
+def _install_profile(evidence, state, kind):
+    """Record each installed file before loading it so partial installation remains recoverable."""
+    name = f"{state['stem']}-{kind}"
+    text = profile_text(name, state["binaries"][kind]["realpath"], state["purpose"])
+    source = evidence / f"userns-{kind}.profile"
+    source.write_text(text)
+    target = Path("/etc/apparmor.d") / name
+    invoke(
+        evidence,
+        [
+            "sudo",
+            "-n",
+            "install",
+            "-o",
+            "root",
+            "-g",
+            "root",
+            "-m",
+            "0644",
+            str(source),
+            str(target),
+        ],
+    )
+    if not owned_file(target, text):
+        raise ValueError("CI_PROFILE_INSTALL_MISSING")
+    owned = {
+        "kind": kind,
+        "name": name,
+        "path": str(target),
+        "sha256": hashlib.sha256(text.encode()).hexdigest(),
+        "loaded": False,
+    }
+    state["owned"].append(owned)
+    save(evidence / "userns-state.json", state)
+    invoke(evidence, ["sudo", "-n", state["parser"], "--skip-cache", "-a", str(target)])
+    owned["loaded"] = True
+    save(evidence / "userns-state.json", state)
+
+
+def _verify_loaded(evidence, before, stem, kinds):
+    """Verify only the expected names were added and host restrictions remain unchanged."""
+    after = snapshot(evidence)
+    save(evidence / "userns-after-load.json", after)
+    names = {line.split(" (", 1)[0] for line in after["profiles"]}
+    baseline_names = {line.split(" (", 1)[0] for line in before["profiles"]}
+    expected_names = {f"{stem}-{kind}" for kind in kinds}
+    unrelated = [line for line in after["profiles"] if line.split(" (", 1)[0] not in expected_names]
+    if (
+        after["limits"] != before["limits"]
+        or after["apparmorEnabled"] != before["apparmorEnabled"]
+        or after["label"] != before["label"]
+        or names != baseline_names | expected_names
+        or unrelated != before["profiles"]
+    ):
+        raise ValueError("CI_PROFILE_LOAD_PROOF_FAILED")
+
+
 def prepare(root: Path, evidence: Path, stem: str, purpose: str = "desktop") -> None:
     """First persist unmodified host limits and this purpose's exact policy intent.
 
@@ -360,56 +430,60 @@ def prepare(root: Path, evidence: Path, stem: str, purpose: str = "desktop") -> 
             raise ValueError("CI_PROFILE_ALREADY_EXISTS")
     save(state_file, state)
     for kind in kinds:
-        name = f"{stem}-{kind}"
-        text = profile_text(name, selected[kind]["realpath"], purpose)
-        source = evidence / f"userns-{kind}.profile"
-        source.write_text(text)
-        target = Path("/etc/apparmor.d") / name
+        _install_profile(evidence, state, kind)
+    _verify_loaded(evidence, before, stem, kinds)
+    print("Job-scoped userns profiles loaded; global restrictions unchanged")
+
+
+def _verify_absence(evidence, stem, purpose, kinds):
+    """Require both files and loaded profiles to be absent when no ownership record exists."""
+    current = snapshot(evidence)
+    owned_names = {f"{stem}-{kind}" for kind in kinds}
+    remaining_profiles = [
+        line for line in current["profiles"] if line.split(" (", 1)[0] in owned_names
+    ]
+    files = [
+        str(Path("/etc/apparmor.d") / name)
+        for name in sorted(owned_names)
+        if os.path.lexists(Path("/etc/apparmor.d") / name)
+    ]
+    residue = bool(remaining_profiles or files)
+    save(
+        evidence / "userns-cleanup.json",
+        {
+            "status": "FAILED" if residue else "NOT_INSTALLED",
+            "stem": stem,
+            "purpose": purpose,
+            "after": current,
+            "remainingProfiles": remaining_profiles,
+            "remainingFiles": files,
+            "ownedProfilesAndFilesRemoved": not residue,
+        },
+    )
+    if residue:
+        raise ValueError("CI_PROFILE_STATE_MISSING_WITH_RESIDUE")
+
+
+def _remove_owned_profile(evidence, state, kind):
+    """Check file ownership and confirm the unload before removing the matching file."""
+    name = f"{state['stem']}-{kind}"
+    target = Path("/etc/apparmor.d") / name
+    expected = profile_text(name, state["binaries"][kind]["realpath"], state["purpose"])
+    current = snapshot(evidence)
+    loaded = any(line.split(" (", 1)[0] == name for line in current["profiles"])
+    exists = owned_file(target, expected)
+    if loaded:
+        if not exists:
+            raise ValueError("CI_LOADED_PROFILE_FILE_MISSING")
         invoke(
             evidence,
-            [
-                "sudo",
-                "-n",
-                "install",
-                "-o",
-                "root",
-                "-g",
-                "root",
-                "-m",
-                "0644",
-                str(source),
-                str(target),
-            ],
+            ["sudo", "-n", state["parser"], "--skip-cache", "-R", str(target)],
         )
-        if not owned_file(target, text):
-            raise ValueError("CI_PROFILE_INSTALL_MISSING")
-        owned = {
-            "kind": kind,
-            "name": name,
-            "path": str(target),
-            "sha256": hashlib.sha256(text.encode()).hexdigest(),
-            "loaded": False,
-        }
-        state["owned"].append(owned)
-        save(state_file, state)
-        invoke(evidence, ["sudo", "-n", parser, "--skip-cache", "-a", str(target)])
-        owned["loaded"] = True
-        save(state_file, state)
-    after = snapshot(evidence)
-    save(evidence / "userns-after-load.json", after)
-    names = {line.split(" (", 1)[0] for line in after["profiles"]}
-    baseline_names = {line.split(" (", 1)[0] for line in before["profiles"]}
-    expected_names = {f"{stem}-{kind}" for kind in kinds}
-    unrelated = [line for line in after["profiles"] if line.split(" (", 1)[0] not in expected_names]
-    if (
-        after["limits"] != before["limits"]
-        or after["apparmorEnabled"] != before["apparmorEnabled"]
-        or after["label"] != before["label"]
-        or names != baseline_names | expected_names
-        or unrelated != before["profiles"]
-    ):
-        raise ValueError("CI_PROFILE_LOAD_PROOF_FAILED")
-    print("Job-scoped userns profiles loaded; global restrictions unchanged")
+        confirmed = snapshot(evidence)
+        if any(line.split(" (", 1)[0] == name for line in confirmed["profiles"]):
+            raise ValueError("CI_PROFILE_UNLOAD_UNCONFIRMED")
+    if exists:
+        invoke(evidence, ["sudo", "-n", "rm", "--", str(target)])
 
 
 def cleanup(evidence: Path, stem: str, purpose: str = "desktop") -> None:
@@ -422,67 +496,29 @@ def cleanup(evidence: Path, stem: str, purpose: str = "desktop") -> None:
     kinds = purpose_spec(purpose)["kinds"]
     state_file = evidence / "userns-state.json"
     if not os.path.lexists(state_file):
-        current = snapshot(evidence)
-        owned_names = {f"{stem}-{kind}" for kind in kinds}
-        remaining_profiles = [
-            line for line in current["profiles"] if line.split(" (", 1)[0] in owned_names
-        ]
-        files = [
-            str(Path("/etc/apparmor.d") / name)
-            for name in sorted(owned_names)
-            if os.path.lexists(Path("/etc/apparmor.d") / name)
-        ]
-        residue = bool(remaining_profiles or files)
-        save(
-            evidence / "userns-cleanup.json",
-            {
-                "status": "FAILED" if residue else "NOT_INSTALLED",
-                "stem": stem,
-                "purpose": purpose,
-                "after": current,
-                "remainingProfiles": remaining_profiles,
-                "remainingFiles": files,
-                "ownedProfilesAndFilesRemoved": not residue,
-            },
-        )
-        if residue:
-            raise ValueError("CI_PROFILE_STATE_MISSING_WITH_RESIDUE")
+        _verify_absence(evidence, stem, purpose, kinds)
         return
     if state_file.is_symlink():
         raise ValueError("CI_PROFILE_STATE_MISMATCH")
     state = json.loads(state_file.read_bytes())
-    if (
-        not isinstance(state, dict)
-        or state.get("stem") != stem
-        or state.get("purpose") != purpose
-        or state.get("kinds") != list(kinds)
-        or state.get("parser") != "/usr/sbin/apparmor_parser"
-        or not isinstance(state.get("binaries"), dict)
-        or set(state["binaries"]) != set(kinds)
-    ):
+    if not isinstance(state, dict) or not isinstance(state.get("binaries"), dict):
+        raise ValueError("CI_PROFILE_STATE_MISMATCH")
+    expected = {
+        "stem": stem,
+        "purpose": purpose,
+        "kinds": list(kinds),
+        "parser": "/usr/sbin/apparmor_parser",
+    }
+    if any(state.get(key) != value for key, value in expected.items()) or set(
+        state["binaries"]
+    ) != set(kinds):
         raise ValueError("CI_PROFILE_STATE_MISMATCH")
     errors = []
     for kind in kinds:
-        name = f"{stem}-{kind}"
-        target = Path("/etc/apparmor.d") / name
-        expected = profile_text(name, state["binaries"][kind]["realpath"], purpose)
         try:
-            current = snapshot(evidence)
-            loaded = any(line.split(" (", 1)[0] == name for line in current["profiles"])
-            exists = owned_file(target, expected)
-            if loaded:
-                if not exists:
-                    raise ValueError("CI_LOADED_PROFILE_FILE_MISSING")
-                invoke(
-                    evidence,
-                    ["sudo", "-n", state["parser"], "--skip-cache", "-R", str(target)],
-                )
-                confirmed = snapshot(evidence)
-                if any(line.split(" (", 1)[0] == name for line in confirmed["profiles"]):
-                    raise ValueError("CI_PROFILE_UNLOAD_UNCONFIRMED")
-            if exists:
-                invoke(evidence, ["sudo", "-n", "rm", "--", str(target)])
-        except Exception as error:
+            _remove_owned_profile(evidence, state, kind)
+        # Continue reconciling independent profiles after any removal error, then fail the whole run.
+        except Exception as error:  # pylint: disable=broad-exception-caught
             errors.append({"kind": kind, "error": str(error)})
     after = snapshot(evidence)
     names = {line.split(" (", 1)[0] for line in after["profiles"]}

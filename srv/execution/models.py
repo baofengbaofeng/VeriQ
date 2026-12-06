@@ -24,6 +24,8 @@ class ExecutionPlanRow(AttributedRow):
     initiator_user_id: models.CharField[str, str] = models.CharField(max_length=36)
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The plan table stores the workspace's current configuration.
 
@@ -67,6 +69,8 @@ class RunRow(AttributedRow):
     )
     has_reason_code: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The run projection keeps existing physical outcome and reason columns.
 
@@ -115,6 +119,8 @@ class CaseExecutionRow(AttributedRow):
     has_outcome: models.BooleanField[bool, bool] = models.BooleanField(default=False)
     provenance = models.JSONField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The case execution table stores business IDs of run and case version.
 
@@ -202,6 +208,8 @@ class JobRow(WorkspaceMetricRow):
     maintenance_id: models.CharField[str, str] = models.CharField(max_length=36)
     has_maintenance_id: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """Share the job table between server compilation and device execution.
 
@@ -291,6 +299,8 @@ class AttemptRow(WorkspaceMetricRow):
     has_finish_hash: models.BooleanField[bool, bool] = models.BooleanField(default=False)
     finish_receipt = models.JSONField(null=True)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """Lease and execution facts share the attempt physical table.
 
@@ -350,6 +360,8 @@ class ClaimReceiptRow(AttributedRow):
     has_attempt_id: models.BooleanField[bool, bool] = models.BooleanField(default=False)
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Map the existing claim receipt table and its independent physical primary key.
 
@@ -372,6 +384,8 @@ class AttemptEventRow(WorkspaceMetricRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """Map attempt business ID and event sequence to the existing report event table.
 
@@ -393,6 +407,8 @@ class ResourceLeaseRow(WorkspaceMetricRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """Map resource leases and capacity pool keys to the current allocation table.
 
@@ -414,6 +430,8 @@ class CapacityPoolRow(PublishedRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(PublishedRow.Meta):
         """The capacity pool table keeps concurrent counts read by pool key.
 
@@ -436,6 +454,8 @@ class MaintenanceReceiptRow(AttributedRow):
     request_hash: models.CharField[str, str] = models.CharField(max_length=64)
     receipt = models.JSONField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Map maintenance batch receipts to existing scope and idempotency records.
 

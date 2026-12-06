@@ -106,6 +106,8 @@ def create_draft_resource(
     return resource
 
 
+# Resource and model-history HTTP handlers use this shared draft-save interface.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def update_draft_resource(
     request: Request,
     workspace: WorkspaceRow,

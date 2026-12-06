@@ -43,7 +43,7 @@ from srv.persistence.db import SESSION_ACTIVITY_INTERVAL, Database
 from srv.accounts.delivery import Delivery
 from srv.transport.control_limits import DEFAULT_BODY_BYTES
 from srv.core.log import log
-from srv.core.logging_context import inbound_trace, trace_headers, use_trace
+from srv.core.logging_context import TraceContext, inbound_trace, trace_headers, use_trace
 from srv.accounts.oauth_orm import establish_native_oauth
 from srv.operations.operation_audit import http_operation_event
 from srv.core.clock import now
@@ -56,7 +56,7 @@ from srv.core.validation import validate_api
 
 
 @dataclass
-class NativeRequestState:
+class NativeRequestState:  # pylint: disable=too-many-instance-attributes
     """Save this request's database alias, verified identity, and post-commit response actions.
 
     The business thread only receives the current request scope, and attribution is not reused across requests.
@@ -94,7 +94,7 @@ class _NativeRequest(HttpRequest):
     veriq: NativeRequestState
 
 
-class DjangoQueryArguments:
+class DjangoQueryArguments:  # pylint: disable=too-few-public-methods
     """Preserve all parameter values from the original request; unified pagination.
 
     Duplicate-parameter validation can distinguish empty parameters, repeated keys, and true absence, avoiding
@@ -119,6 +119,8 @@ def native_state(request: Request | HttpRequest) -> NativeRequestState:
 
     Queries cannot assign these fields.
     """
+    # DRF stores the original Django request behind this attribute.
+    # pylint: disable-next=protected-access
     raw = request._request if isinstance(request, Request) else request
     return cast(_NativeRequest, raw).veriq
 
@@ -134,19 +136,23 @@ def native_employee(request: Request) -> EmployeeRow:
     return employee
 
 
+def _masked_xsrf_value(value: str) -> bytes | None:
+    version, *parts = value.split("|")
+    if version != "2" or len(parts) != 3:
+        return None
+    try:
+        mask, encrypted = (bytes.fromhex(part) for part in parts[:2])
+        int(parts[2])
+        if len(mask) != 4 or len(encrypted) != 16:
+            return None
+        return bytes(byte ^ mask[index % 4] for index, byte in enumerate(encrypted))
+    except ValueError:
+        return None
+
+
 def _xsrf_value(value: str) -> bytes | None:
     if re.match(r"^[0-9]+\|", value):
-        version, *parts = value.split("|")
-        if version != "2" or len(parts) != 3:
-            return None
-        try:
-            mask, encrypted = (bytes.fromhex(part) for part in parts[:2])
-            int(parts[2])
-            if len(mask) != 4 or len(encrypted) != 16:
-                return None
-            return bytes(byte ^ mask[index % 4] for index, byte in enumerate(encrypted))
-        except ValueError:
-            return None
+        return _masked_xsrf_value(value)
     if not value:
         return None
     try:
@@ -355,7 +361,7 @@ class NativeAPIView(APIView):
 
     def require_no_body(self, request: Request) -> None:
         """Reject submitted bytes when the published operation has no request body."""
-        if request._request.body:
+        if request.body:
             raise Problem(400, "INVALID_REQUEST", "This operation does not take a request body")
 
 
@@ -371,36 +377,47 @@ class NativeMachineAPIView(NativeAPIView):
     check_machine_origin = True
 
 
-async def respond_native(
-    request: HttpRequest,
-    action: str,
-    captures: tuple[str, ...],
-    view: Callable[..., Response],
-    config: Settings,
-    db: Database,
-    alias: str,
-    verifier: OAuthVerifier | None,
-    delivery: Delivery | None = None,
-    *,
-    delivery_aborted: Event | None = None,
-) -> HttpResponseBase:
-    """Match the current Cookie and OAuth contract, record request audit with the verified subject.
+@dataclass(frozen=True)
+class NativeOperation:
+    """Associate the registered operation name and view with the route captures for this request."""
 
-    Reuse unified log correlation headers.
-    """
-    trace = inbound_trace(request.headers, str(uuid4()))
-    request_id = trace.request_id
-    assert request_id is not None
-    state = NativeRequestState(alias=alias, public_url=config.public_url, delivery=delivery)
-    cast(_NativeRequest, request).veriq = state
-    method = request.method or "UNKNOWN"
-    started = monotonic()
-    view_class = getattr(view, "cls", None)
-    rollback_on_disconnect = getattr(view_class, "cancel_uncommitted_on_disconnect", False)
-    state.disconnect = Event() if rollback_on_disconnect else delivery_aborted
-    disconnected = False
+    action: str
+    view: Callable[..., Response]
+    captures: tuple[str, ...]
 
-    async def completed(status: int) -> None:
+    @property
+    def view_class(self) -> Any:
+        """Read the policy declared by the view bound to this route."""
+        return getattr(self.view, "cls", None)
+
+
+@dataclass(frozen=True)
+class NativeServices:
+    """Provide the installation-bound dependencies for native DRF request processing."""
+
+    config: Settings
+    database: Database
+    alias: str
+    verifier: OAuthVerifier | None
+    delivery: Delivery | None = None
+
+
+@dataclass
+class _RequestAudit:
+    """Retain verified attribution until the HTTP response or stream has finished."""
+
+    state: NativeRequestState
+    action: str
+    method: str
+    trace: TraceContext
+    db: Database
+    started: float
+
+    async def completed(self, status: int) -> None:
+        """Record the observed result under the original request trace and identity."""
+        state, method, action, trace = self.state, self.method, self.action, self.trace
+        request_id = trace.request_id
+        assert request_id is not None
         success = 200 <= status < 300
         expected_anonymous_read = (
             state.actor == UNATTRIBUTED and method == "GET" and action in {"setup", "oauth-config"}
@@ -410,7 +427,7 @@ async def respond_native(
                 not success or (action not in CLIENT_INGEST_ACTIONS and not expected_anonymous_read)
             ):
                 await record_operation_audit(
-                    db,
+                    self.db,
                     http_operation_event(
                         request_id=request_id,
                         actor=state.actor,
@@ -426,93 +443,152 @@ async def respond_native(
                 "request.finished",
                 uri=action,
                 errno=status,
-                proc_time=round(monotonic() - started, 6),
+                proc_time=round(monotonic() - self.started, 6),
             )
 
+
+async def _authorize_request(
+    request: HttpRequest,
+    action: str,
+    view_class: Any,
+    services: NativeServices,
+    state: NativeRequestState,
+) -> None:
+    """Verify the request origin and credentials before invoking its registered domain view."""
+    machine = getattr(view_class, "machine_auth", False)
+    authorization_error = getattr(view_class, "reject_authorization", None)
+    bearer = (
+        not machine
+        and authorization_error is None
+        and "Authorization" in request.headers
+        and action
+        not in {
+            "public-live",
+            "public-ready",
+        }
+    )
+    unsafe = (request.method or "UNKNOWN") not in {"GET", "HEAD", "OPTIONS"}
+    if not machine and not bearer and unsafe:
+        token = (
+            request.GET.get("_xsrf")
+            or request.headers.get("X-CSRF-Token")
+            or request.headers.get("X-Xsrftoken")
+            or request.headers.get("X-Csrftoken")
+            or ""
+        )
+        expected = _xsrf_value(request.COOKIES.get("_xsrf", ""))
+        supplied = _xsrf_value(token)
+        if not expected or not supplied or not compare_digest(expected, supplied):
+            raise Problem(403, "CSRF_FORBIDDEN", "CSRF validation failed")
+    if authorization_error is not None and "Authorization" in request.headers:
+        raise Problem(*authorization_error)
+    if len(request.body) > getattr(view_class, "body_limit", DEFAULT_BODY_BYTES):
+        raise Problem(413, "BODY_TOO_LARGE", "Request body exceeds operation limit")
+    origin = request.headers.get("Origin")
+    check_origin = (
+        bool(origin) and getattr(view_class, "check_machine_origin", True)
+        if machine
+        else unsafe and not bearer
+    )
+    if check_origin and origin != services.config.public_url:
+        raise Problem(403, "ORIGIN_FORBIDDEN", "Request origin is not allowed")
+    if bearer and (
+        not getattr(view_class, "execution_bearer", False)
+        or request.headers["Authorization"].count(".") == 2
+    ):
+        if services.verifier is None:
+            raise Problem(401, "EMPLOYEE_SESSION_REQUIRED", "Employee OAuth is not configured")
+        state.oauth_identity = await services.verifier.verify(request.headers["Authorization"])
+        state.oauth_session = await sync_to_async(establish_native_oauth)(
+            state.alias, services.config.session_hours, state.oauth_identity
+        )
+
+
+async def _dispatch_response(
+    request: HttpRequest,
+    operation: NativeOperation,
+    state: NativeRequestState,
+    request_id: str,
+    *,
+    rollback_on_disconnect: bool,
+) -> tuple[HttpResponseBase, bool]:
+    """Wait for a running transaction to settle before composing its post-commit response."""
+    disconnected = False
+    dispatch = sync_to_async(operation.view)(request, *operation.captures)
+    if not rollback_on_disconnect:
+        payload = await dispatch
+    else:
+        assert state.disconnect is not None
+        pending = asyncio.create_task(dispatch)
+        try:
+            payload = await asyncio.shield(pending)
+        except asyncio.CancelledError:
+            disconnected = True
+            state.disconnect.set()
+            payload = await asyncio.shield(pending)
+    after = await state.after_commit() if state.after_commit is not None else None
+    if after is not None:
+        response: HttpResponseBase = after
+    elif payload.status_code == 204:
+        response = HttpResponse(status=204, headers=payload.headers)
+        response.cookies = payload.cookies
+        del response["Content-Type"]
+    else:
+        payload.data = {"data": payload.data, "requestId": request_id}
+        response = payload
+    return response, disconnected
+
+
+async def respond_native(
+    request: HttpRequest,
+    operation: NativeOperation,
+    services: NativeServices,
+    *,
+    delivery_aborted: Event | None = None,
+) -> HttpResponseBase:
+    """Match the current Cookie and OAuth contract, record request audit with the verified subject.
+
+    Reuse unified log correlation headers.
+    """
+    trace = inbound_trace(request.headers, str(uuid4()))
+    request_id = trace.request_id
+    assert request_id is not None
+    state = NativeRequestState(
+        alias=services.alias, public_url=services.config.public_url, delivery=services.delivery
+    )
+    cast(_NativeRequest, request).veriq = state
+    audit = _RequestAudit(
+        state, operation.action, request.method or "UNKNOWN", trace, services.database, monotonic()
+    )
+    rollback_on_disconnect = getattr(
+        operation.view_class, "cancel_uncommitted_on_disconnect", False
+    )
+    state.disconnect = Event() if rollback_on_disconnect else delivery_aborted
+    disconnected = False
+
     with use_trace(trace):
-        log("_com_request_in", "request.started", uri=action, method=method)
+        log("_com_request_in", "request.started", uri=operation.action, method=audit.method)
         problem: Problem | None = None
         try:
-            machine = getattr(view_class, "machine_auth", False)
-            authorization_error = getattr(view_class, "reject_authorization", None)
-            bearer = (
-                not machine
-                and authorization_error is None
-                and "Authorization" in request.headers
-                and action
-                not in {
-                    "public-live",
-                    "public-ready",
-                }
+            await _authorize_request(
+                request, operation.action, operation.view_class, services, state
             )
-            unsafe = method not in {"GET", "HEAD", "OPTIONS"}
-            if not machine and not bearer and unsafe:
-                token = (
-                    request.GET.get("_xsrf")
-                    or request.headers.get("X-CSRF-Token")
-                    or request.headers.get("X-Xsrftoken")
-                    or request.headers.get("X-Csrftoken")
-                    or ""
-                )
-                expected = _xsrf_value(request.COOKIES.get("_xsrf", ""))
-                supplied = _xsrf_value(token)
-                if not expected or not supplied or not compare_digest(expected, supplied):
-                    raise Problem(403, "CSRF_FORBIDDEN", "CSRF validation failed")
-            if authorization_error is not None and "Authorization" in request.headers:
-                raise Problem(*authorization_error)
-            if len(request.body) > getattr(view_class, "body_limit", DEFAULT_BODY_BYTES):
-                raise Problem(413, "BODY_TOO_LARGE", "Request body exceeds operation limit")
-            origin = request.headers.get("Origin")
-            check_origin = (
-                bool(origin) and getattr(view_class, "check_machine_origin", True)
-                if machine
-                else unsafe and not bearer
+            response, disconnected = await _dispatch_response(
+                request,
+                operation,
+                state,
+                request_id,
+                rollback_on_disconnect=rollback_on_disconnect,
             )
-            if check_origin and origin != config.public_url:
-                raise Problem(403, "ORIGIN_FORBIDDEN", "Request origin is not allowed")
-            if bearer and (
-                not getattr(view_class, "execution_bearer", False)
-                or request.headers["Authorization"].count(".") == 2
-            ):
-                if verifier is None:
-                    raise Problem(
-                        401, "EMPLOYEE_SESSION_REQUIRED", "Employee OAuth is not configured"
-                    )
-                state.oauth_identity = await verifier.verify(request.headers["Authorization"])
-                state.oauth_session = await sync_to_async(establish_native_oauth)(
-                    alias, config.session_hours, state.oauth_identity
-                )
-            dispatch = sync_to_async(view)(request, *captures)
-            if not rollback_on_disconnect:
-                payload = await dispatch
-            else:
-                assert state.disconnect is not None
-                pending = asyncio.create_task(dispatch)
-                try:
-                    payload = await asyncio.shield(pending)
-                except asyncio.CancelledError:
-                    disconnected = True
-                    state.disconnect.set()
-                    payload = await asyncio.shield(pending)
-            after = await state.after_commit() if state.after_commit is not None else None
-            if after is not None:
-                response: HttpResponseBase = after
-            elif payload.status_code == 204:
-                response = HttpResponse(status=204, headers=payload.headers)
-                response.cookies = payload.cookies
-                del response["Content-Type"]
-            else:
-                payload.data = {"data": payload.data, "requestId": request_id}
-                response = payload
         except _UncommittedRequest:
             response = HttpResponse(status=499)
         except asyncio.CancelledError:
             if (
                 state.after_commit is not None
                 or delivery_aborted is not None
-                or not getattr(view_class, "lock_installation_on_write", True)
+                or not getattr(operation.view_class, "lock_installation_on_write", True)
             ):
-                await asyncio.shield(completed(499))
+                await asyncio.shield(audit.completed(499))
             raise
         except IntegrityError:
             problem = Problem(409, "CONFLICT", "Request conflicts with existing data")
@@ -520,7 +596,8 @@ async def respond_native(
             problem = error
         except ParseError:
             problem = Problem(400, "INVALID_REQUEST", "Request body is invalid")
-        except Exception as error:
+        # Domain-specific failures are mapped above; uncategorized exceptions must return the safe HTTP envelope.
+        except Exception as error:  # pylint: disable=broad-exception-caught
             log("_undef", "request.error", error_type=type(error).__name__)
             problem = Problem(500, "INTERNAL_ERROR", "An unexpected error occurred")
         if problem is not None:
@@ -534,16 +611,22 @@ async def respond_native(
                 status=problem.status,
             )
         if 200 <= response.status_code < 300 and state.activity is not None:
-            db.record_session_activity(*state.activity)
+            services.database.record_session_activity(*state.activity)
         if isinstance(response, NativeStreamResponse):
-            response.audit = completed
+            response.audit = audit.completed
         else:
             abandoned = delivery_aborted is not None and delivery_aborted.is_set()
-            await completed(499 if abandoned else response.status_code)
+            await audit.completed(499 if abandoned else response.status_code)
     if disconnected:
         raise asyncio.CancelledError
+    return _correlate_response(response, trace)
+
+
+def _correlate_response(response: HttpResponseBase, trace: TraceContext) -> HttpResponseBase:
+    """Set private response headers and propagate the originating trace identifiers."""
+    assert trace.request_id is not None
     for key, value in {
-        "X-Request-Id": request_id,
+        "X-Request-Id": trace.request_id,
         "Cache-Control": (
             "private, no-store"
             if response.get("Cache-Control") == "private, no-store"

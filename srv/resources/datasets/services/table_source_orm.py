@@ -56,6 +56,8 @@ def lock_static_dataset_draft(
     return int(size)
 
 
+# The temporary-query domain calls this operation with the exact source revision and destination query.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def copy_static_dataset_draft(
     alias: str, actor: str, workspace_id: str, resource_id: str, revision: int, query_id: str
 ) -> None:

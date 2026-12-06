@@ -87,17 +87,8 @@ def _extract(header: str, prefix: str) -> str | None:
     return _version(match[1]) if match else None
 
 
-def session_client_metadata(headers: Mapping[str, str]) -> dict[str, str]:
-    """Prefer the Client Hints the browser allows.
-
-    UA compatibility values only provide known information, and frozen system versions do not
-    masquerade as the actual version.
-    """
-    ua = headers.get("User-Agent", "")[:1024]
-    browser, system = classify_session_client(ua)
-    result = {
-        key: value for key, value in (("browser", browser), ("operating_system", system)) if value
-    }
+def _browser_version(headers: Mapping[str, str], ua: str, browser: str | None) -> str | None:
+    """Prefer full version client hints and trim frozen Chromium versions to the known major version."""
     browser_version = (
         _extract(ua, _BROWSER_VERSIONS[browser]) if browser in _BROWSER_VERSIONS else None
     )
@@ -109,6 +100,21 @@ def session_client_metadata(headers: Mapping[str, str]) -> dict[str, str]:
         browser_version = _version(match[1]) or browser_version
     elif browser in _BRANDS and browser_version and browser_version.endswith(".0.0.0"):
         browser_version = browser_version.split(".")[0]
+    return browser_version
+
+
+def session_client_metadata(headers: Mapping[str, str]) -> dict[str, str]:
+    """Prefer the Client Hints the browser allows.
+
+    UA compatibility values only provide known information, and frozen system versions do not
+    masquerade as the actual version.
+    """
+    ua = headers.get("User-Agent", "")[:1024]
+    browser, system = classify_session_client(ua)
+    result = {
+        key: value for key, value in (("browser", browser), ("operating_system", system)) if value
+    }
+    browser_version = _browser_version(headers, ua, browser)
     system_version = None
     platform = headers.get("Sec-CH-UA-Platform", "")[:64].strip('"')
     platform_version = _version(headers.get("Sec-CH-UA-Platform-Version", "")[:64].strip('"'))

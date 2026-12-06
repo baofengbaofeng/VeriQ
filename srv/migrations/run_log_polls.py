@@ -20,6 +20,7 @@ RUN_LOG_POLLS_SIGNATURES = {
 
 
 def run_log_poll_statements() -> dict[str, str]:
+    """Load the frozen DDL for the Run log polling and fencing table."""
     return {
         RUN_LOG_POLLS: Path(__file__)
         .with_name("mysql_run_log_polls.sql")

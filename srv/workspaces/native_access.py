@@ -43,7 +43,8 @@ def authorize_workspace(
     return workspace
 
 
-def record_workspace_audit(
+# Domain callers supply the authenticated actor or source version when recording delegated operations.
+def record_workspace_audit(  # pylint: disable=too-many-arguments
     request: Request,
     workspace: WorkspaceRow,
     action: str,

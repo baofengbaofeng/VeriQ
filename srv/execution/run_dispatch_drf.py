@@ -133,6 +133,13 @@ def _receipt(run: RunRow, decision: Literal["ENQUEUED", "REUSED", "SKIPPED"]) ->
     )
 
 
+def _trigger_key(request: Request) -> str:
+    key = request.headers.get("Idempotency-Key", "")
+    if not key or len(key) > 160 or any(not 33 <= ord(character) <= 126 for character in key):
+        raise Problem(400, "IDEMPOTENCY_KEY_REQUIRED", "Printable bounded idempotency key required")
+    return key
+
+
 class _TriggerPlan(_DispatchView):
     def post(self, request: Request, workspace_id: str, plan_id: str) -> Response:
         """Check employee or plan eligibility and validate the replay request.
@@ -141,21 +148,15 @@ class _TriggerPlan(_DispatchView):
         record the run result.
         """
         input_data = self.body(request, "TriggerRequest", _Trigger)
-        subject = request.user
-        bearer = subject if isinstance(subject, ExecutionBearer) else None
+        bearer = request.user if isinstance(request.user, ExecutionBearer) else None
         workspace, plan = _current_plan(request, workspace_id, plan_id, bearer)
-        key = request.headers.get("Idempotency-Key", "")
-        if not key or len(key) > 160 or any(not 33 <= ord(character) <= 126 for character in key):
-            raise Problem(
-                400, "IDEMPOTENCY_KEY_REQUIRED", "Printable bounded idempotency key required"
-            )
+        key = _trigger_key(request)
         if bearer is None:
             authorize_workspace(request, workspace_id, Permission.EXECUTE, write=True)
             initiator = actor = native_employee(request).business_id
         else:
             actor = bearer.token.business_id
             initiator = bearer.account.initiator_user_id
-        state = native_state(request)
 
         def authorize_replay(existing: RunRow) -> None:
             authorized_run(request, workspace_id, existing.business_id, operation="trigger")
@@ -163,12 +164,14 @@ class _TriggerPlan(_DispatchView):
         def bind_scope() -> None:
             assert bearer is not None
             bind_native_machine(
-                state, "SERVICE", bearer.account.business_id, workspace_id=workspace_id
+                native_state(request),
+                "SERVICE",
+                bearer.account.business_id,
+                workspace_id=workspace_id,
             )
 
-        queue = self.queue(request, workspace, initiator, bearer, plan)
         run, decision = trigger_workspace_plan(
-            queue,
+            self.queue(request, workspace, initiator, bearer, plan),
             actor,
             key,
             input_data,

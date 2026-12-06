@@ -14,7 +14,7 @@ from srv.accounts.delivery import ResetDispatcher
 from srv.core.clock import now
 from srv.config.settings import Settings
 from srv.persistence.django_orm import orm_alias
-from test_auth import login, setup
+from test_auth import _issue_reset_as_other_admin, login, setup
 
 
 async def test_reset_admission_bounds_tasks_before_scheduling(monkeypatch):
@@ -155,9 +155,7 @@ async def test_reset_expiry_uses_database_clock_not_api_clock(
     await setup(client)
     await login(client)
     user = (await client.get("/api/v1/account")).json()["data"]["id"]
-    url = (await client.post(f"/api/v1/admin/users/{user}/reset-link", json={})).json()[
-        "data"
-    ]["url"]
+    url = await _issue_reset_as_other_admin(client, user)
     token = url.split("token=")[1]
     if expired:
         await ResetTokenRow.objects.using(orm_alias(db.settings)).all().aupdate(

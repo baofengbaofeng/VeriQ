@@ -28,6 +28,15 @@ def check_volume(root: Path, expected: str) -> None:
         raise Problem(503, "ARTIFACT_VOLUME_MISMATCH", "Mount the registered artifact volume")
 
 
+def sync_directory(path: Path) -> None:
+    """Sync directory entries after publishing a file or replacing a storage barrier."""
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def initial_volume(root: Path) -> str:
     """Publish the already-written and synced volume identifier with a single hard link.
 
@@ -51,11 +60,7 @@ def initial_volume(root: Path) -> str:
                     raise ValueError("Invalid artifact volume marker") from None
                 volume_id = str(UUID(existing.read(37).decode("ascii")))
         check_volume(root, volume_id)
-        directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        sync_directory(root)
         return volume_id
     finally:
         os.unlink(name)

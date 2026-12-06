@@ -27,7 +27,11 @@ from srv.execution.models import (
     ResourceLeaseRow,
 )
 from srv.execution.services.fixture_cleanup_orm import reconcile_fixture_cleanups
-from srv.execution.services.maintenance_receipts_orm import begin_maintenance, finish_maintenance
+from srv.execution.services.maintenance_receipts_orm import (
+    BatchRequest,
+    begin_maintenance,
+    finish_maintenance,
+)
 from srv.persistence.django_orm import lock_native_installation
 from srv.reports.artifact_orm import native_artifact_store
 from srv.reports.models import ArtifactDeletionRow, ArtifactRow
@@ -177,16 +181,15 @@ class CapacityReconciliation(NativeMachineAPIView):
             return Response(existing.receipt)
 
         count, next_cursor = _capacity(state.alias, workspace_id, limit, cursor)
-        identifier = str(uuid4())
         receipt = {
-            "id": identifier,
+            "id": str(uuid4()),
             "status": "FINISHED",
             "processedCount": count,
             "hasMore": next_cursor is not None,
             **({"nextCursor": next_cursor} if next_cursor is not None else {}),
         }
         rows.create(
-            business_id=identifier,
+            business_id=receipt["id"],
             workspace_id=workspace_id,
             idempotency_key=key,
             request_hash=request_hash,
@@ -272,14 +275,13 @@ class NativeMaintenanceBatch(NativeMachineAPIView):
         token = authorize_native_maintenance(request, workspace_id, operation)
         state = native_state(request)
         limit, cursor = data["limit"], data["cursor"]
+        batch_request = BatchRequest(request.headers.get("Idempotency-Key", ""), limit, cursor)
         batch, replayed = begin_maintenance(
             state.alias,
             state.actor,
             workspace_id,
             operation,
-            request.headers.get("Idempotency-Key", ""),
-            limit,
-            cursor,
+            batch_request,
         )
         settings = self.configuration
         if operation == "artifacts/expire":
@@ -297,7 +299,7 @@ class NativeMaintenanceBatch(NativeMachineAPIView):
             return Response(batch.receipt)
         if operation == "fixture-cleanups/reconcile":
             result = reconcile_fixture_cleanups(
-                state.alias, state.actor, batch, token, limit, cursor
+                state.alias, state.actor, batch, token, batch_request
             )
         elif operation == "lifecycle/expire":
             assert settings is not None

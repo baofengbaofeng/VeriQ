@@ -96,22 +96,15 @@ def test_atomic_publish_preserves_previous_release_on_rejection(tmp_path: Path) 
     assert (old / "release.json").read_text() == '{"buildId":"old"}'
 
 
-@pytest.mark.parametrize("signum", [15, 2], ids=["TERM", "INT"])
-@pytest.mark.parametrize("phase", ["build", "clean-install", "wheelhouse", "npm-sbom"])
-@pytest.mark.parametrize("detached", [False, True], ids=["same-group", "detached"])
-def test_build_cancellation_holds_lock_until_stage_descendants_stop(
-    tmp_path, signum, phase, detached, force_kill=False
-):
-    """When the real build entry receives TERM or INT during a lightweight pnpm replacement stage.
+def _assert_unrelated_child_running(pid_file):
+    """Confirm the independent control child survived the stage's cancellation."""
+    pid = int(pid_file.read_text())
+    state = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    assert state.split(") ", 1)[1][0] != "Z"
 
-    It must terminate the independent process group and hold the lock until writable descendants exit. The test controls
-    exit timing through file handshakes, without masking leftover processes via business timeouts or repeated builds.
 
-    Replacement tools only avoid installing dependencies; locks, build functions, signals, and descendant
-    processes are all real. The stage's first process exits immediately on TERM, while a grandchild exits
-    later, covering the bug of waiting only for the parent.
-
-    """
+def _build_cancellation_program(tmp_path, detached, phase):
+    """Construct real stage launchers and a child that reports the termination handshake."""
     sandbox = tmp_path / "checkout"
     sandbox.mkdir()
     subprocess.run(["git", "init", "-q", str(sandbox)], check=True)
@@ -196,64 +189,85 @@ def test_build_cancellation_holds_lock_until_stage_descendants_stop(
         + textwrap.indent(program, "    ")
         + "finally:\n    unrelated.terminate(); unrelated.wait()\n"
     )
-    error_log = (tmp_path / "parent.log").open("w", encoding="utf-8")
-    parent = subprocess.Popen(
-        [sys.executable, "-c", program],
-        env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]},
-        stdout=subprocess.DEVNULL,
-        stderr=error_log,
-    )
-    descendant = None
-    lock = None
-    try:
-        deadline = time.monotonic() + 10
-        while not (tmp_path / "descendant.pid").exists() and parent.poll() is None:
-            assert time.monotonic() < deadline, "Stage descendant was not started"
-            time.sleep(0.01)
-        assert parent.poll() is None, (tmp_path / "parent.log").read_text()
-        descendant = int((tmp_path / "descendant.pid").read_text())
-        parent.send_signal(signum)
-        deadline = time.monotonic() + 3
-        while not (tmp_path / "still-writable").exists() and parent.poll() is None:
-            assert time.monotonic() < deadline, "Cancellation did not reach stage descendant"
-            time.sleep(0.01)
-        lock = os.open(sandbox / "work/build.lock", os.O_RDWR)
-        with pytest.raises(BlockingIOError):
+    return sandbox, tools, program
+
+
+@pytest.mark.parametrize("signum", [15, 2], ids=["TERM", "INT"])
+@pytest.mark.parametrize("phase", ["build", "clean-install", "wheelhouse", "npm-sbom"])
+@pytest.mark.parametrize("detached", [False, True], ids=["same-group", "detached"])
+def test_build_cancellation_holds_lock_until_stage_descendants_stop(
+    tmp_path, signum, phase, detached, force_kill=False
+):
+    """When the real build entry receives TERM or INT during a lightweight pnpm replacement stage.
+
+    It must terminate the independent process group and hold the lock until writable descendants exit. The test controls
+    exit timing through file handshakes, without masking leftover processes via business timeouts or repeated builds.
+
+    Replacement tools only avoid installing dependencies; locks, build functions, signals, and descendant
+    processes are all real. The stage's first process exits immediately on TERM, while a grandchild exits
+    later, covering the bug of waiting only for the parent.
+
+    """
+    sandbox, tools, program = _build_cancellation_program(tmp_path, detached, phase)
+    with (
+        (tmp_path / "parent.log").open("w", encoding="utf-8") as error_log,
+        subprocess.Popen(
+            [sys.executable, "-c", program],
+            env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]},
+            stdout=subprocess.DEVNULL,
+            stderr=error_log,
+        ) as parent,
+    ):
+        descendant = None
+        lock = None
+        try:
+            deadline = time.monotonic() + 10
+            while not (tmp_path / "descendant.pid").exists() and parent.poll() is None:
+                assert time.monotonic() < deadline, "Stage descendant was not started"
+                time.sleep(0.01)
+            assert parent.poll() is None, (tmp_path / "parent.log").read_text()
+            descendant = int((tmp_path / "descendant.pid").read_text())
+            parent.send_signal(signum)
+            deadline = time.monotonic() + 3
+            while not (tmp_path / "still-writable").exists() and parent.poll() is None:
+                assert time.monotonic() < deadline, "Cancellation did not reach stage descendant"
+                time.sleep(0.01)
+            lock = os.open(sandbox / "work/build.lock", os.O_RDWR)
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert (tmp_path / "termination-seen").exists()
+            assert (tmp_path / "still-writable").exists()
+            _assert_unrelated_child_running(tmp_path / "unrelated.pid")
+            parent.send_signal(signal.SIGINT if signum == signal.SIGTERM else signal.SIGTERM)
+            if not force_kill:
+                (tmp_path / "allow-exit").touch()
+            assert parent.wait(timeout=15 if force_kill else 5) != 0
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        assert (tmp_path / "termination-seen").exists()
-        assert (tmp_path / "still-writable").exists()
-        unrelated = int((tmp_path / "unrelated.pid").read_text())
-        state = Path(f"/proc/{unrelated}/stat").read_text(encoding="utf-8")
-        assert state.split(") ", 1)[1][0] != "Z"
-        parent.send_signal(signal.SIGINT if signum == signal.SIGTERM else signal.SIGTERM)
-        if not force_kill:
+            state = Path(f"/proc/{descendant}/stat")
+            assert not state.exists() or state.read_text(encoding="utf-8").split(") ", 1)[
+                1
+            ].startswith("Z")
+            records = json.loads(
+                next((sandbox / "work").glob("release-*/processes.json")).read_bytes()
+            )
+            assert any(item["cancelled"] and item["signal"] == signum for item in records)
+        finally:
             (tmp_path / "allow-exit").touch()
-        assert parent.wait(timeout=15 if force_kill else 5) != 0
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        state = Path(f"/proc/{descendant}/stat")
-        assert not state.exists() or state.read_text(encoding="utf-8").split(") ", 1)[1].startswith(
-            "Z"
-        )
-        records = json.loads(next((sandbox / "work").glob("release-*/processes.json")).read_bytes())
-        assert any(item["cancelled"] and item["signal"] == signum for item in records)
-    finally:
-        (tmp_path / "allow-exit").touch()
-        if descendant is not None:
-            try:
-                os.killpg(os.getpgid(descendant), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        if parent.poll() is None:
-            parent.kill()
-        parent.communicate()
-        error_log.close()
-        if (tmp_path / "unrelated.pid").exists():
-            try:
-                os.kill(int((tmp_path / "unrelated.pid").read_text()), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        if lock is not None:
-            os.close(lock)
+            if descendant is not None:
+                try:
+                    os.killpg(os.getpgid(descendant), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if parent.poll() is None:
+                parent.kill()
+            parent.communicate()
+            if (tmp_path / "unrelated.pid").exists():
+                try:
+                    os.kill(int((tmp_path / "unrelated.pid").read_text()), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if lock is not None:
+                os.close(lock)
 
 
 def test_process_scope_restores_handlers_and_preserves_command_results(tmp_path):
@@ -355,22 +369,25 @@ def test_sync_tail_cancellation_keeps_previous_output_pointer(tmp_path):
         "        (root/'ready').touch(); signal.pause()\n"
         "        publish(root/'candidate',root/'output')\n"
     )
-    parent = subprocess.Popen([sys.executable, "-c", program], stderr=subprocess.DEVNULL)
-    try:
-        deadline = time.monotonic() + 5
-        while not (tmp_path / "ready").exists():
-            assert parent.poll() is None and time.monotonic() < deadline
-            time.sleep(0.01)
-        parent.send_signal(signal.SIGTERM)
-        assert parent.wait(timeout=5) != 0
-        assert (output / "server").readlink() == Path("old")
-        assert (output / "server/release.json").read_text() == '{"buildId":"old"}'
-        assert candidate.exists()
-        assert json.loads((tmp_path / "cancellation.json").read_bytes())["signal"] == signal.SIGTERM
-    finally:
-        if parent.poll() is None:
-            parent.kill()
-        parent.wait()
+    with subprocess.Popen([sys.executable, "-c", program], stderr=subprocess.DEVNULL) as parent:
+        try:
+            deadline = time.monotonic() + 5
+            while not (tmp_path / "ready").exists():
+                assert parent.poll() is None and time.monotonic() < deadline
+                time.sleep(0.01)
+            parent.send_signal(signal.SIGTERM)
+            assert parent.wait(timeout=5) != 0
+            assert (output / "server").readlink() == Path("old")
+            assert (output / "server/release.json").read_text() == '{"buildId":"old"}'
+            assert candidate.exists()
+            assert (
+                json.loads((tmp_path / "cancellation.json").read_bytes())["signal"]
+                == signal.SIGTERM
+            )
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+            parent.wait()
 
 
 def test_detached_descendant_exceeding_grace_is_killed_before_unlock(tmp_path):

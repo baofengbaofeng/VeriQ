@@ -14,30 +14,14 @@ from srv.resources.services.resource import check_draft_document, document_hash
 from srv.resources.services.resource_queries import get_workspace_draft
 
 if TYPE_CHECKING:
+    from django.db.models import QuerySet
     from srv.config.settings import Settings
     from srv.resources.models import ResourceDraftRow, ResourceRow
 
 
-def create_resource_draft(
-    alias: str, user_id: str, workspace_id: str, data: dict[str, Any], config: Settings | None
-) -> tuple[ResourceRow, ResourceDraftRow | None]:
-    """Create the resource and first draft in the authorized workspace.
-
-    An idempotent replay returns the original resource without registering another draft or business
-    audit.
-    """
-    from srv.operations.domain_audit_orm import record_domain_audit
-    from srv.resources.models import ResourceDraftRow, ResourceRow
-
-    if not data["name"].strip():
-        raise Problem(
-            400, "INVALID_REQUEST", "Resource name must contain non-whitespace characters"
-        )
-    kind = data["kind"]
-    content = data["content"]
-    check_draft_document(workspace_id, user_id, kind, content, config)
-    editor = "USER:" + user_id
-    rows = ResourceRow.objects.using(alias)
+def _creation_replay(
+    rows: QuerySet[ResourceRow], workspace_id: str, user_id: str, data: dict[str, Any]
+) -> tuple[str, str, ResourceRow | None]:
     request_hash = ""
     if client_id := data.get("clientDraftId"):
         identifier = str(
@@ -49,26 +33,55 @@ def create_resource_draft(
         replay = rows.filter(business_id=identifier).first()
         if replay is not None:
             matches = replay.creation_request_hash == request_hash
-            if not matches and kind == "ASSERTION" and replay.kind == kind:
+            if not matches and data["kind"] == "ASSERTION" and replay.kind == data["kind"]:
                 previous = {
                     **{key: value for key, value in data.items() if key != "clientDraftId"},
                     "kind": "ASSERTION_TEMPLATE",
-                    "content": {**content, "kind": "ASSERTION_TEMPLATE"},
+                    "content": {**data["content"], "kind": "ASSERTION_TEMPLATE"},
                 }
                 matches = replay.creation_request_hash == document_hash(previous)
             if replay.workspace_id != workspace_id or not matches:
                 raise Problem(409, "IDEMPOTENCY_CONFLICT", "Draft creation request changed")
-            return replay, None
+            return identifier, request_hash, replay
     else:
         identifier = str(uuid4())
-    if rows.filter(workspace_id=workspace_id, kind=kind, key=data["key"]).exists():
+    return identifier, request_hash, None
+
+
+def create_resource_draft(
+    alias: str, user_id: str, workspace_id: str, data: dict[str, Any], config: Settings | None
+) -> tuple[ResourceRow, ResourceDraftRow | None]:
+    """Create the resource and first draft in the authorized workspace.
+
+    An idempotent replay returns the original resource without registering another draft or business
+    audit.
+    """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.operations.domain_audit_orm import record_domain_audit
+
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.resources.models import ResourceDraftRow, ResourceRow
+
+    if not data["name"].strip():
+        raise Problem(
+            400, "INVALID_REQUEST", "Resource name must contain non-whitespace characters"
+        )
+    check_draft_document(workspace_id, user_id, data["kind"], data["content"], config)
+    editor = "USER:" + user_id
+    rows = ResourceRow.objects.using(alias)
+    identifier, request_hash, replay = _creation_replay(rows, workspace_id, user_id, data)
+    if replay is not None:
+        return replay, None
+    if rows.filter(workspace_id=workspace_id, kind=data["kind"], key=data["key"]).exists():
         raise Problem(
             409, "RESOURCE_KEY_EXISTS", "Resource key is retained, including archived resources"
         )
     resource = rows.create(
         business_id=identifier,
         workspace_id=workspace_id,
-        kind=kind,
+        kind=data["kind"],
         key=data["key"],
         name=data["name"],
         status="DRAFT",
@@ -83,7 +96,7 @@ def create_resource_draft(
         workspace_id=workspace_id,
         resource_id=identifier,
         revision=1,
-        document_json=content,
+        document_json=data["content"],
         last_editor_user_id=user_id,
         updated_at=now(),
         created_by=editor,
@@ -95,6 +108,8 @@ def create_resource_draft(
     return resource, draft
 
 
+# MCP and resource HTTP editing pass the authorized resource and the submitted revision and document.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def save_resource_draft(
     alias: str,
     user_id: str,
@@ -107,6 +122,8 @@ def save_resource_draft(
 
     Advance the edit draft and write the associated employee audit in the same transaction.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.operations.domain_audit_orm import record_domain_audit
 
     workspace_id, resource_id = resource.workspace_id, resource.business_id
@@ -152,6 +169,8 @@ def update_resource_metadata(
     Restoration preserves the publish pointer, and the current employee's audit is registered in
     this transaction.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.operations.domain_audit_orm import record_domain_audit
 
     if not name.strip():

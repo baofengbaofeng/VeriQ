@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any
 
@@ -20,6 +21,7 @@ from srv.ai.providers import DraftContext, ModelReply, ProviderGateway
 from srv.ai.services.ai import (
     AGENT_PURPOSE,
     GenerationVersion,
+    GenerationSources,
     build_generation_context,
     check_generation_output,
     generation_record_data,
@@ -144,10 +146,12 @@ def _context(
     return async_to_sync(build_generation_context)(
         data,
         provider.config,
-        candidate=sync_to_async(candidate),
-        published=sync_to_async(published),
-        report_input=sync_to_async(report_input),
-        load_key=sync_to_async(lambda: model_provider_key(settings, provider)),
+        GenerationSources(
+            candidate=sync_to_async(candidate),
+            published=sync_to_async(published),
+            report_input=sync_to_async(report_input),
+            load_key=sync_to_async(lambda: model_provider_key(settings, provider)),
+        ),
     )
 
 
@@ -161,6 +165,7 @@ class GenerationContext(NativeAPIView):
     body_limit = 128 * 1024
 
     def post(self, request: Request, workspace_id: str) -> Response:
+        """Validate the proposed generation input and return the bounded provider context."""
         assert self.configuration is not None
         data = self.body(request, "GenerationRequest", _GenerationRequest)
         _request_hash(data)
@@ -207,6 +212,66 @@ def _revalidate_sources(request: Request, workspace_id: str, data: dict[str, Any
         raise Problem(409, "AI_CONTEXT_CHANGED", "Selected version is unavailable")
 
 
+@dataclass
+class _ModelOutcome:
+    """Distinguish provider failure from a refused outbound request when settling the held budget."""
+
+    reply: ModelReply | None = field(default=None, repr=False)
+    error: str | None = None
+    refusal: Problem | None = None
+
+
+@dataclass(frozen=True)
+class _ReservedGeneration:
+    """Carry the frozen provider request between reservation, network I/O and settlement."""
+
+    generation_id: str
+    provider_id: str
+    purpose: str
+    config: dict[str, Any] = field(repr=False)
+    key: str = field(repr=False)
+    context: DraftContext = field(repr=False)
+
+    async def invoke(self, settings: Settings) -> _ModelOutcome:
+        """Call the permitted provider outside the database transaction."""
+        outcome = _ModelOutcome()
+        try:
+            require_endpoint(settings, self.config.get("baseURL"))
+        except Problem as problem:
+            outcome.refusal = problem
+        else:
+            try:
+                outcome.reply = await asyncio.wait_for(
+                    ProviderGateway(self.config, self.key).generate(self.context), timeout=35
+                )
+            # Third-party adapter failures settle the existing hold without exposing upstream details.
+            except Exception:  # pylint: disable=broad-exception-caught
+                outcome.error = "AI_PROVIDER_ERROR"
+        return outcome
+
+
+def _settlement_provider(
+    alias: str, workspace_id: str, provider_id: str, row: AiGenerationRow
+) -> AiProviderRow:
+    current = (
+        AiProviderRow.objects.using(alias)
+        .filter(workspace_id=workspace_id, business_id=provider_id, deleted=False)
+        .first()
+    )
+    if current is None:
+        raise Problem(404, "AI_PROVIDER_NOT_FOUND", "Provider not found")
+    if not current.enabled:
+        raise Problem(409, "AI_PROVIDER_DISABLED", "Provider is disabled")
+    if current.revision != row.data["providerRevision"]:
+        raise Problem(
+            409,
+            "AI_PROVIDER_CHANGED",
+            "Provider changed while the call was running",
+        )
+
+    return current
+
+
 class GenerateDraft(NativeAPIView):
     """Persist the budget reservation, call the model, then verify permissions in a separate transaction.
 
@@ -218,7 +283,16 @@ class GenerateDraft(NativeAPIView):
     connection_test = False
     body_limit = 128 * 1024
 
+    @property
+    def _permission(self) -> Permission:
+        return Permission.MANAGE_WORKSPACE if self.connection_test else Permission.EDIT
+
+    @property
+    def _status(self) -> int:
+        return 200 if self.connection_test else 201
+
     def post(self, request: Request, workspace_id: str, item_id: str | None = None) -> Response:
+        """Reserve the attempt in this transaction and settle after the external model call."""
         settings = self.configuration
         assert settings is not None
         if self.connection_test:
@@ -230,13 +304,36 @@ class GenerateDraft(NativeAPIView):
             }
         else:
             data = self.body(request, "GenerationRequest", _GenerationRequest)
-        request_hash = _request_hash(data)
-        permission = Permission.MANAGE_WORKSPACE if self.connection_test else Permission.EDIT
-        workspace = authorize_workspace(request, workspace_id, permission, write=True)
+        call = self._reserve(request, workspace_id, data)
+        if isinstance(call, Response):
+            return call
+        response = Response(status=self._status)
         state = native_state(request)
-        alias = state.alias
-        rows = AiGenerationRow.objects.using(alias).filter(workspace_id=workspace_id)
-        provider = enabled_model_provider(alias, workspace_id, data["providerId"], settings)
+
+        async def generate() -> None:
+            outcome = await call.invoke(settings)
+            if state.oauth_identity is not None:
+                assert self.verifier is not None
+                identity = await self.verifier.verify(request.headers["Authorization"])
+                if identity != state.oauth_identity:
+                    raise Problem(401, "OAUTH_TOKEN_INVALID", "Employee authorization changed")
+            response.data = await sync_to_async(self._settle)(request, workspace_id, call, outcome)
+            if outcome.refusal is not None:
+                raise outcome.refusal
+
+        state.after_commit = generate
+        return response
+
+    def _reserve(
+        self, request: Request, workspace_id: str, data: dict[str, Any]
+    ) -> _ReservedGeneration | Response:
+        settings = self.configuration
+        assert settings is not None
+        request_hash = _request_hash(data)
+        workspace = authorize_workspace(request, workspace_id, self._permission, write=True)
+        state = native_state(request)
+        rows = AiGenerationRow.objects.using(state.alias).filter(workspace_id=workspace_id)
+        provider = enabled_model_provider(state.alias, workspace_id, data["providerId"], settings)
         existing = rows.filter(request_id=data["requestId"]).first()
         if existing is not None and (
             existing.purpose == AGENT_PURPOSE or existing.request_hash != request_hash
@@ -245,15 +342,13 @@ class GenerateDraft(NativeAPIView):
                 409, "IDEMPOTENCY_CONFLICT", "Request id already represents different input"
             )
         preview, context = _context(request, settings, workspace_id, data, provider)
-        status = 200 if self.connection_test else 201
         if existing is not None:
-            return Response(_representation(existing, provider, settings), status=status)
+            return Response(_representation(existing, provider, settings), status=self._status)
         if data.get("contextHash") and data["contextHash"] != preview["contextHash"]:
             raise Problem(409, "AI_CONTEXT_CHANGED", "Preview context changed; review it again")
 
-        provider_id = provider.business_id
         reserved = reserve_model_usage(
-            alias,
+            state.alias,
             provider,
             native_employee(request).business_id,
             actor=state.actor,
@@ -263,146 +358,116 @@ class GenerateDraft(NativeAPIView):
             reserve=micros(preview["reservedUsd"]),
             data=generation_record_data(data, preview, provider.revision, provider.config),
         )
-        gid = reserved.business_id
-        record_workspace_audit(request, workspace, "ai.request_reserved", gid)
+        record_workspace_audit(request, workspace, "ai.request_reserved", reserved.business_id)
         key = model_provider_key(settings, provider)
-        config = dict(provider.config)
-        response = Response(status=status)
+        return _ReservedGeneration(
+            reserved.business_id,
+            provider.business_id,
+            data["purpose"],
+            dict(provider.config),
+            key,
+            context,
+        )
 
-        def settle(
-            reply: ModelReply | None, error: str | None, refusal: Problem | None
-        ) -> tuple[dict[str, Any], Problem | None]:
-            try:
-                with transaction.atomic(using=alias):
-                    lock_native_installation(alias)
-                    EmployeeAuthentication().authenticate(request)
-                    current_workspace = authorize_workspace(
-                        request, workspace_id, permission, write=True
+    def _settle(
+        self, request: Request, workspace_id: str, call: _ReservedGeneration, outcome: _ModelOutcome
+    ) -> dict[str, Any]:
+        settings = self.configuration
+        assert settings is not None
+        state = native_state(request)
+        alias = state.alias
+        try:
+            with transaction.atomic(using=alias):
+                lock_native_installation(alias)
+                EmployeeAuthentication().authenticate(request)
+                current_workspace = authorize_workspace(
+                    request, workspace_id, self._permission, write=True
+                )
+                row = (
+                    AiGenerationRow.objects.using(alias)
+                    .filter(workspace_id=workspace_id, business_id=call.generation_id)
+                    .first()
+                )
+                if row is None:
+                    raise Problem(404, "AI_GENERATION_NOT_FOUND", "Generation not found")
+                if row.data.get("metadataExpiredAt"):
+                    raise Problem(
+                        410,
+                        "AI_GENERATION_EXPIRED",
+                        "Generation metadata retention has expired",
                     )
-                    row = rows.filter(business_id=gid).first()
-                    if row is None:
-                        raise Problem(404, "AI_GENERATION_NOT_FOUND", "Generation not found")
-                    if row.data.get("metadataExpiredAt"):
-                        raise Problem(
-                            410,
-                            "AI_GENERATION_EXPIRED",
-                            "Generation metadata retention has expired",
-                        )
-                    current = (
-                        AiProviderRow.objects.using(alias)
-                        .filter(workspace_id=workspace_id, business_id=provider_id, deleted=False)
-                        .first()
+                current = _settlement_provider(alias, workspace_id, call.provider_id, row)
+                values = dict(row.data)
+                cost = (
+                    0
+                    if outcome.refusal is not None
+                    else settled_model_usage(outcome.reply, values, call.config)
+                )
+                if cost is not None:
+                    row.cost_micros = cost
+                    row.has_cost_micros = True
+                if row.status != "CANCELLED":
+                    self._finish(request, call, current, values, outcome)
+                    row.status = "FAILED" if outcome.error else "SUCCEEDED"
+                    record_workspace_audit(
+                        request, current_workspace, "ai.request_finished", call.generation_id
                     )
-                    if current is None:
-                        raise Problem(404, "AI_PROVIDER_NOT_FOUND", "Provider not found")
-                    if not current.enabled:
-                        raise Problem(409, "AI_PROVIDER_DISABLED", "Provider is disabled")
-                    if current.revision != row.data["providerRevision"]:
-                        raise Problem(
-                            409,
-                            "AI_PROVIDER_CHANGED",
-                            "Provider changed while the call was running",
-                        )
+                else:
+                    outcome.refusal = None
+                row.updated_by = state.actor
+                row.data = values
+                row.save(
+                    update_fields=[
+                        "status",
+                        "cost_micros",
+                        "has_cost_micros",
+                        "data",
+                        "updated_by",
+                    ]
+                )
+                return _representation(row, current, settings)
+        finally:
+            connections[alias].close()
 
-                    values = dict(row.data)
-                    cost = 0 if refusal is not None else settled_model_usage(reply, values, config)
-                    if cost is not None:
-                        row.cost_micros = cost
-                        row.has_cost_micros = True
-                    if row.status != "CANCELLED":
-                        error, refusal = self.finish(
-                            request, data, current, values, key, reply, error, refusal
-                        )
-                        row.status = "FAILED" if error else "SUCCEEDED"
-                        record_workspace_audit(
-                            request, current_workspace, "ai.request_finished", gid
-                        )
-                    else:
-                        refusal = None
-                    row.updated_by = state.actor
-                    row.data = values
-                    row.save(
-                        update_fields=[
-                            "status",
-                            "cost_micros",
-                            "has_cost_micros",
-                            "data",
-                            "updated_by",
-                        ]
-                    )
-                    return _representation(row, current, settings), refusal
-            finally:
-                connections[alias].close()
-
-        async def generate() -> None:
-            reply: ModelReply | None = None
-            error: str | None = None
-            refusal: Problem | None = None
-            try:
-                require_endpoint(settings, config.get("baseURL"))
-            except Problem as problem:
-                refusal = problem
-            else:
-                try:
-                    reply = await asyncio.wait_for(
-                        ProviderGateway(config, key).generate(context), timeout=35
-                    )
-                except Exception:
-                    error = "AI_PROVIDER_ERROR"
-            if state.oauth_identity is not None:
-                assert self.verifier is not None
-                identity = await self.verifier.verify(request.headers["Authorization"])
-                if identity != state.oauth_identity:
-                    raise Problem(401, "OAUTH_TOKEN_INVALID", "Employee authorization changed")
-            response.data, refusal = await sync_to_async(settle)(reply, error, refusal)
-            if refusal is not None:
-                raise refusal
-
-        state.after_commit = generate
-        return response
-
-    def finish(
+    def _finish(
         self,
         request: Request,
-        data: dict[str, Any],
+        call: _ReservedGeneration,
         provider: AiProviderRow,
         values: dict[str, Any],
-        key: str,
-        reply: ModelReply | None,
-        error: str | None,
-        refusal: Problem | None,
-    ) -> tuple[str | None, Problem | None]:
+        outcome: _ModelOutcome,
+    ) -> None:
         assert self.configuration is not None
-        if reply is not None and reply.error_code:
-            error = reply.error_code
-        if reply is not None and not error:
+        if outcome.reply is not None and outcome.reply.error_code:
+            outcome.error = outcome.reply.error_code
+        if outcome.reply is not None and not outcome.error:
             try:
                 _revalidate_sources(request, provider.workspace_id, values)
             except Problem:
-                error = "AI_CONTEXT_CHANGED"
+                outcome.error = "AI_CONTEXT_CHANGED"
         try:
             require_endpoint(self.configuration, provider.config.get("baseURL"))
         except Problem as problem:
-            refusal = problem
-        if refusal is not None:
-            error = refusal.code
-        if reply is not None and not error:
+            outcome.refusal = problem
+        if outcome.refusal is not None:
+            outcome.error = outcome.refusal.code
+        if outcome.reply is not None and not outcome.error:
             output, diagnostics = check_generation_output(
-                reply.output, key, data["purpose"], values["selectedVersionIds"]
+                outcome.reply.output, call.key, call.purpose, values["selectedVersionIds"]
             )
             if diagnostics:
                 values["diagnostics"] = diagnostics
-                error = "AI_OUTPUT_INVALID"
+                outcome.error = "AI_OUTPUT_INVALID"
             else:
                 values["output"] = output
-        if error:
-            values["errorCode"] = error
-        return error, refusal
+        if outcome.error:
+            values["errorCode"] = outcome.error
 
 
 def ai_generation_views(
     settings: Settings, verifier: OAuthVerifier | None
 ) -> dict[tuple[str, str], Callable[..., Response]]:
+    """Register context preview and model generation handlers with installation settings."""
     return {
         ("ai-context", "POST"): GenerationContext.as_view(configuration=settings),
         ("ai-generations", "POST"): GenerateDraft.as_view(

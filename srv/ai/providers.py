@@ -1,3 +1,5 @@
+"""Call configured model providers and normalize streamed output, usage and tool results."""
+
 from __future__ import annotations
 
 import asyncio
@@ -12,8 +14,12 @@ from srv.core.outbound import OutboundCall
 from srv.core.contracts import canonical_bytes
 
 if TYPE_CHECKING:
+    from anthropic import AsyncAnthropic
+    from openai import AsyncOpenAI, AsyncStream
+    from openai.types import CompletionUsage
     from openai.types.chat import (
         ChatCompletionAssistantMessageParam,
+        ChatCompletionChunk,
         ChatCompletionContentPartParam,
         ChatCompletionFunctionToolParam,
         ChatCompletionMessageParam,
@@ -21,6 +27,7 @@ if TYPE_CHECKING:
     from anthropic.types import (
         ContentBlockParam,
         ImageBlockParam,
+        Message,
         MessageParam,
         TextBlockParam,
         ToolParam,
@@ -180,6 +187,8 @@ class ModelReply:
     error_code: str | None = None
 
 
+# The provider abstraction intentionally exposes one operation for JSON generation.
+# pylint: disable-next=too-few-public-methods
 class ModelGateway(Protocol):
     """AI provider gateway protocol hiding differences between vendor SDKs.
 
@@ -193,6 +202,131 @@ class ModelGateway(Protocol):
         A uniformly structured ModelReply is returned for upper-layer error mapping.
         """
         ...
+
+
+@dataclass
+class _AgentUsage:
+    """Track the single reservation across provider rounds, including missing usage."""
+
+    initial_bound: int
+    round_output: int
+    remaining_input: int
+    remaining_output: int
+    round_bound: int = 0
+    totals: tuple[int, int] = (0, 0)
+    usage_known: bool = True
+
+    def can_send(self, history: object) -> bool:
+        """Reserve capacity for the full continuation before contacting the provider."""
+        self.round_bound = self.initial_bound + (_json_size(history) if history else 0)
+        return (
+            self.round_bound <= min(AGENT_ROUND_INPUT_LIMIT, self.remaining_input)
+            and self.round_output <= self.remaining_output
+        )
+
+    def record(self, input_tokens: object, output_tokens: object) -> None:
+        """Count verified tokens and reserve the full allowance when a provider omits usage."""
+        total_input, total_output = self.totals
+        if (
+            isinstance(input_tokens, int)
+            and not isinstance(input_tokens, bool)
+            and input_tokens >= 0
+        ):
+            total_input += input_tokens
+            self.remaining_input -= input_tokens
+        else:
+            self.usage_known = False
+            self.remaining_input -= self.round_bound
+        if (
+            isinstance(output_tokens, int)
+            and not isinstance(output_tokens, bool)
+            and output_tokens >= 0
+        ):
+            total_output += output_tokens
+            self.remaining_output -= output_tokens
+        else:
+            self.usage_known = False
+            self.remaining_output -= self.round_output
+        self.totals = (total_input, total_output)
+
+    def reply(self, text: str | None, error: str | None) -> ModelReply:
+        """Report aggregate usage only when every issued round provided it."""
+        if not self.usage_known:
+            return ModelReply(text or None, None, None, error)
+        return ModelReply(text or None, *self.totals, error)
+
+
+@dataclass(frozen=True)
+class _AgentCallbacks:
+    """Connect a provider round to the current authorized Agent and its output channel."""
+
+    on_text: Callable[[str], Awaitable[None]]
+    on_thinking: Callable[[str], Awaitable[None]] | None
+    execute: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]]
+    authorize_round: Callable[[], Awaitable[str | None]] | None
+
+
+@dataclass
+class _AgentTurn:
+    """Carry invocation input and presentation state shared by the two provider protocols."""
+
+    context: DraftContext
+    tools: list[dict[str, Any]]
+    callbacks: _AgentCallbacks
+    max_rounds: int
+    text: list[str] = field(default_factory=list)
+
+    async def authorize(self, usage: _AgentUsage, history: object) -> str | None:
+        """Check the current grant before the input and output reservation for a provider round."""
+        if self.callbacks.authorize_round and (error := await self.callbacks.authorize_round()):
+            return error
+        return None if usage.can_send(history) else "AI_REQUEST_LIMIT"
+
+
+@dataclass(frozen=True)
+class _OpenAiRound:
+    """Carry the protocol stop reason, text, tool arguments, and optional usage of one round."""
+
+    finish_reason: str | None
+    text: list[str]
+    tools: list[dict[str, Any]]
+    usage: CompletionUsage | None
+
+
+async def _read_openai_round(
+    stream: AsyncStream[ChatCompletionChunk], on_text: Callable[[str], Awaitable[None]]
+) -> _OpenAiRound:
+    """Read the streamed choices, forwarding text and accumulating partial tool arguments."""
+    finish_reason: str | None = None
+    text_parts: list[str] = []
+    tool_calls: dict[int, dict[str, Any]] = {}
+    round_usage = None
+    async for chunk in stream:
+        if chunk.usage:
+            round_usage = chunk.usage
+        if not chunk.choices:
+            continue
+        choice = chunk.choices[0]
+        if choice.finish_reason:
+            finish_reason = choice.finish_reason
+        delta = choice.delta
+        if delta is None:
+            continue
+        if delta.content:
+            text_parts.append(delta.content)
+            await on_text(delta.content)
+        if delta.tool_calls:
+            for tc in delta.tool_calls:
+                entry = tool_calls.setdefault(tc.index, {"id": "", "name": "", "args": []})
+                if tc.id:
+                    entry["id"] = tc.id
+                if tc.function and tc.function.name:
+                    entry["name"] = tc.function.name
+                if tc.function and tc.function.arguments:
+                    entry["args"].append(tc.function.arguments)
+    return _OpenAiRound(
+        finish_reason, text_parts, [tool_calls[i] for i in sorted(tool_calls)], round_usage
+    )
 
 
 class LimitedStream(httpx.AsyncByteStream):
@@ -308,8 +442,7 @@ class _LoggedProviderStream(httpx.AsyncByteStream):
         except (Exception, asyncio.CancelledError) as error:
             self.call.finish(error)
             raise
-        else:
-            self.call.finish()
+        self.call.finish()
 
 
 class _ProviderClient(httpx.AsyncClient):
@@ -357,6 +490,29 @@ class ProviderGateway:
         """
         self.config, self.key = config, key
 
+    def _anthropic_client(self, http: _ProviderClient) -> AsyncAnthropic:
+        """Load the Anthropic SDK only when the configured provider needs it."""
+        # CLI and ASGI startup also import ProviderGateway without sending model requests.
+        # pylint: disable-next=import-outside-toplevel
+        from anthropic import AsyncAnthropic
+
+        return AsyncAnthropic(
+            api_key=self.key,
+            base_url=self.config["baseURL"].removesuffix("/v1"),
+            max_retries=0,
+            http_client=http,
+        )
+
+    def _openai_client(self, http: _ProviderClient) -> AsyncOpenAI:
+        """Load the OpenAI SDK only when the configured provider needs it."""
+        # Local maintenance commands and other providers do not need the OpenAI SDK.
+        # pylint: disable-next=import-outside-toplevel
+        from openai import AsyncOpenAI
+
+        return AsyncOpenAI(
+            api_key=self.key, base_url=self.config["baseURL"], max_retries=0, http_client=http
+        )
+
     async def generate(self, context: DraftContext) -> ModelReply:
         """Issue one completion with redirects and retries disabled.
 
@@ -372,14 +528,7 @@ class ProviderGateway:
             event_hooks={"response": [limit_response]},
         ) as http:
             if self.config["adapter"] == "ANTHROPIC":
-                from anthropic import AsyncAnthropic
-
-                sdk = AsyncAnthropic(
-                    api_key=self.key,
-                    base_url=self.config["baseURL"].removesuffix("/v1"),
-                    max_retries=0,
-                    http_client=http,
-                )
+                sdk = self._anthropic_client(http)
                 result = await sdk.messages.create(
                     model=self.config["model"],
                     max_tokens=context.max_output_tokens,
@@ -395,14 +544,7 @@ class ProviderGateway:
                     return ModelReply(None, usage_in, usage_out, "AI_INCOMPLETE_OUTPUT")
                 raw = result.content[0].text
             else:
-                from openai import AsyncOpenAI
-
-                sdk2 = AsyncOpenAI(
-                    api_key=self.key,
-                    base_url=self.config["baseURL"],
-                    max_retries=0,
-                    http_client=http,
-                )
+                sdk2 = self._openai_client(http)
                 result2 = await sdk2.chat.completions.create(
                     model=self.config["model"],
                     messages=context.openai_messages(),
@@ -432,9 +574,6 @@ class ProviderGateway:
         After completion it reuses ordinary JSON parsing and error mapping, retaining provider usage
         for server-side settlement.
         """
-        usage_in: int | None = None
-        usage_out: int | None = None
-        finish_reason: str | None = None
         parts: list[str] = []
         async with _ProviderClient(
             headers={"Accept-Encoding": "identity"},
@@ -442,67 +581,14 @@ class ProviderGateway:
             follow_redirects=False,
             event_hooks={"response": [limit_response]},
         ) as http:
-            if self.config["adapter"] == "ANTHROPIC":
-                from anthropic import AsyncAnthropic
-
-                sdk = AsyncAnthropic(
-                    api_key=self.key,
-                    base_url=self.config["baseURL"].removesuffix("/v1"),
-                    max_retries=0,
-                    http_client=http,
-                )
-                async with sdk.messages.stream(
-                    model=self.config["model"],
-                    max_tokens=context.max_output_tokens,
-                    system=context.system,
-                    messages=context.anthropic_messages(),
-                ) as stream:
-                    async for event in stream:
-                        if event.type == "message_start":
-                            usage_in = event.message.usage.input_tokens
-                        elif event.type == "content_block_delta":
-                            if event.delta.type == "text_delta":
-                                parts.append(event.delta.text)
-                                await on_delta(event.delta.text)
-                        elif event.type == "message_delta":
-                            usage_out = event.usage.output_tokens
-                    final = await stream.get_final_message()
-                if (
-                    final.stop_reason != "end_turn"
-                    or len(final.content) != 1
-                    or final.content[0].type != "text"
-                ):
-                    return ModelReply(None, usage_in, usage_out, "AI_INCOMPLETE_OUTPUT")
-            else:
-                from openai import AsyncOpenAI
-
-                sdk2 = AsyncOpenAI(
-                    api_key=self.key,
-                    base_url=self.config["baseURL"],
-                    max_retries=0,
-                    http_client=http,
-                )
-                stream2 = await sdk2.chat.completions.create(
-                    model=self.config["model"],
-                    messages=context.openai_messages(),
-                    max_tokens=context.max_output_tokens,
-                    response_format={"type": "json_object"},
-                    stream=True,
-                    stream_options={"include_usage": True},
-                )
-                async for chunk in stream2:
-                    if chunk.usage:
-                        usage_in = chunk.usage.prompt_tokens
-                        usage_out = chunk.usage.completion_tokens
-                    if chunk.choices:
-                        delta = chunk.choices[0].delta
-                        if delta and delta.content:
-                            parts.append(delta.content)
-                            await on_delta(delta.content)
-                        if chunk.choices[0].finish_reason:
-                            finish_reason = chunk.choices[0].finish_reason
-                if finish_reason != "stop":
-                    return ModelReply(None, usage_in, usage_out, "AI_INCOMPLETE_OUTPUT")
+            stream = (
+                self._stream_anthropic
+                if self.config["adapter"] == "ANTHROPIC"
+                else self._stream_openai
+            )
+            complete, usage_in, usage_out = await stream(http, context, parts, on_delta)
+        if not complete:
+            return ModelReply(None, usage_in, usage_out, "AI_INCOMPLETE_OUTPUT")
         raw = "".join(parts)
         try:
             if len(raw.encode()) > 128 * 1024:
@@ -511,6 +597,73 @@ class ProviderGateway:
         except (ValueError, RecursionError):
             return ModelReply(None, usage_in, usage_out, "AI_INVALID_JSON")
         return ModelReply(output, usage_in, usage_out)
+
+    async def _stream_anthropic(
+        self,
+        http: _ProviderClient,
+        context: DraftContext,
+        parts: list[str],
+        on_delta: Callable[[str], Awaitable[None]],
+    ) -> tuple[bool, int | None, int | None]:
+        """Collect Anthropic text and usage with the native stop reason for JSON generation."""
+        usage_in: int | None = None
+        usage_out: int | None = None
+        sdk = self._anthropic_client(http)
+        async with sdk.messages.stream(
+            model=self.config["model"],
+            max_tokens=context.max_output_tokens,
+            system=context.system,
+            messages=context.anthropic_messages(),
+        ) as stream:
+            async for event in stream:
+                if event.type == "message_start":
+                    usage_in = event.message.usage.input_tokens
+                elif event.type == "content_block_delta" and event.delta.type == "text_delta":
+                    parts.append(event.delta.text)
+                    await on_delta(event.delta.text)
+                elif event.type == "message_delta":
+                    usage_out = event.usage.output_tokens
+            final = await stream.get_final_message()
+        if (
+            final.stop_reason != "end_turn"
+            or len(final.content) != 1
+            or final.content[0].type != "text"
+        ):
+            return False, usage_in, usage_out
+        return True, usage_in, usage_out
+
+    async def _stream_openai(
+        self,
+        http: _ProviderClient,
+        context: DraftContext,
+        parts: list[str],
+        on_delta: Callable[[str], Awaitable[None]],
+    ) -> tuple[bool, int | None, int | None]:
+        """Collect OpenAI text and usage and report whether the provider completed the response."""
+        usage_in: int | None = None
+        usage_out: int | None = None
+        finish_reason: str | None = None
+        sdk = self._openai_client(http)
+        stream = await sdk.chat.completions.create(
+            model=self.config["model"],
+            messages=context.openai_messages(),
+            max_tokens=context.max_output_tokens,
+            response_format={"type": "json_object"},
+            stream=True,
+            stream_options={"include_usage": True},
+        )
+        async for chunk in stream:
+            if chunk.usage:
+                usage_in = chunk.usage.prompt_tokens
+                usage_out = chunk.usage.completion_tokens
+            if chunk.choices:
+                delta = chunk.choices[0].delta
+                if delta and delta.content:
+                    parts.append(delta.content)
+                    await on_delta(delta.content)
+                if chunk.choices[0].finish_reason:
+                    finish_reason = chunk.choices[0].finish_reason
+        return finish_reason == "stop", usage_in, usage_out
 
     def agent_input_bound(self, context: DraftContext, tools: list[dict[str, Any]]) -> int:
         """Count bytes of the fixed prompt and tool declarations for the selected protocol.
@@ -532,6 +685,8 @@ class ProviderGateway:
             size = _json_size({"messages": prompt.openai_messages(), "tools": _openai_tools(tools)})
         return size + 8192 + sum(image.input_bound() for image in context.images)
 
+    # Agent and protocol adapter callers use these callbacks and reservation controls independently.
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
     async def generate_agent_stream(
         self,
         context: DraftContext,
@@ -548,255 +703,206 @@ class ProviderGateway:
 
         After completion, merge usage and final text across all rounds of the same call.
         """
-        usage_in = 0
-        usage_out = 0
-        usage_known = True
-
-        initial_bound = self.agent_input_bound(context, tools)
-        remaining_input = (
-            initial_bound * max_rounds if input_token_budget is None else input_token_budget
+        turn = _AgentTurn(
+            context,
+            tools,
+            _AgentCallbacks(on_text, on_thinking, execute, authorize_round),
+            max_rounds,
         )
-        remaining_output = context.max_output_tokens * max_rounds
-        round_bound = initial_bound
-
-        def can_send(history: object) -> bool:
-            """Count continuation input from full model blocks, tool arguments, and returned values.
-
-            Remaining input reservation and the maximum output allowed this round are checked too.
-            """
-            nonlocal round_bound
-            round_bound = initial_bound + (_json_size(history) if history else 0)
-            return (
-                round_bound <= min(AGENT_ROUND_INPUT_LIMIT, remaining_input)
-                and context.max_output_tokens <= remaining_output
-            )
-
-        def record_usage(input_tokens: object, output_tokens: object) -> None:
-            """Accumulate only non-negative integers actually reported by the upstream this round.
-
-            If any emitted round lacks usage, the entire reservation still covers unknown cost.
-            """
-            nonlocal usage_in, usage_out, usage_known, remaining_input, remaining_output
-            if type(input_tokens) is int and input_tokens >= 0:
-                usage_in += input_tokens
-                remaining_input -= input_tokens
-            else:
-                usage_known = False
-                remaining_input -= round_bound
-            if type(output_tokens) is int and output_tokens >= 0:
-                usage_out += output_tokens
-                remaining_output -= output_tokens
-            else:
-                usage_known = False
-                remaining_output -= context.max_output_tokens
-
-        def model_reply(output: str | None, error: str | None = None) -> ModelReply:
-            """Settle accumulated values only when every emitted round provided valid usage.
-
-            A rejection before the first send definitively means zero upstream calls.
-            """
-            return ModelReply(
-                output, usage_in if usage_known else None, usage_out if usage_known else None, error
-            )
-
-        final_text: list[str] = []
+        bound = self.agent_input_bound(context, tools)
+        usage = _AgentUsage(
+            bound,
+            context.max_output_tokens,
+            bound * max_rounds if input_token_budget is None else input_token_budget,
+            context.max_output_tokens * max_rounds,
+        )
         async with _ProviderClient(
             headers={"Accept-Encoding": "identity"},
             timeout=30,
             follow_redirects=False,
             event_hooks={"response": [limit_response]},
         ) as http:
-            if self.config["adapter"] == "ANTHROPIC":
-                from anthropic import AsyncAnthropic
+            error = await self._stream_agent(http, turn, usage)
+        text = "".join(turn.text).strip()
+        return usage.reply(
+            text if not error else None,
+            error if error else None if text else "AI_INCOMPLETE_OUTPUT",
+        )
 
-                sdk = AsyncAnthropic(
-                    api_key=self.key,
-                    base_url=self.config["baseURL"].removesuffix("/v1"),
-                    max_retries=0,
-                    http_client=http,
-                )
-                anthropic_tools = _anthropic_tools(tools)
-                system = context.system
-                messages = context.anthropic_messages()
-                summary_enabled = (
-                    on_thinking is not None and self.config["model"] in _CLAUDE_ADAPTIVE_MODELS
-                )
-                summary_params = {"type": "adaptive", "display": "summarized"}
-                initial_messages = len(messages)
-                for _ in range(max_rounds):
-                    if authorize_round and (error := await authorize_round()):
-                        return model_reply(None, error)
-                    if not can_send(messages[initial_messages:]):
-                        return model_reply(None, "AI_REQUEST_LIMIT")
-                    final_output_tokens = None
-                    async with sdk.messages.stream(
-                        model=self.config["model"],
-                        max_tokens=context.max_output_tokens,
-                        system=system,
-                        messages=messages,
-                        tools=anthropic_tools,
-                        extra_body={"thinking": summary_params} if summary_enabled else None,
-                    ) as stream:
-                        async for event in stream:
-                            if event.type == "message_delta":
-                                final_output_tokens = event.usage.output_tokens
-                            elif event.type == "content_block_delta":
-                                if event.delta.type == "text_delta":
-                                    final_text.append(event.delta.text)
-                                    await on_text(event.delta.text)
-                            elif (
-                                event.type == "content_block_stop"
-                                and summary_enabled
-                                and on_thinking
-                            ):
-                                # A complete block lets the caller redact sensitive values as a
-                                # whole; signatures and reasoning deltas never leave the gateway
-                                # through the summary callback.
-                                if (
-                                    event.content_block.type == "thinking"
-                                    and event.content_block.thinking
-                                ):
-                                    await on_thinking(event.content_block.thinking)
-                        final = await stream.get_final_message()
-                    record_usage(getattr(final.usage, "input_tokens", None), final_output_tokens)
-                    if final.stop_reason == "max_tokens":
-                        return model_reply(None, "AI_INCOMPLETE_OUTPUT")
-                    if final.stop_reason != "tool_use":
-                        break
-                    assistant: list[ContentBlockParam] = []
-                    results: list[ToolResultBlockParam] = []
-                    for block in final.content:
-                        if block.type == "text":
-                            assistant.append({"type": "text", "text": block.text})
-                        elif block.type in {"thinking", "redacted_thinking"}:
-                            # Claude tool continuation must preserve encrypted signatures and
-                            # summary blocks verbatim for the same provider to verify; the server
-                            # never persists that block.
-                            assistant.append(
-                                cast(
-                                    "ThinkingBlockParam | RedactedThinkingBlockParam",
-                                    block.model_dump(mode="json", exclude_none=True),
-                                )
-                            )
-                        elif block.type == "tool_use":
-                            assistant.append(
-                                {
-                                    "type": "tool_use",
-                                    "id": block.id,
-                                    "name": block.name,
-                                    "input": block.input,
-                                }
-                            )
-                            results.append(
-                                {
-                                    "type": "tool_result",
-                                    "tool_use_id": block.id,
-                                    "content": json.dumps(
-                                        await self._safe_execute(execute, block.name, block.input),
-                                        ensure_ascii=False,
-                                    ),
-                                }
-                            )
-                    messages.append({"role": "assistant", "content": assistant})
-                    messages.append({"role": "user", "content": results})
-            else:
-                from openai import AsyncOpenAI
+    async def _stream_agent(
+        self, http: _ProviderClient, turn: _AgentTurn, usage: _AgentUsage
+    ) -> str | None:
+        """Select the provider protocol while sharing the same request reservation."""
+        if self.config["adapter"] == "ANTHROPIC":
+            return await self._anthropic_agent(http, turn, usage)
+        return await self._openai_agent(http, turn, usage)
 
-                openai = AsyncOpenAI(
-                    api_key=self.key,
-                    base_url=self.config["baseURL"],
-                    max_retries=0,
-                    http_client=http,
+    async def _anthropic_agent(
+        self, http: _ProviderClient, turn: _AgentTurn, usage: _AgentUsage
+    ) -> str | None:
+        """Run authorized Anthropic rounds until a final result or the reserved limit."""
+        sdk = self._anthropic_client(http)
+        anthropic_tools = _anthropic_tools(turn.tools)
+        messages = turn.context.anthropic_messages()
+        initial_messages = len(messages)
+        for _ in range(turn.max_rounds):
+            if error := await turn.authorize(usage, messages[initial_messages:]):
+                return error
+            final, final_output_tokens = await self._anthropic_round(
+                sdk, turn, messages, anthropic_tools
+            )
+            usage.record(getattr(final.usage, "input_tokens", None), final_output_tokens)
+            if final.stop_reason == "max_tokens":
+                return "AI_INCOMPLETE_OUTPUT"
+            if final.stop_reason != "tool_use":
+                break
+            await self._anthropic_results(turn, messages, final)
+        return None
+
+    async def _anthropic_round(
+        self,
+        sdk: AsyncAnthropic,
+        turn: _AgentTurn,
+        messages: list[MessageParam],
+        anthropic_tools: list[ToolParam],
+    ) -> tuple[Message, int | None]:
+        """Read one Anthropic round and forward text and completed adaptive summaries."""
+        summary_enabled = (
+            turn.callbacks.on_thinking is not None
+            and self.config["model"] in _CLAUDE_ADAPTIVE_MODELS
+        )
+        summary_params = {"type": "adaptive", "display": "summarized"}
+        final_output_tokens = None
+        async with sdk.messages.stream(
+            model=self.config["model"],
+            max_tokens=turn.context.max_output_tokens,
+            system=turn.context.system,
+            messages=messages,
+            tools=anthropic_tools,
+            extra_body={"thinking": summary_params} if summary_enabled else None,
+        ) as stream:
+            async for event in stream:
+                if event.type == "message_delta":
+                    final_output_tokens = event.usage.output_tokens
+                elif event.type == "content_block_delta":
+                    if event.delta.type == "text_delta":
+                        turn.text.append(event.delta.text)
+                        await turn.callbacks.on_text(event.delta.text)
+                elif (
+                    event.type == "content_block_stop"
+                    and summary_enabled
+                    and turn.callbacks.on_thinking
+                ):
+                    # A complete block lets the caller redact sensitive values as a
+                    # whole; signatures and reasoning deltas never leave the gateway
+                    # through the summary callback.
+                    if event.content_block.type == "thinking" and event.content_block.thinking:
+                        await turn.callbacks.on_thinking(event.content_block.thinking)
+            final = await stream.get_final_message()
+        return final, final_output_tokens
+
+    async def _anthropic_results(
+        self, turn: _AgentTurn, messages: list[MessageParam], final: Message
+    ) -> None:
+        """Keep the native continuation blocks and attach the tool results to their original calls."""
+        assistant: list[ContentBlockParam] = []
+        results: list[ToolResultBlockParam] = []
+        for block in final.content:
+            if block.type == "text":
+                assistant.append({"type": "text", "text": block.text})
+            elif block.type in {"thinking", "redacted_thinking"}:
+                # Claude tool continuation must preserve encrypted signatures and
+                # summary blocks verbatim for the same provider to verify; the server
+                # never persists that block.
+                assistant.append(
+                    cast(
+                        "ThinkingBlockParam | RedactedThinkingBlockParam",
+                        block.model_dump(mode="json", exclude_none=True),
+                    )
                 )
-                openai_tools = _openai_tools(tools)
-                openai_messages = context.openai_messages()
-                initial_messages = len(openai_messages)
-                for _ in range(max_rounds):
-                    if authorize_round and (error := await authorize_round()):
-                        return model_reply(None, error)
-                    if not can_send(openai_messages[initial_messages:]):
-                        return model_reply(None, "AI_REQUEST_LIMIT")
-                    openai_stream = await openai.chat.completions.create(
-                        model=self.config["model"],
-                        messages=openai_messages,
-                        tools=openai_tools,
-                        tool_choice="auto",
-                        max_tokens=context.max_output_tokens,
-                        stream=True,
-                        stream_options={"include_usage": True},
-                    )
-                    finish_reason: str | None = None
-                    text_parts: list[str] = []
-                    tool_calls: dict[int, dict[str, Any]] = {}
-                    round_usage = None
-                    async for chunk in openai_stream:
-                        if chunk.usage:
-                            round_usage = chunk.usage
-                        if not chunk.choices:
-                            continue
-                        choice = chunk.choices[0]
-                        if choice.finish_reason:
-                            finish_reason = choice.finish_reason
-                        delta = choice.delta
-                        if delta is None:
-                            continue
-                        if delta.content:
-                            text_parts.append(delta.content)
-                            await on_text(delta.content)
-                        if delta.tool_calls:
-                            for tc in delta.tool_calls:
-                                entry = tool_calls.setdefault(
-                                    tc.index, {"id": "", "name": "", "args": []}
-                                )
-                                if tc.id:
-                                    entry["id"] = tc.id
-                                if tc.function:
-                                    if tc.function.name:
-                                        entry["name"] = tc.function.name
-                                    if tc.function.arguments:
-                                        entry["args"].append(tc.function.arguments)
-                    record_usage(
-                        getattr(round_usage, "prompt_tokens", None),
-                        getattr(round_usage, "completion_tokens", None),
-                    )
-                    if finish_reason == "length":
-                        return model_reply(None, "AI_INCOMPLETE_OUTPUT")
-                    assistant_message: ChatCompletionAssistantMessageParam = {
-                        "role": "assistant",
-                        "content": "".join(text_parts) or None,
+            elif block.type == "tool_use":
+                assistant.append(
+                    {
+                        "type": "tool_use",
+                        "id": block.id,
+                        "name": block.name,
+                        "input": block.input,
                     }
-                    ordered = [tool_calls[i] for i in sorted(tool_calls)]
-                    if ordered:
-                        assistant_message["tool_calls"] = [
-                            {
-                                "id": tc["id"],
-                                "type": "function",
-                                "function": {"name": tc["name"], "arguments": "".join(tc["args"])},
-                            }
-                            for tc in ordered
-                        ]
-                    openai_messages.append(assistant_message)
-                    if text_parts:
-                        final_text.extend(text_parts)
-                    if finish_reason != "tool_calls":
-                        break
-                    for call in ordered:
-                        try:
-                            arguments = json.loads("".join(call["args"]))
-                        except (ValueError, RecursionError):
-                            arguments = {}
-                        result = await self._safe_execute(execute, call["name"], arguments)
-                        openai_messages.append(
-                            {
-                                "role": "tool",
-                                "tool_call_id": call["id"],
-                                "content": json.dumps(result, ensure_ascii=False),
-                            }
-                        )
-        text = "".join(final_text).strip()
-        if not text:
-            return model_reply(None, "AI_INCOMPLETE_OUTPUT")
-        return model_reply(text)
+                )
+                results.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": block.id,
+                        "content": json.dumps(
+                            await self._safe_execute(
+                                turn.callbacks.execute, block.name, block.input
+                            ),
+                            ensure_ascii=False,
+                        ),
+                    }
+                )
+        messages.append({"role": "assistant", "content": assistant})
+        messages.append({"role": "user", "content": results})
+
+    async def _openai_agent(
+        self, http: _ProviderClient, turn: _AgentTurn, usage: _AgentUsage
+    ) -> str | None:
+        """Stream authorized OpenAI rounds and append each tool result to the continuation."""
+        openai = self._openai_client(http)
+        openai_tools = _openai_tools(turn.tools)
+        openai_messages = turn.context.openai_messages()
+        initial_messages = len(openai_messages)
+        for _ in range(turn.max_rounds):
+            if error := await turn.authorize(usage, openai_messages[initial_messages:]):
+                return error
+            openai_stream = await openai.chat.completions.create(
+                model=self.config["model"],
+                messages=openai_messages,
+                tools=openai_tools,
+                tool_choice="auto",
+                max_tokens=turn.context.max_output_tokens,
+                stream=True,
+                stream_options={"include_usage": True},
+            )
+            packet = await _read_openai_round(openai_stream, turn.callbacks.on_text)
+            usage.record(
+                getattr(packet.usage, "prompt_tokens", None),
+                getattr(packet.usage, "completion_tokens", None),
+            )
+            if packet.finish_reason == "length":
+                return "AI_INCOMPLETE_OUTPUT"
+            assistant_message: ChatCompletionAssistantMessageParam = {
+                "role": "assistant",
+                "content": "".join(packet.text) or None,
+            }
+            if packet.tools:
+                assistant_message["tool_calls"] = [
+                    {
+                        "id": tc["id"],
+                        "type": "function",
+                        "function": {"name": tc["name"], "arguments": "".join(tc["args"])},
+                    }
+                    for tc in packet.tools
+                ]
+            openai_messages.append(assistant_message)
+            if packet.text:
+                turn.text.extend(packet.text)
+            if packet.finish_reason != "tool_calls":
+                break
+            for call in packet.tools:
+                try:
+                    arguments = json.loads("".join(call["args"]))
+                except (ValueError, RecursionError):
+                    arguments = {}
+                result = await self._safe_execute(turn.callbacks.execute, call["name"], arguments)
+                openai_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call["id"],
+                        "content": json.dumps(result, ensure_ascii=False),
+                    }
+                )
+        return None
 
     @staticmethod
     async def _safe_execute(
@@ -810,5 +916,7 @@ class ProviderGateway:
         """
         try:
             return await execute(name, arguments)
-        except Exception as error:  # noqa: BLE001 - AGENT_TOOL_ERROR returns only type(error).__name__
+        # This plugin boundary must return a fixed error even for an unexpected SDK or tool exception.
+        # pylint: disable-next=broad-exception-caught
+        except Exception as error:  # noqa: BLE001
             return {"error": "AGENT_TOOL_ERROR", "message": type(error).__name__}

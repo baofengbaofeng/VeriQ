@@ -3,13 +3,14 @@
 Credentials and transport receive only configuration after authorization completes.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
-import re
 from typing import Any
-from srv.resources.datasets.connection import DatasetConnection
+
 from srv.core.contracts import validate_schema
 from srv.core.problem import Problem
+from srv.resources.datasets.connection import DatasetConnection
 
 
 def unavailable() -> Problem:
@@ -37,14 +38,20 @@ SecretResolver = Callable[[str, str], object]
 DatasetBinding = tuple[BoundDataset, SecretResolver]
 
 
+@dataclass(frozen=True)
+class ConnectionScope:
+    """The authenticated principal and frozen environment for checking a connection grant."""
+
+    workspace: str
+    principal: str
+    environment: str | None
+    service_account: bool = False
+
+
 def scoped_connection(
     registry: dict[str, DatasetConnection],
-    workspace_id: str,
-    user_id: str,
-    environment_version_id: str | None,
+    scope: ConnectionScope,
     ref: str,
-    *,
-    service_account: bool = False,
 ) -> DatasetConnection:
     """Locate by immutable connection version, then check workspace, user, and environment.
 
@@ -53,14 +60,17 @@ def scoped_connection(
     target = registry.get(ref)
     if (
         target is None
-        or target.workspace_id != workspace_id
-        or target.environment_version_id != environment_version_id
-        or user_id not in (target.service_account_ids if service_account else target.user_ids)
+        or target.workspace_id != scope.workspace
+        or target.environment_version_id != scope.environment
+        or scope.principal
+        not in (target.service_account_ids if scope.service_account else target.user_ids)
     ):
         raise unavailable()
     return target
 
 
+# Dataset callers bind a configured connection with the employee or service-account scope.
+# pylint: disable-next=too-many-arguments
 def bind_connection(
     registry: dict[str, DatasetConnection],
     workspace_id: str,
@@ -83,11 +93,8 @@ def bind_connection(
     # connection in the same workspace.
     target = scoped_connection(
         registry,
-        workspace_id,
-        user_id,
-        environment_version_id,
+        ConnectionScope(workspace_id, user_id, environment_version_id, service_account),
         source["connectionRef"],
-        service_account=service_account,
     )
     if (
         source["environmentVersionId"] != environment_version_id
@@ -95,6 +102,12 @@ def bind_connection(
         or (source["method"] == "GET" and source["body"] is not None)
     ):
         raise unavailable()
+    _validate_auth(source, target)
+    _validate_mapping(document, source)
+    return BoundDataset(document, target)
+
+
+def _validate_auth(source: dict[str, Any], target: DatasetConnection) -> None:
     # Header names compare case-insensitively; duplicate case spellings could make the signature and
     # server interpretation differ, so they are rejected before actual bytes are generated.
     headers = {h.lower() for h in source["headers"]}
@@ -140,6 +153,9 @@ def bind_connection(
             pending.extend((child, depth + 1) for child in node.get("parts", []))
             if "input" in node:
                 pending.append((node["input"], depth + 1))
+
+
+def _validate_mapping(document: dict[str, Any], source: dict[str, Any]) -> None:
     # Every declared field has a unique mapping; a row field may still be absent because the field
     # declaration, not the mapping path, determines whether it is required.
     mapping = source["mapping"]
@@ -175,4 +191,3 @@ def bind_connection(
             or pair["name"] == source.get("pagination", {}).get("parameter")
         ):
             raise unavailable()
-    return BoundDataset(document, target)

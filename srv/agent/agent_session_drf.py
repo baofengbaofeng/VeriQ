@@ -4,6 +4,7 @@ They provide paging, creation, rename, archive, and form entry points.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from django.db.models import QuerySet
@@ -155,27 +156,33 @@ def _sessions(
     )
 
 
+@dataclass(frozen=True)
+class SessionAccess:
+    """The grant, write lock and active status required for a private-session operation."""
+
+    write: bool = False
+    active: bool = False
+    permission: Permission = Permission.VIEW
+
+
 def owned_agent_session(
     request: Request,
     workspace_id: str,
     session_id: str,
-    *,
-    write: bool = False,
-    permission: Permission = Permission.VIEW,
-    active: bool = False,
+    access: SessionAccess = SessionAccess(),
 ) -> AgentSessionRow:
     """Within an authorized workspace, scope to the current employee and given session ID.
 
     Write and active-session entry points may enable extra checks.
     """
     row = (
-        _sessions(request, workspace_id, write=write, permission=permission)
+        _sessions(request, workspace_id, write=access.write, permission=access.permission)
         .filter(business_id=session_id.lower())
         .first()
     )
     if row is None:
         raise Problem(404, "AGENT_SESSION_NOT_FOUND", "Conversation session not found")
-    if active and row.archived:
+    if access.active and row.archived:
         raise Problem(409, "AGENT_SESSION_ARCHIVED", "Conversation session is archived")
     return row
 
@@ -192,7 +199,7 @@ class AgentWorkspaceForm(NativeAPIView):
         The stored form capability and current domain permission are verified before returning the
         original workspace entry point.
         """
-        session = owned_agent_session(request, workspace_id, session_id, active=True)
+        session = owned_agent_session(request, workspace_id, session_id, SessionAccess(active=True))
         turn = (
             AgentTurnRow.objects.using(native_state(request).alias)
             .filter(
@@ -279,7 +286,7 @@ class AgentSessionDetails(NativeAPIView):
         The manual title lock is enabled to preserve the employee's naming decision.
         """
         data = self.body(request, "AgentSessionRename", AgentSessionRename)
-        row = owned_agent_session(request, workspace_id, session_id, write=True)
+        row = owned_agent_session(request, workspace_id, session_id, SessionAccess(write=True))
         if row.title != data["title"].strip() or not row.title_locked:
             row.title = data["title"].strip()
             row.title_locked = True
@@ -293,7 +300,7 @@ class AgentSessionDetails(NativeAPIView):
         The original session keeps its record, and repeated operations return an empty object.
         """
         self.require_no_body(request)
-        row = owned_agent_session(request, workspace_id, session_id, write=True)
+        row = owned_agent_session(request, workspace_id, session_id, SessionAccess(write=True))
         if not row.archived:
             row.archived = True
             row.updated_by = native_state(request).actor

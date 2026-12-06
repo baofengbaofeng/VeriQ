@@ -29,8 +29,6 @@ if TYPE_CHECKING:
     from srv.execution.models import JobRow, RunRow
 
 
-
-
 def run_representation(run_id: str, run: RunRow) -> dict[str, Any]:
     """Lists, details, and reports reuse run state and date serialization."""
     return {
@@ -69,8 +67,6 @@ RUN_OUTCOME_LABELS = {
     "SKIPPED": "已跳过",
 }
 PENDING_RUN_LABEL = "待定 Pending"
-
-
 
 
 def selected_axes(
@@ -153,7 +149,9 @@ def _case_axes(
 
 
 def _admit_matrix(
-    selections: Sequence[tuple[dict[str, Any], dict[str, Any], JobRow | FrozenValidation, str | None]],
+    selections: Sequence[
+        tuple[dict[str, Any], dict[str, Any], JobRow | FrozenValidation, str | None]
+    ],
     data: dict[str, Any],
     selected_rows: list[dict[str, Any]] | None,
 ) -> list[tuple[_MatrixSource, _CaseAxes]]:
@@ -174,14 +172,6 @@ def _admit_matrix(
                 raise Problem(413, "MATRIX_LIMIT", "Run matrix exceeds 1000 variants")
             entries.append((source, axes))
     return entries
-
-
-
-
-
-
-
-
 
 
 def frozen_draft_matrix(
@@ -246,7 +236,10 @@ class _RunRole:
 
 
 @dataclass(frozen=True)
-class ExecutionVariant:
+# Frozen execution variants mirror the fields consumed by run persistence.
+class ExecutionVariant:  # pylint: disable=too-many-instance-attributes
+    """Hold one concrete execution variant and its frozen source references."""
+
     id: str
     workspace_id: str
     run_id: str

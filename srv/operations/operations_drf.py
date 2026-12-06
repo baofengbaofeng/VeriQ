@@ -43,7 +43,30 @@ _MYSQL_QUERY_TIMEOUT = 3024
 _CAPACITY_DEFAULTS = {"browser": 2, "compile": 1, "cleanup": 1}
 
 
+def _state_counts(query: QuerySet[WorkspaceMetricRow], field: str) -> dict[str, int]:
+    """Count the states present in a query already limited to the current workspace."""
+    return dict(query.values(field).annotate(total=Count("pk")).values_list(field, "total"))
+
+
+def _capacity_metrics(alias: str, workspace_id: str) -> dict[str, int]:
+    """Report the workspace's lease states and configured capacity limits and usage."""
+    capacity = _state_counts(
+        ResourceLeaseRow.objects.using(alias).filter(workspace_id=workspace_id), "state"
+    )
+    keys = {kind: f"01/workspace/{workspace_id}/{kind}" for kind in _CAPACITY_DEFAULTS}
+    pools = {
+        key: (limit, used)
+        for key, limit, used in CapacityPoolRow.objects.using(alias)
+        .filter(key__in=keys.values())
+        .values_list("key", "limit", "used")
+    }
+    for kind, default in _CAPACITY_DEFAULTS.items():
+        capacity[kind + "Limit"], capacity[kind + "Used"] = pools.get(keys[kind], (default, 0))
+    return capacity
+
+
 def workspace_metrics(alias: str, workspace_id: str) -> dict[str, Any]:
+    """Read the current workspace operational counts and queue health."""
     current = cast(
         datetime,
         InstallationRow.objects.using(alias)
@@ -54,9 +77,6 @@ def workspace_metrics(alias: str, workspace_id: str) -> dict[str, Any]:
 
     def scoped[M: WorkspaceMetricRow](model: type[M]) -> QuerySet[M]:
         return model.objects.using(alias).filter(workspace_id=workspace_id)
-
-    def states(query: QuerySet[WorkspaceMetricRow], field: str) -> dict[str, int]:
-        return dict(query.values(field).annotate(total=Count("pk")).values_list(field, "total"))
 
     retained = scoped(AttemptRow).filter(
         Q(facts__metadataExpiredAt__isnull=True)
@@ -102,26 +122,16 @@ def workspace_metrics(alias: str, workspace_id: str) -> dict[str, Any]:
         reservedMicros=Sum("reserved_micros", filter=Q(status="RUNNING"), default=0),
         unknown=Count("pk", filter=Q(has_cost_micros=False)),
     )
-    capacity = states(scoped(ResourceLeaseRow), "state")
-    keys = {kind: f"01/workspace/{workspace_id}/{kind}" for kind in _CAPACITY_DEFAULTS}
-    pools = {
-        key: (limit, used)
-        for key, limit, used in CapacityPoolRow.objects.using(alias)
-        .filter(key__in=keys.values())
-        .values_list("key", "limit", "used")
-    }
-    for kind, default in _CAPACITY_DEFAULTS.items():
-        capacity[kind + "Limit"], capacity[kind + "Used"] = pools.get(keys[kind], (default, 0))
     jobs = scoped(JobRow)
     return {
         "workspaceId": workspace_id,
         "observedAt": stamp(current),
-        "queue": states(jobs, "state"),
-        "capacity": capacity,
+        "queue": _state_counts(jobs, "state"),
+        "capacity": _capacity_metrics(alias, workspace_id),
         "leases": leases,
         "heartbeat": heartbeat,
         "events": {"persisted": events, "accepted": accepted, "backlog": max(0, accepted - events)},
-        "cleanup": states(jobs.filter(kind="CLEANUP"), "state"),
+        "cleanup": _state_counts(jobs.filter(kind="CLEANUP"), "state"),
         "storage": {
             "objects": int(storage["objects"]),
             "bytes": int(storage["bytes"]),
@@ -169,9 +179,11 @@ class WorkspaceOperations(NativeAPIView):
             raise Problem(503, "METRICS_UNAVAILABLE", "Metrics query timed out") from None
 
     def get(self, request: Request, workspace_id: str) -> Response:
+        """Authorize workspace administration before returning operational metrics."""
         authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
         return Response(workspace_metrics(native_state(request).alias, workspace_id))
 
 
 def operations_views() -> dict[tuple[str, str], Callable[..., Response]]:
+    """Register the workspace operational metrics endpoint."""
     return {("operations-metrics", "GET"): WorkspaceOperations.as_view()}

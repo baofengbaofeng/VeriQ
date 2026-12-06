@@ -112,6 +112,7 @@ class _AuditRoutes(ViewSetMixin, AuditCollection, AuditOptions):
 
     @action(detail=False, methods=["get"], url_path="options")
     def options_list(self, request: Request, workspace_id: str) -> Response:
+        """Return audit filter options within the selected workspace."""
         return AuditOptions.get(self, request, workspace_id)
 
 

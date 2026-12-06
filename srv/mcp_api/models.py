@@ -41,6 +41,8 @@ class McpReviewRow(AttributedRow):
     applied_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(default=ABSENT_TIME)
     has_applied_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Map the operation record shared by MCP Web and protocol approvals to one physical table.
 

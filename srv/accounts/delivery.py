@@ -29,7 +29,8 @@ RESET_WINDOW_SECONDS = 60
 MAX_RESET_SOURCES = 1024
 
 
-class Delivery(Protocol):
+# The public mail adapter contract has a single delivery operation.
+class Delivery(Protocol):  # pylint: disable=too-few-public-methods
     """The dispatcher sends plain-text reset emails through an asynchronous interface.
 
     Test doubles and the SMTP implementation use the same exception convention to report failures.
@@ -44,7 +45,7 @@ class Delivery(Protocol):
         ...
 
 
-class SMTPDelivery:
+class SMTPDelivery:  # pylint: disable=too-few-public-methods
     """Settings-based SMTP implementation of the asynchronous delivery protocol.
 
     It supports SMTPS, STARTTLS, and optional username/password login credentials.
@@ -181,9 +182,13 @@ class ResetDispatcher:
 
         The token and request audit are then issued atomically.
         """
+        # The ASGI assembly imports delivery before Django registers the installation models.
+        # pylint: disable=import-outside-toplevel
         from srv.accounts.employee_orm import issue_employee_reset
         from srv.accounts.models import EmployeeRow, ResetTokenRow
         from srv.operations.domain_audit_orm import record_domain_audit
+
+        # pylint: enable=import-outside-toplevel
 
         user = EmployeeRow.objects.using(alias).filter(email=email.lower(), disabled=False).first()
         if user is None:
@@ -212,15 +217,20 @@ class ResetDispatcher:
 
         On failure this attempt's token is revoked; on success the audit is settled independently.
         """
+        # Model-backed settlement functions load only after the ASGI application starts.
+        # pylint: disable=import-outside-toplevel
         from srv.accounts.models import ResetTokenRow
         from srv.operations.domain_audit_orm import record_domain_audit
 
+        # pylint: enable=import-outside-toplevel
+
+        # Each failure boundary logs a fixed result: adapter and transaction errors can contain the reset token.
         alias = orm_alias(self.config)
         try:
             prepared = await run_orm_transaction(
                 alias, lambda: self._prepare(alias, email), lock_installation=True
             )
-        except Exception:
+        except Exception:  # pylint: disable=broad-exception-caught
             log("_undef", "mail.delivery_failed", level=ERROR)
             return
         if prepared is None:
@@ -237,7 +247,7 @@ class ResetDispatcher:
                     f"{stamp(expiry)}. If you did not request it, ignore this email."
                 ),
             )
-        except Exception:
+        except Exception:  # pylint: disable=broad-exception-caught
             # Mail failure logs record only fixed events, without exception text, recipients, or
             # reset links, so delivery-adapter errors cannot write password reset material into ops
             # logs.
@@ -251,7 +261,7 @@ class ResetDispatcher:
 
             try:
                 await run_orm_transaction(alias, revoke)
-            except Exception:
+            except Exception:  # pylint: disable=broad-exception-caught
                 log("_undef", "mail.revoke_failed", level=ERROR)
             return
 
@@ -259,7 +269,7 @@ class ResetDispatcher:
             await run_orm_transaction(
                 alias, lambda: record_domain_audit(alias, audit_actor(), "reset.delivered", user_id)
             )
-        except Exception:
+        except Exception:  # pylint: disable=broad-exception-caught
             log(
                 "_undef",
                 "mail.delivered_audit_failed",

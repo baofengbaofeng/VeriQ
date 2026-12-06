@@ -10,6 +10,13 @@ from srv.core.contracts import _schema
 from srv.core.problem import Problem
 from srv.mcp_api.operations import ExternalOperation, JsonObject
 from srv.mcp_api.queries import IDENTIFIER, WORKSPACE, object_schema
+from srv.accounts.auth.authorization import Permission, WorkspaceScope
+from srv.accounts.oauth_orm import resolve_native_oauth
+from srv.agent.services.agent_sessions import new_private_session, session_data
+from srv.agent.services.conversational_agent import ConversationalAgent, confirmation_actions
+from srv.operations.audit_context import audit_actor
+from srv.persistence.django_orm import orm_alias, run_orm_transaction
+from srv.workspaces.services.access_orm import authorize_workspace_member
 
 if TYPE_CHECKING:
     from srv.accounts.auth.oauth import OAuthIdentity
@@ -24,13 +31,6 @@ type Refresh = Callable[[], Awaitable[OAuthIdentity]] | None
 
 def agent_operations(settings: "Settings") -> list[ExternalOperation]:
     """Register private session creation and routed turns under the existing employee identity."""
-    from srv.accounts.auth.authorization import Permission, WorkspaceScope
-    from srv.accounts.oauth_orm import resolve_native_oauth
-    from srv.agent.services.agent_sessions import new_private_session, session_data
-    from srv.agent.services.conversational_agent import ConversationalAgent, confirmation_actions
-    from srv.operations.audit_context import audit_actor
-    from srv.persistence.django_orm import orm_alias, run_orm_transaction
-    from srv.workspaces.services.access_orm import authorize_workspace_member
 
     inflight: set[asyncio.Task[JsonObject]] = set()
 
@@ -59,9 +59,10 @@ def agent_operations(settings: "Settings") -> list[ExternalOperation]:
                 )
             )
 
-        return await run_orm_transaction(
-            alias, begin, lock_installation=True, read_committed=True
-        ), session_id
+        return (
+            await run_orm_transaction(alias, begin, lock_installation=True, read_committed=True),
+            session_id,
+        )
 
     async def send(
         db: Database, grant: OAuthIdentity, session_id: str, args: JsonObject, refresh: Refresh

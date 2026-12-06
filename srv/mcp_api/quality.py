@@ -2,16 +2,17 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from srv.accounts.auth.authorization import Permission
 from srv.core.contracts import _schema
 from srv.core.problem import Problem
-from srv.mcp_api.approvals import APPROVAL_PREVIEW_SCHEMA
+from srv.mcp_api.approvals import approval_operation
 from srv.mcp_api.operations import ApprovalAccess, ApprovalPreview, JsonObject, OrmApprovalCall
 from srv.mcp_api.operations import OrmApprovalOperation, OrmApprovalPolicy, RegisteredOperation
 from srv.mcp_api.queries import (
     IDENTIFIER,
+    expanded_schema,
     PAGE_FIELDS,
     WORKSPACE,
     object_schema,
@@ -34,23 +35,15 @@ if TYPE_CHECKING:
 _DEFS = _schema()["$defs"]
 
 
-def _expand(value: Any) -> Any:
-    if isinstance(value, dict):
-        if ref := value.get("$ref"):
-            return _expand(_DEFS[ref.removeprefix("#/$defs/")])
-        return {key: _expand(child) for key, child in value.items()}
-    if isinstance(value, list):
-        return [_expand(child) for child in value]
-    return value
-
-
-_MANUAL = _expand(_DEFS["ManualExecutionDTO"])
-_DEFECT = _expand(_DEFS["TestDefectDTO"])
+_MANUAL = expanded_schema("ManualExecutionDTO")
+_DEFECT = expanded_schema("TestDefectDTO")
 
 
 def _dashboard(
     alias: str, employee: str, workspace: "WorkspaceRow", args: JsonObject
 ) -> JsonObject:
+    # The workspace dashboard aggregates all authorized records without filtering by employee.
+    del employee
     return quality_dashboard(alias, workspace.business_id, args.get("days", DEFAULT_DASHBOARD_DAYS))
 
 
@@ -129,7 +122,7 @@ def _current_revision(call: OrmApprovalCall, args: JsonObject) -> int | None:
 
 
 @dataclass(frozen=True)
-class _QualityWrite:
+class _QualityWrite:  # pylint: disable=too-many-instance-attributes
     """Bind one public operation to its body, permission, preview, and domain write."""
 
     operation: str
@@ -143,7 +136,7 @@ class _QualityWrite:
 
     def bind(self) -> OrmApprovalOperation:
         """Use the same explicit employee approval lifecycle as other MCP writes."""
-        change = _expand(_DEFS[self.request_schema])
+        change = expanded_schema(self.request_schema)
         if "requestId" in change["required"]:
             del change["properties"]["requestId"]
             change["required"].remove("requestId")
@@ -180,12 +173,9 @@ class _QualityWrite:
                     return False
                 raise
 
-        return OrmApprovalOperation(
+        return approval_operation(
             operation_id=self.operation,
             input_schema=object_schema(inputs, tuple(inputs)),
-            output_schema=APPROVAL_PREVIEW_SCHEMA,
-            allowed_output_fields=frozenset(APPROVAL_PREVIEW_SCHEMA["properties"]),
-            mcp_eligible=True,
             approval=OrmApprovalPolicy(
                 authorize=authorize,
                 preview=preview,

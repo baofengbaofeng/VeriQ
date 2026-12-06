@@ -85,6 +85,8 @@ def model_provider_key(settings: Settings, provider: AiProviderRow) -> str:
     )
 
 
+# Generation, private agent turns and task analysis use this explicit reservation and attribution contract.
+# pylint: disable-next=too-many-arguments
 def reserve_model_usage(
     alias: str,
     provider: AiProviderRow,
@@ -104,8 +106,10 @@ def reserve_model_usage(
     limit = micros(provider.config["monthlyBudgetUsd"])
     observed = now()
     month = observed.strftime("%Y-%m")
-    workspace_id, provider_id = provider.workspace_id, provider.business_id
-    used, held = model_usage(alias, workspace_id, [provider_id], month).get(provider_id, (0, 0))
+    provider_id = provider.business_id
+    used, held = model_usage(alias, provider.workspace_id, [provider_id], month).get(
+        provider_id, (0, 0)
+    )
     if limit == 0 or reserve > max(0, limit - used - held):
         raise Problem(
             429,
@@ -114,7 +118,7 @@ def reserve_model_usage(
         )
     return AiGenerationRow.objects.using(alias).create(
         business_id=str(uuid4()),
-        workspace_id=workspace_id,
+        workspace_id=provider.workspace_id,
         provider_id=provider_id,
         actor_id=actor_id,
         request_id=request_id,

@@ -160,8 +160,8 @@ async def observe_run(alias: str, settings: "Settings", workspace_id: str, run_i
     fetch = asyncio.create_task(fetch_collections(settings, selection))
     try:
         while not fetch.done():
-            completed, _ = await asyncio.wait({fetch}, timeout=_RENEW_SECONDS)
-            if not completed:
+            await asyncio.wait({fetch}, timeout=_RENEW_SECONDS)
+            if not fetch.done():
                 try:
                     renewed = await transaction(renew)
                 except DatabaseError:

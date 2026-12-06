@@ -91,7 +91,9 @@ class Settings(BaseModel):
     quality_log_sources: dict[SystemLogSourceKey, SystemLogSource] = Field(
         default_factory=dict, max_length=32
     )
-    quality_git_mirrors: dict[GitMirrorURL, GitMirrorPath] = Field(default_factory=dict, max_length=32)
+    quality_git_mirrors: dict[GitMirrorURL, GitMirrorPath] = Field(
+        default_factory=dict, max_length=32
+    )
     quality_log_roots: list[GitMirrorPath] = Field(default_factory=list, max_length=32)
     quality_elk_ca_bundle: GitMirrorPath | None = None
     quality_evidence_https_origins: list[str] = Field(default_factory=list, max_length=64)
@@ -157,6 +159,11 @@ class Settings(BaseModel):
                 )
             ):
                 raise ValueError("Production MCP requires HTTPS endpoints")
+        self._validate_smtp()
+        return self
+
+    def _validate_smtp(self) -> None:
+        """Enforce sender, paired credentials and TLS for the configured SMTP host."""
         if self.smtp_host:
             sender = self.smtp_from or ""
             if not sender or "@" not in sender or any(c in sender for c in "\r\n"):
@@ -167,7 +174,6 @@ class Settings(BaseModel):
                 raise ValueError("Production SMTP requires TLS")
         elif self.smtp_from or self.smtp_username or self.smtp_password:
             raise ValueError("SMTP host is required when delivery is configured")
-        return self
 
     @field_validator("database_url")
     @classmethod
@@ -203,10 +209,7 @@ class Settings(BaseModel):
         if (
             u.scheme not in {"http", "https"}
             or not u.hostname
-            or u.username
-            or u.password
-            or u.query
-            or u.fragment
+            or any((u.username, u.password, u.query, u.fragment))
             or u.path not in {"", "/"}
         ):
             raise ValueError("Public URL must be an HTTP(S) origin")

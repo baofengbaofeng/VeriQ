@@ -25,43 +25,40 @@ def aggregate(outcomes: list[str]) -> str:
     return next((o for o in PRIORITY if o in outcomes), "INCOMPLETE")
 
 
-def reduce_test(
-    plan: dict[str, Any],
-    events: list[dict[str, Any]],
-    manifest: dict[str, Any],
-    *,
-    evidence_complete: bool,
-    cancel_requested: bool = False,
-) -> dict[str, Any]:
-    """Merge execution facts in step and assertion occurrence order.
+Fact = dict[str, Any]
 
-    Blocking points are preserved and redundant pass records omitted.
-    """
-    business = manifest["businessOutcome"]
-    selected_cleanup = _cleanup_phase(business)
-    planned_steps = plan["steps"]
-    steps = {
-        s["id"]: s
-        for s in planned_steps
-        if not s.get("phase", "").startswith("CLEANUP_") or s["phase"] == selected_cleanup
-    }
-    positions = {id(e): i for i, e in enumerate(events)}
-    starts = {e.get("stepId"): e for e in events if e["type"] == "STEP_STARTED"}
-    finished = {e.get("stepId"): e for e in events if e["type"] == "STEP_FINISHED"}
-    assertions = {
-        (e.get("stepId"), e.get("assertionId")): e
-        for e in events
-        if e["type"] == "ASSERTION_RESULT"
-    }
-    observers = {
-        (e.get("stepId"), e["payload"]["observerId"]): e
-        for e in events
-        if e["type"] == "OBSERVER_RESULT"
-    }
+
+class _EventIndex:
+    """Locate event facts and their relative positions in the delivered stream."""
+
+    def __init__(self, events: list[Fact]) -> None:
+        self.positions = {id(e): i for i, e in enumerate(events)}
+        self.starts = {e.get("stepId"): e for e in events if e["type"] == "STEP_STARTED"}
+        self.finished = {e.get("stepId"): e for e in events if e["type"] == "STEP_FINISHED"}
+        self.assertions = {
+            (e.get("stepId"), e.get("assertionId")): e
+            for e in events
+            if e["type"] == "ASSERTION_RESULT"
+        }
+        self.observers = {
+            (e.get("stepId"), e["payload"]["observerId"]): e
+            for e in events
+            if e["type"] == "OBSERVER_RESULT"
+        }
+
+    def before(self, a: Fact, b: Fact) -> bool:
+        """Compare the original positions of two events."""
+        return self.positions[id(a)] < self.positions[id(b)]
+
+    def between(self, start: Fact | None, event: Fact, end: Fact) -> bool:
+        """Check whether an event falls inside its step boundaries."""
+        return start is not None and self.before(start, event) and self.before(event, end)
+
+
+def _lifecycle(events: list[Fact], cleanup: str) -> tuple[bool, str, list[int]]:
     attempt_starts = [i for i, e in enumerate(events) if e["type"] == "ATTEMPT_STARTED"]
     attempt_ends = [i for i, e in enumerate(events) if e["type"] == "ATTEMPT_FINISHED"]
     cleanups = [i for i, e in enumerate(events) if e["type"] == "CLEANUP_RESULT"]
-    cleanup = manifest["cleanupStatus"]
     cleanup_error = "CLEANUP_FAILED"
     lifecycle = len(attempt_starts) == len(attempt_ends) == len(cleanups) == 1
     if lifecycle:
@@ -92,162 +89,200 @@ def reduce_test(
                 "VARIABLE_EXTRACTED",
             }
         )
-    complete = bool(steps) and evidence_complete and lifecycle
-    valid = (
-        len({s["id"] for s in planned_steps})
-        == len(planned_steps)
-        == len({s["order"] for s in planned_steps})
-    )
-    if any(step.get("phase") == selected_cleanup for step in steps.values()):
-        valid &= cleanup != "NOT_REQUIRED"
-    outcomes: list[str] = []
-    business_outcomes = [business]
-    blocked_observers: list[dict[str, str]] = []
+    return lifecycle, cleanup_error, attempt_ends
 
-    def observe(outcome: str, step: dict[str, Any]) -> None:
-        outcomes.append(outcome)
-        if step.get("phase") != selected_cleanup:
-            business_outcomes.append(outcome)
 
-    def before(a: dict[str, Any], b: dict[str, Any]) -> bool:
-        return positions[id(a)] < positions[id(b)]
+def _rank(step: dict[str, Any], assertion: dict[str, Any]) -> tuple[int, int]:
+    return STAGES[assertion["stage"]], step["assertions"].index(assertion)
 
-    def ancestor(parent: str, child: str) -> bool:
+
+class _Outcomes:
+    """Accumulate all step outcomes alongside those that determine the cleanup phase."""
+
+    def __init__(self, business: str) -> None:
+        self.all: list[str] = []
+        self.business = [business]
+
+    def observe(self, outcome: str, *, cleanup: bool) -> None:
+        """Accumulate cleanup outcomes separately from the original business result."""
+        self.all.append(outcome)
+        if not cleanup:
+            self.business.append(outcome)
+
+    def aggregate(self) -> str:
+        """Summarize the observed outcomes using the published outcome priority."""
+        return aggregate(self.all)
+
+
+class _StepReduction:
+    """Accumulate completeness, validity and outcomes for one selected plan."""
+
+    def __init__(self, planned_steps: list[Fact], events: list[Fact], business: str) -> None:
+        self.events = _EventIndex(events)
+        self.selected_cleanup = _cleanup_phase(business)
+        self.steps = {
+            s["id"]: s
+            for s in planned_steps
+            if not s.get("phase", "").startswith("CLEANUP_") or s["phase"] == self.selected_cleanup
+        }
+        self.valid = (
+            len({s["id"] for s in planned_steps})
+            == len(planned_steps)
+            == len({s["order"] for s in planned_steps})
+        )
+        self.complete = bool(self.steps)
+        self.outcomes = _Outcomes(business)
+        self.blocked_observers: list[dict[str, str]] = []
+
+    def _observe(self, outcome: str, step: dict[str, Any]) -> None:
+        self.outcomes.observe(outcome, cleanup=step.get("phase") == self.selected_cleanup)
+
+    def _ancestor(self, parent: str, child: str) -> bool:
         seen = set()
-        while child in steps and child not in seen:
+        while child in self.steps and child not in seen:
             seen.add(child)
-            child = steps[child].get("parentId", "")
+            child = self.steps[child].get("parentId", "")
             if child == parent:
                 return True
         return False
 
-    def rank(step: dict[str, Any], assertion: dict[str, Any]) -> tuple[int, int]:
-        return STAGES[assertion["stage"]], step["assertions"].index(assertion)
-
-    def block_assertion(fact: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    def _block_assertion(
+        self, fact: dict[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
         payload = fact["payload"]
-        blocker = steps.get(payload.get("blockedByStepId"))
+        blocker = self.steps.get(payload.get("blockedByStepId"))
         if not blocker:
             return None
         aid = payload.get("blockedByAssertionId")
         expected = next((a for a in blocker["assertions"] if a["id"] == aid), None)
-        actual = assertions.get((blocker["id"], aid))
+        actual = self.events.assertions.get((blocker["id"], aid))
+        if not expected or not actual or expected["severity"] != actual["payload"]["severity"]:
+            return None
         if (
-            expected
-            and actual
-            and expected["severity"] == actual["payload"]["severity"]
-            and (
-                (expected.get("datasetExpected") is True and actual["payload"]["status"] == "ERROR")
-                or (expected["severity"] == "BLOCK" and actual["payload"]["status"] == "FAILED")
-            )
-            and before(actual, fact)
-        ):
+            (expected.get("datasetExpected") is True and actual["payload"]["status"] == "ERROR")
+            or (expected["severity"] == "BLOCK" and actual["payload"]["status"] == "FAILED")
+        ) and self.events.before(actual, fact):
             return blocker, expected
         return None
 
-    def skipped(
-        step: dict[str, Any], fact: dict[str, Any], assertion: dict[str, Any] | None = None
+    def _skipped(
+        self, step: dict[str, Any], fact: dict[str, Any], assertion: dict[str, Any] | None = None
     ) -> bool:
         payload = fact["payload"]
-        blocker = steps.get(payload.get("blockedByStepId"))
+        blocker = self.steps.get(payload.get("blockedByStepId"))
         if not blocker or blocker["order"] > step["order"]:
             return False
         prepare_blocks_main = blocker.get("phase") == "PREPARE" and not step.get("phase")
         if blocker.get("phase") != step.get("phase") and not prepare_blocks_main:
             return False
         if payload.get("blockedByAssertionId"):
-            cause = block_assertion(fact)
+            cause = self._block_assertion(fact)
             if not cause:
                 return False
             _, expected = cause
             if blocker["id"] == step["id"]:
-                return assertion is not None and rank(blocker, expected) < rank(step, assertion)
-            if ancestor(blocker["id"], step["id"]):
+                return assertion is not None and _rank(blocker, expected) < _rank(step, assertion)
+            if self._ancestor(blocker["id"], step["id"]):
                 return bool(expected["stage"] == "BEFORE")
         # A cross-step blocker must come from a finished sibling step that required stopping; its
         # exit affects only subsequent steps in the current invocation and their descendants.
         scope = blocker.get("parentId")
-        actual = finished.get(blocker["id"])
+        actual = self.events.finished.get(blocker["id"])
         return bool(
             blocker["order"] < step["order"]
-            and not ancestor(blocker["id"], step["id"])
-            and (scope is None or ancestor(scope, step["id"]))
+            and not self._ancestor(blocker["id"], step["id"])
+            and (scope is None or self._ancestor(scope, step["id"]))
             and (blocker["failurePolicy"] != "CONTINUE" or prepare_blocks_main)
             and actual
             and actual["payload"]["status"] in {"FAILED", "ERROR"}
-            and before(actual, fact)
+            and self.events.before(actual, fact)
         )
 
-    for sid, step in steps.items():
-        required = (
-            not (cancel_requested and business == "CANCELLED")
-            or step.get("phase") == selected_cleanup
-        )
-        parent = steps.get(step.get("parentId"))
+    def check_step(self, step: Fact, required: bool) -> None:
+        """Validate a selected step and consume the assertion and observer results."""
+        sid = step["id"]
+        parent = self.steps.get(step.get("parentId"))
         if step.get("parentId"):
-            valid &= (
+            self.valid &= (
                 parent is not None
                 and parent["order"] < step["order"]
                 and parent.get("phase") == step.get("phase")
             )
-        valid &= len({a["id"] for a in step["assertions"]}) == len(step["assertions"])
-        fact = finished.get(sid)
+        self.valid &= len({a["id"] for a in step["assertions"]}) == len(step["assertions"])
+        fact = self.events.finished.get(sid)
         if not fact:
-            complete &= not required
-            continue
+            self.complete &= not required
+            return
         status = fact["payload"]["status"]
-        observe(status, step)
+        self._observe(status, step)
         if status == "SKIPPED":
-            valid &= skipped(step, fact)
-            valid &= sid not in starts and not any(k[0] == sid for k in [*assertions, *observers])
-            continue
-        start = starts.get(sid)
-        valid &= start is not None and before(start, fact)
+            self.valid &= self._skipped(step, fact)
+            self.valid &= sid not in self.events.starts and not any(
+                k[0] == sid for k in [*self.events.assertions, *self.events.observers]
+            )
+            return
+        start = self.events.starts.get(sid)
+        self.valid &= start is not None and self.events.before(start, fact)
         if parent:
-            ps, pe = starts.get(parent["id"]), finished.get(parent["id"])
-            valid &= (
+            ps, pe = self.events.starts.get(parent["id"]), self.events.finished.get(parent["id"])
+            self.valid &= (
                 ps is not None
                 and pe is not None
                 and start is not None
-                and before(ps, start)
-                and before(fact, pe)
+                and self.events.before(ps, start)
+                and self.events.before(fact, pe)
             )
+        self._check_assertions(step, fact, required)
+        self._check_observers(step, fact, required)
+
+    def _check_assertions(self, step: Fact, fact: Fact, required: bool) -> None:
+        sid = step["id"]
+        start = self.events.starts.get(sid)
+        status = fact["payload"]["status"]
         seen_assertions: list[tuple[tuple[int, int], int]] = []
         for assertion in step["assertions"]:
-            actual = assertions.get((sid, assertion["id"]))
+            actual = self.events.assertions.get((sid, assertion["id"]))
             if not actual:
-                complete &= not required
+                self.complete &= not required
                 continue
-            valid &= actual["payload"]["severity"] == assertion["severity"]
-            valid &= start is not None and before(start, actual) and before(actual, fact)
-            seen_assertions.append((rank(step, assertion), positions[id(actual)]))
+            self.valid &= actual["payload"]["severity"] == assertion["severity"]
+            self.valid &= self.events.between(start, actual, fact)
+            seen_assertions.append((_rank(step, assertion), self.events.positions[id(actual)]))
             if actual["payload"]["status"] == "SKIPPED":
-                valid &= skipped(step, actual, assertion)
+                self.valid &= self._skipped(step, actual, assertion)
             elif actual["payload"]["status"] == "ERROR":
-                observe("ERROR", step)
-                valid &= assertion.get("datasetExpected") is True and status == "ERROR"
+                self._observe("ERROR", step)
+                self.valid &= assertion.get("datasetExpected") is True and status == "ERROR"
             elif actual["payload"]["status"] == "FAILED" and assertion["severity"] != "WARN":
-                observe("FAILED", step)
-            # For an actually executed parent assertion, BEFORE must precede the started direct
-            # child steps, while AFTER and other phases must wait for child completion. When a
-            # child-completion event is required but missing, the timing is invalid.
+                self._observe("FAILED", step)
             if actual["payload"]["status"] != "SKIPPED":
-                for child in steps.values():
-                    if child.get("parentId") != sid or child["id"] not in starts:
-                        continue
-                    boundary = (
-                        starts[child["id"]]
-                        if assertion["stage"] == "BEFORE"
-                        else finished.get(child["id"])
-                    )
-                    valid &= boundary is not None and (
-                        before(actual, boundary)
-                        if assertion["stage"] == "BEFORE"
-                        else before(boundary, actual)
-                    )
+                self._check_children(sid, assertion, actual)
         ordered = [pos for _, pos in sorted(seen_assertions)]
-        valid &= ordered == sorted(ordered)
-        cause = block_assertion(fact)
+        self.valid &= ordered == sorted(ordered)
+
+    def _check_children(self, sid: str, assertion: Fact, actual: Fact) -> None:
+        # For an actually executed parent assertion, BEFORE must precede the started direct
+        # child steps, while AFTER and other phases must wait for child completion. When a
+        # child-completion event is required but missing, the timing is invalid.
+        for child in self.steps.values():
+            if child.get("parentId") != sid or child["id"] not in self.events.starts:
+                continue
+            boundary = (
+                self.events.starts[child["id"]]
+                if assertion["stage"] == "BEFORE"
+                else self.events.finished.get(child["id"])
+            )
+            self.valid &= boundary is not None and (
+                self.events.before(actual, boundary)
+                if assertion["stage"] == "BEFORE"
+                else self.events.before(boundary, actual)
+            )
+
+    def _check_observers(self, step: Fact, fact: Fact, required: bool) -> None:
+        sid = step["id"]
+        start = self.events.starts.get(sid)
+        status = fact["payload"]["status"]
+        cause = self._block_assertion(fact)
         observer_block = bool(
             status in {"FAILED", "ERROR"}
             and cause
@@ -255,19 +290,19 @@ def reduce_test(
             and cause[1]["stage"] != "FINALIZE"
         )
         for observer in step["observers"]:
-            actual = observers.get((sid, observer))
+            actual = self.events.observers.get((sid, observer))
             if actual:
-                valid &= start is not None and before(start, actual) and before(actual, fact)
+                self.valid &= self.events.between(start, actual, fact)
                 for assertion in step["assertions"]:
-                    terminal = assertions.get((sid, assertion["id"]))
+                    terminal = self.events.assertions.get((sid, assertion["id"]))
                     if (
                         assertion["stage"] == "FINALIZE"
                         and terminal
                         and terminal["payload"]["status"] != "SKIPPED"
                     ):
-                        valid &= before(actual, terminal)
+                        self.valid &= self.events.before(actual, terminal)
             elif observer_block:
-                blocked_observers.append(
+                self.blocked_observers.append(
                     {
                         "stepId": sid,
                         "observerId": observer,
@@ -276,60 +311,104 @@ def reduce_test(
                     }
                 )
             else:
-                complete &= not required
+                self.complete &= not required
 
-    # Adjacent steps under the same parent compare in plan order, including at the top level.
-    # Actually executed child steps must fall strictly within the parent. When comparing adjacent
-    # steps, use the right side's start as the bound, or its finish when the start event is missing.
-    for parent_id in {s.get("parentId") for s in steps.values()}:
-        siblings = sorted(
-            (s for s in steps.values() if s.get("parentId") == parent_id), key=lambda s: s["order"]
-        )
-        for left, right in zip(siblings, siblings[1:]):
-            previous_end, next_start = (
-                finished.get(left["id"]),
-                starts.get(right["id"], finished.get(right["id"])),
+    def check_order_and_keys(self, events: list[Fact]) -> None:
+        """Check sibling order, duplicate events and references outside the plan."""
+        # Adjacent steps under the same parent compare in plan order, including at the top level.
+        # Actually executed child steps must fall strictly within the parent. When comparing adjacent
+        # steps, use the right side's start as the bound, or its finish when the start event is missing.
+        for parent_id in {s.get("parentId") for s in self.steps.values()}:
+            siblings = sorted(
+                (s for s in self.steps.values() if s.get("parentId") == parent_id),
+                key=lambda s: s["order"],
             )
-            if previous_end and next_start:
-                valid &= before(previous_end, next_start)
-    checks: list[tuple[set[Any], str, set[Any]]] = [
-        (set(starts), "STEP_STARTED", set(steps)),
-        (set(finished), "STEP_FINISHED", set(steps)),
-        (
-            set(assertions),
-            "ASSERTION_RESULT",
-            {(sid, a["id"]) for sid, s in steps.items() for a in s["assertions"]},
-        ),
-        (
-            set(observers),
-            "OBSERVER_RESULT",
-            {(sid, o) for sid, s in steps.items() for o in s["observers"]},
-        ),
-    ]
-    for keys, kind, allowed in checks:
-        valid &= len(keys) == sum(e["type"] == kind for e in events) and keys <= allowed
+            for left, right in zip(siblings, siblings[1:]):
+                previous_end, next_start = (
+                    self.events.finished.get(left["id"]),
+                    self.events.starts.get(right["id"], self.events.finished.get(right["id"])),
+                )
+                if previous_end and next_start:
+                    self.valid &= self.events.before(previous_end, next_start)
+        checks: list[tuple[set[Any], str, set[Any]]] = [
+            (set(self.events.starts), "STEP_STARTED", set(self.steps)),
+            (set(self.events.finished), "STEP_FINISHED", set(self.steps)),
+            (
+                set(self.events.assertions),
+                "ASSERTION_RESULT",
+                {(sid, a["id"]) for sid, s in self.steps.items() for a in s["assertions"]},
+            ),
+            (
+                set(self.events.observers),
+                "OBSERVER_RESULT",
+                {(sid, o) for sid, s in self.steps.items() for o in s["observers"]},
+            ),
+        ]
+        for keys, kind, allowed in checks:
+            self.valid &= len(keys) == sum(e["type"] == kind for e in events) and keys <= allowed
+
+
+def reduce_test(
+    plan: dict[str, Any],
+    events: list[dict[str, Any]],
+    manifest: dict[str, Any],
+    *,
+    evidence_complete: bool,
+    cancel_requested: bool = False,
+) -> dict[str, Any]:
+    """Merge execution facts in step and assertion occurrence order.
+
+    Blocking points are preserved and redundant pass records omitted.
+    """
+    business = manifest["businessOutcome"]
+    planned_steps = plan["steps"]
+    cleanup = manifest["cleanupStatus"]
+    reduction = _StepReduction(planned_steps, events, business)
+    lifecycle, cleanup_error, attempt_ends = _lifecycle(events, cleanup)
+    if any(step.get("phase") == reduction.selected_cleanup for step in reduction.steps.values()):
+        reduction.valid &= cleanup != "NOT_REQUIRED"
+    for step in reduction.steps.values():
+        required = (
+            not (cancel_requested and business == "CANCELLED")
+            or step.get("phase") == reduction.selected_cleanup
+        )
+        reduction.check_step(step, required)
+    reduction.check_order_and_keys(events)
+    reduction.complete &= evidence_complete and lifecycle
     if business != "CANCELLED" and any(step.get("phase") for step in planned_steps):
-        valid &= _cleanup_phase(aggregate(business_outcomes)) == selected_cleanup
-    outcomes.append(business)
+        reduction.valid &= (
+            _cleanup_phase(aggregate(reduction.outcomes.business)) == reduction.selected_cleanup
+        )
+    return _terminal_result(
+        reduction, manifest, [events[index]["payload"] for index in attempt_ends], cleanup_error
+    )
+
+
+def _terminal_result(
+    reduction: _StepReduction, manifest: Fact, terminals: list[Fact], cleanup_error: str
+) -> Fact:
+    business, cleanup = manifest["businessOutcome"], manifest["cleanupStatus"]
+    reduction.outcomes.all.append(business)
     if cleanup == "FAILED":
-        outcomes.append("ERROR")
+        reduction.outcomes.all.append("ERROR")
     if cleanup == "PENDING":
-        outcomes.append("INCOMPLETE")
-    reported = aggregate(outcomes)
-    for index in attempt_ends:
-        terminal = events[index]["payload"]
-        valid &= terminal["outcome"] == reported and terminal["cleanupStatus"] == cleanup
-        outcomes.append(terminal["outcome"])
-    complete &= valid
-    if not complete:
-        outcomes.append("INCOMPLETE")
+        reduction.outcomes.all.append("INCOMPLETE")
+    reported = reduction.outcomes.aggregate()
+    for terminal in terminals:
+        reduction.valid &= terminal["outcome"] == reported and terminal["cleanupStatus"] == cleanup
+        reduction.outcomes.all.append(terminal["outcome"])
+    reduction.complete &= reduction.valid
+    if not reduction.complete:
+        reduction.outcomes.all.append("INCOMPLETE")
     return {
-        "outcome": aggregate(outcomes),
+        "outcome": reduction.outcomes.aggregate(),
         "business": business,
         "cleanup": cleanup,
-        "evidence": "COMPLETE" if complete else "INCOMPLETE",
-        "stepOutcomes": outcomes,
-        **({"blockedObservers": blocked_observers} if blocked_observers else {}),
+        "evidence": "COMPLETE" if reduction.complete else "INCOMPLETE",
+        "stepOutcomes": reduction.outcomes.all,
+        **(
+            {"blockedObservers": reduction.blocked_observers} if reduction.blocked_observers else {}
+        ),
         **({"errorCode": cleanup_error} if cleanup == "FAILED" else {}),
     }
 

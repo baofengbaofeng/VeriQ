@@ -33,4 +33,5 @@ class SampleWorkspaceExample(NativeAPIView):
 
 
 def example_views() -> dict[tuple[str, str], Callable[..., Response]]:
+    """Register the sample workspace example read handler."""
     return {("sample-workspace-example", "GET"): SampleWorkspaceExample.as_view()}

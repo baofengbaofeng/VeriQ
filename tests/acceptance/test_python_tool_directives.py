@@ -9,7 +9,6 @@ Synthetic expressions provide clear token and host boundaries, and synthetic mod
 import ast
 from collections.abc import Mapping
 from importlib import metadata
-import json
 import os
 import pathlib
 import re
@@ -61,22 +60,7 @@ def test_inline_tool_marker_keeps_code(
     """
     comment_audit_support.write_source(repository, "sample.py", f"value = call(1)  {marker}\n")
     output = tmp_path / "audit.json"
-    result = comment_audit_support.run_audit_cli(repository, output, tmp_path)
-    assert result.returncode == 1
-    assert result.stderr == ""
-    report = json.loads(output.read_text(encoding="utf-8"))
-    assert set(report) == {
-        "method",
-        "generatedExclusions",
-        "requiresHumanQualityReview",
-        "ratio",
-        "observedRatio",
-        "coverageComplete",
-        "unsupportedPaths",
-        "passed",
-        "files",
-        "violations",
-    }
+    report = comment_audit_support.failed_ratio_report(repository, output, tmp_path)
     assert report["requiresHumanQualityReview"] is True
     _assert_counts(report, 0, 1)
 

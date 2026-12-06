@@ -122,6 +122,124 @@ def publish(
     return str(version["id"])
 
 
+def _create_credentials(api: Platform, base: str, state_path: Path, state: dict[str, Any]) -> None:
+    if "adapter" not in state:
+        adapter = api.request(
+            "POST",
+            base + "/auth-adapters",
+            {
+                "configuration": {
+                    "kind": "HTTP_BEARER",
+                    "identityPath": "/me",
+                    "identityPointer": "/id",
+                }
+            },
+        )
+        state["adapter"] = adapter["versionId"]
+        save_state(state_path, state)
+    for key, secret_ref, identity, variable in [
+        ("business", "demo_business", "editor", "VERIQ_DEMO_BUSINESS_TOKEN"),
+        ("fixture-secret", "demo_fixture", "fixture-service", "VERIQ_DEMO_FIXTURE_TOKEN"),
+    ]:
+        if key not in state:
+            token = os.environ.get(variable)
+            if not token or len(token) < 24:
+                raise RuntimeError(f"Provide {variable} through the secret environment")
+            result = api.request(
+                "POST",
+                base + "/credentials",
+                {
+                    "secretRef": secret_ref,
+                    "value": {"token": token},
+                    "allowedIdentityIds": [identity],
+                },
+            )
+            state[key] = result["versionId"]
+            save_state(state_path, state)
+
+
+def _configure_environment(document: dict[str, Any], args: argparse.Namespace) -> None:
+    origin = args.demo_url.rstrip("/")
+    document.update(
+        baseURL=origin,
+        apiBaseURL=origin,
+        fixtureBaseURL=origin,
+        allowedOrigins=[origin],
+        buildSha=args.build_sha,
+        locale=args.locale,
+        timezone=args.timezone,
+    )
+
+
+def _publish_sample_assets(
+    api: Platform,
+    base: str,
+    args: argparse.Namespace,
+    state: dict[str, Any],
+    package: dict[str, Any],
+) -> None:
+    manifest = package["manifest"]
+    aliases = manifest["versionAliases"]
+    resolved = {aliases[key]: state[key] for key in ["adapter", "business", "fixture-secret"]}
+    resources = {(item["kind"], item["key"]): item for item in api.items(base + "/resources")}
+    for key in manifest["order"]:
+        content = replace_ids(package["assets"][key], resolved)
+        if key == "environment":
+            _configure_environment(content["document"], args)
+        resource_key = "demo-" + key
+        resource = resources.get((content["kind"], resource_key))
+        if resource is None:
+            resource = api.request(
+                "POST",
+                base + "/resources",
+                {
+                    "kind": content["kind"],
+                    "key": resource_key,
+                    "name": "Demo " + key,
+                    "content": content,
+                },
+            )
+        version = publish(api, base, resource, content, args.validation_timeout)
+        resolved[aliases[key]] = version
+        state.setdefault("versions", {})[key] = version
+        save_state(args.state, state)
+
+
+def _resolve_plan(
+    api: Platform, base: str, args: argparse.Namespace, state: dict[str, Any]
+) -> None:
+    plan_content = {
+        "name": "Demo employee smoke",
+        "suiteVersionId": state["versions"]["suite"],
+        "environmentVersionId": state["versions"]["environment"],
+        "browsers": ["chromium"],
+        "runtimeIds": [args.runtime_id],
+        "overlapPolicy": "QUEUE",
+        "maxCaseRetries": 0,
+        "roleKeys": ["editor"],
+        "variables": {},
+    }
+    if "planId" not in state:
+        candidates = [
+            plan
+            for plan in api.items(base + "/execution-plans")
+            if all(plan.get(k) == v for k, v in plan_content.items())
+        ]
+        plan = (
+            candidates[0]
+            if candidates
+            else api.request("POST", base + "/execution-plans", plan_content)
+        )
+        state["planId"] = plan["id"]
+        save_state(args.state, state)
+    else:
+        plan = api.request("GET", base + "/execution-plans/" + state["planId"])
+        if plan.get("archived") or any(
+            plan.get(key) != value for key, value in plan_content.items()
+        ):
+            raise RuntimeError("Existing plan changed; inspect it instead of overwriting edits")
+
+
 def import_workspace(api: Platform, args: argparse.Namespace, state: dict[str, Any]) -> None:
     """Import the seven asset kinds and the HTTP execution plan according to the real dependency graph; auth adapters.
 
@@ -173,104 +291,9 @@ def import_workspace(api: Platform, args: argparse.Namespace, state: dict[str, A
         return
     if not args.runtime_id:
         raise RuntimeError("Provide --runtime-id after registering and authorizing a Runtime")
-    if "adapter" not in state:
-        adapter = api.request(
-            "POST",
-            base + "/auth-adapters",
-            {
-                "configuration": {
-                    "kind": "HTTP_BEARER",
-                    "identityPath": "/me",
-                    "identityPointer": "/id",
-                }
-            },
-        )
-        state["adapter"] = adapter["versionId"]
-        save_state(args.state, state)
-    for key, secret_ref, identity, variable in [
-        ("business", "demo_business", "editor", "VERIQ_DEMO_BUSINESS_TOKEN"),
-        ("fixture-secret", "demo_fixture", "fixture-service", "VERIQ_DEMO_FIXTURE_TOKEN"),
-    ]:
-        if key not in state:
-            token = os.environ.get(variable)
-            if not token or len(token) < 24:
-                raise RuntimeError(f"Provide {variable} through the secret environment")
-            result = api.request(
-                "POST",
-                base + "/credentials",
-                {
-                    "secretRef": secret_ref,
-                    "value": {"token": token},
-                    "allowedIdentityIds": [identity],
-                },
-            )
-            state[key] = result["versionId"]
-            save_state(args.state, state)
-    manifest = package["manifest"]
-    aliases = manifest["versionAliases"]
-    resolved = {aliases[key]: state[key] for key in ["adapter", "business", "fixture-secret"]}
-    resources = {(item["kind"], item["key"]): item for item in api.items(base + "/resources")}
-    for key in manifest["order"]:
-        content = replace_ids(package["assets"][key], resolved)
-        if key == "environment":
-            origin = args.demo_url.rstrip("/")
-            document = content["document"]
-            document.update(
-                baseURL=origin,
-                apiBaseURL=origin,
-                fixtureBaseURL=origin,
-                allowedOrigins=[origin],
-                buildSha=args.build_sha,
-                locale=args.locale,
-                timezone=args.timezone,
-            )
-        resource_key = "demo-" + key
-        resource = resources.get((content["kind"], resource_key))
-        if resource is None:
-            resource = api.request(
-                "POST",
-                base + "/resources",
-                {
-                    "kind": content["kind"],
-                    "key": resource_key,
-                    "name": "Demo " + key,
-                    "content": content,
-                },
-            )
-        version = publish(api, base, resource, content, args.validation_timeout)
-        resolved[aliases[key]] = version
-        state.setdefault("versions", {})[key] = version
-        save_state(args.state, state)
-    plan_content = {
-        "name": "Demo employee smoke",
-        "suiteVersionId": state["versions"]["suite"],
-        "environmentVersionId": state["versions"]["environment"],
-        "browsers": ["chromium"],
-        "runtimeIds": [args.runtime_id],
-        "overlapPolicy": "QUEUE",
-        "maxCaseRetries": 0,
-        "roleKeys": ["editor"],
-        "variables": {},
-    }
-    if "planId" not in state:
-        candidates = [
-            plan
-            for plan in api.items(base + "/execution-plans")
-            if all(plan.get(k) == v for k, v in plan_content.items())
-        ]
-        plan = (
-            candidates[0]
-            if candidates
-            else api.request("POST", base + "/execution-plans", plan_content)
-        )
-        state["planId"] = plan["id"]
-        save_state(args.state, state)
-    else:
-        plan = api.request("GET", base + "/execution-plans/" + state["planId"])
-        if plan.get("archived") or any(
-            plan.get(key) != value for key, value in plan_content.items()
-        ):
-            raise RuntimeError("Existing plan changed; inspect it instead of overwriting edits")
+    _create_credentials(api, base, args.state, state)
+    _publish_sample_assets(api, base, args, state, package)
+    _resolve_plan(api, base, args, state)
     print(f"Published sample Workspace: {state['workspaceId']}")
     print(f"HTTP execution plan: {state['planId']}")
     print("No Run was triggered; use the plan UI or the scoped CI client")

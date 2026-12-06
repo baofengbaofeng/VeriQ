@@ -7,12 +7,29 @@ each other.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-
+from uuid import uuid4
 
 
 if TYPE_CHECKING:
     from srv.execution.models import JobRow
     from srv.resources.models import ValidationReceiptRow
+
+
+def validation_receipt_fields(
+    job: JobRow, snapshot: dict[str, Any], bundle_hash: str
+) -> dict[str, Any]:
+    """Bind a managed compiler receipt to the same workspace, resource revision, and frozen input."""
+    target = snapshot["validationTarget"]
+    return {
+        "business_id": str(uuid4()),
+        "workspace_id": job.workspace_id,
+        "resource_id": target["resourceId"],
+        "job_id": job.business_id,
+        "revision": target["revision"],
+        "source_hash": snapshot["sourceHash"],
+        "engine_version": snapshot["engineVersion"],
+        "compiled_bundle_sha256": bundle_hash,
+    }
 
 
 def validation_business_id(row: JobRow | ValidationReceiptRow) -> str:
@@ -23,9 +40,7 @@ def validation_business_id(row: JobRow | ValidationReceiptRow) -> str:
     return identifier
 
 
-def validation_origin_matches(
-    job: JobRow, receipt: ValidationReceiptRow
-) -> bool:
+def validation_origin_matches(job: JobRow, receipt: ValidationReceiptRow) -> bool:
     """Check the completion receipt by workspace, resource, and job.
 
     Mutually exclusive fields distinguish the server compilation ID from the historical device attempt
@@ -63,8 +78,6 @@ def validation_origin_matches(
         and receipt.attempt_id is not None
         and job.active_attempt_id == receipt.attempt_id
     )
-
-
 
 
 def compilation_identity_fields(

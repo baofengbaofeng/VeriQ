@@ -18,7 +18,7 @@ class PublishedRow(models.Model):
     # return type.
     objects: ClassVar[models.Manager[Self]]
 
-    class Meta:
+    class Meta:  # pylint: disable=too-few-public-methods
         """Declare the abstract base shared by all control-plane mappings.
 
         Keep the database-generated auto-increment primary key and leave the physical table structure to release
@@ -38,7 +38,7 @@ class AttributedRow(PublishedRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=64)
     updated_by: models.CharField[str, str] = models.CharField(max_length=64)
 
-    class Meta(PublishedRow.Meta):
+    class Meta(PublishedRow.Meta):  # pylint: disable=too-few-public-methods
         """Let concrete business projections inherit the creator and updater columns.
 
         Preserving the unmanaged base configuration; the abstract mapping itself registers no additional table.
@@ -55,7 +55,7 @@ class WorkspaceMetricRow(PublishedRow):
 
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
 
-    class Meta(PublishedRow.Meta):
+    class Meta(PublishedRow.Meta):  # pylint: disable=too-few-public-methods
         """Let current tables with a workspace dimension share the statistics filter field.
 
         Concrete models each declare their table name and inherit the unmanaged mapping.

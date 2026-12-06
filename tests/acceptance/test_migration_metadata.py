@@ -8,6 +8,8 @@ from pathlib import Path
 from django.db.migrations.loader import MigrationLoader
 
 from srv.config.django_setup import setup_django
+from srv.migrations.release_manifest import RELEASE_HISTORY
+from srv.persistence.schema_integrity import packaged_heads
 from tests.acceptance import comment_audit_support
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -16,23 +18,23 @@ _BASELINE = ("veriq_schema", "0001_initial")
 repository_fixture = comment_audit_support.repository_fixture
 
 
-def test_django_baseline_is_the_packaged_head_without_database_access() -> None:
+def test_django_baseline_reaches_the_packaged_head_without_database_access() -> None:
     """Load the offline version graph through actual app registration.
 
-    This ensures the sole installation baseline is also the official version read by readiness and migrations.
+    Check that the initial installation and all additive migrations reach the release head used by readiness.
     """
     setup_django()
-    from srv.persistence.schema_integrity import packaged_heads
 
+    history = list(RELEASE_HISTORY)
     loader = MigrationLoader(None)
     assert loader.graph.root_nodes(_BASELINE[0]) == [_BASELINE]
-    assert loader.graph.leaf_nodes(_BASELINE[0]) == [_BASELINE]
-    assert loader.graph.forwards_plan(_BASELINE) == [_BASELINE]
+    assert loader.graph.leaf_nodes(_BASELINE[0]) == [history[-1]]
+    assert loader.graph.forwards_plan(history[-1]) == history
     migration = loader.disk_migrations[_BASELINE]
     assert migration.initial is True
     assert migration.atomic is False
     assert migration.operations
-    assert packaged_heads() == (".".join(_BASELINE),)
+    assert packaged_heads() == (".".join(history[-1]),)
 
 
 def test_migration_source_passes_prose_audit(repository: Path) -> None:

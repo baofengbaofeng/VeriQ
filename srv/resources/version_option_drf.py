@@ -66,8 +66,7 @@ class _VersionOptionDetail(NativeAPIView):
                     version.resource_id,
                     version.kind,
                     version.version_no,
-                    version.resource.name,
-                    version.resource.key,
+                    (version.resource.name, version.resource.key),
                 ),
                 "content": version.document_json,
             }

@@ -211,6 +211,7 @@ class AuditCollection(NativeAPIView):
     """
 
     def get(self, request: Request, workspace_id: str | None = None) -> Response:
+        """Page through audit events visible in the requested installation or workspace scope."""
         args = DjangoQueryArguments(request.query_params)
         workspace_id, security_detail = _audit_scope(request, args, workspace_id)
         filters = AuditFilters.read(args)
@@ -225,6 +226,7 @@ class AuditOptions(NativeAPIView):
     """Search distinct filter values under the same audit visibility as the list."""
 
     def get(self, request: Request, workspace_id: str | None = None) -> Response:
+        """Return filter options from the same authorization scope as the audit list."""
         args = DjangoQueryArguments(request.query_params)
         scope, security_detail = _audit_scope(request, args, workspace_id)
         alias = native_state(request).alias
@@ -274,22 +276,31 @@ class _UiBatch(_DesktopBatch):
     accountId = serializers.CharField(trim_whitespace=False)
 
 
-def _append_events(request: Request, events: list[dict[str, Any]], source: str) -> list[str]:
-    state = native_state(request)
-    employee = native_employee(request).business_id
-    ids = client_event_record_ids(events, source, employee)
-    query = AuditRow.objects.using(state.alias)
-    existing = {record.business_id: record for record in query.filter(business_id__in=ids.values())}
+def _visible_event_workspaces(
+    request: Request, events: list[dict[str, Any]], source: str
+) -> set[str]:
+    """Resolve workspace names in this event batch through the employee's current VIEW grants."""
     requested = (
         {event["workspaceId"].lower() for event in events if "workspaceId" in event}
         if source == "ui"
         else set()
     )
-    visible = {
+    return {
         workspace.business_id
         for workspace in workspace_memberships(request).filter(business_id__in=requested)
         if Permission.VIEW in RolePolicy.load(workspace.role_policy).grants(workspace.member_role)
     }
+
+
+def _append_events(request: Request, events: list[dict[str, Any]], source: str) -> list[str]:
+    state = native_state(request)
+    employee = native_employee(request).business_id
+    ids = client_event_record_ids(events, source, employee)
+    existing = {
+        record.business_id: record
+        for record in AuditRow.objects.using(state.alias).filter(business_id__in=ids.values())
+    }
+    visible = _visible_event_workspaces(request, events, source)
     latest = now() + timedelta(minutes=5)
     new_rows = []
     for record_id, raw in zip(ids.values(), events, strict=True):
@@ -319,7 +330,7 @@ def _append_events(request: Request, events: list[dict[str, Any]], source: str) 
                 updated_by=state.actor,
             )
         )
-    query.bulk_create(new_rows)
+    AuditRow.objects.using(state.alias).bulk_create(new_rows)
     return list(ids)
 
 
@@ -332,6 +343,7 @@ class DesktopAuditIngest(NativeAPIView):
         super().perform_authentication(request)
 
     def post(self, request: Request) -> Response:
+        """Validate the desktop event batch and record it under the current employee."""
         body = self.body(request, "DesktopAuditBatch", _DesktopBatch)
         return Response({"accepted": _append_events(request, body["events"], "desktop")})
 
@@ -343,6 +355,7 @@ class UiAuditIngest(NativeAPIView):
     """
 
     def post(self, request: Request) -> Response:
+        """Validate an employee UI event batch and record the admitted operation identifiers."""
         body = self.body(request, "UiAuditBatch", _UiBatch)
         if body["accountId"].lower() != native_employee(request).business_id:
             raise Problem(409, "AUDIT_ACCOUNT_CHANGED", "Audit batch belongs to another account")
@@ -350,6 +363,7 @@ class UiAuditIngest(NativeAPIView):
 
 
 def audit_views() -> dict[tuple[str, str], Callable[..., Response]]:
+    """Register audit queries and audit ingestion handlers by action and HTTP method."""
     return {
         ("admin-audit", "GET"): AuditCollection.as_view(),
         ("admin-audit-options", "GET"): AuditOptions.as_view(),

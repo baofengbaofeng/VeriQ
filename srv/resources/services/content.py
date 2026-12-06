@@ -7,6 +7,7 @@ offset.
 """
 
 from typing import Any
+
 from srv.core.contracts import validate_schema
 from srv.core.problem import Problem
 
@@ -21,8 +22,7 @@ def upload_metadata(data: dict[str, Any], *, protected: bool) -> dict[str, Any]:
     General file limits are checked at the same time.
     """
     if protected and (
-        data["kind"] != "MANIFEST"
-        or data["filename"] != "completion.json"
+        (data["kind"], data["filename"]) != ("MANIFEST", "completion.json")
         or data["contentType"] not in {"application/octet-stream", "application/json"}
         or data["sensitivity"] != "REDACTED"
         or data["sizeBytes"] > 65536

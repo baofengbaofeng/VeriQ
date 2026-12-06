@@ -16,6 +16,7 @@ from srv.accounts.models import EmployeeRow
 from srv.agent.models import AgentHistoryTurnRow, AgentSessionRow
 from srv.agent.services.agent_proposals_orm import (
     editable_resource,
+    writable_resource,
     load_run,
     repeat_selection,
     require_permission,
@@ -34,7 +35,7 @@ from srv.agent.services.agent_sessions import (
     MCP_CONFIRMATION_SOURCE,
     receipt_dto,
 )
-from srv.agent.services.agent_task_commands import create_follow_task
+from srv.agent.services.agent_task_commands import FollowRequest, create_follow_task
 from srv.config.settings import Settings
 from srv.core.problem import Problem
 from srv.core.validation import validate_api
@@ -52,7 +53,7 @@ from srv.execution.services.selection_orm import check_published_selection
 from srv.notifications.notification_write_orm import record_agent_reply
 from srv.persistence.db import Database
 from srv.persistence.django_orm import database_utc
-from srv.resources.models import ValidationReceiptRow
+from srv.resources.models import ResourceDraftRow, ResourceRow, ValidationReceiptRow
 from srv.resources.services.draft_commands_orm import create_resource_draft, save_resource_draft
 from srv.resources.services.publication_orm import (
     publish_verified_resource,
@@ -68,6 +69,8 @@ from srv.workspaces.models import WorkspaceRow
 
 
 @dataclass(frozen=True)
+# The confirmation transaction carries the authenticated caller, database and post-commit notification callback.
+# pylint: disable-next=too-many-instance-attributes
 class AgentConfirmation:
     """The caller already holds the installation lock and revalidated the current employee's session.
 
@@ -152,13 +155,12 @@ class AgentConfirmation:
             )
         kind = action["type"]
         if kind in RESOURCE_LIFECYCLE_ACTIONS:
-            editable_resource(
+            writable_resource(
                 self.alias,
                 self.workspace,
                 self.employee,
                 action["resourceId"],
                 _permission(kind),
-                active=False,
             )
         else:
             permission = (
@@ -257,41 +259,7 @@ class AgentConfirmation:
         employee = self.employee.business_id
         draft = get_workspace_draft(self.alias, workspace, identifier)
         if kind == "VALIDATE_RESOURCE":
-            require_draft_revision(draft, revision)
-            target = SnapshotTarget(
-                workspace, identifier, resource.kind, draft.revision, draft.document_json
-            )
-            snapshot = freeze_validation_draft(self.alias, self.settings, employee, target)
-            if snapshot["sourceHash"] != action["sourceHash"]:
-                raise Problem(
-                    409,
-                    "STALE_SOURCE_HASH",
-                    "Validation source changed; refresh validation preview",
-                )
-            engine = self.settings.validation_engine_version
-            local = local_compiler_for(self.database, engine)
-            job, created = enqueue_resource_validation(
-                self.alias,
-                employee,
-                workspace,
-                identifier,
-                revision,
-                engine,
-                snapshot,
-                local,
-            )
-            if created and local is not None:
-
-                async def notify() -> None:
-                    """Wake the local compilation slot after the validation job and audit commit.
-
-                    This prevents the worker from consuming the notification before the job is
-                    visible.
-                    """
-                    local.notify_queued()
-
-                self.after_commit(notify)
-            return {**action, "validationJobId": job.business_id}
+            return self._validate_resource(action, resource, draft)
         persisted = (
             ValidationReceiptRow.objects.using(self.alias)
             .filter(
@@ -317,6 +285,47 @@ class AgentConfirmation:
             self.alias, employee, resource, draft, receipt, snapshot
         )
         return {**action, "versionId": version.business_id}
+
+    def _validate_resource(
+        self, action: dict[str, Any], resource: ResourceRow, draft: ResourceDraftRow
+    ) -> dict[str, Any]:
+        workspace, employee = self.workspace.business_id, self.employee.business_id
+        identifier, revision = action["resourceId"], action["revision"]
+        require_draft_revision(draft, revision)
+        target = SnapshotTarget(
+            workspace, identifier, resource.kind, draft.revision, draft.document_json
+        )
+        snapshot = freeze_validation_draft(self.alias, self.settings, employee, target)
+        if snapshot["sourceHash"] != action["sourceHash"]:
+            raise Problem(
+                409,
+                "STALE_SOURCE_HASH",
+                "Validation source changed; refresh validation preview",
+            )
+        engine = self.settings.validation_engine_version
+        local = local_compiler_for(self.database, engine)
+        job, created = enqueue_resource_validation(
+            self.alias,
+            employee,
+            workspace,
+            identifier,
+            revision,
+            engine,
+            snapshot,
+            local,
+        )
+        if created and local is not None:
+
+            async def notify() -> None:
+                """Wake the local compilation slot after the validation job and audit commit.
+
+                This prevents the worker from consuming the notification before the job is
+                visible.
+                """
+                local.notify_queued()
+
+            self.after_commit(notify)
+        return {**action, "validationJobId": job.business_id}
 
     def run_operation(self, turn_id: str, action: dict[str, Any]) -> dict[str, Any]:
         """Check the original run and reviewed snapshot in the current workspace.
@@ -428,9 +437,11 @@ class AgentConfirmation:
                 self.actor,
                 self.owned,
                 run,
-                "turn:" + turn.business_id.lower(),
-                mode="MANUAL" if mode == "SUBAGENT" else "AUTO",
-                analyze=analyze,
+                FollowRequest(
+                    "turn:" + turn.business_id.lower(),
+                    "MANUAL" if mode == "SUBAGENT" else "AUTO",
+                    analyze,
+                ),
             )
         except Problem as problem:
             if problem.code != "AGENT_TASK_ALREADY_FOLLOWING" and (

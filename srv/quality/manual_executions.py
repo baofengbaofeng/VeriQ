@@ -128,13 +128,9 @@ def _verify_sources(alias: str, workspace: str, version: str | None, document: s
         raise Problem(404, "REQUIREMENT_DOCUMENT_NOT_FOUND", "Requirement document not found")
 
 
-def assign_manual_execution(
-    alias: str, workspace: str, employee: str, data: dict[str, Any]
-) -> dict[str, Any]:
-    """Validate the assignee and freeze instructions in an idempotent audited creation."""
-    assignee = data.get("assigneeId", employee).lower()
-    request_id = data["requestId"].lower()
-    identifier = str(uuid5(NAMESPACE_URL, f"veriq:manual:{workspace}:{employee}:{request_id}"))
+def _manual_instructions(
+    alias: str, workspace: str, data: dict[str, Any]
+) -> tuple[str, list[dict[str, str]], str | None, str | None, str | None]:
     previous_id = data.get("retestOfId", "").lower() or None
     version = data.get("caseVersionId", "").lower() or None
     document = data.get("documentId", "").lower() or None
@@ -163,10 +159,26 @@ def assign_manual_execution(
                 "A retest must keep the original instructions and sources",
             )
         version, document = previous.case_version_id, previous.document_id
-    intent = [assignee, title, steps, previous_id, version, document]
-    digest = sha256(canonical_bytes(intent)).hexdigest()
-    rows = ManualExecutionRow.objects.using(alias)
-    existing = rows.filter(workspace_id=workspace, business_id=identifier, deleted=False).first()
+    return title, steps, previous_id, version, document
+
+
+def assign_manual_execution(
+    alias: str, workspace: str, employee: str, data: dict[str, Any]
+) -> dict[str, Any]:
+    """Validate the assignee and freeze instructions in an idempotent audited creation."""
+    assignee = data.get("assigneeId", employee).lower()
+    identifier = str(
+        uuid5(NAMESPACE_URL, f"veriq:manual:{workspace}:{employee}:{data['requestId'].lower()}")
+    )
+    title, steps, previous_id, version, document = _manual_instructions(alias, workspace, data)
+    digest = sha256(
+        canonical_bytes([assignee, title, steps, previous_id, version, document])
+    ).hexdigest()
+    existing = (
+        ManualExecutionRow.objects.using(alias)
+        .filter(workspace_id=workspace, business_id=identifier, deleted=False)
+        .first()
+    )
     if existing:
         if existing.request_hash != digest:
             raise Problem(
@@ -175,8 +187,7 @@ def assign_manual_execution(
         return manual_detail(alias, existing)
     authorize_workspace_member(alias, assignee, workspace, Permission.EXECUTE, write=True)
     _verify_sources(alias, workspace, version, document)
-    actor = "USER:" + employee
-    row = rows.create(
+    row = ManualExecutionRow.objects.using(alias).create(
         business_id=identifier,
         workspace_id=workspace,
         assignee_id=assignee,
@@ -189,11 +200,16 @@ def assign_manual_execution(
         revision=1,
         request_hash=digest,
         created_at=database_utc(alias),
-        created_by=actor,
-        updated_by=actor,
+        created_by="USER:" + employee,
+        updated_by="USER:" + employee,
     )
     record_domain_audit(
-        alias, actor, "manual_test.assigned", identifier, actor_id=employee, workspace_id=workspace
+        alias,
+        "USER:" + employee,
+        "manual_test.assigned",
+        identifier,
+        actor_id=employee,
+        workspace_id=workspace,
     )
     return manual_detail(alias, row)
 

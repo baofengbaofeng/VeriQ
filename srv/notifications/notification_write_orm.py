@@ -29,6 +29,8 @@ def invalidate_member_inbox(alias: str, actor: str, user_id: str) -> None:
     )
 
 
+# Cross-domain callers supply the frozen event identity, payload and recipient scope in their transaction.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def publish_immediate_notification(
     alias: str,
     actor: str,
@@ -98,6 +100,8 @@ def publish_immediate_notification(
     audience.update(sequence=F("sequence") + 1, revision=F("revision") + 1, updated_by=actor)
 
 
+# A model turn and a confirmed turn use the same ordered attribution and private recipient fields.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def record_agent_reply(
     alias: str,
     actor: str,

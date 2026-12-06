@@ -7,6 +7,8 @@ from srv.core.clock import now
 from srv.operations.models import AuditRow
 
 
+# Domain writers supply explicit attribution, scope, and optional replay data to the audit sink.
+# pylint: disable-next=too-many-arguments
 def record_domain_audit(
     alias: str,
     actor: str,

@@ -38,6 +38,11 @@ class LocalCompiler:
         if settings.server_compiler_release_dir:
             self.versions.add(settings.validation_engine_version)
 
+    def healthy(self) -> bool:
+        """Check that all configured slots are running and their last heartbeat is current."""
+        live = sum(not task.done() for task in self.workers)
+        return live == len(self.wakeups) and monotonic() < self.healthy_until
+
     def notify_queued(self) -> None:
         """Wake the compilation slots already started by this node."""
         for wakeup in self.wakeups:
@@ -58,5 +63,4 @@ def compiler_checks(db: Database) -> dict[str, bool]:
     local = db.local_compiler
     if local is None:
         return {}
-    live = sum(not task.done() for task in local.workers)
-    return {"compiler": live == len(local.wakeups) and monotonic() < local.healthy_until}
+    return {"compiler": local.healthy()}

@@ -44,10 +44,22 @@ from srv.resources.services.draft_commands_orm import (
     update_resource_metadata,
 )
 from srv.resources.services.validation_queries_orm import (
+    find_validation_receipt,
     get_validation_receipt,
     get_workspace_job,
     job_details,
 )
+from srv.execution.services.local_compiler import local_compiler_for
+from srv.resources.resource_references_orm import require_active_draft_references
+from srv.resources.services.publication_orm import (
+    verify_resource_publication,
+    publish_verified_resource,
+)
+from srv.resources.services.validation_orm import (
+    enqueue_resource_validation,
+    freeze_validation_draft,
+)
+from srv.workspaces.services.access_orm import authorize_workspace_member
 
 if TYPE_CHECKING:
     from srv.persistence.db import Database
@@ -108,7 +120,6 @@ def authorize_asset_change(call: OrmApprovalCall, args: JsonObject) -> None:
 
     Environment and other domain permissions are then checked by the current resource kind.
     """
-    from srv.workspaces.services.access_orm import authorize_workspace_member
 
     access = asset_change_access(args)
     workspace = authorize_workspace_member(
@@ -135,6 +146,37 @@ def _diff(path: str, before: object, after: object) -> JsonObject:
     return {"path": path, "changeType": "UPDATE", "before": before, "after": after}
 
 
+def _document_changes(before: JsonObject, after: JsonObject) -> list[JsonObject]:
+    diff = []
+    for key in sorted(before.keys() | after.keys()):
+        if key not in after:
+            diff.append(
+                {
+                    "path": f"/document/{key}",
+                    "changeType": "REMOVE",
+                    "before": before[key],
+                }
+            )
+        elif key not in before:
+            diff.append({"path": f"/document/{key}", "changeType": "ADD", "after": after[key]})
+        elif canonical_bytes(before[key]) != canonical_bytes(after[key]):
+            diff.append(_diff(f"/document/{key}", before[key], after[key]))
+    return diff
+
+
+def _metadata_changes(change: JsonObject, name: str, status: str) -> list[JsonObject]:
+    if (change["expectedName"], change["expectedStatus"]) != (name, status):
+        raise Problem(409, "RESOURCE_CHANGED", "Reload the resource metadata")
+    diff = []
+    if change.get("name", name) != name:
+        diff.append(_diff("/name", name, change["name"]))
+    if "archived" in change and change["archived"] != (status == "ARCHIVED"):
+        diff.append(_diff("/archived", status == "ARCHIVED", change["archived"]))
+    if not diff:
+        raise Problem(422, "INVALID_ARGUMENTS", "Choose a metadata field to change")
+    return diff
+
+
 class AssetChanges:
     """Split model-safe resource draft changes into preview, baseline recheck, and authorized execution.
 
@@ -152,7 +194,6 @@ class AssetChanges:
         workspace_id = args["workspaceId"]
         change = args["change"]
         action = change["action"]
-        from srv.resources.resource_references_orm import require_active_draft_references
 
         resource = (
             None
@@ -214,36 +255,10 @@ class AssetChanges:
                 _checked_content(content, kind, editor)
                 require_active_draft_references(call.alias, workspace_id, content)
                 base["revision"] = draft.revision
-                before, after = draft.document_json["document"], content["document"]
-                diff = []
-                for key in sorted(before.keys() | after.keys()):
-                    if key not in after:
-                        diff.append(
-                            {
-                                "path": f"/document/{key}",
-                                "changeType": "REMOVE",
-                                "before": before[key],
-                            }
-                        )
-                    elif key not in before:
-                        diff.append(
-                            {"path": f"/document/{key}", "changeType": "ADD", "after": after[key]}
-                        )
-                    elif canonical_bytes(before[key]) != canonical_bytes(after[key]):
-                        diff.append(_diff(f"/document/{key}", before[key], after[key]))
+                diff = _document_changes(draft.document_json["document"], content["document"])
             else:
-                if (change["expectedName"], change["expectedStatus"]) != (name, resource.status):
-                    raise Problem(409, "RESOURCE_CHANGED", "Reload the resource metadata")
+                diff = _metadata_changes(change, name, resource.status)
                 base["revision"] = draft.revision
-                diff = []
-                if change.get("name", name) != name:
-                    diff.append(_diff("/name", name, change["name"]))
-                if "archived" in change and change["archived"] != (resource.status == "ARCHIVED"):
-                    diff.append(
-                        _diff("/archived", resource.status == "ARCHIVED", change["archived"])
-                    )
-                if not diff:
-                    raise Problem(422, "INVALID_ARGUMENTS", "Choose a metadata field to change")
         return ApprovalPreview(
             action=action,
             summary=f"{action.replace('_', ' ').title()} {kind}: {name}",
@@ -283,7 +298,6 @@ class AssetChanges:
 
         The result actually written by the domain service is returned.
         """
-        from srv.resources.resource_references_orm import require_active_draft_references
 
         assert call.operation_id is not None
         workspace_id = args["workspaceId"]
@@ -337,7 +351,6 @@ def authorize_asset_publication(call: OrmApprovalCall, args: JsonObject) -> None
 
     Environment resources additionally require the applicable concrete domain permission.
     """
-    from srv.workspaces.services.access_orm import authorize_workspace_member
 
     access = asset_publication_access(args)
     workplace = authorize_workspace_member(
@@ -384,12 +397,8 @@ def validation_progress(
     elif detail.get("errorCode") in _schema()["$defs"]["ProtectedExecutionErrorCode"]["enum"]:
         result["errorCode"] = detail["errorCode"]
     if job.outcome == "PASSED" or job.state == "FINISHED" and job.outcome is None:
-        try:
-            receipt = get_validation_receipt(alias, job)
-        except Problem as problem:
-            if problem.code != "VALIDATION_RECEIPT_UNAVAILABLE":
-                raise
-        else:
+        receipt = find_validation_receipt(alias, job)
+        if receipt is not None:
             result["receipt"] = {
                 "id": receipt.business_id,
                 "resourceId": receipt.resource_id,
@@ -415,24 +424,7 @@ class AssetValidation:
             url = resource_editor_url(self.settings, workspace, kind, rid)
             raise Problem(422, "RESOURCE_EDITOR_REQUIRED", f"Use the VeriQ resource editor: {url}")
 
-    def enqueue(
-        self, alias: str, employee_id: str, database: Database, args: JsonObject
-    ) -> tuple[JsonObject, Callable[[], None] | None]:
-        """After checking the current employee, draft revision, and tool scope, freeze validation input.
-
-        Return the database job and the worker notification available after commit.
-        """
-        from srv.execution.services.local_compiler import local_compiler_for
-        from srv.resources.services.resource_queries import (
-            get_workspace_draft,
-            get_workspace_resource,
-        )
-        from srv.resources.services.validation_orm import (
-            enqueue_resource_validation,
-            freeze_validation_draft,
-        )
-        from srv.workspaces.services.access_orm import authorize_workspace_member
-
+    def _validation_target(self, alias: str, employee_id: str, args: JsonObject) -> SnapshotTarget:
         workspace = authorize_workspace_member(
             alias, employee_id, args["workspaceId"], Permission.EDIT, write=True
         )
@@ -447,7 +439,18 @@ class AssetValidation:
         draft = get_workspace_draft(alias, workspace_id, rid)
         require_draft_revision(draft, revision)
         self._check_tool_draft(workspace_id, rid, resource.kind, draft.document_json)
-        target = SnapshotTarget(workspace_id, rid, resource.kind, revision, draft.document_json)
+        return SnapshotTarget(workspace_id, rid, resource.kind, revision, draft.document_json)
+
+    def enqueue(
+        self, alias: str, employee_id: str, database: Database, args: JsonObject
+    ) -> tuple[JsonObject, Callable[[], None] | None]:
+        """After checking the current employee, draft revision, and tool scope, freeze validation input.
+
+        Return the database job and the worker notification available after commit.
+        """
+
+        target = self._validation_target(alias, employee_id, args)
+        workspace_id, rid, revision = target.workspace_id, target.resource_id, target.revision
         snapshot = freeze_validation_draft(alias, self.settings, employee_id, target)
         engine = self.settings.validation_engine_version
         local = local_compiler_for(database, engine)
@@ -468,7 +471,6 @@ class AssetValidation:
 
         The publish preview freezes the source hash, baseline revision, and traceable receipt ID.
         """
-        from srv.resources.services.publication_orm import verify_resource_publication
 
         workspace_id = args["workspaceId"]
         rid, revision = args["resourceId"], args["revision"]
@@ -521,10 +523,6 @@ class AssetValidation:
 
         The published version, dependencies, and workspace audit are then saved atomically.
         """
-        from srv.resources.services.publication_orm import (
-            publish_verified_resource,
-            verify_resource_publication,
-        )
 
         assert call.approval_base is not None
         workspace_id, rid = args["workspaceId"], args["resourceId"]

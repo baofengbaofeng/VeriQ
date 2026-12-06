@@ -16,7 +16,9 @@ from srv.core.problem import Problem
 from srv.execution.services.run_queries_orm import get_workspace_run
 from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc
+from srv.quality import configured_log_reader
 from srv.quality.evidence_connections import (
+    log_read_policy,
     LOG_KINDS,
     Connection,
     connection_rows,
@@ -51,6 +53,8 @@ class LogCollection:
 
 @dataclass(frozen=True)
 class LogCollections:
+    """Freeze a workspace run and its selected sources for external reads."""
+
     selections: tuple[LogCollection, ...]
     unreadable: tuple[Problem, ...] = ()
 
@@ -104,21 +108,16 @@ def plan_collections(
 
 async def collect_events(settings: "Settings", selection: LogCollection) -> list["SystemLogEvent"]:
     """Read the approved source outside the caller's database transaction."""
-    from srv.quality.configured_log_reader import read_configured_logs
-
     try:
         if connection := selection.connection:
-            return await read_configured_logs(
+            return await configured_log_reader.read_configured_logs(
                 connection.kind,
                 connection.configuration,
                 connection.secret,
-                roots=settings.quality_log_roots,
-                https_origins=settings.quality_evidence_https_origins,
-                ssh_hosts=settings.quality_evidence_ssh_hosts,
                 run_id=selection.run_id,
                 start=selection.start,
                 end=selection.end,
-                ca_bundle=settings.quality_elk_ca_bundle,
+                **log_read_policy(settings),
             )
         return await fetch_system_logs(
             settings, selection.source_key, selection.run_id, selection.start, selection.end

@@ -6,10 +6,12 @@ The domain layer verifies ownership.
 from rest_framework.request import Request
 
 from srv.agent.services.agent_form_receipts import FORM_ORIGIN_HEADER
-from srv.agent.services.form_receipt_orm import record_form_receipt
+from srv.agent.services.form_receipt_orm import FormAction, record_form_receipt
 from srv.transport.native_control import native_employee, native_state
 
 
+# The workspace, device, credential and model handlers pass this form-receipt signature.
+# pylint: disable-next=too-many-arguments
 def record_workspace_form_receipt(
     request: Request,
     workspace_id: str,
@@ -32,9 +34,5 @@ def record_workspace_form_receipt(
             state.actor,
             native_employee(request).business_id,
             origin,
-            workspace_id,
-            action,
-            target_id,
-            capability=capability,
-            revision=revision,
+            FormAction(workspace_id, action, target_id, capability, revision),
         )

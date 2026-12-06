@@ -13,7 +13,7 @@ from uuid import uuid4
 from srv.core.clock import now, stamp
 
 if TYPE_CHECKING:
-    from srv.agent.models import AgentSessionRow
+    from srv.agent.models import AgentHistoryTurnRow, AgentSessionRow
 
 
 DEFAULT_SESSION_TITLE = "New conversation"
@@ -58,6 +58,8 @@ def new_private_session(
     alias: str, workspace_id: str, employee_id: str, title: str | None, actor: str
 ) -> AgentSessionRow:
     """Create a session after the entry point has verified current workspace access."""
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.models import AgentSessionRow
 
     return AgentSessionRow.objects.using(alias).create(
@@ -91,6 +93,8 @@ def receipt_dto(receipt: dict[str, Any] | None) -> dict[str, Any] | None:
     """
     if receipt is None:
         return None
+    # Routing imports the session constants while assembling domain operations.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_domains import ROUTING_SOURCE
 
     return {
@@ -101,28 +105,22 @@ def receipt_dto(receipt: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def turn_payload(
-    identifier: str,
-    text: str,
-    status: str,
-    created_at: datetime,
-    *,
-    proposal: dict[str, Any] | None,
-    receipt: dict[str, Any] | None,
-    delegation_mode: str | None,
+    row: "AgentHistoryTurnRow",
     **optional: Any,
 ) -> dict[str, Any]:
     """Build the shared turn projection and exclude the private source used for receipt replay.
 
     Delegation mode is returned only with explicit execution-class proposals.
     """
-    optional.update(proposal=proposal, receipt=receipt_dto(receipt))
+    proposal = row.proposal
+    optional.update(proposal=proposal, receipt=receipt_dto(row.receipt))
     if proposal and proposal.get("type") in {"RUN_ONCE", "TRIGGER_PLAN", "RERUN_RUN"}:
-        optional["delegationMode"] = delegation_mode
+        optional["delegationMode"] = row.delegation_mode if row.has_delegation_mode else None
     return {
-        "id": identifier,
-        "text": text,
-        "status": status,
-        "createdAt": stamp(created_at),
+        "id": row.business_id,
+        "text": row.text,
+        "status": row.status,
+        "createdAt": stamp(row.created_at),
         **{key: value for key, value in optional.items() if value is not None},
     }
 

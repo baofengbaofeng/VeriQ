@@ -25,6 +25,7 @@ from srv.resources.native_drafts import (
     workspace_resource,
     workspace_resource_draft,
 )
+from srv.resources.services.draft_commands_orm import update_resource_metadata
 from srv.resources.services.resource import (
     DATASET_WRITE_BODY_LIMIT,
     SnapshotTarget,
@@ -32,7 +33,6 @@ from srv.resources.services.resource import (
     job_dto,
     read_resource_write,
 )
-from srv.resources.services.draft_commands_orm import update_resource_metadata
 from srv.resources.services.resource_queries import (
     draft_representation,
     get_workspace_version,
@@ -158,7 +158,7 @@ class _ResourceWriter(NativeAPIView):
         Parse the body with the specified public contract and DRF serializer.
         """
         return read_resource_write(
-            len(request._request.body), lambda: self.body(request, schema, serializer)
+            len(request.body), lambda: self.body(request, schema, serializer)
         )
 
 
@@ -273,10 +273,14 @@ class ValidationPreview(NativeAPIView):
         state = native_state(request)
         employee = native_employee(request).business_id
         engine = self.config.validation_engine_version
-        target = SnapshotTarget(
-            workspace_id, resource_id, resource.kind, draft.revision, draft.document_json
+        snapshot = freeze_validation_draft(
+            state.alias,
+            self.config,
+            employee,
+            SnapshotTarget(
+                workspace_id, resource_id, resource.kind, draft.revision, draft.document_json
+            ),
         )
-        snapshot = freeze_validation_draft(state.alias, self.config, employee, target)
         if snapshot["sourceHash"] != data["sourceHash"]:
             raise Problem(
                 409, "STALE_SOURCE_HASH", "Validation source changed; refresh validation preview"

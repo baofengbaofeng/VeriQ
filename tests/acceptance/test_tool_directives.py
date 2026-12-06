@@ -48,22 +48,7 @@ def test_dynamic_import_directive_keeps_code_denominator(
     name = "sample.ts"
     output = tmp_path / "audit.json"
     comment_audit_support.write_source(repository, name, f"import({_DIRECTIVE} modulePath);\n")
-    result = comment_audit_support.run_audit_cli(repository, output, tmp_path)
-    assert result.returncode == 1
-    assert result.stderr == ""
-    report = json.loads(output.read_text(encoding="utf-8"))
-    assert set(report) == {
-        "method",
-        "generatedExclusions",
-        "requiresHumanQualityReview",
-        "ratio",
-        "observedRatio",
-        "coverageComplete",
-        "unsupportedPaths",
-        "passed",
-        "files",
-        "violations",
-    }
+    report = comment_audit_support.failed_ratio_report(repository, output, tmp_path)
     assert report["method"] == "syntax-comments-v1"
     assert report["ratio"] == report["observedRatio"] == 0
     assert report["files"] == [{"path": name, "commentLines": 0, "codeLines": 1}]

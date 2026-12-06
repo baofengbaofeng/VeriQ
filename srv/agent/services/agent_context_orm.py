@@ -164,17 +164,9 @@ def _runs(
     return [selected[rid] for rid in requested if rid in selected]
 
 
-def build_native_context(
-    alias: str,
-    owner: AgentSessionRow,
-    workspace: WorkspaceRow,
-    text: str,
-    attachments: list[dict[str, str]] | None,
-) -> dict[str, Any]:
-    """Inside the admission transaction, read bounded history, plans, resources, and report headers.
-
-    Only public facts the model may use are provided.
-    """
+def _context_history(
+    alias: str, owner: AgentSessionRow, workspace: WorkspaceRow
+) -> tuple[list[AgentHistoryTurnRow], list[dict[str, Any]], list[dict[str, Any] | None]]:
     recent = list(
         AgentHistoryTurnRow.objects.using(alias)
         .filter(session_id=owner.business_id, status="COMPLETED")
@@ -209,6 +201,60 @@ def build_native_context(
             if proposal and proposal.get("type") in {"SAVE_PLAN", "TRIGGER_PLAN", "RUN_ONCE"}
             else None
         )
+    return recent, history, plan_proposals
+
+
+def _visible_plans(
+    plans: list[ExecutionPlanRow],
+    runtimes: list[dict[str, Any]],
+    assets: list[dict[str, Any]],
+    history: list[dict[str, Any]],
+    plan_proposals: list[dict[str, Any] | None],
+) -> tuple[list[ExecutionPlanRow], set[str]]:
+    visible = {runtime["id"] for runtime in runtimes}
+    versions = {asset["versionId"] for asset in assets}
+    plans = [
+        plan
+        for plan in plans
+        if set(plan.selection["runtimeIds"]) <= visible
+        and {plan.selection["suiteVersionId"], plan.selection["environmentVersionId"]} <= versions
+    ]
+    plan_ids = {p.business_id for p in plans}
+    for item, proposal in zip(history, plan_proposals, strict=True):
+        if not proposal or ("planId" in proposal and proposal["planId"] not in plan_ids):
+            continue
+        selections = [
+            proposal[field] for field in ("plan", "previousPlan", "selection") if field in proposal
+        ]
+        if all(_visible_selection(selected, visible, versions) for selected in selections):
+            item["proposal"] = proposal
+
+    return plans, visible | versions | plan_ids
+
+
+def _mask_references(history: list[dict[str, Any]], allowed_ids: set[str]) -> None:
+    for item in history:
+        for field in ("text", "reply"):
+            item[field] = UUID_IN_TEXT.sub(
+                lambda match: (
+                    match[0] if match[0].lower() in allowed_ids else "[unavailable reference]"
+                ),
+                item[field],
+            )
+
+
+def build_native_context(
+    alias: str,
+    owner: AgentSessionRow,
+    workspace: WorkspaceRow,
+    text: str,
+    attachments: list[dict[str, str]] | None,
+) -> dict[str, Any]:
+    """Inside the admission transaction, read bounded history, plans, resources, and report headers.
+
+    Only public facts the model may use are provided.
+    """
+    recent, history, plan_proposals = _context_history(alias, owner, workspace)
     mentions = (
         text
         + " "
@@ -229,34 +275,10 @@ def build_native_context(
     )
     assets = _assets(alias, owner.workspace_id, mentions, plans)
     runtimes = _runtimes(alias, workspace, owner.user_id, mentions, plans)
-    visible = {runtime["id"] for runtime in runtimes}
-    versions = {asset["versionId"] for asset in assets}
-    plans = [
-        plan
-        for plan in plans
-        if set(plan.selection["runtimeIds"]) <= visible
-        and {plan.selection["suiteVersionId"], plan.selection["environmentVersionId"]} <= versions
-    ]
-    plan_ids = {p.business_id for p in plans}
-    for item, proposal in zip(history, plan_proposals, strict=True):
-        if not proposal or ("planId" in proposal and proposal["planId"] not in plan_ids):
-            continue
-        selections = [
-            proposal[field] for field in ("plan", "previousPlan", "selection") if field in proposal
-        ]
-        if all(_visible_selection(selected, visible, versions) for selected in selections):
-            item["proposal"] = proposal
-
+    plans, allowed_ids = _visible_plans(plans, runtimes, assets, history, plan_proposals)
     runs = _runs(alias, workspace, owner.user_id, text, recent)
-    allowed_ids = visible | versions | plan_ids | {run["runId"] for run in runs}
-    for item in history:
-        for field in ("text", "reply"):
-            item[field] = UUID_IN_TEXT.sub(
-                lambda match: (
-                    match[0] if match[0].lower() in allowed_ids else "[unavailable reference]"
-                ),
-                item[field],
-            )
+    allowed_ids.update(run["runId"] for run in runs)
+    _mask_references(history, allowed_ids)
     context: dict[str, Any] = {
         "request": text,
         "history": history,
@@ -267,11 +289,20 @@ def build_native_context(
     }
     if attachments:
         context["attachments"] = attachments
+    _bound_context(context, history, assets, runtimes)
+    return context
+
+
+def _bound_context(
+    context: dict[str, Any],
+    history: list[dict[str, Any]],
+    assets: list[dict[str, Any]],
+    runtimes: list[dict[str, Any]],
+) -> None:
     # Constrain the provider request by actual serialized size, preferring directly named
     # candidates, recent related turns, and objects still currently usable.
     for items in (history, assets, context["plans"], runtimes):
         while items and len(canonical_bytes(context)) > 65536:
             items.pop(0 if items is history else -1)
-    if attachments and len(canonical_bytes(context)) > 65536:
+    if context.get("attachments") and len(canonical_bytes(context)) > 65536:
         raise Problem(422, "AI_REQUEST_LIMIT", "Conversation context exceeds the attachment limit")
-    return context

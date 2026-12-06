@@ -6,7 +6,9 @@ Workspace and employee business identities are preserved.
 from __future__ import annotations
 
 from datetime import datetime
+
 from django.db import models
+
 from srv.core.models import AttributedRow, PublishedRow
 from srv.persistence.optional_values import ABSENT_TIME
 
@@ -25,7 +27,7 @@ class AgentSessionRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
     archived: models.BooleanField[bool, bool] = models.BooleanField()
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The session table exposes a unique business ID for turn relations.
 
         Callers must also check both the owning employee and workspace to read private history.
@@ -52,7 +54,7 @@ class AgentTurnRow(PublishedRow):
     status: models.CharField[str, str] = models.CharField(max_length=16)
     workspace_capability: models.CharField[str, str] = models.CharField(max_length=48)
 
-    class Meta(PublishedRow.Meta):
+    class Meta(PublishedRow.Meta):  # pylint: disable=too-few-public-methods
         """Turn authorization queries and history projection share the original physical rows.
 
         Private ownership of notifications and form receipts is recovered through the session
@@ -97,7 +99,7 @@ class AgentHistoryTurnRow(AttributedRow):
     workspace_capability: models.CharField[str, str] = models.CharField(max_length=48)
     has_workspace_capability: models.BooleanField[bool, bool] = models.BooleanField()
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """History projection and lightweight turns reuse the physical table.
 
         Stored summaries and correlation data are governed jointly by session authorization and
@@ -133,7 +135,7 @@ class AgentTaskRow(AttributedRow):
     )
     has_next_check_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The task mapping reuses private session and run business IDs.
 
         Pending analysis tasks resume background processing by state and check time.
@@ -166,7 +168,7 @@ class FormReceiptRow(AttributedRow):
     has_revision: models.BooleanField[bool, bool] = models.BooleanField()
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """A receipt links the settled operation by turn business ID.
 
         The persisted target and revision serve idempotent replay and history projection reads for
@@ -188,7 +190,7 @@ class AgentSettingsRow(AttributedRow):
     agent_provider_id: models.CharField[str, str] = models.CharField(max_length=36)
     has_agent_provider_id: models.BooleanField[bool, bool] = models.BooleanField()
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Each workspace settings row maps both provider IDs independently.
 
         Current authorization and provider availability are still verified by the model domain.

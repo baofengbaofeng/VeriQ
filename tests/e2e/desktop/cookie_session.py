@@ -53,7 +53,8 @@ class OwnedProcess:
         Do not build fallback authorization for an unknown PID; the normal path holds the pidfd until the actual wait
         completes, so ordinary cleanup and timeout escalation always target the same creation.
         """
-        self.process = subprocess.Popen(
+        # Ownership spans the GUI session, and stop waits on the verified pidfd before closing the pipes.
+        self.process = subprocess.Popen(  # pylint: disable=consider-using-with
             arguments,
             env=environment,
             stdin=subprocess.PIPE,
@@ -178,7 +179,8 @@ def cleanup(evidence: Path) -> None:
                 send_pidfd_signal(descriptor, signal.SIGKILL)
                 if not select.select([descriptor], [], [], 3)[0]:
                     raise TimeoutError("COOKIE_FIXTURE_EXIT_UNCONFIRMED")
-        except Exception as error:
+        # Always attempt every owned child and include each exception type in the cleanup record.
+        except Exception as error:  # pylint: disable=broad-exception-caught
             errors.append(type(error).__name__)
         finally:
             if descriptor is not None:
@@ -188,14 +190,8 @@ def cleanup(evidence: Path) -> None:
         raise ValueError("COOKIE_FIXTURE_CLEANUP_FAILED")
 
 
-def run(evidence: Path, arguments: list[str]) -> int:
-    """The official GUI test command inherits the private bus and independent XDG data directories.
-
-    The keyring password is a random non-empty value for this run and is written only to stdin; the actual
-    default Collection is verified unlocked before running the original suite, and exit confirms real stops in
-    GUI, keyring, bus order while preserving diagnostics.
-    """
-    root = Path(tempfile.mkdtemp(prefix="veriq-cookie-session-"))
+def _session_environment(root: Path) -> dict[str, str]:
+    """Configure the private bus and XDG directories while preserving the caller's home."""
     env = dict(os.environ)
     for key, name in [
         ("XDG_DATA_HOME", "data"),
@@ -216,6 +212,48 @@ def run(evidence: Path, arguments: list[str]) -> int:
             f'own="*"/><allow eavesdrop="true"/></policy></busconfig>'
         )
     )
+    return env
+
+
+def _wait_for_unlock(env: dict[str, str], daemon: OwnedProcess) -> None:
+    """Wait for the private service to confirm its default collection is unlocked."""
+    deadline = time.monotonic() + 10
+    while True:
+        observed = subprocess.run(
+            [
+                "/usr/bin/gdbus",
+                "call",
+                "--session",
+                "--dest",
+                "org.freedesktop.secrets",
+                "--object-path",
+                "/org/freedesktop/secrets/aliases/default",
+                "--method",
+                "org.freedesktop.DBus.Properties.Get",
+                "org.freedesktop.Secret.Collection",
+                "Locked",
+            ],
+            env=env,
+            capture_output=True,
+            timeout=2,
+            check=False,
+        )
+        if observed.returncode == 0 and observed.stdout.strip() == b"(<false>,)":
+            break
+        if time.monotonic() >= deadline or daemon.process.poll() is not None:
+            raise TimeoutError("COOKIE_FIXTURE_UNLOCK_UNCONFIRMED")
+        time.sleep(0.025)
+
+
+def run(evidence: Path, arguments: list[str]) -> int:
+    """The official GUI test command inherits the private bus and independent XDG data directories.
+
+    The keyring password is a random non-empty value for this run and is written only to stdin; the actual
+    default Collection is verified unlocked before running the original suite, and exit confirms real stops in
+    GUI, keyring, bus order while preserving diagnostics.
+    """
+    root = Path(tempfile.mkdtemp(prefix="veriq-cookie-session-"))
+    env = _session_environment(root)
     services = []
     command = None
     failures = []
@@ -226,7 +264,7 @@ def run(evidence: Path, arguments: list[str]) -> int:
                 "/usr/bin/dbus-daemon",
                 "--nofork",
                 "--print-address=1",
-                f"--config-file={config}",
+                f"--config-file={root / 'bus.conf'}",
             ],
             env,
         )
@@ -244,7 +282,7 @@ def run(evidence: Path, arguments: list[str]) -> int:
                 "/usr/bin/gnome-keyring-daemon",
                 "--foreground",
                 "--components=secrets",
-                f"--control-directory={control}",
+                f"--control-directory={root / 'control'}",
                 "--unlock",
             ],
             env,
@@ -256,32 +294,7 @@ def run(evidence: Path, arguments: list[str]) -> int:
         )
         daemon.process.stdin.write(secrets.token_urlsafe(32).encode("ascii"))
         daemon.process.stdin.close()
-        deadline = time.monotonic() + 10
-        while True:
-            observed = subprocess.run(
-                [
-                    "/usr/bin/gdbus",
-                    "call",
-                    "--session",
-                    "--dest",
-                    "org.freedesktop.secrets",
-                    "--object-path",
-                    "/org/freedesktop/secrets/aliases/default",
-                    "--method",
-                    "org.freedesktop.DBus.Properties.Get",
-                    "org.freedesktop.Secret.Collection",
-                    "Locked",
-                ],
-                env=env,
-                capture_output=True,
-                timeout=2,
-                check=False,
-            )
-            if observed.returncode == 0 and observed.stdout.strip() == b"(<false>,)":
-                break
-            if time.monotonic() >= deadline or daemon.process.poll() is not None:
-                raise TimeoutError("COOKIE_FIXTURE_UNLOCK_UNCONFIRMED")
-            time.sleep(0.025)
+        _wait_for_unlock(env, daemon)
         save(
             evidence / "cookie-session-ready.json",
             {
@@ -298,7 +311,7 @@ def run(evidence: Path, arguments: list[str]) -> int:
         for child in ([command] if command else []) + list(reversed(services)):
             try:
                 child.stop()
-            except Exception as error:
+            except Exception as error:  # pylint: disable=broad-exception-caught
                 failures.append(type(error).__name__)
         save(
             ownership,

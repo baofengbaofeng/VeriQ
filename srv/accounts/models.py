@@ -28,6 +28,8 @@ class EmployeeRow(PublishedRow):
     member_role: str | None
     member_status: str | None
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(PublishedRow.Meta):
         """Register employee directory and password operations separately against the employee table.
 
@@ -53,6 +55,8 @@ class EmployeePasswordRow(PublishedRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(PublishedRow.Meta):
         """Map password operations to the existing employee table.
 
@@ -87,6 +91,8 @@ class SessionRow(PublishedRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(PublishedRow.Meta):
         """Map browser sessions to the employee session table.
 
@@ -112,6 +118,8 @@ class GrantRow(PublishedRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(PublishedRow.Meta):
         """Map OAuth grant keys and session relations to the current grant table.
 
@@ -137,6 +145,8 @@ class ResetTokenRow(PublishedRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(PublishedRow.Meta):
         """Map employee reset tokens to the existing employee token table.
 

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from srv.accounts.auth.authorization import Permission
 from srv.core.contracts import _schema
 from srv.core.problem import Problem
-from srv.mcp_api.approvals import APPROVAL_PREVIEW_SCHEMA
+from srv.mcp_api.approvals import approval_operation
 from srv.mcp_api.operations import (
     ApprovalAccess,
     ApprovalPreview,
@@ -53,7 +53,9 @@ _LINKS = {
     **{name: IDENTIFIER for name in ("id", "documentId", "caseVersionId")},
     "location": _DEFS["RequirementLocation"],
     **{
-        name: object_schema({"id": IDENTIFIER, "outcome": {"type": "string", "maxLength": 24}}, ("id", "outcome"))
+        name: object_schema(
+            {"id": IDENTIFIER, "outcome": {"type": "string", "maxLength": 24}}, ("id", "outcome")
+        )
         for name in ("automatedEvidence", "manualEvidence")
     },
 }
@@ -121,19 +123,18 @@ def _link_operation() -> OrmApprovalOperation:
         "caseVersionId": IDENTIFIER,
         "location": _DEFS["RequirementLocation"],
     }
-    return OrmApprovalOperation(
+    return approval_operation(
         operation_id="createRequirementCaseLink",
         input_schema=object_schema(fields, tuple(fields)),
-        output_schema=APPROVAL_PREVIEW_SCHEMA,
-        allowed_output_fields=frozenset(APPROVAL_PREVIEW_SCHEMA["properties"]),
-        mcp_eligible=True,
         approval=OrmApprovalPolicy(
             authorize=_authorize_link,
             access=lambda _: ApprovalAccess(permission=Permission.EDIT),
             preview=_preview_link,
             is_current=_link_current,
             execute=_apply_link,
-            receipt_schema=object_schema(_LINKS, tuple(_DEFS["RequirementCaseLinkDTO"]["required"])),
+            receipt_schema=object_schema(
+                _LINKS, tuple(_DEFS["RequirementCaseLinkDTO"]["required"])
+            ),
         ),
     )
 

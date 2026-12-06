@@ -37,21 +37,28 @@ def validate_service_token_scope(
         "artifacts/expire",
         "lifecycle/expire",
     }
-    if (
-        purpose not in SERVICE_TOKEN_PURPOSES
-        or (purpose == "MAINTENANCE" and (not operations or not set(operations) <= maintenance))
-        or (operations is not None and len(operations) != len(set(operations)))
-        or (purpose == "RUNTIME_ENROLLMENT" and operations)
-        or (purpose != "EXECUTION" and plan_ids)
-        or (
-            purpose == "EXECUTION"
-            and (
-                not operations
-                or not set(operations) <= {"trigger", "read", "cancel"}
-                or not plan_ids
-                or len(plan_ids) > 50
-                or len(plan_ids) != len(set(plan_ids))
-            )
+    invalid_purpose = purpose not in SERVICE_TOKEN_PURPOSES
+    duplicate_operations = operations is not None and len(operations) != len(set(operations))
+    enrollment_operations = purpose == "RUNTIME_ENROLLMENT" and operations
+    non_execution_plans = purpose != "EXECUTION" and plan_ids
+    invalid_maintenance = purpose == "MAINTENANCE" and (
+        not operations or not set(operations) <= maintenance
+    )
+    invalid_execution = purpose == "EXECUTION" and (
+        not operations
+        or not set(operations) <= {"trigger", "read", "cancel"}
+        or not plan_ids
+        or len(plan_ids) > 50
+        or len(plan_ids) != len(set(plan_ids))
+    )
+    if any(
+        (
+            invalid_purpose,
+            duplicate_operations,
+            enrollment_operations,
+            non_execution_plans,
+            invalid_maintenance,
+            invalid_execution,
         )
     ):
         raise Problem(

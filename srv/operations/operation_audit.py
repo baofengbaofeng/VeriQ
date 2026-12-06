@@ -1,5 +1,4 @@
-"""Project the trusted route, authentication context, and completion status into operation events without raw requests.
-"""
+"""Project verified route, identity and status into operation events without retaining raw requests."""
 
 import re
 from dataclasses import dataclass
@@ -51,6 +50,8 @@ def cli_operation_event(request_id: str, command: str, status: int) -> Operation
     return OperationAuditEvent(request_id, None, None, command, "run", status, OperationSource.CLI)
 
 
+# Native HTTP and tests call this protocol adapter with separate verified audit fields.
+# pylint: disable-next=too-many-arguments
 def http_operation_event(
     *,
     request_id: str,
@@ -61,8 +62,7 @@ def http_operation_event(
     workspace_id: str | None,
     oauth: bool,
 ) -> OperationAuditEvent:
-    """Input comes from the server-registered route, verified audit context, and final status, excluding request data.
-    """
+    """Build the HTTP audit event from the registered route, verified identity, and response status."""
     kind, _, identifier = actor.partition(":")
     sources = {
         "USER": OperationSource.OAUTH if oauth else OperationSource.COOKIE,
@@ -75,9 +75,9 @@ def http_operation_event(
         method = "unknown"
     if len(operation) > 48 or not re.fullmatch(r"[a-z][a-z0-9-]*(?:/[a-z][a-z0-9-]*)*", operation):
         raise ValueError("Invalid registered audit operation")
-    if source == OperationSource.ANONYMOUS:
+    if source == OperationSource.ANONYMOUS or status == 401:
         workspace_id = None
-    return _with_outcome(
+    return OperationAuditEvent(
         request_id,
         identifier if source != OperationSource.ANONYMOUS else None,
         workspace_id,
@@ -105,36 +105,12 @@ def mcp_operation_event(
     operation = operation.lower()
     if not re.fullmatch(r"[a-z][a-z0-9_-]{0,47}", operation):
         operation = "invalid-operation-id"
-    return _with_outcome(
+    return OperationAuditEvent(
         request_id,
         actor_id,
-        workspace_id if actor_id else None,
+        workspace_id if actor_id and status != 401 else None,
         operation,
         "call",
         status,
         OperationSource.MCP,
-    )
-
-
-def _with_outcome(
-    request_id: str,
-    actor_id: str | None,
-    workspace_id: str | None,
-    operation: str,
-    method: str,
-    status: int,
-    source: OperationSource,
-) -> OperationAuditEvent:
-    """Authentication failures carry no workspace.
-
-    Permission denials use only the caller's verified workspace membership scope.
-    """
-    return OperationAuditEvent(
-        request_id,
-        actor_id,
-        workspace_id if status != 401 else None,
-        operation,
-        method,
-        status,
-        source,
     )

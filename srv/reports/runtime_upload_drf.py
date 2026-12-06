@@ -30,7 +30,12 @@ from srv.reports.models import ArtifactPublicationRow, ArtifactRow, AttemptUploa
 from srv.reports.services.artifact import RAW_KINDS, ArtifactStore, verify
 from srv.resources.datasets.services.connected_datasets import protected_subject
 from srv.resources.services.content import CHUNK_BYTES, MAX_ATTEMPT_BYTES, upload_metadata
-from srv.transport.native_control import DjangoQueryArguments, NativeMachineAPIView, native_state
+from srv.transport.native_control import (
+    DjangoQueryArguments,
+    NativeMachineAPIView,
+    NativeRequestState,
+    native_state,
+)
 from srv.transport.pagination import argument
 from srv.transport.serializers import RequestSerializer
 
@@ -182,21 +187,45 @@ def _protected_manifest(
         manifest = json.loads(content) if len(content) <= 65536 else None
     except (ValueError, RecursionError):
         manifest = None
+    declared = (
+        offset == 0
+        and len(content) == upload.size_bytes
+        and upload.metadata_json["kind"] == "MANIFEST"
+        and upload.metadata_json["filename"] == "completion.json"
+    )
     if (
-        offset != 0
-        or len(content) != upload.size_bytes
-        or upload.metadata_json["kind"] != "MANIFEST"
-        or upload.metadata_json["filename"] != "completion.json"
-        or not isinstance(manifest, dict)
-        or validate_schema("CompletionManifestV1", manifest)
-        or content != canonical_bytes(manifest)
-        or manifest["kind"] != "TEST"
-        or manifest["attemptId"] != scope.attempt.business_id
-        or manifest["jobManifestSha256"] != scope.attempt.manifest_hash
-        or manifest["evidence"]
-        or manifest["requiredEvidence"]
+        declared
+        and isinstance(manifest, dict)
+        and not validate_schema("CompletionManifestV1", manifest)
+        and content == canonical_bytes(manifest)
     ):
-        raise Problem(409, "DATASET_EVIDENCE_FORBIDDEN", "Protected manifest required")
+        if (
+            manifest["kind"] == "TEST"
+            and manifest["attemptId"] == scope.attempt.business_id
+            and manifest["jobManifestSha256"] == scope.attempt.manifest_hash
+            and not manifest["evidence"]
+            and not manifest["requiredEvidence"]
+        ):
+            return
+    raise Problem(409, "DATASET_EVIDENCE_FORBIDDEN", "Protected manifest required")
+
+
+@dataclass(frozen=True)
+class _UploadChunk:
+    """Keep the validated request offset and bytes together across both authorization phases."""
+
+    offset: int
+    content: bytes
+
+    @classmethod
+    def read(cls, request: Request) -> "_UploadChunk":
+        """Read a binary request with a bounded nonnegative offset."""
+        if request.headers.get("Content-Type") != "application/octet-stream":
+            raise Problem(415, "BINARY_REQUIRED", "Binary upload required")
+        raw_offset = (argument(DjangoQueryArguments(request.query_params), "offset") or "").strip()
+        if not raw_offset.isascii() or not raw_offset.isdecimal() or len(raw_offset) > 10:
+            raise Problem(400, "INVALID_OFFSET", "Nonnegative bounded offset required")
+        return cls(int(raw_offset), request.body)
 
 
 class WriteUpload(NativeMachineAPIView):
@@ -217,23 +246,20 @@ class WriteUpload(NativeMachineAPIView):
         """
         settings = self.configuration
         assert settings is not None
-        if request.headers.get("Content-Type") != "application/octet-stream":
-            raise Problem(415, "BINARY_REQUIRED", "Binary upload required")
-        raw_offset = (argument(DjangoQueryArguments(request.query_params), "offset") or "").strip()
-        if not raw_offset.isascii() or not raw_offset.isdecimal() or len(raw_offset) > 10:
-            raise Problem(400, "INVALID_OFFSET", "Nonnegative bounded offset required")
-        offset = int(raw_offset)
-        content: bytes = request.body
+        chunk = _UploadChunk.read(request)
         proof = native_attempt_header_proof(request)
         state = native_state(request)
         alias = state.alias
         scope = require_native_attempt(request, attempt_id, proof)
         upload = _require_upload(alias, scope, upload_id)
         if _protected(alias, scope):
-            _protected_manifest(content, offset, upload, scope)
-        if len(content) > CHUNK_BYTES or offset + len(content) > upload.size_bytes:
+            _protected_manifest(chunk.content, chunk.offset, upload, scope)
+        if (
+            len(chunk.content) > CHUNK_BYTES
+            or chunk.offset + len(chunk.content) > upload.size_bytes
+        ):
             raise Problem(413, "UPLOAD_LIMIT", "Chunk exceeds upload bounds")
-        staged = self.stage(alias, settings, state.actor, upload, offset, content)
+        staged = self.stage(state, settings, upload, chunk)
         payload = Response()
 
         def commit(external: bytes | None) -> dict[str, Any]:
@@ -246,7 +272,7 @@ class WriteUpload(NativeMachineAPIView):
                         raise Problem(
                             409, "UPLOAD_CONFLICT", "Upload changed during storage staging"
                         )
-                    return self.save(alias, state.actor, row, staged, offset, content, external)
+                    return self.save(state, row, staged, chunk, external)
             finally:
                 connections[alias].close()
 
@@ -257,12 +283,15 @@ class WriteUpload(NativeMachineAPIView):
                     external = await staged.store.read(
                         upload.workspace_id, upload.sha256, upload.size_bytes, staged.incarnation
                     )
-                elif offset == len(staged.prefix) and offset + len(content) == upload.size_bytes:
+                elif (
+                    chunk.offset == len(staged.prefix)
+                    and chunk.offset + len(chunk.content) == upload.size_bytes
+                ):
                     try:
                         await staged.store.put(
                             upload.workspace_id,
                             upload.sha256,
-                            staged.prefix + content,
+                            staged.prefix + chunk.content,
                             staged.incarnation,
                         )
                     except ValueError:
@@ -276,19 +305,17 @@ class WriteUpload(NativeMachineAPIView):
 
     @staticmethod
     def stage(
-        alias: str,
+        state: NativeRequestState,
         settings: Settings,
-        actor: str,
         upload: AttemptUploadRow,
-        offset: int,
-        content: bytes,
+        chunk: _UploadChunk,
     ) -> _StagedUpload:
         """Choose the existing or configured physical storage.
 
         After the final shard's digest verifies, register the pending-publish instance, establishing
         an identity fence for cross-transaction storage calls.
         """
-        artifacts = ArtifactRow.objects.using(alias).filter(
+        artifacts = ArtifactRow.objects.using(state.alias).filter(
             workspace_id=upload.workspace_id, sha256=upload.sha256
         )
         artifact = artifacts.defer("content").first()
@@ -302,7 +329,7 @@ class WriteUpload(NativeMachineAPIView):
         backend: str = settings.artifact_backend if raw else "INLINE"
         if artifact is not None and active and (raw or upload.complete):
             backend = artifact.storage_backend
-        store = native_artifact_store(alias, settings, backend, bind_actor=actor)
+        store = native_artifact_store(state.alias, settings, backend, bind_actor=state.actor)
         incarnation = (
             artifact.storage_incarnation
             if artifact and active and artifact.has_storage_incarnation
@@ -311,10 +338,10 @@ class WriteUpload(NativeMachineAPIView):
         if (
             not upload.complete
             and store is not None
-            and offset == len(upload.content)
-            and offset + len(content) == upload.size_bytes
+            and chunk.offset == len(upload.content)
+            and chunk.offset + len(chunk.content) == upload.size_bytes
         ):
-            _verify_chunk(upload.content + content, upload)
+            _verify_chunk(upload.content + chunk.content, upload)
             if not active:
                 incarnation = str(uuid4())
                 artifacts.update_or_create(
@@ -330,7 +357,7 @@ class WriteUpload(NativeMachineAPIView):
                         "has_deleted_at": False,
                         "expired_at": ABSENT_TIME,
                         "deleted_at": ABSENT_TIME,
-                        "updated_by": actor,
+                        "updated_by": state.actor,
                     },
                     create_defaults={
                         "storage_backend": backend,
@@ -338,15 +365,15 @@ class WriteUpload(NativeMachineAPIView):
                         "has_storage_incarnation": True,
                         "content": b"",
                         "has_content": False,
-                        "created_at": database_utc(alias),
+                        "created_at": database_utc(state.alias),
                         "size_bytes": upload.size_bytes,
                         "media_type": upload.metadata_json["contentType"],
-                        "created_by": actor,
-                        "updated_by": actor,
+                        "created_by": state.actor,
+                        "updated_by": state.actor,
                     },
                 )
             if incarnation is not None:
-                publication, _ = ArtifactPublicationRow.objects.using(alias).get_or_create(
+                publication, _ = ArtifactPublicationRow.objects.using(state.alias).get_or_create(
                     workspace_id=upload.workspace_id,
                     business_id=incarnation,
                     defaults={
@@ -355,8 +382,8 @@ class WriteUpload(NativeMachineAPIView):
                         "sha256": upload.sha256,
                         "storage_backend": backend,
                         "state": "PENDING",
-                        "created_by": actor,
-                        "updated_by": actor,
+                        "created_by": state.actor,
+                        "updated_by": state.actor,
                     },
                 )
                 if publication.state == "RETIRED":
@@ -365,12 +392,10 @@ class WriteUpload(NativeMachineAPIView):
 
     @staticmethod
     def save(
-        alias: str,
-        actor: str,
+        state: NativeRequestState,
         upload: AttemptUploadRow,
         staged: _StagedUpload,
-        offset: int,
-        content: bytes,
+        chunk: _UploadChunk,
         external: bytes | None,
     ) -> dict[str, Any]:
         """Recheck shard replay and contiguous offset in the final authorization transaction.
@@ -383,31 +408,31 @@ class WriteUpload(NativeMachineAPIView):
             retained = (
                 external
                 if external is not None
-                else read_native_artifact(alias, upload.workspace_id, upload.sha256).content
+                else read_native_artifact(state.alias, upload.workspace_id, upload.sha256).content
             )
-        if upload.complete or offset < len(retained):
-            if retained[offset : offset + len(content)] != content:
+        if upload.complete or chunk.offset < len(retained):
+            if retained[chunk.offset : chunk.offset + len(chunk.content)] != chunk.content:
                 raise Problem(409, "UPLOAD_CONFLICT", "Replayed chunk differs")
-        elif offset != len(retained):
+        elif chunk.offset != len(retained):
             raise Problem(409, "UPLOAD_OFFSET", "Upload offset is not contiguous")
         else:
-            retained += content
+            retained += chunk.content
             if len(retained) == upload.size_bytes:
                 _verify_chunk(retained, upload)
                 if staged.store is None:
                     store_native_artifact(
-                        alias,
+                        state.alias,
                         upload.workspace_id,
                         retained,
-                        actor,
+                        state.actor,
                         upload.metadata_json["contentType"],
                     )
                 else:
-                    WriteUpload.commit_publication(alias, actor, upload, staged)
+                    WriteUpload.commit_publication(state.alias, state.actor, upload, staged)
                 upload.complete, upload.content = True, b""
             else:
                 upload.content = retained
-            upload.updated_by = actor
+            upload.updated_by = state.actor
             upload.save(update_fields=["content", "complete", "updated_by"])
         return {
             "artifactId": upload.business_id,

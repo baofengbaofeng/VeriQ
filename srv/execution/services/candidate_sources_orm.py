@@ -30,6 +30,27 @@ from srv.resources.datasets.services.connected_datasets import (
 )
 from srv.resources.models import ValidationReceiptRow
 
+FROZEN_JOB_FIELDS = ("snapshot_hash", "manifest_hash", "required_capabilities")
+
+
+def _historical_subject_matches(
+    job: JobRow, case: CaseExecutionRow, source: dict[str, Any], subject: dict[str, Any]
+) -> bool:
+    if (
+        subject["workspaceId"] != job.workspace_id
+        or subject["runId"] != case.run_id
+        or subject["caseExecutionId"] != case.business_id
+        or subject["caseVersionId"] != case.case_version_id
+    ):
+        return False
+    if (
+        case.case_version_id not in source["entryCaseVersionIds"]
+        or subject["assetSourceHash"] != source["sourceHash"]
+        or not isinstance(case.provenance, dict)
+    ):
+        return False
+    return True
+
 
 @dataclass(frozen=True)
 class CandidateSources:
@@ -136,6 +157,65 @@ class CandidateSources:
             digest = case.source_snapshot_hash
         return historical_dataset_source(self.frozen(digest))
 
+    def _redirect_candidates(
+        self,
+        original: JobRow,
+        manifest: dict[str, Any],
+        group: str,
+        compiled: str | None,
+        pending: str | None,
+    ) -> Iterable[JobRow]:
+        candidates: Iterable[JobRow]
+        if pending is not None:
+            candidates = [self.job(pending)]
+        else:
+            receipts = ValidationReceiptRow.objects.using(self.alias).filter(
+                workspace_id=self.workspace_id,
+                resource_id=original.subject_id,
+                revision=manifest["revision"],
+                source_hash=manifest["sourceHash"],
+                engine_version=manifest["engineVersion"],
+                compiled_bundle_sha256=compiled,
+            )
+            jobs = (
+                JobRow.objects.using(self.alias)
+                .filter(
+                    workspace_id=self.workspace_id,
+                    subject_id=original.subject_id,
+                    snapshot_hash=original.snapshot_hash,
+                    has_outcome=True,
+                    outcome_value="PASSED",
+                    business_id__in=receipts.values("job_id"),
+                )
+                .alias(
+                    source_group=Cast(
+                        KeyTextTransform("revalidationGroup", "required_capabilities"), CharField()
+                    )
+                )
+                .filter(source_group=group)
+            )
+            candidates = (
+                linked
+                for linked in jobs.iterator()
+                if validation_origin_matches(linked, receipts.get(job_id=linked.business_id))
+            )
+        return candidates
+
+    def _verify_compiled_projection(self, compiled: str, source: dict[str, Any]) -> None:
+        bundle = self.frozen(compiled, "CompiledAssetBundle")
+        retained = {k: v for k, v in source.items() if k != "validationTarget"}
+        members = [
+            f["sha256"] for f in bundle["files"] if f["path"] == "source/asset-snapshot.json"
+        ]
+        if (
+            bundle["sourceHash"] != source["sourceHash"]
+            or bundle["engineVersion"] != source["engineVersion"]
+            or members != [checksum(project_source(retained))]
+        ):
+            raise Problem(
+                409, "COMPILED_PROVENANCE_REQUIRED", "Invalid historical validation redirect"
+            )
+
     def _verify_redirect(
         self,
         job: JobRow,
@@ -173,44 +253,11 @@ class CandidateSources:
             or manifest["resourceId"] != original.subject_id
             or manifest["sourceHash"] != source["sourceHash"]
             or manifest["engineVersion"] != source["engineVersion"]
-            or manifest["snapshotSha256"] not in (original.snapshot_hash, projected)
         ):
             raise invalid
-        candidates: Iterable[JobRow]
-        if pending is not None:
-            candidates = [self.job(pending)]
-        else:
-            receipts = ValidationReceiptRow.objects.using(self.alias).filter(
-                workspace_id=self.workspace_id,
-                resource_id=original.subject_id,
-                revision=manifest["revision"],
-                source_hash=source["sourceHash"],
-                engine_version=source["engineVersion"],
-                compiled_bundle_sha256=compiled,
-            )
-            jobs = (
-                JobRow.objects.using(self.alias)
-                .filter(
-                    workspace_id=self.workspace_id,
-                    subject_id=original.subject_id,
-                    snapshot_hash=original.snapshot_hash,
-                    has_outcome=True,
-                    outcome_value="PASSED",
-                    business_id__in=receipts.values("job_id"),
-                )
-                .alias(
-                    source_group=Cast(
-                        KeyTextTransform("revalidationGroup", "required_capabilities"), CharField()
-                    )
-                )
-                .filter(source_group=group)
-            )
-            candidates = (
-                linked
-                for linked in jobs.iterator()
-                if validation_origin_matches(linked, receipts.get(job_id=linked.business_id))
-            )
-        for linked in candidates:
+        if manifest["snapshotSha256"] not in (original.snapshot_hash, projected):
+            raise invalid
+        for linked in self._redirect_candidates(original, manifest, group, compiled, pending):
             caps = linked.required_capabilities
             if not isinstance(caps, dict):
                 continue
@@ -221,14 +268,24 @@ class CandidateSources:
                 or linked.snapshot_hash != original.snapshot_hash
                 or linked.initiator_user_id != job.initiator_user_id
                 or linked.requester_service_token_id != job.requester_service_token_id
-                or caps.get("publishedValidationJobId") != original.business_id
+            ):
+                continue
+            if (
+                caps.get("publishedValidationJobId") != original.business_id
                 or caps.get("engineVersion") != source["engineVersion"]
                 or caps.get("connectedDatasets") != "2.0"
                 or caps.get("compileAssets") is not True
-                or caps.get("revalidationPlanId")
+            ):
+                continue
+            if (
+                caps.get("revalidationPlanId")
                 != (run.plan_id if job.has_requester_service_token_id and run.has_plan_id else None)
                 or caps.get("revalidationGroup") != group
-                or type(generation) is not int
+            ):
+                continue
+            if (
+                not isinstance(generation, int)
+                or isinstance(generation, bool)
                 or generation < 0
                 or not linked.has_validation_key
                 or linked.validation_key != revalidation_key(group, generation)
@@ -238,19 +295,7 @@ class CandidateSources:
             if linked.manifest_hash == checksum(expected):
                 self.frozen(linked.manifest_hash, "ValidateJobManifestV1")
                 if compiled is not None:
-                    bundle = self.frozen(compiled, "CompiledAssetBundle")
-                    retained = {k: v for k, v in source.items() if k != "validationTarget"}
-                    members = [
-                        f["sha256"]
-                        for f in bundle["files"]
-                        if f["path"] == "source/asset-snapshot.json"
-                    ]
-                    if (
-                        bundle["sourceHash"] != source["sourceHash"]
-                        or bundle["engineVersion"] != source["engineVersion"]
-                        or members != [checksum(project_source(retained))]
-                    ):
-                        raise invalid
+                    self._verify_compiled_projection(compiled, source)
                 return
         raise invalid
 
@@ -274,14 +319,9 @@ class CandidateSources:
             or case.workspace_id != job.workspace_id
             or case.run_id != job.run_id
             or case.business_id != job.subject_id
-            or subject["workspaceId"] != job.workspace_id
-            or subject["runId"] != case.run_id
-            or subject["caseExecutionId"] != case.business_id
-            or subject["caseVersionId"] != case.case_version_id
-            or case.case_version_id not in source["entryCaseVersionIds"]
-            or subject["assetSourceHash"] != source["sourceHash"]
-            or not isinstance(case.provenance, dict)
         ):
+            raise invalid
+        if not _historical_subject_matches(job, case, source, subject):
             raise invalid
         validation_id = case.provenance.get("validationJobId")
         if not isinstance(validation_id, str) or validate_schema("Id", validation_id):
@@ -325,6 +365,49 @@ class CandidateSources:
                 )
         return validation_id
 
+    def _upgrade_http_capabilities(self, job: JobRow) -> None:
+        # Early V2 tasks record only static-channel capability. The original closure can identify
+        # HTTP definitions not yet put into execution at the time, preventing an old device from
+        # claiming the lease first.
+        digest = job.snapshot_hash
+        if job.kind == "TEST":
+            case = self.case(job)
+            if not case or case.workspace_id != self.workspace_id:
+                raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Missing frozen case")
+            digest = case.source_snapshot_hash
+        if job.kind in {"VALIDATE", "TEST"}:
+            retained = self.frozen(digest)
+            if needed := connected_datasets.http_capabilities(retained):
+                caps = {**job.required_capabilities, **needed}
+                if job.kind == "TEST":
+                    if (
+                        validate_schema("AssetSnapshotV1", retained)
+                        or retained["workspaceId"] != job.workspace_id
+                        or retained["engineVersion"] != caps.get("engineVersion")
+                        or asset_source_hash(retained) != retained["sourceHash"]
+                    ):
+                        raise Problem(
+                            409, "COMPILED_PROVENANCE_REQUIRED", "Invalid historical source"
+                        )
+                    manifest = self.frozen(job.manifest_hash)
+                    subject = self.frozen(job.snapshot_hash, "ConnectedExecutionSnapshotV2")
+                    expected = {
+                        "schemaVersion": "1.0",
+                        "kind": job.kind,
+                        "workspaceId": job.workspace_id,
+                        "jobId": job.business_id,
+                        "engineVersion": caps.get("engineVersion"),
+                        "snapshotSha256": job.snapshot_hash,
+                    }
+                    dependency = self._historical_test_validation(
+                        job, retained, subject, manifest, expected
+                    )
+                    if "validationJobId" not in caps:
+                        caps["validationJobId"] = manifest["pendingValidationJobId"] = dependency
+                        del manifest["compiledBundleSha256"]
+                        job.manifest_hash = self.store(canonical_bytes(manifest))
+                job.required_capabilities = caps
+
     def upgrade_queued(self, job: JobRow) -> bool:
         """A queued historical task changes its transfer projection only before any new lease exists.
 
@@ -334,49 +417,7 @@ class CandidateSources:
         if job.required_capabilities.get("connectedDatasets") and not job.required_capabilities.get(
             "httpDatasets"
         ):
-            # Early V2 tasks record only static-channel capability. The original closure can identify
-            # HTTP definitions not yet put into execution at the time, preventing an old device from
-            # claiming the lease first.
-            digest = job.snapshot_hash
-            if job.kind == "TEST":
-                case = self.case(job)
-                if not case or case.workspace_id != self.workspace_id:
-                    raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Missing frozen case")
-                digest = case.source_snapshot_hash
-            if job.kind in {"VALIDATE", "TEST"}:
-                retained = self.frozen(digest)
-                if needed := connected_datasets.http_capabilities(retained):
-                    caps = {**job.required_capabilities, **needed}
-                    if job.kind == "TEST":
-                        if (
-                            validate_schema("AssetSnapshotV1", retained)
-                            or retained["workspaceId"] != job.workspace_id
-                            or retained["engineVersion"] != caps.get("engineVersion")
-                            or asset_source_hash(retained) != retained["sourceHash"]
-                        ):
-                            raise Problem(
-                                409, "COMPILED_PROVENANCE_REQUIRED", "Invalid historical source"
-                            )
-                        manifest = self.frozen(job.manifest_hash)
-                        subject = self.frozen(job.snapshot_hash, "ConnectedExecutionSnapshotV2")
-                        expected = {
-                            "schemaVersion": "1.0",
-                            "kind": job.kind,
-                            "workspaceId": job.workspace_id,
-                            "jobId": job.business_id,
-                            "engineVersion": caps.get("engineVersion"),
-                            "snapshotSha256": job.snapshot_hash,
-                        }
-                        dependency = self._historical_test_validation(
-                            job, retained, subject, manifest, expected
-                        )
-                        if "validationJobId" not in caps:
-                            caps["validationJobId"] = manifest["pendingValidationJobId"] = (
-                                dependency
-                            )
-                            del manifest["compiledBundleSha256"]
-                            job.manifest_hash = self.store(canonical_bytes(manifest))
-                    job.required_capabilities = caps
+            self._upgrade_http_capabilities(job)
             return False
         source = self._legacy_source(job)
         if not source:

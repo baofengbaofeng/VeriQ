@@ -25,10 +25,12 @@ from django.db.models.lookups import Contains
 
 from srv.accounts.auth.authorization import Permission
 from srv.accounts.auth.role_policy import RolePolicy
+from srv.devices.models import RuntimeBindingRow, RuntimeGrantRow
+from srv.workspaces.models import ServiceAccountRow
 from srv.transport.pagination import Page
 
 if TYPE_CHECKING:
-    from srv.devices.models import RuntimeBindingRow, RuntimeGrantRow, RuntimeRow
+    from srv.devices.models import RuntimeRow
     from srv.workspaces.models import WorkspaceRow
 
 RUNTIME_STATUSES = {"PENDING", "ONLINE", "OFFLINE", "REVOKED"}
@@ -56,8 +58,6 @@ def workspace_runtime_rows(
 
     Mark which bindings they can manage.
     """
-    from srv.devices.models import RuntimeBindingRow, RuntimeGrantRow
-    from srv.workspaces.models import ServiceAccountRow
 
     workspace_id = workspace.business_id
     grants = RuntimeGrantRow.objects.using(alias).filter(workspace_id=workspace_id)

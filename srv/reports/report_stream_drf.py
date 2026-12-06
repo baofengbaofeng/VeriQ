@@ -206,6 +206,34 @@ def _observe(report: RunReport) -> ReportStreamState:
     return ReportStreamState((*inputs, attempts, cleanups, evidence), known, authorities)
 
 
+def _new_events(
+    report: RunReport, config: Settings, positions: dict[str, int], observed: ReportStreamState
+) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    remaining_bytes = 1024 * 1024
+    for attempt_id, sequence in observed.known.items():
+        offset = positions.get(attempt_id, 0)
+        if sequence <= offset:
+            continue
+        page = attempt_history(
+            report.alias,
+            config,
+            report.workspace,
+            attempt_id,
+            offset,
+            limit=100 - len(events),
+            byte_budget=remaining_bytes,
+        )
+        events.extend(page["items"])
+        remaining_bytes -= sum(len(canonical_bytes(event)) for event in page["items"])
+        positions[attempt_id] = page["nextSequence"]
+        if len(events) >= 100 or remaining_bytes <= 0:
+            break
+    return events
+
+
+# The stream failure and revocation probes inject a poller with this positional interface.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def _poll(
     request: Request,
     config: Settings,
@@ -216,13 +244,12 @@ def _poll(
     cursor: str | None,
     header: bool,
 ) -> tuple[ReportStreamState, str]:
-    workspace, run = authorized_run(request, workspace_id, run_id)
-    report = RunReport(native_state(request).alias, workspace, run)
+    selection = authorized_run(request, workspace_id, run_id)
+    report = RunReport(native_state(request).alias, *selection)
     observed = _observe(report)
-    keepalive = ": keepalive\n\n"
     if header:
         if observed == previous:
-            return observed, keepalive
+            return observed, ": keepalive\n\n"
         summary = json.dumps(report.header(), separators=(",", ":"))
         return observed, f"event: header\ndata: {summary}\n\n"
 
@@ -234,28 +261,9 @@ def _poll(
     secret = config.signing_key.get_secret_value()
     if previous is None and cursor:
         positions.update(decode_cursor(secret, binding, cursor, observed.known))
-    events: list[dict[str, Any]] = []
-    remaining_bytes = 1024 * 1024
-    for attempt_id, sequence in observed.known.items():
-        offset = positions.get(attempt_id, 0)
-        if sequence <= offset:
-            continue
-        page = attempt_history(
-            report.alias,
-            config,
-            workspace,
-            attempt_id,
-            offset,
-            limit=100 - len(events),
-            byte_budget=remaining_bytes,
-        )
-        events.extend(page["items"])
-        remaining_bytes -= sum(len(canonical_bytes(event)) for event in page["items"])
-        positions[attempt_id] = page["nextSequence"]
-        if len(events) >= 100 or remaining_bytes <= 0:
-            break
+    events = _new_events(report, config, positions, observed)
     if not events and observed == previous:
-        return observed, keepalive
+        return observed, ": keepalive\n\n"
     return observed, report_frame(encode_cursor(secret, binding, positions), events, report.full())
 
 

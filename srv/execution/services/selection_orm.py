@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from srv.execution.services.dispatch_orm import check_runtime_dispatch
 from srv.core.problem import Problem
 from srv.execution.services.runs import selected_axes
 from srv.execution.services.selection import check_selection
@@ -24,7 +25,6 @@ def check_published_selection(
 
     Return the publish record only when a runnable case, role, and browser combination exists.
     """
-    from srv.execution.services.dispatch_orm import check_runtime_dispatch
 
     versions = workspace_versions(alias, workspace.business_id)
     identifiers = [selection["environmentVersionId"], *selection.get("caseVersionIds", [])]
@@ -39,13 +39,12 @@ def check_published_selection(
             raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
         if version.resource.status == "ARCHIVED":
             raise Problem(409, "RESOURCE_ARCHIVED", "A selected published resource was archived")
-        document = version.document_json["document"]
         if version.kind == "SUITE":
-            variants = document["cases"]
+            variants = version.document_json["document"]["cases"]
         assets[identifier] = {
             "kind": version.kind,
             "roleKeys": (
-                [role["roleKey"] for role in document.get("roles", [])]
+                [role["roleKey"] for role in version.document_json["document"].get("roles", [])]
                 if version.kind == "ENVIRONMENT"
                 else []
             ),

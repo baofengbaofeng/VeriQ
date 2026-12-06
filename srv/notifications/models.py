@@ -29,6 +29,8 @@ class NotificationEventRow(AttributedRow):
     occurred_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
     payload = models.JSONField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Event workspace relations use the workspace business ID.
 
@@ -64,6 +66,8 @@ class NotificationRow(AttributedRow):
     )
     has_suppressed_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Recipient records preserve the source by the original event business ID; personal sequence.
 
@@ -83,6 +87,8 @@ class InboxRow(AttributedRow):
     sequence: models.BigIntegerField[int, int] = models.BigIntegerField()
     revision: models.BigIntegerField[int, int] = models.BigIntegerField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Inbox state is located as a single row by employee business ID; notification delivery updates the sequence.
 

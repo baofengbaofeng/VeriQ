@@ -24,8 +24,19 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 from django.db import DatabaseError
+from uvicorn import Config, Server
 
+from srv.bundles.issuer import Issuer
+from srv.core.file_volume import check_volume, sync_directory
+from srv.config.published_site import load_published_site
+from srv.operations.readiness import ReadinessMonitor
+from srv.core.validation import validate_api
+
+from srv.agent.services import agent_tasks
+from srv.config import asgi
 from srv.config.installation import initialize, provision_setup_secret
+from srv.execution.services import server_compilation
+from srv.persistence import recovery
 from srv.config.settings import (
     Settings,
     load_settings,
@@ -46,6 +57,7 @@ from srv.operations.services.operation_audit import (
 from srv.persistence.db import Database
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 from srv.persistence.migrate import migrate
+from srv.credentials import rekey as key_operations
 
 
 def secure_write(path: Path, content: str, *, replace: bool = False) -> None:
@@ -72,11 +84,45 @@ def secure_write(path: Path, content: str, *, replace: bool = False) -> None:
     finally:
         Path(temporary).unlink(missing_ok=True)
     if os.name == "posix":
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        sync_directory(path.parent)
+
+
+async def _audit_outcome(
+    settings: Settings | None,
+    event_id: str,
+    command: str,
+    status: int,
+) -> None:
+    """Persist the command result in the database or the role-specific offline audit queue."""
+    event = cli_operation_event(event_id, command, status)
+    offline_key_command = command == "rotate-master-key" or (command == "rekey" and status == 400)
+    defer_audit = offline_key_command or (
+        status != 200 and command in {"init", "migrate", "restore"}
+    )
+    if settings is None or not defer_audit:
+        log(
+            "_undef",
+            "audit.cli_outcome",
+            event_id=event_id,
+            operation=command,
+            status=status,
+        )
+    # Offline key operations and failures that require keeping the target unchanged write only to the local
+    # audit queue, and are replayed with the original event identity after the service recovers.
+    if settings is not None and defer_audit:
+        await defer_operation_audit(settings, event)
+    elif settings is not None:
         try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+            db = Database(settings)
+            try:
+                await record_operation_audit(db, event)
+                if command == "migrate" and status == 200:
+                    while await replay_operation_audit_batch(db):
+                        pass
+            finally:
+                await db.close()
+        except (DatabaseError, OSError) as error:
+            log("_undef", "audit.cli_write_failed", error_type=type(error).__name__)
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -107,37 +153,238 @@ async def run(args: argparse.Namespace) -> None:
             status = 500
             raise
         finally:
-            event = cli_operation_event(event_id, command, status)
-            offline_key_command = command == "rotate-master-key" or (
-                command == "rekey" and status == 400
-            )
-            defer_audit = offline_key_command or (
-                status != 200 and command in {"init", "migrate", "restore"}
-            )
-            if settings is None or not defer_audit:
-                log(
-                    "_undef",
-                    "audit.cli_outcome",
-                    event_id=event_id,
-                    operation=command,
-                    status=status,
+            await _audit_outcome(settings, event_id, command, status)
+
+
+def _manage_issuer(args: argparse.Namespace) -> None:
+    """Manage the local signing issuer and expose only its public metadata."""
+
+    if args.operation == "init":
+        issuer = Issuer.initialize(args.path)
+    else:
+        issuer = Issuer(args.path)
+        if args.operation == "rotate":
+            issuer.rotate()
+        elif args.operation == "revoke":
+            if not args.key_id:
+                raise ValueError("Key ID required")
+            issuer.revoke(args.key_id)
+        issuer = Issuer(args.path)
+    print(json.dumps(issuer.public()))
+
+
+async def _initialize_command(
+    args: argparse.Namespace,
+    overrides: dict[str, str | int | None],
+    remember_settings: Callable[[Settings], None],
+) -> None:
+    """Prepare the trusted operator configuration before issuing or reusing the one-time setup secret."""
+    existed = args.config.exists()
+    stored = json.loads(args.config.read_text()) if existed else {}
+    values = resolve_settings_values(args.config, overrides)
+    if "database_url" not in values:
+        values["database_url"] = getpass.getpass("MySQL URL: ")
+    for field in ("master_key", "signing_key"):
+        if field not in values:
+            values[field] = secrets.token_hex(32)
+    if "bundle_issuer_path" not in values and not existed:
+        issuer_path = args.config.parent / "veriq-issuer" / "issuer.json"
+        if not issuer_path.exists():
+            Issuer.initialize(issuer_path)
+        values["bundle_issuer_path"] = str(issuer_path.resolve())
+    settings = Settings.model_validate(values)
+    remember_settings(settings)
+    persisted = operator_config_values(settings.model_dump())
+    if not existed:
+        secure_write(args.config, json.dumps(persisted, indent=2) + "\n")
+    else:
+        # Environment variables may override this run's configuration, but writing back still keeps the key bytes
+        # already on disk, so a startup environment override does not unexpectedly rotate the persisted keys.
+        persisted.update(
+            {key: stored[key] for key in ("master_key", "signing_key") if key in stored}
+        )
+        if "master_key" in stored:
+            # Keep the existing master-key bytes together with the key ID and previous key ring, so writing back
+            # does not bind the old identifier to different bytes and make existing encrypted data undecryptable.
+            persisted["master_key_id"] = stored.get("master_key_id", "primary")
+            persisted["previous_master_keys"] = stored.get("previous_master_keys", {})
+        if persisted != stored:
+            secure_write(args.config, json.dumps(persisted, indent=2) + "\n", replace=True)
+    require_migrated = getattr(args, "require_migrated", False)
+    if not require_migrated:
+        await migrate(settings)
+
+    def secret_from_file() -> str:
+        """Create the restricted-permission secret file only while installation is incomplete.
+
+        A repeated bootstrap reuses the original file so the same initialization can complete.
+        """
+        secret_path = Path(args.config).with_suffix(".installation-secret")
+        if not secret_path.exists():
+            secure_write(secret_path, secrets.token_urlsafe(32) + "\n")
+        secret = secret_path.read_text(encoding="utf8").strip()
+        if not secret or len(secret) > 256:
+            raise ValueError("Installation secret file is invalid")
+        return secret
+
+    if not await provision_setup_secret(
+        settings, secret_from_file, require_migrated=require_migrated
+    ):
+        print("VeriQ already initialized.")
+        return
+    print(
+        (
+            "VeriQ initialized. Configuration and installation-secret files are operator-only. Use setup or "
+            "create-admin; back up external keys."
+        )
+    )
+
+
+async def _serve_mcp(settings: Settings, db: Database) -> None:
+    """Start the employee MCP listener with the current installation audit replay service."""
+
+    # Load the separate MCP transport SDK only for the MCP listener command.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.mcp_api.http import create_mcp_app
+
+    if settings.mcp is None:
+        raise ValueError("MCP is not configured")
+    mcp_server = Server(
+        Config(
+            create_mcp_app(settings, db),
+            host=settings.mcp.host,
+            port=settings.mcp.port,
+            access_log=False,
+            log_config=None,
+        )
+    )
+    async with replaying_operation_audits(db):
+        await mcp_server.serve()
+    if not mcp_server.started:
+        raise ValueError("MCP failed to start")
+
+
+async def _bind_volume(settings: Settings, *, adopt: bool) -> None:
+    """Verify or register the mounted artifact volume in the installation transaction."""
+
+    alias = orm_alias(settings)
+    # Bind unmanaged artifact models after orm_alias has initialized the registry.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.reports.artifact_orm import bind_native_volume
+
+    root = Path(settings.artifact_directory)
+
+    def bind() -> None:
+        """Verify or register the actually mounted local volume.
+
+        Check the volume identifier before the installation transaction commits, preventing a wrong mount from
+        being published to other service nodes.
+        """
+        identifier = bind_native_volume(alias, root, audit_actor(), adopt=adopt)
+        check_volume(root, identifier)
+
+    await run_orm_transaction(alias, bind, lock_installation=True)
+
+
+async def _create_admin(args: argparse.Namespace, settings: Settings) -> None:
+    """Consume the one-time setup secret only after validating the submitted administrator data."""
+    secret_path = args.config.with_suffix(".installation-secret")
+    password = getpass.getpass("Administrator password (12+ characters): ")
+    if password != getpass.getpass("Confirm password: "):
+        raise ValueError("Passwords do not match")
+
+    data = {
+        "installationSecret": secret_path.read_text().strip(),
+        "email": args.email,
+        "displayName": args.display_name,
+        "password": password,
+    }
+    validate_api("SetupRequest", data)
+    await initialize(settings, data)
+    secret_path.unlink(missing_ok=True)
+    print("VeriQ administrator created; installation secret consumed.")
+
+
+async def _storage_command(args: argparse.Namespace, settings: Settings, db: Database) -> None:
+    """Execute a requested offline backup, restore or key rotation against the selected database."""
+    if args.command == "backup":
+        receipt = await recovery.backup(
+            db,
+            settings,
+            args.destination,
+            services_stopped=args.services_stopped,
+            configuration_path=args.config,
+        )
+        print(json.dumps({"manifestSha256": receipt}))
+    elif args.command == "restore":
+        await recovery.restore(
+            db,
+            settings,
+            args.source,
+            expected_digest=args.expected_manifest_sha256,
+            services_stopped=args.services_stopped,
+            allow_restore=args.allow_restore,
+            confirm_empty_target=args.confirm_empty_target,
+            allow_s3_inventory=args.allow_s3_inventory,
+            configuration_path=args.config,
+        )
+        print("VeriQ backup restored. Run doctor and readiness checks before enabling writers.")
+    elif args.command == "rekey":
+        print(
+            json.dumps(
+                await key_operations.rekey(
+                    db, settings, services_stopped=args.services_stopped, limit=args.limit
                 )
-            # Offline key operations and failures that require keeping the target unchanged write only to the local
-            # audit queue, and are replayed with the original event identity after the service recovers.
-            if settings is not None and defer_audit:
-                await defer_operation_audit(settings, event)
-            elif settings is not None:
-                try:
-                    db = Database(settings)
-                    try:
-                        await record_operation_audit(db, event)
-                        if command == "migrate" and status == 200:
-                            while await replay_operation_audit_batch(db):
-                                pass
-                    finally:
-                        await db.close()
-                except (DatabaseError, OSError) as error:
-                    log("_undef", "audit.cli_write_failed", error_type=type(error).__name__)
+            )
+        )
+
+
+async def _doctor(settings: Settings, db: Database) -> None:
+    """Check schema, static package and storage capabilities, then close the probe workers."""
+
+    monitor = ReadinessMonitor(settings, db, load_published_site(settings))
+    try:
+        checks = await monitor.check()
+        if not all(checks.values()):
+            raise ValueError("Critical dependencies are unavailable")
+    finally:
+        await monitor.close()
+    print("VeriQ database, schema, static package and configured storage checks are ready.")
+
+
+async def _database_command(args: argparse.Namespace, settings: Settings, db: Database) -> None:
+    """Dispatch commands that share an open installation database and its shutdown lifecycle."""
+    if args.command == "serve-mcp":
+        await _serve_mcp(settings, db)
+        return
+    if args.command == "bind-file-volume" or (
+        args.command == "serve" and settings.artifact_backend == "FILE"
+    ):
+        await _bind_volume(settings, adopt=args.command == "bind-file-volume")
+        if args.command == "bind-file-volume":
+            print("Verified the registered FILE artifact volume.")
+            return
+    if args.command in {"backup", "restore", "rekey"}:
+        await _storage_command(args, settings, db)
+    elif args.command == "doctor":
+        await _doctor(settings, db)
+    elif args.command == "create-admin":
+        await _create_admin(args, settings)
+    elif args.command == "compile-worker":
+        stop = asyncio.Event()
+        _handle_stop_signals(stop)
+        await server_compilation.serve_compiler(db, settings, stop, once=args.once)
+    elif args.command == "agent-worker":
+        if args.once:
+            await agent_tasks.advance_tasks(db, settings)
+        else:
+            await agent_tasks.serve_agent_tasks(db, settings)
+    else:
+        async with (
+            server_compilation.embedded_compilers(db, settings),
+            replaying_operation_audits(db),
+        ):
+            await _serve_web(db, settings)
 
 
 async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings], None]) -> None:
@@ -149,81 +396,10 @@ async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings],
         field: getattr(args, field, None) for field in ("public_url", "host", "port", "environment")
     }
     if args.command == "issuer":
-        from srv.bundles.issuer import Issuer
-
-        if args.operation == "init":
-            issuer = Issuer.initialize(args.path)
-        else:
-            issuer = Issuer(args.path)
-            if args.operation == "rotate":
-                issuer.rotate()
-            elif args.operation == "revoke":
-                if not args.key_id:
-                    raise ValueError("Key ID required")
-                issuer.revoke(args.key_id)
-            issuer = Issuer(args.path)
-        print(json.dumps(issuer.public()))
+        _manage_issuer(args)
         return
     if args.command == "init":
-        existed = args.config.exists()
-        stored = json.loads(args.config.read_text()) if existed else {}
-        values = resolve_settings_values(args.config, overrides)
-        if "database_url" not in values:
-            values["database_url"] = getpass.getpass("MySQL URL: ")
-        for field in ("master_key", "signing_key"):
-            if field not in values:
-                values[field] = secrets.token_hex(32)
-        if "bundle_issuer_path" not in values and not existed:
-            from srv.bundles.issuer import Issuer
-
-            issuer_path = args.config.parent / "veriq-issuer" / "issuer.json"
-            if not issuer_path.exists():
-                Issuer.initialize(issuer_path)
-            values["bundle_issuer_path"] = str(issuer_path.resolve())
-        settings = Settings.model_validate(values)
-        remember_settings(settings)
-        persisted = operator_config_values(settings.model_dump())
-        if not existed:
-            secure_write(args.config, json.dumps(persisted, indent=2) + "\n")
-        else:
-            # Environment variables may override this run's configuration, but writing back still keeps the key bytes
-            # already on disk, so a startup environment override does not unexpectedly rotate the persisted keys.
-            persisted.update(
-                {key: stored[key] for key in ("master_key", "signing_key") if key in stored}
-            )
-            if "master_key" in stored:
-                # Keep the existing master-key bytes together with the key ID and previous key ring, so writing back
-                # does not bind the old identifier to different bytes and make existing encrypted data undecryptable.
-                persisted["master_key_id"] = stored.get("master_key_id", "primary")
-                persisted["previous_master_keys"] = stored.get("previous_master_keys", {})
-            if persisted != stored:
-                secure_write(args.config, json.dumps(persisted, indent=2) + "\n", replace=True)
-        require_migrated = getattr(args, "require_migrated", False)
-        if not require_migrated:
-            await migrate(settings)
-
-        def secret_from_file() -> str:
-            """Create the restricted-permission secret file only while installation is incomplete.
-
-            A repeated bootstrap reuses the original file so the same initialization can complete.
-            """
-            secret_path = Path(args.config).with_suffix(".installation-secret")
-            if not secret_path.exists():
-                secure_write(secret_path, secrets.token_urlsafe(32) + "\n")
-            secret = secret_path.read_text(encoding="utf8").strip()
-            if not secret or len(secret) > 256:
-                raise ValueError("Installation secret file is invalid")
-            return secret
-
-        if not await provision_setup_secret(settings, secret_from_file, require_migrated=require_migrated):
-            print("VeriQ already initialized.")
-            return
-        print(
-            (
-                "VeriQ initialized. Configuration and installation-secret files are operator-only. Use setup or "
-                "create-admin; back up external keys."
-            )
-        )
+        await _initialize_command(args, overrides, remember_settings)
         return
     settings = load_settings(args.config, overrides)
     remember_settings(settings)
@@ -232,152 +408,27 @@ async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings],
         print("VeriQ database migration complete.")
         return
     if args.command == "rotate-master-key":
-        from srv.credentials.rekey import rotate_configuration
-
-        rotate_configuration(settings, args.output, args.new_key_id)
+        key_operations.rotate_configuration(settings, args.output, args.new_key_id)
         print(
             "VeriQ key rotation configuration created. Keep previous keys and switch configuration before rekeying."
         )
         return
     if args.command == "rekey":
-        from srv.credentials.rekey import validate_rekey_request
-
-        validate_rekey_request(services_stopped=args.services_stopped, limit=args.limit)
+        key_operations.validate_rekey_request(
+            services_stopped=args.services_stopped, limit=args.limit
+        )
     db = Database(settings)
     try:
-        if args.command == "serve-mcp":
-            from uvicorn import Config, Server
-
-            from srv.mcp_api.http import create_mcp_app
-
-            if settings.mcp is None:
-                raise ValueError("MCP is not configured")
-            mcp_server = Server(
-                Config(
-                    create_mcp_app(settings, db),
-                    host=settings.mcp.host,
-                    port=settings.mcp.port,
-                    access_log=False,
-                    log_config=None,
-                )
-            )
-            async with replaying_operation_audits(db):
-                await mcp_server.serve()
-            if not mcp_server.started:
-                raise ValueError("MCP failed to start")
-            return
-        if args.command == "bind-file-volume" or (
-            args.command == "serve" and settings.artifact_backend == "FILE"
-        ):
-            from srv.core.file_volume import check_volume
-
-            alias = orm_alias(settings)
-            from srv.reports.artifact_orm import bind_native_volume
-
-            root = Path(settings.artifact_directory)
-
-            def bind() -> None:
-                """Verify or register the actually mounted local volume.
-
-                Check the volume identifier before the installation transaction commits, preventing a wrong mount from
-                being published to other service nodes.
-                """
-                identifier = bind_native_volume(
-                    alias, root, audit_actor(), adopt=args.command == "bind-file-volume"
-                )
-                check_volume(root, identifier)
-
-            await run_orm_transaction(alias, bind, lock_installation=True)
-            if args.command == "bind-file-volume":
-                print("Verified the registered FILE artifact volume.")
-                return
-        if args.command == "backup":
-            from srv.persistence.recovery import backup
-
-            receipt = await backup(
-                db,
-                settings,
-                args.destination,
-                services_stopped=args.services_stopped,
-                configuration_path=args.config,
-            )
-            print(json.dumps({"manifestSha256": receipt}))
-        elif args.command == "restore":
-            from srv.persistence.recovery import restore
-
-            await restore(
-                db,
-                settings,
-                args.source,
-                expected_digest=args.expected_manifest_sha256,
-                services_stopped=args.services_stopped,
-                allow_restore=args.allow_restore,
-                confirm_empty_target=args.confirm_empty_target,
-                allow_s3_inventory=args.allow_s3_inventory,
-                configuration_path=args.config,
-            )
-            print("VeriQ backup restored. Run doctor and readiness checks before enabling writers.")
-        elif args.command == "rekey":
-            from srv.credentials.rekey import rekey
-
-            print(
-                json.dumps(
-                    await rekey(
-                        db, settings, services_stopped=args.services_stopped, limit=args.limit
-                    )
-                )
-            )
-        elif args.command == "doctor":
-            from srv.config.published_site import load_published_site
-            from srv.operations.readiness import ReadinessMonitor
-
-            monitor = ReadinessMonitor(settings, db, load_published_site(settings))
-            try:
-                checks = await monitor.check()
-                if not all(checks.values()):
-                    raise ValueError("Critical dependencies are unavailable")
-            finally:
-                await monitor.close()
-            print("VeriQ database, schema, static package and configured storage checks are ready.")
-        elif args.command == "create-admin":
-            secret_path = args.config.with_suffix(".installation-secret")
-            password = getpass.getpass("Administrator password (12+ characters): ")
-            if password != getpass.getpass("Confirm password: "):
-                raise ValueError("Passwords do not match")
-            from srv.core.validation import validate_api
-
-            data = {
-                "installationSecret": secret_path.read_text().strip(),
-                "email": args.email,
-                "displayName": args.display_name,
-                "password": password,
-            }
-            validate_api("SetupRequest", data)
-            await initialize(settings, data)
-            secret_path.unlink(missing_ok=True)
-            print("VeriQ administrator created; installation secret consumed.")
-        elif args.command == "compile-worker":
-            from srv.execution.services.server_compilation import serve_compiler
-
-            stop = asyncio.Event()
-            loop = asyncio.get_running_loop()
-            for sig in (signal.SIGINT, signal.SIGTERM):
-                loop.add_signal_handler(sig, stop.set)
-            await serve_compiler(db, settings, stop, once=args.once)
-        elif args.command == "agent-worker":
-            from srv.agent.services.agent_tasks import advance_tasks, serve_agent_tasks
-
-            if args.once:
-                await advance_tasks(db, settings)
-            else:
-                await serve_agent_tasks(db, settings)
-        else:
-            from srv.execution.services.server_compilation import embedded_compilers
-
-            async with embedded_compilers(db, settings), replaying_operation_audits(db):
-                await _serve_web(db, settings)
+        await _database_command(args, settings, db)
     finally:
         await db.close()
+
+
+def _handle_stop_signals(stop: asyncio.Event) -> None:
+    """Direct both supported termination signals to the owning worker’s shutdown event."""
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop.set)
 
 
 async def _serve_web(db: Database, settings: Settings) -> None:
@@ -385,25 +436,22 @@ async def _serve_web(db: Database, settings: Settings) -> None:
 
     Leaving the caller to close local workers and the database.
     """
-    from srv.agent.services.agent_tasks import serve_agent_tasks
-    from srv.config.asgi import control_server, make_asgi_app
 
-    application = make_asgi_app(settings, db)
+    application = asgi.make_asgi_app(settings, db)
     # The collector imports ORM models and needs the registry initialized by the ASGI factory.
+    # pylint: disable-next=import-outside-toplevel
     from srv.quality.system_log_worker import serve_system_log_worker
 
-    server = control_server(application, settings.host, settings.port)
+    server = asgi.control_server(application, settings.host, settings.port)
     workers = [
-        asyncio.create_task(serve_agent_tasks(db, settings)),
+        asyncio.create_task(agent_tasks.serve_agent_tasks(db, settings)),
         asyncio.create_task(serve_system_log_worker(settings)),
     ]
     transport = asyncio.create_task(server.serve())
     stop = asyncio.Event()
     shutdown = asyncio.create_task(stop.wait())
     try:
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            loop.add_signal_handler(sig, stop.set)
+        _handle_stop_signals(stop)
         completed, _ = await asyncio.wait(
             (shutdown, transport, *workers), return_when=asyncio.FIRST_COMPLETED
         )
@@ -432,11 +480,8 @@ def _run_command(args: argparse.Namespace) -> None:
         asyncio.run(run(args))
 
 
-def main() -> None:
-    """Parse veriq_server subcommands and run the async entry point; on sensitive validation failure.
-
-    Print only a fixed short error message and do not echo the input.
-    """
+def _argument_parser() -> argparse.ArgumentParser:
+    """Register the supported operator commands and their required parameters."""
     parser = argparse.ArgumentParser(prog="veriq", description="VeriQ control service")
     parser.add_argument("--config", type=Path, default=Path("veriq.json"))
     parser.add_argument("--public-url")
@@ -452,7 +497,9 @@ def main() -> None:
     issuer.add_argument("--path", type=Path, required=True)
     issuer.add_argument("--key-id")
     sub.add_parser("init").add_argument(
-        "--require-migrated", action="store_true", help="Require the installed release head and skip DDL"
+        "--require-migrated",
+        action="store_true",
+        help="Require the installed release head and skip DDL",
     )
     sub.add_parser("migrate")
     sub.add_parser("serve")
@@ -496,6 +543,15 @@ def main() -> None:
     admin = sub.add_parser("create-admin")
     admin.add_argument("--email", required=True)
     admin.add_argument("--display-name", required=True)
+    return parser
+
+
+def main() -> None:
+    """Parse veriq_server subcommands and run the async entry point; on sensitive validation failure.
+
+    Print only a fixed short error message and do not echo the input.
+    """
+    parser = _argument_parser()
     try:
         if sys.platform.startswith("linux"):
             if ctypes.CDLL(None, use_errno=True).prctl(15, b"veriq", 0, 0, 0) != 0:
@@ -507,7 +563,8 @@ def main() -> None:
         parser.exit(
             1, "VeriQ command failed. Check configuration, file permissions and command inputs.\n"
         )
-    except Exception:
+    # Keep arbitrary dependency diagnostics out of the operator-facing failure message.
+    except Exception:  # pylint: disable=broad-exception-caught
         parser.exit(1, "VeriQ command failed. Check database availability and migration status.\n")
 
 

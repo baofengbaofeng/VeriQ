@@ -5,25 +5,22 @@ conversation.
 """
 
 import re
-from datetime import datetime
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 
 from srv.core.clock import stamp
+
+if TYPE_CHECKING:
+    from srv.agent.models import FormReceiptRow
+
 
 FORM_ORIGIN_HEADER = "X-VeriQ-Agent-Form"
 MAX_TURN_FORM_RECEIPTS = 10
 _UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 
 
-
-
 def form_receipt_dto(
-    identifier: str,
-    action: str,
-    target_id: str,
-    revision: int | None,
-    created_at: datetime,
+    row: "FormReceiptRow",
     capability: str,
     *,
     for_model: bool = False,
@@ -34,14 +31,14 @@ def form_receipt_dto(
     keeps the receipt identity.
     """
     item: dict[str, Any] = {
-        "action": action,
+        "action": row.action,
         "capability": capability,
-        "createdAt": stamp(created_at),
+        "createdAt": stamp(row.created_at),
     }
     if not for_model:
-        item["id"] = identifier
+        item["id"] = row.business_id
     if not for_model or capability in {"ENVIRONMENT", "FIXTURE", "HTTP_DATASET"}:
-        item["targetId"] = target_id
-        if revision is not None:
-            item["revision"] = revision
+        item["targetId"] = row.target_id
+        if row.has_revision:
+            item["revision"] = row.revision
     return item

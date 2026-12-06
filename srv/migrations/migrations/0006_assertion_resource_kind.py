@@ -1,3 +1,5 @@
+# Django discovers this migration by its immutable, numerically prefixed name.
+# pylint: disable=invalid-name
 """Rename assertion resources without changing the released physical schema."""
 
 from collections.abc import Sequence

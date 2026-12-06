@@ -33,6 +33,7 @@ from srv.operations.operation_audit import mcp_operation_event
 from srv.core.problem import Problem
 from srv.mcp_api.operations import JsonObject
 from srv.operations.services.operation_audit import record_operation_audit
+from srv.execution.services.server_compilation import embedded_compilers
 from srv.config.settings import Settings
 from srv.mcp_api.configuration import approval_bindings, configured_tools
 from srv.mcp_api.dispatcher import McpCaller, McpDispatchContext, dispatch_tool
@@ -66,46 +67,60 @@ class _ToolRegistration(Protocol):
         ...
 
 
-def create_mcp_app(settings: Settings, db: Database) -> Starlette:
-    """Assemble the standalone MCP ASGI service.
+type _ProtocolAudit = Callable[[str, int, str | None], Awaitable[str]]
 
-    It authenticates each request and manages this process's local compilation workers.
-    """
-    profile = settings.mcp
-    if profile is None:
-        raise ValueError("MCP is not configured")
-    alias = orm_alias(settings)
-    from srv.accounts.oauth_orm import establish_native_oauth
 
-    establish_employee = sync_to_async(establish_native_oauth, thread_sensitive=False)
-    domain = urlsplit(profile.resource_url)
-    origin = f"{domain.scheme}://{domain.netloc}"
-    verifier = OAuthVerifier(profile.oauth, mcp_client_ids=profile.allowed_client_ids)
-    tools = configured_tools(settings)
-    dispatch_context = McpDispatchContext(tools, approval_bindings(tools), settings.public_url, db)
-    selected_caller: ContextVar[McpCaller] = ContextVar("veriq_mcp_caller")
-    server: Server = Server("VeriQ")
+def _audited_send(send: Send, audit_protocol: _ProtocolAudit, actor_id: str) -> Send:
+    start_message: Message | None = None
 
-    async def audit_protocol(operation: str, status: int, actor_id: str | None = None) -> str:
-        """Record discovery or pre-dispatch rejections with a fixed protocol name and result status.
+    async def with_audit(message: Message, operation: str, status: int) -> Message:
+        request_id = await audit_protocol(operation, status, actor_id)
+        return {
+            **message,
+            "headers": [
+                *message.get("headers", ()),
+                (b"x-request-id", request_id.encode("ascii")),
+            ],
+        }
 
-        The audit correlates only the verified identity and independent request ID.
-        """
-        request_id = str(uuid4())
-        with use_trace(inbound_trace({}, request_id)), audit_request():
-            if actor_id is not None:
-                bind_authenticated_actor("USER", actor_id)
-            await record_operation_audit(
-                db,
-                mcp_operation_event(
-                    request_id=request_id,
-                    actor=audit_actor(),
-                    operation=operation,
-                    status=status,
-                    workspace_id=None,
-                ),
-            )
-        return request_id
+    async def observed_send(message: Message) -> None:
+        nonlocal start_message
+        if message["type"] == "http.response.start":
+            if message["status"] >= 400:
+                message = await with_audit(message, "transport", message["status"])
+            elif any(
+                key.lower() == b"content-type" and value.startswith(b"application/json")
+                for key, value in message.get("headers", ())
+            ):
+                start_message = message
+                return
+        if message["type"] == "http.response.body" and start_message is not None:
+            body = message.get("body", b"")
+            if len(body) <= 128 * 1024 and not message.get("more_body", False):
+                try:
+                    result = json.loads(body)
+                except (ValueError, RecursionError):
+                    result = None
+                if (
+                    isinstance(result, dict)
+                    and result.get("jsonrpc") == "2.0"
+                    and isinstance(result.get("error"), dict)
+                ):
+                    start_message = await with_audit(start_message, "protocol", 400)
+            await send(start_message)
+            start_message = None
+        await send(message)
+
+    return observed_send
+
+
+def _register_tools(
+    server: Server,
+    dispatch_context: McpDispatchContext,
+    selected_caller: ContextVar[McpCaller],
+    audit_protocol: _ProtocolAudit,
+) -> None:
+    tools = dispatch_context.tools
 
     @cast(_ToolRegistration, server).list_tools()
     async def list_tools(request: types.ListToolsRequest) -> types.ListToolsResult:
@@ -160,17 +175,82 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
             isError="error" in result,
         )
 
-    manager = StreamableHTTPSessionManager(
+
+def _protocol_auditor(db: Database) -> _ProtocolAudit:
+    async def audit_protocol(operation: str, status: int, actor_id: str | None = None) -> str:
+        """Record discovery or pre-dispatch rejections with a fixed protocol name and result status.
+
+        The audit correlates only the verified identity and independent request ID.
+        """
+        request_id = str(uuid4())
+        with use_trace(inbound_trace({}, request_id)), audit_request():
+            if actor_id is not None:
+                bind_authenticated_actor("USER", actor_id)
+            await record_operation_audit(
+                db,
+                mcp_operation_event(
+                    request_id=request_id,
+                    actor=audit_actor(),
+                    operation=operation,
+                    status=status,
+                    workspace_id=None,
+                ),
+            )
+        return request_id
+
+    return audit_protocol
+
+
+def _session_manager(
+    settings: Settings,
+    db: Database,
+    selected_caller: ContextVar[McpCaller],
+    audit_protocol: _ProtocolAudit,
+    security: TransportSecuritySettings,
+) -> StreamableHTTPSessionManager:
+    tools = configured_tools(settings)
+    dispatch_context = McpDispatchContext(tools, approval_bindings(tools), settings.public_url, db)
+    server: Server = Server("VeriQ")
+
+    _register_tools(server, dispatch_context, selected_caller, audit_protocol)
+
+    return StreamableHTTPSessionManager(
         server,
         stateless=True,
         json_response=True,
-        security_settings=TransportSecuritySettings(
-            allowed_hosts=[domain.netloc], allowed_origins=[origin]
-        ),
+        security_settings=security,
         max_request_body_size=128 * 1024,
     )
 
-    class ProtectedEndpoint:
+
+def create_mcp_app(settings: Settings, db: Database) -> Starlette:
+    """Assemble the standalone MCP ASGI service.
+
+    It authenticates each request and manages this process's local compilation workers.
+    """
+    profile = settings.mcp
+    if profile is None:
+        raise ValueError("MCP is not configured")
+    alias = orm_alias(settings)
+    # OAuth binds registered employee models after orm_alias initializes Django.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.accounts.oauth_orm import establish_native_oauth
+
+    establish_employee = sync_to_async(establish_native_oauth, thread_sensitive=False)
+    domain = urlsplit(profile.resource_url)
+    origin = f"{domain.scheme}://{domain.netloc}"
+    verifier = OAuthVerifier(profile.oauth, mcp_client_ids=profile.allowed_client_ids)
+    selected_caller: ContextVar[McpCaller] = ContextVar("veriq_mcp_caller")
+    audit_protocol = _protocol_auditor(db)
+    manager = _session_manager(
+        settings,
+        db,
+        selected_caller,
+        audit_protocol,
+        TransportSecuritySettings(allowed_hosts=[domain.netloc], allowed_origins=[origin]),
+    )
+
+    class ProtectedEndpoint:  # pylint: disable=too-few-public-methods
         """Handle MCP routes as an ASGI callable that preserves the raw channel.
 
         The raw send/receive channel and streaming response control the SDK needs are preserved.
@@ -186,7 +266,7 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
             async def reject(
                 status: int, code: str, extra_headers: dict[str, str] | None = None
             ) -> None:
-                request_id = await audit_protocol("transport", status)
+                request_id = await audit_protocol("transport", status, None)
                 await JSONResponse(
                     {"error": code},
                     status_code=status,
@@ -216,56 +296,20 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
                 await reject(503, "UNAVAILABLE")
                 return
 
-            start_message: Message | None = None
-
-            async def with_audit(message: Message, operation: str, status: int) -> Message:
-                request_id = await audit_protocol(operation, status, identity.user_id)
-                return {
-                    **message,
-                    "headers": [
-                        *message.get("headers", ()),
-                        (b"x-request-id", request_id.encode("ascii")),
-                    ],
-                }
-
-            async def observed_send(message: Message) -> None:
-                nonlocal start_message
-                if message["type"] == "http.response.start":
-                    if message["status"] >= 400:
-                        message = await with_audit(message, "transport", message["status"])
-                    elif any(
-                        key.lower() == b"content-type" and value.startswith(b"application/json")
-                        for key, value in message.get("headers", ())
-                    ):
-                        start_message = message
-                        return
-                if message["type"] == "http.response.body" and start_message is not None:
-                    body = message.get("body", b"")
-                    if len(body) <= 128 * 1024 and not message.get("more_body", False):
-                        try:
-                            result = json.loads(body)
-                        except (ValueError, RecursionError):
-                            result = None
-                        if (
-                            isinstance(result, dict)
-                            and result.get("jsonrpc") == "2.0"
-                            and isinstance(result.get("error"), dict)
-                        ):
-                            start_message = await with_audit(start_message, "protocol", 400)
-                    await send(start_message)
-                    start_message = None
-                await send(message)
-
             async def refresh() -> OAuthIdentity:
                 """Reconfirm the current employee grant between external operation phases."""
                 current = await verifier.verify(values[0])
                 if current.user_id != identity.user_id or current.key != identity.key:
-                    raise Problem(401, "EMPLOYEE_SESSION_REQUIRED", "Employee authorization changed")
+                    raise Problem(
+                        401, "EMPLOYEE_SESSION_REQUIRED", "Employee authorization changed"
+                    )
                 return current
 
             token = selected_caller.set(McpCaller(identity, session_id, refresh))
             try:
-                await manager.handle_request(scope, receive, observed_send)
+                await manager.handle_request(
+                    scope, receive, _audited_send(send, audit_protocol, identity.user_id)
+                )
             finally:
                 selected_caller.reset(token)
 
@@ -291,7 +335,6 @@ def create_mcp_app(settings: Settings, db: Database) -> Starlette:
         Shutdown is reversed so claiming stops and running compilations are reclaimed only after
         sessions end.
         """
-        from srv.execution.services.server_compilation import embedded_compilers
 
         async with embedded_compilers(db, settings), manager.run():
             yield

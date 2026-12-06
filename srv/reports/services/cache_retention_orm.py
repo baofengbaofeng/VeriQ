@@ -9,7 +9,7 @@ from hashlib import sha256
 import json
 import math
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 from django.apps import apps
 from django.db import models
@@ -82,15 +82,95 @@ def references(value: Any, *, depth: int = 0) -> set[str]:
     raise IncompleteGraph("value")
 
 
-def _reference_tables() -> Iterator[tuple[type[models.Model], dict[str, str], list[str]]]:
+class _ReferenceTable(NamedTuple):
+    """Describe the workspace-scoped digest and JSON roots in a registered database table."""
+
+    model: type[models.Model]
+    hashes: dict[str, str]
+    documents: list[str]
+
+    def rows(self, alias: str, workspace: str) -> models.QuerySet[Any]:
+        """Use Django's unfiltered base manager so every retained database row participates."""
+        # The default application manager may filter records that still pin artifact bytes.
+        # pylint: disable-next=protected-access
+        return self.model._base_manager.using(alias).filter(workspace_id=workspace)
+
+    def projection(self) -> dict[str, Any]:
+        """Exclude absent optional hashes using the database's corresponding presence flag."""
+        # The registry maps physical column names to the exact ORM field attributes.
+        metadata = self.model._meta  # pylint: disable=protected-access
+        fields = {field.column: field.attname for field in metadata.local_concrete_fields}
+        selected = {
+            field: fields["has_" + column]
+            for column, field in self.hashes.items()
+            if "has_" + column in fields
+        }
+        return {
+            f"root_{index}": (
+                Case(When(**{selected[field]: True}, then=F(field)))
+                if field in selected
+                else F(field)
+            )
+            for index, field in enumerate(self.hashes.values())
+        }
+
+    def collect(
+        self, rows: list[dict[str, Any]], roots: set[str], strong: set[str], byte_budget: int
+    ) -> int:
+        """Consume bounded JSON bytes and collect validated digest columns from the selected rows."""
+        for row in rows:
+            for index, column in enumerate(self.hashes):
+                digest = row[f"root_{index}"]
+                if digest is None:
+                    continue
+                if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+                    raise IncompleteGraph("root_hash")
+                roots.add(digest)
+                if column in REFERENCE_COLUMNS:
+                    strong.add(digest)
+            for field in self.documents:
+                value = row[field]
+                try:
+                    byte_budget -= len(json.dumps(value, allow_nan=False).encode())
+                except (TypeError, ValueError):
+                    raise IncompleteGraph("root_json") from None
+                if byte_budget < 0:
+                    raise IncompleteGraph("byte_budget")
+                roots.update(references(value))
+        return byte_budget
+
+
+def _check_query_budget(
+    query: models.QuerySet[Any], documents: list[str], row_budget: int, byte_budget: int
+) -> None:
+    sizes = {
+        f"document_bytes_{index}": Func(
+            F(field), function="OCTET_LENGTH", output_field=models.BigIntegerField()
+        )
+        for index, field in enumerate(documents)
+    }
+    limited = query.annotate(**sizes).values("pk", *sizes)[: row_budget + 1]
+    totals = limited.aggregate(
+        scanned=Count("pk"),
+        **{f"total_{field}": Sum(field, default=0) for field in sizes},
+    )
+    if totals["scanned"] > row_budget:
+        raise IncompleteGraph("root_budget")
+    if sum(totals[f"total_{field}"] for field in sizes) > byte_budget:
+        raise IncompleteGraph("byte_budget")
+
+
+def _reference_tables() -> Iterator[_ReferenceTable]:
     """Identify workspace digests and JSON reference roots from current ORM-registered tables and columns.
 
     The query scope avoids downloading raw bytes.
     """
     for table in apps.get_models():
-        if table._meta.managed or table is ArtifactRow:
+        # Django exposes registered physical columns through the model metadata API.
+        metadata = table._meta  # pylint: disable=protected-access
+        if metadata.managed or table is ArtifactRow:
             continue
-        fields = {field.column: field for field in table._meta.local_concrete_fields}
+        fields = {field.column: field for field in metadata.local_concrete_fields}
         if "workspace_id" not in fields:
             continue
         hashes = {
@@ -102,7 +182,7 @@ def _reference_tables() -> Iterator[tuple[type[models.Model], dict[str, str], li
             field.attname for field in fields.values() if isinstance(field, models.JSONField)
         ]
         if hashes or documents:
-            yield table, hashes, documents
+            yield _ReferenceTable(table, hashes, documents)
 
 
 def archive_pinned(alias: str, bundle: BundleRow) -> bool:
@@ -110,14 +190,16 @@ def archive_pinned(alias: str, bundle: BundleRow) -> bool:
 
     Any match keeps the original bytes.
     """
-    for model, hashes, _ in _reference_tables():
-        preserve_uploads = model._meta.db_table in {
+    for table in _reference_tables():
+        # Match physical upload tables even if multiple model classes share the mapping.
+        metadata = table.model._meta  # pylint: disable=protected-access
+        preserve_uploads = metadata.db_table in {
             "veriq_attempt_uploads",
             "veriq_offline_import_uploads",
         }
         restricted = {
             field: bundle.archive_hash
-            for column, field in hashes.items()
+            for column, field in table.hashes.items()
             if column in REFERENCE_COLUMNS or preserve_uploads
         }
         conditions = Q()
@@ -125,10 +207,8 @@ def archive_pinned(alias: str, bundle: BundleRow) -> bool:
             conditions |= Q(**{field: expected})
         if not restricted:
             continue
-        holders = model._base_manager.using(alias).filter(
-            conditions, workspace_id=bundle.workspace_id
-        )
-        if model is BundleRow:
+        holders = table.rows(alias, bundle.workspace_id).filter(conditions)
+        if table.model is BundleRow:
             holders = holders.exclude(
                 Q(business_id=bundle.business_id)
                 & ~Q(manifest_hash=bundle.archive_hash)
@@ -162,61 +242,66 @@ def _roots(alias: str, workspace: str, settings: Settings) -> tuple[set[str], se
     strong: set[str] = set()
     row_budget = settings.lifecycle_graph_max_rows
     byte_budget = settings.lifecycle_graph_max_bytes
-    for table, hashes, documents in _reference_tables():
-        query = table._base_manager.using(alias).filter(workspace_id=workspace)
-        sizes = {
-            f"document_bytes_{index}": Func(
-                F(field), function="OCTET_LENGTH", output_field=models.BigIntegerField()
-            )
-            for index, field in enumerate(documents)
-        }
-        limited = query.annotate(**sizes).values("pk", *sizes)[: row_budget + 1]
-        totals = limited.aggregate(
-            scanned=Count("pk"),
-            **{f"total_{field}": Sum(field, default=0) for field in sizes},
-        )
-        if totals["scanned"] > row_budget:
-            raise IncompleteGraph("root_budget")
-        if sum(totals[f"total_{field}"] for field in sizes) > byte_budget:
-            raise IncompleteGraph("byte_budget")
-        field_names = {field.column: field.attname for field in table._meta.local_concrete_fields}
-        selected = {
-            field: field_names["has_" + column]
-            for column, field in hashes.items()
-            if "has_" + column in field_names
-        }
-        projection = {
-            f"root_{index}": (
-                Case(When(**{selected[field]: True}, then=F(field)))
-                if field in selected
-                else F(field)
-            )
-            for index, field in enumerate(hashes.values())
-        }
-        rows = list(query.values(*documents, **projection)[: row_budget + 1])
+    for table in _reference_tables():
+        query = table.rows(alias, workspace)
+        _check_query_budget(query, table.documents, row_budget, byte_budget)
+        rows = list(query.values(*table.documents, **table.projection())[: row_budget + 1])
         if len(rows) > row_budget:
             raise IncompleteGraph("root_budget")
         row_budget -= len(rows)
-        for row in rows:
-            for column, projected in zip(hashes, projection, strict=True):
-                digest = row[projected]
-                if digest is None:
-                    continue
-                if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
-                    raise IncompleteGraph("root_hash")
-                roots.add(digest)
-                if column in REFERENCE_COLUMNS:
-                    strong.add(digest)
-            for field in documents:
-                value = row[field]
-                try:
-                    byte_budget -= len(json.dumps(value, allow_nan=False).encode())
-                except (TypeError, ValueError):
-                    raise IncompleteGraph("root_json") from None
-                if byte_budget < 0:
-                    raise IncompleteGraph("byte_budget")
-                roots.update(references(value))
+        byte_budget = table.collect(rows, roots, strong, byte_budget)
     return roots, strong, byte_budget
+
+
+def _document_references(raw: bytes, media: str) -> set[str]:
+    try:
+        if media == "application/json" or media.endswith("+json"):
+            return references(json.loads(raw))
+        if media.startswith("text/") or media in {
+            "application/javascript",
+            "application/typescript",
+        }:
+            return references(raw.decode("utf-8"))
+        raise IncompleteGraph("unknown_media")
+    except (UnicodeDecodeError, ValueError):
+        raise IncompleteGraph("malformed_document") from None
+
+
+def _verified_children(
+    rows: models.QuerySet[ArtifactRow], digest: str, strong: bool, byte_budget: int
+) -> tuple[int, set[str]]:
+    identity = (
+        rows.annotate(
+            stored_size=Func("content", function="LENGTH", output_field=models.BigIntegerField())
+        )
+        .values_list(
+            "size_bytes",
+            "storage_backend",
+            "has_expired_at",
+            "media_type",
+            "has_content",
+            "stored_size",
+        )
+        .first()
+    )
+    if identity is None:
+        if strong:
+            raise IncompleteGraph("missing_root")
+        return 0, set()
+    size, backend, expired, media, has_content, stored_size = identity
+    if expired:
+        return 0, set()
+    media = media.split(";", 1)[0].lower()
+    if media in BINARY_LEAVES:
+        return 0, set()
+    if backend != "INLINE":
+        raise IncompleteGraph("external_document")
+    if not has_content or size > byte_budget or size < 0 or stored_size != size:
+        raise IncompleteGraph("byte_budget")
+    raw = rows.values_list("content", flat=True).get()
+    if raw is None or len(raw) != size or sha256(raw).hexdigest() != digest:
+        raise IncompleteGraph("corrupt_document")
+    return size, _document_references(raw, media)
 
 
 def protected_closure(alias: str, workspace: str, settings: Settings) -> set[str]:
@@ -236,57 +321,16 @@ def protected_closure(alias: str, workspace: str, settings: Settings) -> set[str
         protected.add(digest)
         if len(protected) > settings.lifecycle_graph_max_nodes:
             raise IncompleteGraph("node_budget")
-        rows = artifacts.filter(sha256=digest)
-        identity = (
-            rows.annotate(
-                stored_size=Func(
-                    "content", function="LENGTH", output_field=models.BigIntegerField()
-                )
-            )
-            .values_list(
-                "size_bytes",
-                "storage_backend",
-                "has_expired_at",
-                "media_type",
-                "has_content",
-                "stored_size",
-            )
-            .first()
+        consumed, children = _verified_children(
+            artifacts.filter(sha256=digest), digest, digest in strong, byte_budget
         )
-        if identity is None:
-            if digest in strong:
-                raise IncompleteGraph("missing_root")
-            continue
-        size, backend, expired, media, has_content, stored_size = identity
-        if expired:
-            continue
-        media = media.split(";", 1)[0].lower()
-        if media in BINARY_LEAVES:
-            continue
-        if backend != "INLINE":
-            raise IncompleteGraph("external_document")
-        if not has_content or size > byte_budget or size < 0 or stored_size != size:
-            raise IncompleteGraph("byte_budget")
-        raw = rows.values_list("content", flat=True).get()
-        if raw is None or len(raw) != size or sha256(raw).hexdigest() != digest:
-            raise IncompleteGraph("corrupt_document")
-        byte_budget -= size
-        try:
-            if media == "application/json" or media.endswith("+json"):
-                children = references(json.loads(raw))
-            elif media.startswith("text/") or media in {
-                "application/javascript",
-                "application/typescript",
-            }:
-                children = references(raw.decode("utf-8"))
-            else:
-                raise IncompleteGraph("unknown_media")
-        except (UnicodeDecodeError, ValueError):
-            raise IncompleteGraph("malformed_document") from None
+        byte_budget -= consumed
         pending.extend(children - protected)
     return protected
 
 
+# The lifecycle dispatcher passes the actor, workspace, configuration and continuation together.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def expire_cache(
     alias: str, actor: str, settings: Settings, workspace: str, limit: int, cursor: str
 ) -> tuple[int, bool, str | None]:

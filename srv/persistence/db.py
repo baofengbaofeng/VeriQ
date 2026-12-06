@@ -72,6 +72,8 @@ class Database:
         An independent transaction only updates existing rows still within their validity period and does not create
         records; a single write failure discards only that observation, and other business requests complete normally.
         """
+        # This deferred job loads employee models only once Django has set up the native transaction.
+        # pylint: disable-next=import-outside-toplevel
         from srv.accounts.employee_orm import write_employee_session_activity
 
         try:

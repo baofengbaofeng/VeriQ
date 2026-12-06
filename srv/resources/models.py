@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+
 from django.db import models
+
 from srv.core.models import AttributedRow, WorkspaceMetricRow
 
 
@@ -21,7 +23,7 @@ class RequirementDocumentRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
     deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Use the physical table created in the second release migration."""
 
         db_table = "veriq_requirement_documents"
@@ -38,7 +40,7 @@ class RequirementCaseLinkRow(AttributedRow):
     expectation_hash: models.CharField[str, str] = models.CharField(max_length=100)
     deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The MySQL migration binds the document and case through composite workspace foreign keys."""
 
         db_table = "veriq_requirement_case_links"
@@ -61,7 +63,7 @@ class ResourceRow(AttributedRow):
     creation_request_hash: models.CharField[str, str] = models.CharField(max_length=64)
     has_creation_request_hash: models.BooleanField[bool, bool] = models.BooleanField()
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The resource catalog's unique business ID provides the shared version, draft, and validation reference.
 
         Latest-version state updates with the catalog row.
@@ -98,7 +100,7 @@ class ResourceVersionRow(AttributedRow):
     published_by: models.CharField[str, str] = models.CharField(max_length=36)
     document_json = models.JSONField()
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Versions use the resource business ID for the ORM relation.
 
         The existing physical table keeps the version number, validation receipt, and publisher.
@@ -120,7 +122,7 @@ class ResourceDraftRow(AttributedRow):
     last_editor_user_id: models.CharField[str, str] = models.CharField(max_length=36)
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The draft table locates the current working copy by workspace and resource business ID.
 
         Edit updates use the current revision column to coordinate concurrent writes.
@@ -157,7 +159,7 @@ class ResourceDependencyRow(AttributedRow):
     )
     dependency_version_id: str
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """The dependency table maps source and target relations on the same version table.
 
         Workspace consistency and physical foreign keys are defined by current migrations.
@@ -193,7 +195,7 @@ class ValidationReceiptRow(WorkspaceMetricRow):
     )
     has_server_compilation_id: models.BooleanField[bool, bool] = models.BooleanField()
 
-    class Meta(WorkspaceMetricRow.Meta):
+    class Meta(WorkspaceMetricRow.Meta):  # pylint: disable=too-few-public-methods
         """Map the validation receipt to the existing physical row of a unique job.
 
         Optional device, attempt, and server compilation sources use presence flags.

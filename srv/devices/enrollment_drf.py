@@ -5,6 +5,7 @@ Audit transactions on current MySQL tables.
 
 from base64 import b32encode
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import timedelta
 from secrets import token_bytes, token_urlsafe
 from typing import Any
@@ -38,6 +39,7 @@ from srv.transport.native_control import (
 )
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.models import ServiceAccountRow, ServiceTokenRow, WorkspaceRow
+from srv.workspaces.services.access_orm import active_token_account
 from srv.workspaces.native_access import authorize_workspace, record_workspace_audit
 
 
@@ -82,11 +84,18 @@ def _enrollment_for_user(request: Request, code: str) -> RuntimeEnrollmentRow:
     return row
 
 
+@dataclass(frozen=True)
+class _EnrolledDevice:
+    """Use the requested device name and advertised capabilities when creating its first binding."""
+
+    name: str
+    capabilities: dict[str, Any]
+
+
 def _create_binding(
     request: Request,
     *,
-    name: str,
-    capabilities: dict[str, Any],
+    device: _EnrolledDevice,
     workspace_id: str,
     owner: EmployeeRow | ServiceAccountRow,
     shared: bool,
@@ -95,8 +104,8 @@ def _create_binding(
     employee = isinstance(owner, EmployeeRow)
     runtime = RuntimeRow.objects.using(state.alias).create(
         business_id=str(uuid4()),
-        name=name,
-        capabilities=capabilities,
+        name=device.name,
+        capabilities=device.capabilities,
         location="CONNECTED_LOCAL" if employee else "MANAGED_CLOUD",
         trust_status="USER_REGISTERED",
         owner_user_id=owner.business_id if employee else "",
@@ -215,8 +224,7 @@ class EnrollmentApproval(NativeAPIView):
             )
         binding = _create_binding(
             request,
-            name=row.name,
-            capabilities=row.capabilities,
+            device=_EnrolledDevice(row.name, row.capabilities),
             workspace_id=workspace.business_id,
             owner=native_employee(request),
             shared=not private and not users,
@@ -330,13 +338,7 @@ class ServiceEnrollment(NativeMachineAPIView):
             )
             .first()
         )
-        account = (
-            ServiceAccountRow.objects.using(state.alias)
-            .filter(business_id=token.service_account_id, disabled=False)
-            .first()
-            if token is not None
-            else None
-        )
+        account = active_token_account(state.alias, token)
         if token is None or account is None:
             raise Problem(
                 401, "SERVICE_TOKEN_INVALID", "Service enrollment token is expired or revoked"
@@ -358,8 +360,7 @@ class ServiceEnrollment(NativeMachineAPIView):
         )
         binding = _create_binding(
             request,
-            name=data["name"],
-            capabilities=data["capabilities"],
+            device=_EnrolledDevice(data["name"], data["capabilities"]),
             workspace_id=workspace.business_id,
             owner=account,
             shared=data["sharedWithWorkspace"],

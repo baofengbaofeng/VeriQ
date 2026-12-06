@@ -76,6 +76,26 @@ def _validate_candidate(settings: Settings, candidate: Path) -> tuple[bytes, dic
     return raw, entry, identity
 
 
+def _write_inventory(target: Path, current: dict[str, Any]) -> None:
+    if any(path.is_symlink() for path in (target, *target.parents)):
+        raise ValueError("Unsafe approved inventory path")
+    descriptor, name = tempfile.mkstemp(prefix=".inventory-", dir=target.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(canonical_bytes(current))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        directory = os.open(target.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 async def promote_engine(settings: Settings, candidate: Path) -> str:
     """Validate one candidate release's paths, bytes, and strict inventory.
 
@@ -112,24 +132,7 @@ async def promote_engine(settings: Settings, candidate: Path) -> str:
         current["engines"].append(entry)
         if validate_schema("ApprovedEngineInventoryV1", current):
             raise ValueError("Approved inventory limit exceeded")
-        target = Path(approved_path)
-        if any(path.is_symlink() for path in (target, *target.parents)):
-            raise ValueError("Unsafe approved inventory path")
-        descriptor, name = tempfile.mkstemp(prefix=".inventory-", dir=target.parent)
-        temporary = Path(name)
-        try:
-            with os.fdopen(descriptor, "wb") as stream:
-                stream.write(canonical_bytes(current))
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, target)
-            directory = os.open(target.parent, os.O_DIRECTORY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        finally:
-            temporary.unlink(missing_ok=True)
+        _write_inventory(Path(approved_path), current)
     return identity
 
 
@@ -150,7 +153,8 @@ def main() -> None:
     args = parser.parse_args()
     try:
         print(asyncio.run(promote_engine(load_settings(args.config), args.candidate)))
-    except Exception:
+    # Keep credentials and filesystem details out of operator diagnostics for every backend failure.
+    except Exception:  # pylint: disable=broad-exception-caught
         parser.exit(
             1,
             "Engine promotion failed. Check candidate integrity, immutable identity and operator configuration.\n",

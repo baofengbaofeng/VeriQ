@@ -7,11 +7,12 @@ from __future__ import annotations
 
 from functools import reduce
 from operator import or_
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from django.db.models import Case, CharField, F, Q, QuerySet, Value, When, Window
 from django.db.models.functions import Cast, Lower, RowNumber
 
+from srv.execution.models import CaseExecutionRow, RunRow
 from srv.core.problem import Problem
 from srv.execution.services.runs import (
     PENDING_RUN_LABEL,
@@ -21,9 +22,6 @@ from srv.execution.services.runs import (
     run_representation,
 )
 from srv.transport.pagination import Page
-
-if TYPE_CHECKING:
-    from srv.execution.models import CaseExecutionRow, RunRow
 
 
 def _label(field: str, labels: dict[str, str], default: str | None = None) -> Lower:
@@ -41,7 +39,6 @@ def workspace_runs(alias: str, workspace_id: str) -> QuerySet[RunRow]:
 
     Every exact read and catalog record is limited to the current space.
     """
-    from srv.execution.models import RunRow
 
     return RunRow.objects.using(alias).filter(workspace_id=workspace_id)
 
@@ -61,7 +58,6 @@ def get_workspace_case_execution(
     alias: str, workspace_id: str, case_execution_id: str
 ) -> CaseExecutionRow:
     """Locate an exact case execution in the already authorized workspace."""
-    from srv.execution.models import CaseExecutionRow
 
     row = (
         CaseExecutionRow.objects.using(alias)
@@ -80,7 +76,6 @@ def latest_case_evidence(
     alias: str, workspace: str, versions: list[str]
 ) -> dict[str, dict[str, str]]:
     """Project the latest observed automated result per exact published version."""
-    from srv.execution.models import CaseExecutionRow
 
     rows = (
         CaseExecutionRow.objects.using(alias)

@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
-from django.db.models import CharField, F, Q, Value
+from django.db.models import CharField, F, Q, QuerySet, Value
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, Collate, Lower
 from django.db.models.lookups import Contains
@@ -72,6 +72,41 @@ def _receipt(request: Request, workspace: WorkspaceRow, action: str, row: AiProv
     record_workspace_audit(request, workspace, action, row.business_id)
 
 
+def _search_providers(rows: QuerySet[AiProviderRow], query: str) -> QuerySet[AiProviderRow]:
+    if query:
+        collation = "utf8mb4_0900_as_cs"
+        needle = Lower(Collate(Value(query), collation))
+        values = (
+            KeyTextTransform("name", "config"),
+            KeyTextTransform("model", "config"),
+            F("public_base_url"),
+        )
+        rows = rows.filter(
+            Q(
+                *[Contains(Lower(Collate(value, collation)), needle) for value in values],
+                _connector=Q.OR,
+            )
+        )
+    return rows
+
+
+def _provider_page(
+    rows: QuerySet[AiProviderRow], page: Page, alias: str, workspace_id: str, month: str
+) -> Response:
+    total = rows.count()
+    offset = (page.page - 1) * page.size
+    if offset >= total:
+        return Response(page.result([], total))
+    selected = list(rows.order_by("business_id")[offset : offset + page.size])
+    usage = model_usage(alias, workspace_id, [row.business_id for row in selected], month)
+    return Response(
+        page.result(
+            [_representation(row, month, *usage.get(row.business_id, (0, 0))) for row in selected],
+            total,
+        )
+    )
+
+
 class ModelProvider(NativeAPIView):
     """Read public model configuration for the authorized workspace.
 
@@ -83,6 +118,7 @@ class ModelProvider(NativeAPIView):
     body_limit = 128 * 1024
 
     def get(self, request: Request, workspace_id: str, item_id: str | None = None) -> Response:
+        """List model providers visible in the authorized workspace."""
         authorize_workspace(request, workspace_id, Permission.VIEW)
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
@@ -101,40 +137,15 @@ class ModelProvider(NativeAPIView):
             ).filter(adapter__in=adapters)
         if enabled is not None:
             rows = rows.filter(enabled=enabled)
-        if page.q:
-            collation = "utf8mb4_0900_as_cs"
-            needle = Lower(Collate(Value(page.q), collation))
-            values = (
-                KeyTextTransform("name", "config"),
-                KeyTextTransform("model", "config"),
-                F("public_base_url"),
-            )
-            rows = rows.filter(
-                Q(
-                    *[Contains(Lower(Collate(value, collation)), needle) for value in values],
-                    _connector=Q.OR,
-                )
-            )
-        total = rows.count()
-        offset = (page.page - 1) * page.size
-        if offset >= total:
-            return Response(page.result([], total))
-        selected = list(rows.order_by("business_id")[offset : offset + page.size])
-        usage = model_usage(alias, workspace_id, [row.business_id for row in selected], month)
-        return Response(
-            page.result(
-                [
-                    _representation(row, month, *usage.get(row.business_id, (0, 0)))
-                    for row in selected
-                ],
-                total,
-            )
-        )
+        rows = _search_providers(rows, page.q)
+        return _provider_page(rows, page, alias, workspace_id, month)
 
     def post(self, request: Request, workspace_id: str) -> Response:
+        """Validate and create a provider in the current workspace."""
         return self._write(request, workspace_id, None)
 
     def put(self, request: Request, workspace_id: str, item_id: str) -> Response:
+        """Validate and update the selected provider in the current workspace."""
         return self._write(request, workspace_id, item_id)
 
     def _write(self, request: Request, workspace_id: str, item_id: str | None) -> Response:
@@ -155,14 +166,6 @@ class ModelProvider(NativeAPIView):
         config = {key: value for key, value in data.items() if key not in {"apiKey", "enabled"}}
         key = data.get("apiKey")
         used = held = 0
-        fields = [
-            "config",
-            "public_base_url",
-            "has_public_base_url",
-            "enabled",
-            "revision",
-            "updated_by",
-        ]
         if item_id is None:
             require_endpoint(self.configuration, config.get("baseURL"))
             if not key:
@@ -200,28 +203,46 @@ class ModelProvider(NativeAPIView):
                     409, "AI_PROVIDER_BUSY", "Only enable/disable is allowed during an active call"
                 )
 
+        self._persist(request, row, config, data)
+        _receipt(request, workspace, "ai.provider_configured", row)
+        return Response(
+            _representation(row, month, used, held), status=201 if item_id is None else 200
+        )
+
+    def _persist(
+        self, request: Request, row: AiProviderRow, config: dict[str, Any], data: dict[str, Any]
+    ) -> None:
+        assert self.configuration is not None
+        key = data.get("apiKey")
+        fields = [
+            "config",
+            "public_base_url",
+            "has_public_base_url",
+            "enabled",
+            "revision",
+            "updated_by",
+        ]
         row.config = config
         public_url = public_provider_config(config).get("baseURL")
         row.public_base_url = public_url or ""
         row.has_public_base_url = public_url is not None
         row.enabled = data["enabled"]
         row.revision += 1
-        row.updated_by = state.actor
+        row.updated_by = native_state(request).actor
         if key:
             row.key_version = str(uuid4())
             sealed = configured_keyring(self.configuration, purpose=PURPOSE).encrypt(
-                workspace_id, row.business_id, row.key_version, key
+                row.workspace_id, row.business_id, row.key_version, key
             )
             row.key_id, row.nonce, row.ciphertext = sealed.key_id, sealed.nonce, sealed.ciphertext
             row.key_configured = True
             fields.extend(("key_version", "key_id", "nonce", "ciphertext"))
-        row.save(using=state.alias, update_fields=fields if item_id is not None else None)
-        _receipt(request, workspace, "ai.provider_configured", row)
-        return Response(
-            _representation(row, month, used, held), status=201 if item_id is None else 200
+        row.save(
+            using=native_state(request).alias, update_fields=fields if row.pk is not None else None
         )
 
     def delete(self, request: Request, workspace_id: str, item_id: str) -> Response:
+        """Remove the selected workspace provider through the current management policy."""
         self.require_no_body(request)
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
@@ -237,6 +258,7 @@ class ModelProvider(NativeAPIView):
 
 
 def ai_provider_views(settings: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
+    """Bind workspace model provider views to the installation configuration."""
     view = ModelProvider.as_view(configuration=settings)
     return {
         ("ai-providers", "GET"): view,

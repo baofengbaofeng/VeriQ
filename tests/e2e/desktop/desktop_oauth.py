@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import time
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hmac import compare_digest
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -18,6 +19,7 @@ from uuid import uuid4
 import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
+from django.apps import apps
 
 from desktop_http import LoopbackServer, Request, Response
 
@@ -44,6 +46,17 @@ def argument(parameters: dict[str, list[str]], name: str) -> str:
     return values[-1].strip()
 
 
+@dataclass
+class IssuedGrants:
+    """Keep authorization codes, access and refresh tokens and revocations with their issuing fixture."""
+
+    codes: dict = field(default_factory=dict)
+    tokens: dict = field(default_factory=dict)
+    refreshes: dict = field(default_factory=dict)
+    revoked: set = field(default_factory=set)
+    pinned: dict[str, str] = field(default_factory=dict)
+
+
 class DesktopOAuth:
     """The acceptance authorization service listens independently on a fixed test port.
 
@@ -53,21 +66,17 @@ class DesktopOAuth:
     def __init__(self, port=18892, *, probe_key: str | None = None):
         self.probe_key = probe_key
         self.server = LoopbackServer(self.respond, port)
-        self.origin = self.server.origin
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key()))
         self.public.update(kid="acceptance", alg="RS256", use="sig")
-        self.codes = {}
-        self.tokens = {}
-        self.refreshes = {}
-        self.revoked = set()
-        self.pinned: dict[str, str] = {}
+        self.grants = IssuedGrants()
+        self.platform: tuple[str, str] | None = None
         self.settings = EmployeeOAuthSettings(
-            issuer=self.origin,
+            issuer=self.server.origin,
             audience="veriq-api",
             client_id="desktop-acceptance",
-            jwks_url=self.origin + "/keys",
-            introspection_url=self.origin + "/introspect",
+            jwks_url=self.server.origin + "/keys",
+            introspection_url=self.server.origin + "/introspect",
             introspection_client_id="fixture-resource",
             introspection_client_secret="fixture-only",
             subjects={"desktop-admin": "11111111-1111-4111-8111-111111111111"},
@@ -82,43 +91,44 @@ class DesktopOAuth:
         if not self.probe_key or not compare_digest(supplied.encode(), self.probe_key.encode()):
             return Response(status=404)
         observed = request.header("X-VeriQ-OAuth-Access-SHA256")
-        if not self.pinned and re.fullmatch(r"[0-9a-f]{64}", observed):
+        if not self.grants.pinned and re.fullmatch(r"[0-9a-f]{64}", observed):
             matches = [
                 token
-                for token in self.tokens
+                for token in self.grants.tokens
                 if compare_digest(hashlib.sha256(token.encode()).hexdigest(), observed)
             ]
             if len(matches) == 1:
-                self.pinned[observed] = matches[0]
-        access = self.pinned.get(observed)
+                self.grants.pinned[observed] = matches[0]
+        access = self.grants.pinned.get(observed)
         if access is None:
             return Response(status=409)
-        claims = self.tokens[access]
+        claims = self.grants.tokens[access]
         identity = OAuthIdentity(
             self.settings.subjects[claims["sub"]],
             claims["sub"],
             claims["grant_id"],
             claims["auth_time"],
             datetime.fromtimestamp(claims["exp"], UTC).replace(tzinfo=None),
-            self.origin,
+            self.server.origin,
         )
+        assert self.platform is not None
+        alias, origin = self.platform
         async with httpx.AsyncClient(trust_env=False) as client:
             response = await client.get(
-                self.platform_origin + "/api/v1/auth/session",
+                origin + "/api/v1/auth/session",
                 headers={"Authorization": "Bearer " + access},
             )
 
         def platform_revoked() -> bool | None:
-            from srv.accounts.models import GrantRow
-
             return (
-                GrantRow.objects.using(self.alias)
+                apps.get_model("veriq_accounts", "GrantRow")
+                .objects.using(alias)
                 .filter(key=identity.key)
                 .values_list("revoked", flat=True)
                 .first()
             )
 
-        revoked = await run_orm_transaction(self.alias, platform_revoked)
+        revoked = await run_orm_transaction(alias, platform_revoked)
         return Response(
             {
                 "status": response.status_code,
@@ -128,7 +138,7 @@ class DesktopOAuth:
                     else None
                 ),
                 "platformRevoked": revoked,
-                "issuerRevoked": identity.grant_id in self.revoked,
+                "issuerRevoked": identity.grant_id in self.grants.revoked,
             }
         )
 
@@ -137,8 +147,7 @@ class DesktopOAuth:
 
         The platform still validates requests through official signatures, live introspection, and shared sessions.
         """
-        self.alias = alias
-        self.platform_origin = platform_origin
+        self.platform = alias, platform_origin
         await self.server.start()
 
     async def respond(self, request: Request) -> Response:
@@ -164,11 +173,11 @@ class DesktopOAuth:
         if request.path == "/.well-known/openid-configuration":
             return Response(
                 {
-                    "issuer": self.origin,
-                    "authorization_endpoint": self.origin + "/authorize",
-                    "token_endpoint": self.origin + "/token",
-                    "revocation_endpoint": self.origin + "/revoke",
-                    "jwks_uri": self.origin + "/keys",
+                    "issuer": self.server.origin,
+                    "authorization_endpoint": self.server.origin + "/authorize",
+                    "token_endpoint": self.server.origin + "/token",
+                    "revocation_endpoint": self.server.origin + "/revoke",
+                    "jwks_uri": self.server.origin + "/keys",
                     "response_types_supported": ["code"],
                     "subject_types_supported": ["public"],
                     "id_token_signing_alg_values_supported": ["RS256"],
@@ -199,24 +208,27 @@ class DesktopOAuth:
         assert callback.scheme == "http" and callback.hostname == "127.0.0.1"
         assert callback.path == "/oauth/callback" and not callback.query and not callback.fragment
 
+        assert self.platform is not None
+        alias, _ = self.platform
+
         def employee_id() -> str | None:
-            from srv.accounts.models import EmployeeRow
 
             return (
-                EmployeeRow.objects.using(self.alias)
+                apps.get_model("veriq_accounts", "EmployeeRow")
+                .objects.using(alias)
                 .filter(email="desktop-admin@example.com")
                 .values_list("business_id", flat=True)
                 .first()
             )
 
-        uid = await run_orm_transaction(self.alias, employee_id)
+        uid = await run_orm_transaction(alias, employee_id)
         assert uid
         self.settings.subjects["desktop-admin"] = uid
         # The resource-side revocation barrier uses microseconds; issue after the new interaction crosses the current
         # second, so refresh time cannot masquerade as re-login time.
         await asyncio.sleep(1.05)
         code = str(uuid4())
-        self.codes[code] = {
+        self.grants.codes[code] = {
             **args,
             "grant_id": str(uuid4()),
             "auth_time": int(time.time()),
@@ -238,22 +250,22 @@ class DesktopOAuth:
         if request.path == "/introspect":
             expected = "Basic " + base64.b64encode(b"fixture-resource:fixture-only").decode()
             assert request.header("Authorization") == expected
-            claims = self.tokens.get(argument(form, "token"), {})
+            claims = self.grants.tokens.get(argument(form, "token"), {})
             return Response(
                 {
                     **claims,
-                    "active": bool(claims) and claims["grant_id"] not in self.revoked,
+                    "active": bool(claims) and claims["grant_id"] not in self.grants.revoked,
                 }
             )
         if request.path == "/revoke":
-            grant = self.refreshes.pop(argument(form, "token"), None)
+            grant = self.grants.refreshes.pop(argument(form, "token"), None)
             if grant:
-                self.revoked.add(grant["grant_id"])
+                self.grants.revoked.add(grant["grant_id"])
             return Response()
         assert request.path == "/token"
         assert argument(form, "client_id") == self.settings.client_id
         if argument(form, "grant_type") == "authorization_code":
-            grant = self.codes.pop(argument(form, "code"))
+            grant = self.grants.codes.pop(argument(form, "code"))
             challenge = (
                 base64.urlsafe_b64encode(
                     hashlib.sha256(argument(form, "code_verifier").encode()).digest()
@@ -265,12 +277,12 @@ class DesktopOAuth:
             assert argument(form, "redirect_uri") == grant["redirect_uri"]
         else:
             assert argument(form, "grant_type") == "refresh_token"
-            grant = self.refreshes.pop(argument(form, "refresh_token"))
-        if grant["grant_id"] in self.revoked:
+            grant = self.grants.refreshes.pop(argument(form, "refresh_token"))
+        if grant["grant_id"] in self.grants.revoked:
             return Response({"error": "invalid_grant"}, status=400)
         issued = int(time.time())
         claims = {
-            "iss": self.origin,
+            "iss": self.server.origin,
             "aud": "veriq-api",
             "sub": "desktop-admin",
             "client_id": self.settings.client_id,
@@ -286,7 +298,7 @@ class DesktopOAuth:
             algorithm="RS256",
             headers={"kid": "acceptance"},
         )
-        self.tokens[access] = claims
+        self.grants.tokens[access] = claims
         identity = jwt.encode(
             {
                 **claims,
@@ -298,7 +310,7 @@ class DesktopOAuth:
             headers={"kid": "acceptance"},
         )
         refresh = str(uuid4())
-        self.refreshes[refresh] = grant
+        self.grants.refreshes[refresh] = grant
         return Response(
             {
                 "access_token": access,

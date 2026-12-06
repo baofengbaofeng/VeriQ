@@ -25,10 +25,6 @@ class ReportStreamState:
     authorities: ReportAuthorities
 
 
-
-
-
-
 def encode_cursor(secret: str, scope: dict[str, str], positions: dict[str, int]) -> str:
     """Issue a report stream cursor bound to Workspace/Run/user.
 

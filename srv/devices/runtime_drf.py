@@ -5,6 +5,7 @@ Pagination; writes reuse the installation lock and audit transaction.
 
 from collections.abc import Callable
 from datetime import datetime
+from dataclasses import dataclass
 from typing import Any
 
 from django.db.models import (
@@ -111,18 +112,12 @@ class RuntimeDirectory(NativeAPIView):
 
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
-        excluded = enums(args, "excludeStatus", RUNTIME_STATUSES)
-        selected, total = runtime_directory_page(rows, visibility, page, observed, excluded)
+        selected, total = runtime_directory_page(
+            rows, visibility, page, observed, enums(args, "excludeStatus", RUNTIME_STATUSES)
+        )
         if not selected:
             return Response(page.result([], total))
-        identifiers = [row.runtime_id for row in selected]
-        shared: dict[str, list[str]] = {identifier: [] for identifier in identifiers}
-        for identifier, user in (
-            grants.filter(runtime_id__in=identifiers)
-            .order_by("user_id")
-            .values_list("runtime_id", "user_id")
-        ):
-            shared[identifier].append(user)
+        shared = _shared_users(grants, selected)
         return Response(
             page.result(
                 [
@@ -132,6 +127,20 @@ class RuntimeDirectory(NativeAPIView):
                 total,
             )
         )
+
+
+def _shared_users(
+    grants: QuerySet[RuntimeGrantRow], selected: list[RuntimeBindingRow]
+) -> dict[str, list[str]]:
+    identifiers = [row.runtime_id for row in selected]
+    shared: dict[str, list[str]] = {identifier: [] for identifier in identifiers}
+    for identifier, user in (
+        grants.filter(runtime_id__in=identifiers)
+        .order_by("user_id")
+        .values_list("runtime_id", "user_id")
+    ):
+        shared[identifier].append(user)
+    return shared
 
 
 def runtime_views() -> dict[tuple[str, str], Callable[..., Response]]:
@@ -150,45 +159,55 @@ def runtime_views() -> dict[tuple[str, str], Callable[..., Response]]:
     }
 
 
+@dataclass(frozen=True, kw_only=True)
+class _RuntimeChange:
+    """Apply trust, sharing and credential-delivery changes in the same authorized transaction."""
+
+    delivery: bool
+    trust: str | None = None
+    capability: str = "DEVICE_ACCESS"
+    shared: bool | None = None
+    revoke: bool = False
+    grants_changed: bool = False
+
+
 def _update_runtime(
     request: Request,
     workspace: WorkspaceRow,
     binding: RuntimeBindingRow,
     action: str,
-    *,
-    trust: str | None = None,
-    capability: str = "DEVICE_ACCESS",
-    shared: bool | None = None,
-    delivery: bool,
-    revoke: bool = False,
-    grants_changed: bool = False,
+    change: _RuntimeChange,
 ) -> None:
     state = native_state(request)
     runtime = binding.runtime
     binding_fields = ["updated_by", "allow_credential_delivery"]
-    changed = grants_changed or binding.allow_credential_delivery != delivery
+    changed = change.grants_changed or binding.allow_credential_delivery != change.delivery
     binding.updated_by = state.actor
-    binding.allow_credential_delivery = delivery
-    if shared is not None:
-        changed |= binding.shared_with_workspace != shared
-        binding.shared_with_workspace = shared
+    binding.allow_credential_delivery = change.delivery
+    if change.shared is not None:
+        changed |= binding.shared_with_workspace != change.shared
+        binding.shared_with_workspace = change.shared
         binding_fields.append("shared_with_workspace")
-    if revoke:
+    if change.revoke:
         changed |= binding.active
         binding.active = False
         binding_fields.append("active")
-    if trust is not None and runtime.trust_status != trust:
+    if change.trust is not None and runtime.trust_status != change.trust:
         changed = True
-        runtime.trust_status = trust
+        runtime.trust_status = change.trust
         runtime.updated_by = state.actor
         runtime.save(using=state.alias, update_fields=["trust_status", "updated_by"])
-    if revoke and not changed:
+    if change.revoke and not changed:
         return
     binding.save(using=state.alias, update_fields=binding_fields)
     record_workspace_audit(request, workspace, action, runtime.business_id)
     if changed:
         record_workspace_form_receipt(
-            request, workspace.business_id, action, runtime.business_id, capability=capability
+            request,
+            workspace.business_id,
+            action,
+            runtime.business_id,
+            capability=change.capability,
         )
 
 
@@ -276,10 +295,12 @@ class RuntimeGrants(NativeAPIView):
             workspace,
             binding,
             "runtime.grants_changed",
-            trust="USER_REGISTERED",
-            shared=data["sharedWithWorkspace"],
-            delivery=False,
-            grants_changed=previous != users,
+            _RuntimeChange(
+                trust="USER_REGISTERED",
+                shared=data["sharedWithWorkspace"],
+                delivery=False,
+                grants_changed=previous != users,
+            ),
         )
         return Response(runtime_directory_payload(binding, users, now()))
 
@@ -314,7 +335,11 @@ class RuntimeTrust(NativeAPIView):
         if delivery:
             authorize_workspace(request, workspace_id, Permission.MANAGE_ENVIRONMENT, write=True)
         _update_runtime(
-            request, workspace, binding, "runtime.trust_changed", trust=trust, delivery=delivery
+            request,
+            workspace,
+            binding,
+            "runtime.trust_changed",
+            _RuntimeChange(trust=trust, delivery=delivery),
         )
         return Response(runtime_directory_payload(binding, users, now()))
 
@@ -351,8 +376,7 @@ class RuntimeDelivery(NativeAPIView):
             workspace,
             binding,
             "runtime.credential_delivery_changed",
-            capability="DEVICE_CREDENTIAL_DELIVERY",
-            delivery=delivery,
+            _RuntimeChange(capability="DEVICE_CREDENTIAL_DELIVERY", delivery=delivery),
         )
         return Response(runtime_directory_payload(binding, users, now()))
 
@@ -377,8 +401,6 @@ class RuntimeRevoke(NativeAPIView):
             workspace,
             binding,
             "runtime.revoked",
-            trust="REVOKED",
-            delivery=False,
-            revoke=True,
+            _RuntimeChange(trust="REVOKED", delivery=False, revoke=True),
         )
         return Response(runtime_directory_payload(binding, _users(grants), now()))

@@ -116,6 +116,8 @@ def _secret_values(
     return values, True
 
 
+# AI, HTTP, MCP and report streams share this bounded paging and source-selection interface.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def attempt_history(
     alias: str,
     config: Settings,
@@ -167,9 +169,46 @@ def attempt_history(
         secrets, available = set(), False
     else:
         secrets, available = _secret_values(alias, config, workspace.business_id, snapshot)
-    return project_online_history(list(rows), secrets, available, after, limit, byte_budget)
+    return project_online_history(list(rows), (secrets, available), after, limit, byte_budget)
 
 
+def _offline_display(
+    alias: str,
+    workspace: WorkspaceRow,
+    run_id: str,
+    attempt_id: str,
+    check_report: Callable[[], None] | None,
+) -> dict[str, Any]:
+    offline = _offline_attempt(alias, workspace.business_id, attempt_id)
+    if offline is None:
+        raise Problem(404, "ATTEMPT_NOT_FOUND", "Attempt not found")
+    imported = (
+        OfflineImportRow.objects.using(alias)
+        .filter(
+            workspace_id=workspace.business_id,
+            business_id=offline.import_id,
+            run_id=run_id,
+        )
+        .first()
+    )
+    if imported is None:
+        raise Problem(404, "ATTEMPT_NOT_FOUND", "Attempt not found in Run")
+    if check_report is not None:
+        check_report()
+    _check_retention(offline.facts)
+    return {
+        "display": None,
+        "metadataStatus": "REDACTED",
+        "environment": {
+            key: value
+            for key, value in imported.declared["actualEnvironment"].items()
+            if key in {"baseURL", "apiBaseURL", "locale", "timezone"}
+        },
+    }
+
+
+# Report and MCP consumers optionally recheck report visibility after resolving the selected attempt.
+# pylint: disable-next=too-many-arguments
 def attempt_display(
     alias: str,
     config: Settings,
@@ -185,32 +224,7 @@ def attempt_display(
     """
     run_id = run.business_id
     if run.source == "OFFLINE_IMPORT":
-        offline = _offline_attempt(alias, workspace.business_id, attempt_id)
-        if offline is None:
-            raise Problem(404, "ATTEMPT_NOT_FOUND", "Attempt not found")
-        imported = (
-            OfflineImportRow.objects.using(alias)
-            .filter(
-                workspace_id=workspace.business_id,
-                business_id=offline.import_id,
-                run_id=run_id,
-            )
-            .first()
-        )
-        if imported is None:
-            raise Problem(404, "ATTEMPT_NOT_FOUND", "Attempt not found in Run")
-        if check_report is not None:
-            check_report()
-        _check_retention(offline.facts)
-        return {
-            "display": None,
-            "metadataStatus": "REDACTED",
-            "environment": {
-                key: value
-                for key, value in imported.declared["actualEnvironment"].items()
-                if key in {"baseURL", "apiBaseURL", "locale", "timezone"}
-            },
-        }
+        return _offline_display(alias, workspace, run_id, attempt_id, check_report)
 
     attempt = _online_attempt(alias, workspace.business_id, attempt_id)
     if attempt is None:
@@ -231,11 +245,17 @@ def attempt_display(
         check_report()
     _check_retention(attempt.facts)
 
+    return _online_display(alias, config, workspace.business_id, attempt)
+
+
+def _online_display(
+    alias: str, config: Settings, workspace_id: str, attempt: AttemptRow
+) -> dict[str, Any]:
     def inline(digest: str) -> ArtifactRow:
-        return _inline_artifact(alias, workspace.business_id, digest)
+        return _inline_artifact(alias, workspace_id, digest)
 
     snapshot = json.loads(inline(attempt.snapshot_hash).content)
-    secrets, available = _secret_values(alias, config, workspace.business_id, snapshot)
+    secrets, available = _secret_values(alias, config, workspace_id, snapshot)
     result = display_environment(snapshot, secrets, available)
     if not available:
         return {**result, "metadataStatus": "REDACTED"}
@@ -259,8 +279,9 @@ def attempt_display(
     )
     if selected is None or expected_member is None:
         raise Problem(409, "INVALID_REPORT_DISPLAY", "Report case metadata is missing")
-    expected = json.loads(inline(expected_member["sha256"]).content)
-    return display_labels(result, selected, expected, secrets)
+    return display_labels(
+        result, selected, json.loads(inline(expected_member["sha256"]).content), secrets
+    )
 
 
 def failure_event_page(

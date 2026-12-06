@@ -56,7 +56,6 @@ def main() -> int:
         parser.error("oasdiff is required: go install github.com/oasdiff/oasdiff@v1.41.0")
     root = Path(__file__).resolve().parents[1]
     contracts = Path("packages/contracts")
-    source = contracts / "openapi/platform.yaml"
     commit = subprocess.check_output(
         ["git", "rev-parse", "--verify", "--end-of-options", f"{args.base}^{{commit}}"],
         cwd=root,
@@ -77,7 +76,7 @@ def main() -> int:
         bundle_script = root / contracts / "scripts/bundle-openapi.mjs"
         bundled = []
         for name, tree in (("base", Path(directory)), ("revision", root)):
-            document = tree / source
+            document = tree / contracts / "openapi/platform.yaml"
             verify_references(document, (tree / contracts).resolve(), set())
             output = Path(directory) / f"{name}.json"
             subprocess.run(["node", str(bundle_script), str(document), str(output)], check=True)

@@ -27,7 +27,6 @@ from srv.core.clock import now
 from srv.core.problem import Problem
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 from srv.mcp_api.approval_rules import ApprovalBinding
-from srv.mcp_api.approval_orm import OrmApprovals
 from srv.mcp_api.operations import (
     COMMIT_MCP_OPERATION,
     ExternalOperation,
@@ -171,6 +170,8 @@ async def _orm_tool(
     The job queue wakes only after a successful commit.
     """
     alias = orm_alias(context.db.settings)
+    # Both services bind Django models after the installation alias initializes the registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.accounts.oauth_orm import resolve_native_oauth
 
     operation = tool.operation
@@ -190,21 +191,21 @@ async def _orm_tool(
         elif isinstance(operation, OrmReadOperation):
             data = operation.read(alias, employee.business_id, args)
         else:
-            state = OrmApprovals(
+            data = _orm_approval(
                 OrmApprovalCall(
                     alias, employee.business_id, caller.identity, context.db, after_commit.append
                 ),
-                context.approvals,
+                context,
+                tool,
+                args,
             )
-            data = _orm_approval(state, tool, args, context.public_url)
         return _project_response(tool, request_id, data), session.business_id, wake
 
-    response = await run_orm_transaction(
+    result, session_id, wake = await run_orm_transaction(
         alias,
         execute,
         lock_installation=not isinstance(operation, OrmReadOperation),
     )
-    result, session_id, wake = response
     if wake is not None:
         wake()
     for callback in after_commit:
@@ -212,7 +213,13 @@ async def _orm_tool(
     return result, session_id
 
 
-def _orm_approval(state: OrmApprovals, tool: Tool, args: JsonObject, public_url: str) -> JsonObject:
+def _orm_approval(
+    call: OrmApprovalCall, context: McpDispatchContext, tool: Tool, args: JsonObject
+) -> JsonObject:
+    # The application registry is ready inside the business transaction.
+    from srv.mcp_api.approval_orm import OrmApprovals  # pylint: disable=import-outside-toplevel
+
+    state = OrmApprovals(call, context.approvals)
     if tool.operation.operation_id == GET_MCP_OPERATION:
         return state.get(args)
     if tool.operation.operation_id == COMMIT_MCP_OPERATION:
@@ -220,7 +227,7 @@ def _orm_approval(state: OrmApprovals, tool: Tool, args: JsonObject, public_url:
     assert isinstance(tool.operation, OrmApprovalOperation)
     payload = {key: value for key, value in args.items() if key != "clientRequestId"}
     preview = state.prepare(tool.manifest.name, payload, args["clientRequestId"])
-    return _preview_link(public_url, args["workspaceId"], preview)
+    return _preview_link(context.public_url, args["workspaceId"], preview)
 
 
 def _project_response(tool: Tool, request_id: str, response: JsonObject) -> JsonObject:

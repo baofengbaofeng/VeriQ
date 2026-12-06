@@ -55,6 +55,8 @@ async def _take_due(db: Database, analysis_slots: int) -> tuple[int, list[tuple[
     alias = orm_alias(db.settings)
     # The standalone CLI has already initialized the Django registry, then loads the domain
     # implementation mapping only current physical tables.
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_task_worker import take_due
 
     return await run_orm_transaction(
@@ -93,7 +95,8 @@ async def serve_agent_tasks(db: Database, settings: Settings) -> None:
         """
         try:
             await analyze_task(db, settings, task_id, expected_deadline=deadline)
-        except Exception as error:
+        # A failed analysis must not cancel other independent tasks in this worker group.
+        except Exception as error:  # pylint: disable=broad-exception-caught
             _log.warning("Test Agent background analysis failed (%s)", type(error).__name__)
 
     pending: set[asyncio.Task[None]] = set()

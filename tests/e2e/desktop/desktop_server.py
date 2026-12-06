@@ -16,6 +16,7 @@ from pathlib import Path
 from desktop_http import LoopbackServer, Request, Response
 from desktop_oauth import DesktopOAuth
 
+from srv.bundles.issuer import Issuer
 from srv.config.asgi import control_server, make_asgi_app
 from srv.config.installation import provision_setup_secret
 from srv.config.settings import Settings
@@ -41,6 +42,23 @@ class BusinessFixture:
         self.release.set()
         self.waiting = 0
 
+    def hold(self, request: Request) -> Response:
+        """Apply the requested hold or release only to this fixture's page waiters."""
+        if request.path == "/__hold":
+            self.release.clear()
+        elif request.path == "/__release":
+            self.release.set()
+        else:
+            return Response({"held": not self.release.is_set()}, status=404)
+        return Response({"held": not self.release.is_set()})
+
+    @staticmethod
+    def identity(request: Request) -> Response:
+        """Expose the employee identity only after checking the fixture bearer token."""
+        if request.header("Authorization") != "Bearer synthetic-desktop-secret":
+            return Response({"error": "unauthorized"}, status=401)
+        return Response({"id": "reader"})
+
     async def respond(self, request: Request) -> Response:
         """Pause and release control only the business page's wait event.
 
@@ -48,13 +66,7 @@ class BusinessFixture:
         reaching the barrier.
         """
         if request.method == "POST":
-            if request.path == "/__hold":
-                self.release.clear()
-            elif request.path == "/__release":
-                self.release.set()
-            else:
-                return Response({"held": not self.release.is_set()}, status=404)
-            return Response({"held": not self.release.is_set()})
+            return self.hold(request)
         if request.method != "GET":
             return Response(status=405)
         if request.path == "/__state":
@@ -66,9 +78,7 @@ class BusinessFixture:
                 '<input value="private-form-marker" style="display:block"></body>'
             )
         if request.path == "/me":
-            if request.header("Authorization") != "Bearer synthetic-desktop-secret":
-                return Response({"error": "unauthorized"}, status=401)
-            return Response({"id": "reader"})
+            return self.identity(request)
         self.waiting += 1
         try:
             await self.release.wait()
@@ -77,30 +87,8 @@ class BusinessFixture:
         return Response('<html><h1 veriq-id="ready">Desktop business ready</h1></html>')
 
 
-async def main():
-    """Set up the dedicated test platform and independent business site.
-
-    The first run rebuilds only the allowlisted veriq_test tables; resume mode keeps the original installation,
-    issuer, and receipts, the outer driver holds the repo-wide database lock, and real candidates are still
-    checked through the official promotion function.
-    """
-    env = json.loads(
-        Path(
-            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
-        ).read_text(encoding="utf-8")
-    )
-    assert_isolated_database(env["mysql_dsn"])
-    evidence = Path(sys.argv[1])
-    evidence.mkdir(mode=0o700, parents=True, exist_ok=True)
-    from srv.bundles.issuer import Issuer
-
-    issuer_path = evidence / "issuer.json"
-    issuer = Issuer(issuer_path) if issuer_path.exists() else Issuer.initialize(issuer_path)
-    (evidence / "issuer-public.json").write_text(json.dumps(issuer.public()))
-    inventory = evidence / "approved-inventory.json"
-    resume = "--resume" in sys.argv
-    if not resume:
-        inventory.write_text(json.dumps({"schemaVersion": "1.0", "engines": []}))
+def _engine_candidate():
+    """Validate the selected production engine and return its identity."""
     # Candidate overrides must supply directory, version, and canonical digest together from the launcher; any omission
     # fails before database creation. Official promotion still validates the full file inventory; the digest
     # comparison below additionally binds this round's production stage, so new bytes cannot impersonate the old
@@ -129,6 +117,39 @@ async def main():
             "1.0.0",
             "4ac7053892d4dbeb957fbda59d9b70dd13a1b5b4ea3ea7acce310b9bfc431bcd",
         )
+    return directory, version, expected_hash
+
+
+async def _promote(settings, directory, version, expected_hash):
+    """Promote the pinned producer only after verifying its on-disk inventory."""
+    with (Path(directory) / "inventory.json").open("rb") as stream:
+        selected_raw = stream.read(2 * 1024 * 1024 + 1)
+    _, selected_hash = ApprovedEngines(settings, selected_raw).require(version)
+    assert selected_hash == expected_hash, "TEST_ENGINE_HASH_MISMATCH"
+    identity = await promote_engine(settings, Path(directory))
+    assert identity == expected_hash, "TEST_ENGINE_HASH_MISMATCH"
+    print("Production candidate promoted", identity, flush=True)
+
+
+async def _platform_settings():
+    """Load the isolated database and complete producer identity before starting any listeners."""
+    env = json.loads(
+        Path(
+            os.environ.get("VERIQ_TEST_ENV_PATH", ".superpowers/sdd/veriq-1/test-env.json")
+        ).read_text(encoding="utf-8")
+    )
+    assert_isolated_database(env["mysql_dsn"])
+    evidence = Path(sys.argv[1])
+    evidence.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    issuer_path = evidence / "issuer.json"
+    issuer = Issuer(issuer_path) if issuer_path.exists() else Issuer.initialize(issuer_path)
+    (evidence / "issuer-public.json").write_text(json.dumps(issuer.public()))
+    inventory = evidence / "approved-inventory.json"
+    resume = "--resume" in sys.argv
+    if not resume:
+        inventory.write_text(json.dumps({"schemaVersion": "1.0", "engines": []}))
+    directory, version, expected_hash = _engine_candidate()
     compiler_tools = [
         os.environ.get(name)
         for name in (
@@ -163,19 +184,12 @@ async def main():
         server_compiler_npm_cli_path=compiler_tools[1],
         server_compiler_tsx_path=compiler_tools[2],
     )
-    with (Path(directory) / "inventory.json").open("rb") as stream:
-        selected_raw = stream.read(2 * 1024 * 1024 + 1)
-    _, selected_hash = ApprovedEngines(settings, selected_raw).require(version)
-    assert selected_hash == expected_hash, "TEST_ENGINE_HASH_MISMATCH"
-    identity = await promote_engine(settings, Path(directory))
-    assert identity == expected_hash, "TEST_ENGINE_HASH_MISMATCH"
-    print("Production candidate promoted", identity, flush=True)
-    db = Database(settings)
-    if not resume:
-        await reset_isolated_tables(db)
-        await migrate(settings)
-        await provision_setup_secret(settings, "browser-operator-secret")
-    app = make_asgi_app(settings, db)
+    await _promote(settings, directory, version, expected_hash)
+    return settings, oauth, api_port, resume
+
+
+def _control_lifecycle(app, api_port):
+    """Serialize startup and shutdown of the same platform app across offline and online transitions."""
     control_lock = asyncio.Lock()
     control = None
 
@@ -208,6 +222,24 @@ async def main():
                 listener.should_exit = True
                 await task
 
+    return start_control, stop_control
+
+
+async def main():
+    """Set up the dedicated test platform and independent business site.
+
+    The first run rebuilds only the allowlisted veriq_test tables; resume mode keeps the original installation,
+    issuer, and receipts, the outer driver holds the repo-wide database lock, and real candidates are still
+    checked through the official promotion function.
+    """
+    settings, oauth, api_port, resume = await _platform_settings()
+    db = Database(settings)
+    if not resume:
+        await reset_isolated_tables(db)
+        await migrate(settings)
+        await provision_setup_secret(settings, "browser-operator-secret")
+    app = make_asgi_app(settings, db)
+    start_control, stop_control = _control_lifecycle(app, api_port)
     fixture = BusinessFixture()
     business = LoopbackServer(fixture.respond, 18891)
     ended = asyncio.Event()
@@ -241,7 +273,7 @@ async def main():
         await oauth.start(orm_alias(settings), settings.public_url)
         await start_control()
         await business.start()
-        if all(compiler_tools):
+        if settings.server_compiler_release_dir is not None:
             compiler = asyncio.create_task(serve_compiler(db, settings, ended, once=False))
         print("Desktop acceptance services ready", flush=True)
         await ended.wait()

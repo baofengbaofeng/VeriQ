@@ -5,12 +5,13 @@ Existing HTTP route parameters and implementations do not determine the model to
 
 from typing import Any
 
-
 from srv.accounts.auth.authorization import Permission
 from srv.agent.services.agent_capabilities import workspace_form_tool
 from srv.agent.services.agent_resource_batch import RESOURCE_BATCH_ACTION, resource_batch_tool
 from srv.agent.services.agent_resource_drafts import RESOURCE_ACTION, find_configuration
 from srv.agent.services.agent_resource_lifecycle import resource_lifecycle_tools
+from srv.agent.services.agent_run_operations import project_run_report
+from srv.agent.services.agent_validation_queries_orm import validation_progress
 from srv.agent.services.domain_evidence import domain_evidence_tools
 from srv.agent.services.tool_contract import AgentTool, ToolExecution
 from srv.ai.services.output_policy import sanitize
@@ -40,6 +41,8 @@ def _run_status(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
 
     Reports and raw artifacts keep their independent entry points.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_proposals_orm import load_run, require_permission
 
     require_permission(call.workspace, call.employee, Permission.VIEW)
@@ -63,8 +66,12 @@ def _run_report(call: ToolExecution, args: dict[str, Any], *, diagnose: bool) ->
 
     Then trim to the summary, state, and public evidence references allowed to be sent to the model.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_proposals_orm import load_run, require_permission
-    from srv.agent.services.agent_run_operations import project_run_report
+
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.reports.services.run_report_orm import RunReport
 
     require_permission(call.workspace, call.employee, Permission.VIEW)
@@ -96,6 +103,8 @@ def _prepare_run(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
     The employee-reviewed report reference is then frozen; run side effects only occur in an
     independent confirmation transaction.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_proposals_orm import run_operation_proposal
 
     return run_operation_proposal(
@@ -108,6 +117,8 @@ def _execution_preview(call: ToolExecution, args: dict[str, Any]) -> dict[str, A
 
     Actual confirmation still revalidates device permissions and the same case combination.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_proposals_orm import plan_proposal
 
     return plan_proposal(call.alias, call.workspace, call.employee, args["proposal"], call.context)
@@ -118,6 +129,8 @@ def _resource_preview(call: ToolExecution, args: dict[str, Any]) -> dict[str, An
 
     A redacted, incomplete draft must not be mistaken as saveable.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_proposals_orm import resource_draft_proposal
 
     sanitized = sanitize_proposal_output(args, call.protected)
@@ -131,6 +144,8 @@ def _open_form(call: ToolExecution, arguments: dict[str, Any]) -> dict[str, Any]
 
     The model cannot specify recipients or external addresses.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_reply_orm import native_workspace_form
 
     return native_workspace_form(call.workspace, call.employee, arguments["capability"])
@@ -141,6 +156,8 @@ def _prepare_batch(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
 
     The preparation stage does not modify already persisted drafts.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_proposals_orm import resource_batch_proposal
 
     proposal = args["proposal"]
@@ -158,6 +175,8 @@ def _prepare_lifecycle(call: ToolExecution, args: dict[str, Any]) -> dict[str, A
 
     Frozen hashes and managed receipts come from domain queries for later employee confirmation.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_proposals_orm import lifecycle_proposal
 
     return lifecycle_proposal(
@@ -170,8 +189,9 @@ def _validation_progress(call: ToolExecution, args: dict[str, Any]) -> dict[str,
 
     The response contains only public business status and validation receipts.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services.agent_proposals_orm import require_permission
-    from srv.agent.services.agent_validation_queries_orm import validation_progress
 
     require_permission(call.workspace, call.employee, Permission.VIEW)
     return validation_progress(call.alias, call.workspace, call.employee, args, call.settings)

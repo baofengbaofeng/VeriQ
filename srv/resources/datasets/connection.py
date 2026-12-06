@@ -3,8 +3,8 @@
 Credentials and transport receive only configuration after authorization completes.
 """
 
-from ipaddress import ip_address, ip_network
 import re
+from ipaddress import ip_address, ip_network
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
@@ -126,12 +126,16 @@ class DatasetConnection(BaseModel):
         # excluded.
         address = ip_address(self.address)
         private = any(address in network for network in PRIVATE)
-        if (not address.is_global and not (private and self.allow_private)) or (
+        forbidden_address = (
             address.is_multicast
             or address.is_reserved
             or getattr(address, "ipv4_mapped", None)
             or "%" in self.address
             or self.address == "168.63.129.16"
+        )
+        if (
+            (not address.is_global and not (private and self.allow_private))
+            or forbidden_address
             or any(
                 address in ip_network(n)
                 for n in (

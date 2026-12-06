@@ -3,23 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import re
+import stat
+import struct
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from enum import IntEnum
 from ipaddress import IPv6Address
-import os
 from pathlib import Path
-import re
-import stat
-import struct
 from tempfile import TemporaryDirectory
 from typing import Any
 from urllib.parse import urlsplit
 
-from cryptography.hazmat.primitives.serialization import load_ssh_public_key
 import httpx
+from cryptography.hazmat.primitives.serialization import load_ssh_public_key
 
+from srv.quality.evidence_process import SSH_FORWARDING_OPTIONS, SSH_PUBLIC_KEY_OPTIONS
 from srv.quality.source_paths import exact_source_path
 from srv.quality.system_log_sources import (
     SystemLogEvent,
@@ -102,6 +103,27 @@ def _ssh_host_key(ssh_hosts: Mapping[str, str], host: str, port: int) -> str:
     return key
 
 
+def _validate_elk_destination(config: dict[str, Any], https_origins: Sequence[str]) -> None:
+    origin = _https_origin(config.get("url"))
+    if origin not in {item.rstrip("/").lower() for item in https_origins}:
+        raise ValueError("Elasticsearch origin is not approved")
+    for index in _entries(config.get("indices")):
+        if index in {".", ".."} or not _INDEX.fullmatch(index):
+            raise ValueError("Elasticsearch requires explicit index names")
+    auth, username = config.get("auth", "API_KEY"), config.get("username")
+    if auth == "BASIC":
+        if (
+            not isinstance(username, str)
+            or not 1 <= len(username) <= 100
+            or not username.isprintable()
+            or username.strip() != username
+            or ":" in username
+        ):
+            raise ValueError("Invalid Elasticsearch username")
+    elif auth not in {"API_KEY", "NONE"} or "username" in config:
+        raise ValueError("Invalid Elasticsearch authentication")
+
+
 def validate_log_destination(
     kind: str,
     config: dict[str, Any],
@@ -112,24 +134,7 @@ def validate_log_destination(
 ) -> None:
     """Reject destinations outside the current installation policy before any external I/O."""
     if kind == "ELK":
-        origin = _https_origin(config.get("url"))
-        if origin not in {item.rstrip("/").lower() for item in https_origins}:
-            raise ValueError("Elasticsearch origin is not approved")
-        for index in _entries(config.get("indices")):
-            if index in {".", ".."} or not _INDEX.fullmatch(index):
-                raise ValueError("Elasticsearch requires explicit index names")
-        auth, username = config.get("auth", "API_KEY"), config.get("username")
-        if auth == "BASIC":
-            if (
-                not isinstance(username, str)
-                or not 1 <= len(username) <= 100
-                or not username.isprintable()
-                or username.strip() != username
-                or ":" in username
-            ):
-                raise ValueError("Invalid Elasticsearch username")
-        elif auth not in {"API_KEY", "NONE"} or "username" in config:
-            raise ValueError("Invalid Elasticsearch authentication")
+        _validate_elk_destination(config, https_origins)
         return
 
     if kind not in {"LOCAL", "SSH"}:
@@ -144,7 +149,7 @@ def validate_log_destination(
     host, port, username = config.get("host"), config.get("port"), config.get("username")
     if not isinstance(host, str) or not _valid_host(host):
         raise ValueError("Invalid SSH hostname")
-    if type(port) is not int or not 1 <= port <= 65535:
+    if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
         raise ValueError("Invalid SSH port")
     if not isinstance(username, str) or not _USERNAME.fullmatch(username):
         raise ValueError("Invalid SSH username")
@@ -228,6 +233,7 @@ class _SftpClient:
         self.request_id = 0
 
     async def exchange(self, message: _SftpMessage, payload: bytes) -> tuple[int, bytes]:
+        """Send one framed message and read its bounded SFTP reply."""
         self.writer.write(struct.pack(">IB", 1 + len(payload), message) + payload)
         await self.writer.drain()
         length = struct.unpack(">I", await self.reader.readexactly(4))[0]
@@ -237,11 +243,13 @@ class _SftpClient:
         return response[0], response[1:]
 
     async def initialize(self) -> None:
+        """Negotiate version 3 with the remote file subsystem."""
         message, payload = await self.exchange(_SftpMessage.INIT, struct.pack(">I", 3))
         if message != _SftpMessage.VERSION or struct.unpack_from(">I", payload)[0] != 3:
             raise SystemLogSourceError(_UNAVAILABLE)
 
     async def request(self, sent: _SftpMessage, payload: bytes, expected: _SftpMessage) -> bytes:
+        """Verify the reply identifier, status and expected message type."""
         self.request_id += 1
         identifier = struct.pack(">I", self.request_id)
         received, response = await self.exchange(sent, identifier + payload)
@@ -258,6 +266,7 @@ class _SftpClient:
         return content
 
     async def regular_size(self, operation: _SftpMessage, value: bytes) -> int:
+        """Read the size only after verifying regular-file attributes."""
         attributes = await self.request(operation, value, _SftpMessage.ATTRS)
         flags = struct.unpack_from(">I", attributes)[0]
         # v3 orders size, owner/group, then permissions. Both size and file type are required.
@@ -270,6 +279,7 @@ class _SftpClient:
         return size
 
     async def tail(self, path: str, max_bytes: int) -> tuple[bytes, int]:
+        """Read the bounded tail through a read-only SFTP handle."""
         filename = _sftp_string(path.encode("utf-8"))
         await self.regular_size(_SftpMessage.LSTAT, filename)
         # SSH_FXF_READ alone. Opening a writable remote handle is outside this reader's protocol.
@@ -331,24 +341,14 @@ async def _ssh_files(
             config["username"],
             "-p",
             str(port),
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "PreferredAuthentications=publickey",
-            "-o",
-            "IdentitiesOnly=yes",
-            "-o",
-            "IdentityAgent=none",
+            *SSH_PUBLIC_KEY_OPTIONS,
             "-o",
             "StrictHostKeyChecking=yes",
             "-o",
             f"UserKnownHostsFile={known_hosts}",
             "-o",
             "GlobalKnownHostsFile=/dev/null",
-            "-o",
-            "UpdateHostKeys=no",
-            "-o",
-            "ClearAllForwardings=yes",
+            *SSH_FORWARDING_OPTIONS,
             "-o",
             "EscapeChar=none",
             "-o",
@@ -378,6 +378,28 @@ def _ssh_redactions(key: str) -> list[str]:
     return protected_string_variants({key, *(line for line in key.splitlines() if len(line) >= 16)})
 
 
+async def _file_tails(
+    kind: str, config: dict[str, Any], key: str, ssh_hosts: Mapping[str, str]
+) -> tuple[list[tuple[bytes, int]], list[str]]:
+    paths = config["paths"]
+    max_bytes = _MAX_BYTES // len(paths)
+    if kind == "LOCAL":
+        tails = await asyncio.to_thread(_local_tails, paths, max_bytes)
+        protected = []
+    else:
+        async with _ssh_files(config, key, ssh_hosts) as sftp:
+            tails = []
+            for path in paths:
+                with suppress(_RemoteFileUnavailable):
+                    tails.append(await sftp.tail(path, max_bytes))
+        if not tails:
+            raise SystemLogSourceError(_UNAVAILABLE)
+        protected = _ssh_redactions(key)
+    return tails, protected
+
+
+# Configured readers accept the same keyword policy and window at the service and reader boundaries.
+# pylint: disable-next=too-many-arguments
 async def read_configured_logs(
     kind: str,
     config: dict[str, Any],
@@ -392,7 +414,7 @@ async def read_configured_logs(
     ca_bundle: str | None = None,
 ) -> list[SystemLogEvent]:
     """Read bounded, redacted observations from a single workspace connection."""
-    run_id, start, end = normalize_log_window(run_id, start, end)
+    window = normalize_log_window(run_id, start, end)
     try:
         validate_log_destination(
             kind, config, roots=roots, https_origins=https_origins, ssh_hosts=ssh_hosts
@@ -403,37 +425,24 @@ async def read_configured_logs(
                 events = await search_log_events(
                     _elk_search_url(config),
                     key,
-                    run_id,
-                    start,
-                    end,
+                    window,
                     ca_bundle=ca_bundle,
                     username=config.get("username"),
                 )
             else:
-                paths = config["paths"]
-                max_bytes = _MAX_BYTES // len(paths)
-                if kind == "LOCAL":
-                    tails = await asyncio.to_thread(_local_tails, paths, max_bytes)
-                    protected = []
-                else:
-                    async with _ssh_files(config, key, ssh_hosts) as sftp:
-                        tails = []
-                        for path in paths:
-                            with suppress(_RemoteFileUnavailable):
-                                tails.append(await sftp.tail(path, max_bytes))
-                    if not tails:
-                        raise SystemLogSourceError(_UNAVAILABLE)
-                    protected = _ssh_redactions(key)
+                tails, protected = await _file_tails(kind, config, key, ssh_hosts)
                 events = [
                     event
                     for raw, offset in tails
-                    for event in parse_log_tail(raw, offset, run_id, start, end, protected)
+                    for event in parse_log_tail(raw, offset, window, protected)
                 ]
     except (httpx.HTTPError, OSError, EOFError, ValueError, RecursionError, struct.error):
         raise SystemLogSourceError(_UNAVAILABLE) from None
     return sorted(events, key=lambda event: event.event_at)[-_MAX_EVENTS:]
 
 
+# The connection check accepts the policy keywords shared with the configured log reader.
+# pylint: disable-next=too-many-arguments
 async def check_configured_log(
     kind: str,
     config: dict[str, Any],

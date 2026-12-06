@@ -17,7 +17,11 @@ from srv.credentials.registry import uses_browser_sso, validate_browser_sso_scop
 from srv.devices.models import RuntimeBindingRow, RuntimeRow
 from srv.execution.models import CaseExecutionRow, ExecutionPlanRow, JobRow, RunRow
 from srv.execution.services.candidate_sources_orm import CandidateSources
-from srv.execution.services.revalidation_orm import revalidate_bundle
+from srv.execution.services.revalidation_orm import (
+    RevalidationRequest,
+    ValidatedBundle,
+    revalidate_bundle,
+)
 from srv.execution.services.dispatch_orm import check_runtime_dispatch
 from srv.execution.services.run_access_orm import ExecutionBearer, require_plan_runtime
 from srv.execution.services.runs import (
@@ -75,7 +79,9 @@ class RunSelection:
             if resource is None:
                 raise Problem(404, "RESOURCE_NOT_FOUND", "Resource not found")
             if resource.status == "ARCHIVED":
-                raise Problem(409, "RESOURCE_ARCHIVED", "Plan requires an active published resource")
+                raise Problem(
+                    409, "RESOURCE_ARCHIVED", "Plan requires an active published resource"
+                )
         return selection
 
     def dispatch(self, data: dict[str, Any], selected: list[RuntimeRow]) -> _RunDispatch:
@@ -160,7 +166,8 @@ class RunSelection:
 
 
 @dataclass(frozen=True)
-class RunQueue:
+# Native HTTP, MCP and Agent adapters construct this immutable enqueue context.
+class RunQueue:  # pylint: disable=too-many-instance-attributes
     """Hold this enqueue's workspace, initiating identity, and plan context.
 
     Resource and device filtering reuse the same database alias and scope.
@@ -259,15 +266,14 @@ class RunQueue:
     ) -> tuple[FrozenValidation, str | None]:
         selected, bundle_hash = revalidate_bundle(
             CandidateSources(self.alias, self.actor, self.workspace_id),
-            self.database,
-            job,
-            source,
-            compiled,
-            receipt,
-            initiator=self.initiator,
-            token_id=self.token_id or None,
-            plan_id=self.plan.business_id if self.plan else None,
-            after_commit=self.after_commit,
+            RevalidationRequest(
+                self.database,
+                self.initiator,
+                self.token_id or None,
+                self.plan.business_id if self.plan else None,
+                self.after_commit,
+            ),
+            ValidatedBundle(job, source, compiled, receipt),
         )
         return FrozenValidation(selected.business_id, selected.snapshot_hash), bundle_hash
 
@@ -280,7 +286,11 @@ class RunQueue:
                 )
             return frozen_draft_matrix(
                 FrozenValidation(candidate.business_id, candidate.snapshot_hash),
-                json.loads(read_native_artifact(self.alias, self.workspace_id, candidate.snapshot_hash).content),
+                json.loads(
+                    read_native_artifact(
+                        self.alias, self.workspace_id, candidate.snapshot_hash
+                    ).content
+                ),
                 data,
             )
         ids = [data["suiteVersionId"]] if "suiteVersionId" in data else data["caseVersionIds"]
@@ -292,15 +302,13 @@ class RunQueue:
             selections.append((root, source, frozen, compiled))
         return _admit_matrix(selections, data, None)
 
-    def _write_job(
+    def _write_test_job(
         self,
         job_id: str,
         subject: str,
         snapshot: str,
         manifest: str,
         capabilities: dict[str, Any],
-        *,
-        kind: str,
         **fields: Any,
     ) -> None:
         actor = self.actor
@@ -308,7 +316,7 @@ class RunQueue:
             business_id=job_id,
             workspace_id=self.workspace_id,
             subject_id=subject,
-            kind=kind,
+            kind="TEST",
             state="QUEUED",
             snapshot_hash=snapshot,
             manifest_hash=manifest,
@@ -355,13 +363,12 @@ class RunQueue:
         cleanup = variant.cleanup_snapshot(dispatch, self.workspace_id, frozen)
         cleanup_hash = self._store(cleanup) if cleanup is not None else None
         runtime = dispatch.runtime_ids[0] if len(dispatch.runtime_ids) == 1 else ""
-        self._write_job(
+        self._write_test_job(
             job_id,
             execution.id,
             snapshot,
             manifest,
             variant.required_capabilities(dispatch, frozen, cleanup_hash),
-            kind="TEST",
             run_id=run.business_id,
             has_run_id=True,
             case_execution_id=execution.id,
@@ -459,8 +466,6 @@ class RunQueue:
         location: str,
         snapshot: str,
         trigger: str,
-        *,
-        state: str = "QUEUED",
         **facts: Any,
     ) -> RunRow:
         plan = self.plan
@@ -473,7 +478,7 @@ class RunQueue:
             request_hash=fingerprint,
             trigger_kind=trigger,
             source=location,
-            state=state,
+            state=facts.pop("state", "QUEUED"),
             snapshot_hash=snapshot,
             plan_id=plan.business_id if plan else "",
             has_plan_id=plan is not None,

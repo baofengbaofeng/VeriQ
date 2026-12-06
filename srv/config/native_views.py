@@ -72,7 +72,12 @@ from srv.resources.resource_publish_drf import resource_publish_views
 from srv.resources.version_option_drf import version_option_views
 from srv.table_queries.table_query_drf import table_query_views
 from srv.persistence.django_orm import orm_alias
-from srv.transport.native_control import NativeAPIView, respond_native
+from srv.transport.native_control import (
+    NativeAPIView,
+    NativeOperation,
+    NativeServices,
+    respond_native,
+)
 from srv.workspaces.control_routers import workspace_router_views
 from srv.workspaces.service_account_drf import service_account_views
 
@@ -150,14 +155,14 @@ class NativeViews:
             )
             response_task = respond_native(
                 request,
-                action,
-                parts,
-                view,
-                self.settings,
-                self.database,
-                self.alias,
-                self.components["employee_oauth_verifier"],
-                self.components["mail_delivery"],
+                NativeOperation(action, view, parts),
+                NativeServices(
+                    self.settings,
+                    self.database,
+                    self.alias,
+                    self.components["employee_oauth_verifier"],
+                    self.components["mail_delivery"],
+                ),
                 delivery_aborted=delivery_aborted,
             )
             lock_on_read = getattr(view_class, "lock_installation_on_read", False)

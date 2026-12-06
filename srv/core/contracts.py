@@ -73,6 +73,11 @@ def _pointer(parts: Any) -> str:
     return "".join("/" + str(part).replace("~", "~0").replace("/", "~1") for part in parts)
 
 
+def _string_key(key: object) -> bool:
+    """Require a native JSON key, excluding Python string subclasses."""
+    return type(key) is str  # pylint: disable=unidiomatic-typecheck
+
+
 def _portable_json(value: Any, ancestors: set[int]) -> bool:
     """Determine whether a value is cross-language portable JSON: finite numbers, safe integers, no cyclic references.
 
@@ -81,9 +86,10 @@ def _portable_json(value: Any, ancestors: set[int]) -> bool:
     """
     if value is None or type(value) in (str, bool):
         return True
-    if type(value) is int:
+    # Native JSON encoding excludes user-defined Python scalar subclasses.
+    if type(value) is int:  # pylint: disable=unidiomatic-typecheck
         return abs(value) <= MAX_SAFE_INTEGER
-    if type(value) is float:
+    if type(value) is float:  # pylint: disable=unidiomatic-typecheck
         return math.isfinite(value) and (not value.is_integer() or abs(value) <= MAX_SAFE_INTEGER)
     if type(value) not in (dict, list) or id(value) in ancestors:
         return False
@@ -91,7 +97,7 @@ def _portable_json(value: Any, ancestors: set[int]) -> bool:
     try:
         if isinstance(value, dict):
             return all(
-                type(key) is str and _portable_json(item, ancestors) for key, item in value.items()
+                _string_key(key) and _portable_json(item, ancestors) for key, item in value.items()
             )
         return all(_portable_json(item, ancestors) for item in value)
     finally:
@@ -130,6 +136,11 @@ def _portable_any_of(
     yield from Draft202012Validator.VALIDATORS["anyOf"](validator, alternatives, instance, schema)
 
 
+def _schema_resolver(validator: Any) -> Any:
+    """Use jsonschema’s active resolver to preserve relative and dynamically scoped references."""
+    return validator._resolver  # pylint: disable=protected-access
+
+
 def _matching_alternatives(
     validator: Any, alternatives: list[Any], instance: Any
 ) -> list[Any] | None:
@@ -141,7 +152,7 @@ def _matching_alternatives(
         return None
     matching = []
     for branch in alternatives:
-        resolved, resolver = branch, validator._resolver
+        resolved, resolver = branch, _schema_resolver(validator)
         for _ in range(8):
             if not isinstance(resolved, dict) or "$ref" not in resolved:
                 break
@@ -202,7 +213,7 @@ def _table_row_items(
     When the contract adds constraints or any value is invalid, still use full validation and the original error paths.
     """
     if items == {"$ref": "#/components/schemas/TableQueryRow"} and isinstance(instance, list):
-        row = validator._resolver.lookup(items["$ref"])
+        row = _schema_resolver(validator).lookup(items["$ref"])
         shape = {
             k: v for k, v in row.contents.items() if k not in {"description", "title", "$comment"}
         }
@@ -238,7 +249,7 @@ def _portable_properties(
         and isinstance(instance, dict)
         and _portable_json(instance, set())
     ):
-        literal = validator._resolver.lookup(additional["$ref"])
+        literal = _schema_resolver(validator).lookup(additional["$ref"])
         for _ in range(4):
             if not isinstance(literal.contents, dict):
                 break
@@ -329,6 +340,24 @@ def parse_contract(schema_name: str, text: str) -> Any:
     return value
 
 
+def _canonical_members(value: Any, ancestors: set[int]) -> bool:
+    """Visit every child even after a non-native member requires RFC 8785 encoding."""
+    native = True
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not _string_key(key):
+                raise ValueError("Expected portable JSON")
+            if not key.isascii():
+                native = False
+            if not _native_canonical(item, ancestors):
+                native = False
+    else:
+        for item in value:
+            if not _native_canonical(item, ancestors):
+                native = False
+    return native
+
+
 def _native_canonical(value: Any, ancestors: set[int]) -> bool:
     """Check portability and native encoding conditions in a single traversal to avoid revisiting every field of large.
 
@@ -350,20 +379,7 @@ def _native_canonical(value: Any, ancestors: set[int]) -> bool:
         raise ValueError("Expected portable JSON")
     ancestors.add(identity)
     try:
-        native = True
-        if kind is dict:
-            for key, item in value.items():
-                if type(key) is not str:
-                    raise ValueError("Expected portable JSON")
-                if not key.isascii():
-                    native = False
-                if not _native_canonical(item, ancestors):
-                    native = False
-        else:
-            for item in value:
-                if not _native_canonical(item, ancestors):
-                    native = False
-        return native
+        return _canonical_members(value, ancestors)
     finally:
         ancestors.remove(identity)
 

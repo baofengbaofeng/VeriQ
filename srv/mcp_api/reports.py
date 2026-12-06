@@ -22,9 +22,14 @@ from srv.mcp_api.queries import (
     page_args,
     orm_query_operation,
 )
+from srv.reports.services.attempt_evidence_orm import (
+    attempt_display,
+    attempt_history,
+    failure_event_page,
+)
+from srv.reports.services.run_report_orm import RunReport
 
 if TYPE_CHECKING:
-    from srv.reports.services.run_report_orm import RunReport
     from srv.workspaces.models import WorkspaceRow
 
 _DEFS = _schema()["$defs"]
@@ -138,7 +143,6 @@ def report_operations(settings: Settings) -> list[OrmReadOperation]:
         return run_summary(run_representation(row.business_id, row))
 
     def current_report(alias: str, workspace: WorkspaceRow, args: JsonObject) -> RunReport:
-        from srv.reports.services.run_report_orm import RunReport
 
         return RunReport(
             alias, workspace, get_workspace_run(alias, workspace.business_id, args["runId"])
@@ -168,11 +172,6 @@ def report_operations(settings: Settings) -> list[OrmReadOperation]:
     def attempt(
         alias: str, _employee_id: str, workspace: WorkspaceRow, args: JsonObject
     ) -> JsonObject:
-        from srv.reports.services.attempt_evidence_orm import (
-            attempt_display,
-            attempt_history,
-            failure_event_page,
-        )
 
         report = current_report(alias, workspace, args)
         attempt_id = args["attemptId"]

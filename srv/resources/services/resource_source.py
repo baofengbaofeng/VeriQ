@@ -16,6 +16,8 @@ from srv.core.problem import Problem
 _SOURCE_PATH = re.compile(r"(?:validation\.ts|source/context\.ts|cases/[0-9a-fA-F-]{36}\.test\.ts)")
 
 
+# The execution download handler and compilation tests validate these descriptor fields independently.
+# pylint: disable-next=too-many-arguments
 def compilation_descriptor(
     descriptor: bytes,
     descriptor_hash: str,

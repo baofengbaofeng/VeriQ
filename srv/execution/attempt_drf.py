@@ -21,7 +21,7 @@ from srv.execution.native_attempt_access import require_native_attempt
 from srv.execution.services.attempt_access_orm import AttemptAuthority, require_native_requester
 from srv.persistence.django_orm import database_utc
 from srv.reports.artifact_orm import read_native_artifact
-from srv.transport.native_control import NativeMachineAPIView, native_state
+from srv.transport.native_control import NativeMachineAPIView, NativeRequestState, native_state
 from srv.transport.serializers import RequestSerializer
 
 _PHASES = ("LEASED", "PREPARING", "RUNNING", "CLEANING", "FINALIZING")
@@ -157,6 +157,40 @@ def _cancel_heartbeat(
     return cancel, requester_allowed
 
 
+def _record_heartbeat(
+    state: NativeRequestState,
+    scope: AttemptAuthority,
+    phase: str,
+    current: datetime,
+    *,
+    renew: bool,
+) -> None:
+    attempt = scope.attempt
+    fields = []
+    if attempt.phase != phase:
+        attempt.phase = phase
+        fields.append("phase")
+    if renew:
+        runtime = scope.binding.runtime
+        runtime.last_seen_at, runtime.has_last_seen_at, runtime.updated_by = (
+            current,
+            True,
+            state.actor,
+        )
+        # The Django foreign key has already resolved to RuntimeRow; update this current
+        # device's activity time through the same connection.
+        runtime.save(  # pylint: disable=no-member
+            using=state.alias, update_fields=["last_seen_at", "has_last_seen_at", "updated_by"]
+        )
+        deadline = scope.run.created_at + timedelta(minutes=30) if scope.run is not None else None
+        expires = current + timedelta(seconds=60)
+        attempt.lease_expires_at = min(expires, deadline) if deadline is not None else expires
+        fields.append("lease_expires_at")
+    if fields:
+        attempt.updated_by = state.actor
+        attempt.save(using=state.alias, update_fields=[*fields, "updated_by"])
+
+
 class Heartbeat(NativeMachineAPIView):
     """Handle heartbeats by current lease, phase, and initiator eligibility.
 
@@ -190,28 +224,7 @@ class Heartbeat(NativeMachineAPIView):
         deadline = run.created_at + timedelta(minutes=30) if run is not None else None
         cancel, requester_allowed = _cancel_heartbeat(request, scope, database_utc(state.alias))
         current = database_utc(state.alias)
-        fields = []
-        if attempt.phase != phase:
-            attempt.phase = phase
-            fields.append("phase")
-        if not cancel:
-            runtime = scope.binding.runtime
-            runtime.last_seen_at, runtime.has_last_seen_at, runtime.updated_by = (
-                current,
-                True,
-                state.actor,
-            )
-            # The Django foreign key has already resolved to RuntimeRow; update this current
-            # device's activity time through the same connection.
-            runtime.save(  # pylint: disable=no-member
-                using=state.alias, update_fields=["last_seen_at", "has_last_seen_at", "updated_by"]
-            )
-            expires = current + timedelta(seconds=60)
-            attempt.lease_expires_at = min(expires, deadline) if deadline is not None else expires
-            fields.append("lease_expires_at")
-        if fields:
-            attempt.updated_by = state.actor
-            attempt.save(using=state.alias, update_fields=[*fields, "updated_by"])
+        _record_heartbeat(state, scope, phase, current, renew=not cancel)
         cleanup = (
             explicit
             and requester_allowed

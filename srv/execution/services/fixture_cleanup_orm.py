@@ -4,6 +4,7 @@ The original device, workspace authorization, and replayable job identity are re
 """
 
 import json
+from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 from typing import Any
@@ -12,6 +13,7 @@ from uuid import uuid4
 from srv.core.contracts import canonical_bytes
 from srv.core.problem import Problem
 from srv.execution.models import AttemptRow, JobRow, MaintenanceReceiptRow
+from srv.execution.services.maintenance_receipts_orm import BatchRequest
 from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc
 from srv.reports.artifact_orm import read_native_artifact, store_native_artifact
@@ -118,43 +120,19 @@ def _cleanup_snapshot(
     }
 
 
-def reconcile_fixture_cleanups(
-    alias: str,
-    actor: str,
-    batch: MaintenanceReceiptRow,
-    token: ServiceTokenRow,
-    limit: int,
-    cursor: str,
-) -> tuple[int, bool, str | None]:
-    """Scan finished attempts in the current workspace.
+@dataclass(frozen=True)
+class _CleanupBatch:
+    """Freeze the current batch identity and database timestamp for all compensation jobs."""
 
-    The same installation transaction writes the frozen cleanup snapshot, replayable job, and
-    authorization handover record.
-    """
-    workspace_id = batch.workspace_id
-    attempts = list(
-        AttemptRow.objects.using(alias)
-        .filter(workspace_id=workspace_id, phase="FINISHED", business_id__gt=cursor)
-        .order_by("business_id")[: limit + 1]
-    )
-    current = database_utc(alias)
-    jobs = JobRow.objects.using(alias).filter(workspace_id=workspace_id)
-    count = 0
-    for attempt in attempts[:limit]:
-        origin = jobs.get(business_id=attempt.job_id)
-        cleanup_hash = origin.required_capabilities.get("cleanupSnapshotSha256")
-        if (
-            origin.kind != "TEST"
-            or not cleanup_hash
-            or attempt.facts.get("cleanup") in {"SUCCEEDED", "NOT_REQUIRED"}
-        ):
-            continue
-        existing = jobs.filter(
-            origin_attempt_id=attempt.business_id, has_origin_attempt_id=True, kind="CLEANUP"
-        ).first()
-        if existing is not None:
-            count += int(_reauthorize(alias, actor, existing, token, current))
-            continue
+    alias: str
+    actor: str
+    batch: MaintenanceReceiptRow
+    token: ServiceTokenRow
+    current: datetime
+
+    def create(self, origin: JobRow, attempt: AttemptRow, cleanup_hash: str) -> None:
+        """Persist one frozen cleanup snapshot, manifest, and the associated job."""
+        alias, actor, workspace_id = self.alias, self.actor, self.batch.workspace_id
         snapshot = _cleanup_snapshot(
             workspace_id,
             json.loads(read_native_artifact(alias, workspace_id, cleanup_hash).content),
@@ -169,22 +147,22 @@ def reconcile_fixture_cleanups(
             "kind": "CLEANUP",
             "snapshotSha256": snapshot_hash,
             "engineVersion": snapshot["engineVersion"],
-            "maintenanceId": batch.business_id,
+            "maintenanceId": self.batch.business_id,
             "fixtureVersionId": snapshot["fixtureVersionId"],
             "namespace": snapshot["namespace"],
             "cleanupRef": snapshot["fixture"]["cleanup"]["path"],
         }
         manifest_hash = store_native_artifact(alias, workspace_id, canonical_bytes(manifest), actor)
-        jobs.create(
+        JobRow.objects.using(alias).create(
             business_id=identifier,
             workspace_id=workspace_id,
             kind="CLEANUP",
-            subject_id=batch.business_id,
-            maintenance_id=batch.business_id,
+            subject_id=self.batch.business_id,
+            maintenance_id=self.batch.business_id,
             has_maintenance_id=True,
             origin_attempt_id=attempt.business_id,
             has_origin_attempt_id=True,
-            requester_service_token_id=token.business_id,
+            requester_service_token_id=self.token.business_id,
             has_requester_service_token_id=True,
             state="QUEUED",
             snapshot_hash=snapshot_hash,
@@ -196,10 +174,53 @@ def reconcile_fixture_cleanups(
                 "resourceKeys": [sha256(snapshot["namespace"].encode()).hexdigest()],
             },
             initiator_user_id=origin.initiator_user_id,
-            created_at=current,
+            created_at=self.current,
             created_by=actor,
             updated_by=actor,
         )
+
+    def reauthorize(self, existing: JobRow) -> bool:
+        """Refresh an eligible outstanding cleanup under the batch's current token."""
+        return _reauthorize(self.alias, self.actor, existing, self.token, self.current)
+
+
+def reconcile_fixture_cleanups(
+    alias: str,
+    actor: str,
+    batch: MaintenanceReceiptRow,
+    token: ServiceTokenRow,
+    request: BatchRequest,
+) -> tuple[int, bool, str | None]:
+    """Scan finished attempts in the current workspace.
+
+    The same installation transaction writes the frozen cleanup snapshot, replayable job, and
+    authorization handover record.
+    """
+    workspace_id = batch.workspace_id
+    attempts = list(
+        AttemptRow.objects.using(alias)
+        .filter(workspace_id=workspace_id, phase="FINISHED", business_id__gt=request.cursor)
+        .order_by("business_id")[: request.limit + 1]
+    )
+    jobs = JobRow.objects.using(alias).filter(workspace_id=workspace_id)
+    writer = _CleanupBatch(alias, actor, batch, token, database_utc(alias))
+    count = 0
+    for attempt in attempts[: request.limit]:
+        origin = jobs.get(business_id=attempt.job_id)
+        cleanup_hash = origin.required_capabilities.get("cleanupSnapshotSha256")
+        if (
+            origin.kind != "TEST"
+            or not cleanup_hash
+            or attempt.facts.get("cleanup") in {"SUCCEEDED", "NOT_REQUIRED"}
+        ):
+            continue
+        existing = jobs.filter(
+            origin_attempt_id=attempt.business_id, has_origin_attempt_id=True, kind="CLEANUP"
+        ).first()
+        if existing is not None:
+            count += int(writer.reauthorize(existing))
+            continue
+        writer.create(origin, attempt, cleanup_hash)
         count += 1
-    more = len(attempts) > limit
-    return count, more, attempts[limit - 1].business_id if more else None
+    more = len(attempts) > request.limit
+    return count, more, attempts[request.limit - 1].business_id if more else None

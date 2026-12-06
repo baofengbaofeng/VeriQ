@@ -1,3 +1,5 @@
+# Django discovers this migration by its immutable, numerically prefixed name.
+# pylint: disable=invalid-name
 """Add workspace-owned log and Git connections alongside legacy evidence settings."""
 
 from collections.abc import Sequence

@@ -137,24 +137,6 @@ def require_native_requester(
     )
 
 
-def verify_attempt(
-    alias: str,
-    binding: RuntimeBindingRow,
-    attempt_id: str,
-    proof: CredentialProofTransport,
-    *,
-    active: bool = True,
-    requester: bool = True,
-) -> AttemptAuthority:
-    """Check device binding, current Job, fence, lease, and deadline.
-
-    Optional activation and initiator authorization are checked in the installation transaction.
-    """
-    authority = assigned_attempt(alias, binding, attempt_id, requester=requester)
-    require_attempt_proof(alias, authority, proof, active=active)
-    return authority
-
-
 def assigned_attempt(
     alias: str, binding: RuntimeBindingRow, attempt_id: str, *, requester: bool = True
 ) -> AttemptAuthority:

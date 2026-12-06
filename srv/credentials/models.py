@@ -17,6 +17,8 @@ class SecretReferenceRow(AttributedRow):
     key: models.CharField[str, str] = models.CharField(max_length=160)
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Credential references map long-lived name directories by workspace and key; ciphertext.
 
@@ -42,6 +44,8 @@ class CredentialVersionRow(AttributedRow):
     revoked: models.BooleanField[bool, bool] = models.BooleanField()
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The credential version table distinguishes ciphertext by workspace and reference.
 
@@ -64,6 +68,8 @@ class AuthAdapterRow(AttributedRow):
     revoked: models.BooleanField[bool, bool] = models.BooleanField()
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Auth adapter configuration maps to the version table; existing business IDs stay stable.
 

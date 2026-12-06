@@ -46,6 +46,7 @@ class BundleMetadata(NativeAPIView):
     lock_installation_on_read = True
 
     def get(self, request: Request, workspace_id: str, bundle_id: str | None = None) -> Response:
+        """Authorize workspace downloads and return the metadata for the requested bundle."""
         workspace = authorize_workspace(request, workspace_id, Permission.DOWNLOAD)
         alias = native_state(request).alias
         rows = BundleRow.objects.using(alias).filter(workspace_id=workspace_id)
@@ -99,6 +100,7 @@ class RuntimeIssuer(NativeMachineAPIView):
     issuer_path: str | None = None
 
     def get(self, request: Request) -> Response:
+        """Authenticate the device before returning the public bundle issuer metadata."""
         require_native_device(request, request.headers.get("Authorization", ""))
         return Response(Issuer(self.issuer_path).public())
 
@@ -106,6 +108,7 @@ class RuntimeIssuer(NativeMachineAPIView):
 def bundle_metadata_views(
     issuer_path: str | None,
 ) -> dict[tuple[str, str], Callable[..., Response]]:
+    """Register employee and device bundle metadata read operations."""
     view = BundleMetadata.as_view()
     return {
         ("bundle-history", "GET"): view,

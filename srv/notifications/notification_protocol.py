@@ -34,7 +34,7 @@ def read_through_position(secret: str, user_id: str, token: str) -> int:
                 if (
                     owner == user_id
                     and mode is False
-                    and type(sequence) is int
+                    and (isinstance(sequence, int) and not isinstance(sequence, bool))
                     and 0 <= sequence < 2**63
                 ):
                     return sequence

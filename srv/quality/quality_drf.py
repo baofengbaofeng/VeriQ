@@ -13,6 +13,7 @@ from srv.quality.dashboard import DASHBOARD_WINDOWS, DEFAULT_DASHBOARD_DAYS, qua
 from srv.quality.defects import (
     DEFECT_EXECUTION_SOURCES,
     DefectFilters,
+    ExecutionOptionFilters,
     create_defect,
     defect,
     defect_detail,
@@ -75,6 +76,8 @@ class _DefectUpdate(_Revision):
 
 
 class QualityDashboard(NativeAPIView):
+    """Expose the quality dashboard for one authorized workspace."""
+
     def get(self, request: Request, workspace_id: str) -> Response:
         """Compile the authorized workspace's dashboard in the current read transaction."""
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
@@ -199,6 +202,7 @@ class DefectExecutionOptions(NativeAPIView):
     """Find eligible executions for employees who can view and edit defects in the workspace."""
 
     def get(self, request: Request, workspace_id: str) -> Response:
+        """Page the executions eligible as a defect source or retest."""
         authorize_workspace(request, workspace_id, Permission.VIEW)
         authorize_workspace(request, workspace_id, Permission.EDIT)
         args = DjangoQueryArguments(request.query_params)
@@ -211,9 +215,7 @@ class DefectExecutionOptions(NativeAPIView):
                 native_state(request).alias,
                 workspace_id.lower(),
                 Page.read(args),
-                source=source,
-                defect_id=defect_id,
-                execution_id=identifier_filter(args, "executionId"),
+                ExecutionOptionFilters(source, defect_id, identifier_filter(args, "executionId")),
             )
         )
 

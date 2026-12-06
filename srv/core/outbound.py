@@ -12,6 +12,8 @@ import smtplib
 from time import monotonic
 from typing import Any, Literal
 
+from botocore.exceptions import ClientError
+
 from srv.core.log import log
 from srv.core.logging_context import TraceContext, child_span, current_trace, new_trace, use_trace
 
@@ -19,7 +21,9 @@ Transport = Literal["http", "mysql", "smtp"]
 
 
 @dataclass
-class OutboundCall:
+class OutboundCall:  # pylint: disable=too-many-instance-attributes
+    """Carry transport metadata and trace state until the downstream operation settles."""
+
     transport: Transport
     event: str
     fields: dict[str, str]
@@ -60,7 +64,7 @@ class OutboundCall:
                 elif isinstance(error, smtplib.SMTPResponseException):
                     code = error.smtp_code
                 elif self.transport == "mysql" and error is not None and error.args:
-                    if type(error.args[0]) is int:
+                    if type(error.args[0]) is int:  # pylint: disable=unidiomatic-typecheck
                         code = error.args[0]
                 log(
                     f"_com_{self.transport}_failure",
@@ -94,8 +98,7 @@ def outbound(
     except (Exception, asyncio.CancelledError) as error:
         call.finish(error)
         raise
-    else:
-        call.finish()
+    call.finish()
 
 
 @contextmanager
@@ -104,13 +107,12 @@ def s3_operation(event: str) -> Iterator[None]:
 
     Pass status codes from service errors to the unified downstream result log.
     """
-    from botocore.exceptions import ClientError
 
     with outbound("http", event, uri=event) as call:
         try:
             yield
         except ClientError as error:
             status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
-            if type(status) is int:
+            if type(status) is int:  # pylint: disable=unidiomatic-typecheck
                 call.status = status
             raise

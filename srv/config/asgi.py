@@ -187,6 +187,24 @@ class ControlASGI(ASGIHandler):
                 await settings["readiness_monitor"].close()
 
 
+def _route_pattern(path: str, view: Callable[..., Any]) -> URLPattern:
+    return re_path("^" + path.removeprefix("/") + r"\Z", view)
+
+
+def _register_published(patterns: list[URLPattern], site: Any) -> None:
+    """Append only inventoried production assets and the explicit SPA route set."""
+    if site is not None:
+
+        async def published(request: ASGIRequest, relative: str = "index.html") -> HttpResponseBase:
+            return await respond_published(request, site, relative)
+
+        setattr(published, "body_limit", lambda _: MAX_HTTP_BODY_BYTES)
+        public_paths = "|".join(re.escape(path) for path in sorted(site.public_files))
+        patterns.append(_route_pattern(r"/(" + public_paths + r")", published))
+        patterns.extend(_route_pattern(re.escape(path), published) for path in SPA_PATHS)
+        patterns.append(_route_pattern(SPA_RESOURCE_DETAIL_PATTERN, published))
+
+
 def make_asgi_app(
     settings: Settings, db: Database, delivery: Delivery | None = None
 ) -> ControlASGI:
@@ -199,6 +217,7 @@ def make_asgi_app(
     # multi-node tests both perform this order when assembling the current instance.
     # pylint: disable-next=import-outside-toplevel
     from srv.config.component_preview import preview_data
+
     # pylint: disable-next=import-outside-toplevel
     from srv.config.native_views import build_native_views
 
@@ -206,36 +225,23 @@ def make_asgi_app(
     registered = control_routes()
     native_views.verify_operations(registered)
 
-    def pattern(path: str, view: Callable[..., Any]) -> URLPattern:
-        return re_path("^" + path.removeprefix("/") + r"\Z", view)
-
     async def unknown_path(request: ASGIRequest) -> HttpResponseBase:
         return routing_error(request, status=404)
 
     setattr(unknown_path, "body_limit", lambda _: MAX_HTTP_BODY_BYTES)
     patterns = [
-        pattern(path, native_views.operation_route(action, methods))
+        _route_pattern(path, native_views.operation_route(action, methods))
         for path, action, methods in registered
     ]
     setattr(preview_data, "body_limit", lambda _: 0)
-    patterns.append(pattern("/component-preview/data", preview_data))
-    patterns.append(pattern(r"/(?:api|internal)(?:/.*)?", unknown_path))
-    site = components["published_site"]
-    if site is not None:
-
-        async def published(request: ASGIRequest, relative: str = "index.html") -> HttpResponseBase:
-            return await respond_published(request, site, relative)
-
-        setattr(published, "body_limit", lambda _: MAX_HTTP_BODY_BYTES)
-        public_paths = "|".join(re.escape(path) for path in sorted(site.public_files))
-        patterns.append(pattern(r"/(" + public_paths + r")", published))
-        patterns.extend(pattern(re.escape(path), published) for path in SPA_PATHS)
-        patterns.append(pattern(SPA_RESOURCE_DETAIL_PATTERN, published))
-    patterns.append(pattern(r"/.*", unknown_path))
+    patterns.append(_route_pattern("/component-preview/data", preview_data))
+    patterns.append(_route_pattern(r"/(?:api|internal)(?:/.*)?", unknown_path))
+    _register_published(patterns, components["published_site"])
+    patterns.append(_route_pattern(r"/.*", unknown_path))
     setattr(urlconf, "urlpatterns", patterns)
-    app = ControlASGI(components, urlconf, active_tasks, db)
+    application = ControlASGI(components, urlconf, active_tasks, db)
     components["table_query_sweeper"].start()
-    return app
+    return application
 
 
 class ControlServer(Server):

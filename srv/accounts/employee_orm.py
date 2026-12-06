@@ -41,7 +41,8 @@ def employee_payload(employee: EmployeeRow | EmployeePasswordRow) -> dict[str, s
     }
 
 
-def create_employee(
+# Account setup, invitations, and administration share this keyword-only employee creation contract.
+def create_employee(  # pylint: disable=too-many-arguments
     alias: str, *, email: str, name: str, password: str, editor: str, system_admin: bool = False
 ) -> EmployeePasswordRow:
     """Generate a public business ID and Argon2 hash for a new employee.
@@ -64,7 +65,8 @@ def create_employee(
     )
 
 
-def create_employee_session(
+# Authentication callers supply the verified token, employee and lifetime explicitly in the same transaction.
+def create_employee_session(  # pylint: disable=too-many-arguments
     alias: str,
     *,
     employee_id: str,

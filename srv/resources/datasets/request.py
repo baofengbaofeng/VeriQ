@@ -5,21 +5,22 @@ rows.
 """
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from typing import Any
-from contextvars import ContextVar
-import logging
-import ssl
-from datetime import UTC, datetime
 import errno
-import re
-import json
 import hmac
+import json
+import logging
+import re
+import ssl
 import time
-from urllib.parse import urlsplit, urlencode
-from jsonschema import Draft202012Validator
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import urlencode, urlsplit
 
 import httpx
+from jsonschema import Draft202012Validator
 
 from srv.core.contracts import canonical_bytes, validate_schema
 from srv.core.logging_context import trace_headers
@@ -58,6 +59,120 @@ def _incomplete() -> Problem:
     return Problem(422, "DATASET_PAGINATION_INCOMPLETE", "Dataset pagination did not complete")
 
 
+def _argument_strings(source: dict[str, Any], args: dict[str, Any]) -> dict[str, str]:
+    types = source["parameters"]
+    if (
+        set(args) != set(types)
+        or validate_schema("JsonObject", args)
+        or len(canonical_bytes(args)) > 65536
+    ):
+        raise unavailable()
+    if any(not Draft202012Validator.TYPE_CHECKER.is_type(v, types[k]) for k, v in args.items()):
+        raise unavailable()
+    # Queries and expressions use the same typed argument projection: strings keep their original
+    # text, other JSON types are normalized first, then the selected transport encoding runs.
+    return {k: v if isinstance(v, str) else canonical_bytes(v).decode() for k, v in args.items()}
+
+
+@dataclass
+class _RequestInput:
+    source: dict[str, Any]
+    args: dict[str, Any]
+    strings: dict[str, str]
+
+    def value(self, node: str | dict[str, str]) -> str:
+        """Resolve a literal or a typed parameter to request text."""
+        return self.strings[node["parameter"]] if isinstance(node, dict) else node
+
+    def ordered(self, entries: list[dict[str, Any]]) -> list[tuple[str, str]]:
+        """Keep the declared ordering and duplicate query or form names."""
+        return [(pair["name"], self.value(pair["value"])) for pair in entries]
+
+    def query(self, page_number: int, cursor: str | None) -> list[tuple[str, str]]:
+        """Append the current pagination position before signing."""
+        # Pagination parameters are part of this request and must join the ordered sequence before
+        # signing, so each page digest covers the pagination position actually sent.
+        pairs = self.ordered(self.source["query"])
+        paging = self.source.get("pagination")
+        if paging:
+            token = str(page_number) if paging["kind"] == "PAGE" else cursor
+            if token is not None:
+                pairs.append((paging["parameter"], token))
+        return pairs
+
+    def content(self) -> tuple[bytes, str]:
+        """Encode exactly the bytes sent on the wire and their media type."""
+        body = self.source["body"] or {}
+        media = "application/json"
+        if "raw" in body:
+            content = self.value(body["raw"]).encode()
+            media = "text/plain; charset=utf-8"
+        elif "form" in body:
+            content = urlencode(self.ordered(body["form"])).encode("ascii")
+            media = "application/x-www-form-urlencoded"
+        elif body:
+            content = canonical_bytes(
+                self.args[body["parameter"]] if "parameter" in body else body["json"]
+            )
+        else:
+            content = b""
+        return content, media
+
+
+def _request_headers(
+    request: _RequestInput, host: str, timestamp: str, media: str
+) -> dict[str, str]:
+    headers = {"Host": host, "Accept-Encoding": "identity"}
+    for header, template in request.source["headers"].items():
+        resolved = re.sub(
+            r"\{\{(.*?)\}\}",
+            lambda m: timestamp if m[1] == "request.timestamp" else request.strings[m[1][4:]],
+            template,
+        )
+        if len(resolved) > 4096 or any(not 32 <= ord(c) <= 126 for c in resolved):
+            raise unavailable()
+        headers[header] = resolved
+    if request.source["body"]:
+        headers["Content-Type"] = media
+    return headers
+
+
+@dataclass
+class _RequestBytes:
+    pairs: list[tuple[str, str]]
+    query: bytes
+    content: bytes
+    path: bytes
+
+    def sign(
+        self,
+        request: _RequestInput,
+        resolver: SecretResolver,
+        timestamp: str,
+        headers: dict[str, str],
+    ) -> None:
+        """Add the configured authentication header from the final request bytes."""
+        auth = request.source["auth"]
+        if auth["kind"] != "NONE":
+            wire = {
+                "QUERY": self.query,
+                "BODY": self.content,
+                "PATH": self.path,
+                "METHOD": request.source["method"].encode(),
+                "TIMESTAMP": timestamp.encode(),
+            }
+            key, header_value = auth_header(
+                auth,
+                resolver(auth["secretRef"], auth["secretVersionId"]),
+                wire,
+                request.strings,
+                self.pairs,
+            )
+            headers[key] = header_value
+
+
+# Dataset clients and transport tests use these named paging arguments to sign a specific request.
+# pylint: disable-next=too-many-arguments
 def build_request(
     config: BoundDataset,
     args: dict[str, Any],
@@ -72,94 +187,28 @@ def build_request(
     TLS name and Host come from the same deployment source; signatures reuse the finally sent query
     and body.
     """
-    source, target = config.document["source"], config.connection
-    types = source["parameters"]
-    if (
-        set(args) != set(types)
-        or validate_schema("JsonObject", args)
-        or len(canonical_bytes(args)) > 65536
-    ):
+    request = _RequestInput(
+        config.document["source"], args, _argument_strings(config.document["source"], args)
+    )
+    pairs = request.query(page_number, cursor)
+    content, media = request.content()
+    wire = _RequestBytes(pairs, query_bytes(pairs), content, request.source["path"].encode("ascii"))
+    if len(wire.query) > 8192 or len(content) > 65536:
         raise unavailable()
-    if any(not Draft202012Validator.TYPE_CHECKER.is_type(v, types[k]) for k, v in args.items()):
-        raise unavailable()
-    # Queries and expressions use the same typed argument projection: strings keep their original
-    # text, other JSON types are normalized first, then the selected transport encoding runs.
-    strings: dict[str, str] = {
-        k: v if type(v) is str else canonical_bytes(v).decode() for k, v in args.items()
-    }
-
-    def value(node: str | dict[str, str]) -> str:
-        return strings[node["parameter"]] if isinstance(node, dict) else node
-
-    def ordered(entries: list[dict[str, Any]]) -> list[tuple[str, str]]:
-        return [(pair["name"], value(pair["value"])) for pair in entries]
-
-    # Pagination parameters are part of this request and must join the ordered sequence before
-    # signing, so each page digest covers the pagination position actually sent.
-    pairs = ordered(source["query"])
-    paging = source.get("pagination")
-    if paging:
-        token = str(page_number) if paging["kind"] == "PAGE" else cursor
-        if token is not None:
-            pairs.append((paging["parameter"], token))
-    query = query_bytes(pairs)
-    body = source["body"] or {}
-    media = "application/json"
-    if "raw" in body:
-        content = value(body["raw"]).encode()
-        media = "text/plain; charset=utf-8"
-    elif "form" in body:
-        content = urlencode(ordered(body["form"])).encode("ascii")
-        media = "application/x-www-form-urlencoded"
-    elif body:
-        content = canonical_bytes(args[body["parameter"]] if "parameter" in body else body["json"])
-    else:
-        content = b""
-    path = source["path"].encode("ascii")
-    if len(query) > 8192 or len(content) > 65536:
-        raise unavailable()
-    origin = urlsplit(target.origin)
-    # Connection address and TLS identity are passed separately: the transport connects only to the
-    # approved numeric address, while certificate validation and HTTP Host keep the registered
-    # domain.
+    origin = urlsplit(config.connection.origin)
     url = httpx.URL(
         scheme="https",
-        host=target.address,
+        host=config.connection.address,
         port=origin.port,
-        raw_path=path + (b"?" + query if query else b""),
+        raw_path=wire.path + (b"?" + wire.query if wire.query else b""),
     )
-    # Generate one time value per request; header interpolation and expressions read the same second
-    # value, so a cross-second build cannot make the signature unverifiable.
     timestamp = str(int(now_utc.timestamp()))
-    headers = {"Host": origin.netloc, "Accept-Encoding": "identity"}
-    for header, template in source["headers"].items():
-        resolved = re.sub(
-            r"\{\{(.*?)\}\}",
-            lambda m: timestamp if m[1] == "request.timestamp" else strings[m[1][4:]],
-            template,
-        )
-        if len(resolved) > 4096 or any(not 32 <= ord(c) <= 126 for c in resolved):
-            raise unavailable()
-        headers[header] = resolved
-    if source["body"]:
-        headers["Content-Type"] = media
-    auth = source["auth"]
-    if auth["kind"] != "NONE":
-        wire = {
-            "QUERY": query,
-            "BODY": content,
-            "PATH": path,
-            "METHOD": source["method"].encode(),
-            "TIMESTAMP": timestamp.encode(),
-        }
-        key, header_value = auth_header(
-            auth, key_resolver(auth["secretRef"], auth["secretVersionId"]), wire, strings, pairs
-        )
-        headers[key] = header_value
+    headers = _request_headers(request, origin.netloc, timestamp, media)
+    wire.sign(request, key_resolver, timestamp, headers)
     if sum(len(name) + len(value) + 4 for name, value in headers.items()) > 16384:
         raise unavailable()
     return httpx.Request(
-        source["method"],
+        request.source["method"],
         url,
         headers=headers,
         content=content,
@@ -281,6 +330,91 @@ def _retryable_connect(error: BaseException | None) -> bool:
     return False
 
 
+async def _read_with_retry(
+    client: httpx.AsyncBaseTransport,
+    wire: httpx.Request,
+    budget: int,
+    allow_retry: bool,
+    recheck: Callable[[], Awaitable[None]] | None,
+) -> tuple[object, int]:
+    try:
+        return await _page(client, wire, budget)
+    except (httpx.ConnectError, httpx.ConnectTimeout) as fault:
+        # Reuse the signed GET request only when connection establishment failed;
+        # never resend an already-sent request or a POST without declared
+        # idempotency.
+        if not allow_retry or not _retryable_connect(fault):
+            raise
+        if recheck:
+            await recheck()
+        return await _page(client, wire, budget)
+
+
+def _next_page(
+    paging: dict[str, Any] | None, page: object, seen: set[str]
+) -> tuple[bool, str | None]:
+    if not paging:
+        return True, None
+    token = pointer(page, paging["next"])
+    if paging["kind"] == "PAGE":
+        if not isinstance(token, bool):
+            raise _incomplete()
+        if not token:
+            return True, None
+    else:
+        if token is None:
+            return True, None
+        if not isinstance(token, str) or not token or len(token) > 1024 or token in seen:
+            raise _incomplete()
+        seen.add(token)
+        return False, token
+    return False, None
+
+
+@dataclass
+class _PageReader:
+    config: BoundDataset
+    args: dict[str, Any]
+    resolver: SecretResolver
+    client: httpx.AsyncBaseTransport
+    recheck: Callable[[], Awaitable[None]] | None
+
+    async def fetch(self, mapped: MappingBudget) -> list[dict[str, Any]]:
+        """Read the frozen pages under one mapping budget, rechecking access for each additional request."""
+        rows = []
+        seen: set[str] = set()
+        budget = MAX_BYTES
+        source = self.config.document["source"]
+        paging = source.get("pagination")
+        cursor = None
+        for number in range(1, (paging["maxPages"] if paging else 1) + 1):
+            if number > 1 and self.recheck:
+                await self.recheck()
+            wire = build_request(
+                self.config,
+                self.args,
+                datetime.now(UTC),
+                self.resolver,
+                page_number=number,
+                cursor=cursor,
+            )
+            page, size = await _read_with_retry(
+                self.client,
+                wire,
+                budget,
+                self.config.connection.retry_reads and source["method"] == "GET",
+                self.recheck,
+            )
+            budget -= size
+            rows.extend(map_response(self.config.document, page, budget=mapped))
+            if time.monotonic() >= mapped.deadline:
+                raise TimeoutError
+            finished, cursor = _next_page(paging, page, seen)
+            if finished:
+                return complete_rows(rows)
+        raise _incomplete()
+
+
 async def fetch_rows(
     config: BoundDataset,
     args: dict[str, Any],
@@ -300,64 +434,9 @@ async def fetch_rows(
     async with SLOTS:
         try:
             async with asyncio.timeout(10), transport or open_transport() as client:
-                rows = []
-                seen = set()
-                budget = MAX_BYTES
-                mapped = MappingBudget(deadline=deadline)
-                source = config.document["source"]
-                paging = source.get("pagination")
-                cursor = None
-                for number in range(1, (paging["maxPages"] if paging else 1) + 1):
-                    if number > 1 and recheck:
-                        await recheck()
-                    wire = build_request(
-                        config,
-                        args,
-                        datetime.now(UTC),
-                        key_resolver,
-                        page_number=number,
-                        cursor=cursor,
-                    )
-                    try:
-                        page, size = await _page(client, wire, budget)
-                    except (httpx.ConnectError, httpx.ConnectTimeout) as fault:
-                        # Reuse the signed GET request only when connection establishment failed;
-                        # never resend an already-sent request or a POST without declared
-                        # idempotency.
-                        if (
-                            not config.connection.retry_reads
-                            or source["method"] != "GET"
-                            or not _retryable_connect(fault)
-                        ):
-                            raise
-                        if recheck:
-                            await recheck()
-                        page, size = await _page(client, wire, budget)
-                    budget -= size
-                    rows.extend(map_response(config.document, page, budget=mapped))
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError
-                    if not paging:
-                        return complete_rows(rows)
-                    token = pointer(page, paging["next"])
-                    if paging["kind"] == "PAGE":
-                        if type(token) is not bool:
-                            raise _incomplete()
-                        if not token:
-                            return complete_rows(rows)
-                    else:
-                        if token is None:
-                            return complete_rows(rows)
-                        if (
-                            type(token) is not str
-                            or not token
-                            or len(token) > 1024
-                            or token in seen
-                        ):
-                            raise _incomplete()
-                        seen.add(token)
-                        cursor = token
-                raise _incomplete()
+                return await _PageReader(config, args, key_resolver, client, recheck).fetch(
+                    MappingBudget(deadline=deadline)
+                )
         except (TimeoutError, httpx.TimeoutException):
             raise Problem(504, "DATASET_REQUEST_TIMEOUT", "Dataset read timed out") from None
         except httpx.HTTPError:

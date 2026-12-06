@@ -37,7 +37,11 @@ async def _write(db: Database, record: AuditRecord) -> None:
     Confirm the same content by business ID.
     """
     alias = orm_alias(db.settings)
+    # Early CLI operations can queue audit records before the Django model registry exists.
+    # pylint: disable-next=import-outside-toplevel
     from srv.operations.domain_audit_orm import record_domain_audit
+    # Replay reads mapped audit rows after Django has initialized the installation connection.
+    # pylint: disable-next=import-outside-toplevel
     from srv.operations.models import AuditRow
 
     def write() -> None:

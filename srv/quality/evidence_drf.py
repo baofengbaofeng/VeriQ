@@ -14,6 +14,7 @@ from srv.core.problem import Problem
 from srv.persistence.django_orm import run_orm_transaction
 from srv.quality.evidence_connections import (
     KINDS,
+    ConnectionTarget,
     check_connection,
     connection_page,
     connection_row,
@@ -66,10 +67,12 @@ class _EvidenceView(NativeAPIView):
 
     @property
     def installation(self) -> Settings:
+        """Return the installation configuration bound during route assembly."""
         assert self.configuration is not None
         return self.configuration
 
     async def refresh_oauth(self, request: Request) -> None:
+        """Reverify the original OAuth employee before accepting external evidence."""
         state = native_state(request)
         if state.oauth_identity is not None and self.oauth_verifier is not None:
             identity = await self.oauth_verifier.verify(request.headers["Authorization"])
@@ -79,7 +82,10 @@ class _EvidenceView(NativeAPIView):
 
 
 class EvidenceSources(_EvidenceView):
+    """Manage the legacy evidence source settings of one workspace."""
+
     def get(self, request: Request, workspace_id: str) -> Response:
+        """Read the workspace source settings visible to its managers."""
         workspace = authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
         return Response(
             source_configuration(
@@ -89,6 +95,7 @@ class EvidenceSources(_EvidenceView):
         )
 
     def put(self, request: Request, workspace_id: str) -> Response:
+        """Replace source settings at the submitted revision."""
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
         )
@@ -105,7 +112,10 @@ class EvidenceSources(_EvidenceView):
 
 
 class EvidenceConnections(_EvidenceView):
+    """Manage the workspace inventory of approved evidence connections."""
+
     def get(self, request: Request, workspace_id: str) -> Response:
+        """Return the requested page of connection metadata."""
         workspace = authorize_workspace(request, workspace_id, Permission.MANAGE_WORKSPACE)
         query = DjangoQueryArguments(request.query_params)
         kinds = enums(query, "kind", set(KINDS))
@@ -120,6 +130,7 @@ class EvidenceConnections(_EvidenceView):
         )
 
     def post(self, request: Request, workspace_id: str) -> Response:
+        """Create a workspace connection and record its creator."""
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
         )
@@ -128,7 +139,7 @@ class EvidenceConnections(_EvidenceView):
             write_connection(
                 native_state(request).alias,
                 self.installation,
-                workspace.business_id,
+                ConnectionTarget(workspace.business_id),
                 native_employee(request).business_id,
                 change,
             ),
@@ -137,7 +148,10 @@ class EvidenceConnections(_EvidenceView):
 
 
 class EvidenceConnection(_EvidenceView):
+    """Update a single versioned workspace connection."""
+
     def put(self, request: Request, workspace_id: str, connection_id: str) -> Response:
+        """Apply a revision-checked change to the selected connection."""
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
         )
@@ -146,18 +160,20 @@ class EvidenceConnection(_EvidenceView):
             write_connection(
                 native_state(request).alias,
                 self.installation,
-                workspace.business_id,
+                ConnectionTarget(workspace.business_id, connection_id),
                 native_employee(request).business_id,
                 change,
-                identifier=connection_id,
             )
         )
 
 
 class EvidenceConnectionCheck(_EvidenceView):
+    """Check connectivity and reauthorize before returning the result."""
+
     lock_installation_on_write = False
 
     def post(self, request: Request, workspace_id: str, connection_id: str) -> Response:
+        """Check the selected connection after the opening transaction commits."""
         workspace = authorize_workspace(
             request, workspace_id, Permission.MANAGE_WORKSPACE, write=True
         )
@@ -184,7 +200,10 @@ class EvidenceConnectionCheck(_EvidenceView):
 
 
 class RunSystemLogs(_EvidenceView):
+    """Read retained log evidence for a workspace run."""
+
     def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
+        """Return a page of authorized run log events."""
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
         page = Page.read(DjangoQueryArguments(request.query_params))
         return Response(
@@ -195,9 +214,12 @@ class RunSystemLogs(_EvidenceView):
 
 
 class CollectRunSystemLogs(_EvidenceView):
+    """Collect additional logs for the exact online run."""
+
     lock_installation_on_write = False
 
     def post(self, request: Request, workspace_id: str, run_id: str) -> Response:
+        """Recheck execution permission before saving the fetched events."""
         workspace = authorize_workspace(request, workspace_id, Permission.EXECUTE, write=True)
         self.body(request, "CollectSystemLogsRequest", _Empty)
         state = native_state(request)
@@ -226,7 +248,10 @@ class CollectRunSystemLogs(_EvidenceView):
 
 
 class DefectRepairContext(_EvidenceView):
+    """Resolve evidence for a workspace defect."""
+
     def get(self, request: Request, workspace_id: str, defect_id: str) -> Response:
+        """Return defect evidence and authorized repository excerpts."""
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
         state = native_state(request)
         current = repair_context(state.alias, self.installation, workspace.business_id, defect_id)

@@ -31,7 +31,9 @@ class EvidenceConnectionRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
+        """Map the connection inventory to its migration-owned table."""
+
         db_table = "veriq_workspace_evidence_connections"
 
 
@@ -52,7 +54,9 @@ class RunLogPollRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
+        """Map polling leases to the migration-owned scheduling table."""
+
         db_table = "veriq_run_log_polls"
 
 
@@ -72,7 +76,7 @@ class RunSystemLogRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Bind to the physically scoped run log table."""
 
         db_table = "veriq_run_system_logs"
@@ -96,7 +100,7 @@ class ManualExecutionRow(AttributedRow):
     created_at = models.DateTimeField()
     deleted = models.BooleanField(default=False)
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Use the installed manual scenario table with scoped physical references."""
 
         db_table = "veriq_manual_executions"
@@ -112,7 +116,7 @@ class ManualStepResultRow(AttributedRow):
     observation = models.TextField()
     deleted = models.BooleanField(default=False)
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Bind observations to the original scoped manual assignment."""
 
         db_table = "veriq_manual_step_results"
@@ -136,7 +140,7 @@ class TestDefectRow(AttributedRow):
     created_at = models.DateTimeField()
     deleted = models.BooleanField(default=False)
 
-    class Meta(AttributedRow.Meta):
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Preserve source and retest pointers scoped by physical foreign keys."""
 
         db_table = "veriq_test_defects"

@@ -11,7 +11,6 @@ from datetime import datetime
 from hashlib import sha256
 from hmac import compare_digest
 from json import loads
-from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from jsonschema import Draft202012Validator
@@ -31,9 +30,9 @@ from srv.mcp_api.approval_rules import (
 )
 from srv.mcp_api.operations import JsonObject, OrmApprovalCall, StaleApproval
 from srv.persistence.django_orm import database_utc
-
-if TYPE_CHECKING:
-    from srv.mcp_api.models import McpReviewRow
+from srv.mcp_api.models import McpReviewRow
+from srv.operations.domain_audit_orm import record_domain_audit
+from srv.workspaces.services.access_orm import authorize_workspace_member
 
 
 def _grant_key(call: OrmApprovalCall) -> str:
@@ -65,8 +64,6 @@ class OrmApprovals:
         return database_utc(self.call.alias)
 
     def _load(self, args: JsonObject) -> McpReviewRow:
-        from srv.mcp_api.models import McpReviewRow
-        from srv.workspaces.services.access_orm import authorize_workspace_member
 
         call = self.call
         grant = _grant_key(call)
@@ -111,7 +108,6 @@ class OrmApprovals:
         return None
 
     def _audit(self, row: McpReviewRow, action: str) -> None:
-        from srv.operations.domain_audit_orm import record_domain_audit
 
         record_domain_audit(
             self.call.alias,
@@ -136,16 +132,14 @@ class OrmApprovals:
 
         First preparation writes only the frozen preview, application baseline, and audit.
         """
-        from srv.mcp_api.models import McpReviewRow
 
         call = self.call
         binding = self.bindings[tool]
-        operation = binding.operation
         if validate_schema("Id", client_request_id) or not binding.accepts(args):
             raise Problem(400, "INVALID_ARGUMENTS", "Arguments do not match the tool schema")
         client_request_id = str(UUID(client_request_id))
         grant = _grant_key(call)
-        operation.approval.authorize(call, args)
+        binding.operation.approval.authorize(call, args)
         clock = self._clock()
         frozen = canonical_bytes(args)
         input_hash = sha256(frozen).hexdigest()
@@ -165,13 +159,13 @@ class OrmApprovals:
         else:
             approved_args = loads(frozen)
             payload = approval_payload(
-                approved_args, operation.approval.preview(call, approved_args)
+                approved_args, binding.operation.approval.preview(call, approved_args)
             )
             row = rows.create(
                 **key,
                 business_id=str(uuid4()),
-                operation_name=operation.operation_id,
-                contract_version=operation.contract_version,
+                operation_name=binding.operation.operation_id,
+                contract_version=binding.operation.contract_version,
                 input_hash=input_hash,
                 payload_hash=approval_fingerprint(payload),
                 payload=payload,

@@ -60,6 +60,7 @@ from srv.resources.datasets.services.connected_datasets import (
     http_capabilities,
     project_source,
 )
+from srv.execution.services.compilation_provenance import validation_receipt_fields
 from srv.execution.services.engines import ApprovedEngines, supports_validation
 from srv.execution.services.local_compiler import LocalCompiler
 
@@ -180,34 +181,43 @@ def verify_compiled_output(
         raise _invalid_output("Compiled expected plans differ from frozen source")
 
 
+def _authorize_plan_validation(alias: str, job: JobRow) -> None:
+    # CLI and MCP load the worker before Django registers its models.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.execution.services.run_access_orm import execution_bearer, require_plan
+
+    # pylint: disable-next=import-outside-toplevel
+    from srv.workspaces.models import ServiceTokenRow, WorkspaceRow
+
+    plan_id = job.required_capabilities.get("revalidationPlanId")
+    if not isinstance(plan_id, str):
+        raise Problem(403, "REQUESTER_REVOKED", "Current plan scope required")
+    workspace = WorkspaceRow.objects.using(alias).filter(business_id=job.workspace_id).first()
+    if workspace is None:
+        raise Problem(403, "REQUESTER_REVOKED", "Workspace is unavailable")
+    principal = execution_bearer(
+        alias,
+        ServiceTokenRow.objects.using(alias).filter(business_id=job.requester_service_token_id),
+    )
+    require_plan(alias, workspace, principal, plan_id, "trigger")
+
+
 def _authorize(alias: str, job: JobRow) -> None:
     """Both claim and acceptance recheck the current initiator's space permission.
 
     Plan-compatible revalidation follows the independent service principal's authorization rules.
     """
+    # CLI and MCP load the worker before Django registers its models.
+    # pylint: disable-next=import-outside-toplevel
     from srv.accounts.models import EmployeeRow
-    from srv.execution.services.run_access_orm import execution_bearer, require_plan
-    from srv.resources.models import ResourceRow
-    from srv.workspaces.models import ServiceTokenRow, WorkspaceRow
+    from srv.resources.models import ResourceRow  # pylint: disable=import-outside-toplevel
+
+    # pylint: disable-next=import-outside-toplevel
     from srv.workspaces.services.access_orm import member_workspaces, workspace_actor
 
     try:
         if job.has_requester_service_token_id:
-            plan_id = job.required_capabilities.get("revalidationPlanId")
-            if not isinstance(plan_id, str):
-                raise Problem(403, "REQUESTER_REVOKED", "Current plan scope required")
-            workspace = (
-                WorkspaceRow.objects.using(alias).filter(business_id=job.workspace_id).first()
-            )
-            if workspace is None:
-                raise Problem(403, "REQUESTER_REVOKED", "Workspace is unavailable")
-            principal = execution_bearer(
-                alias,
-                ServiceTokenRow.objects.using(alias).filter(
-                    business_id=job.requester_service_token_id
-                ),
-            )
-            require_plan(alias, workspace, principal, plan_id, "trigger")
+            _authorize_plan_validation(alias, job)
             return
         if (
             not EmployeeRow.objects.using(alias)
@@ -258,6 +268,8 @@ def _source(sources: CandidateSources, job: JobRow) -> tuple[dict[str, Any], boo
     After validation passes under the original protocol, complete the historical validation job's
     connected projection.
     """
+    # CLI and MCP load the worker before Django registers its models.
+    # pylint: disable-next=import-outside-toplevel
     from srv.reports.artifact_orm import read_native_artifact
 
     def artifact(digest: str) -> bytes:
@@ -329,7 +341,11 @@ def _finish_job(alias: str, job: JobRow, outcome: str, error: dict[str, Any] | N
 
     Terminal state and responsible principal persist together.
     """
+    # CLI and MCP load the worker before Django registers its models.
+    # pylint: disable-next=import-outside-toplevel
     from srv.execution.models import JobRow
+
+    # pylint: disable-next=import-outside-toplevel
     from srv.operations.domain_audit_orm import record_domain_audit
 
     actor = audit_actor()
@@ -417,6 +433,66 @@ def _waiting_compilation(clock: datetime) -> Q:
     )
 
 
+def _next_validation(
+    jobs: QuerySet[JobRow],
+    clock: datetime,
+    slots: int,
+    node_id: str | None,
+    engines: dict[str, dict[str, Any]],
+) -> JobRow | None:
+    # CLI and MCP load the worker before Django registers its models.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.execution.models import AttemptRow
+
+    occupied = list(
+        jobs.filter(_active_compilation(clock)).values_list("workspace_id", flat=True)[:slots]
+    )
+    if len(occupied) >= slots:
+        return None
+    available = Q(has_server_compile_preferred_until=False) | Q(
+        server_compile_preferred_until__lte=clock
+    )
+    candidates = (
+        jobs.filter(
+            kind="VALIDATE",
+            has_active_attempt_id=False,
+        )
+        .exclude(workspace_id__in=occupied)
+        .alias(
+            engine_version=Cast(
+                KeyTextTransform("engineVersion", "required_capabilities"), CharField()
+            )
+        )
+    )
+    order = ["created_at", "business_id"]
+    if node_id is not None:
+        local = Q(server_compile_preferred_node=node_id)
+        available |= local
+        candidates = candidates.alias(
+            local_priority=Case(
+                When(local & Q(server_compile_preferred_until__gt=clock), then=Value(0)),
+                default=Value(1),
+            )
+        )
+        order.insert(0, "local_priority")
+    active_attempts = (
+        AttemptRow.objects.using(jobs.db)
+        .filter(workspace_id=OuterRef("workspace_id"), job_id=OuterRef("business_id"))
+        .exclude(phase="FINISHED")
+    )
+    eligible = Q()
+    for engine in engines.values():
+        eligible |= _eligible(engine)
+    return (
+        candidates.filter(
+            available, eligible, _waiting_compilation(clock), ~Exists(active_attempts)
+        )
+        .order_by(*order)
+        .select_for_update()
+        .first()
+    )
+
+
 async def _claim(db: Database, settings: Settings, *, node_id: str | None = None) -> _Claim | None:
     """First probe locally available engines before selecting a validation job.
 
@@ -427,7 +503,11 @@ async def _claim(db: Database, settings: Settings, *, node_id: str | None = None
     if not engines:
         return None
     alias = orm_alias(db.settings)
-    from srv.execution.models import AttemptRow, JobRow
+    # CLI and MCP load the worker before Django registers its models.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.execution.models import JobRow
+
+    # pylint: disable-next=import-outside-toplevel
     from srv.execution.services.candidate_sources_orm import CandidateSources
 
     def claim() -> _Claim | None:
@@ -438,55 +518,7 @@ async def _claim(db: Database, settings: Settings, *, node_id: str | None = None
         """
         clock = database_utc(alias)
         jobs = JobRow.objects.using(alias)
-        occupied = list(
-            jobs.filter(_active_compilation(clock)).values_list("workspace_id", flat=True)[
-                : settings.compile_slots
-            ]
-        )
-        if len(occupied) >= settings.compile_slots:
-            return None
-        available = Q(has_server_compile_preferred_until=False) | Q(
-            server_compile_preferred_until__lte=clock
-        )
-        candidates = (
-            jobs.filter(
-                kind="VALIDATE",
-                has_active_attempt_id=False,
-            )
-            .exclude(workspace_id__in=occupied)
-            .alias(
-                engine_version=Cast(
-                    KeyTextTransform("engineVersion", "required_capabilities"), CharField()
-                )
-            )
-        )
-        order = ["created_at", "business_id"]
-        if node_id is not None:
-            local = Q(server_compile_preferred_node=node_id)
-            available |= local
-            candidates = candidates.alias(
-                local_priority=Case(
-                    When(local & Q(server_compile_preferred_until__gt=clock), then=Value(0)),
-                    default=Value(1),
-                )
-            )
-            order.insert(0, "local_priority")
-        active_attempts = (
-            AttemptRow.objects.using(alias)
-            .filter(workspace_id=OuterRef("workspace_id"), job_id=OuterRef("business_id"))
-            .exclude(phase="FINISHED")
-        )
-        eligible = Q()
-        for engine in engines.values():
-            eligible |= _eligible(engine)
-        job = (
-            candidates.filter(
-                available, eligible, _waiting_compilation(clock), ~Exists(active_attempts)
-            )
-            .order_by(*order)
-            .select_for_update()
-            .first()
-        )
+        job = _next_validation(jobs, clock, settings.compile_slots, node_id, engines)
         if job is None:
             return None
 
@@ -559,6 +591,8 @@ async def _finalize(
     Confirm the initiator still has permission and the engine used is still approved.
     """
     alias = orm_alias(db.settings)
+    # CLI and MCP load the worker before Django registers its models.
+    # pylint: disable-next=import-outside-toplevel
     from srv.execution.services.candidate_sources_orm import CandidateSources
 
     def finalize() -> None:
@@ -613,8 +647,10 @@ def _retain_compilation(
 
     The same transaction saves the compilation result, source, and replayable receipt.
     """
+    # CLI and MCP load the worker before Django registers its models.
+    # pylint: disable-next=import-outside-toplevel
     from srv.reports.artifact_orm import store_native_artifact
-    from srv.resources.models import ValidationReceiptRow
+    from srv.resources.models import ValidationReceiptRow  # pylint: disable=import-outside-toplevel
 
     actor = audit_actor()
     for path, content in files.items():
@@ -624,16 +660,8 @@ def _retain_compilation(
     validated_at = database_utc(alias)
     if job.server_compile_expires_at is None or job.server_compile_expires_at <= validated_at:
         return False
-    target = snapshot["validationTarget"]
     ValidationReceiptRow.objects.using(alias).create(
-        business_id=str(uuid4()),
-        workspace_id=job.workspace_id,
-        resource_id=target["resourceId"],
-        job_id=job.business_id,
-        revision=target["revision"],
-        source_hash=snapshot["sourceHash"],
-        engine_version=snapshot["engineVersion"],
-        compiled_bundle_sha256=bundle_hash,
+        **validation_receipt_fields(job, snapshot, bundle_hash),
         runtime_id_value="",
         has_runtime_id=False,
         attempt_id_value="",
@@ -669,6 +697,8 @@ async def _return_claim(db: Database, claim: _Claim) -> None:
     Jobs already taken over or settled keep their updated result.
     """
     alias = orm_alias(db.settings)
+    # CLI and MCP load the worker before Django registers its models.
+    # pylint: disable-next=import-outside-toplevel
     from srv.execution.models import JobRow
 
     def release() -> None:
@@ -786,6 +816,8 @@ async def _queue_observation(db: Database) -> dict[str, int]:
     The aggregation uses one database instant.
     """
     alias = orm_alias(db.settings)
+    # CLI and MCP load the worker before Django registers its models.
+    # pylint: disable-next=import-outside-toplevel
     from srv.execution.models import JobRow
 
     def observe() -> dict[str, int]:
@@ -898,7 +930,8 @@ async def embedded_compilers(db: Database, settings: Settings) -> AsyncIterator[
         db.local_compiler = previous
 
 
-async def serve_compiler(
+# The CLI once-mode and embedded worker slots share this lifecycle entry point.
+async def serve_compiler(  # pylint: disable=too-many-arguments
     db: Database,
     settings: Settings,
     stop: asyncio.Event,

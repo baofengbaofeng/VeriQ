@@ -13,7 +13,12 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
-from srv.core.file_volume import check_volume
+
+import boto3
+from botocore.config import Config
+from botocore.exceptions import ClientError
+
+from srv.core.file_volume import check_volume, sync_directory
 from srv.core.outbound import s3_operation
 
 MAX_FILE = 32 * 1024 * 1024
@@ -193,11 +198,7 @@ class FileArtifactStore:
                     os.link(temporary, path)
                 except FileExistsError:
                     verify(path.read_bytes(), digest, len(content))
-                directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(directory)
-                finally:
-                    os.close(directory)
+                sync_directory(path.parent)
             finally:
                 os.unlink(temporary)
 
@@ -241,11 +242,7 @@ class FileArtifactStore:
                 with os.fdopen(fd, "wb") as stream:
                     os.fsync(stream.fileno())
                 os.replace(temporary, path)
-                directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(directory)
-                finally:
-                    os.close(directory)
+                sync_directory(path.parent)
             finally:
                 Path(temporary).unlink(missing_ok=True)
 
@@ -283,9 +280,6 @@ class S3ArtifactStore:
         Trace downloads.
         """
         if self._client is None:
-            import boto3
-            from botocore.config import Config
-
             self._client = boto3.client(
                 "s3",
                 endpoint_url=self.endpoint,
@@ -308,8 +302,6 @@ class S3ArtifactStore:
         Report or evidence access: raw artifact and structured report permissions must be checked
         separately to prevent unauthorized Trace downloads.
         """
-        from botocore.exceptions import ClientError
-
         verify(content, digest, len(content))
         object_key = key(workspace, digest, incarnation)
 

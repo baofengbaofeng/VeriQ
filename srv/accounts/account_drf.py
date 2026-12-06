@@ -19,8 +19,8 @@ from srv.accounts.auth.session_client import session_client_metadata
 from srv.accounts.employee_orm import (
     employee_payload,
     invalidate_employee_sessions,
-    record_employee_audit,
 )
+from srv.accounts.request_audit import record_request_employee_audit
 from srv.accounts.models import (
     EmployeePasswordRow,
     EmployeeRow,
@@ -208,17 +208,6 @@ def _session_search(query: QuerySet[SessionRow], current: str, text: str) -> Que
     return query.alias(**aliases).filter(matches)
 
 
-def _record_revocation(request: Request, action: str, target: str) -> None:
-    state = native_state(request)
-    record_employee_audit(
-        state.alias,
-        action,
-        editor=state.actor,
-        employee_id=native_employee(request).business_id,
-        target_id=target,
-    )
-
-
 class AccountDetail(NativeAPIView):
     """Account details read public profile data from the authenticated employee.
 
@@ -297,7 +286,7 @@ class RevokeSession(NativeAPIView):
         GrantRow.objects.using(state.alias).filter(session_id=session_id).update(
             revoked=True, updated_by=state.actor
         )
-        _record_revocation(request, "session.revoked", session_id)
+        record_request_employee_audit(request, "session.revoked", session_id)
         return Response({})
 
 
@@ -319,7 +308,7 @@ class _SessionInvalidation(NativeAPIView):
             )
             ResetTokenRow.objects.using(state.alias).filter(user_id=user_id).delete()
         invalidate_employee_sessions(state.alias, user_id, state.actor)
-        _record_revocation(request, action, user_id)
+        record_request_employee_audit(request, action, user_id)
         state.activity = None
         response = Response({})
         response.set_cookie(

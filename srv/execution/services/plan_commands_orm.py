@@ -10,6 +10,9 @@ from uuid import uuid4
 
 from django.db.models import BinaryField, F, Func
 
+from srv.execution.services.dispatch_orm import check_runtime_dispatch
+from srv.operations.domain_audit_orm import record_domain_audit
+from srv.resources.models import ResourceRow, ResourceVersionRow
 from srv.core.clock import now
 from srv.core.problem import Problem
 from srv.execution.services.plan_queries_orm import MAX_PLAN_REVISION, workspace_plans
@@ -20,7 +23,6 @@ if TYPE_CHECKING:
 
 
 def _check_resource_versions(alias: str, workspace_id: str, data: dict[str, Any]) -> None:
-    from srv.resources.models import ResourceRow, ResourceVersionRow
 
     versions = ResourceVersionRow.objects.using(alias).filter(workspace_id=workspace_id)
     resources = ResourceRow.objects.using(alias).filter(workspace_id=workspace_id)
@@ -54,7 +56,6 @@ def check_plan_write(
 
     Also check the current employee's dispatch eligibility for the selected devices.
     """
-    from srv.execution.services.dispatch_orm import check_runtime_dispatch
 
     if not data["name"].strip():
         raise Problem(400, "INVALID_REQUEST", "Plan name must contain non-whitespace characters")
@@ -71,7 +72,8 @@ def check_plan_write(
     check_runtime_dispatch(alias, employee, workspace, data["runtimeIds"])
 
 
-def write_workspace_plan(
+# HTTP, MCP and Agent share the same writer, with exact-match resolution on approved proposals.
+def write_workspace_plan(  # pylint: disable=too-many-arguments
     alias: str,
     employee: str,
     workspace: WorkspaceRow,
@@ -84,7 +86,6 @@ def write_workspace_plan(
 
     Resolution must be able to reuse a fully matching, still-active saved plan.
     """
-    from srv.operations.domain_audit_orm import record_domain_audit
 
     check_plan_write(alias, employee, workspace, data, current)
     editor, workspace_id = "USER:" + employee, workspace.business_id
@@ -135,7 +136,6 @@ def archive_workspace_plan(
 
     Earlier run records are retained and the audit is written in the same transaction.
     """
-    from srv.operations.domain_audit_orm import record_domain_audit
 
     editor = "USER:" + employee
     if revision != plan.revision or plan.revision >= MAX_PLAN_REVISION:

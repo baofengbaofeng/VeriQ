@@ -21,8 +21,6 @@ if TYPE_CHECKING:
     from srv.execution.models import JobRow
 
 
-
-
 def _browser_sso_subject(subject: dict[str, Any]) -> bool:
     """Determine browser authentication requirements from frozen role keys and adapter version pairs.
 
@@ -39,8 +37,6 @@ def _browser_sso_subject(subject: dict[str, Any]) -> bool:
     return role is not None and uses_browser_sso(role, subject.get("authAdapters", []))
 
 
-
-
 def protected_subject(subject: dict[str, Any]) -> bool:
     """Identify dataset versions, named queries, and browser SSO from the frozen case.
 
@@ -51,8 +47,6 @@ def protected_subject(subject: dict[str, Any]) -> bool:
         or subject.get("datasetBindings")
         or _browser_sso_subject(subject)
     )
-
-
 
 
 def project_protected_event_context(
@@ -105,6 +99,25 @@ def project_protected_event_context(
     return ctx
 
 
+def _wire(path: str) -> str:
+    return "v_" + sha256(path.encode("utf-8")).hexdigest()
+
+
+def _uses_matrix(value: object, fields: set[str]) -> bool:
+    if isinstance(value, dict):
+        return any(_uses_matrix(v, fields) for v in value.values())
+    if isinstance(value, list):
+        return any(_uses_matrix(v, fields) for v in value)
+    pattern = r"\{\{data\.([A-Za-z_][A-Za-z0-9_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)*\}\}"
+    return isinstance(value, str) and any(key in fields for key in re.findall(pattern, value))
+
+
+def _scoped(fields: set[str], parameters: dict[str, Any]) -> set[str]:
+    return (fields - parameters.keys()) | {
+        key for key, value in parameters.items() if _uses_matrix(value, fields)
+    }
+
+
 def protected_occurrences(
     source: dict[str, Any],
     case_id: str,
@@ -129,31 +142,15 @@ def protected_occurrences(
             raise ValueError("REFERENCE_KIND_MISMATCH")
         return asset["document"]
 
-    def wire(path: str) -> str:
-        return "v_" + sha256(path.encode("utf-8")).hexdigest()
-
-    def uses_matrix(value: object, fields: set[str]) -> bool:
-        if isinstance(value, dict):
-            return any(uses_matrix(v, fields) for v in value.values())
-        if isinstance(value, list):
-            return any(uses_matrix(v, fields) for v in value)
-        pattern = r"\{\{data\.([A-Za-z_][A-Za-z0-9_]*)(?:\.[A-Za-z_][A-Za-z0-9_]*)*\}\}"
-        return isinstance(value, str) and any(key in fields for key in re.findall(pattern, value))
-
-    def scoped(fields: set[str], parameters: dict[str, Any]) -> set[str]:
-        return (fields - parameters.keys()) | {
-            key for key, value in parameters.items() if uses_matrix(value, fields)
-        }
-
     def collect_assertions(
         items: list[dict[str, Any]],
         parent: str,
         step_id: str,
         fields: set[str],
-        depth: int = 0,
-        warn: bool = False,
+        nesting: tuple[int, bool] = (0, False),
     ) -> None:
         nonlocal count
+        depth, warn = nesting
         for index, item in enumerate(items):
             count += 1
             if depth > 5 or count > 5000:
@@ -166,9 +163,8 @@ def protected_occurrences(
                     child["assertions"],
                     path + "/template",
                     step_id,
-                    scoped(fields, item.get("parameters", {})),
-                    depth + 1,
-                    severity == "WARN",
+                    _scoped(fields, item.get("parameters", {})),
+                    (depth + 1, severity == "WARN"),
                 )
                 continue
             label = "CASE"
@@ -179,10 +175,10 @@ def protected_occurrences(
                     http_assertions is not None
                     and document(vid, "DATASET").get("source", {}).get("kind") == "HTTP"
                 ):
-                    http_assertions[step_id, wire(path)] = vid
-            elif item["type"] != "responseSchema" and uses_matrix(item.get("expected"), fields):
+                    http_assertions[step_id, _wire(path)] = vid
+            elif item["type"] != "responseSchema" and _uses_matrix(item.get("expected"), fields):
                 label = "DATASET:" + subject["datasetVersionId"]
-            assertions[step_id, wire(path)] = (label, severity)
+            assertions[step_id, _wire(path)] = (label, severity)
 
     def collect_steps(
         items: list[dict[str, Any]], parent: str, fields: set[str], depth: int = 0
@@ -191,7 +187,7 @@ def protected_occurrences(
             if depth > 5 or len(steps) >= 500:
                 raise ValueError("EXPANDED_STEP_LIMIT")
             path = f"{parent}/{index}"
-            step_id = wire(path)
+            step_id = _wire(path)
             steps[step_id] = {o["id"] for o in step.get("observers", [])}
             for stage in ["beforeAssertions", "afterAssertions"]:
                 collect_assertions(step.get(stage, []), path + "/" + stage, step_id, fields)
@@ -199,7 +195,7 @@ def protected_occurrences(
                 collect_steps(
                     document(step["versionId"], "FLOW")["steps"],
                     path + "/flow",
-                    scoped(fields, step.get("parameters", {})),
+                    _scoped(fields, step.get("parameters", {})),
                     depth + 1,
                 )
 
@@ -207,10 +203,29 @@ def protected_occurrences(
         document(subject["datasetVersionId"], "DATASET") if subject.get("datasetVersionId") else {}
     )
     fields = set(matrix.get("fields", matrix.get("columns", {})))
-    case_path = f"/assets/{versions[case_id][0]}/document"
     for path, items in case_step_lists(document(case_id, "CASE")):
-        collect_steps(items, f"{case_path}/{path}", fields)
+        collect_steps(items, f"/assets/{versions[case_id][0]}/document/{path}", fields)
     return steps, assertions
+
+
+def _protected_assertion(
+    ctx: dict[str, Any], payload: dict[str, Any], step_id: str | None, assertion_id: str | None
+) -> bool:
+    remote = ctx["httpAssertions"].get((step_id, assertion_id))
+    sample = payload.get("sample")
+    if sample is not None and (
+        not remote or sample["sourceVersionId"] != remote or payload["status"] == "SKIPPED"
+    ):
+        return False
+    if remote and sample is None and payload["status"] not in {"ERROR", "SKIPPED"}:
+        return False
+    return (
+        (step_id, assertion_id) in ctx["sources"]
+        and payload["expectedSource"] == "PROTECTED_CASE"
+        and ctx["sources"][step_id, assertion_id][1] == payload["severity"]
+        and payload["actual"] == {"present": False}
+        and payload["expected"] is None
+    )
 
 
 def protected_event(ctx: dict[str, Any], event: dict[str, Any]) -> bool:
@@ -221,11 +236,14 @@ def protected_event(ctx: dict[str, Any], event: dict[str, Any]) -> bool:
     payload: dict[str, Any] = event["payload"]
     kind = event["type"]
     step_id, assertion_id = event.get("stepId"), event.get("assertionId")
-    if (
+    wrong_occurrence = (
         ("stepId" in event)
         != (kind in {"STEP_STARTED", "STEP_FINISHED", "ASSERTION_RESULT", "OBSERVER_RESULT"})
         or ("assertionId" in event) != (kind == "ASSERTION_RESULT")
         or ("stepId" in event and step_id not in ctx["steps"])
+    )
+    if (
+        wrong_occurrence
         or "message" in payload
         or (
             "errorCode" in payload
@@ -240,21 +258,7 @@ def protected_event(ctx: dict[str, Any], event: dict[str, Any]) -> bool:
     ):
         return False
     if kind == "ASSERTION_RESULT":
-        remote = ctx["httpAssertions"].get((step_id, assertion_id))
-        sample = payload.get("sample")
-        if sample is not None and (
-            not remote or sample["sourceVersionId"] != remote or payload["status"] == "SKIPPED"
-        ):
-            return False
-        if remote and sample is None and payload["status"] not in {"ERROR", "SKIPPED"}:
-            return False
-        return (
-            (step_id, assertion_id) in ctx["sources"]
-            and payload["expectedSource"] == "PROTECTED_CASE"
-            and ctx["sources"][step_id, assertion_id][1] == payload["severity"]
-            and payload["actual"] == {"present": False}
-            and payload["expected"] is None
-        )
+        return _protected_assertion(ctx, payload, step_id, assertion_id)
     if kind == "OBSERVER_RESULT":
         return not payload["requests"] and payload["observerId"] in ctx["steps"][step_id]
     if kind == "ATTEMPT_STARTED":
@@ -406,8 +410,6 @@ def required_revalidation(
     return needed
 
 
-
-
 def _frozen_execution_root(source: dict[str, Any], owner: dict[str, Any]) -> dict[str, Any] | None:
     """Determine the compilation root from the original source's validation target.
 
@@ -484,8 +486,6 @@ def _matrix_variant_matches(
     )
 
 
-
-
 @dataclass(frozen=True)
 class FrozenDatasetCase:
     """Carry the case identity needed by the frozen data channel.
@@ -500,11 +500,18 @@ class FrozenDatasetCase:
     source_snapshot_hash: str
 
 
+@dataclass(frozen=True)
+class DatasetSelection:
+    """The assigned workspace, run, environment and requested live dataset version."""
+
+    workspace_id: str
+    run_id: str | None
+    environment_id: str | None
+    version_id: str
+
+
 async def assigned_http_dataset(
-    workspace_id: str,
-    run_id: str | None,
-    environment_id: str | None,
-    version_id: str,
+    selection: DatasetSelection,
     case: FrozenDatasetCase | None,
     subject: dict[str, Any],
     load_source: Callable[[str], Awaitable[dict[str, Any]]],
@@ -514,44 +521,56 @@ async def assigned_http_dataset(
     Check workspace, run, original closure digest, and environment version.
     """
     denied = Problem(403, "DATASET_NOT_ASSIGNED", "Dataset is not assigned to this Attempt")
+    if not case or (case.workspace_id, case.run_id, case.id, case.case_version_id) != (
+        selection.workspace_id,
+        selection.run_id,
+        subject.get("caseExecutionId"),
+        subject.get("caseVersionId"),
+    ):
+        raise denied
     if (
-        not case
-        or case.workspace_id != workspace_id
-        or case.run_id != run_id
-        or subject.get("schemaVersion") != "2.0"
-        or case.id != subject.get("caseExecutionId")
-        or case.case_version_id != subject.get("caseVersionId")
-        or subject.get("runId") != run_id
-        or subject.get("workspaceId") != workspace_id
-        or version_id not in subject.get("datasetBindings", {}).values()
+        subject.get("schemaVersion") != "2.0"
+        or subject.get("runId") != selection.run_id
+        or subject.get("workspaceId") != selection.workspace_id
+        or selection.version_id not in subject.get("datasetBindings", {}).values()
     ):
         raise denied
     source = await load_source(case.source_snapshot_hash)
     versions = {asset["versionId"]: asset for asset in source["assets"]}
     owner = versions.get(case.case_version_id, {})
-    asset = versions.get(version_id, {})
+    asset = versions.get(selection.version_id, {})
     document = asset.get("document")
     if (
         asset_source_hash(source) != subject.get("assetSourceHash")
-        or source.get("workspaceId") != workspace_id
+        or source.get("workspaceId") != selection.workspace_id
         or owner.get("kind") != "CASE"
         or case.case_version_id not in source.get("entryCaseVersionIds", [])
         or owner["document"].get("datasetBindings") != subject["datasetBindings"]
-        or asset.get("kind") != "DATASET"
+    ):
+        raise denied
+    if (
+        asset.get("kind") != "DATASET"
         or not isinstance(document, dict)
         or document.get("source", {}).get("kind") != "HTTP"
         or checksum({"kind": "DATASET", "document": document}) != asset["sha256"]
-        or subject.get("environmentVersionId") != environment_id
+        or subject.get("environmentVersionId") != selection.environment_id
     ):
         raise denied
     return document
 
 
+@dataclass(frozen=True)
+class FrozenDatasetJob:
+    """The execution scope and snapshot approved by the Attempt gate."""
+
+    workspace_id: str
+    kind: str
+    capabilities: dict[str, Any]
+    snapshot_hash: str
+
+
 async def static_dataset_content(
-    workspace_id: str,
-    kind: str,
-    capabilities: dict[str, Any],
-    snapshot_hash: str,
+    job: FrozenDatasetJob,
     selection: dict[str, Any],
     *,
     load_artifact: Callable[[str], Awaitable[bytes]],
@@ -563,18 +582,22 @@ async def static_dataset_content(
     version, or matrix row.
     """
     denied = Problem(403, "DATASET_NOT_ASSIGNED", "Dataset selection is not assigned to Attempt")
-    subject = json.loads(await load_artifact(snapshot_hash))
-    if subject.get("workspaceId") != workspace_id:
+    subject = json.loads(await load_artifact(job.snapshot_hash))
+    if subject.get("workspaceId") != job.workspace_id:
         raise denied
     mode = selection["selection"]
-    if kind == "VALIDATE" and mode == "VALIDATION_SOURCE" and capabilities.get("connectedDatasets"):
+    if (
+        job.kind == "VALIDATE"
+        and mode == "VALIDATION_SOURCE"
+        and job.capabilities.get("connectedDatasets")
+    ):
         if asset_source_hash(subject) != subject["sourceHash"]:
             raise Problem(409, "SOURCE_HASH_MISMATCH", "Frozen validation source differs")
         return canonical_bytes(subject)
-    if kind != "TEST" or mode == "VALIDATION_SOURCE" or subject.get("schemaVersion") != "2.0":
+    if job.kind != "TEST" or mode == "VALIDATION_SOURCE" or subject.get("schemaVersion") != "2.0":
         raise denied
     case = await load_case()
-    if not case or case.workspace_id != workspace_id or case.id != subject["caseExecutionId"]:
+    if not case or case.workspace_id != job.workspace_id or case.id != subject["caseExecutionId"]:
         raise denied
     source = json.loads(await load_artifact(case.source_snapshot_hash))
     if (
@@ -582,6 +605,18 @@ async def static_dataset_content(
         or asset_source_hash(source) != subject["assetSourceHash"]
     ):
         raise denied
+    return _selected_content(source, subject, selection, case, job.capabilities)
+
+
+def _selected_content(
+    source: dict[str, Any],
+    subject: dict[str, Any],
+    selection: dict[str, Any],
+    case: FrozenDatasetCase,
+    capabilities: dict[str, Any],
+) -> bytes:
+    mode = selection["selection"]
+    denied = Problem(403, "DATASET_NOT_ASSIGNED", "Dataset selection is not assigned to Attempt")
     asset = next(
         (
             a
@@ -617,8 +652,6 @@ async def static_dataset_content(
     if not selected or checksum(selected) != row["rowSha256"]:
         raise Problem(409, "ROW_HASH_MISMATCH", "Frozen row differs")
     return canonical_bytes(selected)
-
-
 
 
 def historical_dataset_source(source: dict[str, Any]) -> dict[str, Any] | None:

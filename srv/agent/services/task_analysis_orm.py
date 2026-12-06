@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 from srv.accounts.auth.authorization import Authorization, Permission, WorkspaceScope
 from srv.accounts.models import EmployeeRow
 from srv.agent.models import AgentSessionRow, AgentTaskRow
+from srv.agent.services.agent_task_worker import save_task_progress
 from srv.agent.services.agent_model_orm import resolve_agent_model
 from srv.agent.services.agent_run_operations import project_run_report
 from srv.ai.models import AiGenerationRow, AiProviderRow
@@ -57,6 +58,8 @@ class Claim:
 
 
 @dataclass(frozen=True)
+# The worker reservation transfers the original claim, authorization, budget and provider material across I/O.
+# pylint: disable-next=too-many-instance-attributes
 class ReservedAnalysis:
     """Freeze the usage ID, original authorization, and provider revision.
 
@@ -133,8 +136,7 @@ def _pending(alias: str, claim: Claim, task: AgentTaskRow | None) -> bool:
         and not task.has_analysis_attempt_id
         and task.business_id == claim.task_id
         and task.has_next_check_at
-        and task.next_check_at == claim.deadline
-        and claim.deadline > database_utc(alias)
+        and task.next_check_at == claim.deadline > database_utc(alias)
     )
 
 
@@ -149,19 +151,7 @@ def _complete(alias: str, task: AgentTaskRow, error: str | None) -> None:
     task.state = "COMPLETED"
     task.error_code_value, task.has_error_code = error or "", error is not None
     task.next_check_at, task.has_next_check_at = ABSENT_TIME, False
-    task.updated_by = audit_actor()
-    task.save(
-        using=alias,
-        update_fields=[
-            "state",
-            "error_code_value",
-            "has_error_code",
-            "next_check_at",
-            "has_next_check_at",
-            "analysis",
-            "updated_by",
-        ],
-    )
+    save_task_progress(alias, task, with_analysis=True)
 
 
 def _authority(

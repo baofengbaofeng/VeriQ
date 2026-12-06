@@ -5,6 +5,7 @@ Compiled source indexes and files are delivered only within the defined director
 
 from collections.abc import Callable
 from json import loads
+from typing import Any
 
 from django.db.models import CharField, Exists, OuterRef, Q, QuerySet
 from django.db.models.fields.json import KeyTextTransform
@@ -92,6 +93,86 @@ def _migrated_receipt(
     return row
 
 
+def _published_descriptor(
+    alias: str, workspace_id: str, resource_id: str, version_id: str
+) -> dict[str, Any]:
+    """Resolve the exact published version and verify the originating compilation receipt."""
+    if (
+        not ResourceRow.objects.using(alias)
+        .filter(
+            workspace_id=workspace_id,
+            business_id=resource_id,
+        )
+        .exists()
+    ):
+        raise Problem(404, "RESOURCE_NOT_FOUND", "Resource not found")
+    version = (
+        ResourceVersionRow.objects.using(alias)
+        .filter(
+            workspace_id=workspace_id,
+            resource_id=resource_id,
+            business_id=version_id,
+        )
+        .defer("document_json")
+        .first()
+    )
+    if version is None:
+        raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
+    receipts = ValidationReceiptRow.objects.using(alias).filter(workspace_id=workspace_id)
+    receipt = receipts.filter(
+        business_id=version.receipt_id,
+        resource_id=resource_id,
+        revision=version.draft_revision,
+        source_hash=version.source_hash,
+        engine_version=version.engine_version,
+    ).first()
+    invalid = Problem(409, "INVALID_RECEIPT", "Published compilation provenance is unavailable")
+    if receipt is None:
+        raise invalid
+    jobs = JobRow.objects.using(alias).filter(workspace_id=workspace_id)
+    job = jobs.filter(business_id=receipt.job_id).first()
+    if job is None:
+        raise Problem(404, "JOB_NOT_FOUND", "Job not found")
+    if not validation_origin_matches(job, receipt):
+        raise invalid
+    frozen = loads(read_native_artifact(alias, workspace_id, job.snapshot_hash).content)
+    retained = (
+        {key: value for key, value in frozen.items() if key != "validationTarget"}
+        if frozen["entryCaseVersionIds"]
+        else frozen
+    )
+    expected = project_source(retained)
+    if expected is not retained and not job.required_capabilities.get("connectedDatasets"):
+        receipt = _migrated_receipt(jobs, receipts, version, job)
+    return compilation_descriptor(
+        read_native_artifact(alias, workspace_id, receipt.compiled_bundle_sha256).content,
+        receipt.compiled_bundle_sha256,
+        version.source_hash,
+        version.engine_version,
+        frozen=frozen,
+        connected=expected if expected is not retained else None,
+    )
+
+
+def _compiled_page(request: Request, metadata: dict[str, Any]) -> Response:
+    """Page only the files in the validated descriptor while preserving its digest."""
+    args = DjangoQueryArguments(request.query_params)
+    page = Page.read(args)
+    exact = text_filter(args, "exactPath", maximum=512)
+    files = sorted(
+        (
+            row
+            for row in metadata["files"]
+            if (exact is None or row["path"] == exact) and page.q.lower() in row["path"].lower()
+        ),
+        key=lambda row: row["path"],
+    )
+    offset = (page.page - 1) * page.size
+    payload = page.result(files[offset : offset + page.size], len(files))
+    payload["descriptorSha256"] = metadata["descriptorSha256"]
+    return Response(payload, headers=_HEADERS)
+
+
 class CompiledSource(NativeAPIView):
     """Check the resource workspace, frozen version, and compilation receipt.
 
@@ -109,78 +190,9 @@ class CompiledSource(NativeAPIView):
         """
         authorize_workspace(request, workspace_id, Permission.VIEW)
         state = native_state(request)
-        if (
-            not ResourceRow.objects.using(state.alias)
-            .filter(
-                workspace_id=workspace_id,
-                business_id=resource_id,
-            )
-            .exists()
-        ):
-            raise Problem(404, "RESOURCE_NOT_FOUND", "Resource not found")
-        version = (
-            ResourceVersionRow.objects.using(state.alias)
-            .filter(
-                workspace_id=workspace_id,
-                resource_id=resource_id,
-                business_id=version_id,
-            )
-            .defer("document_json")
-            .first()
-        )
-        if version is None:
-            raise Problem(404, "VERSION_NOT_FOUND", "Version not found")
-        receipts = ValidationReceiptRow.objects.using(state.alias).filter(workspace_id=workspace_id)
-        receipt = receipts.filter(
-            business_id=version.receipt_id,
-            resource_id=resource_id,
-            revision=version.draft_revision,
-            source_hash=version.source_hash,
-            engine_version=version.engine_version,
-        ).first()
-        invalid = Problem(409, "INVALID_RECEIPT", "Published compilation provenance is unavailable")
-        if receipt is None:
-            raise invalid
-        jobs = JobRow.objects.using(state.alias).filter(workspace_id=workspace_id)
-        job = jobs.filter(business_id=receipt.job_id).first()
-        if job is None:
-            raise Problem(404, "JOB_NOT_FOUND", "Job not found")
-        if not validation_origin_matches(job, receipt):
-            raise invalid
-        frozen = loads(read_native_artifact(state.alias, workspace_id, job.snapshot_hash).content)
-        retained = (
-            {key: value for key, value in frozen.items() if key != "validationTarget"}
-            if frozen["entryCaseVersionIds"]
-            else frozen
-        )
-        expected = project_source(retained)
-        if expected is not retained and not job.required_capabilities.get("connectedDatasets"):
-            receipt = _migrated_receipt(jobs, receipts, version, job)
-        metadata = compilation_descriptor(
-            read_native_artifact(state.alias, workspace_id, receipt.compiled_bundle_sha256).content,
-            receipt.compiled_bundle_sha256,
-            version.source_hash,
-            version.engine_version,
-            frozen=frozen,
-            connected=expected if expected is not retained else None,
-        )
+        metadata = _published_descriptor(state.alias, workspace_id, resource_id, version_id)
         if self.paginate:
-            args = DjangoQueryArguments(request.query_params)
-            page = Page.read(args)
-            exact = text_filter(args, "exactPath", maximum=512)
-            files = sorted(
-                (
-                    row
-                    for row in metadata["files"]
-                    if (exact is None or row["path"] == exact)
-                    and page.q.lower() in row["path"].lower()
-                ),
-                key=lambda row: row["path"],
-            )
-            offset = (page.page - 1) * page.size
-            payload = page.result(files[offset : offset + page.size], len(files))
-            payload["descriptorSha256"] = metadata["descriptorSha256"]
-            return Response(payload, headers=_HEADERS)
+            return _compiled_page(request, metadata)
         path = request.query_params.get("path")
         if path is None:
             return Response(metadata, headers=_HEADERS)

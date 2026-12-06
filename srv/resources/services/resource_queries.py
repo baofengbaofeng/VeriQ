@@ -5,6 +5,7 @@ Employee HTTP and MCP share the same data scope.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -61,7 +62,7 @@ VERSION_OPTION_KINDS = {
 
 
 def version_option_header(
-    identifier: str, resource_id: str, kind: str, number: int, name: str, key: str
+    identifier: str, resource_id: str, kind: str, number: int, label: tuple[str, str]
 ) -> dict[str, Any]:
     """The selector uses stable version IDs and the current resource display name.
 
@@ -73,8 +74,8 @@ def version_option_header(
         "resourceId": resource_id,
         "kind": kind,
         "versionNo": number,
-        "resourceName": name,
-        "resourceKey": key,
+        "resourceName": label[0],
+        "resourceKey": label[1],
     }
 
 
@@ -90,6 +91,8 @@ def _length(path: str) -> Func:
 
 
 def _datasets(alias: str, workspace_id: str, ids: list[str]) -> dict[str, dict[str, Any]]:
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.models import ResourceDraftRow, ResourceRow, ResourceVersionRow
 
     latest = (
@@ -132,6 +135,10 @@ def _datasets(alias: str, workspace_id: str, ids: list[str]) -> dict[str, dict[s
             "published_revision",
         )
     )
+    return _dataset_summaries(rows)
+
+
+def _dataset_summaries(rows: Iterable[tuple[Any, ...]]) -> dict[str, dict[str, Any]]:
     result = {}
     for identifier, source, shape, field_count, entry_count, revision, saved, baseline in rows:
         summary = {
@@ -151,7 +158,12 @@ def catalog_summaries(alias: str, workspace_id: str, ids: list[str]) -> dict[str
 
     The scope is the same workspace element catalog; no draft body is queried.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.accounts.models import EmployeeRow
+
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.models import ResourceDependencyRow, ResourceDraftRow
 
     references = dict(
@@ -194,6 +206,8 @@ def workspace_resources(alias: str, workspace_id: str) -> QuerySet[ResourceRow]:
 
     Details, reverse dependencies, and catalogs use the same scope predicate.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.models import ResourceRow
 
     return ResourceRow.objects.using(alias).filter(workspace_id=workspace_id)
@@ -215,6 +229,8 @@ def get_workspace_draft(alias: str, workspace_id: str, resource_id: str) -> Reso
 
     The caller checks parent ownership in the same transaction.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.models import ResourceDraftRow
 
     row = (
@@ -232,6 +248,8 @@ def workspace_versions(alias: str, workspace_id: str) -> QuerySet[ResourceVersio
 
     Exact reads are further matched by parent resource by the caller.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.models import ResourceVersionRow
 
     return ResourceVersionRow.objects.using(alias).filter(workspace_id=workspace_id)
@@ -378,6 +396,8 @@ def list_resource_dependents(
 
     Resources outside the space are kept out of search and paging results.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.models import ResourceDependencyRow
 
     versions = workspace_versions(alias, workspace_id)
@@ -449,6 +469,8 @@ def workspace_version_options(alias: str, workspace_id: str) -> QuerySet[Resourc
     return workspace_versions(alias, workspace_id).filter(resource__workspace_id=workspace_id)
 
 
+# MCP and HTTP version selectors use these named paging and filtering options.
+# pylint: disable-next=too-many-arguments
 def list_resource_version_options(
     alias: str,
     workspace_id: str,
@@ -484,10 +506,14 @@ def list_resource_version_options(
         ),
         page,
     )
+    return page.result(_option_items(rows, resource_id), total)
+
+
+def _option_items(rows: Iterable[tuple[Any, ...]], resource_id: str | None) -> list[dict[str, Any]]:
     items = []
     for identifier, owner, kind, number, name, key, sha in rows:
-        item = version_option_header(identifier, owner, kind, number, name, key)
+        item = version_option_header(identifier, owner, kind, number, (name, key))
         if resource_id:
             item["sha256"] = sha
         items.append(item)
-    return page.result(items, total)
+    return items

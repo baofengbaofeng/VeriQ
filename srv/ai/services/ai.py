@@ -8,7 +8,7 @@ resource draft; publishing still follows the normal resource flow.
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-from typing import Any, Awaitable, Callable, Protocol
+from typing import Any, Awaitable, Callable, Protocol, TypeGuard
 
 from jsonschema import Draft202012Validator
 
@@ -128,6 +128,11 @@ def check_generation_output(
     return output, diagnostics
 
 
+def _bounded_tokens(value: int | None, bound: int) -> TypeGuard[int]:
+    # Usage from provider replies must be a native JSON integer before releasing a cost hold.
+    return type(value) is int and 0 <= value <= bound  # pylint: disable=unidiomatic-typecheck
+
+
 def settled_model_usage(
     reply: ModelReply | None, data: dict[str, Any], config: dict[str, Any]
 ) -> int | None:
@@ -138,10 +143,8 @@ def settled_model_usage(
     output_bound = data.get("outputTokenBound", config["maxOutputTokens"])
     if (
         reply
-        and type(reply.input_tokens) is int
-        and type(reply.output_tokens) is int
-        and 0 <= reply.input_tokens <= data["inputTokenBound"]
-        and 0 <= reply.output_tokens <= output_bound
+        and _bounded_tokens(reply.input_tokens, data["inputTokenBound"])
+        and _bounded_tokens(reply.output_tokens, output_bound)
     ):
         data.update(inputTokens=reply.input_tokens, outputTokens=reply.output_tokens)
         return priced(reply.input_tokens, reply.output_tokens, config)
@@ -208,6 +211,8 @@ def output_schema(purpose: str) -> dict[str, Any]:
     return {**result, "$defs": needed}
 
 
+# This structural protocol describes the persisted attributes used by both ORM and projection callers.
+# pylint: disable-next=too-few-public-methods
 class GenerationMetadata(Protocol):
     """Generation history needs only public IDs, current state, provider references, and persisted IO.
 
@@ -282,39 +287,26 @@ class GenerationVersion:
     sha256: str
 
 
-async def build_generation_context(
-    req: dict[str, Any],
-    configuration: dict[str, Any],
-    *,
-    candidate: Callable[[str], Awaitable[tuple[dict[str, Any], int]]],
-    published: Callable[[str], Awaitable[GenerationVersion]],
-    report_input: Callable[[str], Awaitable[tuple[dict[str, Any], list[dict[str, Any]]]]],
-    load_key: Callable[[], Awaitable[str]],
-) -> tuple[dict[str, Any], DraftContext]:
-    """Support the actual call with the same model input that passed authorization, redaction, and budget.
+@dataclass(frozen=True)
+class GenerationSources:
+    """Load only source records and the provider key in the caller's authorized workspace."""
 
-    The exact candidates the model received can then be verified.
-    """
-    context = {
-        "purpose": req["purpose"],
-        "requirement": req["prompt"],
-        "openapi": req.get("openapi", {}),
-        "data": req.get("data", {}),
-        "resources": [],
-    }
-    provenance: list[dict[str, Any]] = []
-    original = None
-    revision = None
-    selected = set(req.get("versionIds", []))
-    if req.get("resourceId"):
-        original, revision = await candidate(req["resourceId"])
-        context["candidate"] = original
-        provenance.append({"resourceId": req["resourceId"], "revision": revision})
-        selected.update(v for v, _ in asset_references(original))
+    candidate: Callable[[str], Awaitable[tuple[dict[str, Any], int]]]
+    published: Callable[[str], Awaitable[GenerationVersion]]
+    report_input: Callable[[str], Awaitable[tuple[dict[str, Any], list[dict[str, Any]]]]]
+    load_key: Callable[[], Awaitable[str]]
+
+
+async def _append_versions(
+    selected: set[str],
+    sources: GenerationSources,
+    context: dict[str, Any],
+    provenance: list[dict[str, Any]],
+) -> None:
     if len(selected) > 20:
         raise Problem(413, "AI_CONTEXT_LIMIT", "Selected dependency context exceeds 20 versions")
     for vid in sorted(selected):
-        version = await published(vid)
+        version = await sources.published(vid)
         if version.status == "ARCHIVED" or version.kind not in {
             "ELEMENT_CATALOG",
             "DATASET",
@@ -343,10 +335,38 @@ async def build_generation_context(
                 "sha256": version.sha256,
             }
         )
+
+
+async def build_generation_context(
+    req: dict[str, Any],
+    configuration: dict[str, Any],
+    sources: GenerationSources,
+) -> tuple[dict[str, Any], DraftContext]:
+    """Support the actual call with the same model input that passed authorization, redaction, and budget.
+
+    The exact candidates the model received can then be verified.
+    """
+    context = {
+        "purpose": req["purpose"],
+        "requirement": req["prompt"],
+        "openapi": req.get("openapi", {}),
+        "data": req.get("data", {}),
+        "resources": [],
+    }
+    provenance: list[dict[str, Any]] = []
+    original = None
+    revision = None
+    selected = set(req.get("versionIds", []))
+    if req.get("resourceId"):
+        original, revision = await sources.candidate(req["resourceId"])
+        context["candidate"] = original
+        provenance.append({"resourceId": req["resourceId"], "revision": revision})
+        selected.update(v for v, _ in asset_references(original))
+    await _append_versions(selected, sources, context, provenance)
     if req["purpose"] == "FAILURE_ANALYSIS":
         if not req.get("runId"):
             raise Problem(422, "AI_RUN_REQUIRED", "Choose a Run for sanitized failure analysis")
-        context["report"], context["events"] = await report_input(req["runId"])
+        context["report"], context["events"] = await sources.report_input(req["runId"])
         provenance.append(
             {
                 "runId": req["runId"],
@@ -355,7 +375,7 @@ async def build_generation_context(
                 "eventsPerAttempt": 30,
             }
         )
-    key = await load_key()
+    key = await sources.load_key()
     context = sanitize(context, {key})
     if len(canonical_bytes(context)) > 65536:
         raise Problem(

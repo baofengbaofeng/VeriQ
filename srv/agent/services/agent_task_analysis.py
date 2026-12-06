@@ -35,6 +35,8 @@ async def analyze_task(
     alias = orm_alias(db.settings)
     # The standalone worker initializes Django here before loading physical table mappings, using
     # the same registration order as production ASGI.
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.agent.services import task_analysis_orm as store
 
     if expected_deadline is None:
@@ -76,7 +78,12 @@ async def analyze_task(
     except Problem as problem:
         reply: ModelReply | None = ModelReply(None, 0, 0, problem.code)
     else:
+        # Load provider SDK exceptions only when a model attempt needs them.
+        # pylint: disable-next=import-outside-toplevel
         from anthropic import APIError as AnthropicError
+
+        # Load provider SDK exceptions only when a model attempt needs them.
+        # pylint: disable-next=import-outside-toplevel
         from openai import APIError as OpenAIError
 
         try:

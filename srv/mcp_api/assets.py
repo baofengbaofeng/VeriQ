@@ -17,12 +17,11 @@ from srv.mcp_api.asset_operations import (
 )
 from srv.mcp_api.operations import (
     OrmQueueOperation,
-    OrmApprovalOperation,
     OrmApprovalPolicy,
     RegisteredOperation,
 )
 from srv.config.settings import Settings
-from srv.mcp_api.approvals import APPROVAL_PREVIEW_SCHEMA
+from srv.mcp_api.approvals import approval_operation
 from srv.mcp_api.queries import (
     IDENTIFIER,
     INTEGER,
@@ -90,12 +89,9 @@ def asset_operations(settings: Settings) -> list[RegisteredOperation]:
         ),
     )
     changes = [
-        OrmApprovalOperation(
+        approval_operation(
             operation_id=operation_id,
             input_schema=object_schema({**WORKSPACE, "change": change}, ("workspaceId", "change")),
-            output_schema=APPROVAL_PREVIEW_SCHEMA,
-            allowed_output_fields=frozenset(APPROVAL_PREVIEW_SCHEMA["properties"]),
-            mcp_eligible=True,
             approval=policy,
         )
         for operation_id, change in (
@@ -148,15 +144,12 @@ def _validation_operations(settings: Settings) -> list[RegisteredOperation]:
         validate,
         lookup,
         replace(lookup, operation_id="getValidationReceipt"),
-        OrmApprovalOperation(
+        approval_operation(
             operation_id="publishResource",
             input_schema=object_schema(
                 {**WORKSPACE, **document, "validationJobId": IDENTIFIER},
                 ("workspaceId", *document, "validationJobId"),
             ),
-            output_schema=APPROVAL_PREVIEW_SCHEMA,
-            allowed_output_fields=frozenset(APPROVAL_PREVIEW_SCHEMA["properties"]),
-            mcp_eligible=True,
             approval=OrmApprovalPolicy(
                 authorize=authorize_asset_publication,
                 execute=service.publish,

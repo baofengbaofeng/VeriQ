@@ -3,10 +3,15 @@
 from collections.abc import Iterator
 from io import BytesIO
 from xml.etree import ElementTree
-from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as ZipDataError
 
 from srv.core.problem import Problem
+from srv.resources.services.requirement_archives import (
+    MAX_PART_BYTES,
+    BoundedXmlTree,
+    archive_parts,
+)
 
 DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _DOCUMENT = "word/document.xml"
@@ -31,9 +36,6 @@ _WRAPPERS = {
 _EMBEDDED = {"altChunk", "drawing", "object", "pict"}
 _REVIEW = "[Embedded Word content requires review]"
 _MAX_UPLOAD_BYTES = 2 * 1024 * 1024
-_MAX_PARTS = 256
-_MAX_PART_BYTES = 2 * 1024 * 1024
-_MAX_EXPANDED_BYTES = 8 * 1024 * 1024
 _MAX_XML_DEPTH = 64
 _MAX_XML_ELEMENTS = 50_000
 
@@ -48,46 +50,14 @@ def _limit() -> Problem:
     )
 
 
-class _BoundedXML(ElementTree.TreeBuilder):
-    def __init__(self) -> None:
-        super().__init__()
-        self.depth = 0
-        self.elements = 0
-
-    def start(self, tag: str, attrs: dict[str, str]) -> ElementTree.Element:
-        self.depth += 1
-        self.elements += 1
-        if self.depth > _MAX_XML_DEPTH or self.elements > _MAX_XML_ELEMENTS:
-            raise _limit()
-        return super().start(tag, attrs)
-
-    def end(self, tag: str) -> ElementTree.Element:
-        self.depth -= 1
-        return super().end(tag)
-
-    def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
-        raise _invalid()
-
-
 def _read_document(raw: bytes) -> ElementTree.Element:
     if len(raw) > _MAX_UPLOAD_BYTES:
         raise _limit()
     with ZipFile(BytesIO(raw)) as archive:
-        entries = archive.infolist()
-        if (
-            len(entries) > _MAX_PARTS
-            or any(entry.file_size > _MAX_PART_BYTES for entry in entries)
-            or sum(entry.file_size for entry in entries) > _MAX_EXPANDED_BYTES
-        ):
-            raise _limit()
-        if len({entry.filename for entry in entries}) != len(entries):
-            raise _invalid()
-        for entry in entries:
+        for entry in archive_parts(archive, _limit, _invalid).values():
             name = entry.orig_filename
             if (
-                "\x00" in name
-                or "\\" in name
-                or ":" in name
+                any(char in name for char in ("\x00", "\\", ":"))
                 or {"", ".", ".."}.intersection(name.removesuffix("/").split("/"))
                 or entry.flag_bits & 1
                 or entry.compress_type not in {ZIP_STORED, ZIP_DEFLATED}
@@ -96,17 +66,23 @@ def _read_document(raw: bytes) -> ElementTree.Element:
 
         # Open only the body part and cap decompression even if the ZIP size metadata is wrong.
         with archive.open(_DOCUMENT) as part:
-            xml = part.read(_MAX_PART_BYTES + 1)
-    return ElementTree.fromstring(xml, parser=ElementTree.XMLParser(target=_BoundedXML()))
+            xml = part.read(MAX_PART_BYTES + 1)
+    return ElementTree.fromstring(
+        xml,
+        parser=ElementTree.XMLParser(
+            target=BoundedXmlTree(_MAX_XML_DEPTH, _limit, _invalid, max_elements=_MAX_XML_ELEMENTS)
+        ),
+    )
 
 
-class _WordBody:
+class _WordBody:  # pylint: disable=too-few-public-methods  # Stateful iterator over Word blocks.
     def __init__(self, namespace: str) -> None:
         self.prefix = f"{{{namespace}}}"
         self.namespaces = {"w": namespace}
         self.table = 0
 
     def blocks(self, parent: ElementTree.Element) -> Iterator[str]:
+        """Yield paragraphs and table rows in document order."""
         for node in self._children(parent):
             kind = node.tag.removeprefix(self.prefix)
             if kind == "p":

@@ -486,7 +486,11 @@ def test_powershell_inherited_output_child_cannot_extend_deadline(
     elapsed = time.monotonic() - started
     assert child_pid.exists(), "controlled child did not start; regression probe is inconclusive"
     assert elapsed < 5, f"three-second parser budget took {elapsed:.3f} seconds"
-    pid = int(child_pid.read_text(encoding="utf-8"))
+    _assert_child_stopped(int(child_pid.read_text(encoding="utf-8")), runtime)
+
+
+def _assert_child_stopped(pid: int, runtime: str) -> None:
+    """Verify that the child completed or has exited and awaits reaping on this platform."""
     if os.name == "posix":
         # After process-group termination, the container's PID 1 may not have reaped the zombie record yet;
         # only a child that has exited and can no longer use its output file is allowed.

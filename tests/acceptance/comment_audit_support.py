@@ -35,6 +35,7 @@ def repository_fixture(tmp_path: pathlib.Path) -> pathlib.Path:
         "comment_audit.py",
         "source_inventory.py",
         "comment_syntax.py",
+        "comment_mysql.py",
         "comment_powershell.py",
         "comment_powershell_process.py",
     ):
@@ -112,3 +113,30 @@ def run_audit_cli(
         check=False,
         text=True,
     )
+
+
+LONG_BODY = (
+    "Comment audit keeps real syntax ranges and checks each first line length "
+    "without polluting code counts"
+)
+
+
+def failed_ratio_report(root: pathlib.Path, output: pathlib.Path, cwd: pathlib.Path) -> dict:
+    """Read the complete public report produced by a source that falls below the comment ratio."""
+    result = run_audit_cli(root, output, cwd)
+    assert result.returncode == 1
+    assert result.stderr == ""
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert set(report) == {
+        "method",
+        "generatedExclusions",
+        "requiresHumanQualityReview",
+        "ratio",
+        "observedRatio",
+        "coverageComplete",
+        "unsupportedPaths",
+        "passed",
+        "files",
+        "violations",
+    }
+    return report

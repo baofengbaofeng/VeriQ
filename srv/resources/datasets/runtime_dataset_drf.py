@@ -23,10 +23,12 @@ from srv.execution.native_attempt_access import native_attempt_header_proof, req
 from srv.execution.services.attempt_access_orm import AttemptAuthority
 from srv.persistence.django_orm import lock_native_installation
 from srv.reports.artifact_orm import read_native_artifact
-from srv.resources.datasets.policy import DatasetBinding
+from srv.resources.datasets.policy import ConnectionScope, DatasetBinding
 from srv.resources.datasets.request import fetch_rows
 from srv.resources.datasets.services.connected_datasets import (
+    DatasetSelection,
     FrozenDatasetCase,
+    FrozenDatasetJob,
     assigned_http_dataset,
     historical_dataset_source,
     static_dataset_content,
@@ -108,10 +110,9 @@ class StaticDataset(NativeMachineAPIView):
             return read_native_artifact(state.alias, job.workspace_id, digest).content
 
         content = async_to_sync(static_dataset_content)(
-            job.workspace_id,
-            job.kind,
-            job.required_capabilities,
-            scope.attempt.snapshot_hash,
+            FrozenDatasetJob(
+                job.workspace_id, job.kind, job.required_capabilities, scope.attempt.snapshot_hash
+            ),
             selection,
             load_artifact=sync_to_async(load),
             load_case=sync_to_async(lambda: _case(state.alias, scope)),
@@ -146,7 +147,6 @@ class HttpDataset(NativeMachineAPIView):
         proof = native_attempt_header_proof(request)
         version_id = selection["versionId"]
         state = native_state(request)
-        alias = state.alias
         denied = Problem(403, "DATASET_NOT_ASSIGNED", "Dataset is not assigned to this Attempt")
 
         def authorize(*, resolve: bool = False) -> DatasetBinding:
@@ -164,10 +164,10 @@ class HttpDataset(NativeMachineAPIView):
             workspace_id = scope.workspace.business_id
 
             def load(digest: str) -> dict[str, Any]:
-                return _document(read_native_artifact(alias, workspace_id, digest).content)
+                return _document(read_native_artifact(state.alias, workspace_id, digest).content)
 
             subject = load(scope.attempt.snapshot_hash)
-            document = async_to_sync(assigned_http_dataset)(
+            assignment = DatasetSelection(
                 workspace_id,
                 job.run_id if job.has_run_id else None,
                 # The current job row's JSON has been decoded by Django; use the environment
@@ -176,14 +176,17 @@ class HttpDataset(NativeMachineAPIView):
                 # pylint: disable-next=no-member
                 job.required_capabilities.get("environmentVersionId"),
                 version_id,
-                _case(alias, scope),
+            )
+            document = async_to_sync(assigned_http_dataset)(
+                assignment,
+                _case(state.alias, scope),
                 subject,
                 sync_to_async(load),
             )
             actor = job.initiator_user_id
             if job.has_requester_service_token_id:
                 token = (
-                    ServiceTokenRow.objects.using(alias)
+                    ServiceTokenRow.objects.using(state.alias)
                     .filter(business_id=job.requester_service_token_id)
                     .first()
                 )
@@ -191,27 +194,29 @@ class HttpDataset(NativeMachineAPIView):
                     raise denied
                 actor = token.service_account_id
             return authorize_native_dataset(
-                alias,
+                state.alias,
                 settings,
-                workspace_id,
-                actor,
-                subject["environmentVersionId"],
+                ConnectionScope(
+                    workspace_id,
+                    actor,
+                    subject["environmentVersionId"],
+                    job.has_requester_service_token_id,
+                ),
                 document,
                 resolve=resolve,
-                service_account=job.has_requester_service_token_id,
             )
 
         config, secret = authorize(resolve=True)
 
         def current_binding() -> None:
             try:
-                with transaction.atomic(using=alias):
-                    lock_native_installation(alias)
+                with transaction.atomic(using=state.alias):
+                    lock_native_installation(state.alias)
                     current, _ = authorize()
                     if current != config:
                         raise denied
             finally:
-                connections[alias].close()
+                connections[state.alias].close()
 
         async def recheck() -> None:
             await sync_to_async(current_binding)()
@@ -229,6 +234,28 @@ class HttpDataset(NativeMachineAPIView):
 
         state.after_commit = download
         return Response()
+
+
+def _require_current_source(
+    alias: str, authority: AttemptAuthority, load: Callable[[str], bytes]
+) -> None:
+    job = authority.job
+    # Django delivers a dictionary after reading the job's JSONField; use its frozen compilation
+    # flag to decide the compatibility path.
+    # pylint: disable-next=no-member
+    if job.kind in {"TEST", "VALIDATE"} and not job.required_capabilities.get("connectedDatasets"):
+        original = job.snapshot_hash
+        if job.kind == "TEST":
+            case = _case(alias, authority)
+            if case is None:
+                raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Missing original case")
+            original = case.source_snapshot_hash
+        if historical_dataset_source(_document(load(original))) is not None:
+            raise Problem(
+                409,
+                "CONNECTED_REVALIDATION_REQUIRED",
+                "Historical assignment requires connected validation",
+            )
 
 
 class AssignedContent(NativeMachineAPIView):
@@ -252,29 +279,12 @@ class AssignedContent(NativeMachineAPIView):
         if workspace_id != authority.workspace.business_id:
             raise denied
         state = native_state(request)
-        attempt, job = authority.attempt, authority.job
+        attempt = authority.attempt
 
         def load(identifier: str) -> bytes:
             return read_native_artifact(state.alias, workspace_id, identifier).content
 
-        # Django delivers a dictionary after reading the job's JSONField; use its frozen compilation
-        # flag to decide the compatibility path.
-        # pylint: disable-next=no-member
-        if job.kind in {"TEST", "VALIDATE"} and not job.required_capabilities.get(
-            "connectedDatasets"
-        ):
-            original = job.snapshot_hash
-            if job.kind == "TEST":
-                case = _case(state.alias, authority)
-                if case is None:
-                    raise Problem(409, "COMPILED_PROVENANCE_REQUIRED", "Missing original case")
-                original = case.source_snapshot_hash
-            if historical_dataset_source(_document(load(original))) is not None:
-                raise Problem(
-                    409,
-                    "CONNECTED_REVALIDATION_REQUIRED",
-                    "Historical assignment requires connected validation",
-                )
+        _require_current_source(state.alias, authority, load)
         manifest = _document(load(attempt.manifest_hash))
         allowed = {attempt.manifest_hash, manifest.get("snapshotSha256", attempt.snapshot_hash)}
         if bundle_hash := manifest.get("compiledBundleSha256"):

@@ -6,16 +6,16 @@ They support database paging, idempotent creation, and stop tracking.
 from collections.abc import Callable
 from typing import Any
 
-from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models import QuerySet, Case, IntegerField, Q, Value, When
 from django.db.models.functions import Lower
 from rest_framework import serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from srv.accounts.auth.authorization import Permission
-from srv.agent.agent_session_drf import owned_agent_session
+from srv.agent.agent_session_drf import SessionAccess, owned_agent_session
 from srv.agent.models import AgentSessionRow, AgentTaskRow
-from srv.agent.services.agent_task_commands import create_follow_task
+from srv.agent.services.agent_task_commands import FollowRequest, create_follow_task
 from srv.agent.services.agent_tasks import (
     ACTIVE_TASK_STATES,
     task_representation,
@@ -99,6 +99,51 @@ def _analysis(
     return analysis
 
 
+def _task_items(
+    current: list[AgentTaskRow], scoped: dict[str, RunRow], visible: dict[str, Any]
+) -> list[dict[str, Any]]:
+    items = []
+    for task in current:
+        dto = _task_data(task, scoped[task.run_id])
+        if task.business_id in visible:
+            dto["analysis"] = visible[task.business_id]
+        items.append(dto)
+    return items
+
+
+def _task_page_query(
+    request: Request, workspace_id: str, session: AgentSessionRow
+) -> tuple[QuerySet[AgentTaskRow], QuerySet[RunRow], Page]:
+    args = DjangoQueryArguments(request.query_params)
+    statuses = enums(args, "status", {*ACTIVE_TASK_STATES, "COMPLETED", "STOPPED", "FAILED"})
+    page = Page.read(args)
+    run_id = identifier_filter(args, "runId")
+    alias = native_state(request).alias
+    runs = RunRow.objects.using(alias).filter(workspace_id=workspace_id)
+    query = AgentTaskRow.objects.using(alias).filter(
+        session_id=session.business_id,
+        run_id__in=runs.values("business_id"),
+    )
+    if run_id is not None:
+        query = query.filter(run_id=run_id.lower())
+    if statuses:
+        query = query.filter(state__in=statuses)
+    if page.q:
+        term = page.q.lower()
+        query = query.alias(
+            folded_id=Lower("business_id"),
+            folded_run=Lower("run_id"),
+            folded_state=Lower("state"),
+            folded_mode=Lower("mode"),
+        ).filter(
+            Q(folded_id__contains=term)
+            | Q(folded_run__contains=term)
+            | Q(folded_state__contains=term)
+            | Q(folded_mode__contains=term)
+        )
+    return query, runs, page
+
+
 class _TaskCollection(NativeAPIView):
     config: Settings | None = None
 
@@ -108,33 +153,7 @@ class _TaskCollection(NativeAPIView):
         Analysis suggestions are projected for the current page by provider and report permissions.
         """
         session = owned_agent_session(request, workspace_id, session_id)
-        args = DjangoQueryArguments(request.query_params)
-        statuses = enums(args, "status", {*ACTIVE_TASK_STATES, "COMPLETED", "STOPPED", "FAILED"})
-        page = Page.read(args)
-        run_id = identifier_filter(args, "runId")
-        alias = native_state(request).alias
-        runs = RunRow.objects.using(alias).filter(workspace_id=workspace_id)
-        query = AgentTaskRow.objects.using(alias).filter(
-            session_id=session.business_id,
-            run_id__in=runs.values("business_id"),
-        )
-        if run_id is not None:
-            query = query.filter(run_id=run_id.lower())
-        if statuses:
-            query = query.filter(state__in=statuses)
-        if page.q:
-            term = page.q.lower()
-            query = query.alias(
-                folded_id=Lower("business_id"),
-                folded_run=Lower("run_id"),
-                folded_state=Lower("state"),
-                folded_mode=Lower("mode"),
-            ).filter(
-                Q(folded_id__contains=term)
-                | Q(folded_run__contains=term)
-                | Q(folded_state__contains=term)
-                | Q(folded_mode__contains=term)
-            )
+        query, runs, page = _task_page_query(request, workspace_id, session)
         total = query.count()
         offset = (page.page - 1) * page.size
         if offset >= total:
@@ -154,12 +173,7 @@ class _TaskCollection(NativeAPIView):
         }
         assert self.config is not None
         visible = _analysis(request, self.config, session, current, scoped)
-        items = []
-        for task in current:
-            dto = _task_data(task, scoped[task.run_id])
-            if task.business_id in visible:
-                dto["analysis"] = visible[task.business_id]
-            items.append(dto)
+        items = _task_items(current, scoped, visible)
         return Response(page.result(items, total))
 
     def post(self, request: Request, workspace_id: str, session_id: str) -> Response:
@@ -167,7 +181,9 @@ class _TaskCollection(NativeAPIView):
 
         After quota is satisfied, a new tracking or analysis request is registered.
         """
-        session = owned_agent_session(request, workspace_id, session_id, write=True, active=True)
+        session = owned_agent_session(
+            request, workspace_id, session_id, SessionAccess(write=True, active=True)
+        )
         data = self.body(request, "AgentTaskCreate", _CreateTask)
         _, run = authorized_run(request, workspace_id, data["runId"].lower())
         analyze = data["analyze"]
@@ -176,7 +192,7 @@ class _TaskCollection(NativeAPIView):
         request_id = "request:" + data["requestId"].lower()
         state = native_state(request)
         task = create_follow_task(
-            state.alias, state.actor, session, run, request_id, mode="MANUAL", analyze=analyze
+            state.alias, state.actor, session, run, FollowRequest(request_id, "MANUAL", analyze)
         )
         return Response(_task_data(task, run))
 
@@ -187,7 +203,9 @@ class _StopTask(NativeAPIView):
 
         The original run state and any existing terminal result are preserved.
         """
-        session = owned_agent_session(request, workspace_id, session_id, write=True, active=True)
+        session = owned_agent_session(
+            request, workspace_id, session_id, SessionAccess(write=True, active=True)
+        )
         self.require_no_body(request)
         state = native_state(request)
         task = (

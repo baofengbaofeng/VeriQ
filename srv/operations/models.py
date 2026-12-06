@@ -21,6 +21,8 @@ class InstallationRow(PublishedRow):
     has_file_volume_id: models.BooleanField[bool, bool] = models.BooleanField()
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(PublishedRow.Meta):
         """Map installation state by the current singleton key, so cross-node writes such as accounts, credentials.
 
@@ -48,6 +50,8 @@ class AuditRow(AttributedRow):
     source_version_id: models.CharField[str, str] = models.CharField(max_length=36, default="")
     has_source_version_id: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The operation audit maps the current fact table; workspace visibility filters by business scope.
 

@@ -128,18 +128,44 @@ def validate_static(root: Path, version: str) -> dict[str, Any]:
     if not required <= actual.keys():
         raise ValueError("Missing frontend release metadata or index")
     raw = actual["static-manifest.json"].read_bytes()
-    inventory = json.loads(raw)
-    info = json.loads(actual["build-info.json"].read_bytes())
+    info = _build_identity(actual["build-info.json"], raw, version)
+    published = _verify_inventory(actual, raw)
+    _verify_vite_graph(actual[".vite/manifest.json"], published)
+    for name in published - (
+        {"index.html"} | TRACE_VIEWER_DOCUMENTS | guide_documents(root, published)
+    ):
+        mime, encoding = mimetypes.guess_type(name)
+        if Path(name).suffix.lower() in {".html", ".htm", ".shtml", ".xhtml", ".xht"} or (
+            encoding is None
+            and (mime or "").partition(";")[0].strip().lower()
+            in {"text/html", "application/xhtml+xml"}
+        ):
+            raise ValueError("Additional frontend HTML is forbidden")
+    return info
+
+
+def _build_identity(path: Path, raw_manifest: bytes, version: str) -> dict[str, Any]:
+    """Validate the build metadata and its binding to the full static inventory."""
+    info = json.loads(path.read_bytes())
     if (
         set(info) != {"version", "commit", "buildId", "staticManifestHash"}
         or info["version"] != version
-        or not isinstance(info["commit"], str)
-        or not re.fullmatch(r"[0-9a-f]{40,64}", info["commit"])
-        or not isinstance(info["buildId"], str)
-        or not 1 <= len(info["buildId"]) <= 120
-        or info["staticManifestHash"] != sha256(raw).hexdigest()
     ):
         raise ValueError("Invalid frontend build identity")
+    commit = info["commit"]
+    build_id = info["buildId"]
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+        raise ValueError("Invalid frontend build identity")
+    if not isinstance(build_id, str) or not 1 <= len(build_id) <= 120:
+        raise ValueError("Invalid frontend build identity")
+    if info["staticManifestHash"] != sha256(raw_manifest).hexdigest():
+        raise ValueError("Invalid frontend build identity")
+    return cast(dict[str, Any], info)
+
+
+def _verify_inventory(actual: dict[str, Path], raw: bytes) -> set[str]:
+    """Verify the exact installed inventory and return its admitted relative names."""
+    inventory = json.loads(raw)
     if set(inventory) != {"schemaVersion", "files"} or inventory["schemaVersion"] != "1.0":
         raise ValueError("Invalid frontend inventory")
     published = set()
@@ -150,14 +176,20 @@ def validate_static(root: Path, version: str) -> dict[str, Any]:
         if not isinstance(name, str) or name in published or name not in actual:
             raise ValueError("Invalid frontend inventory path")
         content = actual[name].read_bytes()
-        if type(entry["sizeBytes"]) is not int or entry["sizeBytes"] != len(content):
+        size = entry["sizeBytes"]
+        if not isinstance(size, int) or isinstance(size, bool) or size != len(content):
             raise ValueError("Frontend size mismatch")
         if entry["sha256"] != sha256(content).hexdigest():
             raise ValueError("Frontend hash mismatch")
         published.add(name)
     if published != actual.keys() - {"static-manifest.json", "build-info.json"}:
         raise ValueError("Frontend inventory is not complete")
-    graph = json.loads(actual[".vite/manifest.json"].read_bytes())
+    return published
+
+
+def _verify_vite_graph(path: Path, published: set[str]) -> None:
+    """Ensure all build graph outputs and references resolve within the admitted inventory."""
+    graph = json.loads(path.read_bytes())
     if not isinstance(graph, dict) or graph.get("index.html", {}).get("isEntry") is not True:
         raise ValueError("Missing frontend Vite entry")
     for entry in graph.values():
@@ -170,14 +202,3 @@ def validate_static(root: Path, version: str) -> dict[str, Any]:
                 not isinstance(v, str) or v not in allowed for v in values
             ):
                 raise ValueError("Invalid frontend Vite reference")
-    for name in published - (
-        {"index.html"} | TRACE_VIEWER_DOCUMENTS | guide_documents(root, published)
-    ):
-        mime, encoding = mimetypes.guess_type(name)
-        if Path(name).suffix.lower() in {".html", ".htm", ".shtml", ".xhtml", ".xht"} or (
-            encoding is None
-            and (mime or "").partition(";")[0].strip().lower()
-            in {"text/html", "application/xhtml+xml"}
-        ):
-            raise ValueError("Additional frontend HTML is forbidden")
-    return cast(dict[str, Any], info)

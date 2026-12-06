@@ -26,11 +26,26 @@ from srv.execution.services.capacity_orm import (
 )
 from srv.execution.services.process_stop import validate_process_stop_claim
 from srv.execution.services.results import aggregate
-from srv.execution.services.settlement_orm import aggregate_job, aggregate_run, expire_lease
+from srv.execution.services.maintenance_receipts_orm import BatchRequest
+from srv.execution.services.settlement_orm import (
+    finished_fields,
+    LeaseSettlement,
+    aggregate_job,
+    aggregate_run,
+    expire_lease,
+)
 from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc
 from srv.reports.models import AttemptUploadRow
 from srv.workspaces.models import WorkspaceRow
+
+
+def _stop_facts(attempt: AttemptRow, facts: dict[str, Any], stopped: bool) -> dict[str, Any]:
+    retained = {key: value for key, value in attempt.facts.items() if key != "processStopScope"}
+    retained.update({"stopConfirmation": facts, "processStopped": stopped})
+    if "processStopScope" in facts:
+        retained["processStopScope"] = facts["processStopScope"]
+    return retained
 
 
 def confirm_stop(
@@ -105,11 +120,7 @@ def confirm_stop(
 
     # When this confirmation declares no guaranteed scope, recheck must not inherit a stronger
     # earlier declaration; the original business and cleanup results are retained.
-    retained = {key: value for key, value in attempt.facts.items() if key != "processStopScope"}
-    retained.update({"stopConfirmation": facts, "processStopped": stopped})
-    if "processStopScope" in facts:
-        retained["processStopScope"] = facts["processStopScope"]
-    attempt.facts, attempt.updated_by = retained, actor
+    attempt.facts, attempt.updated_by = _stop_facts(attempt, facts, stopped), actor
     attempt.save(using=alias, update_fields=fields)
     if completing:
         workspace = WorkspaceRow.objects.using(alias).get(business_id=binding.workspace_id)
@@ -134,12 +145,7 @@ def _cancel_queued(alias: str, actor: str, job: JobRow) -> None:
         for present, outcome in attempts.values_list("has_outcome", "outcome_value")
     ]
     outcome = aggregate([*history, "CANCELLED"])
-    changes = {
-        "state": "FINISHED",
-        "has_outcome": True,
-        "outcome_value": outcome,
-        "updated_by": actor,
-    }
+    changes = finished_fields(outcome, actor)
     JobRow.objects.using(alias).filter(pk=job.pk).update(**changes)
     if job.has_case_execution_id:
         CaseExecutionRow.objects.using(alias).filter(
@@ -213,10 +219,7 @@ def _reap(
     jobs = JobRow.objects.using(alias).filter(workspace_id=workspace.business_id)
     for attempt in attempts[:limit]:
         expire_lease(
-            alias,
-            actor,
-            settings,
-            workspace,
+            LeaseSettlement(alias, actor, settings, workspace),
             jobs.get(business_id=attempt.job_id),
             attempt,
             current,
@@ -243,32 +246,32 @@ def reap_expired(
     actor: str,
     settings: Settings,
     workspace: WorkspaceRow,
-    key: str,
-    limit: int,
-    cursor: str,
+    request: BatchRequest,
 ) -> dict[str, Any]:
     """Run a new batch only for the current service workspace.
 
     The same key and digest read the committed result; replay across operations or with changed
     parameters is explicitly rejected.
     """
-    if not key or len(key) > 160:
+    if not request.key or len(request.key) > 160:
         raise Problem(400, "IDEMPOTENCY_KEY_REQUIRED", "Bounded idempotency key required")
-    request_hash = sha256(canonical_bytes(["expired-leases/reap", limit, cursor])).hexdigest()
+    request_hash = sha256(
+        canonical_bytes(["expired-leases/reap", request.limit, request.cursor])
+    ).hexdigest()
     receipts = MaintenanceReceiptRow.objects.using(alias).filter(workspace_id=workspace.business_id)
-    previous = receipts.filter(idempotency_key=key).first()
+    previous = receipts.filter(idempotency_key=request.key).first()
     if previous is not None:
         if previous.request_hash != request_hash:
             raise Problem(409, "IDEMPOTENCY_CONFLICT", "Maintenance request changed")
         return cast(dict[str, Any], previous.receipt)
 
-    count, more = _reap(alias, actor, settings, workspace, limit)
+    count, more = _reap(alias, actor, settings, workspace, request.limit)
     identifier = str(uuid4())
     result = {"id": identifier, "status": "FINISHED", "processedCount": count, "hasMore": more}
     receipts.create(
         business_id=identifier,
         workspace_id=workspace.business_id,
-        idempotency_key=key,
+        idempotency_key=request.key,
         request_hash=request_hash,
         receipt=result,
         created_by=actor,

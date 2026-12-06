@@ -118,6 +118,80 @@ def _bounds(header: str, size: int) -> tuple[int, int] | None:
     return (start, end) if (start, end) != (0, size) else None
 
 
+def _asset_headers(
+    request: HttpRequest, site: PublishedSite, relative: str, modified: int, etag: str
+) -> dict[str, str]:
+    """Build conditional caching and document policy headers for an inventoried asset."""
+    headers = _headers(request)
+    if relative in TRACE_VIEWER_DOCUMENTS:
+        headers["Content-Security-Policy"] = _TRACE_VIEWER_CSP
+    elif relative in site.guide_documents:
+        headers["Content-Security-Policy"] = _GUIDE_CSP
+    hashed = re.fullmatch(r"assets/.+-[A-Za-z0-9_-]{8,}\.[^/]+", relative)
+    headers.update(
+        {
+            "Cache-Control": "public, max-age=31536000, immutable" if hashed else "no-cache",
+            "Accept-Ranges": "bytes",
+            "Last-Modified": http_date(modified),
+            "ETag": etag,
+        }
+    )
+    return headers
+
+
+def _range_response(
+    request: HttpRequest,
+    stream: BinaryIO,
+    relative: str,
+    headers: dict[str, str],
+    length: int,
+) -> HttpResponseBase:
+    """Deliver the requested byte range, releasing the descriptor immediately for HEAD."""
+    status = 206 if "Content-Range" in headers else 200
+    media_type, encoding = mimetypes.guess_type(relative)
+    if encoding == "gzip":
+        media_type = "application/gzip"
+    elif encoding is not None:
+        media_type = "application/octet-stream"
+    if request.method == "HEAD":
+        stream.close()
+        return HttpResponse(
+            status=status,
+            headers=headers,
+            content_type=media_type or "application/octet-stream",
+        )
+    return StreamingHttpResponse(
+        _FileBody(stream, length),
+        status=status,
+        headers=headers,
+        content_type=media_type or "application/octet-stream",
+    )
+
+
+def _request_range(
+    request: HttpRequest, length: int, etag: str, modified: int
+) -> tuple[int, int] | None:
+    """Apply the byte range only when its validator matches the current asset."""
+    if_range = request.headers.get("If-Range")
+    since = parse_http_date_safe(if_range) if if_range else None
+    can_range = not if_range or if_range == etag or (since is not None and modified <= since)
+    return _bounds(request.headers.get("Range", ""), length) if can_range else None
+
+
+def _conditional_response(
+    request: HttpRequest, etag: str, modified: int, headers: dict[str, str]
+) -> HttpResponseBase | None:
+    """Return only a conditional HTTP response that replaces delivery of the actual file."""
+    conditional = get_conditional_response(
+        request, etag=etag, last_modified=modified, response=HttpResponse(headers=headers)
+    )
+    if conditional is not None and conditional.status_code != 200:
+        for name, value in headers.items():
+            conditional.headers.setdefault(name, value)
+        return conditional
+    return None
+
+
 def _file_response(request: HttpRequest, site: PublishedSite, relative: str) -> HttpResponseBase:
     if request.method not in {"GET", "HEAD"}:
         return routing_error(request, status=405)
@@ -125,6 +199,8 @@ def _file_response(request: HttpRequest, site: PublishedSite, relative: str) -> 
         return routing_error(request, status=404)
     try:
         path = _published_file(site.root, relative)
+        # The streaming response owns the descriptor after this function returns.
+        # pylint: disable-next=consider-using-with
         stream = open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW))
     except (OSError, ValueError):
         return routing_error(request, status=404)
@@ -133,65 +209,27 @@ def _file_response(request: HttpRequest, site: PublishedSite, relative: str) -> 
         facts = os.fstat(stream.fileno())
         length, modified = facts.st_size, int(facts.st_mtime)
         etag = '"' + site.public_digests[relative] + '"'
-        headers = _headers(request)
-        if relative in TRACE_VIEWER_DOCUMENTS:
-            headers["Content-Security-Policy"] = _TRACE_VIEWER_CSP
-        elif relative in site.guide_documents:
-            headers["Content-Security-Policy"] = _GUIDE_CSP
-        hashed = re.fullmatch(r"assets/.+-[A-Za-z0-9_-]{8,}\.[^/]+", relative)
-        headers.update(
-            {
-                "Cache-Control": "public, max-age=31536000, immutable" if hashed else "no-cache",
-                "Accept-Ranges": "bytes",
-                "Last-Modified": http_date(modified),
-                "ETag": etag,
-            }
-        )
-        conditional = get_conditional_response(
-            request, etag=etag, last_modified=modified, response=HttpResponse(headers=headers)
-        )
-        if conditional is not None and conditional.status_code != 200:
-            for name, value in headers.items():
-                conditional.headers.setdefault(name, value)
+        headers = _asset_headers(request, site, relative, modified, etag)
+        conditional = _conditional_response(request, etag, modified, headers)
+        if conditional is not None:
             stream.close()
             return conditional
 
-        if_range = request.headers.get("If-Range")
-        since = parse_http_date_safe(if_range) if if_range else None
-        can_range = not if_range or if_range == etag or (since is not None and modified <= since)
         try:
-            bounds = _bounds(request.headers.get("Range", ""), length) if can_range else None
+            bounds = _request_range(request, length, etag, modified)
         except ValueError:
             stream.close()
             return HttpResponse(
                 status=416, headers={**headers, "Content-Range": f"bytes */{length}"}
             )
 
-        status = 200
         if bounds is not None:
             start, end = bounds
             headers["Content-Range"] = f"bytes {start}-{end - 1}/{length}"
-            status, length = 206, end - start
             stream.seek(start)
-        media_type, encoding = mimetypes.guess_type(relative)
-        if encoding == "gzip":
-            media_type = "application/gzip"
-        elif encoding is not None:
-            media_type = "application/octet-stream"
+            length = end - start
         headers["Content-Length"] = str(length)
-        if request.method == "HEAD":
-            stream.close()
-            return HttpResponse(
-                status=status,
-                headers=headers,
-                content_type=media_type or "application/octet-stream",
-            )
-        return StreamingHttpResponse(
-            _FileBody(stream, length),
-            status=status,
-            headers=headers,
-            content_type=media_type or "application/octet-stream",
-        )
+        return _range_response(request, stream, relative, headers, length)
     except BaseException:
         stream.close()
         raise

@@ -18,7 +18,38 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# Direct invocation resolves server modules from the checked-out repository.
+# pylint: disable-next=wrong-import-position
 from srv.release_support import files, safe_path, validate_static
+
+
+def _stage_inventory(candidate: Path, inputs: dict[str, Path]) -> bytes:
+    """Copy each published asset and persist the exact digest inventory for the build identity."""
+    records = []
+    for name, path in inputs.items():
+        if name in {"static-manifest.json", "build-info.json"}:
+            continue
+        content = path.read_bytes()
+        destination = candidate / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(content)
+        records.append(
+            {
+                "path": name,
+                "sha256": sha256(content).hexdigest(),
+                "sizeBytes": len(content),
+            }
+        )
+    raw = (
+        json.dumps(
+            {"schemaVersion": "1.0", "files": records},
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n"
+    ).encode()
+    (candidate / "static-manifest.json").write_bytes(raw)
+    return raw
 
 
 def stage_web(root: Path, commit: str, build_id: str, target: Path | None = None) -> dict[str, Any]:
@@ -45,30 +76,7 @@ def stage_web(root: Path, commit: str, build_id: str, target: Path | None = None
     candidate = Path(tempfile.mkdtemp(prefix=".stage-", dir=expected.parent))
     backup = candidate.with_name(candidate.name + "-previous")
     try:
-        records = []
-        for name, path in inputs.items():
-            if name in {"static-manifest.json", "build-info.json"}:
-                continue
-            content = path.read_bytes()
-            destination = candidate / name
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(content)
-            records.append(
-                {
-                    "path": name,
-                    "sha256": sha256(content).hexdigest(),
-                    "sizeBytes": len(content),
-                }
-            )
-        raw = (
-            json.dumps(
-                {"schemaVersion": "1.0", "files": records},
-                sort_keys=True,
-                separators=(",", ":"),
-            )
-            + "\n"
-        ).encode()
-        (candidate / "static-manifest.json").write_bytes(raw)
+        raw = _stage_inventory(candidate, inputs)
         info = {
             "version": version,
             "commit": commit,

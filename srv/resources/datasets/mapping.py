@@ -4,9 +4,10 @@ Missing fields and empty values are independent, and tree structure must be chec
 are joined.
 """
 
-from dataclasses import dataclass
 import time
+from dataclasses import dataclass
 from typing import Any
+
 from jsonschema import Draft202012Validator
 
 from srv.core.contracts import canonical_bytes, validate_schema
@@ -49,6 +50,15 @@ class MappingBudget:
             raise TimeoutError
 
 
+def _array_index(key: str) -> bool:
+    return (
+        key.isascii()
+        and key.isdecimal()
+        and len(key) <= 9
+        and (key == "0" or not key.startswith("0"))
+    )
+
+
 def pointer(document: Any, path: str) -> Any:
     """Decode JSON pointers segment by segment.
 
@@ -60,14 +70,7 @@ def pointer(document: Any, path: str) -> Any:
         key = token.replace("~1", "/").replace("~0", "~")
         if isinstance(value, dict) and key in value:
             value = value[key]
-        elif (
-            isinstance(value, list)
-            and key.isascii()
-            and key.isdecimal()
-            and len(key) <= 9
-            and (key == "0" or not key.startswith("0"))
-            and int(key) < len(value)
-        ):
+        elif isinstance(value, list) and _array_index(key) and int(key) < len(value):
             value = value[int(key)]
         else:
             return MISSING

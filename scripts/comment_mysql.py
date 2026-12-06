@@ -50,6 +50,15 @@ def _tokens(text: str) -> Iterator[tuple[tuple[str, ...], str]]:
     yield from lexer.get_tokens(text)
 
 
+def _validate_name(value: str, line: int) -> None:
+    """Reject client directives and lexical-mode changes before counting SQL comments."""
+    name = value.strip("`").lower()
+    if name == "sql_mode":
+        raise MySQLCommentError("Unsupported MySQL lexical mode", line)
+    if name in {"delimiter", "source"} and value[0] != "`":
+        raise MySQLCommentError("Unsupported MySQL client directive", line)
+
+
 def comment_spans(source: bytes) -> list[tuple[int, int, bytes]]:
     """Verify contiguous token coverage and save comment byte ranges, counting optimizer hints as executable content."""
     try:
@@ -75,11 +84,7 @@ def comment_spans(source: bytes) -> list[tuple[int, int, bytes]]:
             if not value.startswith("/*+"):
                 spans.append((offset, limit, raw))
         elif token == ("Name",):
-            name = value.strip("`").lower()
-            if name == "sql_mode":
-                raise MySQLCommentError("Unsupported MySQL lexical mode", line)
-            if name in {"delimiter", "source"} and value[0] != "`":
-                raise MySQLCommentError("Unsupported MySQL client directive", line)
+            _validate_name(value, line)
         elif token == ("Literal",) and value.startswith("$"):
             raise MySQLCommentError("Unsupported MySQL lexical input", line)
         elif token == ("Error",) or text.startswith("/*", point):

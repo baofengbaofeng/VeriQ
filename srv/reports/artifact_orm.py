@@ -8,6 +8,8 @@ from pathlib import Path
 from uuid import uuid4
 
 
+from django.db.models import QuerySet
+
 from srv.reports.models import ArtifactDeletionRow, ArtifactPublicationRow, ArtifactRow
 from srv.operations.models import InstallationRow
 from srv.persistence.django_orm import database_utc
@@ -40,28 +42,7 @@ def bind_native_volume(alias: str, root: Path, actor: str, *, adopt: bool = Fals
             raise Problem(
                 409, "ARTIFACT_VOLUME_PENDING", "Reconcile pending FILE publications before binding"
             )
-        store = FileArtifactStore(root)
-        identities = live.filter(has_expired_at=False).values_list(
-            "workspace_id",
-            "sha256",
-            "size_bytes",
-            "storage_incarnation",
-            "has_storage_incarnation",
-        )
-        for workspace_id, digest, size, incarnation, present in identities.iterator():
-            store.read_verified(workspace_id, digest, size, incarnation if present else None)
-        for row in deletions.iterator():
-            if not row.has_deleted_at:
-                raise Problem(
-                    409,
-                    "ARTIFACT_VOLUME_PENDING",
-                    "Reconcile pending FILE deletions before binding",
-                )
-            store.check_retired(
-                row.workspace_id,
-                row.sha256,
-                row.storage_incarnation if row.has_storage_incarnation else None,
-            )
+        _verify_files(root, live, deletions)
     installation.file_volume_id = initial_volume(root)
     installation.has_file_volume_id = True
     installation.updated_by = actor
@@ -69,6 +50,33 @@ def bind_native_volume(alias: str, root: Path, actor: str, *, adopt: bool = Fals
         using=alias, update_fields=["file_volume_id", "has_file_volume_id", "updated_by"]
     )
     return installation.file_volume_id
+
+
+def _verify_files(
+    root: Path, live: QuerySet[ArtifactRow], deletions: QuerySet[ArtifactDeletionRow]
+) -> None:
+    store = FileArtifactStore(root)
+    identities = live.filter(has_expired_at=False).values_list(
+        "workspace_id",
+        "sha256",
+        "size_bytes",
+        "storage_incarnation",
+        "has_storage_incarnation",
+    )
+    for workspace_id, digest, size, incarnation, present in identities.iterator():
+        store.read_verified(workspace_id, digest, size, incarnation if present else None)
+    for row in deletions.iterator():
+        if not row.has_deleted_at:
+            raise Problem(
+                409,
+                "ARTIFACT_VOLUME_PENDING",
+                "Reconcile pending FILE deletions before binding",
+            )
+        store.check_retired(
+            row.workspace_id,
+            row.sha256,
+            row.storage_incarnation if row.has_storage_incarnation else None,
+        )
 
 
 def _verified(row: ArtifactRow | None, digest: str) -> ArtifactRow:
@@ -98,18 +106,23 @@ def read_native_artifact(alias: str, workspace_id: str, digest: str) -> Artifact
 
 
 def queue_native_artifact_deletion(
-    alias: str, workspace_id: str, digest: str, backend: str, incarnation: str | None, actor: str
+    alias: str, row: ArtifactRow | ArtifactPublicationRow, actor: str
 ) -> None:
     """Register an external deletion by workspace, digest, and storage instance, revoking its publish fence."""
+    incarnation: str | None
+    if isinstance(row, ArtifactPublicationRow):
+        incarnation = row.business_id
+    else:
+        incarnation = row.storage_incarnation if row.has_storage_incarnation else None
     if incarnation is not None:
         ArtifactPublicationRow.objects.using(alias).filter(
             business_id=incarnation,
-            workspace_id=workspace_id,
+            workspace_id=row.workspace_id,
         ).update(state="RETIRED", updated_by=actor)
     ArtifactDeletionRow.objects.using(alias).get_or_create(
-        workspace_id=workspace_id,
-        sha256=digest,
-        storage_backend=backend,
+        workspace_id=row.workspace_id,
+        sha256=row.sha256,
+        storage_backend=row.storage_backend,
         storage_incarnation=incarnation or "",
         has_storage_incarnation=incarnation is not None,
         defaults={"business_id": str(uuid4()), "created_by": actor, "updated_by": actor},
@@ -137,14 +150,7 @@ def store_native_artifact(
         )
     elif not row.has_content or row.has_expired_at:
         if row.storage_backend != "INLINE" and not row.has_expired_at:
-            queue_native_artifact_deletion(
-                alias,
-                workspace_id,
-                digest,
-                row.storage_backend,
-                row.storage_incarnation if row.has_storage_incarnation else None,
-                actor,
-            )
+            queue_native_artifact_deletion(alias, row, actor)
         rows.filter(pk=row.pk).update(
             created_at=database_utc(alias),
             updated_by=actor,

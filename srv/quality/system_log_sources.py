@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
+import re
+import ssl
+import stat
 from base64 import b64encode
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import json
-import os
 from pathlib import Path
-import re
-import ssl
-import stat
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -67,17 +67,20 @@ class SystemLogSource(BaseModel):
             port = url.port
         except ValueError:
             raise ValueError("Invalid ELK index search URL") from None
+        valid_origin = (
+            url.scheme in {"https", "http"}
+            and self.address.startswith(f"{url.scheme}://")
+            and url.hostname
+            and port != 0
+            and (url.username, url.password) == (None, None)
+        )
+        insecure_remote = url.scheme == "http" and url.hostname not in _LOOPBACK
         if (
-            url.scheme not in {"https", "http"}
-            or not self.address.startswith(f"{url.scheme}://")
-            or not url.hostname
-            or port == 0
-            or url.username is not None
-            or url.password is not None
+            not valid_origin
             or any(c.isspace() or c in "\\?#" for c in self.address)
             or not _SEARCH_PATH.fullmatch(url.path)
             or url.path.split("/")[1] in {".", ".."}
-            or (url.scheme == "http" and url.hostname not in _LOOPBACK)
+            or insecure_remote
         ):
             raise ValueError(
                 "ELK requires an exact HTTPS index search URL or a development loopback"
@@ -127,6 +130,22 @@ def _text(value: object, maximum: int, protected: list[str]) -> str:
     return _UNSAFE_TEXT.sub(" ", redact_log_text(value)).strip()[:maximum]
 
 
+def _event_time(row: dict[str, object], start: datetime, end: datetime) -> datetime | None:
+    timestamp = row.get("@timestamp", row.get("timestamp"))
+    if not isinstance(timestamp, str) or len(timestamp) > 64:
+        return None
+    try:
+        zoned = datetime.fromisoformat(timestamp)
+        if zoned.tzinfo is None:
+            return None
+        event_at = _utc(zoned)
+    except (ValueError, OverflowError):
+        return None
+    if event_at < start or event_at > end:
+        return None
+    return event_at
+
+
 def _event(
     row: object, run_id: str, start: datetime, end: datetime, protected: list[str]
 ) -> SystemLogEvent | None:
@@ -140,17 +159,8 @@ def _event(
     bindings = [value for value in run_fields if value is not None]
     if not bindings or any(value != run_id for value in bindings):
         return None
-    timestamp = row.get("@timestamp", row.get("timestamp"))
-    if not isinstance(timestamp, str) or len(timestamp) > 64:
-        return None
-    try:
-        zoned = datetime.fromisoformat(timestamp)
-        if zoned.tzinfo is None:
-            return None
-        event_at = _utc(zoned)
-    except (ValueError, OverflowError):
-        return None
-    if event_at < start or event_at > end:
+    event_at = _event_time(row, start, end)
+    if event_at is None:
         return None
     message = _text(row.get("message"), 4096, protected)
     if not message:
@@ -182,8 +192,16 @@ def open_log_file(address: str) -> Iterator[tuple[int, int]]:
             os.close(descriptor)
 
 
+class LogWindow(NamedTuple):
+    """One exact online run and the UTC interval admitted for collection."""
+
+    run_id: str
+    start: datetime
+    end: datetime
+
+
 def parse_log_tail(
-    raw: bytes, offset: int, run_id: str, start: datetime, end: datetime, protected: list[str]
+    raw: bytes, offset: int, window: LogWindow, protected: list[str]
 ) -> list[SystemLogEvent]:
     """Project exact Run observations from a bounded tail of JSON lines."""
     lines = raw.rsplit(b"\n", _MAX_TAIL_LINES)
@@ -197,7 +215,7 @@ def parse_log_tail(
             row = json.loads(line.decode("utf-8"))
         except (ValueError, RecursionError):
             continue
-        if event := _event(row, run_id, start, end, protected):
+        if event := _event(row, *window, protected):
             events.append(event)
             if len(events) == _MAX_EVENTS:
                 break
@@ -211,30 +229,57 @@ def read_local_log_tail(address: str, *, max_bytes: int) -> tuple[bytes, int]:
         return os.pread(descriptor, max_bytes, offset), offset
 
 
-def _tail(address: str, run_id: str, start: datetime, end: datetime) -> list[SystemLogEvent]:
+def _tail(address: str, window: LogWindow) -> list[SystemLogEvent]:
     raw, offset = read_local_log_tail(address, max_bytes=_MAX_BYTES)
-    return parse_log_tail(raw, offset, run_id, start, end, [])
+    return parse_log_tail(raw, offset, window, [])
 
 
-async def search_log_events(
-    address: str,
-    key: str,
-    run_id: str,
-    start: datetime,
-    end: datetime,
-    *,
-    ca_bundle: str | None = None,
-    username: str | None = None,
-) -> list[SystemLogEvent]:
-    """Search an admitted Elasticsearch destination and verify every returned event."""
+def _search_body(window: LogWindow, field: str) -> dict[str, object]:
     run_fields = (
         "veriqRunId",
         "veriqRunId.keyword",
         "labels.veriq_run_id",
         "labels.veriq_run_id.keyword",
     )
-    bounds = {"gte": stamp(start), "lte": stamp(end)}
-    bindings = {"bool": {"should": [{"term": {field: run_id}} for field in run_fields], "minimum_should_match": 1}}
+    bounds = {"gte": stamp(window.start), "lte": stamp(window.end)}
+    bindings = {
+        "bool": {
+            "should": [{"term": {field: window.run_id}} for field in run_fields],
+            "minimum_should_match": 1,
+        }
+    }
+    clauses = {"filter": [bindings, {"range": {field: bounds}}]}
+    if field == "timestamp":
+        clauses["must_not"] = [{"exists": {"field": "@timestamp"}}]
+    return {
+        "size": _MAX_EVENTS,
+        "timeout": "3s",
+        "track_total_hits": False,
+        "_source": [
+            "veriqRunId",
+            "labels.veriq_run_id",
+            "@timestamp",
+            "timestamp",
+            "log.level",
+            "level",
+            "service.name",
+            "service",
+            "message",
+        ],
+        "query": {"bool": clauses},
+        "sort": [{field: {"order": "desc", "unmapped_type": "date"}}],
+    }
+
+
+async def search_log_events(
+    address: str,
+    key: str,
+    window: LogWindow,
+    *,
+    ca_bundle: str | None = None,
+    username: str | None = None,
+) -> list[SystemLogEvent]:
+    """Search an admitted Elasticsearch destination and verify every returned event."""
     secrets = {key} if key else set()
     if username is not None:
         secrets.add(f"{username}:{key}")
@@ -243,33 +288,24 @@ async def search_log_events(
     remaining = _MAX_BYTES
     async with asyncio.timeout(8):
         for field in ("@timestamp", "timestamp"):
-            clauses = {"filter": [bindings, {"range": {field: bounds}}]}
-            if field == "timestamp":
-                clauses["must_not"] = [{"exists": {"field": "@timestamp"}}]
-            body: dict[str, object] = {
-                "size": _MAX_EVENTS,
-                "timeout": "3s",
-                "track_total_hits": False,
-                "_source": [
-                    "veriqRunId", "labels.veriq_run_id", "@timestamp", "timestamp",
-                    "log.level", "level", "service.name", "service", "message",
-                ],
-                "query": {"bool": clauses},
-                "sort": [{field: {"order": "desc", "unmapped_type": "date"}}],
-            }
             hits, consumed = await _search_log_indices(
-                address, _log_authorization(key, username), body, max_hits=_MAX_EVENTS,
-                ca_bundle=ca_bundle, max_bytes=remaining,
+                address,
+                _log_authorization(key, username),
+                _search_body(window, field),
+                ca_bundle=ca_bundle,
+                max_bytes=remaining,
             )
             remaining -= consumed
             for hit in hits:
                 raw = hit.get("_source") if isinstance(hit, dict) else None
                 if not isinstance(raw, dict) or ("@timestamp" in raw) != (field == "@timestamp"):
                     continue
-                event = _event(raw, run_id, start, end, protected)
+                event = _event(raw, *window, protected)
                 if event is not None:
                     events.append(event)
-    return sorted(events, key=lambda item: (item.event_at, item.service, item.level, item.message))[-_MAX_EVENTS:]
+    return sorted(events, key=lambda item: (item.event_at, item.service, item.level, item.message))[
+        -_MAX_EVENTS:
+    ]
 
 
 async def check_log_indices(
@@ -280,7 +316,6 @@ async def check_log_indices(
         address,
         _log_authorization(key, username),
         {"size": 0, "timeout": "3s", "track_total_hits": False, "query": {"match_none": {}}},
-        max_hits=0,
         ca_bundle=ca_bundle,
     )
 
@@ -294,9 +329,8 @@ def _log_authorization(key: str, username: str | None) -> str | None:
 async def _search_log_indices(
     address: str,
     authorization: str | None,
-    body: dict[str, object],
+    body: dict[str, Any],
     *,
-    max_hits: int,
     ca_bundle: str | None,
     max_bytes: int = _MAX_BYTES,
 ) -> tuple[list[object], int]:
@@ -336,14 +370,12 @@ async def _search_log_indices(
         ):
             raise SystemLogSourceError("SYSTEM_LOG_SOURCE_UNAVAILABLE")
         hits = _nested(payload, "hits", "hits")
-        if not isinstance(hits, list) or len(hits) > max_hits:
+        if not isinstance(hits, list) or len(hits) > body["size"]:
             raise SystemLogSourceError("SYSTEM_LOG_SOURCE_UNAVAILABLE")
     return hits, len(raw)
 
 
-def normalize_log_window(
-    run_id: str, start: datetime, end: datetime
-) -> tuple[str, datetime, datetime]:
+def normalize_log_window(run_id: str, start: datetime, end: datetime) -> LogWindow:
     """Validate the exact Run filter and convert timestamps to naive UTC."""
     try:
         run_id = str(UUID(run_id))
@@ -352,7 +384,7 @@ def normalize_log_window(
         raise SystemLogSourceError("SYSTEM_LOG_INVALID_WINDOW") from None
     if start > end:
         raise SystemLogSourceError("SYSTEM_LOG_INVALID_WINDOW")
-    return run_id, start, end
+    return LogWindow(run_id, start, end)
 
 
 async def fetch_system_logs(
@@ -364,15 +396,15 @@ async def fetch_system_logs(
         raise SystemLogSourceError("SYSTEM_LOG_SOURCE_UNKNOWN")
     if spec.development_only and settings.environment != "development":
         raise SystemLogSourceError("SYSTEM_LOG_SOURCE_UNAVAILABLE")
-    run_id, start, end = normalize_log_window(run_id, start, end)
+    window = normalize_log_window(run_id, start, end)
 
     try:
         if spec.kind == "LOCAL":
-            events = await asyncio.to_thread(_tail, spec.address, run_id, start, end)
+            events = await asyncio.to_thread(_tail, spec.address, window)
         else:
             key = spec.api_key.get_secret_value() if spec.api_key is not None else ""
             events = await search_log_events(
-                spec.address, key, run_id, start, end, ca_bundle=settings.quality_elk_ca_bundle
+                spec.address, key, window, ca_bundle=settings.quality_elk_ca_bundle
             )
     except (httpx.HTTPError, OSError, ValueError, RecursionError):
         raise SystemLogSourceError("SYSTEM_LOG_SOURCE_UNAVAILABLE") from None

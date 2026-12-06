@@ -7,6 +7,8 @@ from srv.accounts.auth.authorization import Permission
 from srv.agent.services.tool_contract import AgentTool, ToolExecution
 from srv.ai.services.output_policy import sanitize
 from srv.core.log_format import redact_log_text
+from srv.core.problem import Problem
+from srv.execution.services.run_queries_orm import get_workspace_run
 from srv.reports.services.run_diagnostics import DIAGNOSTIC_KINDS, diagnostics_page
 from srv.transport.pagination import Page
 
@@ -21,9 +23,20 @@ def _log_text(value: str, protected: set[str], limit: int) -> str:
 
 def _defect_evidence(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
     """Read the scoped defect context and its already collected run log excerpts."""
-    from srv.quality.repair_context import repair_context
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.quality.evidence_connections import connection_rows
+
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.quality.repair_context import repair_context
+
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.quality.system_logs import log_page
+
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.workspaces.services.access_orm import workspace_actor
 
     workspace_id = call.workspace.business_id
@@ -71,7 +84,8 @@ def _defect_evidence(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any
 
 
 def _prepare_repository(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
-    from srv.core.problem import Problem
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.quality.evidence_connections import connection_row, open_connection
 
     row = connection_row(call.alias, call.workspace.business_id, args["repositoryId"])
@@ -86,7 +100,8 @@ def _prepare_repository(call: ToolExecution, args: dict[str, Any]) -> dict[str, 
 
 def _execution_diagnostics(call: ToolExecution, args: dict[str, Any]) -> dict[str, Any]:
     """Read bounded diagnostic groups through the ordinary report retention rules."""
-    from srv.execution.services.run_queries_orm import get_workspace_run
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.reports.services.run_report_orm import RunReport
 
     run = get_workspace_run(call.alias, call.workspace.business_id, args["runId"].lower())

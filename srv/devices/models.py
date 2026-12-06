@@ -33,6 +33,8 @@ class RuntimeRow(AttributedRow):
     )
     has_last_seen_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The device's unique business ID is the shared identifier for workspace bindings, credentials.
 
@@ -63,6 +65,8 @@ class RuntimeBindingRow(AttributedRow):
     can_manage: bool
     has_grant: bool
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The binding row associates the device business ID with the device directory.
 
@@ -83,6 +87,8 @@ class RuntimeGrantRow(AttributedRow):
     workspace_id: models.CharField[str, str] = models.CharField(max_length=36)
     user_id: models.CharField[str, str] = models.CharField(max_length=36)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Device grant physical rows use the device, workspace, and employee business identifiers.
 
@@ -114,6 +120,8 @@ class RuntimeEnrollmentRow(AttributedRow):
     has_last_polled_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
     consumed: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The enrollment physical table distinguishes the approval code digest from the machine polling digest.
 
@@ -141,6 +149,8 @@ class RuntimeTokenRow(AttributedRow):
     successor_hash: models.CharField[str, str] = models.CharField(max_length=64, default="")
     has_successor_hash: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Token generations reuse the current credential physical table.
 

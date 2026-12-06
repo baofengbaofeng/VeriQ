@@ -23,6 +23,8 @@ class BundleRow(WorkspaceMetricRow):
     validation_status: models.CharField[str, str] = models.CharField(max_length=20)
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """Bind the historical bundle projection to the current physical table.
 
@@ -43,6 +45,8 @@ class BundleExportRow(WorkspaceMetricRow):
     state: models.CharField[str, str] = models.CharField(max_length=16)
     authority = models.JSONField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """Read archive retention conditions from current export facts."""
 

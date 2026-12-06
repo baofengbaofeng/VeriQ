@@ -16,14 +16,13 @@ from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import NAMESPACE_URL, uuid5
 
-
-from srv.core.contracts import canonical_bytes, asset_source_hash, validate_schema
-from srv.credentials.registry import validate_browser_sso_scope
-from srv.resources.datasets.connection import literal_header
-from srv.resources.datasets.policy import scoped_connection
 from srv.config.settings import Settings
+from srv.core.contracts import asset_source_hash, canonical_bytes, validate_schema
 from srv.core.problem import Problem
+from srv.credentials.registry import validate_browser_sso_scope
 from srv.execution.services.compilation_provenance import validation_business_id
+from srv.resources.datasets.connection import literal_header
+from srv.resources.datasets.policy import ConnectionScope, scoped_connection
 from srv.resources.services.snapshots import case_step_lists
 
 if TYPE_CHECKING:
@@ -129,9 +128,7 @@ def check_draft_document(
     if source.get("kind") == "HTTP" and source["headers"] and source["connectionRef"]:
         target = scoped_connection(
             config.dataset_connections if config else {},
-            workspace_id,
-            user_id,
-            source["environmentVersionId"],
+            ConnectionScope(workspace_id, user_id, source["environmentVersionId"]),
             source["connectionRef"],
         )
         if any(header.lower() == target.signature_header.lower() for header in source["headers"]):
@@ -197,12 +194,6 @@ def asset_references(content: dict[str, Any]) -> list[tuple[str, str]]:
     return sorted(set(result))
 
 
-
-
-
-
-
-
 def job_dto(row: JobRow) -> dict[str, Any]:
     """Export the public fields and current state of a validation or task Job.
 
@@ -232,9 +223,7 @@ def job_detail_dto(job: JobRow, attempt_facts: dict[str, Any] | None) -> dict[st
     result = job_dto(job)
     facts = attempt_facts or {}
     if (
-        job.kind == "VALIDATE"
-        and job.state == "FINISHED"
-        and job.outcome == "ERROR"
+        (job.kind, job.state, job.outcome) == ("VALIDATE", "FINISHED", "ERROR")
         and job.server_compilation_id is not None
         and job.server_compile_expires_at is None
         and job.active_attempt_id is None
@@ -274,7 +263,7 @@ class SnapshotTarget:
     content: dict[str, Any]
 
 
-class SnapshotDependency(Protocol):
+class SnapshotDependency(Protocol):  # pylint: disable=too-few-public-methods  # Structural row contract.
     """Immutable resource fields needed by a publish snapshot."""
 
     resource_id: str

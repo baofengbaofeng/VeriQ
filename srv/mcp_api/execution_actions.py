@@ -12,7 +12,7 @@ from srv.mcp_api.execution_operations import (
 from srv.mcp_api.operations import OrmApprovalOperation, OrmApprovalPolicy, JsonObject
 from srv.config.settings import Settings
 from srv.core.validation import api_document
-from srv.mcp_api.approvals import APPROVAL_PREVIEW_SCHEMA
+from srv.mcp_api.approvals import approval_operation
 from srv.mcp_api.queries import IDENTIFIER, WORKSPACE, object_schema
 
 _STRING = {"type": "string"}
@@ -156,12 +156,9 @@ def execution_action_operations(settings: Settings) -> list[OrmApprovalOperation
                 ("workspaceId", "action", *required),
             )
         operations.append(
-            OrmApprovalOperation(
+            approval_operation(
                 operation_id=operation_id,
                 input_schema=inputs,
-                output_schema=APPROVAL_PREVIEW_SCHEMA,
-                allowed_output_fields=frozenset(APPROVAL_PREVIEW_SCHEMA["properties"]),
-                mcp_eligible=True,
                 approval=policy,
             )
         )

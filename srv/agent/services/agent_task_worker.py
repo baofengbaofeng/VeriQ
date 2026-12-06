@@ -21,6 +21,22 @@ _CHECK_DELAY = timedelta(seconds=3)
 _ANALYSIS_DEADLINE = timedelta(seconds=90)
 
 
+def save_task_progress(alias: str, task: AgentTaskRow, *, with_analysis: bool = False) -> None:
+    """Save the new state, retry deadline and error under the worker's current audit actor."""
+    columns = [
+        "state",
+        "next_check_at",
+        "has_next_check_at",
+        "error_code_value",
+        "has_error_code",
+        "updated_by",
+    ]
+    if with_analysis:
+        columns.append("analysis")
+    task.updated_by = audit_actor()
+    task.save(using=alias, update_fields=columns)
+
+
 def _current_run(alias: str, owner: AgentSessionRow, run_id: str) -> RunRow | None:
     """Background tasks reuse the original employee's current workspace view permission and valid session.
 
@@ -118,18 +134,7 @@ def take_due(alias: str, analysis_slots: int) -> tuple[int, list[tuple[str, date
             next_check_at or ABSENT_TIME,
             next_check_at is not None,
         )
-        task.updated_by = audit_actor()
-        task.save(
-            using=alias,
-            update_fields=[
-                "state",
-                "next_check_at",
-                "has_next_check_at",
-                "error_code_value",
-                "has_error_code",
-                "updated_by",
-            ],
-        )
+        save_task_progress(alias, task)
         if task.state != previous:
             outcome = "failed" if error_code else task.state.lower()
             record_domain_audit(

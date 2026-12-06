@@ -3,6 +3,7 @@
 Database reads filter and compute the match total from them.
 """
 
+from collections.abc import Callable
 from hashlib import sha256
 from typing import Any
 
@@ -22,15 +23,9 @@ FIELDS = {
 }
 
 
-def project(
-    rows: list[dict[str, Any]], raw_size: int, capacity: int
-) -> tuple[list[dict[str, Any]], int]:
-    """Register candidates from original declarations and steps in edit order.
-
-    A repeated page stores only its first declaration position, and network sources inside a step
-    deduplicate independently.
-    """
-    invalid = Problem(400, "INVALID_REQUEST", "Invalid editor choice source")
+def _read_source(
+    rows: list[dict[str, Any]], invalid: Problem
+) -> tuple[dict[str, Any], dict[str, Any]]:
     if len(rows) != 1 or not isinstance(rows[0], dict) or rows[0].get("id") != "editor":
         raise invalid
     source = rows[0].get("value")
@@ -46,6 +41,37 @@ def project(
         raise invalid
     if not isinstance(source["steps"], list):
         raise invalid
+    return parameters, source
+
+
+def _step_choices(
+    steps: list[dict[str, Any]], add: Callable[[str, int, Any], None], invalid: Problem
+) -> None:
+    for index, step in enumerate(steps):
+        if not isinstance(step, dict) or not isinstance(step.get("observers", []), list):
+            raise invalid
+        add("checkpoints", index, step.get("id"))
+        for observer in step.get("observers", []):
+            if not isinstance(observer, dict):
+                raise invalid
+            if observer.get("kind") == "newPage":
+                add("page", index, observer.get("pageKey"))
+            elif "kind" not in observer and isinstance(observer.get("id"), str) and observer["id"]:
+                add("network", index, observer["id"])
+                add("requests", index, "request:" + observer["id"])
+                add("responses", index, "response:" + observer["id"])
+
+
+def project(
+    rows: list[dict[str, Any]], raw_size: int, capacity: int
+) -> tuple[list[dict[str, Any]], int]:
+    """Register candidates from original declarations and steps in edit order.
+
+    A repeated page stores only its first declaration position, and network sources inside a step
+    deduplicate independently.
+    """
+    invalid = Problem(400, "INVALID_REQUEST", "Invalid editor choice source")
+    parameters, source = _read_source(rows, invalid)
     prepared: list[dict[str, Any]] = []
     seen: set[tuple[str, int, str]] = set()
     size = 0
@@ -80,19 +106,7 @@ def project(
             raise invalid
         for name in declarations:
             add("bindings", -1, "{{" + prefix + "." + name + "}}")
-    for index, step in enumerate(source["steps"]):
-        if not isinstance(step, dict) or not isinstance(step.get("observers", []), list):
-            raise invalid
-        add("checkpoints", index, step.get("id"))
-        for observer in step.get("observers", []):
-            if not isinstance(observer, dict):
-                raise invalid
-            if observer.get("kind") == "newPage":
-                add("page", index, observer.get("pageKey"))
-            elif "kind" not in observer and isinstance(observer.get("id"), str) and observer["id"]:
-                add("network", index, observer["id"])
-                add("requests", index, "request:" + observer["id"])
-                add("responses", index, "response:" + observer["id"])
+    _step_choices(source["steps"], add, invalid)
     # A step may temporarily lack an ID or repeat a name; revision bounds must come from the
     # original array length, never inferred from candidate names.
     prepared.append(

@@ -15,12 +15,15 @@ from srv.agent.services.agent_actions import compose_plan_proposal
 from srv.agent.services.agent_context import safe_plan
 from srv.agent.services.agent_resource_batch import RESOURCE_BATCH_ACTION, _items
 from srv.agent.services.agent_resource_drafts import (
+    _invalid as invalid_resource,
+)
+from srv.agent.services.agent_resource_drafts import (
     draft_content_is_model_safe,
     validate_draft_candidate,
-    _invalid as invalid_resource,
 )
 from srv.agent.services.agent_resource_lifecycle import _check_choice, _permission, _unavailable
 from srv.agent.services.agent_run_operations import RUN_ACTIONS, _not_repeatable
+from srv.agent.services.agent_validation_queries_orm import job_validation_progress
 from srv.config.settings import Settings
 from srv.core.contracts import canonical_bytes
 from srv.core.problem import Problem
@@ -57,14 +60,12 @@ def require_permission(
         raise Problem(409, "WORKSPACE_ARCHIVED", "Workspace is archived")
 
 
-def editable_resource(
+def writable_resource(
     alias: str,
     workspace: WorkspaceRow,
     employee: EmployeeRow,
     identifier: str,
     permission: Permission,
-    *,
-    active: bool = True,
 ) -> ResourceRow:
     """Read active resources in the same workspace using the editor's current access requirements.
 
@@ -83,7 +84,19 @@ def editable_resource(
         raise Problem(404, "RESOURCE_NOT_FOUND", "Resource not found")
     if resource.kind == "ENVIRONMENT":
         require_permission(workspace, employee, Permission.MANAGE_ENVIRONMENT, write=True)
-    if active and resource.status == "ARCHIVED":
+    return resource
+
+
+def editable_resource(
+    alias: str,
+    workspace: WorkspaceRow,
+    employee: EmployeeRow,
+    identifier: str,
+    permission: Permission,
+) -> ResourceRow:
+    """Require an active resource after verifying the current employee's write grant."""
+    resource = writable_resource(alias, workspace, employee, identifier, permission)
+    if resource.status == "ARCHIVED":
         raise Problem(409, "RESOURCE_ARCHIVED", "Resource is archived")
     return resource
 
@@ -157,6 +170,8 @@ def resource_batch_proposal(
     }
 
 
+# The Agent proposal handler and replay tests call this lifecycle interface directly.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def lifecycle_proposal(
     alias: str,
     settings: Settings,
@@ -188,8 +203,6 @@ def lifecycle_proposal(
     result = {**action, "resourceId": identifier, "sourceHash": snapshot["sourceHash"]}
     if action["type"] != "PUBLISH_RESOURCE":
         return result
-    from srv.agent.services.agent_validation_queries_orm import job_validation_progress
-
     job = get_workspace_job(alias, workspace.business_id, action["validationJobId"].lower())
     progress = job_validation_progress(alias, job)
     if not progress.get("validationReceiptId") or any(
@@ -279,10 +292,12 @@ def repeat_selection(
         validate_api("RunCreate", selection)
     except ValidationError:
         raise _not_repeatable() from None
+    if not isinstance(selection, dict) or ("suiteVersionId" in selection) == (
+        "caseVersionIds" in selection
+    ):
+        raise _not_repeatable()
     if (
-        not isinstance(selection, dict)
-        or ("suiteVersionId" in selection) == ("caseVersionIds" in selection)
-        or sha256(
+        sha256(
             canonical_bytes(
                 {
                     "actorId": run.initiator_user_id,

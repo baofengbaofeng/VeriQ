@@ -4,6 +4,7 @@ Outbound reads leave the original transaction and are revalidated on each page a
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from hmac import digest
 from typing import Any
 
@@ -16,7 +17,7 @@ from rest_framework.response import Response
 from srv.config.settings import Settings
 from srv.core.contracts import canonical_bytes
 from srv.core.problem import Problem
-from srv.resources.datasets.policy import DatasetBinding
+from srv.resources.datasets.policy import ConnectionScope, DatasetBinding
 from srv.resources.datasets.request import fetch_rows, masked_preview, verify_signature
 from srv.resources.native_drafts import editable_resource
 from srv.resources.resource_references_orm import authorize_native_dataset
@@ -41,28 +42,55 @@ class _HttpPreview(RequestSerializer[dict[str, Any]]):
     samplePage = serializers.DictField(required=False)
 
 
-def _authorized(
-    request: Request,
-    settings: Settings,
-    workspace_id: str,
-    resource_id: str,
-    document: dict[str, Any],
-    *,
-    resolve: bool = False,
-) -> tuple[WorkspaceRow, DatasetBinding]:
-    workspace, resource = editable_resource(request, workspace_id, resource_id)
-    if resource.kind != "DATASET":
-        raise Problem(422, "DATASET_UNAVAILABLE", "Dataset cannot be previewed")
-    bound = authorize_native_dataset(
-        native_state(request).alias,
-        settings,
-        workspace_id,
-        native_employee(request).business_id,
-        document["source"].get("environmentVersionId"),
-        document,
-        resolve=resolve,
-    )
-    return workspace, bound
+@dataclass
+class _PreviewAccess:
+    request: Request
+    settings: Settings
+    workspace_id: str
+    resource_id: str
+    document: dict[str, Any]
+    sample: dict[str, Any] | None
+    digest: str
+
+    def authorized(self, *, resolve: bool = False) -> tuple[WorkspaceRow, DatasetBinding]:
+        """Recheck the resource and its connection against the current employee."""
+        workspace, resource = editable_resource(self.request, self.workspace_id, self.resource_id)
+        if resource.kind != "DATASET":
+            raise Problem(422, "DATASET_UNAVAILABLE", "Dataset cannot be previewed")
+        bound = authorize_native_dataset(
+            native_state(self.request).alias,
+            self.settings,
+            ConnectionScope(
+                self.workspace_id,
+                native_employee(self.request).business_id,
+                self.document["source"].get("environmentVersionId"),
+            ),
+            self.document,
+            resolve=resolve,
+        )
+        return workspace, bound
+
+    def validate_current(self, output: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Reauthenticate before each upstream page and before recording the final preview."""
+        try:
+            with connections[native_state(self.request).alias].cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            with transaction.atomic(using=native_state(self.request).alias):
+                EmployeeAuthentication().authenticate(self.request)
+                workspace, _ = self.authorized()
+                if output is None:
+                    return None
+                record_workspace_audit(
+                    self.request, workspace, "dataset.http.previewed", self.resource_id
+                )
+                if self.sample is None:
+                    return output
+                context = register_native_sample(
+                    self.request, self.workspace_id, self.digest, output["sample"]
+                )
+                return {"rowCount": output["rowCount"], "context": context}
+        finally:
+            connections[native_state(self.request).alias].close()
 
 
 class HttpDatasetPreview(NativeAPIView):
@@ -85,7 +113,6 @@ class HttpDatasetPreview(NativeAPIView):
         assert self.configuration is not None
         settings = self.configuration
         data = self.body(request, "HttpDatasetPreviewRequest", _HttpPreview)
-        state = native_state(request)
         document, arguments = data["document"], data["arguments"]
         sample = data.get("samplePage")
         scope = digest(
@@ -93,8 +120,11 @@ class HttpDatasetPreview(NativeAPIView):
             canonical_bytes([resource_id, document, arguments]),
             "sha256",
         ).hex()
+        access = _PreviewAccess(
+            request, settings, workspace_id, resource_id, document, sample, scope
+        )
         if sample is not None and "id" in sample:
-            _authorized(request, settings, workspace_id, resource_id, document)
+            access.authorized()
             page = Page(sample.get("page", 1), sample.get("size", 25), sample.get("q", "").strip())
             return Response(
                 read_native_sample(
@@ -102,51 +132,29 @@ class HttpDatasetPreview(NativeAPIView):
                 )
             )
 
-        _, (connection, secret) = _authorized(
-            request,
-            settings,
-            workspace_id,
-            resource_id,
-            document,
-            resolve=True,
-        )
-        payload = Response()
+        return _read_preview(access, data)
 
-        def validate_current(output: dict[str, Any] | None = None) -> dict[str, Any] | None:
-            try:
-                with connections[state.alias].cursor() as cursor:
-                    cursor.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
-                with transaction.atomic(using=state.alias):
-                    EmployeeAuthentication().authenticate(request)
-                    workspace, _ = _authorized(
-                        request, settings, workspace_id, resource_id, document
-                    )
-                    if output is None:
-                        return None
-                    record_workspace_audit(
-                        request, workspace, "dataset.http.previewed", resource_id
-                    )
-                    if sample is None:
-                        return output
-                    context = register_native_sample(request, workspace_id, scope, output["sample"])
-                    return {"rowCount": output["rowCount"], "context": context}
-            finally:
-                connections[state.alias].close()
 
-        async def recheck() -> None:
-            await sync_to_async(validate_current)()
+def _read_preview(access: _PreviewAccess, data: dict[str, Any]) -> Response:
+    _, (connection, secret) = access.authorized(resolve=True)
+    payload = Response()
 
-        async def preview() -> None:
-            if "verifySignature" in data:
-                result = verify_signature(connection, arguments, secret, data["verifySignature"])
-            else:
-                result = masked_preview(
-                    await fetch_rows(connection, arguments, secret, recheck=recheck)
-                )
-            payload.data = await sync_to_async(validate_current)(result)
+    async def recheck() -> None:
+        await sync_to_async(access.validate_current)()
 
-        state.after_commit = preview
-        return payload
+    async def preview() -> None:
+        if "verifySignature" in data:
+            result = verify_signature(
+                connection, data["arguments"], secret, data["verifySignature"]
+            )
+        else:
+            result = masked_preview(
+                await fetch_rows(connection, data["arguments"], secret, recheck=recheck)
+            )
+        payload.data = await sync_to_async(access.validate_current)(result)
+
+    native_state(access.request).after_commit = preview
+    return payload
 
 
 def http_preview_views(settings: Settings) -> dict[tuple[str, str], Callable[..., Response]]:

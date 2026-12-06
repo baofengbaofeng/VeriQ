@@ -20,6 +20,10 @@ import zipfile
 
 import pytest
 
+from scripts.wheelhouse import wheel_build_args
+from srv.config.settings import load_settings
+from srv.persistence.mysql_url import parse_mysql_url
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -30,9 +34,9 @@ def test_compose_probe_supplies_valid_role_specific_configs(tmp_path: Path, monk
     installation keys.
     """
     monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    # The compose probe uses sibling scripts after the fixture installs their test import path.
+    # pylint: disable-next=import-outside-toplevel
     from scripts.probe_container import _fixture_environment
-    from srv.config.settings import load_settings
-    from srv.persistence.mysql_url import parse_mysql_url
 
     environment = _fixture_environment(tmp_path)
     service = load_settings(Path(environment["VERIQ_CONFIG_DIRECTORY"]) / "veriq.json")
@@ -91,16 +95,7 @@ def test_standard_wheel_refuses_missing_frontend(checkout: Path) -> None:
 
     """
     result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "build",
-            "--wheel",
-            "--no-isolation",
-            "srv",
-            "--outdir",
-            "wheels",
-        ],
+        [sys.executable, *wheel_build_args("wheels")],
         cwd=checkout,
         capture_output=True,
         text=True,
@@ -173,16 +168,7 @@ def server_wheel_fixture(checkout: Path) -> Path:
         check=True,
     )
     subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "build",
-            "--wheel",
-            "--no-isolation",
-            "srv",
-            "--outdir",
-            "wheels",
-        ],
+        [sys.executable, *wheel_build_args("wheels")],
         cwd=checkout,
         check=True,
     )
@@ -263,7 +249,7 @@ def test_sdist_rebuild_keeps_production_source_boundary(server_wheel: Path, tmp_
         } <= members
         archive.extractall(extracted, filter="data")
     subprocess.run(
-        [*build, "--wheel", str(next(extracted.iterdir())), "--outdir", str(archives)],
+        [sys.executable, *wheel_build_args(archives, next(extracted.iterdir()))],
         check=True,
     )
     with zipfile.ZipFile(next(archives.glob("*.whl"))) as rebuilt:
@@ -322,5 +308,5 @@ def test_bootstrap_uses_separate_migration_identity_and_verified_schema():
     assert "User=veriq-migrate\n" in unit
     assert "--config /etc/veriq-migrate/veriq.json migrate" in unit
     assert "--config /etc/veriq/veriq.json serve" in (deploy / "veriq.service").read_text()
-    assert 'init --require-migrated' in (deploy / "bootstrap.sh").read_text()
+    assert "init --require-migrated" in (deploy / "bootstrap.sh").read_text()
     assert 'command: ["init", "--require-migrated"]' in (deploy / "compose.yaml").read_text()

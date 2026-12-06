@@ -21,6 +21,8 @@ def get_workspace_job(alias: str, workspace_id: str, job_id: str) -> JobRow:
 
     This avoids cross-space reads of state or compilation source.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.execution.models import JobRow
 
     row = JobRow.objects.using(alias).filter(workspace_id=workspace_id, business_id=job_id).first()
@@ -34,6 +36,8 @@ def job_details(alias: str, job: JobRow) -> dict[str, Any]:
 
     Project error codes, wait reasons, and diagnostics from the persisted source.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.execution.models import AttemptRow
 
     facts = None
@@ -56,6 +60,8 @@ def get_validation_receipt(alias: str, job: JobRow) -> ValidationReceiptRow:
 
     Check the result and compilation source, then provide the persisted ID and digest to the caller.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.models import ValidationReceiptRow
 
     receipt = (
@@ -72,6 +78,16 @@ def get_validation_receipt(alias: str, job: JobRow) -> ValidationReceiptRow:
     return receipt
 
 
+def find_validation_receipt(alias: str, job: JobRow) -> ValidationReceiptRow | None:
+    """Read the validated receipt when it is already available for this job."""
+    try:
+        return get_validation_receipt(alias, job)
+    except Problem as problem:
+        if problem.code != "VALIDATION_RECEIPT_UNAVAILABLE":
+            raise
+        return None
+
+
 def published_validation_receipt(
     alias: str, version: ResourceVersionRow
 ) -> tuple[JobRow, ValidationReceiptRow]:
@@ -79,6 +95,8 @@ def published_validation_receipt(
 
     The preview stage need not read the compilation artifact body.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.models import ValidationReceiptRow
 
     receipt = (

@@ -27,6 +27,7 @@ class NativeStreamResponse(StreamingHttpResponse):
         self.audit: Callable[[int], Awaitable[None]] | None = None
 
     async def finish(self, *, aborted: bool) -> None:
+        """Close the frame generator and settle the stream receipt with its final outcome."""
         try:
             await self.frames.aclose()
         finally:

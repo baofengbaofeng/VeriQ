@@ -147,6 +147,8 @@ class NotificationWatcher:
         """
         try:
             with use_audit_actor("SYSTEM:NOTIFICATION_DELIVERY"):
+                # The ASGI bootstrap constructs the watcher before it can import model-backed operations.
+                # pylint: disable-next=import-outside-toplevel
                 from srv.notifications.services.inbox_orm import poll_native_notification_delivery
 
                 await _native_poll(poll_native_notification_delivery, self.alias)
@@ -186,6 +188,8 @@ class NotificationWatcher:
 
         Invalid connections receive no further delivery revisions.
         """
+        # Resolve the model-backed polling operation after the Django app registry is ready.
+        # pylint: disable-next=import-outside-toplevel
         from srv.notifications.services.inbox_orm import poll_native_notification_revisions
 
         subscribers = tuple(self._subscribers)

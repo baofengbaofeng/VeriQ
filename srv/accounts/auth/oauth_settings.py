@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
+from srv.core.contracts import validate_schema
+
 
 class EmployeeOAuthSettings(BaseModel):
     """Define the fixed resource audience, native client, and external validation endpoints.
@@ -39,16 +41,12 @@ class EmployeeOAuthSettings(BaseModel):
         """
         url = urlsplit(value)
         local = url.hostname in {"127.0.0.1", "localhost", "::1"}
-        if (
-            not url.hostname
-            or url.username
-            or url.password
-            or url.query
-            or url.fragment
-            or "\\" in value
-            or any(c.isspace() for c in value)
-            or not (url.scheme == "https" or (url.scheme == "http" and local))
-        ):
+        invalid_authority = not url.hostname or url.username or url.password
+        invalid_components = (
+            url.query or url.fragment or "\\" in value or any(c.isspace() for c in value)
+        )
+        allowed_scheme = url.scheme == "https" or (url.scheme == "http" and local)
+        if invalid_authority or invalid_components or not allowed_scheme:
             raise ValueError("OAuth endpoint must use HTTPS or development loopback")
         return value.rstrip("/")
 
@@ -100,8 +98,6 @@ class McpSettings(BaseModel):
 
         Workspace UUIDs are then normalized to the canonical spelling used by server indexes.
         """
-        from srv.core.contracts import validate_schema
-
         if any(
             len(keys) > 128 or any(validate_schema("Key", key) for key in keys)
             for keys in value.values()

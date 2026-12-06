@@ -20,7 +20,7 @@ from srv.accounts.auth.authorization import Authorization, Permission, Workspace
 from srv.accounts.auth.oauth import OAuthVerifier
 from srv.accounts.models import EmployeeRow, SessionRow
 from srv.accounts.oauth_orm import resolve_native_oauth
-from srv.agent.agent_session_drf import owned_agent_session
+from srv.agent.agent_session_drf import SessionAccess, owned_agent_session
 from srv.agent.models import AgentSessionRow
 from srv.agent.services.agent_attachments import AGENT_TURN_BODY_LIMIT
 from srv.agent.services.agent_domains import requires_evidence_view, route_domains
@@ -51,30 +51,36 @@ class _TurnInput(RequestSerializer[Any]):
     delegationMode = serializers.CharField(trim_whitespace=False, required=False)
 
 
+@dataclass(frozen=True)
+class _ConversationSettings:
+    database: Database
+    settings: Settings
+    verifier: OAuthVerifier | None
+
+
+@dataclass(frozen=True)
+class _DeliveryAccess:
+    owned: AgentSessionRow
+    permission: Permission
+    evidence_view: bool
+
+
 def _conversation(
-    request: Request,
-    session: SessionRow,
-    db: Database,
-    settings: Settings,
-    verifier: OAuthVerifier | None,
-    owned: AgentSessionRow,
-    permission: Permission,
-    evidence_view: bool,
+    request: Request, session: SessionRow, config: _ConversationSettings, access: _DeliveryAccess
 ) -> _ConversationCall:
     """Build a conversation call from the verified employee and login ID.
 
     Every business transaction before and after a model wait rechecks current login eligibility.
     """
-    employee_id, session_id = session.user_id, session.business_id
     state = native_state(request)
     alias, oauth = state.alias, state.oauth_identity
-    scope = WorkspaceScope(owned.workspace_id)
+    scope = WorkspaceScope(access.owned.workspace_id)
     authorization = request.headers.get("Authorization")
 
     async def refresh_token() -> None:
         if oauth is not None:
-            assert verifier is not None and authorization is not None
-            if await verifier.verify(authorization) != oauth:
+            assert config.verifier is not None and authorization is not None
+            if await config.verifier.verify(authorization) != oauth:
                 raise Problem(401, "OAUTH_TOKEN_INVALID", "Employee authorization changed")
 
     async def refresh_oauth() -> None:
@@ -84,7 +90,9 @@ def _conversation(
         """
         assert oauth is not None
         await refresh_token()
-        await run_orm_transaction(alias, lambda: resolve_native_oauth(alias, oauth, session_id))
+        await run_orm_transaction(
+            alias, lambda: resolve_native_oauth(alias, oauth, session.business_id)
+        )
 
     def current_employee(database_alias: str) -> EmployeeRow:
         """Use the current read-write transaction to recheck the local session and original OAuth grant.
@@ -92,16 +100,16 @@ def _conversation(
         Model operations therefore stay bound to the original employee.
         """
         if oauth is not None:
-            return resolve_native_oauth(database_alias, oauth, session_id)[0]
+            return resolve_native_oauth(database_alias, oauth, session.business_id)[0]
         employee = (
             EmployeeRow.objects.using(database_alias)
-            .filter(business_id=employee_id, disabled=False)
+            .filter(business_id=session.user_id, disabled=False)
             .first()
         )
         if (
             employee is None
             or not SessionRow.objects.using(database_alias)
-            .filter(business_id=session_id, user_id=employee_id, expires_at__gt=now())
+            .filter(business_id=session.business_id, user_id=session.user_id, expires_at__gt=now())
             .exists()
         ):
             raise Problem(401, "AUTHENTICATION_REQUIRED", "Please sign in")
@@ -114,17 +122,21 @@ def _conversation(
         """
         current_employee(alias)
         workspace = (
-            member_workspaces(alias, employee_id).filter(business_id=scope.workspace_id).first()
+            member_workspaces(alias, session.user_id).filter(business_id=scope.workspace_id).first()
         )
         if workspace is None:
             raise Problem(403, "WORKSPACE_FORBIDDEN", "Workspace permission required")
-        Authorization.require(workspace_actor(employee_id, workspace), scope, permission)
-        if evidence_view:
-            Authorization.require(workspace_actor(employee_id, workspace), scope, Permission.VIEW)
+        Authorization.require(workspace_actor(session.user_id, workspace), scope, access.permission)
+        if access.evidence_view:
+            Authorization.require(
+                workspace_actor(session.user_id, workspace), scope, Permission.VIEW
+            )
         conversation = (
             AgentSessionRow.objects.using(alias)
             .filter(
-                business_id=owned.business_id, workspace_id=scope.workspace_id, user_id=employee_id
+                business_id=access.owned.business_id,
+                workspace_id=scope.workspace_id,
+                user_id=session.user_id,
             )
             .first()
         )
@@ -143,13 +155,15 @@ def _conversation(
         await run_orm_transaction(alias, verify_delivery)
 
     service = ConversationalAgent(
-        db,
-        settings,
+        config.database,
+        config.settings,
         refresh_oauth if oauth is not None else None,
         native_identity=current_employee,
         web_confirmation=oauth is None,
     )
-    return _ConversationCall(service, scope, owned.business_id, employee_id, authorize_delivery)
+    return _ConversationCall(
+        service, scope, access.owned.business_id, session.user_id, authorize_delivery
+    )
 
 
 def _frame(event: str, data: dict[str, Any]) -> bytes:
@@ -230,7 +244,8 @@ def _stream(
             except Problem as problem:
                 response.outcome = problem.status
                 await queue("error", {"code": problem.code})
-            except Exception as error:
+            # The SSE boundary translates unexpected producer faults into a redacted terminal frame.
+            except Exception as error:  # pylint: disable=broad-exception-caught
                 log("_undef", "agent.stream_failed", error_type=type(error).__name__)
                 response.outcome = 500
                 await queue("error", {"code": "INTERNAL_ERROR"})
@@ -299,18 +314,17 @@ class _AgentWrite(NativeAPIView):
         native_employee(request)
         session = cast(SessionRow, request.auth)
         owned = owned_agent_session(
-            request, workspace_id, session_id, write=True, permission=permission, active=True
+            request,
+            workspace_id,
+            session_id,
+            SessionAccess(write=True, permission=permission, active=True),
         )
         assert self.database is not None and self.configuration is not None
         return _conversation(
             request,
             session,
-            self.database,
-            self.configuration,
-            self.verifier,
-            owned,
-            permission,
-            evidence_view,
+            _ConversationSettings(self.database, self.configuration, self.verifier),
+            _DeliveryAccess(owned, permission, evidence_view),
         )
 
 

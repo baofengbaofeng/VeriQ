@@ -9,9 +9,9 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, TYPE_CHECKING
+from typing import Any
 
 import httpx
 import jwt
@@ -19,9 +19,6 @@ import jwt
 from srv.accounts.auth.oauth_settings import EmployeeOAuthSettings
 from srv.core.problem import Problem
 from srv.core.token_digest import digest
-
-if TYPE_CHECKING:
-    pass
 
 
 @dataclass(frozen=True)
@@ -52,7 +49,18 @@ class OAuthIdentity:
         return digest(json.dumps(parts, separators=(",", ":")))
 
 
-class OAuthVerifier:
+@dataclass
+class _SigningKeys:
+    """Cache only public keys and serialize refreshes across concurrent token checks."""
+
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    expires: float = 0.0
+    last_fetch: float = 0.0
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+# Callers must pass through both signature and introspection checks in the single verification operation.
+class OAuthVerifier:  # pylint: disable=too-few-public-methods
     """The signing algorithm only accepts asymmetric resource tokens.
 
     Introspection runs again on every request, and the short-lived public-key cache never makes a
@@ -74,10 +82,7 @@ class OAuthVerifier:
         self.client = client
         self.mcp_profile = mcp_client_ids is not None
         self.allowed_clients = frozenset((settings.client_id, *(mcp_client_ids or ())))
-        self._keys: list[dict[str, Any]] = []
-        self._keys_until = 0.0
-        self._last_fetch = 0.0
-        self._lock = asyncio.Lock()
+        self._keys = _SigningKeys()
 
     async def _json(self, method: str, url: str, **kwargs: Any) -> dict[str, Any]:
         client = self.client or httpx.AsyncClient(
@@ -104,6 +109,43 @@ class OAuthVerifier:
             if self.client is None:
                 await client.aclose()
 
+    async def _signed_claims(self, token: str) -> dict[str, Any]:
+        """Resolve the pinned signing algorithm and verify JWT issuer, audience and expiration."""
+        header = jwt.get_unverified_header(token)
+        kid, algorithm = header.get("kid"), header.get("alg")
+        if (
+            not isinstance(kid, str)
+            or not 1 <= len(kid) <= 128
+            or algorithm not in {"RS256", "ES256"}
+        ):
+            raise ValueError("Unsupported signing key")
+        async with self._keys.lock:
+            matching = [key for key in self._keys.entries if key.get("kid") == kid]
+            if time.monotonic() >= self._keys.expires or not matching:
+                # An unknown key triggers at most one refresh per second; normal cache expiry
+                # still fetches new public keys, preventing forged kids from amplifying external
+                # requests.
+                if time.monotonic() - self._keys.last_fetch >= 1:
+                    self._keys.last_fetch = time.monotonic()
+                    data = await self._json("GET", self.settings.jwks_url)
+                    keys = data.get("keys")
+                    if not isinstance(keys, list) or len(keys) > 100:
+                        raise ValueError("Invalid JWKS")
+                    self._keys.entries = [key for key in keys if isinstance(key, dict)]
+                    self._keys.expires = time.monotonic() + 300
+                matching = [key for key in self._keys.entries if key.get("kid") == kid]
+        if len(matching) != 1 or matching[0].get("use", "sig") != "sig":
+            raise ValueError("Signing key unavailable")
+        key = jwt.PyJWK.from_dict(matching[0], algorithm=algorithm)
+        return jwt.decode(
+            token,
+            key.key,
+            algorithms=[algorithm],
+            audience=self.settings.audience,
+            issuer=self.settings.issuer,
+            options={"require": ["exp", "iat", "sub", "iss", "aud"]},
+        )
+
     async def verify(self, authorization: str) -> OAuthIdentity:
         """Accept only an explicit Bearer resource token.
 
@@ -114,52 +156,22 @@ class OAuthVerifier:
             raise Problem(401, "OAUTH_TOKEN_INVALID", "Employee access token required")
         token, cfg = authorization[7:], self.settings
         try:
-            header = jwt.get_unverified_header(token)
-            kid, algorithm = header.get("kid"), header.get("alg")
-            if (
-                not isinstance(kid, str)
-                or not 1 <= len(kid) <= 128
-                or algorithm not in {"RS256", "ES256"}
-            ):
-                raise ValueError("Unsupported signing key")
-            async with self._lock:
-                matching = [key for key in self._keys if key.get("kid") == kid]
-                if time.monotonic() >= self._keys_until or not matching:
-                    # An unknown key triggers at most one refresh per second; normal cache expiry
-                    # still fetches new public keys, preventing forged kids from amplifying external
-                    # requests.
-                    if time.monotonic() - self._last_fetch >= 1:
-                        self._last_fetch = time.monotonic()
-                        data = await self._json("GET", cfg.jwks_url)
-                        keys = data.get("keys")
-                        if not isinstance(keys, list) or len(keys) > 100:
-                            raise ValueError("Invalid JWKS")
-                        self._keys = [key for key in keys if isinstance(key, dict)]
-                        self._keys_until = time.monotonic() + 300
-                    matching = [key for key in self._keys if key.get("kid") == kid]
-            if len(matching) != 1 or matching[0].get("use", "sig") != "sig":
-                raise ValueError("Signing key unavailable")
-            key = jwt.PyJWK.from_dict(matching[0], algorithm=algorithm)
-            claims = jwt.decode(
-                token,
-                key.key,
-                algorithms=[algorithm],
-                audience=cfg.audience,
-                issuer=cfg.issuer,
-                options={"require": ["exp", "iat", "sub", "iss", "aud"]},
-            )
+            claims = await self._signed_claims(token)
             grant = claims.get(cfg.grant_claim)
             authorized_at = claims.get(cfg.auth_time_claim)
             subject = claims["sub"]
             client_id = claims.get("client_id", claims.get("azp"))
+            if not isinstance(grant, str) or not 1 <= len(grant) <= 256:
+                raise ValueError("Employee grant is invalid")
             if (
-                not isinstance(grant, str)
-                or not 1 <= len(grant) <= 256
-                or type(authorized_at) is not int
-                or authorized_at > time.time()
-                or authorized_at < 0
+                not isinstance(authorized_at, int)
+                or isinstance(authorized_at, bool)
+                or not 0 <= authorized_at <= time.time()
                 or authorized_at > claims["iat"]
-                or not isinstance(client_id, str)
+            ):
+                raise ValueError("Employee grant is invalid")
+            if (
+                not isinstance(client_id, str)
                 or client_id not in self.allowed_clients
                 or cfg.scope not in str(claims.get("scope", "")).split()
                 or subject not in cfg.subjects

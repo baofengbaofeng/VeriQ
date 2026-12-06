@@ -10,15 +10,17 @@ from __future__ import annotations
 import json
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
-from srv.core.contracts import canonical_bytes, validate_schema
-from srv.resources.repository import InlineArtifact
+
 from srv.core.clock import stamp
+from srv.core.contracts import canonical_bytes, validate_schema
 from srv.core.problem import Problem
 from srv.execution.services.compilation_provenance import (
     compilation_identity_fields,
     validation_business_id,
     validation_origin_matches,
 )
+from srv.resources.datasets.services.connected_datasets import checksum, project_source
+from srv.resources.repository import InlineArtifact
 
 if TYPE_CHECKING:
     from srv.execution.models import JobRow
@@ -84,8 +86,6 @@ async def verify_publication_provenance(
             "sourceHash": snapshot["sourceHash"],
         }
         if job.required_capabilities.get("connectedDatasets"):
-            from srv.resources.datasets.services.connected_datasets import checksum, project_source
-
             expected["snapshotSha256"] = checksum(project_source(snapshot))
         if manifest != expected:
             raise ValueError("Manifest changed")

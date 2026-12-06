@@ -87,7 +87,7 @@ async def test_admin_user_submission_rejects_blank_names_and_invalid_fields(site
 async def test_native_admin_endpoints_use_real_mysql_transactions(site, monkeypatch):
     pytest.importorskip("MySQLdb")
     from django.db import IntegrityError
-    from srv.operations import admin_drf
+    from srv.accounts import request_audit
 
     browser, db = site
     assert (await setup(browser)).status_code == 201
@@ -155,7 +155,7 @@ async def test_native_admin_endpoints_use_real_mysql_transactions(site, monkeypa
         raise IntegrityError("injected admin audit failure")
 
     with monkeypatch.context() as failure:
-        failure.setattr(admin_drf, "record_employee_audit", fail_audit)
+        failure.setattr(request_audit, "record_employee_audit", fail_audit)
         rejected = await browser.patch(user_path, json={"disabled": True})
     assert rejected.status_code == 409
     still_enabled = (await browser.get(directory, params={"q": email})).json()["data"]["items"]

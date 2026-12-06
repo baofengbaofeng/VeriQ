@@ -59,7 +59,9 @@ def _search_value(kind: str, value: Any) -> str:
             values = [value[0], value[1]["type"]]
         elif kind == "DATASET_ROWS":
             values = [value["row"]["key"]]
-            if type(value["index"]) is not int or value["index"] < 0:
+            if (not isinstance(value["index"], int) or isinstance(value["index"], bool)) or value[
+                "index"
+            ] < 0:
                 raise ValueError
         elif kind == "IMPORT_MAPPING":
             values = [value["header"], value["field"], value["type"]]
@@ -90,35 +92,7 @@ def prepare_temporary_rows(
     if size > TABLE_QUERY_BYTES:
         raise Problem(413, "BODY_TOO_LARGE", "Temporary table exceeds its size limit")
     if kind == "V1_UNDECLARED_FIELDS":
-        if (
-            len(rows) != 1
-            or not isinstance(rows[0], dict)
-            or set(rows[0]) != {"id", "value"}
-            or rows[0]["id"] != "source"
-        ):
-            raise Problem(400, "INVALID_REQUEST", "Invalid private field projection")
-        source = rows[0].get("value")
-        if (
-            not isinstance(source, dict)
-            or set(source) != {"declared", "keys"}
-            or any(
-                not isinstance(names, list)
-                or len(names) > 500000
-                or any(not isinstance(name, str) for name in names)
-                or len(set(names)) != len(names)
-                for names in source.values()
-            )
-        ):
-            raise Problem(400, "INVALID_REQUEST", "Invalid private field names")
-        declared = set(source["declared"])
-        rows = [
-            {"id": sha256(name.encode()).hexdigest(), "value": {"name": name}}
-            for name in source["keys"]
-            if name not in declared
-        ]
-        size = max(size, len(canonical_bytes(rows)))
-        if size > TABLE_QUERY_BYTES:
-            raise Problem(413, "BODY_TOO_LARGE", "Field projection exceeds capacity")
+        rows, size = _prepare_private_fields(rows, size)
     if kind == "EDITOR_CHOICES":
         return editor_choices.project(rows, size, TABLE_QUERY_BYTES)
     prepared, seen = [], set()
@@ -145,6 +119,42 @@ def prepare_temporary_rows(
         for position, row in enumerate(prepared):
             row["position"] = position
     return prepared, size
+
+
+def _prepare_private_fields(
+    rows: list[dict[str, Any]], size: int
+) -> tuple[list[dict[str, Any]], int]:
+    """Validate the frozen private field projection and account for the expanded storage size."""
+    if (
+        len(rows) != 1
+        or not isinstance(rows[0], dict)
+        or set(rows[0]) != {"id", "value"}
+        or rows[0]["id"] != "source"
+    ):
+        raise Problem(400, "INVALID_REQUEST", "Invalid private field projection")
+    source = rows[0].get("value")
+    if (
+        not isinstance(source, dict)
+        or set(source) != {"declared", "keys"}
+        or any(
+            not isinstance(names, list)
+            or len(names) > 500000
+            or any(not isinstance(name, str) for name in names)
+            or len(set(names)) != len(names)
+            for names in source.values()
+        )
+    ):
+        raise Problem(400, "INVALID_REQUEST", "Invalid private field names")
+    declared = set(source["declared"])
+    rows = [
+        {"id": sha256(name.encode()).hexdigest(), "value": {"name": name}}
+        for name in source["keys"]
+        if name not in declared
+    ]
+    size = max(size, len(canonical_bytes(rows)))
+    if size > TABLE_QUERY_BYTES:
+        raise Problem(413, "BODY_TOO_LARGE", "Field projection exceeds capacity")
+    return rows, size
 
 
 def prepare_http_sample(
@@ -186,6 +196,8 @@ def pack_dataset_rows(
 
 def delete_table_query_values(alias: str, identifiers: list[str]) -> None:
     """Delete working-copy data rows within the context scope already locked by the caller."""
+    # The module also offers pure table preparation before the Django model registry exists.
+    # pylint: disable-next=import-outside-toplevel
     from srv.table_queries.models import TableQueryValueRow
 
     TableQueryValueRow.objects.using(alias).filter(query_id__in=identifiers).delete()
@@ -196,6 +208,8 @@ def cleanup_table_queries(alias: str, *, owner: str | None = None) -> int:
 
     Atomically delete attached data.
     """
+    # The cleanup callback reaches Django models after the installation alias has been initialized.
+    # pylint: disable-next=import-outside-toplevel
     from srv.table_queries.models import TableQueryContextRow
 
     expired = TableQueryContextRow.objects.using(alias).filter(expires_at__lte=now())
@@ -225,6 +239,7 @@ class TableQuerySweeper:
         self._scheduler: asyncio.Task[None] | None = None
 
     def is_running(self) -> bool:
+        """Report whether the scheduler still has a live task."""
         return self._scheduler is not None and not self._scheduler.done()
 
     def start(self) -> None:

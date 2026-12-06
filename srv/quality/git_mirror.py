@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
-from hashlib import new as git_hash, sha256
 import os
-from pathlib import PurePosixPath
 import re
-from shutil import which
 import stat
 import sys
+from dataclasses import dataclass
+from hashlib import new as git_hash
+from hashlib import sha256
+from pathlib import PurePosixPath
+from shutil import which
 from typing import TYPE_CHECKING, Annotated
 from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, StringConstraints
 
+from srv.quality.evidence_process import GIT_ENVIRONMENT, read_git_output
 from srv.quality.source_paths import exact_source_path, open_source_directory
 
 if TYPE_CHECKING:
@@ -26,17 +28,11 @@ _TEXT_LIMIT = 256 * 1024
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 _INVALID_BLOB_TEXT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 _EXEC_FROM_FD = "import os,sys; fd=int(sys.argv[1]); os.fchdir(fd); os.close(fd); os.execv(sys.argv[2],sys.argv[2:])"
-_ENV = {
-    "LC_ALL": "C",
-    "GIT_CONFIG_GLOBAL": os.devnull,
-    "GIT_CONFIG_NOSYSTEM": "1",
-    "GIT_NO_REPLACE_OBJECTS": "1",
-    "GIT_NO_LAZY_FETCH": "1",
-    "GIT_OPTIONAL_LOCKS": "0",
-    "GIT_LITERAL_PATHSPECS": "1",
-    "GIT_TERMINAL_PROMPT": "0",
-    "GIT_ALLOW_PROTOCOL": "",
-}
+_ENV = {**GIT_ENVIRONMENT, "GIT_OPTIONAL_LOCKS": "0"}
+
+
+def _invalid_url_text(value: str) -> bool:
+    return bool(_CONTROL.search(value) or any(char.isspace() or char in "\\?#" for char in value))
 
 
 def validate_repository_url(value: str) -> str:
@@ -46,15 +42,12 @@ def validate_repository_url(value: str) -> str:
         port = url.port
     except ValueError:
         raise ValueError("Git repository URL must use HTTPS without credentials") from None
+    invalid_authority = url.scheme != "https" or not url.hostname or port == 0
     if (
-        url.scheme != "https"
-        or not url.hostname
-        or port == 0
-        or url.username is not None
-        or url.password is not None
+        invalid_authority
+        or (url.username, url.password) != (None, None)
         or url.path in {"", "/"}
-        or _CONTROL.search(value)
-        or any(char.isspace() or char in "\\?#" for char in value)
+        or _invalid_url_text(value)
     ):
         raise ValueError("Git repository URL must use HTTPS without credentials")
     return value
@@ -134,21 +127,43 @@ async def _git(git: str, directory: int, limit: int, *arguments: str) -> bytes:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
-    assert process.stdout is not None
-    try:
-        await process.stdout.readexactly(limit + 1)
-    except asyncio.IncompleteReadError as output:
-        if await process.wait() == 0:
-            return output.partial
-    finally:
-        if process.returncode is None:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-            # Drain the bounded pipe buffer so killing an oversized response also completes transport shutdown.
-            await process.communicate()
+    output = await read_git_output(process, limit)
+    if output is not None:
+        return output
     raise GitMirrorError("GIT_MIRROR_FILE_UNAVAILABLE")
+
+
+def _check_selection(commit: str, path: str) -> None:
+    relative = PurePosixPath(path)
+    invalid_path = (
+        relative.is_absolute()
+        or not relative.parts
+        or ".." in relative.parts
+        or relative.as_posix() != path
+    )
+    if (
+        invalid_path
+        or not _COMMIT.fullmatch(commit)
+        or len(path) > 512
+        or "\\" in path
+        or _CONTROL.search(path)
+    ):
+        raise GitMirrorError("GIT_MIRROR_INVALID_SELECTION")
+
+
+async def _read_blob(git: str, directory: int, commit: str, path: str) -> tuple[str, int, bytes]:
+    entry = await _git(git, directory, 4096, "ls-tree", "-z", "--full-tree", commit, "--", path)
+    metadata, _, label = entry.partition(b"\t")
+    mode, blob, object_id = metadata.decode("ascii").split()
+    if mode not in {"100644", "100755"} or blob != "blob" or not _COMMIT.fullmatch(object_id):
+        raise GitMirrorError("GIT_MIRROR_FILE_UNAVAILABLE")
+    if label != path.encode("utf-8") + b"\x00":
+        raise GitMirrorError("GIT_MIRROR_FILE_UNAVAILABLE")
+    size = int(await _git(git, directory, 24, "cat-file", "-s", object_id))
+    if not 0 <= size <= _TEXT_LIMIT:
+        raise GitMirrorError("GIT_MIRROR_FILE_UNAVAILABLE")
+    raw = await _git(git, directory, size, "cat-file", "blob", object_id)
+    return object_id, size, raw
 
 
 async def fetch_git_mirror_file(
@@ -158,18 +173,7 @@ async def fetch_git_mirror_file(
     root = settings.quality_git_mirrors.get(source)
     if root is None:
         raise GitMirrorError("GIT_MIRROR_SOURCE_UNKNOWN")
-    relative = PurePosixPath(path)
-    if (
-        not _COMMIT.fullmatch(commit)
-        or len(path) > 512
-        or relative.is_absolute()
-        or not relative.parts
-        or ".." in relative.parts
-        or relative.as_posix() != path
-        or "\\" in path
-        or _CONTROL.search(path)
-    ):
-        raise GitMirrorError("GIT_MIRROR_INVALID_SELECTION")
+    _check_selection(commit, path)
     git = which("git")
     if not git or not os.path.isabs(git):
         raise GitMirrorError("GIT_MIRROR_SOURCE_UNAVAILABLE")
@@ -191,23 +195,7 @@ async def fetch_git_mirror_file(
                 )
                 if verified != commit.encode() + b"\n":
                     raise GitMirrorError("GIT_MIRROR_FILE_UNAVAILABLE")
-                entry = await _git(
-                    git, directory, 4096, "ls-tree", "-z", "--full-tree", commit, "--", path
-                )
-                metadata, _, label = entry.partition(b"\t")
-                mode, blob, object_id = metadata.decode("ascii").split()
-                if (
-                    mode not in {"100644", "100755"}
-                    or blob != "blob"
-                    or not _COMMIT.fullmatch(object_id)
-                ):
-                    raise GitMirrorError("GIT_MIRROR_FILE_UNAVAILABLE")
-                if label != path.encode("utf-8") + b"\x00":
-                    raise GitMirrorError("GIT_MIRROR_FILE_UNAVAILABLE")
-                size = int(await _git(git, directory, 24, "cat-file", "-s", object_id))
-                if not 0 <= size <= _TEXT_LIMIT:
-                    raise GitMirrorError("GIT_MIRROR_FILE_UNAVAILABLE")
-                raw = await _git(git, directory, size, "cat-file", "blob", object_id)
+                object_id, size, raw = await _read_blob(git, directory, commit, path)
     except (OSError, TimeoutError):
         raise GitMirrorError("GIT_MIRROR_SOURCE_UNAVAILABLE") from None
     except ValueError:

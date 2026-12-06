@@ -10,14 +10,54 @@ from collections.abc import Callable
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Literal
 
+from django.db.models import QuerySet
+
+from srv.execution.models import AttemptRow, CaseExecutionRow, JobRow, RunRow
+from srv.notifications.notification_write_orm import record_run_finished
+from srv.operations.domain_audit_orm import record_domain_audit
+
 from srv.core.contracts import canonical_bytes
 from srv.core.problem import Problem
 from srv.execution.services.results import aggregate
+from srv.execution.services.settlement_orm import finished_fields
 
 if TYPE_CHECKING:
-    from srv.execution.models import RunRow
     from srv.execution.run_queue_orm import RunQueue
     from srv.workspaces.models import WorkspaceRow
+
+
+def _active_jobs(attempts: QuerySet[AttemptRow], pending: list[JobRow]) -> set[str]:
+    active_attempts = set(
+        attempts.filter(
+            business_id__in=[
+                job.active_attempt_id for job in pending if job.active_attempt_id is not None
+            ],
+        )
+        .exclude(phase="FINISHED")
+        .values_list("job_id", "business_id")
+    )
+    return {
+        job.business_id
+        for job in pending
+        if (job.business_id, job.active_attempt_id) in active_attempts
+    }
+
+
+def _queued_outcomes(
+    attempts: QuerySet[AttemptRow], pending: list[JobRow], active_jobs: set[str]
+) -> dict[str, list[JobRow]]:
+    history: dict[str, list[str]] = defaultdict(list)
+    for job_id, present, outcome in attempts.filter(
+        job_id__in=[job.business_id for job in pending if job.business_id not in active_jobs],
+        phase="FINISHED",
+    ).values_list("job_id", "has_outcome", "outcome_value"):
+        history[job_id].append(outcome if present and outcome else "INCOMPLETE")
+    ready: dict[str, list[JobRow]] = defaultdict(list)
+    for job in pending:
+        if job.business_id not in active_jobs:
+            ready[aggregate([*history[job.business_id], "CANCELLED"])].append(job)
+
+    return ready
 
 
 def cancel_workspace_run(alias: str, actor: str, workspace: WorkspaceRow, run: RunRow) -> RunRow:
@@ -25,8 +65,6 @@ def cancel_workspace_run(alias: str, actor: str, workspace: WorkspaceRow, run: R
 
     Terminal state and notification publish in the same commit.
     """
-    from srv.execution.models import AttemptRow, CaseExecutionRow, JobRow
-    from srv.notifications.notification_write_orm import record_run_finished
 
     if run.state == "FINISHED":
         return run
@@ -44,44 +82,15 @@ def cancel_workspace_run(alias: str, actor: str, workspace: WorkspaceRow, run: R
         )
     )
     attempts = AttemptRow.objects.using(alias).filter(workspace_id=workspace.business_id)
-    active_attempts = set(
-        attempts.filter(
-            business_id__in=[
-                job.active_attempt_id for job in pending if job.active_attempt_id is not None
-            ],
-        )
-        .exclude(phase="FINISHED")
-        .values_list("job_id", "business_id")
-    )
-    active_jobs = {
-        job.business_id
-        for job in pending
-        if (job.business_id, job.active_attempt_id) in active_attempts
-    }
+    active_jobs = _active_jobs(attempts, pending)
     jobs.filter(business_id__in=active_jobs).update(state="CANCEL_REQUESTED", updated_by=actor)
-
-    history: dict[str, list[str]] = defaultdict(list)
-    for job_id, present, outcome in attempts.filter(
-        job_id__in=[job.business_id for job in pending if job.business_id not in active_jobs],
-        phase="FINISHED",
-    ).values_list("job_id", "has_outcome", "outcome_value"):
-        history[job_id].append(outcome if present and outcome else "INCOMPLETE")
-    ready: dict[str, list[JobRow]] = defaultdict(list)
-    for job in pending:
-        if job.business_id not in active_jobs:
-            ready[aggregate([*history[job.business_id], "CANCELLED"])].append(job)
-
+    ready = _queued_outcomes(attempts, pending, active_jobs)
     cases = CaseExecutionRow.objects.using(alias).filter(
         workspace_id=workspace.business_id,
         run_id=run.business_id,
     )
     for outcome, queued in ready.items():
-        changes = {
-            "state": "FINISHED",
-            "has_outcome": True,
-            "outcome_value": outcome,
-            "updated_by": actor,
-        }
+        changes = finished_fields(outcome, actor)
         jobs.filter(business_id__in=[job.business_id for job in queued]).update(**changes)
         cases.filter(business_id__in=[job.case_execution_id for job in queued]).update(**changes)
 
@@ -124,7 +133,6 @@ def enqueue_employee_run(queue: RunQueue, key: str, data: dict[str, Any]) -> Run
 
 
 def _existing_run(alias: str, workspace_id: str, key: str) -> RunRow | None:
-    from srv.execution.models import RunRow
 
     return (
         RunRow.objects.using(alias).filter(workspace_id=workspace_id, idempotency_key=key).first()
@@ -132,7 +140,6 @@ def _existing_run(alias: str, workspace_id: str, key: str) -> RunRow | None:
 
 
 def _has_overlap(alias: str, workspace_id: str, plan_id: str) -> bool:
-    from srv.execution.models import AttemptRow, JobRow, RunRow
 
     prior = RunRow.objects.using(alias).filter(
         workspace_id=workspace_id, plan_id=plan_id, has_plan_id=True
@@ -152,7 +159,21 @@ def _has_overlap(alias: str, workspace_id: str, plan_id: str) -> bool:
     )
 
 
-def trigger_workspace_plan(
+def _record_trigger(queue: RunQueue, run: RunRow) -> None:
+    if run.state == "FINISHED":
+        record_run_finished(queue.alias, queue.actor, queue.workspace, run)
+    record_domain_audit(
+        queue.alias,
+        queue.actor,
+        "execution_plan.triggered",
+        run.business_id,
+        actor_id=queue.initiator,
+        workspace_id=queue.workspace_id,
+    )
+
+
+# Native and MCP callers supply their own per-replay authorization and audit binding.
+def trigger_workspace_plan(  # pylint: disable=too-many-arguments
     queue: RunQueue,
     actor: str,
     key: str,
@@ -165,21 +186,18 @@ def trigger_workspace_plan(
 
     Decide and persist the run by current overlap policy, idempotency key, and capacity.
     """
-    from srv.notifications.notification_write_orm import record_run_finished
-    from srv.operations.domain_audit_orm import record_domain_audit
 
     plan = queue.plan
     assert plan is not None
-    plan_id, workspace_id = plan.business_id, queue.workspace_id
     fingerprint = sha256(
-        canonical_bytes({"actor": actor, "planId": plan_id, "input": input_data})
+        canonical_bytes({"actor": actor, "planId": plan.business_id, "input": input_data})
     ).hexdigest()
-    existing = _existing_run(queue.alias, workspace_id, key)
+    existing = _existing_run(queue.alias, queue.workspace_id, key)
     if existing is not None:
         if (
             existing.request_hash != fingerprint
             or not existing.has_plan_id
-            or existing.plan_id != plan_id
+            or existing.plan_id != plan.business_id
         ):
             raise Problem(409, "IDEMPOTENCY_CONFLICT", "Trigger input or principal changed")
         if authorize_replay is not None:
@@ -192,9 +210,8 @@ def trigger_workspace_plan(
         bind_scope()
     if plan.next_sequence >= 2147483646:
         raise Problem(409, "PLAN_SEQUENCE_EXHAUSTED", "Create a new execution plan")
-    overlap = _has_overlap(queue.alias, workspace_id, plan_id)
-    policy = selection["overlapPolicy"]
-    if overlap and policy == "REJECT":
+    overlap = _has_overlap(queue.alias, queue.workspace_id, plan.business_id)
+    if overlap and selection["overlapPolicy"] == "REJECT":
         raise Problem(409, "PLAN_OVERLAP", "Earlier plan execution is unfinished")
     data = {
         name: value
@@ -205,18 +222,9 @@ def trigger_workspace_plan(
     plan.next_sequence += 1
     plan.updated_by = queue.actor
     plan.save(update_fields=["next_sequence", "updated_by"])
-    if overlap and policy == "SKIP":
+    if overlap and selection["overlapPolicy"] == "SKIP":
         run = queue.skip(data, key, fingerprint, runtimes[0].location)
     else:
         run = queue.create(data, key, fingerprint, runtimes=runtimes)
-    if run.state == "FINISHED":
-        record_run_finished(queue.alias, queue.actor, queue.workspace, run)
-    record_domain_audit(
-        queue.alias,
-        queue.actor,
-        "execution_plan.triggered",
-        run.business_id,
-        actor_id=queue.initiator,
-        workspace_id=workspace_id,
-    )
+    _record_trigger(queue, run)
     return run, "SKIPPED" if run.outcome == "SKIPPED" else "ENQUEUED"

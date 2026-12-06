@@ -37,15 +37,13 @@ class CredentialProofTransport:
             raise Problem(
                 403, "ATTEMPT_PROOF_REQUIRED", "Device authorization, lease and fence are required"
             )
-        if (
-            not authorization.startswith("Bearer ")
-            or not authorization[7:]
-            or len(authorization) > 4096
-            or len(lease_token) > 4096
-            or len(fencing_token) > 16
-            or not fencing_token.isascii()
-            or not fencing_token.isdecimal()
-            or not 1 <= int(fencing_token) <= 9007199254740991
-        ):
+        valid_bearer = authorization.startswith("Bearer ") and 7 < len(authorization) <= 4096
+        valid_fencing = (
+            len(fencing_token) <= 16 and fencing_token.isascii() and fencing_token.isdecimal()
+        )
+        if not valid_bearer or len(lease_token) > 4096 or not valid_fencing:
             raise Problem(400, "INVALID_ATTEMPT_PROOF", "Attempt proof transport is invalid")
-        return cls(authorization, lease_token, int(fencing_token))
+        fence = int(fencing_token)
+        if not 1 <= fence <= 9007199254740991:
+            raise Problem(400, "INVALID_ATTEMPT_PROOF", "Attempt proof transport is invalid")
+        return cls(authorization, lease_token, fence)

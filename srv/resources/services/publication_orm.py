@@ -35,6 +35,8 @@ if TYPE_CHECKING:
     )
 
 
+# MCP, HTTP and Agent publication use the same verification signature under their workspace lock.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def verify_resource_publication(
     alias: str,
     settings: Settings,
@@ -48,22 +50,37 @@ def verify_resource_publication(
 
     Validate publish eligibility with the source re-frozen this time and the actual artifact bytes.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.execution.models import JobRow
+
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.reports.artifact_orm import read_native_artifact
+
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.resources.models import ValidationReceiptRow
 
     require_draft_revision(draft, revision)
-    workspace_id, resource_id = resource.workspace_id, resource.business_id
-    receipts = ValidationReceiptRow.objects.using(alias).filter(workspace_id=workspace_id)
-    receipt = receipts.filter(
-        business_id=receipt_id,
-        resource_id=resource_id,
-        revision=draft.revision,
-    ).first()
+    receipt = (
+        ValidationReceiptRow.objects.using(alias)
+        .filter(
+            workspace_id=resource.workspace_id,
+            business_id=receipt_id,
+            resource_id=resource.business_id,
+            revision=draft.revision,
+        )
+        .first()
+    )
     if receipt is None:
         raise Problem(409, "INVALID_RECEIPT", "Receipt does not match this draft")
     target = SnapshotTarget(
-        workspace_id, resource_id, resource.kind, draft.revision, draft.document_json
+        resource.workspace_id,
+        resource.business_id,
+        resource.kind,
+        draft.revision,
+        draft.document_json,
     )
     snapshot = freeze_validation_draft(alias, settings, employee, target)
     if (
@@ -74,7 +91,7 @@ def verify_resource_publication(
     job = (
         JobRow.objects.using(alias)
         .filter(
-            workspace_id=workspace_id,
+            workspace_id=resource.workspace_id,
             business_id=receipt.job_id,
         )
         .first()
@@ -83,12 +100,14 @@ def verify_resource_publication(
         raise invalid_publication_provenance()
 
     async def artifact(digest: str) -> ArtifactRow:
-        return await sync_to_async(read_native_artifact)(alias, workspace_id, digest)
+        return await sync_to_async(read_native_artifact)(alias, resource.workspace_id, digest)
 
     async_to_sync(verify_publication_provenance)(job, receipt, snapshot, artifact)
     return receipt, snapshot
 
 
+# MCP, HTTP and Agent callers supply the verified receipt and the exact frozen publication snapshot.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def publish_verified_resource(
     alias: str,
     employee: str,
@@ -102,45 +121,31 @@ def publish_verified_resource(
     Republishing the original revision must confirm the original compilation material and source are
     consistent.
     """
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
     from srv.operations.domain_audit_orm import record_domain_audit
-    from srv.resources.models import ResourceDependencyRow, ResourceVersionRow, ValidationReceiptRow
+
+    # Defer model-dependent imports until Django has populated the app registry.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.resources.models import ResourceDependencyRow, ResourceVersionRow
 
     editor = "USER:" + employee
-    workspace_id, resource_id = resource.workspace_id, resource.business_id
-    receipts = ValidationReceiptRow.objects.using(alias).filter(workspace_id=workspace_id)
     versions = ResourceVersionRow.objects.using(alias).filter(
-        workspace_id=workspace_id,
-        resource_id=resource_id,
+        workspace_id=resource.workspace_id,
+        resource_id=resource.business_id,
     )
     existing = versions.filter(draft_revision=draft.revision).first()
     digest = document_hash(draft.document_json)
     if existing is not None:
-        original = receipts.filter(business_id=existing.receipt_id).first()
-        if original is None or original.compiled_bundle_sha256 != receipt.compiled_bundle_sha256:
-            raise Problem(
-                409,
-                "REPRODUCIBILITY_CONFLICT",
-                "This immutable revision already binds different compiled artifacts",
-            )
-        if (
-            existing.source_hash != snapshot["sourceHash"]
-            or existing.engine_version != snapshot["engineVersion"]
-            or existing.sha256 != digest
-        ):
-            raise Problem(
-                409,
-                "REVISION_ALREADY_PUBLISHED",
-                "This revision was published with a different source or engine; save a new revision",
-            )
+        _verify_republication(alias, existing, receipt, snapshot, digest)
         return existing, False
-    number = versions.aggregate(latest=Max("version_no"))["latest"] or 0
     identifier = snapshot["validationTarget"]["versionId"]
     version = versions.create(
         business_id=identifier,
-        workspace_id=workspace_id,
-        resource_id=resource_id,
+        workspace_id=resource.workspace_id,
+        resource_id=resource.business_id,
         kind=resource.kind,
-        version_no=number + 1,
+        version_no=(versions.aggregate(latest=Max("version_no"))["latest"] or 0) + 1,
         draft_revision=draft.revision,
         document_json=draft.document_json,
         sha256=digest,
@@ -155,7 +160,7 @@ def publish_verified_resource(
     ResourceDependencyRow.objects.using(alias).bulk_create(
         [
             ResourceDependencyRow(
-                workspace_id=workspace_id,
+                workspace_id=resource.workspace_id,
                 version_id=identifier,
                 dependency_version_id=dependency,
                 created_by=editor,
@@ -177,6 +182,40 @@ def publish_verified_resource(
         "resource.published",
         identifier,
         actor_id=employee,
-        workspace_id=workspace_id,
+        workspace_id=resource.workspace_id,
     )
     return version, True
+
+
+def _verify_republication(
+    alias: str,
+    existing: ResourceVersionRow,
+    receipt: ValidationReceiptRow,
+    snapshot: dict[str, Any],
+    digest: str,
+) -> None:
+    # The publication queries are configured after Django initializes its model registry.
+    # pylint: disable-next=import-outside-toplevel
+    from srv.resources.models import ValidationReceiptRow
+
+    original = (
+        ValidationReceiptRow.objects.using(alias)
+        .filter(workspace_id=existing.workspace_id, business_id=existing.receipt_id)
+        .first()
+    )
+    if original is None or original.compiled_bundle_sha256 != receipt.compiled_bundle_sha256:
+        raise Problem(
+            409,
+            "REPRODUCIBILITY_CONFLICT",
+            "This immutable revision already binds different compiled artifacts",
+        )
+    if (
+        existing.source_hash != snapshot["sourceHash"]
+        or existing.engine_version != snapshot["engineVersion"]
+        or existing.sha256 != digest
+    ):
+        raise Problem(
+            409,
+            "REVISION_ALREADY_PUBLISHED",
+            "This revision was published with a different source or engine; save a new revision",
+        )

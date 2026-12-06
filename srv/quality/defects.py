@@ -43,6 +43,7 @@ class DefectFilters:
 
     @classmethod
     def read(cls, args: QueryArguments) -> "DefectFilters":
+        """Parse the filters applied before paging workspace defects."""
         start, end = date_filter(args, "from"), date_filter(args, "to")
         if start is not None and end is not None and start > end:
             raise Problem(400, "INVALID_FILTER", "The defect date range must be increasing")
@@ -129,18 +130,20 @@ def _bad_source() -> Problem:
     )
 
 
-def list_defect_execution_options(
-    alias: str,
-    workspace: str,
-    page: Page,
-    *,
-    source: str | None,
-    defect_id: str | None,
-    execution_id: str | None,
-) -> dict[str, Any]:
-    """Page eligible failure sources or the passing retests of a scoped defect."""
-    previous = defect(alias, workspace, defect_id) if defect_id else None
-    manual = bool(previous.manual_execution_id) if previous else source == "MANUAL"
+@dataclass(frozen=True)
+class ExecutionOptionFilters:
+    """Identify the original execution type or the defect awaiting a retest."""
+
+    source: str | None
+    defect_id: str | None
+    execution_id: str | None
+
+
+def _execution_options(
+    alias: str, workspace: str, filters: ExecutionOptionFilters
+) -> QuerySet[Any, tuple[str, str | None, str]]:
+    previous = defect(alias, workspace, filters.defect_id) if filters.defect_id else None
+    manual = bool(previous.manual_execution_id) if previous else filters.source == "MANUAL"
     options: QuerySet[ManualExecutionRow | CaseExecutionRow, tuple[str, str | None, str]]
     if manual:
         manual_rows = ManualExecutionRow.objects.using(alias).filter(
@@ -182,8 +185,19 @@ def list_defect_execution_options(
         options = cases.annotate(
             option_title=Subquery(published_title), option_outcome=F("outcome_value")
         ).values_list("business_id", "option_title", "option_outcome")
-    if execution_id:
-        options = options.filter(business_id=execution_id.lower())
+    return options
+
+
+def list_defect_execution_options(
+    alias: str,
+    workspace: str,
+    page: Page,
+    filters: ExecutionOptionFilters,
+) -> dict[str, Any]:
+    """Page eligible failure sources or the passing retests of a scoped defect."""
+    options = _execution_options(alias, workspace, filters)
+    if filters.execution_id:
+        options = options.filter(business_id=filters.execution_id.lower())
     if page.q:
         term = page.q.lower()
         options = options.alias(folded_title=Lower("option_title")).filter(
@@ -201,6 +215,23 @@ def list_defect_execution_options(
     )
 
 
+def _check_original_execution(
+    alias: str, workspace: str, manual: str | None, automated: str | None
+) -> None:
+    if manual and not automated:
+        if manual_execution(alias, workspace, manual).state not in FAILURES:
+            raise _bad_source()
+    elif automated and not manual:
+        execution = get_workspace_case_execution(alias, workspace, automated)
+        if (
+            execution.outcome not in _AUTOMATED_FAILURES
+            or not execution.has_published_case_version_id
+        ):
+            raise _bad_source()
+    else:
+        raise _bad_source()
+
+
 def create_defect(
     alias: str, workspace: str, employee: str, data: dict[str, Any]
 ) -> dict[str, Any]:
@@ -214,8 +245,9 @@ def create_defect(
     )
     if not title or not description:
         raise Problem(422, "TEST_DEFECT_TEXT_REQUIRED", "Enter a title and description")
-    request_id = data["requestId"].lower()
-    identifier = str(uuid5(NAMESPACE_URL, f"veriq:defect:{workspace}:{employee}:{request_id}"))
+    identifier = str(
+        uuid5(NAMESPACE_URL, f"veriq:defect:{workspace}:{employee}:{data['requestId'].lower()}")
+    )
     digest = sha256(canonical_bytes([manual, automated, title, description, issue_key])).hexdigest()
     rows = TestDefectRow.objects.using(alias)
     existing = rows.filter(workspace_id=workspace, business_id=identifier, deleted=False).first()
@@ -225,18 +257,7 @@ def create_defect(
                 409, "IDEMPOTENCY_CONFLICT", "This request ID already represents different intent"
             )
         return defect_detail(alias, existing)
-    if manual and not automated:
-        if manual_execution(alias, workspace, manual).state not in FAILURES:
-            raise _bad_source()
-    elif automated and not manual:
-        execution = get_workspace_case_execution(alias, workspace, automated)
-        if (
-            execution.outcome not in _AUTOMATED_FAILURES
-            or not execution.has_published_case_version_id
-        ):
-            raise _bad_source()
-    else:
-        raise _bad_source()
+    _check_original_execution(alias, workspace, manual, automated)
     actor = "USER:" + employee
     row = rows.create(
         business_id=identifier,

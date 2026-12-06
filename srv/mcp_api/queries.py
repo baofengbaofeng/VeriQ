@@ -4,7 +4,7 @@ Business catalogs bind their existing query entry points through them.
 """
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from srv.core.contracts import MAX_SAFE_INTEGER, _schema
 from srv.transport.pagination import Page
@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 type WorkspaceReadOperation = Callable[[str, str, WorkspaceRow, JsonObject], JsonObject]
 
+_DEFS = _schema()["$defs"]
 IDENTIFIER = _schema()["$defs"]["Id"]
 KEY = _schema()["$defs"]["Key"]
 INTEGER = {"type": "integer", "minimum": 1, "maximum": MAX_SAFE_INTEGER}
@@ -24,6 +25,22 @@ PAGE_FIELDS = {
     "q": {"type": "string", "maxLength": 254},
 }
 WORKSPACE = {"workspaceId": IDENTIFIER}
+
+
+def _expand(value: Any) -> Any:
+    if isinstance(value, dict):
+        if ref := value.get("$ref"):
+            return _expand(_DEFS[ref.removeprefix("#/$defs/")])
+        return {key: _expand(child) for key, child in value.items()}
+    if isinstance(value, list):
+        return [_expand(child) for child in value]
+    return value
+
+
+def expanded_schema(name: str) -> JsonObject:
+    """Return an independent MCP schema with all shared definition references expanded."""
+    expanded: JsonObject = _expand(_DEFS[name])
+    return expanded
 
 
 def page_args(args: JsonObject) -> Page:
@@ -47,7 +64,7 @@ def object_schema(fields: JsonObject, required: tuple[str, ...] = ()) -> JsonObj
     }
 
 
-def orm_query_operation(
+def orm_query_operation(  # pylint: disable=too-many-arguments
     operation_id: str,
     read: WorkspaceReadOperation,
     *,
@@ -62,6 +79,8 @@ def orm_query_operation(
     """
 
     def execute(alias: str, employee_id: str, args: JsonObject) -> JsonObject:
+        # Schema-only callers import this module before Django registers workspace models.
+        # pylint: disable-next=import-outside-toplevel
         from srv.workspaces.services.access_orm import authorize_workspace_member
 
         workspace = authorize_workspace_member(alias, employee_id, args["workspaceId"])

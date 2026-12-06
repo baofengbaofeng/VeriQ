@@ -37,9 +37,12 @@ class Liveness(_AnonymousProbe):
 
 
 class Readiness(_AnonymousProbe):
+    """Publish readiness from the configured installation and storage monitor."""
+
     monitor: ReadinessMonitor | None = None
 
     def get(self, request: Request) -> Response:
+        """Return the current readiness checks and the matching HTTP status."""
         monitor = self.monitor
         assert monitor is not None
         payload = Response({})
@@ -86,6 +89,7 @@ def health_views(
     monitor: ReadinessMonitor,
     site: PublishedSite | None,
 ) -> dict[tuple[str, str], Callable[..., Response]]:
+    """Bind liveness, readiness and release build identity to their production handlers."""
     build = BuildIdentity.as_view(site=site)
     return {
         ("public-live", "GET"): Liveness.as_view(),

@@ -139,9 +139,9 @@ class _Lifecycle:
             .exclude(state="FINISHED")
             .exists()
         )
+        holds_evidence = held or pending
         if (
-            held
-            or pending
+            holds_evidence
             or owner is None
             or owner.state != "FINISHED"
             or running
@@ -381,20 +381,8 @@ class _Lifecycle:
                 ),
                 self.offline,
             )
-        if phase == "exports":
-            cutoff = self.current - timedelta(days=self.settings.export_retention_days)
-            return self.scoped(BundleRow).filter(created_at__lt=cutoff), self.export
-        if phase == "uploads":
-            cutoff = self.current - timedelta(days=self.settings.upload_retention_days)
-            return (
-                self.scoped(OfflineImportUploadRow)
-                .filter(
-                    expires_at__lte=self.current,
-                    created_at__lt=cutoff,
-                )
-                .defer("content"),
-                self.upload,
-            )
+        if phase in {"exports", "uploads"}:
+            return self._transfer_phase(phase)
         if phase == "imports":
             return self.scoped(OfflineImportRow).filter(created_at__lt=cutoff), self.imported
         if phase == "provenance":
@@ -413,7 +401,24 @@ class _Lifecycle:
             self.model,
         )
 
+    def _transfer_phase(self, phase: str) -> tuple[QuerySet[Any], Callable[[Any], bool]]:
+        if phase == "exports":
+            cutoff = self.current - timedelta(days=self.settings.export_retention_days)
+            return self.scoped(BundleRow).filter(created_at__lt=cutoff), self.export
+        cutoff = self.current - timedelta(days=self.settings.upload_retention_days)
+        return (
+            self.scoped(OfflineImportUploadRow)
+            .filter(
+                expires_at__lte=self.current,
+                created_at__lt=cutoff,
+            )
+            .defer("content"),
+            self.upload,
+        )
 
+
+# Execution maintenance dispatches this stage with the shared alias, actor, workspace and pagination arguments.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def expire_lifecycle(
     alias: str, actor: str, settings: Settings, workspace: str, limit: int, cursor: str
 ) -> tuple[int, bool, str | None]:
@@ -431,6 +436,12 @@ def expire_lifecycle(
         count, more, last = expire_cache(alias, actor, settings, workspace, limit, after)
         return count, more, f"cache:{last}" if last else None
     batch = _Lifecycle(alias, actor, workspace, database_utc(alias), settings)
+    return _expire_batch(batch, phase, after, limit)
+
+
+def _expire_batch(
+    batch: _Lifecycle, phase: str, after: str, limit: int
+) -> tuple[int, bool, str | None]:
     query, apply = batch.phase(phase)
     rows = list(query.filter(business_id__gt=after).order_by("business_id")[: limit + 1])
     total, budget, last = 0, min(limit, 256) if phase == "provenance" else limit, after

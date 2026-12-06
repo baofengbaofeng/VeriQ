@@ -36,6 +36,21 @@ from srv.resources.services.validation_queries_orm import (
     get_workspace_job,
     published_validation_receipt,
 )
+from srv.execution.run_queue_orm import RunQueue
+from srv.execution.services.dispatch_orm import check_runtime_dispatch
+from srv.execution.services.plan_commands_orm import (
+    check_plan_write,
+    archive_workspace_plan,
+    write_workspace_plan,
+)
+from srv.execution.services.run_commands_orm import (
+    cancel_workspace_run,
+    enqueue_employee_run,
+    trigger_workspace_plan,
+)
+from srv.operations.domain_audit_orm import record_domain_audit
+from srv.reports.artifact_orm import read_native_artifact
+from srv.workspaces.services.access_orm import authorize_workspace_member
 
 if TYPE_CHECKING:
     from srv.execution.models import ExecutionPlanRow
@@ -55,7 +70,6 @@ def execution_access(args: JsonObject) -> ApprovalAccess:
 
 
 def _workspace(call: OrmApprovalCall, args: JsonObject) -> WorkspaceRow:
-    from srv.workspaces.services.access_orm import authorize_workspace_member
 
     return authorize_workspace_member(
         call.alias,
@@ -139,6 +153,41 @@ def _variable_diff(
     return diff
 
 
+def _validated_case_document(alias: str, workspace_id: str, data: JsonObject) -> JsonObject:
+    job = get_workspace_job(alias, workspace_id, data["draftValidationJobId"])
+    receipt = get_validation_receipt(alias, job)
+    resource = get_workspace_resource(alias, workspace_id, receipt.resource_id)
+    if resource.kind != "CASE" or resource.status == "ARCHIVED":
+        raise Problem(422, "INVALID_DRAFT_CANDIDATE", "A validated active draft CASE is required")
+    source = json.loads(read_native_artifact(alias, workspace_id, job.snapshot_hash).content)
+    if (
+        source["sourceHash"] != receipt.source_hash
+        or source["validationTarget"]["revision"] != receipt.revision
+    ):
+        raise Problem(409, "INVALID_RECEIPT", "Compiled draft source differs from its receipt")
+    root = next(
+        (a for a in source["assets"] if a["versionId"] == source["validationTarget"]["versionId"]),
+        None,
+    )
+    if not root or root["kind"] != "CASE":
+        raise Problem(422, "INVALID_DRAFT_CANDIDATE", "A frozen draft CASE is required")
+    document: JsonObject = root["document"]
+    validate_initial_variables(document.get("initialVariables", {}), data.get("variables", {}))
+    if "dataRowKeys" in data:
+        dataset = next(
+            (
+                a
+                for a in source["assets"]
+                if a["versionId"] == document.get("datasetVersionId") and a["kind"] == "DATASET"
+            ),
+            None,
+        )
+        if not dataset:
+            raise Problem(422, "INVALID_DATA_ROW_SELECTION", "Rows require a frozen dataset")
+        selected_dataset_rows(dataset["document"], data["dataRowKeys"])
+    return document
+
+
 class ExecutionActions:
     """Connect approved previews and execution for plan changes and run operations.
 
@@ -172,7 +221,6 @@ class ExecutionActions:
         args: JsonObject,
         plan: ExecutionPlanRow | None,
     ) -> JsonObject:
-        from srv.execution.services.plan_commands_orm import check_plan_write
 
         submitted = args["plan"]
         self._check_variables(workspace.business_id, submitted)
@@ -190,8 +238,6 @@ class ExecutionActions:
     def _run_selection(
         self, call: OrmApprovalCall, workspace: WorkspaceRow, data: JsonObject
     ) -> str:
-        from srv.execution.services.dispatch_orm import check_runtime_dispatch
-        from srv.reports.artifact_orm import read_native_artifact
 
         _validate_request("RunCreate", data)
         workspace_id = workspace.business_id
@@ -216,45 +262,7 @@ class ExecutionActions:
                 "DRAFT_DEBUG_DISABLED",
                 "Draft execution is disabled for this workspace and environment",
             )
-        job = get_workspace_job(call.alias, workspace_id, data["draftValidationJobId"])
-        receipt = get_validation_receipt(call.alias, job)
-        resource = get_workspace_resource(call.alias, workspace_id, receipt.resource_id)
-        if resource.kind != "CASE" or resource.status == "ARCHIVED":
-            raise Problem(
-                422, "INVALID_DRAFT_CANDIDATE", "A validated active draft CASE is required"
-            )
-        source = json.loads(
-            read_native_artifact(call.alias, workspace_id, job.snapshot_hash).content
-        )
-        if (
-            source["sourceHash"] != receipt.source_hash
-            or source["validationTarget"]["revision"] != receipt.revision
-        ):
-            raise Problem(409, "INVALID_RECEIPT", "Compiled draft source differs from its receipt")
-        root = next(
-            (
-                a
-                for a in source["assets"]
-                if a["versionId"] == source["validationTarget"]["versionId"]
-            ),
-            None,
-        )
-        if not root or root["kind"] != "CASE":
-            raise Problem(422, "INVALID_DRAFT_CANDIDATE", "A frozen draft CASE is required")
-        document = root["document"]
-        validate_initial_variables(document.get("initialVariables", {}), data.get("variables", {}))
-        if "dataRowKeys" in data:
-            dataset = next(
-                (
-                    a
-                    for a in source["assets"]
-                    if a["versionId"] == document.get("datasetVersionId") and a["kind"] == "DATASET"
-                ),
-                None,
-            )
-            if not dataset:
-                raise Problem(422, "INVALID_DATA_ROW_SELECTION", "Rows require a frozen dataset")
-            selected_dataset_rows(dataset["document"], data["dataRowKeys"])
+        document = _validated_case_document(call.alias, workspace_id, data)
         environment = (
             workspace_versions(call.alias, workspace_id)
             .select_related("resource")
@@ -291,6 +299,22 @@ class ExecutionActions:
             )
         return "A successful managed draft validation is selected. Exact matrix is checked at submission."
 
+    def _plan_changes(
+        self, workspace_id: str, args: JsonObject, plan: ExecutionPlanRow | None, data: JsonObject
+    ) -> list[JsonObject]:
+        prior = _safe_plan(plan) if plan else {}
+        diff = [
+            _change(key, value, prior.get(key))
+            for key, value in data.items()
+            if key not in {"variables", "revision"} and prior.get(key) != value
+        ]
+        if "variables" in args["plan"]:
+            before = plan.selection.get("variables", {}) if plan else {}
+            diff.extend(
+                _variable_diff(before, data["variables"], self._variable_keys(workspace_id))
+            )
+        return diff
+
     def preview(self, call: OrmApprovalCall, args: JsonObject) -> ApprovalPreview:
         """Validate the frozen selection against the current plan or run.
 
@@ -298,7 +322,6 @@ class ExecutionActions:
         only approved key names.
         """
         action = args["action"]
-        from srv.workspaces.services.access_orm import authorize_workspace_member
 
         workspace = _workspace(call, args)
         workspace_id = workspace.business_id
@@ -313,17 +336,7 @@ class ExecutionActions:
         if action in {"CREATE_PLAN", "UPDATE_PLAN"}:
             data = self._plan_data(call, workspace, args, plan)
             check_published_selection(call.alias, call.employee_id, workspace, data)
-            prior = _safe_plan(plan) if plan else {}
-            diff = [
-                _change(key, value, prior.get(key))
-                for key, value in data.items()
-                if key not in {"variables", "revision"} and prior.get(key) != value
-            ]
-            if "variables" in args["plan"]:
-                before = plan.selection.get("variables", {}) if plan else {}
-                diff.extend(
-                    _variable_diff(before, data["variables"], self._variable_keys(workspace_id))
-                )
+            diff = self._plan_changes(workspace_id, args, plan, data)
             references.extend(_reference_ids(data))
             summary = f"Save execution plan {data['name']}. A published case matches the reviewed selection."
         elif action == "ARCHIVE_PLAN":
@@ -378,8 +391,6 @@ class ExecutionActions:
         preview.
         """
         if "planId" in args:
-            from srv.workspaces.services.access_orm import authorize_workspace_member
-
             workspace = authorize_workspace_member(
                 call.alias, call.employee_id, args["workspaceId"]
             )
@@ -393,17 +404,6 @@ class ExecutionActions:
         Current admission and audit are reused, and the run idempotency key is built from the approval
         ID.
         """
-        from srv.execution.run_queue_orm import RunQueue
-        from srv.execution.services.plan_commands_orm import (
-            archive_workspace_plan,
-            write_workspace_plan,
-        )
-        from srv.execution.services.run_commands_orm import (
-            cancel_workspace_run,
-            enqueue_employee_run,
-            trigger_workspace_plan,
-        )
-        from srv.operations.domain_audit_orm import record_domain_audit
 
         assert call.operation_id
         action = args["action"]
@@ -430,6 +430,17 @@ class ExecutionActions:
                 "archived": archived.archived,
             }
 
+        return self._execute_run(call, workspace, args, plan)
+
+    def _execute_run(
+        self,
+        call: OrmApprovalCall,
+        workspace: WorkspaceRow,
+        args: JsonObject,
+        plan: ExecutionPlanRow | None,
+    ) -> JsonObject:
+        workspace_id = workspace.business_id
+        action = args["action"]
         actor = "USER:" + call.employee_id
         key = f"mcp:{action.lower()}:{call.operation_id}"
         queue = RunQueue(
@@ -450,8 +461,12 @@ class ExecutionActions:
                 if k not in {"overlapPolicy", "maxCaseRetries", "variables"}
             }
             self._run_selection(call, workspace, selection)
-            trigger = {k: args[k] for k in ("reason", "buildSha") if k in args}
-            run, decision = trigger_workspace_plan(queue, call.employee_id, key, trigger)
+            run, decision = trigger_workspace_plan(
+                queue,
+                call.employee_id,
+                key,
+                {k: args[k] for k in ("reason", "buildSha") if k in args},
+            )
             extra = {
                 "decision": decision,
                 "statusUrl": f"/api/v1/workspaces/{workspace_id}/runs/{run.business_id}",
@@ -462,8 +477,12 @@ class ExecutionActions:
             run = enqueue_employee_run(queue, key, selection)
             extra = {"decision": "ENQUEUED"}
         else:
-            previous = get_workspace_run(call.alias, workspace_id, args["runId"])
-            run = cancel_workspace_run(call.alias, actor, workspace, previous)
+            run = cancel_workspace_run(
+                call.alias,
+                actor,
+                workspace,
+                get_workspace_run(call.alias, workspace_id, args["runId"]),
+            )
             extra = {"reason": sanitize(args["reason"])}
         record_domain_audit(
             call.alias,

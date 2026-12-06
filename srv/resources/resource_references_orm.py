@@ -9,13 +9,21 @@ from typing import Any
 from cryptography.exceptions import InvalidTag
 from django.db.models import F
 
-from srv.core.contracts import canonical_bytes, validate_schema
-from srv.credentials.models import AuthAdapterRow, CredentialVersionRow
-from srv.credentials.crypto import EncryptedValue
-from srv.credentials.service import configured_keyring
-from srv.resources.datasets.policy import DatasetBinding, bind_connection, unavailable
-from srv.core.problem import Problem
 from srv.config.settings import Settings
+from srv.core.contracts import canonical_bytes, validate_schema
+from srv.core.problem import Problem
+from srv.credentials.crypto import EncryptedValue
+from srv.credentials.models import AuthAdapterRow, CredentialVersionRow
+from srv.credentials.service import configured_keyring
+from srv.resources.datasets.policy import (
+    ConnectionScope,
+    DatasetBinding,
+    SecretResolver,
+    bind_connection,
+    unavailable,
+)
+from srv.resources.models import ResourceVersionRow
+from srv.resources.services.resource import asset_references
 
 
 def require_active_draft_references(alias: str, workspace_id: str, content: dict[str, Any]) -> None:
@@ -24,9 +32,6 @@ def require_active_draft_references(alias: str, workspace_id: str, content: dict
     They must belong to the current workspace and an active parent resource, and the published kind
     must match the reference.
     """
-    from srv.resources.models import ResourceVersionRow
-    from srv.resources.services.resource import asset_references
-
     references = set(asset_references(content))
     if not references:
         return
@@ -49,13 +54,10 @@ def require_active_draft_references(alias: str, workspace_id: str, content: dict
 def authorize_native_dataset(
     alias: str,
     settings: Settings,
-    workspace_id: str,
-    user_id: str,
-    environment_id: str | None,
+    scope: ConnectionScope,
     dataset: dict[str, Any],
     *,
     resolve: bool = False,
-    service_account: bool = False,
 ) -> DatasetBinding:
     """Check the current binding and key approval identity.
 
@@ -63,18 +65,18 @@ def authorize_native_dataset(
     """
     bound = bind_connection(
         settings.dataset_connections,
-        workspace_id,
-        user_id,
-        environment_id,
+        scope.workspace,
+        scope.principal,
+        scope.environment,
         dataset,
-        service_account=service_account,
+        service_account=scope.service_account,
     )
     auth = dataset["source"]["auth"]
     material: dict[tuple[str, str], object] = {}
     if auth["kind"] != "NONE":
         key = (auth["secretRef"], auth["secretVersionId"])
         revisions = CredentialVersionRow.objects.using(alias).filter(
-            workspace_id=workspace_id,
+            workspace_id=scope.workspace,
             secret_ref=key[0],
             business_id=key[1],
             revoked=False,
@@ -87,24 +89,28 @@ def authorize_native_dataset(
         if resolve:
             try:
                 value = configured_keyring(settings).decrypt(
-                    workspace_id,
+                    scope.workspace,
                     *key,
                     EncryptedValue(row.key_id, row.nonce, row.ciphertext),
                 )
             except (ValueError, InvalidTag):
                 raise unavailable() from None
             if not isinstance(value, dict) or (
-                auth["kind"] != "BASIC" and type(value.get("value")) is not str
+                auth["kind"] != "BASIC" and not isinstance(value.get("value"), str)
             ):
                 raise unavailable()
             material[key] = value if auth["kind"] == "BASIC" else value["value"]
 
+    return bound, _secret_resolver(material)
+
+
+def _secret_resolver(material: dict[tuple[str, str], object]) -> SecretResolver:
     def secret(ref: str, version_id: str) -> object:
         if (ref, version_id) not in material:
             raise unavailable()
         return material[ref, version_id]
 
-    return bound, secret
+    return secret
 
 
 def freeze_native_identities(

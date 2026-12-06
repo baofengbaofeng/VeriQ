@@ -3,7 +3,9 @@
 It writes capacity, case outcomes, run summary, and plan notification uniformly.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from srv.config.settings import Settings
 from srv.execution.models import AttemptRow, CaseExecutionRow, JobRow, RunRow
@@ -15,6 +17,16 @@ from srv.execution.services.capacity_orm import (
 from srv.execution.services.results import aggregate
 from srv.notifications.notification_write_orm import record_run_transition
 from srv.workspaces.models import WorkspaceRow
+
+
+def finished_fields(outcome: str, actor: str) -> dict[str, Any]:
+    """Record the shared terminal state for a job and its case execution."""
+    return {
+        "state": "FINISHED",
+        "has_outcome": True,
+        "outcome_value": outcome,
+        "updated_by": actor,
+    }
 
 
 def has_execution_record(attempt: AttemptRow) -> bool:
@@ -115,11 +127,18 @@ def aggregate_job(
         aggregate_run(alias, actor, workspace, run)
 
 
+@dataclass(frozen=True)
+class LeaseSettlement:
+    """Keep expiration and capacity writes on the authorized installation and workspace."""
+
+    alias: str
+    actor: str
+    settings: Settings
+    workspace: WorkspaceRow
+
+
 def expire_lease(
-    alias: str,
-    actor: str,
-    settings: Settings,
-    workspace: WorkspaceRow,
+    scope: LeaseSettlement,
     job: JobRow,
     attempt: AttemptRow,
     current: datetime,
@@ -128,8 +147,9 @@ def expire_lease(
 
     Otherwise keep physical isolation and end the current fence's logical job.
     """
+    alias, actor = scope.alias, scope.actor
     unactivated = unactivated_lease(job, attempt) and reservations_match(
-        alias, settings, job, attempt, "HELD"
+        alias, scope.settings, job, attempt, "HELD"
     )
     attempt.phase, attempt.outcome_value, attempt.has_outcome = "FINISHED", "ERROR", True
     if not attempt.has_finished_at:
@@ -160,5 +180,5 @@ def expire_lease(
     )
     if job.active_attempt_id == attempt.business_id and job.fence == attempt.fencing_token:
         job.state, job.outcome_value, job.has_outcome = "FINISHED", "ERROR", True
-        aggregate_job(alias, actor, workspace, job, attempt)
+        aggregate_job(alias, actor, scope.workspace, job, attempt)
     return unactivated

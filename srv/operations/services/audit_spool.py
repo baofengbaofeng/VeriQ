@@ -23,6 +23,8 @@ _PURPOSE = b"veriq-operation-audit-v1\0"
 
 @dataclass(frozen=True, slots=True)
 class AuditRecord:
+    """Hold the normalized event fields written to the operation audit queue."""
+
     request_id: str
     actor_id: str | None
     workspace_id: str | None
@@ -41,6 +43,8 @@ class AuditReplayConflict(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class PendingAudit:
+    """Identify one signed spool record and its queue file for replay and settlement."""
+
     path: Path
     key: bytes
     request_id: str
@@ -48,6 +52,7 @@ class PendingAudit:
     signature: bytes
 
     def record(self) -> AuditRecord:
+        """Verify the record signature before returning the operation audit payload."""
         if not compare_digest(digest(self.key, self.body, "sha256"), self.signature):
             raise ValueError("Invalid audit spool signature")
         verified_id, actor, workspace, action, principal, instant = json.loads(self.body)
@@ -61,12 +66,10 @@ class PendingAudit:
 def _private(path: Path, *, directory: bool) -> None:
     metadata = path.lstat()
     correct_type = stat.S_ISDIR(metadata.st_mode) if directory else stat.S_ISREG(metadata.st_mode)
-    if (
-        not correct_type
-        or metadata.st_mode & 0o077
-        or (os.name == "posix" and metadata.st_uid != os.getuid())
-        or (not directory and metadata.st_nlink != 1)
-    ):
+    owned = os.name != "posix" or metadata.st_uid == os.getuid()
+    private_mode = not metadata.st_mode & 0o077
+    valid_links = directory or metadata.st_nlink == 1
+    if not (correct_type and private_mode and owned and valid_links):
         raise OSError("Audit spool must be private and locally owned")
 
 
@@ -122,6 +125,7 @@ class OperationAuditSpool:
                 yield store
 
     def append(self, record: AuditRecord) -> None:
+        """Persist an operation audit record in the private retry queue."""
         if str(UUID(record.request_id)) != record.request_id:
             raise ValueError("Invalid audit request identifier")
         body = json.dumps((*record.metadata(), record.occurred_at.isoformat())).encode()

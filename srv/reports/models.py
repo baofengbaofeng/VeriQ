@@ -24,6 +24,8 @@ class OfflineImportRow(PublishedRow):
     verified = models.JSONField()
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(PublishedRow.Meta):
         """The import business ID links offline attempts.
 
@@ -51,6 +53,8 @@ class OfflineAttemptRow(PublishedRow):
     document = models.JSONField()
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(PublishedRow.Meta):
         """The offline attempt table keeps local-to-server business ID correspondence.
 
@@ -84,6 +88,8 @@ class OfflineImportUploadRow(PublishedRow):
     has_expired_at: models.BooleanField[bool, bool] = models.BooleanField()
     expired_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(PublishedRow.Meta):
         """Map pending import files to the offline upload physical table.
 
@@ -112,6 +118,8 @@ class AttemptUploadRow(WorkspaceMetricRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """Map the upload business ID to the attempt staging table.
 
@@ -145,6 +153,8 @@ class ArtifactRow(WorkspaceMetricRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """The current artifact table preserves content identity by digest and storage instance.
 
@@ -170,6 +180,8 @@ class ArtifactDeletionRow(WorkspaceMetricRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """The deletion queue reuses the artifact's physical storage identity fields.
 
@@ -196,6 +208,8 @@ class ArtifactPublicationRow(WorkspaceMetricRow):
     created_by: models.CharField[str, str] = models.CharField(max_length=96)
     updated_by: models.CharField[str, str] = models.CharField(max_length=96)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(WorkspaceMetricRow.Meta):
         """Publish state reuses the current physical row.
 

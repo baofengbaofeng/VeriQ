@@ -3,23 +3,28 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
+import os
+import re
+import shlex
+import sys
 from base64 import b64decode, b64encode
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-import ipaddress
 from itertools import islice
-import os
 from pathlib import Path, PurePosixPath
-import re
-import shlex
 from shutil import rmtree, which
-import signal
-import sys
 from typing import Any
 from urllib.parse import SplitResult, urlsplit
 from uuid import uuid4
 
 from srv.core.log_format import redact_log_text
+from srv.quality.evidence_process import (
+    GIT_ENVIRONMENT,
+    SSH_FORWARDING_OPTIONS,
+    SSH_PUBLIC_KEY_OPTIONS,
+    read_git_output,
+)
 from srv.quality.source_paths import exact_source_path
 
 _DESTINATION_INVALID = "GIT_REPOSITORY_INVALID_DESTINATION"
@@ -51,17 +56,7 @@ _ENTER_SCOPE = (
     "resource.setrlimit(resource.RLIMIT_FSIZE,(limit,limit)); "
     "os.execv(sys.argv[3],sys.argv[3:])"
 )
-_GIT_ENV = {
-    "LC_ALL": "C",
-    "GIT_CONFIG_GLOBAL": os.devnull,
-    "GIT_CONFIG_NOSYSTEM": "1",
-    "GIT_NO_REPLACE_OBJECTS": "1",
-    "GIT_NO_LAZY_FETCH": "1",
-    "GIT_LITERAL_PATHSPECS": "1",
-    "GIT_TERMINAL_PROMPT": "0",
-    "GIT_ALLOW_PROTOCOL": "",
-    "GIT_DIR": "repository",
-}
+_GIT_ENV = {**GIT_ENVIRONMENT, "GIT_DIR": "repository"}
 
 
 class RepositoryCheckoutError(Exception):
@@ -258,18 +253,8 @@ def _ssh_command(directory: int, address: str, host_key: str, secret: str) -> st
             f"GlobalKnownHostsFile={os.devnull}",
             "-o",
             "StrictHostKeyChecking=yes",
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "PreferredAuthentications=publickey",
-            "-o",
-            "IdentitiesOnly=yes",
-            "-o",
-            "IdentityAgent=none",
-            "-o",
-            "UpdateHostKeys=no",
-            "-o",
-            "ClearAllForwardings=yes",
+            *SSH_PUBLIC_KEY_OPTIONS,
+            *SSH_FORWARDING_OPTIONS,
             "-o",
             "ConnectTimeout=8",
         ]
@@ -340,21 +325,9 @@ async def _git(  # pylint: disable=too-many-arguments
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
-    assert process.stdout is not None
-    try:
-        output = await process.stdout.readexactly(limit + 1)
-        if prefix:
-            return output[:limit]
-    except asyncio.IncompleteReadError as output:
-        if await process.wait() == 0:
-            return output.partial
-    finally:
-        if process.returncode is None:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            await process.communicate()
+    output = await read_git_output(process, limit, prefix=prefix, process_group=True)
+    if output is not None:
+        return output
     raise RepositoryCheckoutError(error)
 
 

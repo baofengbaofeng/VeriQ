@@ -1021,7 +1021,7 @@ async def test_readiness_database_query_deadline(
             response = await _request_at_deadline(readiness_site["client"], "database query", 1)
             _assert_scheduling_degraded(response, readiness_site["config"], _DATABASE_CHECKS)
             (connection,) = probe.calls
-            worker = monitor._version_worker
+            worker = monitor._tasks.version
             assert worker is not None and not worker.done()
             assert connection.connection is not None
             assert connection.settings_dict["OPTIONS"]["read_timeout"] <= 1
@@ -1029,7 +1029,7 @@ async def test_readiness_database_query_deadline(
             now += 1.0
             response = await readiness_site["client"].get("/health/ready")
             _assert_scheduling_degraded(response, readiness_site["config"], _DATABASE_CHECKS)
-            assert probe.calls == [connection] and monitor._version_worker is worker
+            assert probe.calls == [connection] and monitor._tasks.version is worker
         finally:
             probe.release.set()
 
@@ -1040,7 +1040,7 @@ async def test_readiness_database_query_deadline(
     now += 1.0
     response = await readiness_site["client"].get("/health/ready")
     readiness_support.assert_public_response(response, readiness_site["config"])
-    assert monitor._version_worker is not worker and not any(readiness_site["artifacts"].iterdir())
+    assert monitor._tasks.version is not worker and not any(readiness_site["artifacts"].iterdir())
 
 
 @pytest.mark.parametrize(
@@ -1084,7 +1084,7 @@ async def test_current_revision_with_structural_drift_is_not_ready(readiness_sit
     assert checks["database"] is True
     assert checks["mysqlVersion"] is True
     assert checks["schema"] is False
-    scan = context["components"]["readiness_monitor"]._schema_worker
+    scan = context["components"]["readiness_monitor"]._tasks.schema
     assert scan is not None
     assert await asyncio.wait_for(asyncio.shield(scan), _SCHEDULING_WATCHDOG) is False
 
@@ -1104,7 +1104,7 @@ async def test_schema_inspection_failure_never_reports_unverified_ready(
     response = await readiness_site["client"].get("/health/ready")
     assert response.status_code == 503
     assert response.json()["data"]["checks"]["schema"] is False
-    scan = readiness_site["components"]["readiness_monitor"]._schema_worker
+    scan = readiness_site["components"]["readiness_monitor"]._tasks.schema
     assert scan is not None
     assert await asyncio.wait_for(asyncio.shield(scan), _SCHEDULING_WATCHDOG) is False
     assert (await readiness_site["client"].get("/health/live")).status_code == 200
@@ -1139,12 +1139,12 @@ async def test_late_structure_probe_can_verify_a_later_request(readiness_site, m
         pending = await client.get("/health/ready")
         readiness_support.assert_public_response(pending, readiness_site["config"], "schema")
         (connection,) = inspected
-        worker = monitor._schema_worker
+        worker = monitor._tasks.schema
         assert worker is not None and not worker.done()
         assert connection.connection is not None
         again = await client.get("/health/ready")
         readiness_support.assert_public_response(again, readiness_site["config"], "schema")
-        assert inspected == [connection] and monitor._schema_worker is worker
+        assert inspected == [connection] and monitor._tasks.schema is worker
         now += 1.0
     finally:
         release.set()

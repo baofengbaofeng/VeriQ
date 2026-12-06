@@ -113,6 +113,116 @@ def _published_file(root: Path, relative: str) -> Path:
     return target
 
 
+def _verified_inventory(root: Path, inventory: dict[str, Any]) -> dict[str, str]:
+    """Verify each declared path, its digest and byte length before trusting the inventory."""
+    published: dict[str, str] = {}
+    # The full inventory covers copied public files and workers not referenced by Vite, verifying exact byte hashes
+    # and lengths item by item; duplicate entries or extra fields are forbidden so different release tools interpret
+    # the same manifest identically. The two identity metadata files are not listed in their own inventory,
+    # eliminating the circular dependency between the manifest hash and the build information. bool is not a valid
+    # length, even though Python's integer subclass relationship would let a plain isinstance check accept it.
+    for entry in inventory["files"]:
+        if not isinstance(entry, dict) or set(entry) != {"path", "sha256", "sizeBytes"}:
+            raise ValueError("Invalid static inventory entry")
+        relative, digest, size = entry["path"], entry["sha256"], entry["sizeBytes"]
+        if (
+            not isinstance(relative, str)
+            or relative in published
+            or relative in {"static-manifest.json", "build-info.json"}
+        ):
+            raise ValueError("Invalid or duplicate static inventory path")
+        if (
+            not isinstance(digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            or not isinstance(size, int)
+            or isinstance(size, bool)
+            or size < 0
+        ):
+            raise ValueError("Invalid static inventory digest or size")
+        content = _published_file(root, relative).read_bytes()
+        if len(content) != size or hashlib.sha256(content).hexdigest() != digest:
+            raise ValueError("Static inventory content mismatch")
+        published[relative] = digest
+    if not {"index.html", ".vite/manifest.json"} <= published.keys():
+        raise ValueError("Required static inventory entry is missing")
+    return published
+
+
+def _verify_vite_manifest(root: Path, published: dict[str, str]) -> None:
+    """Check the entry and every chunk reference against the verified file inventory."""
+    manifest = json.loads(_published_file(root, ".vite/manifest.json").read_bytes())
+    if (
+        not isinstance(manifest, dict)
+        or not isinstance(manifest.get("index.html"), dict)
+        or manifest["index.html"].get("isEntry") is not True
+    ):
+        raise ValueError("Vite index entry is missing or invalid")
+    # The module graph is still used to check the entry and import closure, but it does not define the full
+    # inventory, avoiding omission of copied public files; all graph outputs must fall within the file set whose
+    # bytes are already verified, not merely satisfy the graph syntax. Lazy-loaded references point to manifest
+    # keys, while CSS and assets references point directly to output paths. An empty graph, a missing entry, or a
+    # dangling chunk cannot be a startable formal console.
+    for entry in manifest.values():
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("file"), str)
+            or entry["file"] not in published
+        ):
+            raise ValueError("Invalid Vite entry")
+        for field in ("css", "assets", "imports", "dynamicImports"):
+            values = entry.get(field, [])
+            if not isinstance(values, list) or any(not isinstance(value, str) for value in values):
+                raise ValueError("Invalid Vite references")
+            allowed = manifest if field in {"imports", "dynamicImports"} else published
+            if any(value not in allowed for value in values):
+                raise ValueError("Missing Vite reference")
+
+
+def _public_site(root: Path, published: dict[str, str], info: dict[str, Any]) -> PublishedSite:
+    """Construct the public file projection after validating every allowed HTML document."""
+    # The inventory includes hidden build files for diagnostic verification, but they are not public URLs. HTML
+    # is restricted to the console, bundled Trace Viewer, and cataloged help documents.
+    # Raw reports and import evidence
+    # stay within the separate storage
+    # boundary of the authenticated artifact API. The runtime allowlist is filtered from the full inventory and does
+    # not gain privileges based on MIME, request Accept, or new files on disk. metadata is always projected by a
+    # dedicated endpoint and cannot be read as a raw file through a static URL.
+    public = {
+        path
+        for path in published
+        if not any(part.startswith(".") for part in PurePosixPath(path).parts)
+    }
+    # The entry allowlist is exact; suffix comparison is case-insensitive and covers
+    # XHTML. Additional MIME aliases use the standard library mapping, so the host type table cannot turn copied
+    # evidence into an active page. Compressed files are served as gzip or octet-stream, not as the underlying
+    # inferred HTML MIME type. Standard HTML suffixes are still rejected explicitly rather than relying on the host
+    # registering a complete default type table. MIME comparison first takes the media type body before the
+    # semicolon and strips surrounding whitespace; parameters such as charset and case cannot disguise an active
+    # HTML document as another type.
+    published_guides = guide_documents(root, published)
+    for path in public - ({"index.html"} | TRACE_VIEWER_DOCUMENTS | published_guides):
+        mime_type, encoding = mimetypes.guess_type(path)
+        if PurePosixPath(path).suffix.lower() in {
+            ".html",
+            ".htm",
+            ".shtml",
+            ".xhtml",
+            ".xht",
+        } or (
+            encoding is None
+            and (mime_type or "").partition(";")[0].strip().lower()
+            in {"text/html", "application/xhtml+xml"}
+        ):
+            raise ValueError("Non-entry HTML in static inventory")
+    return PublishedSite(
+        root,
+        frozenset(public),
+        info,
+        {path: published[path] for path in public},
+        published_guides,
+    )
+
+
 def load_published_site(settings: Settings) -> PublishedSite | None:
     """In formal mode, load the package static manifest before application assembly and verify the entry.
 
@@ -151,35 +261,7 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
             or not isinstance(inventory["files"], list)
         ):
             raise ValueError("Invalid static inventory")
-        published: dict[str, str] = {}
-        # The full inventory covers copied public files and workers not referenced by Vite, verifying exact byte hashes
-        # and lengths item by item; duplicate entries or extra fields are forbidden so different release tools interpret
-        # the same manifest identically. The two identity metadata files are not listed in their own inventory,
-        # eliminating the circular dependency between the manifest hash and the build information. bool is not a valid
-        # length, even though Python's integer subclass relationship would let a plain isinstance check accept it.
-        for entry in inventory["files"]:
-            if not isinstance(entry, dict) or set(entry) != {"path", "sha256", "sizeBytes"}:
-                raise ValueError("Invalid static inventory entry")
-            relative, digest, size = entry["path"], entry["sha256"], entry["sizeBytes"]
-            if (
-                not isinstance(relative, str)
-                or relative in published
-                or relative in {"static-manifest.json", "build-info.json"}
-            ):
-                raise ValueError("Invalid or duplicate static inventory path")
-            if (
-                not isinstance(digest, str)
-                or not re.fullmatch(r"[0-9a-f]{64}", digest)
-                or type(size) is not int
-                or size < 0
-            ):
-                raise ValueError("Invalid static inventory digest or size")
-            content = _published_file(root, relative).read_bytes()
-            if len(content) != size or hashlib.sha256(content).hexdigest() != digest:
-                raise ValueError("Static inventory content mismatch")
-            published[relative] = digest
-        if not {"index.html", ".vite/manifest.json"} <= published.keys():
-            raise ValueError("Required static inventory entry is missing")
+        published = _verified_inventory(root, inventory)
         # Scanning the installation directory can only verify the published file set and cannot automatically add scan
         # results to the public allowlist; stale hash resources and unlisted workers both indicate the release directory
         # was not fully cleaned and should be rejected before startup. Symlinks of each component are rejected by the
@@ -193,75 +275,8 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
                 actual.add(candidate.relative_to(root).as_posix())
         if actual != published.keys() | {"static-manifest.json", "build-info.json"}:
             raise ValueError("Unlisted static package file")
-        manifest = json.loads(_published_file(root, ".vite/manifest.json").read_bytes())
-        if (
-            not isinstance(manifest, dict)
-            or not isinstance(manifest.get("index.html"), dict)
-            or manifest["index.html"].get("isEntry") is not True
-        ):
-            raise ValueError("Vite index entry is missing or invalid")
-        # The module graph is still used to check the entry and import closure, but it does not define the full
-        # inventory, avoiding omission of copied public files; all graph outputs must fall within the file set whose
-        # bytes are already verified, not merely satisfy the graph syntax. Lazy-loaded references point to manifest
-        # keys, while CSS and assets references point directly to output paths. An empty graph, a missing entry, or a
-        # dangling chunk cannot be a startable formal console.
-        for entry in manifest.values():
-            if (
-                not isinstance(entry, dict)
-                or not isinstance(entry.get("file"), str)
-                or entry["file"] not in published
-            ):
-                raise ValueError("Invalid Vite entry")
-            for field in ("css", "assets", "imports", "dynamicImports"):
-                values = entry.get(field, [])
-                if not isinstance(values, list) or any(
-                    not isinstance(value, str) for value in values
-                ):
-                    raise ValueError("Invalid Vite references")
-                allowed = manifest if field in {"imports", "dynamicImports"} else published
-                if any(value not in allowed for value in values):
-                    raise ValueError("Missing Vite reference")
-        # The inventory includes hidden build files for diagnostic verification, but they are not public URLs. HTML
-        # is restricted to the console, bundled Trace Viewer, and cataloged help documents.
-        # Raw reports and import evidence
-        # stay within the separate storage
-        # boundary of the authenticated artifact API. The runtime allowlist is filtered from the full inventory and does
-        # not gain privileges based on MIME, request Accept, or new files on disk. metadata is always projected by a
-        # dedicated endpoint and cannot be read as a raw file through a static URL.
-        public = {
-            path
-            for path in published
-            if not any(part.startswith(".") for part in PurePosixPath(path).parts)
-        }
-        # The entry allowlist is exact; suffix comparison is case-insensitive and covers
-        # XHTML. Additional MIME aliases use the standard library mapping, so the host type table cannot turn copied
-        # evidence into an active page. Compressed files are served as gzip or octet-stream, not as the underlying
-        # inferred HTML MIME type. Standard HTML suffixes are still rejected explicitly rather than relying on the host
-        # registering a complete default type table. MIME comparison first takes the media type body before the
-        # semicolon and strips surrounding whitespace; parameters such as charset and case cannot disguise an active
-        # HTML document as another type.
-        published_guides = guide_documents(root, published)
-        for path in public - ({"index.html"} | TRACE_VIEWER_DOCUMENTS | published_guides):
-            mime_type, encoding = mimetypes.guess_type(path)
-            if PurePosixPath(path).suffix.lower() in {
-                ".html",
-                ".htm",
-                ".shtml",
-                ".xhtml",
-                ".xht",
-            } or (
-                encoding is None
-                and (mime_type or "").partition(";")[0].strip().lower()
-                in {"text/html", "application/xhtml+xml"}
-            ):
-                raise ValueError("Non-entry HTML in static inventory")
-        return PublishedSite(
-            root,
-            frozenset(public),
-            info,
-            {path: published[path] for path in public},
-            published_guides,
-        )
+        _verify_vite_manifest(root, published)
+        return _public_site(root, published, info)
     except (OSError, ValueError, TypeError, ValidationError) as error:
         raise ValueError(
             "Production static package is incomplete or invalid; rebuild and reinstall the frontend-enabled VeriQ wheel"

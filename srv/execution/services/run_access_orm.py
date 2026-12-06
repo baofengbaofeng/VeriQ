@@ -13,6 +13,7 @@ from srv.devices.models import RuntimeBindingRow
 from srv.devices.services.runtime_access_orm import require_current_runtime_owner
 from srv.execution.models import ExecutionPlanRow
 from srv.workspaces.models import ServiceAccountRow, ServiceTokenRow, WorkspaceRow
+from srv.workspaces.services.access_orm import active_token_account
 
 
 @dataclass(frozen=True)
@@ -32,13 +33,7 @@ def execution_bearer(alias: str, tokens: QuerySet[ServiceTokenRow]) -> Execution
     Return the current machine principal for later authorization.
     """
     token = tokens.filter(purpose="EXECUTION", has_revoked_at=False, expires_at__gt=now()).first()
-    account = (
-        ServiceAccountRow.objects.using(alias)
-        .filter(business_id=token.service_account_id, disabled=False)
-        .first()
-        if token is not None
-        else None
-    )
+    account = active_token_account(alias, token)
     if token is None or account is None:
         raise Problem(401, "SERVICE_TOKEN_INVALID", "Current execution token required")
     return ExecutionBearer(token, account)

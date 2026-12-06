@@ -14,13 +14,13 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from srv.accounts.request_audit import record_request_employee_audit
 from srv.accounts.auth.role_policy import ROLES
 from srv.accounts.employee_orm import (
     create_employee,
     employee_payload,
     invalidate_employee_sessions,
     issue_employee_reset,
-    record_employee_audit,
 )
 from srv.accounts.models import EmployeePasswordRow, EmployeeRow, ResetTokenRow
 from srv.config.settings import Settings
@@ -100,29 +100,19 @@ def _protect_owned_workspaces(alias: str, user_id: str) -> None:
 class _AdminView(NativeAPIView):
     permission_classes = [_SystemAdministrator]
 
-    def audit(self, request: Request, action: str, target: str) -> None:
-        state = native_state(request)
-        record_employee_audit(
-            state.alias,
-            action,
-            editor=state.actor,
-            employee_id=native_employee(request).business_id,
-            target_id=target,
-        )
-
 
 class _Employees(_AdminView):
     def get(self, request: Request) -> Response:
+        """Page through installation employees within the administrator query scope."""
         args = DjangoQueryArguments(request.query_params)
         disabled = boolean_filter(args, "disabled")
         system_admin = boolean_filter(args, "systemAdmin")
-        scope = identifier_filter(args, "workspaceId")
         membership = next(iter(enums(args, "membership", {"member", "non-member"})), None)
         roles = enums(args, "role", set(ROLES), multiple=True)
         page = Page.read(args)
         alias = native_state(request).alias
         member = MemberRow.objects.using(alias).filter(
-            workspace_id=scope, user_id=OuterRef("business_id")
+            workspace_id=identifier_filter(args, "workspaceId"), user_id=OuterRef("business_id")
         )
         employees = EmployeeRow.objects.using(alias).annotate(
             member_role=Subquery(member.values("role")[:1]),
@@ -166,6 +156,7 @@ class _Employees(_AdminView):
         )
 
     def post(self, request: Request) -> Response:
+        """Validate the administrator request and create an employee under the installation lock."""
         data = self.body(request, "CreateUserRequest", _CreateEmployee)
         state = native_state(request)
         user = create_employee(
@@ -176,12 +167,13 @@ class _Employees(_AdminView):
             system_admin=data["systemAdmin"],
             editor=state.actor,
         )
-        self.audit(request, "user.created", user.business_id)
+        record_request_employee_audit(request, "user.created", user.business_id)
         return Response(_admin_payload(user), status=201)
 
 
 class _UpdateUser(_AdminView):
     def patch(self, request: Request, user_id: str) -> Response:
+        """Validate and apply the requested employee update under the installation lock."""
         data = self.body(request, "UpdateUserRequest", _UpdateEmployee)
         state = native_state(request)
         user = _other_target(request, user_id)
@@ -203,7 +195,7 @@ class _UpdateUser(_AdminView):
         if disabled:
             invalidate_employee_sessions(state.alias, user_id, state.actor)
             ResetTokenRow.objects.using(state.alias).filter(user_id=user_id).delete()
-        self.audit(request, "user.updated", user_id)
+        record_request_employee_audit(request, "user.updated", user_id)
         return Response(_admin_payload(user))
 
 
@@ -211,6 +203,7 @@ class _ResetLink(_AdminView):
     config: Settings | None = None
 
     def post(self, request: Request, user_id: str) -> Response:
+        """Issue a password reset link for the requested employee."""
         self.body(request, "Empty", _Empty)
         user = _other_target(request, user_id)
         if user.disabled:
@@ -220,7 +213,7 @@ class _ResetLink(_AdminView):
         token, expiry = issue_employee_reset(
             state.alias, user_id, state.actor, self.config.reset_minutes
         )
-        self.audit(request, "reset.issued", user_id)
+        record_request_employee_audit(request, "reset.issued", user_id)
         return Response(
             {
                 "url": f"{self.config.public_url}/reset/confirm#token={token}",
@@ -231,15 +224,17 @@ class _ResetLink(_AdminView):
 
 class _RevokeUserSessions(_AdminView):
     def post(self, request: Request, user_id: str) -> Response:
+        """Revoke current Web sessions for the requested employee and record the action."""
         self.body(request, "Empty", _Empty)
         user = _other_target(request, user_id)
         state = native_state(request)
         invalidate_employee_sessions(state.alias, user.business_id, state.actor)
-        self.audit(request, "sessions.revoked", user.business_id)
+        record_request_employee_audit(request, "sessions.revoked", user.business_id)
         return Response({})
 
 
 def admin_views(config: Settings) -> dict[tuple[str, str], Callable[..., Response]]:
+    """Register the employee administration operations and their HTTP methods."""
     collection = _Employees.as_view()
     return {
         ("users", "GET"): collection,

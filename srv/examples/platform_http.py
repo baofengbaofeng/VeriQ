@@ -27,7 +27,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     path into a controlled HTTP error rather than following the redirect.
     """
 
-    def redirect_request(
+    # urllib calls this override with the complete redirect response and destination.
+    def redirect_request(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any
     ) -> None:
         """All redirects stay on the current failure path.
@@ -61,7 +62,10 @@ class Platform:
             or not parts.hostname
             or parts.username is not None
             or parts.password is not None
-            or parts.path not in {"", "/"}
+        ):
+            raise ValueError("Server must be an HTTPS origin or loopback HTTP origin")
+        if (
+            parts.path not in {"", "/"}
             or parts.query
             or parts.fragment
             or (parts.scheme == "http" and parts.hostname not in {"127.0.0.1", "localhost", "::1"})

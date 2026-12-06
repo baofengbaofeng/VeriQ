@@ -138,9 +138,8 @@ def import_requirement_document(
 
     Replaying the employee request returns the original revision, even after a newer import.
     """
-    upload = data["file"]
-    source_format, digest, fragments = _source(upload)
-    key, name = data["key"], upload["name"]
+    source_format, digest, fragments = _source(data["file"])
+    key, name = data["key"], data["file"]["name"]
     identifier = str(
         uuid5(
             NAMESPACE_URL, f"veriq:requirement:{workspace}:{employee}:{data['requestId'].lower()}"

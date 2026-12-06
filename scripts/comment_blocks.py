@@ -69,6 +69,21 @@ def normalize_block(comment: str, indent: str = "", newline: str = "\n") -> str:
     return newline.join(lines)
 
 
+def _quoted_end(text: str, index: int) -> int:
+    """Skip a quoted token without recognizing block delimiters in its body."""
+    quote = text[index]
+    index += 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+        elif text[index] == quote:
+            index += 1
+            break
+        else:
+            index += 1
+    return index
+
+
 def native_ranges(text: str, *, styles: bool = False) -> list[dict[str, Any]]:
     """Advance across quote and comment boundaries and skip comment samples inside strings.
 
@@ -109,16 +124,7 @@ def native_ranges(text: str, *, styles: bool = False) -> list[dict[str, Any]]:
             index = ending + 3
             continue
         if text[index] in {'"', "'", "`"}:
-            quote = text[index]
-            index += 1
-            while index < size:
-                if text[index] == "\\":
-                    index += 2
-                elif text[index] == quote:
-                    index += 1
-                    break
-                else:
-                    index += 1
+            index = _quoted_end(text, index)
             continue
         index += 1
     return result
@@ -240,6 +246,34 @@ def select_paths(root: Path, scopes: list[str]) -> list[Path]:
     ]
 
 
+def _check_file(
+    path: Path, name: str, spans: list[dict[str, Any]], *, fix: bool
+) -> tuple[int, int]:
+    """Report misplaced block comments or apply approved layout edits to a file."""
+    violations = changed = 0
+    with path.open(encoding="utf-8", newline="") as source:
+        text = source.read()
+    unsafe = inline_violations(text, spans)
+    for start in unsafe:
+        line = text.count("\n", 0, start) + 1
+        print(f"{name}:{line}: inline explanatory block comment requires manual placement")
+    violations += len(unsafe)
+    edits = replacements(text, spans, preserve_crlf=path.suffix == ".sql")
+    if fix and ".generated." not in path.name:
+        for start, end, replacement in sorted(edits, reverse=True):
+            text = text[:start] + replacement + text[end:]
+        if edits:
+            with path.open("w", encoding="utf-8", newline="") as source:
+                source.write(text)
+            changed += 1
+    else:
+        for start, _, _ in edits:
+            line = text.count("\n", 0, start) + 1
+            print(f"{name}:{line}: block-comment delimiters and body require separate lines")
+        violations += len(edits)
+    return violations, changed
+
+
 def main() -> None:
     """Report actual format positions and reject violations with a non-zero exit by default.
 
@@ -271,28 +305,9 @@ def main() -> None:
                 # All HTML range extraction and validation is complete here; block layout handles only languages with
                 # formal slash delimiters.
                 continue
-            with path.open(encoding="utf-8", newline="") as source:
-                text = source.read()
-            unsafe = inline_violations(text, spans)
-            for start in unsafe:
-                line = text.count("\n", 0, start) + 1
-                print(f"{name}:{line}: inline explanatory block comment requires manual placement")
-            violations += len(unsafe)
-            edits = replacements(text, spans, preserve_crlf=path.suffix == ".sql")
-            if args.fix and ".generated." not in path.name:
-                for start, end, replacement in sorted(edits, reverse=True):
-                    text = text[:start] + replacement + text[end:]
-                if edits:
-                    with path.open("w", encoding="utf-8", newline="") as source:
-                        source.write(text)
-                    changed += 1
-            else:
-                for start, _, _ in edits:
-                    line = text.count("\n", 0, start) + 1
-                    print(
-                        f"{name}:{line}: block-comment delimiters and body require separate lines"
-                    )
-                violations += len(edits)
+            failures, formatted = _check_file(path, name, spans, fix=args.fix)
+            violations += failures
+            changed += formatted
         print(
             f"Block-comment layout: {len(paths)} source files, {violations} violations, {changed} files formatted."
         )

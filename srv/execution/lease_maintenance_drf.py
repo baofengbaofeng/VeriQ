@@ -14,6 +14,7 @@ from srv.config.settings import Settings
 from srv.core.problem import Problem
 from srv.devices.native_access import require_native_device
 from srv.execution.maintenance_drf import MaintenanceRequest, authorize_native_maintenance
+from srv.execution.services.maintenance_receipts_orm import BatchRequest
 from srv.execution.services.lease_maintenance_orm import confirm_stop, reap_expired
 from srv.transport.native_control import NativeMachineAPIView, native_state
 from srv.transport.serializers import RequestSerializer
@@ -82,7 +83,11 @@ class ExpiredLeaseReap(_LeaseMaintenance):
         workspace = WorkspaceRow.objects.using(state.alias).get(business_id=workspace_id)
         return Response(
             reap_expired(
-                state.alias, state.actor, config, workspace, key, data["limit"], data["cursor"]
+                state.alias,
+                state.actor,
+                config,
+                workspace,
+                BatchRequest(key, data["limit"], data["cursor"]),
             )
         )
 

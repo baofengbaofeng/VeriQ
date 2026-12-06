@@ -27,6 +27,8 @@ class WorkspaceRow(AttributedRow):
     member_role: str
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The workspace projection uses the unique business ID as the shared member reference.
 
@@ -55,6 +57,8 @@ class WorkspaceEvidenceSourceRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Bind to the physically scoped workspace evidence source table."""
 
@@ -79,6 +83,8 @@ class MemberRow(AttributedRow):
     role: models.CharField[str, str] = models.CharField(max_length=16)
     status: models.CharField[str, str] = models.CharField(max_length=16)
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The membership uses the employee business ID to join workspace members and employee data.
 
@@ -105,6 +111,8 @@ class InvitationRow(AttributedRow):
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
     state: str
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Invitations bind to the current invitation table through the workspace business ID.
 
@@ -127,6 +135,8 @@ class ServiceAccountRow(AttributedRow):
     initiator_user_id: models.CharField[str, str] = models.CharField(max_length=36)
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Service accounts map the current workspace machine-principal table.
 
@@ -157,6 +167,8 @@ class ServiceTokenRow(AttributedRow):
     has_revoked_at: models.BooleanField[bool, bool] = models.BooleanField(default=False)
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Service tokens write to the current credential table by related account.
 

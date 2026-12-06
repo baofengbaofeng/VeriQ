@@ -94,11 +94,7 @@ def form_receipts_by_turn(
         for row in rows:
             receipts[row.turn_id].append(
                 form_receipt_dto(
-                    row.business_id,
-                    row.action,
-                    row.target_id,
-                    row.revision if row.has_revision else None,
-                    row.created_at,
+                    row,
                     capabilities[row.turn_id],
                     for_model=for_model,
                 )

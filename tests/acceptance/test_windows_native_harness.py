@@ -193,16 +193,9 @@ def _comparisons(tmp_path_factory: pytest.TempPathFactory) -> list[dict[str, Any
         json.dumps([{"expected": case[1], "actual": case[2]} for case in CASES]),
         encoding="utf-8",
     )
+    arguments = [runtime, "-NoProfile", "-NonInteractive", "-File", str(helper)]
     output = process.run_parser(
-        [
-            runtime,
-            "-NoProfile",
-            "-NonInteractive",
-            "-File",
-            str(helper),
-            str(ROOT / ".github/scripts/windows-native-user.ps1"),
-            str(source),
-        ],
+        [*arguments, str(ROOT / ".github/scripts/windows-native-user.ps1"), str(source)],
         directory,
         20,
         65536,

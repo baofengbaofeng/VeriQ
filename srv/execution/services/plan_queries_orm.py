@@ -5,17 +5,15 @@ Employee REST and MCP present the same data with different field scopes.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from django.db.models import Case, CharField, Q, QuerySet, Value, When
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, Lower
 
+from srv.execution.models import ExecutionPlanRow
 from srv.core.problem import Problem
 from srv.transport.pagination import Page
-
-if TYPE_CHECKING:
-    from srv.execution.models import ExecutionPlanRow
 
 MAX_PLAN_REVISION = 2147483646
 
@@ -40,7 +38,6 @@ def workspace_plans(alias: str, workspace_id: str) -> QuerySet[ExecutionPlanRow]
 
     A business ID must not cross the current tenant's data scope.
     """
-    from srv.execution.models import ExecutionPlanRow
 
     return ExecutionPlanRow.objects.using(alias).filter(workspace_id=workspace_id)
 

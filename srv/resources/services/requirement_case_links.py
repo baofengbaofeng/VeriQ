@@ -96,6 +96,12 @@ def list_requirement_case_links(
     total = records.count()
     start = (page.page - 1) * page.size
     links = list(records.order_by("-id")[start : start + page.size]) if start < total else []
+    return page.result(_linked_case_evidence(alias, workspace, document, links), total)
+
+
+def _linked_case_evidence(
+    alias: str, workspace: str, document: dict[str, Any], links: list[RequirementCaseLinkRow]
+) -> list[dict[str, Any]]:
     versions = (
         ResourceVersionRow.objects.using(alias)
         .filter(
@@ -117,7 +123,7 @@ def list_requirement_case_links(
         if result := manual.get(version_id):
             projected["manualEvidence"] = result
         items.append(projected)
-    return page.result(items, total)
+    return items
 
 
 def requirement_case_target(

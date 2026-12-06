@@ -16,7 +16,7 @@ import re
 import subprocess
 import sys
 import tokenize
-from typing import Any, Literal, NamedTuple, NotRequired, TypedDict
+from typing import Any, Literal, NamedTuple, NotRequired
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # Release entry points and acceptance both allow loading modules by file path, so register the script directory before
@@ -54,18 +54,13 @@ class _CommentBlock(NamedTuple):
     is_line: bool
 
 
-class _CommentRange(TypedDict):
+class _CommentRange(comment_syntax.CommentTextRange):
     """
     Record raw code point positions and line numbers from the TypeScript bridge.
 
     Only syntax-confirmed fixed tool markers carry a known code role.
     """
 
-    offsetCodePoint: int
-    limitCodePoint: int
-    start: int
-    end: int
-    text: str
     codeDirective: NotRequired[Literal["vite-ignore"]]
 
 
@@ -390,6 +385,49 @@ def _file_counts(
     return comments, len(code), checks
 
 
+def _javascript_ranges(root: Path, selected: list[str]) -> dict[str, Sequence[_SourceCommentRange]]:
+    """Query the JavaScript parser only for source files it owns."""
+    js = [name for name in selected if Path(name).suffix in source_inventory.TYPESCRIPT_EXTENSIONS]
+    ranges: dict[str, Sequence[_SourceCommentRange]] = (
+        json.loads(
+            subprocess.check_output(
+                ["node", "scripts/comment_ranges.mjs"],
+                cwd=root,
+                input=json.dumps(js),
+                text=True,
+            )
+        )
+        if js
+        else {}
+    )
+    return ranges
+
+
+def _count_files(
+    root: Path,
+    selected: list[str],
+    ranges: dict[str, Sequence[_SourceCommentRange]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Count code and comment lines and report invalid first lines per file."""
+    rows: list[dict[str, Any]] = []
+    violations: list[dict[str, Any]] = []
+    for name in selected:
+        text = _read_source(root, name, ranges)
+        comments, code, checks = _file_counts(name, text, ranges)
+        for start, first in checks:
+            if not 40 <= len(first) <= 120:
+                reason = "English comment first line must contain 40 to 120 characters"
+            elif re.search(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]", first):
+                reason = "English comment first line must not contain non-English scripts"
+            elif not re.search(r"[A-Za-z]", first):
+                reason = "English comment first line must contain English text"
+            else:
+                continue
+            violations.append({"path": name, "line": start, "reason": reason})
+        rows.append({"path": name, "commentLines": comments, "codeLines": code})
+    return rows, violations
+
+
 def audit(root: Path) -> dict[str, Any]:
     """Audit Git-recorded and non-ignored source, counting comments and code sharing a line separately.
 
@@ -416,35 +454,8 @@ def audit(root: Path) -> dict[str, Any]:
     selected = sorted(
         entry["path"].as_posix() for entry in entries if entry["unsupportedReason"] is None
     )
-    js = [name for name in selected if Path(name).suffix in source_inventory.TYPESCRIPT_EXTENSIONS]
-    ranges: dict[str, Sequence[_SourceCommentRange]] = (
-        json.loads(
-            subprocess.check_output(
-                ["node", "scripts/comment_ranges.mjs"],
-                cwd=root,
-                input=json.dumps(js),
-                text=True,
-            )
-        )
-        if js
-        else {}
-    )
-    rows: list[dict[str, Any]] = []
-    violations: list[dict[str, Any]] = []
-    for name in selected:
-        text = _read_source(root, name, ranges)
-        comments, code, checks = _file_counts(name, text, ranges)
-        for start, first in checks:
-            if not 40 <= len(first) <= 120:
-                reason = "English comment first line must contain 40 to 120 characters"
-            elif re.search(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]", first):
-                reason = "English comment first line must not contain non-English scripts"
-            elif not re.search(r"[A-Za-z]", first):
-                reason = "English comment first line must contain English text"
-            else:
-                continue
-            violations.append({"path": name, "line": start, "reason": reason})
-        rows.append({"path": name, "commentLines": comments, "codeLines": code})
+    ranges = _javascript_ranges(root, selected)
+    rows, violations = _count_files(root, selected, ranges)
     comment_count, code_count = (
         sum(row["commentLines"] for row in rows),
         sum(row["codeLines"] for row in rows),

@@ -61,6 +61,17 @@ def _invitations(
     }
 
 
+def _invitation_status(invitation: InvitationRow, current: datetime, unavailable: bool) -> str:
+    """Preserve the priority of revocation, acceptance and expiry over current membership availability."""
+    if invitation.revoked:
+        return "REVOKED"
+    if invitation.consumed:
+        return "ACCEPTED"
+    if invitation.expires_at <= current:
+        return "EXPIRED"
+    return "UNAVAILABLE" if unavailable else "PENDING"
+
+
 def _items(
     rows: Sequence[NotificationRow], current: datetime, request: Request
 ) -> list[dict[str, Any]]:
@@ -98,30 +109,19 @@ def _items(
         key = (workspace.business_id, event.subject_id)
         if event.kind == "WORKSPACE_INVITED":
             invitation = invitations[key]
-            if invitation.revoked:
-                status = "REVOKED"
-            elif invitation.consumed:
-                status = "ACCEPTED"
-            elif invitation.expires_at <= current:
-                status = "EXPIRED"
-            else:
-                status = (
-                    "UNAVAILABLE"
-                    if workspace.archived or workspace.business_id in memberships
-                    else "PENDING"
-                )
             item.update(
                 invitationId=invitation.business_id,
                 actorName=event.payload["actorName"],
                 invitationRole=invitation.role,
-                invitationStatus=status,
+                invitationStatus=_invitation_status(
+                    invitation, current, workspace.archived or workspace.business_id in memberships
+                ),
             )
         elif event.kind == "AGENT_REPLY":
-            conversation = turns[key]
             item.update(
-                sessionId=conversation.business_id,
+                sessionId=turns[key].business_id,
                 turnId=event.subject_id,
-                sessionTitle=conversation.title,
+                sessionTitle=turns[key].title,
                 preview=event.payload["preview"],
             )
         else:
@@ -194,6 +194,30 @@ class _InboxView(NativeAPIView):
     signing_key = ""
 
 
+def _search_notices(
+    query: QuerySet[NotificationRow], employee: str, term: str
+) -> QuerySet[NotificationRow]:
+    """Search only the already authorized rows and the current employee's own Agent session titles."""
+    title = (
+        AgentTurnRow.objects.using(query.db)
+        .filter(
+            business_id=OuterRef("event__subject_id"),
+            session__user_id=employee,
+            session__workspace_id=OuterRef("event__workspace_id"),
+        )
+        .values("session__title")[:1]
+    )
+    return query.alias(
+        folded_name=Lower("event__workspace__name"),
+        folded_kind=Lower("event__kind"),
+        folded_title=Lower(Subquery(title)),
+    ).filter(
+        Q(folded_name__contains=term)
+        | Q(folded_kind__contains=term)
+        | (Q(event__kind="AGENT_REPLY") & Q(folded_title__contains=term))
+    )
+
+
 class InboxCollection(_InboxView):
     """Provide the current employee's visible notification page, unread total.
 
@@ -225,25 +249,7 @@ class InboxCollection(_InboxView):
         unread_notices = scoped.filter(has_read_at=False)
         query = unread_notices if unread else scoped
         if page.q:
-            title = (
-                AgentTurnRow.objects.using(state.alias)
-                .filter(
-                    business_id=OuterRef("event__subject_id"),
-                    session__user_id=employee,
-                    session__workspace_id=OuterRef("event__workspace_id"),
-                )
-                .values("session__title")[:1]
-            )
-            term = page.q.lower()
-            query = query.alias(
-                folded_name=Lower("event__workspace__name"),
-                folded_kind=Lower("event__kind"),
-                folded_title=Lower(Subquery(title)),
-            ).filter(
-                Q(folded_name__contains=term)
-                | Q(folded_kind__contains=term)
-                | (Q(event__kind="AGENT_REPLY") & Q(folded_title__contains=term))
-            )
+            query = _search_notices(query, employee, page.q.lower())
         total = query.count()
         offset = (page.page - 1) * page.size
         rows = (

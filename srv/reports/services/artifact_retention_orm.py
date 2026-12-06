@@ -62,14 +62,7 @@ class _Retention:
                 has_deleted_at=True,
             )
         else:
-            queue_native_artifact_deletion(
-                self.alias,
-                self.workspace,
-                row.sha256,
-                row.storage_backend,
-                row.storage_incarnation if row.has_storage_incarnation else None,
-                self.actor,
-            )
+            queue_native_artifact_deletion(self.alias, row, self.actor)
         self.scoped(ArtifactRow).filter(pk=row.pk).update(**fields)
 
     def offline_uploads(self, digest: str) -> QuerySet[OfflineImportUploadRow]:
@@ -140,14 +133,7 @@ class _Retention:
                     continue
                 self.retire(artifact)
             else:
-                queue_native_artifact_deletion(
-                    self.alias,
-                    self.workspace,
-                    publication.sha256,
-                    publication.storage_backend,
-                    publication.business_id,
-                    self.actor,
-                )
+                queue_native_artifact_deletion(self.alias, publication, self.actor)
 
     def _offline_pins(self, digest: str) -> bool:
         return (
@@ -216,6 +202,52 @@ class _Retention:
             self.retire(artifact)
         return count
 
+    def online_page(
+        self, settings: Settings, limit: int, cursor: str
+    ) -> tuple[list[AttemptUploadRow], int]:
+        """Find terminal attempts eligible for retention and expire this page of raw uploads."""
+        attempts = self.scoped(AttemptRow).filter(
+            phase="FINISHED",
+            has_finished_at=True,
+            finished_at_value__lt=self.clock
+            - timedelta(
+                days=min(
+                    settings.artifact_retention_days, settings.artifact_success_retention_days
+                ),
+            ),
+            job_id__in=self.scoped(JobRow).filter(kind="TEST").values("business_id"),
+        )
+        online = list(
+            self.scoped(AttemptUploadRow)
+            .filter(
+                attempt_id__in=attempts.values("business_id"),
+                business_id__gt=cursor,
+            )
+            .defer("content")
+            .order_by("business_id")[: limit + 1]
+        )
+        history = {
+            row.business_id: row
+            for row in attempts.filter(
+                business_id__in=[upload.attempt_id for upload in online[:limit]]
+            )
+        }
+        count = 0
+        for upload in online[:limit]:
+            attempt = history[upload.attempt_id]
+            days = (
+                settings.artifact_success_retention_days
+                if attempt.outcome == "PASSED"
+                else settings.artifact_retention_days
+            )
+            if (
+                attempt.finished_at is not None
+                and attempt.finished_at < self.clock - timedelta(days=days)
+                and upload.metadata_json["kind"] in RAW_KINDS
+            ):
+                count += self.expire_online(upload)
+        return online, count
+
     def expire_offline(self, limit: int, after: str) -> tuple[int, str, bool]:
         """Mark expired uploads within this batch's remaining budget.
 
@@ -256,6 +288,8 @@ class _Retention:
         return len(completed), completed[-1].business_id if completed else after, len(rows) > limit
 
 
+# The shared lifecycle dispatcher supplies installation scope and the independent batch cursor.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def expire_artifacts(
     alias: str, actor: str, settings: Settings, workspace: str, limit: int, cursor: str
 ) -> tuple[int, bool, str | None]:
@@ -267,44 +301,9 @@ def expire_artifacts(
     retained = _Retention(alias, actor, workspace, clock)
     retained.recover_publications(limit)
     offline_cursor = cursor[8:] if cursor.startswith("offline:") else None
-    online = []
-    attempts = retained.scoped(AttemptRow).filter(
-        phase="FINISHED",
-        has_finished_at=True,
-        finished_at_value__lt=clock
-        - timedelta(
-            days=min(settings.artifact_retention_days, settings.artifact_success_retention_days),
-        ),
-        job_id__in=retained.scoped(JobRow).filter(kind="TEST").values("business_id"),
+    online, count = (
+        retained.online_page(settings, limit, cursor) if offline_cursor is None else ([], 0)
     )
-    if offline_cursor is None:
-        online = list(
-            retained.scoped(AttemptUploadRow)
-            .filter(
-                attempt_id__in=attempts.values("business_id"),
-                business_id__gt=cursor,
-            )
-            .defer("content")
-            .order_by("business_id")[: limit + 1]
-        )
-    history = {
-        row.business_id: row
-        for row in attempts.filter(business_id__in=[upload.attempt_id for upload in online[:limit]])
-    }
-    count = 0
-    for upload in online[:limit]:
-        attempt = history[upload.attempt_id]
-        days = (
-            settings.artifact_success_retention_days
-            if attempt.outcome == "PASSED"
-            else settings.artifact_retention_days
-        )
-        if (
-            attempt.finished_at is not None
-            and attempt.finished_at < clock - timedelta(days=days)
-            and upload.metadata_json["kind"] in RAW_KINDS
-        ):
-            count += retained.expire_online(upload)
     if len(online) > limit:
         return count, True, online[limit - 1].business_id
     offline_count, last, more = retained.expire_offline(limit - len(online), offline_cursor or "")

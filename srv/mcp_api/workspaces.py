@@ -6,6 +6,7 @@ Callers can obtain the workspace IDs needed for later tool requests.
 from srv.core.validation import api_document
 from srv.mcp_api.operations import JsonObject, OrmReadOperation
 from srv.transport.pagination import Page
+from srv.workspaces.services.access_orm import search_workspaces, visible_workspaces, workspace_page
 
 
 def _list(alias: str, employee_id: str, args: JsonObject) -> JsonObject:
@@ -14,11 +15,6 @@ def _list(alias: str, employee_id: str, args: JsonObject) -> JsonObject:
     Paging uses the same page, search, and archive conditions; the employee ID comes from the
     verified identity.
     """
-    from srv.workspaces.services.access_orm import (
-        search_workspaces,
-        visible_workspaces,
-        workspace_page,
-    )
 
     page = Page(args.get("page", 1), args.get("size", 25), args.get("q", "").strip())
     query = visible_workspaces(alias, employee_id)

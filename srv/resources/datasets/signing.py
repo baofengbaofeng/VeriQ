@@ -9,9 +9,10 @@ import hmac
 import os
 from collections.abc import Sequence
 from typing import Any
-from urllib.parse import quote_from_bytes, quote, urlencode
+from urllib.parse import quote, quote_from_bytes, urlencode
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
 from srv.resources.datasets.policy import unavailable
 
 
@@ -82,14 +83,14 @@ def auth_header(
     """
     if auth["kind"] == "BASIC":
         if not isinstance(secret, dict) or any(
-            type(secret.get(k)) is not str for k in ("username", "password")
+            not isinstance(secret.get(k), str) for k in ("username", "password")
         ):
             raise unavailable()
         if ":" in secret["username"]:
             raise unavailable()
         token = (secret["username"] + ":" + secret["password"]).encode()
         return "Authorization", "Basic " + base64.b64encode(token).decode()
-    if type(secret) is not str or not secret:
+    if not isinstance(secret, str) or not secret:
         raise unavailable()
     if auth["kind"] in {"BEARER", "API_KEY"}:
         if not all(33 <= ord(c) <= 126 for c in secret):

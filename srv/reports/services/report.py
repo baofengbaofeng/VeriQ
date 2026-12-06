@@ -236,13 +236,13 @@ def project_offline_history(
 
 def project_online_history(
     rows: list[dict[str, Any]],
-    secrets: set[str],
-    available: bool,
+    redaction: tuple[set[str], bool],
     after: int,
     limit: int = 100,
     byte_budget: int = 1024 * 1024,
 ) -> dict[str, Any]:
     """Ordinary queries and report streams share event redaction, byte limits, and resume positions."""
+    secrets, available = redaction
     items: list[dict[str, Any]] = []
     total_bytes = 0
     for e in rows[:limit]:

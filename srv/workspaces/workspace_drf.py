@@ -409,6 +409,32 @@ class WorkspacePolicy(NativeAPIView):
         return Response(updated.payload())
 
 
+def _search_workspace_members(members: QuerySet[MemberRow], query: str) -> QuerySet[MemberRow]:
+    labels = {
+        "OWNER": "所有者 Owner",
+        "ADMIN": "管理员 Administrator",
+        "EDITOR": "编辑者 Editor",
+        "EXECUTOR": "执行者 Executor",
+        "VIEWER": "查看者 Viewer",
+    }
+    role_label = Case(
+        *(When(role=role, then=Value(label)) for role, label in labels.items()),
+        output_field=CharField(),
+    )
+    term = query.lower()
+    return members.alias(
+        folded_email=Lower(Cast("user__email", CharField())),
+        folded_name=Lower(Cast("user__display_name", CharField())),
+        folded_role=Lower(Cast("role", CharField())),
+        folded_label=Lower(Cast(role_label, CharField())),
+    ).filter(
+        Q(folded_email__contains=term)
+        | Q(folded_name__contains=term)
+        | Q(folded_role__contains=term)
+        | Q(folded_label__contains=term)
+    )
+
+
 class WorkspaceMembers(NativeAPIView):
     """The workspace member directory reads public member fields under current view authorization.
 
@@ -437,29 +463,7 @@ class WorkspaceMembers(NativeAPIView):
         if (disabled := boolean_filter(args, "userDisabled")) is not None:
             members = members.filter(user__disabled=disabled)
         if page.q:
-            labels = {
-                "OWNER": "所有者 Owner",
-                "ADMIN": "管理员 Administrator",
-                "EDITOR": "编辑者 Editor",
-                "EXECUTOR": "执行者 Executor",
-                "VIEWER": "查看者 Viewer",
-            }
-            role_label = Case(
-                *(When(role=role, then=Value(label)) for role, label in labels.items()),
-                output_field=CharField(),
-            )
-            term = page.q.lower()
-            members = members.alias(
-                folded_email=Lower(Cast("user__email", CharField())),
-                folded_name=Lower(Cast("user__display_name", CharField())),
-                folded_role=Lower(Cast("role", CharField())),
-                folded_label=Lower(Cast(role_label, CharField())),
-            ).filter(
-                Q(folded_email__contains=term)
-                | Q(folded_name__contains=term)
-                | Q(folded_role__contains=term)
-                | Q(folded_label__contains=term)
-            )
+            members = _search_workspace_members(members, page.q)
         by_email = members.select_related("user").order_by("user__email", "user_id")
         total = by_email.count()
         offset = (page.page - 1) * page.size
@@ -681,7 +685,8 @@ class WorkspaceInvitations(NativeAPIView):
                         "VeriQ Workspace invitation",
                         "Accept your Workspace invitation: " + url,
                     )
-                except Exception:
+                # A delivery adapter can fail after commit. Keep its private diagnostic out of this response.
+                except Exception:  # pylint: disable=broad-exception-caught
                     result["delivery"] = "FAILED"
                 else:
                     result["delivery"] = "SENT"

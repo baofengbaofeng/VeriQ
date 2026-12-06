@@ -62,10 +62,13 @@ async def rekey(
     alias = orm_alias(db.settings)
     # The standalone CLI initializes the app only when a command first needs the database, so model imports must come
     # after installation alias registration.
+    # pylint: disable=import-outside-toplevel
     from srv.ai.models import AiProviderRow
     from srv.credentials.models import CredentialVersionRow
     from srv.credentials.service import EVIDENCE_CONNECTION_PURPOSE, configured_keyring
     from srv.quality.models import EvidenceConnectionRow
+
+    # pylint: enable=import-outside-toplevel
 
     editor = audit_actor()
     active_key = settings.master_key_id.encode()

@@ -21,6 +21,8 @@ class TableQueryContextRow(AttributedRow):
     byte_count: models.BigIntegerField[int, int] = models.BigIntegerField()
     expires_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """Query contexts associate with temporary data rows by unique business ID; quotas.
 
@@ -42,6 +44,8 @@ class TableQueryValueRow(AttributedRow):
     value = models.JSONField()
     search_text: models.TextField[str, str] = models.TextField()
 
+    # Django reads this class as declarative metadata.
+    # pylint: disable-next=too-few-public-methods
     class Meta(AttributedRow.Meta):
         """The temporary row physical table uses the context business ID join and position field; counting.
 

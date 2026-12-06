@@ -4,6 +4,7 @@ The reply is validated against current authorization and the public contract, an
 after confirming the whole result is storable.
 """
 
+from dataclasses import dataclass
 from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -13,6 +14,7 @@ from srv.accounts.models import EmployeeRow
 from srv.agent.models import AgentHistoryTurnRow
 from srv.agent.services.agent_capabilities import workspace_form_payload, workspace_form_rule
 from srv.agent.services.agent_context import UUID_IN_TEXT
+from srv.agent.services.agent_domains import ROUTING_SOURCE
 from srv.agent.services.agent_proposals_orm import (
     lifecycle_proposal,
     load_run,
@@ -45,16 +47,8 @@ def turn_data(row: AgentHistoryTurnRow) -> dict[str, Any]:
 
     Optional fields that were not actually recorded are omitted according to presence flags.
     """
-    from srv.agent.services.agent_domains import ROUTING_SOURCE
-
     return turn_payload(
-        row.business_id,
-        row.text,
-        row.status,
-        row.created_at,
-        proposal=row.proposal,
-        receipt=row.receipt,
-        delegation_mode=row.delegation_mode if row.has_delegation_mode else None,
+        row,
         reply=row.reply,
         errorCode=row.error_code if row.has_error_code else None,
         providerId=row.provider_id if row.has_provider_id else None,
@@ -82,6 +76,31 @@ def native_workspace_form(
     return workspace_form_payload(workspace.business_id, capability)
 
 
+@dataclass(frozen=True)
+class ReplyTarget:
+    """The authorized employee, workspace and private turn receiving a model reply."""
+
+    alias: str
+    settings: Settings
+    workspace: WorkspaceRow
+    employee: EmployeeRow
+    turn: AgentHistoryTurnRow
+
+
+@dataclass(frozen=True)
+class StreamReply:
+    """The complete reply validated before assigning any of its fields to the turn."""
+
+    text: object
+    proposal: dict[str, Any] | None
+    related_run_id: str | None
+    steps: list[dict[str, Any]] | None
+    thinking: str | None
+    capability: str | None
+
+
+# Existing stream recipients call this entry point with each field of the turn projection.
+# pylint: disable-next=too-many-arguments,too-many-positional-arguments
 def accept_stream(
     _alias: str,
     _settings: Settings,
@@ -99,14 +118,28 @@ def accept_stream(
 
     A contract rejection leaves no partial reply, proposal, report ID, or tool step.
     """
+    apply_stream(
+        ReplyTarget(_alias, _settings, workspace, employee, turn),
+        StreamReply(reply_text, proposal, related_run_id, steps, thinking, capability),
+    )
+
+
+def apply_stream(target: ReplyTarget, result: StreamReply) -> None:
+    """Commit a complete and authorized projection to the in-memory turn."""
+    reply_text = result.text
     if not isinstance(reply_text, str) or not reply_text.strip():
         raise Problem(422, "AGENT_OUTPUT_INVALID", "Conversation reply is empty")
-    form = native_workspace_form(workspace, employee, capability) if capability else None
+    turn = target.turn
+    form = (
+        native_workspace_form(target.workspace, target.employee, result.capability)
+        if result.capability
+        else None
+    )
     fields = {
-        "proposal": proposal,
-        "relatedRunId": related_run_id,
-        "steps": steps,
-        "thinking": thinking,
+        "proposal": result.proposal,
+        "relatedRunId": result.related_run_id,
+        "steps": result.steps,
+        "thinking": result.thinking,
         "workspaceForm": form,
     }
     payload = {
@@ -117,14 +150,14 @@ def accept_stream(
     }
     canonical_bytes(payload)
     validate_api("AgentTurnDTO", payload)
-    turn.reasoning_summary = thinking
-    turn.steps = steps
-    turn.workspace_capability = capability or ""
-    turn.has_workspace_capability = capability is not None
+    turn.reasoning_summary = result.thinking
+    turn.steps = result.steps
+    turn.workspace_capability = result.capability or ""
+    turn.has_workspace_capability = result.capability is not None
     turn.reply = reply_text
-    turn.proposal = proposal
-    turn.related_run_id = related_run_id or ""
-    turn.has_related_run_id = related_run_id is not None
+    turn.proposal = result.proposal
+    turn.related_run_id = result.related_run_id or ""
+    turn.has_related_run_id = result.related_run_id is not None
 
 
 def _run_reply(
@@ -181,11 +214,7 @@ def _requested_report(
 
 
 def accept_reply(
-    alias: str,
-    settings: Settings,
-    workspace: WorkspaceRow,
-    employee: EmployeeRow,
-    turn: AgentHistoryTurnRow,
+    target: ReplyTarget,
     output: dict[str, Any],
     context: dict[str, Any],
     thinking: str | None,
@@ -194,6 +223,7 @@ def accept_reply(
 
     The existing turn is not modified until all fields pass the contract under current authorization.
     """
+    turn = target.turn
     canonical_bytes(output)
     Draft202012Validator(agent_response_schema(), format_checker=FormatChecker()).validate(output)
     if not output["reply"].strip():
@@ -207,7 +237,9 @@ def accept_reply(
     wants_report = not launching and asks_for_report(turn.text)
     reply = output["reply"]
     if wants_report:
-        reply, related = _requested_report(alias, workspace, employee, turn.text, available)
+        reply, related = _requested_report(
+            target.alias, target.workspace, target.employee, turn.text, available
+        )
     else:
         related = output.get("relatedRunId")
         if related is not None and related not in available:
@@ -217,36 +249,38 @@ def accept_reply(
                 "The selected Run is outside this conversation context",
             )
         if related and candidate is None:
-            reply = _run_reply(alias, workspace, employee, [related])
+            reply = _run_reply(target.alias, target.workspace, target.employee, [related])
     proposal = None
     if candidate and (not wants_report or related):
-        if kind == RESOURCE_ACTION:
-            proposal = resource_draft_proposal(alias, workspace, employee, candidate, context)
-        elif kind == RESOURCE_BATCH_ACTION:
-            proposal = resource_batch_proposal(alias, workspace, employee, candidate, context)
-        elif kind in RESOURCE_LIFECYCLE_ACTIONS:
-            proposal = lifecycle_proposal(alias, settings, workspace, employee, candidate, context)
-        elif kind in RUN_ACTIONS:
-            proposal = run_operation_proposal(alias, workspace, employee, candidate, context)
-        else:
-            try:
-                proposal = plan_proposal(alias, workspace, employee, candidate, context)
-            except Problem as problem:
-                if problem.code != "AGENT_NO_MATCHING_CASE":
-                    raise
-                if not wants_report:
-                    reply = problem.message
+        try:
+            proposal = _prepare_proposal(target, candidate, context)
+        except Problem as problem:
+            if problem.code != "AGENT_NO_MATCHING_CASE" or kind in (
+                {RESOURCE_ACTION, RESOURCE_BATCH_ACTION} | RESOURCE_LIFECYCLE_ACTIONS | RUN_ACTIONS
+            ):
+                raise
+            if not wants_report:
+                reply = problem.message
     form = output.get("workspaceForm")
-    accept_stream(
-        alias,
-        settings,
-        workspace,
-        employee,
-        turn,
-        reply,
-        proposal,
-        related,
-        None,
-        thinking,
-        form["capability"] if form else None,
+    apply_stream(
+        target,
+        StreamReply(reply, proposal, related, None, thinking, form["capability"] if form else None),
     )
+
+
+def _prepare_proposal(
+    target: ReplyTarget, candidate: dict[str, Any], context: dict[str, Any]
+) -> dict[str, Any]:
+    kind = candidate["type"]
+    args = target.alias, target.workspace, target.employee
+    if kind == RESOURCE_ACTION:
+        return resource_draft_proposal(*args, candidate, context)
+    if kind == RESOURCE_BATCH_ACTION:
+        return resource_batch_proposal(*args, candidate, context)
+    if kind in RESOURCE_LIFECYCLE_ACTIONS:
+        return lifecycle_proposal(
+            target.alias, target.settings, target.workspace, target.employee, candidate, context
+        )
+    if kind in RUN_ACTIONS:
+        return run_operation_proposal(*args, candidate, context)
+    return plan_proposal(*args, candidate, context)

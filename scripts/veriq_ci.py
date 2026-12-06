@@ -32,6 +32,8 @@ class NoRedirect(HTTPRedirectHandler):
     that exits non-zero without carrying credentials to a new location.
     """
 
+    # urllib dispatches this callback with six positional arguments.
+    # pylint: disable-next=too-many-arguments,too-many-positional-arguments
     def redirect_request(
         self,
         req: Request,
@@ -194,7 +196,8 @@ class Client:
                 with self.opener.open(request, timeout=timeout) as response:
                     data = response.read(4 * 1024 * 1024 + 1)
                 completed.put((data, None))
-            except Exception as error:
+            # Propagate any worker failure to the caller through the same bounded result queue.
+            except Exception as error:  # pylint: disable=broad-exception-caught
                 completed.put((None, error))
 
         Thread(target=receive, daemon=True).start()

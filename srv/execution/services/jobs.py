@@ -25,15 +25,20 @@ from srv.core.token_digest import digest
 from srv.devices.models import RuntimeBindingRow, RuntimeRow
 from srv.execution.models import AttemptRow, CaseExecutionRow, ClaimReceiptRow, JobRow, RunRow
 from srv.execution.services.attempt_access_orm import require_native_requester
-from srv.execution.services.candidate_sources_orm import CandidateSources
+from srv.execution.services.candidate_sources_orm import CandidateSources, FROZEN_JOB_FIELDS
 from srv.execution.services.capacity_orm import (
     available_pools,
     reservations_match,
     reserve_capacity,
 )
 from srv.execution.services.compilation_provenance import validation_origin_matches
-from srv.execution.services.revalidation_orm import revalidate_bundle
+from srv.execution.services.revalidation_orm import (
+    RevalidationRequest,
+    ValidatedBundle,
+    revalidate_bundle,
+)
 from srv.execution.services.settlement_orm import (
+    LeaseSettlement,
     aggregate_run,
     expire_lease,
     has_execution_record,
@@ -108,6 +113,8 @@ class DeviceClaim:
         }
 
     def _candidates(self, current: datetime) -> Iterator[JobRow]:
+        # Django resolves RuntimeBindingRow.runtime to a RuntimeRow at instance access.
+        # pylint: disable=no-member
         runtime = self.runtime
         query = (
             JobRow.objects.using(self.alias)
@@ -225,15 +232,19 @@ class DeviceClaim:
     ) -> bool:
         original = job.snapshot_hash, job.manifest_hash, job.required_capabilities
         upgraded = sources.upgrade_queued(job)
-        result = self._prepare_dependency(sources, job, run, upgraded, compatible, http_compatible)
+        if (upgraded and not compatible) or (
+            job.required_capabilities.get("httpDatasets") and not http_compatible
+        ):
+            self._wait_for(job, "NO_CAPABILITY")
+            result = False
+        else:
+            result = self._prepare_dependency(sources, job, run)
         if original != (job.snapshot_hash, job.manifest_hash, job.required_capabilities):
             job.updated_by = self.actor
             job.save(
                 using=self.alias,
                 update_fields=[
-                    "snapshot_hash",
-                    "manifest_hash",
-                    "required_capabilities",
+                    *FROZEN_JOB_FIELDS,
                     "updated_by",
                 ],
             )
@@ -244,15 +255,7 @@ class DeviceClaim:
         sources: CandidateSources,
         job: JobRow,
         run: RunRow | None,
-        upgraded: bool,
-        compatible: bool,
-        http_compatible: bool,
     ) -> bool:
-        if (upgraded and not compatible) or (
-            job.required_capabilities.get("httpDatasets") and not http_compatible
-        ):
-            self._wait_for(job, "NO_CAPABILITY")
-            return False
         dependency = pending_validation(job)
         if dependency is None:
             return True
@@ -282,17 +285,14 @@ class DeviceClaim:
             bundle = sources.frozen(receipt.compiled_bundle_sha256, "CompiledAssetBundle")
             validation, _ = revalidate_bundle(
                 sources,
-                self.database,
-                dependency_job,
-                source,
-                bundle,
-                receipt,
-                initiator=job.initiator_user_id,
-                token_id=job.requester_service_token_id
-                if job.has_requester_service_token_id
-                else None,
-                plan_id=run.plan_id if run is not None and run.has_plan_id else None,
-                after_commit=self.after_commit,
+                RevalidationRequest(
+                    self.database,
+                    job.initiator_user_id,
+                    job.requester_service_token_id if job.has_requester_service_token_id else None,
+                    run.plan_id if run is not None and run.has_plan_id else None,
+                    self.after_commit,
+                ),
+                ValidatedBundle(dependency_job, source, bundle, receipt),
             )
             job.required_capabilities = {
                 **job.required_capabilities,
@@ -312,7 +312,10 @@ class DeviceClaim:
     def _close_expired(self, job: JobRow, attempt: AttemptRow, current: datetime) -> None:
         if unactivated_lease(job, attempt):
             if not expire_lease(
-                self.alias, self.actor, self.settings, self.workspace, job, attempt, current
+                LeaseSettlement(self.alias, self.actor, self.settings, self.workspace),
+                job,
+                attempt,
+                current,
             ):
                 raise Problem(
                     409, "CAPACITY_INCONSISTENT", "Claim reservations require reconciliation"
@@ -498,6 +501,40 @@ class DeviceClaim:
             ).update(state="RUNNING", updated_by=self.actor)
         return self._response(job, attempt, secret, current)
 
+    def _prepare_claimable(
+        self, sources: CandidateSources, job: JobRow, run: RunRow | None, reported: dict[str, Any]
+    ) -> bool:
+        if (
+            job.has_origin_attempt_id
+            and not AttemptRow.objects.using(self.alias)
+            .filter(
+                workspace_id=job.workspace_id,
+                business_id=job.origin_attempt_id,
+                capacity_state="RELEASED",
+            )
+            .exists()
+        ):
+            self._wait_for(job, "QUARANTINED")
+            return False
+        try:
+            # Each frozen upgrade uses an independent savepoint; when the source is
+            # permanently inconsistent this item closes and later candidates can still try to
+            # obtain capacity.
+            with transaction.atomic(using=self.alias):
+                return self._prepare(
+                    sources,
+                    job,
+                    run,
+                    reported.get("connectedDatasets") == "2.0",
+                    reported.get("httpDatasets") == "1.0",
+                )
+        except Problem as error:
+            if error.code not in _INTEGRITY_ERRORS:
+                raise
+            job = sources.job(job.business_id)
+            self._fail_candidate(sources, job, run, invalid_source=True)
+            return False
+
     def _dispatch(
         self,
         sources: CandidateSources,
@@ -505,18 +542,17 @@ class DeviceClaim:
         current: datetime,
         reported: dict[str, Any],
     ) -> dict[str, Any] | None:
+        # Django resolves RuntimeBindingRow.runtime to a RuntimeRow at instance access.
+        # pylint: disable=no-member
         runtime = self.runtime
-        capabilities = runtime.capabilities
-        compatible = reported.get("connectedDatasets") == "2.0"
-        http_compatible = reported.get("httpDatasets") == "1.0"
         last_verified_employee: str | None = None
         for job in self._candidates(current):
             required = job.required_capabilities
             if required.get("runtimeIds") and runtime.business_id not in required["runtimeIds"]:
                 continue
-            if (required.get("connectedDatasets") and not compatible) or (
-                required.get("httpDatasets") and not http_compatible
-            ):
+            if (
+                required.get("connectedDatasets") and reported.get("connectedDatasets") != "2.0"
+            ) or (required.get("httpDatasets") and reported.get("httpDatasets") != "1.0"):
                 self._wait_for(job, "NO_CAPABILITY")
                 continue
             run = sources.run(job)
@@ -535,34 +571,10 @@ class DeviceClaim:
                 except Problem:
                     continue
                 last_verified_employee = employee
-            if (
-                job.has_origin_attempt_id
-                and not AttemptRow.objects.using(self.alias)
-                .filter(
-                    workspace_id=job.workspace_id,
-                    business_id=job.origin_attempt_id,
-                    capacity_state="RELEASED",
-                )
-                .exists()
-            ):
-                self._wait_for(job, "QUARANTINED")
-                continue
-            try:
-                # Each frozen upgrade uses an independent savepoint; when the source is
-                # permanently inconsistent this item closes and later candidates can still try to
-                # obtain capacity.
-                with transaction.atomic(using=self.alias):
-                    ready = self._prepare(sources, job, run, compatible, http_compatible)
-            except Problem as error:
-                if error.code not in _INTEGRITY_ERRORS:
-                    raise
-                job = sources.job(job.business_id)
-                self._fail_candidate(sources, job, run, invalid_source=True)
-                continue
-            if not ready:
+            if not self._prepare_claimable(sources, job, run, reported):
                 continue
             browser = job.required_capabilities.get("browser")
-            if browser and browser not in capabilities["browsers"]:
+            if browser and browser not in runtime.capabilities["browsers"]:
                 continue
             claimed = self._new_attempt(job, run, receipt, current)
             if claimed is not None:
@@ -579,6 +591,8 @@ class DeviceClaim:
             "clientRequestId": str(UUID(request["clientRequestId"])),
             "runnerId": str(UUID(request["runnerId"])),
         }
+        # Django resolves RuntimeBindingRow.runtime to a RuntimeRow at instance access.
+        # pylint: disable=no-member
         runtime = self.runtime
         if request["runnerId"] != runtime.business_id:
             raise Problem(403, "DEVICE_MISMATCH", "Claim must use the authenticated Runtime")

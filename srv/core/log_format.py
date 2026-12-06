@@ -65,6 +65,17 @@ def _escape(character: str) -> str:
     return "\ufffd" if 0xD800 <= code <= 0xDFFF else character
 
 
+def _finite_float(value: float) -> str:
+    """Format finite JSON numbers consistently with the shared script renderer."""
+    if value == 0:
+        return "0"
+    significand, _, exponent = repr(value).partition("e")
+    significand = significand.removesuffix(".0")
+    if 1e-6 <= abs(value) < 1e21:
+        return format(Decimal(repr(value)), "f").removesuffix(".0")
+    return f"{significand}e{int(exponent):+d}" if exponent else significand
+
+
 def _scalar(value: object) -> str | None:
     if isinstance(value, str):
         return value
@@ -73,13 +84,7 @@ def _scalar(value: object) -> str | None:
     if isinstance(value, int):
         return str(value)
     if isinstance(value, float) and math.isfinite(value):
-        if value == 0:
-            return "0"
-        significand, _, exponent = repr(value).partition("e")
-        significand = significand.removesuffix(".0")
-        if 1e-6 <= abs(value) < 1e21:
-            return format(Decimal(repr(value)), "f").removesuffix(".0")
-        return f"{significand}e{int(exponent):+d}" if exponent else significand
+        return _finite_float(value)
     return None
 
 
@@ -113,17 +118,8 @@ def _field_value(key: str, value: object) -> str | None:
     return redact_log_text(text, personal_numbers=key in {"_msg", "_stack", "errmsg"})
 
 
-def render_log(
-    level: str,
-    timestamp: datetime,
-    location: str,
-    tag: str = "_undef",
-    fields: Mapping[str, object] | None = None,
-) -> str:
-    """Encode level, time, source, and structured fields into a single-line log with a byte cap.
-
-    Uniformly using the zero-offset numeric timezone and escaping control characters.
-    """
+def _prefix(level: str, timestamp: datetime, location: str, tag: str) -> str:
+    """Render the level, timestamp, source location and approved event tag."""
     upper_level = level.upper()
     resolved_level = (
         upper_level if upper_level in _LEVELS else _LEVEL_ALIASES.get(upper_level, "NOTICE")
@@ -136,7 +132,22 @@ def render_log(
         else timestamp.astimezone(timezone.utc)
     )
     formatted = instant.isoformat(timespec="milliseconds").replace("+00:00", "+0000")
-    parts = [f"[{resolved_level}][{formatted}][{caller}] {resolved_tag}"]
+    return f"[{resolved_level}][{formatted}][{caller}] {resolved_tag}"
+
+
+def render_log(
+    level: str,
+    timestamp: datetime,
+    location: str,
+    tag: str = "_undef",
+    fields: Mapping[str, object] | None = None,
+) -> str:
+    """Encode level, time, source, and structured fields into a single-line log with a byte cap.
+
+    Uniformly using the zero-offset numeric timezone and escaping control characters.
+    """
+
+    parts = [_prefix(level, timestamp, location, tag)]
     size = len(parts[0].encode())
     for key, raw in (fields or {}).items():
         value = _field_value(key, raw)
