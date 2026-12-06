@@ -90,6 +90,8 @@ def verify_wheel(wheel: Path) -> dict[str, Any]:
             "srv/migrations/apps.py",
             "srv/migrations/migrations/0001_initial.py",
             "srv/migrations/migrations/0006_assertion_resource_kind.py",
+            "srv/migrations/migrations/0007_run_log_polls.py",
+            "srv/migrations/mysql_run_log_polls.sql",
             "srv/migrations/mysql_initial_inventory.json",
             "srv/migrations/mysql_initial_tables.sql",
             "srv/migrations/mysql_requirement_documents.sql",

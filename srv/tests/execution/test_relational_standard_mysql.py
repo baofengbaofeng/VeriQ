@@ -41,7 +41,7 @@ async def test_mysql_head_uses_the_relational_standard(migrated_settings):
             )
             tables = {name: (comment, sequence) for name, comment, sequence in cursor.fetchall()}
             assert tables.keys() == expected_tables() | {RECORDER_TABLE}
-            assert len(expected_tables()) == 92
+            assert len(expected_tables()) == 93
             for name in expected_tables():
                 comment, sequence = tables[name]
                 assert sequence == (
@@ -70,7 +70,7 @@ async def test_mysql_head_uses_the_relational_standard(migrated_settings):
                 "WHERE constraint_schema=DATABASE()"
             )
             constraints = cursor.fetchall()
-            assert len(constraints) == 152
+            assert len(constraints) == 153
             assert all(name.startswith("fk_") for (name,) in constraints)
             cursor.execute(
                 "SELECT trigger_name FROM information_schema.triggers WHERE trigger_schema=DATABASE()"
@@ -163,6 +163,21 @@ async def test_quality_evidence_tables_enforce_workspace_run_and_event_identity(
                 "INSERT INTO veriq_runs (business_id,workspace_id,initiator_user_id,snapshot_hash) "
                 "VALUES ('run','evidence','worker','run-snapshot')"
             )
+            poll = "INSERT INTO veriq_run_log_polls (workspace_id, run_id) VALUES (%s,%s)"
+            cursor.execute(poll, ["evidence", "run"])
+            assert cursor.lastrowid == 10000
+            for values, code in [
+                (["evidence", "run"], 1062),
+                (["other", "run"], 1452),
+                (["evidence", "unknown"], 1452),
+            ]:
+                with pytest.raises(DatabaseError) as rejected:
+                    cursor.execute(poll, values)
+                assert rejected.value.args[0] == code
+            for invalid in ["has_lease=1", "lease_token='token'", "lease_until=UTC_TIMESTAMP(6)"]:
+                with pytest.raises(DatabaseError) as inconsistent:
+                    cursor.execute(f"UPDATE veriq_run_log_polls SET {invalid}")
+                assert inconsistent.value.args[0] == 3819
             log = (
                 "INSERT INTO veriq_run_system_logs (business_id,workspace_id,run_id,source_key,event_hash,"
                 "event_at,level,service,message) VALUES (%s,%s,%s,'collector',%s,"
@@ -187,5 +202,9 @@ async def test_quality_evidence_tables_enforce_workspace_run_and_event_identity(
                 "SELECT business_id, event_hash, message, deleted FROM veriq_run_system_logs"
             )
             assert cursor.fetchall() == (("first", digest, "redacted evidence", 0),)
+            cursor.execute("DELETE FROM veriq_run_system_logs WHERE business_id='first'")
+            cursor.execute("DELETE FROM veriq_runs WHERE business_id='run'")
+            cursor.execute("SELECT id FROM veriq_run_log_polls")
+            assert cursor.fetchall() == ()
 
     await run_orm_connection(alias, verify)

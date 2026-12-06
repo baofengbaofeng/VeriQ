@@ -12,7 +12,7 @@ import pytest
 
 from srv.core.contracts import canonical_bytes
 from srv.migrations import bootstrap
-from srv.migrations.assertion_resource_kind import ASSERTION_KIND_HEAD
+from srv.migrations.assertion_resource_kind import ASSERTION_KIND_HEAD, ASSERTION_KIND_NAME
 from srv.migrations.evidence_connections import (
     EVIDENCE_CONNECTIONS_HEAD,
     EVIDENCE_CONNECTIONS_NAME,
@@ -34,6 +34,12 @@ from srv.migrations.quality_evidence import (
 )
 from srv.migrations.release_manifest import ADDITIONS, RELEASE_HISTORY
 from srv.migrations.requirement_documents import REQUIREMENTS_NAME, REQUIREMENTS_TABLE
+from srv.migrations.run_log_polls import (
+    RUN_LOG_POLLS,
+    RUN_LOG_POLLS_HEAD,
+    RUN_LOG_POLLS_NAME,
+    RUN_LOG_POLLS_PENDING,
+)
 from srv.persistence.django_orm import orm_alias, run_orm_connection
 from srv.persistence.migrate import (
     _advance_addition,
@@ -200,6 +206,7 @@ async def test_requirement_upgrade_resumes_and_preserves_existing_workspace(
             ("connections", stage)
             for stage in ("pending", "connections", "audit", "recorded", "cleanup")
         ),
+        *(("polls", stage) for stage in ("pending", "polls", "audit", "recorded", "cleanup")),
     ],
 )
 async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
@@ -207,11 +214,15 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
 ):
     """Resume each interrupted evidence migration boundary on an independent maintenance connection."""
     alias = orm_alias(migration_settings)
-    name, head, pending = (
-        (QUALITY_EVIDENCE_NAME, QUALITY_EVIDENCE_HEAD, QUALITY_EVIDENCE_PENDING)
-        if release == "quality"
-        else (EVIDENCE_CONNECTIONS_NAME, EVIDENCE_CONNECTIONS_HEAD, EVIDENCE_CONNECTIONS_PENDING)
-    )
+    name, head, pending = {
+        "quality": (QUALITY_EVIDENCE_NAME, QUALITY_EVIDENCE_HEAD, QUALITY_EVIDENCE_PENDING),
+        "connections": (
+            EVIDENCE_CONNECTIONS_NAME,
+            EVIDENCE_CONNECTIONS_HEAD,
+            EVIDENCE_CONNECTIONS_PENDING,
+        ),
+        "polls": (RUN_LOG_POLLS_NAME, RUN_LOG_POLLS_HEAD, RUN_LOG_POLLS_PENDING),
+    }[release]
     release_index = RELEASE_HISTORY.index((APP_LABEL, name))
     previous_tables = sum(len(addition.tables) for addition in ADDITIONS[: release_index - 1])
 
@@ -266,6 +277,7 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
                 checkpoint == "connections"
                 and sql.startswith(f"CREATE TABLE `{WORKSPACE_EVIDENCE_CONNECTIONS}`")
             )
+            or (checkpoint == "polls" and sql.startswith(f"CREATE TABLE `{RUN_LOG_POLLS}`"))
             or (checkpoint == "audit" and params and params[0] == head)
         ):
             raise RuntimeError("simulated quality evidence interruption")
@@ -308,14 +320,20 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
             cursor.execute("SET SESSION information_schema_stats_expiry=0")
             cursor.execute(
                 "SELECT table_name,auto_increment FROM information_schema.tables WHERE table_schema=DATABASE() "
-                "AND table_name IN ('veriq_manual_executions',%s,%s,%s)",
-                [WORKSPACE_EVIDENCE_SOURCES, RUN_SYSTEM_LOGS, WORKSPACE_EVIDENCE_CONNECTIONS],
+                "AND table_name IN ('veriq_manual_executions',%s,%s,%s,%s)",
+                [
+                    WORKSPACE_EVIDENCE_SOURCES,
+                    RUN_SYSTEM_LOGS,
+                    WORKSPACE_EVIDENCE_CONNECTIONS,
+                    RUN_LOG_POLLS,
+                ],
             )
             assert dict(cursor.fetchall()) == {
                 "veriq_manual_executions": 19000,
                 WORKSPACE_EVIDENCE_SOURCES: 10000,
                 RUN_SYSTEM_LOGS: 10000,
                 WORKSPACE_EVIDENCE_CONNECTIONS: 10000,
+                RUN_LOG_POLLS: 10000,
             }
 
     await run_orm_connection(alias, verify)
@@ -337,7 +355,8 @@ async def test_assertion_kind_upgrade_rolls_back_and_preserves_history(
             assert cursor.fetchone() == (1,)
             try:
                 _migrate_initial(connection)
-                for _ in RELEASE_HISTORY[1:-1]:
+                assertion_index = RELEASE_HISTORY.index((APP_LABEL, ASSERTION_KIND_NAME))
+                for _ in RELEASE_HISTORY[1:assertion_index]:
                     assert _advance_addition(connection)
                     assert _advance_addition(connection)
             finally:
@@ -413,7 +432,7 @@ async def test_assertion_kind_upgrade_rolls_back_and_preserves_history(
     await run_orm_connection(alias, lambda: verify(old, EVIDENCE_CONNECTIONS_HEAD))
     await migrate(migration_settings)
     await migrate(migration_settings)
-    await run_orm_connection(alias, lambda: verify(new, ASSERTION_KIND_HEAD))
+    await run_orm_connection(alias, lambda: verify(new, packaged_heads()[0]))
 
 
 async def test_exact_existing_table_without_initialization_marker_is_rejected(migration_settings):

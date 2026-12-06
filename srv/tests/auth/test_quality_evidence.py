@@ -17,7 +17,7 @@ from srv.execution.models import CaseExecutionRow, RunRow
 from srv.persistence.django_orm import orm_alias, run_orm_transaction
 from srv.quality import repair_context, system_logs
 from srv.quality.git_mirror import GitMirrorFile
-from srv.quality.models import RunSystemLogRow
+from srv.quality.models import RunLogPollRow, RunSystemLogRow
 from srv.quality.system_log_sources import SystemLogSource
 from srv.quality.system_log_worker import _active_runs, _prune, observe_run
 
@@ -196,6 +196,7 @@ async def test_correlated_logs_remain_bound_to_the_original_failure(
         json.dumps({**event, "timestamp": stamp(now()), "message": "Expired periodic record"})
         + "\n"
     )
+    await RunLogPollRow.objects.using(alias).filter(run_id=run_id).aupdate(next_due_at=now())
     await observe_run(alias, db.settings, scope, run_id)
     expired = stored.exclude(message="Periodic record")
     await expired.aupdate(

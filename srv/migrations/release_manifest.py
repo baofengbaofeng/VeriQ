@@ -22,6 +22,11 @@ from srv.migrations.requirement_documents import (
     REQUIREMENTS_PENDING,
     REQUIREMENTS_SIGNATURES,
 )
+from srv.migrations.run_log_polls import (
+    RUN_LOG_POLLS_NAME,
+    RUN_LOG_POLLS_PENDING,
+    RUN_LOG_POLLS_SIGNATURES,
+)
 
 
 @dataclass(frozen=True)
@@ -41,6 +46,7 @@ ADDITIONS = (
         EVIDENCE_CONNECTIONS_NAME, EVIDENCE_CONNECTIONS_PENDING, EVIDENCE_CONNECTIONS_SIGNATURES
     ),
     SchemaAddition(ASSERTION_KIND_NAME, ASSERTION_KIND_PENDING, {}),
+    SchemaAddition(RUN_LOG_POLLS_NAME, RUN_LOG_POLLS_PENDING, RUN_LOG_POLLS_SIGNATURES),
 )
 ADDITIONAL_TABLES = {
     name: digest for addition in ADDITIONS for name, digest in addition.tables.items()

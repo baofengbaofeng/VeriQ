@@ -72,9 +72,11 @@ Django `veriq_schema.0003_manual_test_management` adds manual test executions, s
 
 Django `veriq_schema.0004_quality_evidence` adds workspace evidence settings and system log records with physical workspace and Run references. Verify upgrades preserving earlier rows and sequence floors, interruption and recovery, and the exact alternate signatures produced by MySQL when restoring populated manual testing tables.
 
-Django `veriq_schema.0005_evidence_connections` adds one workspace-owned connection table and a physical workspace foreign key. The current release has 92 project tables, 152 physical foreign keys, and 104 derived-relationship triggers. Verify interruption recovery, old rows and sequence floors, and installation key rotation for encrypted connection credentials.
+Django `veriq_schema.0005_evidence_connections` adds one workspace-owned connection table and a physical workspace foreign key. The 0005 release has 92 project tables, 152 physical foreign keys, and 104 derived-relationship triggers. Verify interruption recovery, old rows and sequence floors, and installation key rotation for encrypted connection credentials.
 
 Django `veriq_schema.0006_assertion_resource_kind` upgrades catalog assertions, drafts, and version digests in one transaction. The public resource kind is `ASSERTION`. Retain V1 frozen asset encoding and verify replay of compilation receipts. Web login issues a default 336-hour database session and Cookie. Existing sessions retain their original expiry.
+
+Django `veriq_schema.0007_run_log_polls` adds a workspace-scoped Run polling lease with a cascading composite foreign key. Verify 93 project tables, 153 physical foreign keys and 104 derived-relationship triggers. Check two-process takeover and renewal using database UTC, stale result rejection, terminal cleanup, independent employee collection, and shared LOCAL source mounts before adding Web replicas.
 
 External CI trigger recovery reuses the same token, idempotency key, body and absolute deadline after a connection closes before the response headers. Verify one Run, one dispatch and one successful trigger receipt, and reject replay after revocation.
 

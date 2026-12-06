@@ -41,6 +41,7 @@ def test_production_django_registers_domain_models():
         "ManualExecutionRow": "veriq_manual_executions",
         "ManualStepResultRow": "veriq_manual_step_results",
         "TestDefectRow": "veriq_test_defects",
+        "RunLogPollRow": "veriq_run_log_polls",
     }
     for name, table in quality_tables.items():
         assert apps.get_model("quality", name)._meta.db_table == table

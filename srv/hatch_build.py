@@ -55,6 +55,7 @@ SERVICE_DATA = (
     "migrations/mysql_workspace_evidence_sources.sql",
     "migrations/mysql_run_system_logs.sql",
     "migrations/mysql_workspace_evidence_connections.sql",
+    "migrations/mysql_run_log_polls.sql",
     "release/version.json",
 )
 

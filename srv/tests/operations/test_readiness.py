@@ -1046,6 +1046,7 @@ async def test_readiness_database_query_deadline(
 @pytest.mark.parametrize(
     "ddl",
     (
+        "ALTER TABLE veriq_run_log_polls DROP CHECK ck_run_log_polls_lease",
         "ALTER TABLE veriq_users ALTER COLUMN created_at DROP DEFAULT",
         "ALTER TABLE veriq_workspaces RENAME INDEX unq_workspaces_key TO uq_drift",
         "ALTER TABLE veriq_users MODIFY updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)",
@@ -1060,6 +1061,7 @@ async def test_readiness_database_query_deadline(
         "FOREIGN KEY (runtime_id) REFERENCES veriq_runtimes(business_id)",
     ),
     ids=(
+        "missing-poll-lease-check",
         "missing-database-default",
         "nonstandard-index",
         "missing-on-update",

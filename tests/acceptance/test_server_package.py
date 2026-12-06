@@ -253,6 +253,8 @@ def test_sdist_rebuild_keeps_production_source_boundary(server_wheel: Path, tmp_
             "ai/providers.py",
             "migrations/apps.py",
             "migrations/migrations/0001_initial.py",
+            "migrations/migrations/0007_run_log_polls.py",
+            "migrations/mysql_run_log_polls.sql",
             "migrations/mysql_initial_inventory.json",
             "migrations/mysql_initial_tables.sql",
             "migrations/mysql_initial_triggers.sql",

@@ -55,6 +55,7 @@ _CANCELLED_BUCKET = "veriq-recovery-cancelled"
 _SOURCE_NEXT_IDS = {
     AUDITED_TABLE: 21000,
     "veriq_users": 22000,
+    "veriq_run_log_polls": 27000,
     "veriq_runtime_user_owners": 23000,
 }
 _TARGET_USER_NEXT_ID = 24000
@@ -169,6 +170,11 @@ def _seed_snapshot(connection):
             "INSERT INTO veriq_runs (business_id, workspace_id, initiator_user_id, snapshot_hash) "
             "VALUES (%s,%s,%s,%s)",
             [_EVIDENCE_RUN, _WORKSPACE, _USER, _LIVE_HASH],
+        )
+        cursor.execute(
+            "INSERT INTO veriq_run_log_polls (id,workspace_id,run_id,has_lease,lease_token,lease_until,next_due_at) "
+            "VALUES (618,%s,%s,1,'previous-lease',%s,%s)",
+            [_WORKSPACE, _EVIDENCE_RUN, _UPDATED, _CREATED],
         )
         cursor.execute(
             "INSERT INTO veriq_run_system_logs "
@@ -524,12 +530,22 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
             assert installed_next_ids["veriq_users"] == _TARGET_USER_NEXT_ID
             assert installed_next_ids[AUDITED_TABLE] == _SOURCE_NEXT_IDS[AUDITED_TABLE]
             assert installed_next_ids["veriq_run_system_logs"] == 25000
+            assert (
+                installed_next_ids["veriq_run_log_polls"] == _SOURCE_NEXT_IDS["veriq_run_log_polls"]
+            )
             assert {name: installed_next_ids[name] for name in _MANUAL_NEXT_IDS} == _MANUAL_NEXT_IDS
             assert (
                 installed_next_ids["veriq_runtime_user_owners"]
                 > _SOURCE_NEXT_IDS["veriq_runtime_user_owners"]
             )
             with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT id,workspace_id,run_id,has_lease,lease_token,lease_until,next_due_at "
+                    "FROM veriq_run_log_polls"
+                )
+                assert cursor.fetchall() == (
+                    (618, _WORKSPACE, _EVIDENCE_RUN, 1, "previous-lease", _UPDATED, _CREATED),
+                )
                 cursor.execute("SELECT @@SESSION.foreign_key_checks")
                 assert cursor.fetchone() == (1,)
                 cursor.execute("SELECT role_policy FROM veriq_workspaces")

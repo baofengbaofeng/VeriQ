@@ -8,6 +8,7 @@ from django.db import models
 from django.db.models.functions import Now
 
 from srv.core.models import AttributedRow
+from srv.persistence.optional_values import ABSENT_TIME
 
 
 class EvidenceConnectionRow(AttributedRow):
@@ -32,6 +33,27 @@ class EvidenceConnectionRow(AttributedRow):
 
     class Meta(AttributedRow.Meta):
         db_table = "veriq_workspace_evidence_connections"
+
+
+class RunLogPollRow(AttributedRow):
+    """Coordinate periodic external reads across service processes using the database clock."""
+
+    workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
+    run_id: models.CharField[str, str] = models.CharField(max_length=45)
+    has_lease: models.BooleanField[bool, bool] = models.BooleanField(default=False)
+    lease_token: models.CharField[str, str] = models.CharField(max_length=45, default="")
+    lease_until: models.DateTimeField[datetime, datetime] = models.DateTimeField(
+        default=ABSENT_TIME
+    )
+    next_due_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(
+        default=ABSENT_TIME
+    )
+    deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+    updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+
+    class Meta(AttributedRow.Meta):
+        db_table = "veriq_run_log_polls"
 
 
 class RunSystemLogRow(AttributedRow):
