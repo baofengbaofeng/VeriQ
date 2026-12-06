@@ -6,7 +6,9 @@ import type { CredentialSummary, IdentityAdapter } from "./identity-adapter";
 
 const referenceKey = (row: CredentialSummary) => row.secretRef;
 
-/** Rotation searches distinct references on the server and retains the selected key outside the loaded batches. */
+/**
+ * Rotation searches distinct references on the server and retains the selected key outside the loaded batches.
+ */
 export function CredentialReferenceCombobox({
     adapter,
     workspaceId,

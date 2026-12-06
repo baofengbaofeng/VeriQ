@@ -46,7 +46,9 @@ export function DialogHeading({ title, children }: { title: ReactNode; children?
     );
 }
 
-/** Match the alignment to the rendered lines, including wrapping after a resize or locale change. */
+/**
+ * Match the alignment to the rendered lines, including wrapping after a resize or locale change.
+ */
 export function DialogDescription({ className, ...props }: ComponentProps<"div">) {
     const description = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {

@@ -62,7 +62,7 @@ function reportViewerFiles() {
             html,
             '<div id="root"></div>',
             '<div id="root"></div>\n    <script src="./veriq-preferences.js"></script>',
-        ).replace(/\s*<script>[^]*?<\/script>/, ""),
+        ).replace(/\s*<script>[\s\S]*?<\/script>/, ""),
     );
     const entry = /src="\.\/(index\.[\w-]+\.js)"/.exec(html)?.[1];
     if (!entry) throw new Error("Playwright Trace Viewer entry is missing.");
@@ -109,7 +109,9 @@ function reportViewerFiles() {
     return files;
 }
 
-/** Ship the pinned upstream viewer under a dedicated service-worker scope. */
+/**
+ * Ship the pinned upstream viewer under a dedicated service-worker scope.
+ */
 export function traceViewerAssets(): Plugin {
     const files = reportViewerFiles();
     return {

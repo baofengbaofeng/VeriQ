@@ -6,7 +6,9 @@ import {
     type WorkspaceListOptions,
 } from "../cli/employee-workspace.ts";
 
-/** Read the current cloud Run diagnostics page with an employee token on stdin. */
+/**
+ * Read the current cloud Run diagnostics page with an employee token on stdin.
+ */
 export function registerReportDiagnostics(program: Command, signal: AbortSignal): void {
     const request = employeeWorkspaceClient(signal, "REPORT_DIAGNOSTICS_REQUEST_FAILED");
     const report = program.command("report").description("Read cloud Run reports with employee OAuth");

@@ -66,7 +66,9 @@
     border-color: transparent;
 }
 
-/* Icon-only actions share contrast and flat surfaces across headers, tables, and overlays. */
+/*
+ * Icon-only actions share contrast and flat surfaces across headers, tables, and overlays.
+ */
 :where(
     .vq-icon-button,
     [data-vq-icon-only],

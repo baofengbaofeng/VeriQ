@@ -10,7 +10,9 @@ function selectedTheme() {
     return theme === "light" || theme === "dark" ? theme : darkAppearance.matches ? "dark" : "light";
 }
 
-/** Read a bundled article or its directory without crossing the desktop host's bridge. */
+/**
+ * Read a bundled article or its directory without crossing the desktop host's bridge.
+ */
 export function DesktopHelp({ article }: { article: string }) {
     const { language } = useAppLocale();
     const page = desktopGuidePages.find((item) => item.id === article);

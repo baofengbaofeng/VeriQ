@@ -28,7 +28,9 @@ function catalogKind<T>(kind: T): Exclude<T, "ASSERTION_TEMPLATE"> | "ASSERTION"
     return (kind === "ASSERTION_TEMPLATE" ? "ASSERTION" : kind) as Exclude<T, "ASSERTION_TEMPLATE"> | "ASSERTION";
 }
 
-/** Project authenticated v1 asset bytes into the current catalog vocabulary. */
+/**
+ * Project authenticated v1 asset bytes into the current catalog vocabulary.
+ */
 export function catalogAssetDocument(asset: AssetVersionV1) {
     const content = { kind: catalogKind(asset.kind), document: asset.document } as ResourceDocumentV1;
     return { content, sha256: hash(canonicalBytes(content)) };

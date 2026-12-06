@@ -22,7 +22,9 @@ const labels: Record<CaseLink["status"], string> = {
     RETEST: "Needs retest",
 };
 
-/** Show linked published cases and the impact of selecting a newer requirement revision. */
+/**
+ * Show linked published cases and the impact of selecting a newer requirement revision.
+ */
 export function RequirementLinks({
     revision,
     workspaceId,

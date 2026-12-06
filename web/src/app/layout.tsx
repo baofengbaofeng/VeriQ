@@ -229,7 +229,9 @@ function SidebarGroup({ group, open, onToggle }: { group: MenuGroup; open: boole
 function revealCurrentGroup(groups: MenuGroup[], pathname: string) {
     return groups.filter((group) => !group.items.some((item) => matchPath({ path: item.path, end: false }, pathname)));
 }
-/* The sidebar keeps independent group expansion and reveals the active route's group on navigation. */
+/*
+ * The sidebar keeps independent group expansion and reveals the active route's group on navigation.
+ */
 function Sidebar({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => void }) {
     useAppLocale();
     const { user } = useContext(Auth);

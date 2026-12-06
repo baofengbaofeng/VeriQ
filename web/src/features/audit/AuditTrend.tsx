@@ -3,7 +3,9 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { tx, useAppLocale } from "../../i18n/locale";
 import type { ReportAuditDTODailyItem } from "../../generated/control-client";
 
-/** Daily totals use the same authorized and filtered result as the paginated list. */
+/**
+ * Daily totals use the same authorized and filtered result as the paginated list.
+ */
 export default function AuditTrend({ daily }: { daily: ReportAuditDTODailyItem[] }) {
     const { language } = useAppLocale();
     const gradient = useId();

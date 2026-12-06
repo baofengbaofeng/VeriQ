@@ -222,7 +222,9 @@ function ImportColumnName({
     );
 }
 
-/** Query the visible header mappings and records independently, then project them into one table. */
+/**
+ * Query the visible header mappings and records independently, then project them into one table.
+ */
 function ImportRowPreview({
     rows,
     plan,

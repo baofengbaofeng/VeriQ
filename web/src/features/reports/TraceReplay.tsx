@@ -3,7 +3,9 @@ import { traceViewerPreferences } from "@veriq/ui/trace-viewer";
 import { tx, useAppLocale } from "../../i18n/locale";
 import type { ReportAdapter } from "./adapters";
 
-/** The isolated viewer receives only the bytes from the current authorized evidence request. */
+/**
+ * The isolated viewer receives only the bytes from the current authorized evidence request.
+ */
 export function TraceReplay({
     adapter,
     attemptId,
@@ -90,10 +92,10 @@ export function TraceReplay({
     }, [adapter, artifactId, attemptId, sendPreferences, signal]);
 
     if (failure) return <p role="alert">{failure}</p>;
+    // The viewer's scoped worker replays sanitized snapshots. Popups and form submissions stay disabled.
     return (
         <>
             {loading && <p role="status">{tx("Loading Trace…")}</p>}
-            {/* The viewer's scoped worker replays sanitized snapshots. Popups and form submissions stay disabled. */}
             <iframe
                 ref={frame}
                 className="report-trace-frame"

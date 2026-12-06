@@ -816,7 +816,9 @@ dd {
     transform: translateY(0);
 }
 
-/* Focus itself uses the resting appearance across Web and desktop controls. */
+/*
+ * Focus itself uses the resting appearance across Web and desktop controls.
+ */
 :focus {
     outline: none;
 }

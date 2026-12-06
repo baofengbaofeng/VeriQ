@@ -849,7 +849,9 @@ test("Conversation combobox loads batches of 100 and searches on the server", as
     await expect(sheet.getByRole("button", { name: "Load less", exact: true })).toHaveCount(0);
 });
 
-/** The compact picker keeps archived sessions searchable and paginated after removing the width switch. */
+/**
+ * The compact picker keeps archived sessions searchable and paginated after removing the width switch.
+ */
 test("Agent picker can browse archived sessions and still rename and archive an active conversation", async ({
     page,
 }) => {

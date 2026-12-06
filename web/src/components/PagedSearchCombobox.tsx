@@ -18,7 +18,9 @@ type OptionsSource<Row> = {
     gcTime?: number;
 };
 
-/** Request each explicitly loaded page from the server and retain its order when combining results. */
+/**
+ * Request each explicitly loaded page from the server and retain its order when combining results.
+ */
 export function usePagedOptions<Row>({
     queryKey,
     read,
@@ -112,7 +114,9 @@ type PagedComboboxProps<Row> = ComboboxPresentation &
         renderError?: (error: Error, retry: () => void) => ReactNode;
     };
 
-/** Pair server pagination with the shared keyboard, popup and selection behavior. */
+/**
+ * Pair server pagination with the shared keyboard, popup and selection behavior.
+ */
 export function PagedSearchCombobox<Row>({
     queryKey,
     read,

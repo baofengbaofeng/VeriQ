@@ -1,4 +1,6 @@
-/** Manual execution and defect commands use the ordinary employee workspace operations. */
+/**
+ * Manual execution and defect commands use the ordinary employee workspace operations.
+ */
 import type { Command } from "commander";
 import { RuntimeError } from "../agent/enrollment.ts";
 import {

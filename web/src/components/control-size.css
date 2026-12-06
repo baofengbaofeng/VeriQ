@@ -15,7 +15,9 @@
     --vq-current-control-inline-padding: var(--vq-button-inline-padding);
 }
 
-/* The shared geometry also applies when a feature or theme styles the same control. */
+/*
+ * The shared geometry also applies when a feature or theme styles the same control.
+ */
 :where(
     button:not([aria-label]),
     .vq-btn,
@@ -60,7 +62,9 @@
     padding-block: 0 !important;
 }
 
-/* Composite controls size the visible border once. Their input fills the inner height. */
+/*
+ * Composite controls size the visible border once. Their input fills the inner height.
+ */
 :is(.vq-user-search, .vq-workspace-combobox .vq-workspace-picker) > input {
     block-size: 100%;
     min-block-size: 0;
@@ -82,7 +86,9 @@ textarea:not(.vq-agent-composer-input, .monaco-editor *, .monaco-component *) {
     align-items: center;
 }
 
-/* Keep options readable within two lines. The original text stays available to assistive technology. */
+/*
+ * Keep options readable within two lines. The original text stays available to assistive technology.
+ */
 :is(.vq-workspace-combobox-option, .vq-select-item, .vq-dropdown-item) > span:first-child:not(.vq-dropdown-check) {
     display: -webkit-box;
     min-inline-size: 0;

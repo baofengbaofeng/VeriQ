@@ -4,7 +4,9 @@ import { DialogActions, DialogCloseButton, DialogDescription, DialogHeading, Dia
 import { tx, useAppLocale } from "../i18n/locale";
 import { Button } from "./Button";
 
-/** An externally opened action dialog shares its dismiss controls and action row. */
+/**
+ * An externally opened action dialog shares its dismiss controls and action row.
+ */
 export function ActionDialog({
     open,
     onOpenChange,

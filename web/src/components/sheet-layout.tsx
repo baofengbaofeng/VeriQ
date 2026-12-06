@@ -3,7 +3,9 @@ import { createContext, useCallback, useContext, useLayoutEffect, useRef, type R
 type RegisterSheet = (sheet: HTMLElement) => () => void;
 const SheetLayout = createContext<RegisterSheet | null>(null);
 
-/** Align portaled drawer headers to the Web banner and reserve space for the foremost drawer. */
+/**
+ * Align portaled drawer headers to the Web banner and reserve space for the foremost drawer.
+ */
 export function SheetLayoutProvider({
     body,
     header,

@@ -13,7 +13,9 @@ export function bundledAssetPath(assets: string, pathname: string, paths: typeof
     return target;
 }
 
-/** The workbench origin owns its entry and Vite assets; guide documents use a separate origin. */
+/**
+ * The workbench origin owns its entry and Vite assets; guide documents use a separate origin.
+ */
 export function bundledRendererAssetPath(
     assets: string,
     pathname: string,

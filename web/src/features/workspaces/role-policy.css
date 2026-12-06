@@ -4,7 +4,9 @@
     padding-block-start: 12px;
 }
 
-/* Match the authentication settings layout and use the full panel width when space is limited. */
+/*
+ * Match the authentication settings layout and use the full panel width when space is limited.
+ */
 .vq-role-policy-layout {
     display: grid;
     grid-template-columns: minmax(180px, max-content) minmax(0, 1fr);

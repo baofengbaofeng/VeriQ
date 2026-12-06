@@ -1,4 +1,6 @@
-/** Shared employee-authenticated commands for the published workspace API. */
+/**
+ * Shared employee-authenticated commands for the published workspace API.
+ */
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import type { PlatformPaths } from "@veriq/contracts";

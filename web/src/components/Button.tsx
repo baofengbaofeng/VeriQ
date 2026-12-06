@@ -42,7 +42,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
 );
 Button.displayName = "Button";
 
-/** A row or toolbar action with an icon needs a name independent of its visual content. */
+/**
+ * A row or toolbar action with an icon needs a name independent of its visual content.
+ */
 export const IconButton = forwardRef<HTMLButtonElement, ButtonProps & { "aria-label": string }>(
     ({ className, tone = "secondary", ...props }, ref) => (
         <Button

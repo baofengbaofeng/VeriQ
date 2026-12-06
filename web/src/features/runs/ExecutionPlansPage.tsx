@@ -221,7 +221,9 @@ function usePlanList(workspaceId: string, signal: AbortSignal, archived?: boolea
     });
 }
 
-/** Validate a required set together, leaving each checkbox independently selectable. */
+/**
+ * Validate a required set together, leaving each checkbox independently selectable.
+ */
 function RequiredChoices({
     label,
     hint,

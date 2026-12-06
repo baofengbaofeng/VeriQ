@@ -14,7 +14,9 @@ export function nonBlankTextPattern(maximum: number) {
     return String.raw`(?=.*\S).{1,${maximum}}`;
 }
 
-/** Keep native submission constraints and render their feedback through the existing field styles. */
+/**
+ * Keep native submission constraints and render their feedback through the existing field styles.
+ */
 export function useInlineFormValidation() {
     useEffect(() => {
         const previous = new WeakMap<HTMLElement, string | null>();

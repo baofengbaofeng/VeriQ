@@ -29,7 +29,9 @@ async function readTurnBody(path: string, signal: AbortSignal): Promise<string> 
     return body;
 }
 
-/** Start or continue a private employee Agent session using the existing workspace operations. */
+/**
+ * Start or continue a private employee Agent session using the existing workspace operations.
+ */
 export function registerAgentConversation(program: Command, signal: AbortSignal): void {
     const request = employeeWorkspaceClient(signal, "AGENT_REQUEST_FAILED");
     const agent = program.command("agent").description("Use private Test Agent conversations with employee OAuth");

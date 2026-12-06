@@ -13,7 +13,9 @@ table > tbody > tr {
     height: var(--vq-table-row-height);
 }
 
-/* Let the cell surface show through, including while the row is hovered. */
+/*
+ * Let the cell surface show through, including while the row is hovered.
+ */
 :root
     table[data-vq-table]
     > tbody
@@ -53,7 +55,9 @@ table td.vq-table-empty {
     vertical-align: middle;
 }
 
-/* Loading can have role=status on the cell itself or an inner live region. */
+/*
+ * Loading can have role=status on the cell itself or an inner live region.
+ */
 :root table td.vq-table-empty,
 :root .vq-table-empty [role="status"],
 :root .vq-table-loading[role="status"] {
@@ -222,7 +226,9 @@ table :is(th, td).vq-table-row-number {
     --vq-pinned-cell-background: var(--vq-hover, var(--vq-brand-soft));
 }
 
-/* A status row or grouped header that spans columns must stay with its entire span. */
+/*
+ * A status row or grouped header that spans columns must stay with its entire span.
+ */
 .table-scroll:where(:not([data-unpinned-columns]))
     > table
     > :is(thead, tbody, tfoot)

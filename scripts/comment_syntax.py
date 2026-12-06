@@ -13,8 +13,11 @@ import json
 import re
 from typing import TYPE_CHECKING, TypedDict, cast
 
+from comment_mysql import MySQLCommentError, comment_spans as mysql_spans
+from comment_powershell import PowerShellError, comment_spans as powershell_spans
+
 if TYPE_CHECKING:
-    from tree_sitter import Node, Parser
+    from tree_sitter import Node, Parser, Tree
 
 VERSIONS = {
     "tree-sitter": "0.26.1",
@@ -51,7 +54,7 @@ HTML_TEMPLATE_MARKERS = (
 HTML_ELEMENTS = frozenset(
     b"a abbr address area article aside audio b bdi bdo blockquote body br button canvas caption "
     b"cite code col colgroup data datalist dd del details dfn dialog div dl dt em fieldset "
-    b"figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html i img input "
+    b"figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe img input "
     b"ins kbd label legend li link main map mark menu meta meter nav ol optgroup option output "
     b"p picture pre progress q rp rt ruby s samp script section select small source span strong "
     b"sub summary sup table tbody td th thead time title tr track u ul var video wbr".split()
@@ -84,7 +87,7 @@ HTML_SCRIPT_ATTRIBUTES = {
     b"referrerpolicy",
 }
 HTML_SCRIPT_TYPES = {b"", b"module", b"text/javascript", b"application/javascript"}
-HTML_SCRIPT_SRC = re.compile(rb"(?:/|\./)[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*")
+HTML_SCRIPT_SRC = re.compile(rb"(?:/|\./|\.\./)[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*")
 
 
 class CommentSyntaxError(ValueError):
@@ -136,19 +139,21 @@ def _parser(language: str, path: str) -> "Parser":
         raise _failure(path, "Parser ABI mismatch") from None
 
 
-class CommentRange(TypedDict):
-    """Keep raw bytes and consumer code point coordinates for each range, with lines for cross-checks.
+class CommentTextRange(TypedDict):
+    """Keep original text and its code point and physical-line coordinates."""
 
-    The original text supports cross-verification and avoids masking strings with direct byte indices.
-    """
-
-    offsetByte: int
-    limitByte: int
     offsetCodePoint: int
     limitCodePoint: int
     start: int
     end: int
     text: str
+
+
+class CommentRange(CommentTextRange):
+    """Keep raw byte offsets alongside the coordinates used by comment consumers."""
+
+    offsetByte: int
+    limitByte: int
 
 
 def _source_coordinates(source: bytes, path: str) -> tuple[str, dict[int, int], list[int]]:
@@ -319,8 +324,8 @@ def _html_tag(node: "Node", source: bytes, path: str) -> tuple[bytes, dict[bytes
         if attribute.type != "attribute" or not gap or gap.strip(HTML_WHITESPACE):
             raise _failure(path, "Unsupported HTML tag boundary", line)
         key, value = _html_attribute(attribute, source, path)
-        if tag == b"script" and key in attributes:
-            raise _failure(path, "Duplicate script attribute", line)
+        if tag in {b"script", b"iframe"} and key in attributes:
+            raise _failure(path, f"Duplicate {tag.decode('ascii')} attribute", line)
         attributes[key] = value
         last = attribute.end_byte
     if source[last : closing.start_byte].strip(HTML_WHITESPACE):
@@ -344,6 +349,21 @@ def _check_html_title(start: "Node", path: str) -> None:
         raise _failure(path, "Unsupported title RCDATA context", start.start_point.row + 1)
 
 
+def _check_html_iframe(
+    start: "Node", attributes: dict[bytes, bytes], source: bytes, path: str
+) -> None:
+    """Accept the sandboxed help index frame with an empty body and no source attribute."""
+    parent = start.parent
+    children = parent.named_children if parent is not None else []
+    if (
+        [child.type for child in children] != ["start_tag", "end_tag"]
+        or source[start.end_byte : children[-1].start_byte].strip(HTML_WHITESPACE)
+        or attributes.keys() - {b"id", b"title", b"sandbox", b"hidden"}
+        or attributes.get(b"sandbox") != b"allow-scripts"
+    ):
+        raise _failure(path, "Unsupported HTML element (iframe context)", start.start_point.row + 1)
+
+
 def _check_html_script(
     start: "Node", attributes: dict[bytes, bytes], source: bytes, path: str
 ) -> None:
@@ -364,7 +384,8 @@ def _check_html_script(
         raise _failure(path, "Unsupported inline script or data body", line)
     if attributes.keys() - HTML_SCRIPT_ATTRIBUTES:
         raise _failure(path, "Unsupported script attribute", line)
-    if not HTML_SCRIPT_SRC.fullmatch(attributes.get(b"src", b"")):
+    script_src = attributes.get(b"src", b"")
+    if not HTML_SCRIPT_SRC.fullmatch(script_src) or {b".", b".."} & set(script_src.split(b"/")[1:]):
         raise _failure(path, "Unsupported external script src spelling", line)
     if attributes.get(b"type", b"") not in HTML_SCRIPT_TYPES:
         raise _failure(path, "Unsupported script type", line)
@@ -388,6 +409,8 @@ def _check_html_node(node: "Node", source: bytes, path: str) -> None:
             return
         if tag == b"title":
             _check_html_title(node, path)
+        elif tag == b"iframe":
+            _check_html_iframe(node, attributes, source, path)
         elif tag == b"script":
             _check_html_script(node, attributes, source, path)
 
@@ -405,25 +428,49 @@ def _html_ranges(source: bytes, root: "Node", path: str) -> list[CommentRange]:
     return convert_ranges(source, spans, path)
 
 
+def _parse_stylesheet(parser: "Parser", source: bytes) -> "Tree":
+    """Mask only the ASCII name of a recognized container query before reparsing at the same byte offsets."""
+    tree = parser.parse(source)
+    if not tree.root_node.has_error:
+        return tree
+    normalized = bytearray(source)
+    pending = [tree.root_node]
+    while pending:
+        node = pending.pop()
+        if node.is_error:
+            parent = node.parent
+            start, end = node.start_byte, node.end_byte
+            if (
+                parent is not None
+                and parent.type == "at_rule"
+                and re.fullmatch(rb"@container[ \t]+", source[parent.start_byte : start])
+                and re.fullmatch(rb"[a-zA-Z_][a-zA-Z0-9_-]*", source[start:end])
+            ):
+                normalized[start:end] = b" " * (end - start)
+            continue
+        if node.has_error:
+            pending.extend(node.children)
+    return parser.parse(bytes(normalized))
+
+
 def comment_ranges(source: bytes, language: str, path: str) -> list[CommentRange]:
     """Validate the entire source before returning ranges, and omit Shell first-line interpreter directives.
 
     Those directives are not explanatory ranges for the ratio consumer.
     """
-    if language == "sql":
-        from comment_mysql import MySQLCommentError, comment_spans as mysql_spans
-
+    if language in {"sql", "powershell"}:
+        scan = mysql_spans if language == "sql" else powershell_spans
         try:
-            return convert_ranges(source, mysql_spans(source), path)
+            return convert_ranges(source, scan(source), path)
         except MySQLCommentError as error:
             raise _failure(path, str(error), error.line) from None
-    if language == "powershell":
-        from comment_powershell import PowerShellError, comment_spans
-
-        try:
-            return convert_ranges(source, comment_spans(source), path)
         except PowerShellError as error:
             raise _failure(path, str(error)) from None
+    return _tree_ranges(source, language, path)
+
+
+def _tree_ranges(source: bytes, language: str, path: str) -> list[CommentRange]:
+    """Parse the requested grammar after validating the raw bytes for that source language."""
     if language not in GRAMMARS:
         raise _failure(path, "Unsupported source language")
     try:
@@ -438,11 +485,17 @@ def comment_ranges(source: bytes, language: str, path: str) -> list[CommentRange
         raise _failure(path, "Unsupported Java bare carriage return")
     if language == "html" and any(marker in source for marker in HTML_TEMPLATE_MARKERS):
         raise _failure(path, "Unsupported HTML template marker")
-    tree = _parser(language, path).parse(source)
+    parser = _parser(language, path)
+    tree = _parse_stylesheet(parser, source) if language == "css" else parser.parse(source)
     if language == "html":
         return _html_ranges(source, tree.root_node, path)
+    return convert_ranges(source, _comment_spans(tree.root_node, language, path), path)
+
+
+def _comment_spans(root: "Node", language: str, path: str) -> list[tuple[int, int, bytes]]:
+    """Project trusted non-HTML comment nodes from a fully checked tree."""
     spans: list[tuple[int, int, bytes]] = []
-    for node in _checked_nodes(tree.root_node, path):
+    for node in _checked_nodes(root, path):
         if node.type in COMMENT_KINDS[language]:
             if language == "css":
                 _check_css_context(node, path)
@@ -451,4 +504,4 @@ def comment_ranges(source: bytes, language: str, path: str) -> list[CommentRange
                 raise _failure(path, "Invalid comment span")
             if not (language == "shell" and node.start_byte == 0 and raw.startswith(b"#!")):
                 spans.append((node.start_byte, node.end_byte, raw))
-    return convert_ranges(source, spans, path)
+    return spans

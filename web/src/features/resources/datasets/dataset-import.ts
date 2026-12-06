@@ -48,7 +48,9 @@ export function datasetImportColumns(plan: DatasetImportPlan | undefined, fields
     return plan?.columns ?? Object.entries(fields).map(([field, { type }]) => ({ header: field, field, type }));
 }
 
-/** Rename only the destination field. The candidate retains the file header, field type, and row metadata. */
+/**
+ * Rename only the destination field. The candidate retains the file header, field type, and row metadata.
+ */
 export function renameDatasetImportField(
     result: DatasetImportResult,
     existingFields: DatasetV2["fields"],

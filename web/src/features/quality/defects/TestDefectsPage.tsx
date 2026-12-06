@@ -94,7 +94,9 @@ function draftFromLink(params: URLSearchParams, workspaceId: string): SourceEvid
     }
 }
 
-/** The workspace directory authorizes the selection before defect reads or writes start. */
+/**
+ * The workspace directory authorizes the selection before defect reads or writes start.
+ */
 export function TestDefectsPage() {
     useAppLocale();
     const { user } = useContext(Auth);

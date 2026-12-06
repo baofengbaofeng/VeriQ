@@ -14,7 +14,9 @@ const periods = [
     ["24H", "usageDay"],
 ] as const;
 
-/** The chart gets full filtered totals independently of the history table's current page. */
+/**
+ * The chart gets full filtered totals independently of the history table's current page.
+ */
 export default function UsageChart({
     period,
     points,

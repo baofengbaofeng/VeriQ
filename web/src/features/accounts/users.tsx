@@ -124,7 +124,9 @@ function UserDirectory({ userId }: { userId: string }) {
         void load();
     }, [load]);
 
-    /** Refresh only the directory that submitted the confirmed write. */
+    /**
+     * Refresh only the directory that submitted the confirmed write.
+     */
     function update(
         target: User,
         changes: { disabled?: boolean; systemAdmin?: boolean },
@@ -476,7 +478,9 @@ function UserDirectory({ userId }: { userId: string }) {
     );
 }
 
-/** Opens the shared confirmation before the directory submits the intended access change. */
+/**
+ * Opens the shared confirmation before the directory submits the intended access change.
+ */
 function UserAccessSwitch({
     label,
     checked,

@@ -13,7 +13,9 @@ export const desktopGuideAssets: ReadonlyMap<string, string> = new Map([
     ...desktopGuidePages.map(({ id }): [string, string] => [`/desktop/${id}.html`, html]),
 ]);
 
-/** Only the packaged catalog, enrolled articles and their static assets can use the guide origin. */
+/**
+ * Only the packaged catalog, enrolled articles and their static assets can use the guide origin.
+ */
 export function desktopGuideAssetType(url: URL, method: string): string | undefined {
     if (method !== "GET" || url.protocol !== "veriq:" || url.host !== "guide" || url.username || url.password)
         return undefined;

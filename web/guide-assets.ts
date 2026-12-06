@@ -15,7 +15,9 @@ const assets = new Map([
     ...articles.map((id): [string, string] => [`browser/${id}.html`, "text/html; charset=utf-8"]),
 ]);
 
-/** Publish the same catalog and independent HTML articles in development and in the Vite release. */
+/**
+ * Publish the same catalog and independent HTML articles in development and in the Vite release.
+ */
 export function guideAssets(): Plugin {
     return {
         name: "veriq-guide-assets",

@@ -122,23 +122,27 @@ export function startTestDesktopClose(electron: Desktop, intent: "cleanup" | "qu
             },
         );
         record("close-called");
-        const confirmed = expect
-            .poll(() => {
-                if (frameworkFailed || child.exitCode !== null || child.signalCode !== null)
-                    throw new Error("TEST_DESKTOP_CONFIRMATION_UNAVAILABLE");
-                return command("python", [resolve("../../tests/e2e/desktop/native_confirm.py"), native.nativeId]).then(
-                    () => {
-                        record("native-confirm-sent");
-                        return true;
-                    },
-                    () => {
-                        record("native-confirm-failed");
-                        return false;
-                    },
-                );
-            })
-            .toBe(true);
-        return { confirmed, framework };
+        const confirmNativeQuit = () =>
+            expect
+                .poll(() => {
+                    if (frameworkFailed || child.exitCode !== null || child.signalCode !== null)
+                        throw new Error("TEST_DESKTOP_CONFIRMATION_UNAVAILABLE");
+                    return command("python", [
+                        resolve("../../tests/e2e/desktop/native_confirm.py"),
+                        native.nativeId,
+                    ]).then(
+                        () => {
+                            record("native-confirm-sent");
+                            return true;
+                        },
+                        () => {
+                            record("native-confirm-failed");
+                            return false;
+                        },
+                    );
+                })
+                .toBe(true);
+        return { confirmed: confirmNativeQuit(), framework };
     };
     const receipts = desktopCloseReceipts(facts, request());
     // The original receipts are registered synchronously at startup; the timeline here is side-written only, and

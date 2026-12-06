@@ -54,7 +54,9 @@ function summaryParts(row: InboxNotification): [heading: string, description: st
     return [row.planName, row.workspaceName, row.outcome ? tx(`Run outcome: ${row.outcome}`) : undefined];
 }
 
-/** Show a single-line list summary and expose its full text when clipped. */
+/**
+ * Show a single-line list summary and expose its full text when clipped.
+ */
 export function NoticeSummary({ row, inline = false }: { row: InboxNotification; inline?: boolean }) {
     const { language } = useAppLocale();
     const [heading, description, status] = summaryParts(row);

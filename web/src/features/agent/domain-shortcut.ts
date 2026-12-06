@@ -5,7 +5,9 @@ export type AgentContext = Pick<
     "domain" | "requirementDocumentId" | "runId" | "defectId"
 >;
 
-/** Inferred domains describe the previous reply; only explicit input belongs in a replay. */
+/**
+ * Inferred domains describe the previous reply; only explicit input belongs in a replay.
+ */
 export function originalAgentContext(
     routing: AgentSchemas["AgentTurnDTO"]["routing"],
 ): AgentContext | null | undefined {

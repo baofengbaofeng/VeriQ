@@ -1,4 +1,6 @@
-/** A decorative question mark for controls whose visible label already identifies help. */
+/**
+ * A decorative question mark for controls whose visible label already identifies help.
+ */
 export function HelpIcon() {
     return (
         <svg

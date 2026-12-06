@@ -13,7 +13,9 @@ function currentTheme() {
     return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 }
 
-/** Show the current route's static article without including business route parameters in the iframe URL. */
+/**
+ * Show the current route's static article without including business route parameters in the iframe URL.
+ */
 export function PageGuide({ route }: { route?: string }) {
     const { pathname } = useLocation();
     const { language } = useAppLocale();

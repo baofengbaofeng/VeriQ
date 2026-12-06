@@ -46,7 +46,9 @@
 
 @media (min-width: 1920px) {
     :root .vq-sheet-layout-body:where([data-vq-sheet-reserved]) {
-        /* The modal's scroll lock already reserves the scrollbar gutter on the body. */
+        /*
+         * The modal's scroll lock already reserves the scrollbar gutter on the body.
+         */
         margin-inline-end: calc(var(--vq-sheet-reserved-width) - var(--removed-body-scroll-bar-size, 0px));
     }
 

@@ -3,7 +3,9 @@ import "./status-tag.css";
 
 export type StatusTone = "neutral" | "accent" | "success" | "warning" | "danger";
 
-/** The feature supplies the status label and its tone. The tag owns their visual treatment. */
+/**
+ * The feature supplies the status label and its tone. The tag owns their visual treatment.
+ */
 export function StatusTag({
     tone = "neutral",
     className,

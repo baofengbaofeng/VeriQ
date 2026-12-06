@@ -1,4 +1,6 @@
-/** Register employee-only requirement commands with the ordinary VeriQ control API. */
+/**
+ * Register employee-only requirement commands with the ordinary VeriQ control API.
+ */
 import { basename, extname } from "node:path";
 import type { Command } from "commander";
 import { RuntimeError } from "../agent/enrollment.ts";
@@ -25,7 +27,9 @@ const requirementPath = `${requirementsPath}/{documentId}` as const;
 const linksPath = `${requirementPath}/case-links` as const;
 const sourceErrors = { invalid: "REQUIREMENT_SOURCE_INVALID", limit: "REQUIREMENT_SOURCE_LIMIT" };
 
-/** Register commands whose authorization comes from employee OAuth on stdin, independent of the device profile. */
+/**
+ * Register commands whose authorization comes from employee OAuth on stdin, independent of the device profile.
+ */
 export function registerRequirements(program: Command, signal: AbortSignal) {
     const requirements = program.command("requirements").description("Manage requirement sources with employee OAuth");
     const request = employeeWorkspaceClient(signal, "REQUIREMENT_REQUEST_FAILED");

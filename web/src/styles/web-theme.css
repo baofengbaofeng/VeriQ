@@ -473,7 +473,9 @@
 [data-theme="dark"] .panel {
     box-shadow: 0 1px 2px rgb(0 0 0 / 24%);
 }
-/* The outer page container groups content without painting a card around it. */
+/*
+ * The outer page container groups content without painting a card around it.
+ */
 :root :is(.vq-content-inner, .vq-standalone) > .panel {
     padding: 0;
     border: 0;

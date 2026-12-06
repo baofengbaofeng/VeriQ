@@ -143,7 +143,9 @@ export function TableFilters({
     );
 }
 
-/** A list with its own filters can still use the common toolbar reset. */
+/**
+ * A list with its own filters can still use the common toolbar reset.
+ */
 export function TableResetButton({ onReset }: { onReset: () => void }) {
     useAppLocale();
     return (

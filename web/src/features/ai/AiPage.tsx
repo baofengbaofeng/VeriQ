@@ -806,7 +806,9 @@ function GenerationJson({
     );
 }
 
-/** The latest generation and call history share the same review form and receipt handling. */
+/**
+ * The latest generation and call history share the same review form and receipt handling.
+ */
 function GenerationDetail({
     generation,
     compact,

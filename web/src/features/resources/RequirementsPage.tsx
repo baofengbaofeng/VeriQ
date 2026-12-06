@@ -32,7 +32,9 @@ const fileTypes = new Map<string, Schemas["RequirementDocumentImport"]["file"]["
 ]);
 const accept = Array.from(fileTypes.keys()).join(",");
 
-/** Present authorized requirement source revisions separately from executable resources. */
+/**
+ * Present authorized requirement source revisions separately from executable resources.
+ */
 export function RequirementsPage() {
     useAppLocale();
     const { user } = useContext(Auth);

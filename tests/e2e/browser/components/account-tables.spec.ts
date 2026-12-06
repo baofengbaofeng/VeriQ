@@ -414,7 +414,9 @@ test("workspace identity tables search across pages without displaying credentia
     await expect(credentials).toContainText("No matching credential versions");
 });
 
-/** Compare rendered typography and section spacing with the workspace's standard confirmation dialog. */
+/**
+ * Compare rendered typography and section spacing with the workspace's standard confirmation dialog.
+ */
 test("credential version dialogs match workspace dialog typography and spacing", async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -593,7 +595,9 @@ test("credential version dialogs match workspace dialog typography and spacing",
     expect(longLayout).toEqual({ overflow: 0, wraps: true });
 });
 
-/** Load only requested pages of distinct references and use a server search hit to submit a real rotation. */
+/**
+ * Load only requested pages of distinct references and use a server search hit to submit a real rotation.
+ */
 test("credential reference combobox searches and loads server batches of 100", async ({ page }) => {
     test.setTimeout(90_000);
     await installed(page);

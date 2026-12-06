@@ -8,6 +8,7 @@ load boundaries, while actual syntax tests still use the official packages from 
 
 import hashlib
 import importlib
+import importlib.metadata
 from pathlib import Path
 import sys
 import types
@@ -52,6 +53,11 @@ def _syntax() -> Any:
         ("css", "a { x: url('https://a/😀/*数据*/'); } /*真实*/", ["/*真实*/"]),
         ("css", "a { x: url(https://a/中//path); } /*真实*/", ["/*真实*/"]),
         ("css", "/*真实*/", ["/*真实*/"]),
+        (
+            "css",
+            "@container sample (max-width: 36rem) { /*真实*/ .x { color: red; } }",
+            ["/*真实*/"],
+        ),
         ("css", "", []),
         ("shell", "", []),
         ("css", "/* */\n/**/", ["/* */", "/**/"]),
@@ -122,8 +128,6 @@ def test_mysql_lexer_version_is_checked_before_measuring(monkeypatch: pytest.Mon
 
     It must not silently switch to guessing or an empty result.
     """
-    import importlib.metadata
-
     monkeypatch.setattr(importlib.metadata, "version", lambda _: "0.0.0")
     syntax = _syntax()
     with pytest.raises(syntax.CommentSyntaxError, match="MySQL lexer version mismatch"):
@@ -544,6 +548,8 @@ def test_html_ranges_keep_raw_bytes_and_allow_void_and_implicit_closure(
     "script",
     [
         "<script SRC=/assets/App.js TYPE=module async defer nomodule></script>",
+        '<script src="../guide.js"></script>',
+        '<script src="../index.js" defer></script>',
         '<script src="./x.js" type="" crossorigin="anonymous" integrity="sha256-data"></script>',
         '<script src="/x.js" type="text/javascript" referrerpolicy="no-referrer"></script>',
         '<script src="/x.js" type="application/javascript">\f</script>',
@@ -624,6 +630,8 @@ def test_html_allows_only_the_documented_external_script_variants(script: str) -
             "Unsupported external script src spelling",
         ),
         ('<script src="x.js"></script>', "Unsupported external script src spelling"),
+        ('<script src="../../x.js"></script>', "Unsupported external script src spelling"),
+        ('<script src="../assets/../x.js"></script>', "Unsupported external script src spelling"),
         ('<script src="/x y.js"></script>', "Unsupported external script src spelling"),
         (
             '<script src="/中文.js"></script>',
@@ -647,6 +655,16 @@ def test_html_allows_only_the_documented_external_script_variants(script: str) -
         ("<textarea><!--hidden_secret--></textarea>", "Unsupported HTML element"),
         ("<xmp><!--hidden_secret--></xmp>", "Unsupported HTML element"),
         ("<iframe><!--hidden_secret--></iframe>", "Unsupported HTML element"),
+        (
+            '<iframe sandbox="allow-scripts"><!--hidden_secret--></iframe>',
+            "Unsupported HTML element",
+        ),
+        (
+            '<iframe sandbox="allow-scripts" src="/article.html"></iframe>',
+            "Unsupported HTML element",
+        ),
+        ('<iframe sandbox="allow-scripts allow-same-origin"></iframe>', "Unsupported HTML element"),
+        ('<iframe sandbox="" sandbox="allow-scripts"></iframe>', "Duplicate iframe attribute"),
         ("<noembed><!--hidden_secret--></noembed>", "Unsupported HTML element"),
         ("<noframes><!--hidden_secret--></noframes>", "Unsupported HTML element"),
         ("<plaintext><!--hidden_secret--></plaintext>", "Unsupported HTML element"),
@@ -788,11 +806,9 @@ def test_html_parser_dependency_faults_are_named(
     assert "hidden_secret" not in str(caught.value)
 
 
-def test_all_tracked_actual_html_keeps_original_bytes_and_no_comments() -> None:
+def test_tracked_html_preserves_guide_comment_ranges_and_known_fixture_digests() -> None:
     """
-    Pages in the candidate source inventory bind original bytes to known digests.
-
-    The no-comment conclusion is fixed only when complete syntax parsing passes and returns zero ranges.
+    Help pages preserve comment coordinates while other tracked HTML is bound to its original fixture digest.
     """
     expected = {
         "desktop/src/renderer/index.html": "200abad5c14d5758e5601f11e0292eb8159d64adb1befbb541580daf63ceb295",
@@ -814,12 +830,19 @@ def test_all_tracked_actual_html_keeps_original_bytes_and_no_comments() -> None:
             "faf7a08e494994ffc7e739c12dd968fc1e7351cb969f730d1b5717c2ce17b836"
         ),
         "fixtures/demo-app/index.html": "a18e94a56ac8757946e458abb46686b0dee08729d9dfd46de5417faea80e3d22",
-        "index.html": "7218a7d40e1a7151b5c6255211d1d6f0c5f2624f27612c2df3d96b3a3857318a",
+        "index.html": "165a30e48c598b8a2b510bb7b2ce83176a3e08f201c33509604c84f6e9fdfa22",
     }
     inventory = importlib.import_module("source_inventory").inventory(ROOT)
     actual = {entry["path"].as_posix() for entry in inventory if entry["language"] == "html"}
-    assert actual == expected.keys()
+    guide_paths = {name for name in actual if name.startswith("guides/")}
+    assert actual - guide_paths == expected.keys()
+    assert "guides/browser/account.html" in guide_paths
     syntax = _syntax()
+    for name in sorted(guide_paths):
+        raw = (ROOT / name).read_bytes()
+        parsed = syntax.comment_ranges(raw, "html", name)
+        for span in parsed:
+            assert raw[span["offsetByte"] : span["limitByte"]] == span["text"].encode()
     for name, digest in expected.items():
         raw = (ROOT / name).read_bytes()
         assert raw and hashlib.sha256(raw).hexdigest() == digest

@@ -19,7 +19,9 @@ const versionLabel = (version: ResourceVersionOption) =>
     `${version.resourceName} · v${version.versionNo} · ${tx(resourcePages[version.kind].label)}`;
 const caseLabel = (resource: Resource) => `${resource.name} · ${resource.key}`;
 
-/** Keep selector searches separate from the reference IDs that are sent for review. */
+/**
+ * Keep selector searches separate from the reference IDs that are sent for review.
+ */
 export function AiRequestReferences({
     workspaceId,
     resources,

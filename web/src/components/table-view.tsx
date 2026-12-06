@@ -74,7 +74,9 @@ function numberedRows(children: ReactNode) {
     });
 }
 
-/** Add numbering only at the native table boundaries, so feature-owned rows and cell content remain intact. */
+/**
+ * Add numbering only at the native table boundaries, so feature-owned rows and cell content remain intact.
+ */
 export function Table({
     className,
     appearance,
@@ -153,7 +155,9 @@ export function Table({
     );
 }
 
-/** Tables with wide rows scroll within the viewport. Import previews can opt out of edge pinning. */
+/**
+ * Tables with wide rows scroll within the viewport. Import previews can opt out of edge pinning.
+ */
 export const TableViewport = forwardRef<
     HTMLElement,
     HTMLAttributes<HTMLElement> & { as?: "div" | "section"; pinEdges?: boolean }
@@ -180,7 +184,9 @@ function tableStateContent(children: ReactNode): ReactNode {
     });
 }
 
-/** Empty, loading and no-match states occupy a normal row without affecting the table headings. */
+/**
+ * Empty, loading and no-match states occupy a normal row without affecting the table headings.
+ */
 export function TableStateCell({ className, children, ...props }: TdHTMLAttributes<HTMLTableCellElement>) {
     return (
         <td {...props} className={className ? `vq-table-empty ${className}` : "vq-table-empty"}>
@@ -350,7 +356,9 @@ export function DataTable<Row>({
     );
 }
 
-/** Keep the headers and controls visible while the current page is loading without rows. */
+/**
+ * Keep the headers and controls visible while the current page is loading without rows.
+ */
 export function TableBody({
     columns,
     loading,
