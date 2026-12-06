@@ -8,7 +8,7 @@ import { serveFormPages } from "../support/form-pages";
  */
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /**
  * * Revisions and queries sent by real forms are answered by the independent HTTP fixture, while other types
@@ -348,12 +348,18 @@ async function expectAgentPanelComposer(page: Page) {
     await expectComposerInset();
     const guidance =
         "Up to 3 TXT, Markdown, CSV, PNG or JPEG files, 2 MiB total. Sending shares them with the selected provider.";
+    await expect(attachment).toHaveAccessibleDescription(guidance);
+    // Give the controls room to exercise inline guidance independently of native action text widths.
+    const roomyComposer = await page.addStyleTag({ content: ".vq-agent-panel { padding-inline: 0; }" });
+    await expect(attachmentHelp).toBeVisible();
     await expect(attachmentHelp).toHaveText(guidance);
+    await expectComposerInset();
     if (page.viewportSize()?.width === 1280) {
         const crowdedComposer = await page.addStyleTag({ content: ".vq-agent-panel-body { padding-inline: 52px; }" });
         const tooltip = page.getByRole("tooltip");
         await expect(attachmentHelp).toHaveCount(0);
         await expect(attachment).toHaveAccessibleDescription(guidance);
+        await expectComposerInset();
         await attachment.hover();
         await expect(tooltip).toHaveText(guidance);
         await page.mouse.move(0, 0);
@@ -385,6 +391,7 @@ async function expectAgentPanelComposer(page: Page) {
         await crowdedComposer.evaluate((style) => style.remove());
         await expect(attachmentHelp).toHaveText(guidance);
     }
+    await roomyComposer.evaluate((style) => style.remove());
 
     const bubble = page.locator(".vq-agent-user-text").filter({ hasText: text });
     await expect(bubble).toHaveCSS("background-color", "rgb(70, 95, 255)");
@@ -1354,6 +1361,23 @@ test("dataset field summaries edit through a cancellable dialog and rename row v
     expect(await fields.evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
 });
 
+/** Scroll an editable cell between the pinned Row key and action columns before using its control. */
+async function revealDatasetCellControl(control: Locator) {
+    await control.scrollIntoViewIfNeeded();
+    await control.evaluate((element) => {
+        const row = element.closest("tr");
+        const scroller = row?.closest("table")?.parentElement;
+        const keyCell = row?.cells[1];
+        const actionCell = row?.cells.item(row.cells.length - 1);
+        if (!scroller || !keyCell || !actionCell) throw new Error("Missing dataset table and pinned columns");
+        const start = keyCell.getBoundingClientRect().right;
+        const end = actionCell.getBoundingClientRect().left;
+        const { left, width } = element.getBoundingClientRect();
+        const center = left + width / 2;
+        if (center <= start || center >= end) scroller.scrollLeft += center - (start + end) / 2;
+    });
+}
+
 test("dataset tree parent combobox loads choices on demand and keeps row search independent", async ({ page }) => {
     const created: string[] = [];
     const deleted: string[] = [];
@@ -1371,6 +1395,7 @@ test("dataset tree parent combobox loads choices on demand and keeps row search 
     await expect(drawer.getByRole("searchbox", { name: "Parent node", exact: true })).toHaveCount(0);
     expect(parentReads).toHaveLength(0);
     const parent = drawer.getByRole("combobox", { name: "Parent node", exact: true });
+    await revealDatasetCellControl(parent);
     await parent.click();
     await expect(drawer.getByRole("option", { name: "row_1", exact: true })).toBeVisible();
     expect(parentReads.at(-1)?.searchParams.get("page")).toBe("1");
@@ -1399,6 +1424,7 @@ test("dataset parent choices load more or less and select a parent outside the r
     expect(Math.abs(headingBox.y + headingBox.height / 2 - addBox.y - addBox.height / 2)).toBeLessThan(2);
     expect(addBox.x).toBeGreaterThanOrEqual(headingBox.x + headingBox.width);
     const parent = drawer.getByRole("combobox", { name: "Parent node", exact: true }).first();
+    await revealDatasetCellControl(parent);
     await parent.click();
     await expect(drawer.getByRole("option", { name: "node_100", exact: true })).toBeVisible();
     await expect(drawer.getByRole("option", { name: "node_105", exact: true })).toHaveCount(0);
@@ -1410,6 +1436,7 @@ test("dataset parent choices load more or less and select a parent outside the r
     await drawer.getByRole("option", { name: "node_105", exact: true }).click();
     await expect(parent).toHaveValue("node_105");
     await expect(drawer.getByRole("textbox", { name: "Row key", exact: true }).first()).toHaveValue("node_001");
+    await revealDatasetCellControl(parent);
     await parent.click();
     await drawer.getByRole("option", { name: "Root node", exact: true }).click();
     await expect(parent).toHaveValue("Root node");
@@ -1726,18 +1753,16 @@ test("editing a null dataset value keeps focus in the cell without moving the dr
     await dialog.getByRole("checkbox", { name: "Nullable", exact: true }).check();
     await dialog.getByRole("button", { name: "Apply", exact: true }).click();
     const rows = drawer.getByRole("table", { name: "Dataset rows", exact: true });
-    await rows.getByRole("button", { name: "Set to null", exact: true }).click();
+    const setNull = rows.getByRole("button", { name: "Set to null", exact: true });
+    await revealDatasetCellControl(setNull);
+    await setNull.click();
     const edit = rows.getByRole("button", { name: "Edit value", exact: true });
-    await edit.scrollIntoViewIfNeeded();
-    // Bring the first data cell out from under the pinned Key column before measuring the drawer.
-    await rows.evaluate((table) => {
-        if (table.parentElement) table.parentElement.scrollLeft = 0;
-    });
+    await revealDatasetCellControl(edit);
     const nullBox = await rows.getByText("null", { exact: true }).boundingBox();
     const editBox = await edit.boundingBox();
     expect(Math.abs(nullBox!.y + nullBox!.height / 2 - editBox!.y - editBox!.height / 2)).toBeLessThanOrEqual(1);
     const before = await rows.boundingBox();
-    await page.mouse.click(editBox!.x + editBox!.width / 2, editBox!.y + editBox!.height / 2);
+    await edit.click();
     const input = rows.getByRole("textbox", { name: "name", exact: true });
     await expect(input).toBeFocused();
     await page.keyboard.type("Edited from null");

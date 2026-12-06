@@ -13,7 +13,7 @@ from typing import NoReturn
 
 import pytest
 
-_HELPER = pathlib.Path(__file__).resolve().parents[1] / "e2e" / "native_confirm.py"
+_HELPER = pathlib.Path(__file__).resolve().parents[1] / "e2e" / "desktop" / "native_confirm.py"
 _DISPLAY = 7
 _TARGET = 41
 _FOCUS = 100

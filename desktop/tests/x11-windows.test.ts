@@ -10,7 +10,7 @@ import { x11WindowIds } from "../../tests/e2e/desktop/headed.ts";
  * are not faked in this case.
  */
 test("actual xwininfo tree excludes only the no-window sentinel", async () => {
-    const tree = await readFile(new URL("../../tests/e2e/desktop/fixtures/xwininfo-tree.txt", import.meta.url), "utf8");
+    const tree = await readFile(new URL("../../tests/e2e/fixtures/xwininfo-tree.txt", import.meta.url), "utf8");
     // The existing regex also derives a non-zero 0x60 from the geometry size 80x60, and this round keeps this
     // candidate explicitly to limit the fix to the zero sentinel; it must still pass the original xprop and BadWindow
     // boundary checks, and a regex candidate cannot be mistaken for a confirmed real window.

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -12,16 +12,17 @@ test(
     async () => {
         const root = await mkdtemp(join(tmpdir(), "veriq-vault-source-"));
         try {
-            const cwd = join(root, "runtime");
             const workflow = ".github/workflows/runtime-vault-linux.yml";
-            const script = resolve("scripts/vault-linux-evidence.mjs");
+            const script = "runtime/scripts/vault-linux-evidence.mjs";
+            const fixtureScript = join(root, script);
             const bytes = await readFile(resolve(import.meta.dirname, "../../", workflow));
             const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
-            await mkdir(cwd, { recursive: true });
+            await mkdir(join(root, "runtime/scripts"), { recursive: true });
             await mkdir(join(root, ".github/workflows"), { recursive: true });
+            await copyFile(new URL(`../../${script}`, import.meta.url), fixtureScript);
             await writeFile(join(root, workflow), bytes);
             git("init", "--quiet");
-            git("add", workflow);
+            git("add", workflow, script);
             git(
                 "-c",
                 "user.name=Test",
@@ -33,8 +34,7 @@ test(
                 "fixture",
             );
             const source = (sha: string, evidence: string) =>
-                execFileSync(process.execPath, [script, "source"], {
-                    cwd,
+                execFileSync(process.execPath, [fixtureScript, "source"], {
                     env: { ...process.env, GITHUB_SHA: sha, VERIQ_VAULT_EVIDENCE: join(root, evidence) },
                     stdio: "pipe",
                 });
