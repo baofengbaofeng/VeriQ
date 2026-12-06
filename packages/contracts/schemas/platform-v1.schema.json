@@ -251,16 +251,7 @@
         },
         "ResourceKind": {
             "type": "string",
-            "enum": [
-                "CASE",
-                "ELEMENT_CATALOG",
-                "ASSERTION",
-                "DATASET",
-                "FLOW",
-                "FIXTURE",
-                "SUITE",
-                "ENVIRONMENT"
-            ]
+            "enum": ["CASE", "ELEMENT_CATALOG", "ASSERTION", "DATASET", "FLOW", "FIXTURE", "SUITE", "ENVIRONMENT"]
         },
         "NotificationWorkspaceInviteDTO": {
             "type": "object",

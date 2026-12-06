@@ -15,6 +15,15 @@
         "mode": "async",
         "contractVersion": 1,
         "inputs": ["workspaceId", "sessionId", "turn"],
-        "outputFields": ["sessionId", "turnId", "status", "domains", "requiresConfirmation", "reply", "errorCode", "relatedRunId"]
+        "outputFields": [
+            "sessionId",
+            "turnId",
+            "status",
+            "domains",
+            "requiresConfirmation",
+            "reply",
+            "errorCode",
+            "relatedRunId"
+        ]
     }
 ]

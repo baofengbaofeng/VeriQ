@@ -23,7 +23,17 @@
         "mode": "query",
         "inputs": ["workspaceId", "documentId", "page", "size", "q"],
         "outputFields": ["items", "page", "size", "total"],
-        "itemFields": ["id", "documentId", "caseVersionId", "caseName", "version", "location", "status", "automatedEvidence", "manualEvidence"]
+        "itemFields": [
+            "id",
+            "documentId",
+            "caseVersionId",
+            "caseName",
+            "version",
+            "location",
+            "status",
+            "automatedEvidence",
+            "manualEvidence"
+        ]
     },
     {
         "name": "prepare_requirement_case_link",

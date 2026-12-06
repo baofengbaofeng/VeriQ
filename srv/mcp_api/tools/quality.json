@@ -13,18 +13,8 @@
         "operationId": "listManualExecutions",
         "description": "Query manual test assignments in the authorized workspace.",
         "mode": "query",
-        "inputs": [
-            "workspaceId",
-            "page",
-            "size",
-            "q"
-        ],
-        "outputFields": [
-            "items",
-            "page",
-            "size",
-            "total"
-        ],
+        "inputs": ["workspaceId", "page", "size", "q"],
+        "outputFields": ["items", "page", "size", "total"],
         "itemFields": [
             "id",
             "assigneeId",
@@ -42,10 +32,7 @@
         "operationId": "getManualExecution",
         "description": "Read the frozen steps and recorded observations for a manual test.",
         "mode": "query",
-        "inputs": [
-            "workspaceId",
-            "executionId"
-        ],
+        "inputs": ["workspaceId", "executionId"],
         "outputFields": [
             "id",
             "assigneeId",
@@ -64,18 +51,8 @@
         "operationId": "listTestDefects",
         "description": "Query defects from manual or automated tests.",
         "mode": "query",
-        "inputs": [
-            "workspaceId",
-            "page",
-            "size",
-            "q"
-        ],
-        "outputFields": [
-            "items",
-            "page",
-            "size",
-            "total"
-        ],
+        "inputs": ["workspaceId", "page", "size", "q"],
+        "outputFields": ["items", "page", "size", "total"],
         "itemFields": [
             "id",
             "title",
@@ -95,10 +72,7 @@
         "operationId": "getTestDefect",
         "description": "Read a defect and its authorized source and retest identifiers.",
         "mode": "query",
-        "inputs": [
-            "workspaceId",
-            "defectId"
-        ],
+        "inputs": ["workspaceId", "defectId"],
         "outputFields": [
             "id",
             "title",
@@ -119,11 +93,7 @@
         "operationId": "assignManualExecution",
         "description": "Prepare a manual test assignment for employee approval.",
         "mode": "approval",
-        "inputs": [
-            "workspaceId",
-            "clientRequestId",
-            "change"
-        ],
+        "inputs": ["workspaceId", "clientRequestId", "change"],
         "outputFields": [
             "operationId",
             "action",
@@ -140,13 +110,7 @@
         "operationId": "recordManualStep",
         "description": "Prepare an assigned manual step observation for employee review.",
         "mode": "approval",
-        "inputs": [
-            "workspaceId",
-            "clientRequestId",
-            "executionId",
-            "number",
-            "change"
-        ],
+        "inputs": ["workspaceId", "clientRequestId", "executionId", "number", "change"],
         "outputFields": [
             "operationId",
             "action",
@@ -163,12 +127,7 @@
         "operationId": "completeManualExecution",
         "description": "Prepare completion of a manual test from recorded observations.",
         "mode": "approval",
-        "inputs": [
-            "workspaceId",
-            "clientRequestId",
-            "executionId",
-            "change"
-        ],
+        "inputs": ["workspaceId", "clientRequestId", "executionId", "change"],
         "outputFields": [
             "operationId",
             "action",
@@ -185,11 +144,7 @@
         "operationId": "createTestDefect",
         "description": "Prepare a defect attached to failed test evidence.",
         "mode": "approval",
-        "inputs": [
-            "workspaceId",
-            "clientRequestId",
-            "change"
-        ],
+        "inputs": ["workspaceId", "clientRequestId", "change"],
         "outputFields": [
             "operationId",
             "action",
@@ -206,12 +161,7 @@
         "operationId": "updateTestDefect",
         "description": "Prepare an update or a verified passing retest for a defect.",
         "mode": "approval",
-        "inputs": [
-            "workspaceId",
-            "clientRequestId",
-            "defectId",
-            "change"
-        ],
+        "inputs": ["workspaceId", "clientRequestId", "defectId", "change"],
         "outputFields": [
             "operationId",
             "action",

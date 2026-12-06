@@ -17976,7 +17976,13 @@
                     "outputUsdPerMillion": { "type": "number", "minimum": 0, "maximum": 1000 },
                     "maxOutputTokens": { "type": "integer", "minimum": 32, "maximum": 8192 },
                     "maxRequestUsd": { "type": "number", "minimum": 0, "maximum": 5 },
-                    "apiKey": { "type": "string", "minLength": 1, "maxLength": 4096, "pattern": "\\S", "writeOnly": true }
+                    "apiKey": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "pattern": "\\S",
+                        "writeOnly": true
+                    }
                 },
                 "required": [
                     "name",
