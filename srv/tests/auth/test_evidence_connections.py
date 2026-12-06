@@ -9,6 +9,52 @@ from srv.quality.evidence_connections import open_connection
 from srv.quality.models import EvidenceConnectionRow
 
 
+async def test_connection_pagination_defaults_bounds_and_workspace_scope(site, tmp_path):
+    """Check default and explicit query parameters against an independently populated workspace."""
+    web, db = site
+    assert (await setup(web)).status_code == 201
+    assert (await login(web)).status_code == 200
+    scope = await workspace(web, "connection-pages")
+    other = await workspace(web, "outside-pages")
+    db.settings.quality_log_roots = [str(tmp_path.resolve())]
+    root = f"/api/v1/workspaces/{scope}/quality/evidence-connections"
+    ids = []
+    for number in range(27):
+        destination = root.replace(scope, other) if number == 26 else root
+        created = await web.post(
+            destination,
+            json={
+                "kind": "LOCAL",
+                "name": f"Log {number}",
+                "enabled": True,
+                "settings": {"paths": [str(tmp_path / "app.log")]},
+            },
+        )
+        assert created.status_code == 201, created.text
+        if number < 26:
+            ids.append(created.json()["data"]["id"])
+    ids.reverse()
+    for query, page, size, expected in [
+        ({}, 1, 25, ids[:25]),
+        ({"page": 2}, 2, 25, ids[25:]),
+        ({"size": 100}, 1, 100, ids),
+    ]:
+        response = await web.get(root, params=query)
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert (data["page"], data["size"], data["total"]) == (page, size, 26)
+        assert [row["id"] for row in data["items"]] == expected
+    for query, code in [
+        ("page=0", "INVALID_PAGE"),
+        ("size=0", "INVALID_PAGE"),
+        ("size=101", "INVALID_PAGE"),
+        ("page=1&page=2", "INVALID_FILTER"),
+        ("size=25&size=100", "INVALID_FILTER"),
+    ]:
+        rejected = await web.get(f"{root}?{query}")
+        assert rejected.status_code == 400 and rejected.json()["code"] == code
+
+
 async def test_workspace_manages_several_scoped_connections_and_write_only_credentials(
     site, tmp_path
 ):

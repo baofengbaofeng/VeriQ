@@ -2891,6 +2891,7 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
+                            "default": 1,
                             "minimum": 1
                         }
                     },
@@ -2900,6 +2901,7 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
+                            "default": 25,
                             "minimum": 1,
                             "maximum": 100
                         }
