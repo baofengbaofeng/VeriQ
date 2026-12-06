@@ -55,3 +55,19 @@ async def test_failed_restore_queues_audit_without_modifying_target(monkeypatch)
     assert event.action == "cli.409.run.restore"
     assert event.actor_id is None and event.workspace_id is None
     assert "private data" not in repr(event)
+
+
+async def test_successful_migration_drains_the_private_maintenance_audit_queue(monkeypatch):
+    """A retry drains prior failures even when API and maintenance use different operating-system accounts."""
+    async def work(_args, remember):
+        remember(object())
+
+    connection = Mock(close=AsyncMock())
+    replay = AsyncMock(side_effect=[2, 1, 0])
+    monkeypatch.setattr(cli, "_run", work)
+    monkeypatch.setattr(cli, "Database", Mock(return_value=connection))
+    monkeypatch.setattr(cli, "record_operation_audit", AsyncMock())
+    monkeypatch.setattr(cli, "replay_operation_audit_batch", replay)
+    await cli.run(Namespace(command="migrate"))
+    assert replay.await_count == 3
+    connection.close.assert_awaited_once()

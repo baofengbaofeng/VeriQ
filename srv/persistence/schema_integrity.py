@@ -137,6 +137,7 @@ def inspect_schema_integrity(
     declared_tables: Collection[str] | None = None,
     *,
     release_prefix: int | None = None,
+    monitoring_routine: bool = False,
 ) -> set[SchemaViolation]:
     """Batch-compare the actual database with the release fingerprints, using independent physical-definition.
 
@@ -149,7 +150,7 @@ def inspect_schema_integrity(
     with connection.cursor() as cursor:
         issues = schema_session_violations(cursor)
         actual_tables = read_signatures(cursor)
-        actual_triggers = read_trigger_signatures(cursor)
+        actual_triggers = read_trigger_signatures(cursor, monitoring_routine=monitoring_routine)
     if declared_tables is not None:
         application_tables = frozen_tables.keys() - {RECORDER_TABLE}
         for name in application_tables ^ set(declared_tables):

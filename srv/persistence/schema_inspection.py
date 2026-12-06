@@ -100,12 +100,15 @@ def read_signatures(cursor: SchemaCursor) -> dict[str, str]:
     return {table: _fingerprint(shape) for table, shape in shapes.items()}
 
 
-def read_trigger_signatures(cursor: SchemaCursor) -> dict[str, tuple[str, str]]:
+def read_trigger_signatures(
+    cursor: SchemaCursor, *, monitoring_routine: bool = False
+) -> dict[str, tuple[str, str]]:
     """Return the owning table and definition signature by trigger name, preserving the original statement, timing.
 
     Relative execution order, character set, and table-creation SQL mode.
     """
-    cursor.execute(_TRIGGERS)
+    query = "CALL veriq_monitor.read_trigger_signatures(DATABASE())" if monitoring_routine else _TRIGGERS
+    cursor.execute(query)
     return {
         name: (definition[0], _fingerprint(definition)) for name, *definition in cursor.fetchall()
     }

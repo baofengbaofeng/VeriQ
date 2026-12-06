@@ -54,7 +54,7 @@ services:
         profiles: [bootstrap]
         restart: "no"
         ports: []
-        command: ["init"]
+        command: ["init", "--require-migrated"]
         volumes:
             - ${VERIQ_CONFIG_DIRECTORY:?Set an external configuration directory}:/etc/veriq
             - data:/var/lib/veriq

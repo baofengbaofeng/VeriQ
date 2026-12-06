@@ -41,6 +41,7 @@ def test_compose_probe_supplies_valid_role_specific_configs(tmp_path: Path, monk
     migration_url = parse_mysql_url(migration.database_url.get_secret_value())
     assert (service_url.host, service_url.database) == (migration_url.host, migration_url.database)
     assert (service_url.username, migration_url.username) == ("veriq", "root")
+    assert service.readiness_trigger_routine and not migration.readiness_trigger_routine
     assert service.master_key == migration.master_key
     assert service.signing_key == migration.signing_key
 
@@ -312,3 +313,14 @@ def test_wheel_verifier_checks_real_resources_and_rejects_tampering(
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     assert result.returncode != 0
     assert "mismatch" in result.stderr.lower()
+
+
+def test_bootstrap_uses_separate_migration_identity_and_verified_schema():
+    """Both deployment paths must bootstrap without executing DDL as the service identity."""
+    deploy = ROOT / "deploy"
+    unit = (deploy / "veriq-migrate.service").read_text()
+    assert "User=veriq-migrate\n" in unit
+    assert "--config /etc/veriq-migrate/veriq.json migrate" in unit
+    assert "--config /etc/veriq/veriq.json serve" in (deploy / "veriq.service").read_text()
+    assert 'init --require-migrated' in (deploy / "bootstrap.sh").read_text()
+    assert 'command: ["init", "--require-migrated"]' in (deploy / "compose.yaml").read_text()

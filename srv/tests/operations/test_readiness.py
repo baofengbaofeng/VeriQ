@@ -1097,7 +1097,7 @@ async def test_schema_inspection_failure_never_reports_unverified_ready(
     A failure of the new structure check itself must still close readiness and cannot reuse a previous True.
     """
 
-    def unavailable(_connection):
+    def unavailable(_connection, **_options):
         raise DatabaseError("injected schema inspection failure")
 
     monkeypatch.setattr(schema_integrity, "inspect_schema_integrity", unavailable)
@@ -1121,7 +1121,7 @@ async def test_late_structure_probe_can_verify_a_later_request(readiness_site, m
     inspected: list[BaseDatabaseWrapper] = []
     original = schema_integrity.inspect_schema_integrity
 
-    def delay_inspection(connection):
+    def delay_inspection(connection, **options):
         """Keep the original structure connection open.
 
         After receiving the release event, still check the real frozen table structure through the production scan.
@@ -1129,7 +1129,7 @@ async def test_late_structure_probe_can_verify_a_later_request(readiness_site, m
         inspected.append(connection)
         if not release.wait(_GATE_CEILING):
             raise AssertionError("Schema scan reached its test safety ceiling")
-        return original(connection)
+        return original(connection, **options)
 
     monkeypatch.setattr(schema_integrity, "inspect_schema_integrity", delay_inspection)
     now = 32.0

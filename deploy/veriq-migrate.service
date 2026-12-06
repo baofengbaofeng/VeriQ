@@ -5,13 +5,14 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=veriq
-Group=veriq
-WorkingDirectory=/var/lib/veriq
-ExecStart=/opt/veriq/current/bin/python -B -m veriq_server --config /etc/veriq/veriq.json migrate
+User=veriq-migrate
+Group=veriq-migrate
+StateDirectory=veriq-migrate
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/veriq-migrate
+ExecStart=/opt/veriq/current/bin/python -B -m veriq_server --config /etc/veriq-migrate/veriq.json migrate
 UMask=0077
-ReadOnlyPaths=/opt/veriq /etc/veriq
-ReadWritePaths=/var/lib/veriq
+ReadOnlyPaths=/opt/veriq /etc/veriq-migrate
 PrivateTmp=true
 NoNewPrivileges=true
 ProtectSystem=strict

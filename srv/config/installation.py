@@ -6,19 +6,27 @@ from typing import Any
 from srv.config.settings import Settings
 from srv.core.token_digest import digest
 from srv.operations.audit_context import audit_actor
-from srv.persistence.django_orm import orm_alias, run_orm_transaction
+from srv.persistence.django_orm import lock_native_installation, orm_alias, run_orm_transaction
 
 
-async def provision_setup_secret(settings: Settings, source: str | Callable[[], str]) -> None:
-    """After confirming setup is not yet complete, obtain the secret and save its digest; when already initialized.
-
-    Do not touch local files.
-    """
+async def provision_setup_secret(
+    settings: Settings, source: str | Callable[[], str], *, require_migrated: bool = False
+) -> bool:
+    """Save the setup digest, or return False when a migrated installation is already initialized."""
     alias = orm_alias(settings)
     from srv.operations.services.installation_orm import require_uninitialized
 
-    def provision() -> None:
+    def provision() -> bool:
         """Within the installation lock, hand only the digest to the database."""
+        if require_migrated:
+            from django.db import connections
+
+            from srv.persistence.schema_integrity import installed_heads, packaged_heads
+
+            if installed_heads(connections[alias]) != packaged_heads():
+                raise ValueError("Installation requires the current migrated database")
+        if lock_native_installation(alias).initialized and require_migrated:
+            return False
         installation = require_uninitialized(alias)
         secret = source() if callable(source) else source
         installation.setup_secret_hash = digest(secret)
@@ -28,7 +36,9 @@ async def provision_setup_secret(settings: Settings, source: str | Callable[[], 
             using=alias, update_fields=["setup_secret_hash", "has_setup_secret_hash", "updated_by"]
         )
 
-    await run_orm_transaction(alias, provision, lock_installation=True)
+        return True
+
+    return await run_orm_transaction(alias, provision)
 
 
 async def initialize(settings: Settings, data: dict[str, Any]) -> str:

@@ -40,6 +40,7 @@ from srv.operations.operation_audit import cli_operation_event
 from srv.operations.services.operation_audit import (
     defer_operation_audit,
     record_operation_audit,
+    replay_operation_audit_batch,
     replaying_operation_audits,
 )
 from srv.persistence.db import Database
@@ -130,6 +131,9 @@ async def run(args: argparse.Namespace) -> None:
                     db = Database(settings)
                     try:
                         await record_operation_audit(db, event)
+                        if command == "migrate" and status == 200:
+                            while await replay_operation_audit_batch(db):
+                                pass
                     finally:
                         await db.close()
                 except (DatabaseError, OSError) as error:
@@ -194,7 +198,9 @@ async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings],
                 persisted["previous_master_keys"] = stored.get("previous_master_keys", {})
             if persisted != stored:
                 secure_write(args.config, json.dumps(persisted, indent=2) + "\n", replace=True)
-        await migrate(settings)
+        require_migrated = getattr(args, "require_migrated", False)
+        if not require_migrated:
+            await migrate(settings)
 
         def secret_from_file() -> str:
             """Create the restricted-permission secret file only while installation is incomplete.
@@ -209,7 +215,9 @@ async def _run(args: argparse.Namespace, remember_settings: Callable[[Settings],
                 raise ValueError("Installation secret file is invalid")
             return secret
 
-        await provision_setup_secret(settings, secret_from_file)
+        if not await provision_setup_secret(settings, secret_from_file, require_migrated=require_migrated):
+            print("VeriQ already initialized.")
+            return
         print(
             (
                 "VeriQ initialized. Configuration and installation-secret files are operator-only. Use setup or "
@@ -443,7 +451,9 @@ def main() -> None:
     issuer.add_argument("operation", choices=["init", "show", "rotate", "revoke"])
     issuer.add_argument("--path", type=Path, required=True)
     issuer.add_argument("--key-id")
-    sub.add_parser("init")
+    sub.add_parser("init").add_argument(
+        "--require-migrated", action="store_true", help="Require the installed release head and skip DDL"
+    )
     sub.add_parser("migrate")
     sub.add_parser("serve")
     sub.add_parser("serve-mcp", help="Serve the employee MCP endpoint")

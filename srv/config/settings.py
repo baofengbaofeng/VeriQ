@@ -63,6 +63,7 @@ class Settings(BaseModel):
     artifact_backend: Literal["FILE", "S3"] = "FILE"
     artifact_directory: str = "var/veriq/artifacts"
     audit_spool_directory: str | None = None
+    readiness_trigger_routine: bool = False
     artifact_retention_days: int = Field(default=30, ge=1, le=3650)
     artifact_success_retention_days: int = Field(default=14, ge=1, le=3650)
     artifact_s3_bucket: str | None = None

@@ -20,6 +20,19 @@ from uuid import uuid4
 from release_admission import read_admitted_manifest, verify_installation
 
 _HTTP = build_opener(ProxyHandler({}))
+# The official MySQL image grants its application user all database privileges on first boot.
+# Exercise the documented production role split in the isolated acceptance project.
+_RUNTIME_GRANTS = """
+REVOKE ALL PRIVILEGES ON veriq.* FROM 'veriq'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON veriq.* TO 'veriq'@'%';
+CREATE DATABASE veriq_monitor;
+CREATE PROCEDURE veriq_monitor.read_trigger_signatures(IN target_schema VARCHAR(64))
+SQL SECURITY DEFINER READS SQL DATA
+SELECT trigger_name, event_object_table, action_timing, event_manipulation, action_order,
+       action_statement, sql_mode, character_set_client, collation_connection, database_collation
+FROM information_schema.triggers WHERE trigger_schema = 'veriq' AND trigger_schema = target_schema;
+GRANT EXECUTE ON PROCEDURE veriq_monitor.read_trigger_signatures TO 'veriq'@'%';
+"""
 _ARTIFACT_PROBE = """
 import asyncio
 from hashlib import sha256
@@ -46,6 +59,10 @@ def inspect_installation():
         cursor.execute("SELECT VERSION(), DATABASE()")
         version, database = cursor.fetchone()
         assert version.startswith("8.4.") and database == "veriq"
+        cursor.execute("SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE()")
+        assert cursor.fetchone() == (0,)
+        cursor.execute("CALL veriq_monitor.read_trigger_signatures(DATABASE())")
+        assert len(cursor.fetchall()) == 104
     heads = installed_heads(connection)
     assert heads == packaged_heads()
     store = native_artifact_store(
@@ -186,6 +203,7 @@ def _fixture_environment(private: Path) -> dict[str, str]:
         "database_url": f"mysql://veriq:{password}@database:3306/veriq",
         "public_url": "https://veriq.example.com",
         "host": "0.0.0.0",
+        "readiness_trigger_routine": True,
         "master_key": token_hex(32),
         "signing_key": token_hex(32),
         "artifact_directory": "/var/lib/veriq/artifacts",
@@ -196,6 +214,7 @@ def _fixture_environment(private: Path) -> dict[str, str]:
     migration = private / "migration"
     migration.mkdir(mode=0o755)
     migrate_config = migration / "veriq.json"
+    values["readiness_trigger_routine"] = False
     values["database_url"] = f"mysql://root:{migration_password}@database:3306/veriq"
     migrate_config.write_text(json.dumps(values), encoding="utf-8")
     migrate_config.chmod(0o444)
@@ -276,6 +295,11 @@ def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Compose database must use a pinned MySQL 8.4 image")
     project.run("build", "api")
     project.run("up", "--wait", "--wait-timeout", "120", "database")
+    project.run(
+        "exec", "-T", "database", "sh", "-ec",
+        'MYSQL_PWD="$(cat /run/secrets/mysql_root_password)" exec mysql --protocol=socket -uroot',
+        contents=_RUNTIME_GRANTS,
+    )
     project.run("run", "--no-deps", "--rm", "-T", "migrate")
     project.run("run", "--no-deps", "--rm", "-T", "bootstrap")
     password = token_urlsafe(24)

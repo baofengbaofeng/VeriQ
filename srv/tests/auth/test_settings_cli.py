@@ -165,7 +165,7 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
     original = path.read_bytes()
     secret_path.unlink()  # Delete the installation secret to simulate an interruption after the configuration is
     # first written; rerunning init should restore the secret and preserve the original configuration bytes exactly.
-    await command("init")
+    await command("init", "--require-migrated")
     assert path.read_bytes() == original
     await command("migrate")
     await command(
@@ -176,6 +176,8 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
         "CLI Admin",
         stdin_text="CLI password 123!\nCLI password 123!\n",
     )
+    assert not secret_path.exists()
+    await command("init", "--require-migrated")
     assert not secret_path.exists()
     await command("doctor", expected_exit=1)
     assert not artifacts.exists()
@@ -327,6 +329,9 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
             "identity_id": "reader",
         }
     }
+    expected["quality_log_roots"] = ["/var/log/veriq"]
+    expected["quality_evidence_https_origins"] = ["https://logs.example.com"]
+    expected["quality_evidence_ssh_hosts"] = {}
     expected["quality_git_mirrors"] = {"https://git.example/project.git": "/srv/git/project.git"}
     expected["quality_log_sources"] = {
         "scheduler": {"kind": "LOCAL", "address": "/var/log/veriq/scheduler.jsonl"}

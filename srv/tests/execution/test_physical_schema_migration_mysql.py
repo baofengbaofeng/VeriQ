@@ -483,3 +483,50 @@ async def test_mutated_current_table_is_rejected_even_when_already_applied(migra
     await run_orm_connection(alias, alter)
     with pytest.raises(RuntimeError, match="MIGRATION_SCHEMA_DRIFT"):
         await migrate(migrated_settings)
+
+
+async def test_runtime_bootstrap_requires_matching_migration_records(migration_settings, monkeypatch):
+    """An empty, partial or inconsistent database never receives a setup secret or an implicit migration."""
+    from srv.config.installation import provision_setup_secret
+    from srv.operations.models import InstallationRow
+
+    alias = orm_alias(migration_settings)
+    calls = []
+
+    def secret():
+        calls.append(True)
+        return "synthetic-setup-secret"
+
+    async def refused():
+        with pytest.raises(ValueError, match="requires the current migrated database"):
+            await provision_setup_secret(migration_settings, secret, require_migrated=True)
+        assert not calls
+
+    await refused()
+    def interrupt_after_initial(_connection):
+        raise RuntimeError("interrupted before additive migration")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("srv.persistence.migrate._advance_addition", interrupt_after_initial)
+        with pytest.raises(RuntimeError, match="interrupted before additive migration"):
+            await migrate(migration_settings)
+    await refused()
+    await migrate(migration_settings)
+
+    def change_head():
+        with connections[alias].cursor() as cursor:
+            cursor.execute("UPDATE veriq_schema_version SET deleted=1")
+
+    await run_orm_connection(alias, change_head)
+    await refused()
+
+    def restore_head():
+        with connections[alias].cursor() as cursor:
+            cursor.execute("UPDATE veriq_schema_version SET deleted=0")
+
+    await run_orm_connection(alias, restore_head)
+    assert await provision_setup_secret(migration_settings, secret, require_migrated=True)
+    assert calls == [True]
+    await run_orm_connection(alias, lambda: InstallationRow.objects.using(alias).update(initialized=True))
+    assert not await provision_setup_secret(migration_settings, secret, require_migrated=True)
+    assert calls == [True]

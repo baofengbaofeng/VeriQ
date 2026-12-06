@@ -97,3 +97,17 @@ def test_trigger_fingerprint_covers_action_order_and_sql_mode():
         changed[field] = replacement
         cursor.values[inspection._TRIGGERS] = (tuple(changed),)
         assert inspection.read_trigger_signatures(cursor) != initial
+
+
+def test_scoped_monitoring_routine_reads_live_trigger_definitions():
+    """Read exactly the current database's trigger projection and detect changed or removed definitions."""
+    cursor = MetadataCursor()
+    query = "CALL veriq_monitor.read_trigger_signatures(DATABASE())"
+    trigger = ("one", "parent", "BEFORE", "INSERT", 1, "SET @a=1", "", "utf8mb4", "a", "b")
+    cursor.values[query] = (trigger,)
+    before = inspection.read_trigger_signatures(cursor, monitoring_routine=True)
+    assert before["one"][0] == "parent"
+    cursor.values[query] = (trigger[:5] + ("SET @a=2",) + trigger[6:],)
+    assert inspection.read_trigger_signatures(cursor, monitoring_routine=True) != before
+    cursor.values[query] = ()
+    assert inspection.read_trigger_signatures(cursor, monitoring_routine=True) == {}

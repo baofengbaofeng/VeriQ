@@ -205,7 +205,10 @@ class ReadinessMonitor:
                     installed = cursor.fetchone()
                 if installed is None:
                     return False, None
-                return not inspect_schema_integrity(connection), installed[0]
+                issues = inspect_schema_integrity(
+                    connection, monitoring_routine=self.settings.readiness_trigger_routine
+                )
+                return not issues, installed[0]
 
             verified, volume_id = await run_orm_connection(alias, scan)
         except (DatabaseError, OSError, ValueError):

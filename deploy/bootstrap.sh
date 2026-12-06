@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Initialization only operates on an already installed isolated environment and explicitly external configuration:
-# it first prepares the private artifact directory, then invokes the existing migrations and one-time administrator
+# it first prepares the private artifact directory, then checks the migration head and invokes administrator
 # creation. The database address is supplied through a protected environment or interactive input; the script prints
 # no secrets and does not replace the existing configuration.
 set -euo pipefail
@@ -21,8 +21,12 @@ if [[ -L "$artifact_root" ]]; then
     exit 2
 fi
 mkdir -p -- "$artifact_root"
-chmod 700 -- "$artifact_root"
+chmod 700 "$artifact_root"
 export VERIQ_ARTIFACT_DIRECTORY="$artifact_root"
-"$venv/bin/python" -B -m veriq_server --config "$config" init
+result=$("$venv/bin/python" -B -m veriq_server --config "$config" init --require-migrated)
+echo "$result"
+if [[ "$result" == "VeriQ already initialized." ]]; then
+    exit 0
+fi
 "$venv/bin/python" -B -m veriq_server --config "$config" create-admin --email "$email" --display-name "$display_name"
-echo "VeriQ bootstrap complete. Install the explicit migration and control service units before enabling traffic."
+echo "VeriQ bootstrap complete. Verify readiness before enabling traffic."
