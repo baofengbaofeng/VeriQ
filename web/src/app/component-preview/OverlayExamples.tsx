@@ -9,23 +9,27 @@ import { tx } from "../../i18n/locale";
 import { ConfirmDialog } from "../../i18n/locale-ui";
 import { usePreviewCopy } from "./copy";
 
-export function DialogExamples() {
+function useExampleDialog(active: boolean) {
+    const [open, setOpen] = useState(false);
+    useEffect(() => {
+        if (!active) setOpen(false);
+    }, [active]);
+    return [active && open, setOpen] as const;
+}
+
+export function FeedbackExample({ active }: { active: boolean }) {
     const t = usePreviewCopy();
     const feedback = useOperationFeedback();
-    const [removed, setRemoved] = useState(false);
-    const [actionOpen, setActionOpen] = useState(false);
-    const [pinned, setPinned] = useState(false);
-    const [formOpen, setFormOpen] = useState(false);
-    const [savedName, setSavedName] = useState("");
     const pending = useRef<{ timer: number; operation: PendingOperation }>();
-    useEffect(
-        () => () => {
+    useEffect(() => {
+        if (!active) return;
+        return () => {
             if (!pending.current) return;
             window.clearTimeout(pending.current.timer);
             pending.current.operation.withdraw();
-        },
-        [],
-    );
+            pending.current = undefined;
+        };
+    }, [active]);
 
     function showWaiting(event: MouseEvent<HTMLButtonElement>) {
         const operation = feedback.showPending(t("waiting"), {
@@ -41,61 +45,58 @@ export function DialogExamples() {
     }
 
     return (
-        <div className="vq-preview-stack">
-            <div className="vq-preview-example">
-                <h3>{t("feedback")}</h3>
-                <div className="vq-preview-controls">
-                    <Button size="regular" onClick={() => feedback.showSuccess(t("completed"))}>
-                        {t("successButton")}
-                    </Button>
-                    <Button size="regular" tone="danger" onClick={() => feedback.showFailure(t("failed"))}>
-                        {t("failureButton")}
-                    </Button>
-                    <Button size="regular" tone="secondary" onClick={showWaiting}>
-                        {t("waitingButton")}
-                    </Button>
-                </div>
-            </div>
-            <div className="vq-preview-example">
-                <h3>{t("confirmation")}</h3>
-                <div className="vq-preview-controls">
-                    <ConfirmDialog
-                        title={t("remove")}
-                        trigger={t("remove")}
-                        confirmClassName="vq-danger"
-                        disabled={removed}
-                        onConfirm={() => setRemoved(true)}
-                    >
-                        {t("removeHint")}
-                    </ConfirmDialog>
-                    {removed && (
-                        <Button size="regular" tone="secondary" onClick={() => setRemoved(false)}>
-                            {t("restore")}
-                        </Button>
-                    )}
-                    <span role="status">{t(removed ? "removed" : "available")}</span>
-                </div>
-            </div>
-            <div className="vq-preview-example">
-                <div className="vq-preview-controls">
-                    <Button size="regular" tone="secondary" onClick={() => setActionOpen(true)}>
-                        {t("action")}
-                    </Button>
-                    <Button size="regular" tone="secondary" onClick={() => setFormOpen(true)}>
-                        {t("form")}
-                    </Button>
-                </div>
-                {pinned && <p role="status">{t("pinned")}</p>}
-                {savedName && (
-                    <p role="status">
-                        {t("savedName")}
-                        {savedName}
-                    </p>
-                )}
-            </div>
+        <div className="vq-preview-controls">
+            <Button size="regular" onClick={() => feedback.showSuccess(t("completed"))}>
+                {t("successButton")}
+            </Button>
+            <Button size="regular" tone="danger" onClick={() => feedback.showFailure(t("failed"))}>
+                {t("failureButton")}
+            </Button>
+            <Button size="regular" tone="secondary" onClick={showWaiting}>
+                {t("waitingButton")}
+            </Button>
+        </div>
+    );
+}
+
+export function ConfirmationExample({ active }: { active: boolean }) {
+    const t = usePreviewCopy();
+    const [removed, setRemoved] = useState(false);
+    if (!active) return null;
+    return (
+        <div className="vq-preview-controls">
+            <ConfirmDialog
+                title={t("remove")}
+                trigger={t("remove")}
+                confirmClassName="vq-danger"
+                disabled={removed}
+                onConfirm={() => setRemoved(true)}
+            >
+                {t("removeHint")}
+            </ConfirmDialog>
+            {removed && (
+                <Button size="regular" tone="secondary" onClick={() => setRemoved(false)}>
+                    {t("restore")}
+                </Button>
+            )}
+            <span role="status">{t(removed ? "removed" : "available")}</span>
+        </div>
+    );
+}
+
+export function ActionExample({ active }: { active: boolean }) {
+    const t = usePreviewCopy();
+    const [open, setOpen] = useExampleDialog(active);
+    const [pinned, setPinned] = useState(false);
+    return (
+        <>
+            <Button size="regular" tone="secondary" onClick={() => setOpen(true)}>
+                {t("action")}
+            </Button>
+            {pinned && <p role="status">{t("pinned")}</p>}
             <ActionDialog
-                open={actionOpen}
-                onOpenChange={setActionOpen}
+                open={open}
+                onOpenChange={setOpen}
                 title={t("action")}
                 description={t("actionHint")}
                 action={
@@ -103,27 +104,46 @@ export function DialogExamples() {
                         size="regular"
                         onClick={() => {
                             setPinned(true);
-                            setActionOpen(false);
+                            setOpen(false);
                         }}
                     >
                         {t("pin")}
                     </Button>
                 }
             />
-            <FormDialog open={formOpen} onOpenChange={setFormOpen} title={t("form")}>
+        </>
+    );
+}
+
+export function FormExample({ active }: { active: boolean }) {
+    const t = usePreviewCopy();
+    const [open, setOpen] = useExampleDialog(active);
+    const [savedName, setSavedName] = useState("");
+    return (
+        <>
+            <Button size="regular" tone="secondary" onClick={() => setOpen(true)}>
+                {t("form")}
+            </Button>
+            {savedName && (
+                <p role="status">
+                    {t("savedName")}
+                    {savedName}
+                </p>
+            )}
+            <FormDialog open={open} onOpenChange={setOpen} title={t("form")}>
                 <form
                     className="stack"
                     onSubmit={(event) => {
                         event.preventDefault();
                         setSavedName(String(new FormData(event.currentTarget).get("name")).trim());
-                        setFormOpen(false);
+                        setOpen(false);
                     }}
                 >
                     <Field label={t("name")} hint={t("nameHint")} required>
                         <Input name="name" required pattern={nonBlankTextPattern(80)} maxLength={80} />
                     </Field>
                     <DialogActions>
-                        <Button size="regular" tone="secondary" onClick={() => setFormOpen(false)}>
+                        <Button size="regular" tone="secondary" onClick={() => setOpen(false)}>
                             {tx("Cancel")}
                         </Button>
                         <Button size="regular" type="submit">
@@ -132,13 +152,13 @@ export function DialogExamples() {
                     </DialogActions>
                 </form>
             </FormDialog>
-        </div>
+        </>
     );
 }
 
-export function DrawerExample() {
+export function DrawerExample({ active }: { active: boolean }) {
     const t = usePreviewCopy();
-    const [open, setOpen] = useState(false);
+    const [open, setOpen] = useExampleDialog(active);
     const [draft, setDraft] = useState("");
     return (
         <>

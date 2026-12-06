@@ -41,7 +41,7 @@
 | `/admin/audit`                           | `console/role-policy-audit.spec.ts`、`management-consistency.spec.ts`                             | `system-audit.spec.ts`                     |
 | `/notifications`                         | `console/notifications.spec.ts`、`management-consistency.spec.ts`                                 | `notifications.spec.ts`                    |
 | `/integrations/mcp/review`               | `mcp-review.spec.ts`                                                                              | `mcp-review.spec.ts`                       |
-| `/component-preview`                     | `component-preview.spec.ts`                                                                       | `component-preview.spec.ts`                |
+| `/component-preview`                     | `component-preview.spec.ts`、`page-guides.spec.ts`                                                | `component-preview.spec.ts`                |
 | `/`、未注册路径                          | `console/breadcrumbs.spec.ts`、`00-auth.spec.ts`；旧功能路径在 `bundles.spec.ts` 中做退役边界验证 | `routing.spec.ts`                          |
 
 ## 迁移与维护

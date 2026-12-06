@@ -1,7 +1,7 @@
 import { StatusTag } from "../../components/StatusTag";
 import { IconLink, RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useId, useState } from "react";
-import { Button, Field, IconButton } from "../../components";
+import { Field, IconButton } from "../../components";
 import { DetailTable } from "../../components/DetailTable";
 import { ErrorState } from "../../components/ErrorState";
 import { PagedSearchCombobox } from "../../components/PagedSearchCombobox";
@@ -52,7 +52,7 @@ function ExampleTable({
     onOpen,
 }: {
     label: string;
-    rows: Example[];
+    rows: readonly Example[];
     loading?: boolean;
     empty: string;
     onOpen?: (row: Example) => void;
@@ -62,7 +62,11 @@ function ExampleTable({
     const columns = onOpen ? 6 : 3;
     return (
         <TableViewport as="section" aria-label={t("tableViewport")} tabIndex={0}>
-            <Table appearance="standard" className={onOpen ? "vq-preview-wide-table" : undefined} aria-label={label}>
+            <Table
+                appearance="standard"
+                className={onOpen ? "vq-preview-wide-table" : "vq-preview-simple-table"}
+                aria-label={label}
+            >
                 <thead>
                     <tr>
                         <th scope="col">ID</th>
@@ -96,11 +100,9 @@ function ExampleTable({
                                             <RowActions>
                                                 <IconLink
                                                     to="#status-labels"
+                                                    state={{ focusPreview: true }}
                                                     aria-label={`${t("openExample")} ${row.id}`}
                                                     title={t("openExample")}
-                                                    onClick={() =>
-                                                        document.getElementById("status-labels")?.scrollIntoView()
-                                                    }
                                                 >
                                                     <svg aria-hidden="true" width="16" height="16">
                                                         <use href={`${icons}#view`} />
@@ -134,11 +136,47 @@ function ExampleTable({
     );
 }
 
-export function TableExamples() {
+export function SimpleTableExample() {
+    const t = usePreviewCopy();
+    return (
+        <div className="vq-preview-stack">
+            {(
+                [
+                    { label: "withRows", rows: simpleExamples },
+                    { label: "emptyState", rows: [] },
+                    { label: "loadingState", rows: [], loading: true },
+                ] as const
+            ).map(({ label, rows, ...state }) => (
+                <div className="vq-preview-stack" key={label}>
+                    <h3>{t(label)}</h3>
+                    <DataTable label={t(label)}>
+                        <ExampleTable label={t(label)} rows={rows} empty={t("empty")} {...state} />
+                    </DataTable>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+export function DetailsTableExample() {
+    const t = usePreviewCopy();
+    const labels = useExampleLabels();
+    return (
+        <DetailTable
+            label={t("detailTable")}
+            fields={[
+                { label: "ID", value: simpleExamples[0].id },
+                { label: tx("Name"), value: labels.name(simpleExamples[0]) },
+                { label: tx("Status"), value: labels.status(simpleExamples[0]) },
+            ]}
+        />
+    );
+}
+
+export function SearchableTableExample() {
     const t = usePreviewCopy();
     const labels = useExampleLabels();
     const feedback = useOperationFeedback();
-    const [mode, setMode] = useState<"showRows" | "showEmpty" | "showLoading">("showRows");
     const [status, setStatus] = useState<Status>("");
     const query = useCollectionPage({
         queryKey: ["component-preview", status],
@@ -151,86 +189,49 @@ export function TableExamples() {
     const title = t("dataTable");
     return (
         <div className="vq-preview-stack">
-            <div className="vq-preview-example">
-                <h3>{t("simpleTable")}</h3>
-                <div className="vq-preview-controls">
-                    {(["showRows", "showEmpty", "showLoading"] as const).map((item) => (
-                        <Button
-                            key={item}
-                            tone={mode === item ? "primary" : "secondary"}
-                            aria-pressed={mode === item}
-                            onClick={() => setMode(item)}
-                        >
-                            {t(item)}
-                        </Button>
-                    ))}
-                </div>
-                <DataTable label={t("simpleTable")}>
-                    <ExampleTable
-                        label={t("simpleTable")}
-                        rows={mode === "showRows" ? simpleExamples : []}
-                        empty={t("empty")}
-                        loading={mode === "showLoading"}
+            <p>{t("tableScrollHint")}</p>
+            {query.isError && <ErrorState error={new Error(t("queryError"))} retry={() => void query.refetch()} />}
+            <DataTable
+                label={title}
+                view={view}
+                searchLabel={t("search")}
+                busy={query.isPending}
+                beforeDownload={
+                    <TableFilters
+                        filters={[
+                            {
+                                label: t("status"),
+                                value: status,
+                                choices: [
+                                    ["", t("all")],
+                                    ["READY", t("ready")],
+                                    ["PAUSED", t("paused")],
+                                ],
+                                onChange: (value) => setStatus(value as Status),
+                            },
+                        ]}
+                        onReset={() => {
+                            setStatus("");
+                            view.setSearch("");
+                        }}
                     />
-                </DataTable>
-            </div>
-            <div className="vq-preview-example">
-                <h3>{t("detailTable")}</h3>
-                <DetailTable
-                    label={t("detailTable")}
-                    fields={[
-                        { label: "ID", value: simpleExamples[0].id },
-                        { label: tx("Name"), value: labels.name(simpleExamples[0]) },
-                        { label: tx("Status"), value: labels.status(simpleExamples[0]) },
-                    ]}
-                />
-            </div>
-            <section className="vq-preview-example" aria-label={title}>
-                <h3>{title}</h3>
-                <p>{t("tableScrollHint")}</p>
-                {query.isError && <ErrorState error={new Error(t("queryError"))} retry={() => void query.refetch()} />}
-                <DataTable
+                }
+                exportColumns={[
+                    { label: "ID", value: (row) => row.id },
+                    { label: tx("Name"), value: labels.name },
+                    { label: tx("Status"), value: labels.status },
+                    { label: t("sampleEnvironment"), value: labels.environment },
+                    { label: t("sampleArtifact"), value: labels.artifact },
+                ]}
+            >
+                <ExampleTable
                     label={title}
-                    view={view}
-                    searchLabel={t("search")}
-                    busy={query.isPending}
-                    beforeDownload={
-                        <TableFilters
-                            filters={[
-                                {
-                                    label: t("status"),
-                                    value: status,
-                                    choices: [
-                                        ["", t("all")],
-                                        ["READY", t("ready")],
-                                        ["PAUSED", t("paused")],
-                                    ],
-                                    onChange: (value) => setStatus(value as Status),
-                                },
-                            ]}
-                            onReset={() => {
-                                setStatus("");
-                                view.setSearch("");
-                            }}
-                        />
-                    }
-                    exportColumns={[
-                        { label: "ID", value: (row) => row.id },
-                        { label: tx("Name"), value: labels.name },
-                        { label: tx("Status"), value: labels.status },
-                        { label: t("sampleEnvironment"), value: labels.environment },
-                        { label: t("sampleArtifact"), value: labels.artifact },
-                    ]}
-                >
-                    <ExampleTable
-                        label={title}
-                        rows={rows}
-                        loading={query.isPending}
-                        empty={t("noMatch")}
-                        onOpen={(row) => feedback.showSuccess(labels.name(row))}
-                    />
-                </DataTable>
-            </section>
+                    rows={rows}
+                    loading={query.isPending}
+                    empty={t("noMatch")}
+                    onOpen={(row) => feedback.showSuccess(labels.name(row))}
+                />
+            </DataTable>
         </div>
     );
 }
