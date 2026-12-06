@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Local reports | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Local reports</h1>
+            <p>
+                Review retained local execution records and evidence from the installed workbench. The list uses the
+                local Agent’s selected workspace and the same private profile, so retained history can be read while
+                disconnected from the platform.
+            </p>
+            <h2>History and report information</h2>
+            <dl>
+                <dt>Historical runs and Search history</dt>
+                <dd>
+                    Find a Run by its ID. The table shows its Run state and Upload state and surfaces an upload error
+                    when one was recorded.
+                </dd>
+                <dt>Run state and Upload state</dt>
+                <dd>
+                    Filter by running, finished, or quarantined, and by pending or complete upload. These are separate
+                    states. A finished result can remain pending upload.
+                </dd>
+                <dt>Run report and evidence</dt>
+                <dd>
+                    Open a stored report to inspect cases, Attempts, and retained events. A local offline result carries
+                    no online gate approval. Raw evidence is checked against the local workspace and Run and requires
+                    native confirmation.
+                </dd>
+            </dl>
+            <h2>Find a finished local result still pending upload</h2>
+            <ol>
+                <li>
+                    Open <strong>Reports &amp; history</strong> → <strong>Local reports</strong>. Under
+                    <strong>Filter</strong>, set <strong>Run state</strong> to <strong>Finished</strong> and
+                    <strong>Upload state</strong> to <strong>Pending</strong>.
+                </li>
+                <li>
+                    In <strong>Search history</strong>, enter a Run ID from the local execution, for example
+                    <code>f4f3f960-670e-46fa-883b-279792796c97</code>. Select the ID in the matching row.
+                </li>
+                <li>
+                    Inspect the saved Attempt for <code>Cart subtotal after changing quantity</code>. If an available
+                    Trace is listed, choose <strong>Open Trace</strong> and confirm to view it in a private viewer
+                    window.
+                </li>
+            </ol>
+            <h2>Result and cancellation</h2>
+            <p>
+                Opening a report reads the local record. For a row still marked <strong>Running</strong>,
+                <strong>Cancel run</strong> requests cancellation of that specific local Run. Check the row again for
+                the recorded result and any recovery requirement. For cloud Runs, use the platform’s cancellation
+                action.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>本机报告</h1>
+            <p>
+                在已安装的桌面工作台中回看保留的本机执行记录和证据。列表使用本机 Agent
+                所选工作区和同一私有配置，断开平台连接后仍可读取已保留的历史。
+            </p>
+            <h2>历史与报告信息</h2>
+            <dl>
+                <dt>历史记录与搜索历史记录</dt>
+                <dd>按 Run ID 定位记录。表格显示运行状态、回传状态，以及已记录的回传错误。</dd>
+                <dt>运行状态与回传状态</dt>
+                <dd>
+                    可筛选运行中、已结束或隔离的记录，以及等待处理或已完成的回传。运行结束后，回传可能仍在等待处理。
+                </dd>
+                <dt>运行报告与证据</dt>
+                <dd>
+                    打开已保存的报告，可查看用例、Attempt
+                    和保留的事件。本机离线结果没有在线门禁批准。读取原始证据要核对本机工作区和 Run，并通过原生确认。
+                </dd>
+            </dl>
+            <h2>查找已结束但仍待回传的本机结果</h2>
+            <ol>
+                <li>
+                    在「报告与历史」中选择「本机报告」。展开「筛选」，将「运行状态」设为「执行结束」，将「回传状态」设为「等待处理」。
+                </li>
+                <li>
+                    在「搜索历史记录」中输入本机执行的 Run ID，例如
+                    <code>f4f3f960-670e-46fa-883b-279792796c97</code>，再选择匹配行中的 ID。
+                </li>
+                <li>
+                    查看 <code>修改数量后的购物车小计</code> 的已保存 Attempt。如有可用 Trace，选择「打开
+                    Trace」并确认，在私有查看器中查看。
+                </li>
+            </ol>
+            <h2>操作结果与取消执行</h2>
+            <p>
+                打开报告会读取本机记录。对仍显示「执行中」的行，选择「取消执行」会向本机 Agent 请求取消该
+                Run。随后查看该行的实际结果，以及是否需要恢复。云端 Run 使用平台的取消操作。
+            </p>
+        </article>
+    </body>
+</html>

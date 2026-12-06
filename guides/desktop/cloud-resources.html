@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Cloud resources | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Cloud resources</h1>
+            <p>
+                Browse and edit the resources in your selected VeriQ workspace. A published version can be pinned by
+                another resource or used in an execution.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Resource list</dt>
+                <dd>
+                    Rows show the Key, Name, Kind and Status. Search by name or key, or filter by kind or status. Open
+                    the matching row to inspect its draft.
+                </dd>
+                <dt>Draft editor</dt>
+                <dd>
+                    Use <strong>Visual form</strong> or <strong>JSON source</strong> for the document. The editor shows
+                    the draft revision, publication history and reference impact. Dataset editing uses separate data
+                    form and JSON tabs.
+                </dd>
+                <dt>Workspace permissions</dt>
+                <dd>
+                    View access lets you inspect resources. Editing requires the relevant workspace permission,
+                    including environment management for execution environments. Publishing additionally requires
+                    publish permission. An archived resource opens read-only until restored by an authorized employee.
+                </dd>
+            </dl>
+            <h2>Update a sample case</h2>
+            <p>
+                Use a workspace with the sample case <code>employee_form_smoke</code> and its published catalog. The
+                case opens the employee directory and checks that its name field is visible.
+            </p>
+            <ol>
+                <li>
+                    Sign in and choose <strong>Employee Directory QA</strong> in <strong>Overview</strong>, then open
+                    <strong>Cloud resources</strong>. Search for <code>employee_form_smoke</code> and open the matching
+                    case.
+                </li>
+                <li>
+                    In <strong>Visual form</strong>, set Title to <strong>Employee directory form smoke check</strong>.
+                    Verify that the pinned Catalog version still provides <code>employee.form.name</code>. If editing in
+                    <strong>JSON source</strong>, choose <strong>Apply JSON</strong> before saving.
+                </li>
+                <li>
+                    Choose <strong>Save draft</strong>, then <strong>Compile and validate</strong>. Wait for the server
+                    compiler to finish. Correct any reported issue, save again and validate the new revision.
+                </li>
+                <li>
+                    With a successful validation for the current revision, choose <strong>Publish version</strong> and
+                    verify it in the version history. Review reference impact before asking another consumer to adopt
+                    it.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                Saving persists a draft in the selected workspace, where other authorized clients can read it.
+                Publishing creates an immutable version from the validated draft. Existing references continue to use
+                their selected versions. A test run supplies the result of executing the case against its target.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>云端资源</h1>
+            <p>浏览和编辑当前工作区的 VeriQ 资源。已发布版本可以被其他资源固定引用，也可用于测试执行。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>资源列表</dt>
+                <dd>每行显示标识、名称、类型和状态。可按名称或标识搜索，按类型或状态筛选。打开匹配的行查看草稿。</dd>
+                <dt>草稿编辑器</dt>
+                <dd>
+                    资源内容可用<strong>图形表单</strong>或<strong>JSON 源码</strong
+                    >编辑。编辑器展示草稿修订、发布历史及引用影响。数据集使用单独的表单与 JSON 页签。
+                </dd>
+                <dt>工作区权限</dt>
+                <dd>
+                    有查看权限时可检查资源。编辑需要相应工作区权限，执行环境需要环境管理权限。发布还需要发布权限。资源归档后以只读方式打开，具备权限的员工可恢复。
+                </dd>
+            </dl>
+            <h2>更新一条演示用例</h2>
+            <p>
+                使用已准备
+                <code>employee_form_smoke</code>
+                用例和已发布元素目录的工作区。这条用例会打开员工目录并检查姓名输入框是否可见。
+            </p>
+            <ol>
+                <li>
+                    登录后在<strong>工作台</strong>选择<strong>员工目录测试</strong>，再打开<strong>云端资源</strong>。搜索
+                    <code>employee_form_smoke</code> 并打开该用例。
+                </li>
+                <li>
+                    在<strong>图形表单</strong>中，将标题改为<strong>员工目录表单冒烟检查</strong>。核对固定的元素目录版本仍提供
+                    <code>employee.form.name</code>。若在 <strong>JSON 源码</strong>中修改，先点击<strong
+                        >应用 JSON</strong
+                    >。
+                </li>
+                <li>
+                    点击<strong>保存草稿</strong>，再点<strong>编译校验</strong>并等待服务端完成编译。有问题时先修正，再保存并校验新的修订。
+                </li>
+                <li>
+                    当前修订校验通过后，点击<strong>发布版本</strong>，在版本记录中确认结果。使用方准备切换版本前可先检查引用影响。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>
+                保存后，当前工作区的其他授权客户端可以读取草稿。发布会从已校验草稿创建不可变版本。已有引用继续使用原先选择的版本。用例在目标环境执行后的实际结果可在运行报告中查看。
+            </p>
+        </article>
+    </body>
+</html>

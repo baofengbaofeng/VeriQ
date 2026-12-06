@@ -6,6 +6,9 @@ on:
         paths:
             - .github/workflows/desktop-fix-validation.yml
             - desktop/**
+            - guides/desktop/**
+            - guides/guide.*
+            - guides/index.js
             - runtime/**
             - web/**
             - srv/**
@@ -22,6 +25,9 @@ on:
         paths:
             - .github/workflows/desktop-fix-validation.yml
             - desktop/**
+            - guides/desktop/**
+            - guides/guide.*
+            - guides/index.js
             - runtime/**
             - web/**
             - srv/**

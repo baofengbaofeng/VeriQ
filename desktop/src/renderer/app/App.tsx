@@ -27,9 +27,19 @@ import { RecordingWorkspace } from "../features/recording/RecordingWorkspace";
 import { desktopErrorCode, desktopErrorMessage, desktopStateLabel } from "../../shared/desktop-errors";
 import { cloudAdapters, DesktopLocalReports } from "../ipc/adapters";
 import { LocalOperationAudit } from "../features/settings/LocalOperationAudit";
+import { DesktopHelp } from "../features/help/DesktopHelp";
 
 const tabs = ["overview", "resources", "recording", "reports", "ai", "conversation", "settings"] as const;
 type Tab = (typeof tabs)[number];
+const guides: Record<Tab, string> = {
+    overview: "overview",
+    resources: "cloud-resources",
+    recording: "browser-test-design",
+    reports: "reports-cloud",
+    ai: "ai-assistance",
+    conversation: "test-agent",
+    settings: "settings-diagnostics",
+};
 const bridge = window.veriq;
 
 const labels = {
@@ -350,6 +360,7 @@ export function App() {
                         <button type="button" onClick={() => void action(refresh, false)}>
                             {t.refresh}
                         </button>
+                        <DesktopHelp article={tab === "reports" && reportLocal ? "reports-local" : guides[tab]} />
                     </div>
                 </header>
                 <main tabIndex={-1} aria-busy={busy}>

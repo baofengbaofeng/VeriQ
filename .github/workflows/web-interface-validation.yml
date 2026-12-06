@@ -6,7 +6,9 @@ on:
         paths:
             - .github/workflows/web-interface-validation.yml
             - web/**
-            - guides/**
+            - guides/browser/**
+            - guides/guide.*
+            - guides/index.*
             - srv/**
             - runtime/**
             - packages/**
@@ -22,7 +24,9 @@ on:
         paths:
             - .github/workflows/web-interface-validation.yml
             - web/**
-            - guides/**
+            - guides/browser/**
+            - guides/guide.*
+            - guides/index.*
             - srv/**
             - runtime/**
             - packages/**

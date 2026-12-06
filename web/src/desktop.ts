@@ -6,6 +6,8 @@
 import "./app/register-locales";
 
 export { FormDialog } from "./components/FormDialog";
+export { Button } from "./components/Button";
+export { Sheet } from "./components/Sheet";
 export { installBrowserDiagnostics } from "./transport/browser-logging";
 export { useOperationFeedback } from "./components/operation-feedback";
 export { ApiError, installHostTransport, scopeAgentFormSignal, type HostTransport } from "./transport/api";

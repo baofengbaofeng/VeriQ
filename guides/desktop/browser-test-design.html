@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Browser test design | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Browser test design</h1>
+            <p>
+                Use an embedded test browser to capture or annotate interactions, then review them as steps before
+                saving a cloud case, running a trial or publishing.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Case and Recording browser</dt>
+                <dd>
+                    Choose a published Environment version, a Business role and a Target path. The browser displays the
+                    current address and offers Annotate, Record and Pause. Navigation stays within the approved
+                    environment.
+                </dd>
+                <dt>Element tools, Catalog, Steps and Data</dt>
+                <dd>
+                    Select an element in Annotate to see locators and actions appropriate to that element. Review
+                    attached catalog keys and recorded steps. Native select controls offer option capture and binding to
+                    a text column in a published static dataset. Simple tables and lists can be previewed and saved as
+                    dataset drafts.
+                </dd>
+                <dt>Run</dt>
+                <dd>
+                    Save the assembled cloud draft, choose Browser and Runtime for a trial, or publish the case and
+                    suite. The panel shows diagnostics and any trial result.
+                </dd>
+            </dl>
+            <h2>Record and review a synthetic form interaction</h2>
+            <ol>
+                <li>
+                    Sign in and select the demo workspace. In <strong>Case</strong>, set Case title to
+                    <strong>Employee name input smoke check</strong> and choose <strong>Read case</strong>. Select the
+                    published demo Environment version and its configured business role. Set Target path to
+                    <code>/</code> and choose <strong>Open recording browser</strong>.
+                </li>
+                <li>
+                    The browser opens in <strong>Annotate</strong>. If you already have a published catalog with
+                    <code>employee.form.name</code>, select it under <strong>Case</strong>. Otherwise, click the name
+                    input and review <strong>Element locator</strong>. Choose <strong>Add to catalog</strong>, enter the
+                    element key, choose <strong>Add locator</strong>, then <strong>Publish new catalog version</strong>.
+                </li>
+                <li>
+                    Switch to <strong>Record</strong> and enter the synthetic name <code>Ada Example</code> in the demo
+                    form, then move focus out of the field. Only ordinary text inputs with the exact
+                    <code>veriq-record-value="public"</code> declaration can automatically retain committed input. For a
+                    step marked <strong>Business value required</strong>, open it in <strong>Steps</strong> and enter a
+                    safe business value or a frozen data binding. If empty input is intentional, choose
+                    <strong>Use empty string</strong>. Under <strong>Confirm catalog element</strong>, choose
+                    <code>employee.form.name</code> if the step needs its target confirmed.
+                </li>
+                <li>
+                    Use configured credential references for authentication. Passwords, PINs, passcodes, verification
+                    codes and authentication forms are excluded from automatic value capture. Once the draft is
+                    complete, open <strong>Run</strong> and choose <strong>Save cloud draft</strong>. To verify actual
+                    behavior, select an authorized Runtime and compatible browser and choose <strong>Run trial</strong>.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                The local recording draft stays in the desktop profile for this employee and workspace. Cloud saving
+                persists the reviewed case draft. A trial submits it for online execution and reports the outcome.
+                <strong>Publish case and suite</strong> makes fixed versions available to an execution plan.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>浏览器测试设计</h1>
+            <p>在内嵌测试浏览器中标注元素或录制交互，审核生成的步骤后再保存云端用例、试跑或发布。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>用例与录制浏览器</dt>
+                <dd>
+                    选择已发布的环境版本和业务角色，填写目标准备路径。浏览器显示当前地址，提供标注、录制和暂停三种模式。导航遵循环境批准的范围。
+                </dd>
+                <dt>元素工具、元素目录、步骤和数据</dt>
+                <dd>
+                    标注模式下点选元素，可以查看定位候选及该元素支持的动作。可以审核目录 Key
+                    和录制步骤。原生下拉框支持采集选项，或绑定已发布静态数据集的字符串列。简单表格和列表可预览并保存为数据集草稿。
+                </dd>
+                <dt>执行</dt>
+                <dd>
+                    保存组合好的云端草稿，选择浏览器和 Runtime
+                    进行试跑，或发布用例及套件。该面板展示诊断和已有的试跑结果。
+                </dd>
+            </dl>
+            <h2>录制并审核一段演示表单操作</h2>
+            <ol>
+                <li>
+                    登录并选择演示工作区。在<strong>用例</strong>中将标题填为<strong>员工姓名输入框冒烟检查</strong>，类型选<strong>只读用例</strong>，选择已发布的演示环境及配置好的业务角色。将目标准备路径填为
+                    <code>/</code>，点击<strong>打开录制浏览器</strong>。
+                </li>
+                <li>
+                    录制浏览器默认进入<strong>标注</strong>模式。若已有包含
+                    <code>employee.form.name</code>
+                    的发布目录，在<strong>用例</strong>中选择该版本。否则点选姓名输入框，查看元素定位方式。点击<strong>加入元素目录</strong>，填写元素
+                    Key，点击<strong>添加定位</strong>，再点<strong>发布新目录版本</strong>。
+                </li>
+                <li>
+                    切换到<strong>录制</strong>，在演示表单输入 <code>Ada Example</code>，再移开焦点。只有准确声明
+                    <code>veriq-record-value="public"</code>
+                    的普通文本输入控件，才会自动保留已提交的输入值。遇到<strong>待补业务值</strong>，在<strong>步骤</strong>中打开对应步骤，填写安全的业务值或冻结数据绑定。确实需要留空时，选择<strong>将业务值设为空字符串</strong>。步骤需要确认目标时，在<strong>确认目录元素</strong>中选择
+                    <code>employee.form.name</code>。
+                </li>
+                <li>
+                    认证使用已配置的凭据引用。密码、PIN、Passcode、验证码和认证表单均排除在自动采值之外。草稿补齐后，进入<strong>执行</strong>并点击<strong>保存云端草稿</strong>。需要验证实际行为时，选择已授权的
+                    Runtime 和兼容浏览器，点击<strong>试跑</strong>。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>
+                录制草稿按当前员工和工作区保存在桌面档案中。完成审核后可保存为云端用例草稿。试跑提交在线执行并提供实际结果。点击<strong>发布用例及套件</strong>后，执行计划可引用相应的固定版本。
+            </p>
+        </article>
+    </body>
+</html>

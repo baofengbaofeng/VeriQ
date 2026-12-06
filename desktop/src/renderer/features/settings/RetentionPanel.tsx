@@ -1,4 +1,4 @@
-import { useOperationFeedback } from "@veriq/web/desktop";
+import { useAppLocale, useOperationFeedback } from "@veriq/web/desktop";
 import { desktopErrorMessage } from "../../../shared/desktop-errors";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -28,6 +28,7 @@ export function RetentionPanel({
     unavailable: boolean;
     onCompleted: () => Promise<void>;
 }) {
+    const { language } = useAppLocale();
     const [policy, setPolicy] = useState({ ...localRetentionDefaults });
     const [pending, setPending] = useState(false);
     const { showPending } = useOperationFeedback();
@@ -99,10 +100,10 @@ export function RetentionPanel({
                     "The batch returned an outcome, but refreshing failed. Refresh before requesting another cleanup.";
             }
             if (mounted.current)
-                pending.complete(
-                    "success",
-                    <RetentionOutcome workspaceId={command.workspaceId} outcome={value} warning={warning} />,
-                );
+                pending.complete("success", {
+                    text: language === "zh" ? "本机清理已完成" : "Local cleanup completed",
+                    details: <RetentionOutcome workspaceId={command.workspaceId} outcome={value} warning={warning} />,
+                });
         } catch (failure) {
             if (mounted.current)
                 pending.complete(

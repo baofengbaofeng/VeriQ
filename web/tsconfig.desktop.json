@@ -4,7 +4,9 @@
         "noEmit": false,
         "declaration": true,
         "emitDeclarationOnly": true,
+        "rootDir": "src",
         "outDir": "dist-desktop/types"
     },
-    "include": ["src"]
+    "files": ["src/desktop.ts"],
+    "include": []
 }

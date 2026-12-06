@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Test Agent | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Test Agent</h1>
+            <p>
+                Use a private workspace conversation to investigate test results, prepare changes, and open related
+                desktop forms. Connect to the platform, sign in, and select a workspace with a model configured for
+                conversations.
+            </p>
+            <h2>Conversation, inputs, and actions</h2>
+            <dl>
+                <dt>Choose a conversation and New conversation</dt>
+                <dd>
+                    Search your conversations by title in the selected workspace or start a new conversation. History
+                    follows the platform, signed-in employee, and workspace.
+                </dd>
+                <dt>Message and attachments</dt>
+                <dd>
+                    Include the exact Run ID or resource Key when you want to target a specific record. You can send up
+                    to three TXT, Markdown, CSV, PNG, or JPEG files totaling 2 MiB. Text attachments are limited to 24
+                    KiB and images require a provider that accepts them. Sending shares those files with the selected
+                    model provider.
+                </dd>
+                <dt>Proposals and workspace forms</dt>
+                <dd>
+                    A proposal presents a specific change for you to review and confirm. A workspace action can open a
+                    form alongside the desktop conversation. The open form uses the current employee’s permissions, and
+                    a supported save shows a receipt on the originating turn.
+                </dd>
+            </dl>
+            <h2>Investigate checkout results and review a run proposal</h2>
+            <ol>
+                <li>
+                    In <strong>Test Agent</strong>, open <strong>New conversation</strong> or choose an existing
+                    conversation. Send
+                    <code
+                        >For Run c846a36b-c511-4df2-a615-5e43175f9890, compare the expected and observed cart subtotal
+                        and cite the failing case and Attempt.</code
+                    >
+                    Replace the sample ID with your actual Run ID.
+                </li>
+                <li>
+                    Read the reply and verify the evidence it cites. When the reply shows a run card, use
+                    <strong>Open full report</strong> to inspect the Run in <strong>Cloud reports</strong>.
+                </li>
+                <li>
+                    If you request a rerun and receive a <strong>Rerun from snapshot</strong> proposal, check the
+                    original Run ID and snapshot before choosing <strong>Confirm rerun</strong>. If you open a workspace
+                    form from a reply, review the target and submit any changes from the form itself.
+                    <strong>Close form</strong> returns you to the conversation and keeps its unsent draft.
+                </li>
+            </ol>
+            <h2>Result and approval scope</h2>
+            <p>
+                Replies and completed actions are recorded in your private conversation. Confirmed operations have their
+                own receipts, such as a new Run ID after a rerun. Access to reports and writes continues to depend on
+                current workspace permissions. If an external MCP conversation returns a Web review link, approve it in
+                the browser and return to the originating conversation to submit.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>测试 Agent</h1>
+            <p>
+                在工作区的私有会话中分析测试结果、准备变更并打开相关桌面表单。先连接平台、登录，再选择已为对话配置模型的工作区。
+            </p>
+            <h2>会话、输入与操作</h2>
+            <dl>
+                <dt>选择或新建会话</dt>
+                <dd>在当前工作区按标题搜索自己的会话，或选择「新建会话」。历史按平台、当前员工和工作区组织。</dd>
+                <dt>消息与附件</dt>
+                <dd>
+                    定位具体记录时，填写准确的 Run ID 或资源 Key。每条消息最多附带 3 个 TXT、Markdown、CSV、PNG 或 JPEG
+                    文件，总计 2 MiB。文本附件合计最多 24 KiB，图片需要 Provider
+                    支持。发送时会将这些文件提交给选定的模型提供方。
+                </dd>
+                <dt>提议与工作区表单</dt>
+                <dd>
+                    提议会展示具体的变更内容，供核对后确认。工作区操作可在桌面会话旁打开表单。表单遵循当前员工的权限，支持的保存操作会在发起轮次显示回执。
+                </dd>
+            </dl>
+            <h2>排查结账结果并审核运行提议</h2>
+            <ol>
+                <li>
+                    在「测试 Agent」中选择「新建会话」或打开已有会话。发送
+                    <code
+                        >分析 Run c846a36b-c511-4df2-a615-5e43175f9890，比较购物车小计的预期值和实际值，并引用失败用例及
+                        Attempt。</code
+                    >
+                    将示例 ID 换成实际运行 ID。
+                </li>
+                <li>
+                    阅读回复，核对引用的证据。如果回复中有运行卡片，可选择「打开完整报告」，在「云端报告」中查看该 Run。
+                </li>
+                <li>
+                    请求重跑后，如果收到「按快照重新运行」提议，核对原运行 ID
+                    与快照，再选择「确认重新运行」。如果从回复打开工作区表单，先核对操作目标，再在表单内提交变更。选择「关闭表单」可返回会话，并保留未发送的草稿。
+                </li>
+            </ol>
+            <h2>操作结果与审批范围</h2>
+            <p>
+                回复和已完成的操作记录在私有会话中。确认的操作会生成相应回执，例如重跑后返回新运行
+                ID。读取报告和写入变更仍需当前工作区授权。外部 MCP 对话返回 Web
+                审阅链接时，在浏览器批准后回到发起该操作的对话提交。
+            </p>
+        </article>
+    </body>
+</html>

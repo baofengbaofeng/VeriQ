@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>AI assistance | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>AI assistance</h1>
+            <p>
+                Preview a model request, generate a case draft or analysis, and inspect call history in the desktop
+                workbench. Sign in to the platform and choose a workspace with an enabled provider.
+            </p>
+            <h2>Request and history fields</h2>
+            <dl>
+                <dt>Provider, Purpose, and Requirement / expected-result basis</dt>
+                <dd>
+                    Choose an enabled provider and select <strong>Case draft</strong>,
+                    <strong>Boundary suggestions</strong>, or <strong>Failure analysis</strong>. Describe the test and
+                    expected behavior.
+                </dd>
+                <dt>Reference material</dt>
+                <dd>
+                    Select relevant published reference versions or an existing case. A run report is required for
+                    <strong>Failure analysis</strong>. You can add relevant OpenAPI JSON or nonsecret test data JSON.
+                </dd>
+                <dt>Call history</dt>
+                <dd>
+                    Below the request, find the caller, time, status, estimated cost, and input and output tokens.
+                    Search or filter by status and use <strong>Refresh</strong> to read the latest records.
+                </dd>
+            </dl>
+            <h2>Generate a checkout case draft</h2>
+            <ol>
+                <li>
+                    Open <strong>AI assistance</strong> and select an enabled provider, such as a configured provider
+                    named <code>QA Sandbox Model</code>. Choose <strong>Case draft</strong> and enter
+                    <code
+                        >Draft a test that changes the test mug quantity from 1 to 2 and expects the subtotal to rise
+                        from $12 to $24.</code
+                    >
+                </li>
+                <li>
+                    For a new case, leave <strong>Existing case</strong> empty. As optional nonsecret test data, use
+                    <code>{"quantityBefore":1,"quantityAfter":2,"unitPrice":12,"expectedSubtotal":24}</code>.
+                </li>
+                <li>
+                    Choose <strong>Review selected context and estimate</strong>. Check the sanitized data, reference
+                    sources, input Token limit, and estimated reservation. Choose
+                    <strong>Generate with reviewed context</strong> after checking the request. Preview the context
+                    again if you edit the inputs.
+                </li>
+                <li>
+                    Choose <strong>View generation result</strong> and review the proposed output. To keep a valid
+                    draft, enter the Key <code>checkout.cart-quantity</code> and name
+                    <code>Cart subtotal after changing quantity</code>, then choose <strong>Accept as DRAFT</strong>.
+                </li>
+            </ol>
+            <h2>Result and provider settings</h2>
+            <p>
+                The accepted case is saved as a draft. Use
+                <strong>Open draft editor: validate, debug, publish</strong> to continue in the workbench. The
+                generation form uses settings already configured for the workspace. Authorized members can open
+                <strong>Manage model providers and budgets</strong> when Test Agent offers it to set the provider’s
+                adapter, Base URL, model, write-only API key, rates, and limits.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>AI 辅助</h1>
+            <p>
+                在桌面工作台预览模型请求，生成用例草稿或分析内容，并查看调用历史。先登录平台，再选择已启用 Provider
+                的工作区。
+            </p>
+            <h2>请求与历史字段</h2>
+            <dl>
+                <dt>Provider、用途与需求 / 预期结果依据</dt>
+                <dd>
+                    选择已启用的 Provider，再选择「用例草稿」「边界建议」或「失败分析」。说明要测试的行为和预期结果。
+                </dd>
+                <dt>参考资料</dt>
+                <dd>
+                    可选择相关的已发布参考版本或需要编辑的现有用例。选择「失败分析」时须选中一份运行报告。还可填写相关的
+                    OpenAPI JSON 或非敏感测试数据 JSON。
+                </dd>
+                <dt>调用历史</dt>
+                <dd>
+                    在请求区域下方查看调用人、时间、状态、估算费用以及输入和输出
+                    Token。可搜索、按状态筛选，或选择「刷新」读取最新记录。
+                </dd>
+            </dl>
+            <h2>生成结账用例草稿</h2>
+            <ol>
+                <li>
+                    打开「AI 辅助」，选择已启用的 Provider，例如已配置的
+                    <code>QA Sandbox Model</code>。选择「用例草稿」，输入
+                    <code>设计一条将演示马克杯数量从 1 改为 2 的测试，预期小计从 12 元升至 24 元。</code>
+                </li>
+                <li>
+                    新建用例时留空「现有用例」。如需提供非敏感测试数据，可填写
+                    <code>{"quantityBefore":1,"quantityAfter":2,"unitPrice":12,"expectedSubtotal":24}</code>。
+                </li>
+                <li>
+                    选择「预览所选上下文与预算」，核对脱敏数据、参考来源、输入 Token
+                    上限和预计预留费用。确认后选择「使用已审核上下文生成」。修改输入后重新预览。
+                </li>
+                <li>
+                    选择「查看生成结果」并审核建议输出。保留符合预期的草稿时，填写新资源 Key
+                    <code>checkout.cart-quantity</code> 和名称
+                    <code>修改数量后的购物车小计</code>，再选择「接受为草稿」。
+                </li>
+            </ol>
+            <h2>操作结果与提供方设置</h2>
+            <p>
+                接受的用例会保存为草稿。可选择「打开草稿编辑器：校验、调试、发布」在工作台继续操作。生成表单使用工作区中已配置的设置。测试
+                Agent 提供「管理模型供应商和预算」操作时，有权限的成员可打开配置表单，设置适配器、Base URL、模型、只写
+                API Key、费率和限额。
+            </p>
+        </article>
+    </body>
+</html>

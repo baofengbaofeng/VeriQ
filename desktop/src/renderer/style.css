@@ -181,6 +181,12 @@ pre {
 .header-actions select {
     width: 110px;
 }
+.desktop-guide-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
 .connection {
     color: #65796e;
 }

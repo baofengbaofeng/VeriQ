@@ -57,7 +57,9 @@ export function DialogDescription({ className, ...props }: ComponentProps<"div">
             element.toggleAttribute("data-multiline", height > lineHeight + 0.5);
         };
         update(element.clientHeight);
-        const observer = new ResizeObserver(([entry]) => update(entry.contentRect.height));
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry) update(entry.contentRect.height);
+        });
         observer.observe(element);
         return () => observer.disconnect();
     }, []);

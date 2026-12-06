@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Cloud reports | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Cloud reports</h1>
+            <p>
+                Follow a platform Run from the desktop workbench and inspect its case results and Attempts. Connect to
+                the platform, sign in as an employee, and select the workspace that owns the Run.
+            </p>
+            <h2>Run and evidence information</h2>
+            <dl>
+                <dt>Run history</dt>
+                <dd>
+                    Search for a Run ID. The list shows its creation time, source, status, and outcome. The source
+                    identifies managed cloud, connected local, and imported offline runs.
+                </dd>
+                <dt>Gate at execution and Gate now</dt>
+                <dd>
+                    The first shows the gate recorded when the Run executed. The second evaluates the gate under current
+                    conditions and can show a different result while the original execution outcome stays the same.
+                </dd>
+                <dt>Cases, Attempts, and evidence</dt>
+                <dd>
+                    Check the browser and environment, review steps and assertions, and compare expected and actual
+                    results. Raw evidence requires current workspace permission and confirmation in the installed
+                    workbench.
+                </dd>
+            </dl>
+            <h2>Investigate a failed checkout Run</h2>
+            <ol>
+                <li>
+                    Open <strong>Reports &amp; history</strong> → <strong>Cloud reports</strong>. In
+                    <strong>Search run history</strong>, paste the Run ID from its receipt, such as
+                    <code>c846a36b-c511-4df2-a615-5e43175f9890</code>, and choose <strong>View run report</strong> on
+                    the matching row.
+                </li>
+                <li>
+                    Find <code>Cart subtotal after changing quantity</code> in <strong>Cases</strong>. Open the failed
+                    Attempt and compare the expected <code>$24.00</code> subtotal with the observed <code>$12.00</code>.
+                </li>
+                <li>
+                    If the Attempt has an available Trace and you can access it, choose
+                    <strong>Open Trace</strong> under <strong>Evidence</strong> and confirm the native prompt. Inspect
+                    the actions, timeline, and snapshots in the separate viewer window.
+                </li>
+            </ol>
+            <h2>Result and cancellation</h2>
+            <p>
+                The report follows the selected platform Run. To stop an active cloud Run, submit a cancellation through
+                an authorized platform action, for example the <strong>Cancel Run</strong> action in the Web execution
+                plan’s trigger status when available. Follow the cloud report until the platform records the outcome and
+                any cleanup. Closing the report or desktop window leaves the Run with its execution device.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>云端报告</h1>
+            <p>
+                在桌面工作台跟踪平台 Run，查看用例结果和执行尝试（Attempt）。先连接平台，以员工账号登录，并选择 Run
+                所属的工作区。
+            </p>
+            <h2>运行与证据信息</h2>
+            <dl>
+                <dt>运行历史</dt>
+                <dd>可按运行 ID 搜索。列表显示创建时间、来源、状态和结果。来源区分受管云端、联网本地和离线导入。</dd>
+                <dt>执行时门禁与当前门禁</dt>
+                <dd>
+                    执行时门禁是在 Run
+                    执行时记录的判断。当前门禁依据现有条件评估，可能与执行时不同，原运行结果仍按当时的记录显示。
+                </dd>
+                <dt>用例、Attempt 与证据</dt>
+                <dd>
+                    核对浏览器、环境、步骤和断言，比较预期值与实际值。在已安装的工作台中查看原始证据时，需要当前工作区授权和原生确认。
+                </dd>
+            </dl>
+            <h2>排查结账 Run 失败</h2>
+            <ol>
+                <li>
+                    打开「报告与历史」中的「云端报告」。在「搜索运行历史」中粘贴回执上的运行 ID，例如
+                    <code>c846a36b-c511-4df2-a615-5e43175f9890</code>，再在匹配行中选择「查看运行报告」。
+                </li>
+                <li>
+                    在「用例」中找到 <code>修改数量后的购物车小计</code>，打开失败的 Attempt，比较预期小计
+                    <code>24.00 元</code> 与实际小计 <code>12.00 元</code>。
+                </li>
+                <li>
+                    如果已有可访问的 Trace，在「证据」中选择「打开
+                    Trace」，并在原生窗口确认。随后在独立查看器中检查动作、时间轴和快照。
+                </li>
+            </ol>
+            <h2>操作结果与取消运行</h2>
+            <p>
+                报告会跟踪所选平台 Run。需要停止活动的云端 Run 时，使用已获授权的平台操作，例如 Web
+                执行计划的「触发状态」中可用的「取消运行」。在云端报告中跟踪最终结果和清理状态。关闭报告或桌面窗口后，运行仍由执行设备负责。
+            </p>
+        </article>
+    </body>
+</html>

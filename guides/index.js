@@ -1,10 +1,12 @@
 const root = document.documentElement;
 const language = root.lang === "zh-CN" ? "zh" : "en";
 const theme = root.dataset.theme;
+const desktop = root.dataset.guidePlatform === "desktop";
+const articleDirectory = desktop ? "./" : "./browser/";
 const copy =
     language === "zh"
         ? {
-              title: "VeriQ · 使用指南",
+              title: desktop ? "VeriQ · 桌面使用指南" : "VeriQ · 使用指南",
               contents: "指南目录",
               dark: "深色主题",
               light: "浅色主题",
@@ -12,7 +14,7 @@ const copy =
               unavailable: "无法加载指南，请刷新页面重试",
           }
         : {
-              title: "VeriQ · User guide",
+              title: desktop ? "VeriQ · Desktop user guide" : "VeriQ · User guide",
               contents: "Guide contents",
               dark: "Dark mode",
               light: "Light mode",
@@ -33,7 +35,7 @@ async function loadCatalog() {
     contents.setAttribute("aria-label", copy.contents);
     status.textContent = copy.loading;
     try {
-        const response = await fetch("./browser/catalog.json");
+        const response = await fetch(`${articleDirectory}catalog.json`);
         if (!response.ok) throw new Error("Guide catalog unavailable");
         const groups = await response.json();
         const pages = groups.flatMap((group) => group.pages);
@@ -64,7 +66,7 @@ async function loadCatalog() {
         themeLink.textContent = theme === "dark" ? copy.light : copy.dark;
         themeLink.href = catalogLink(current.id, language, theme === "dark" ? "light" : "dark");
         frame.title = current.title[language];
-        frame.src = `./browser/${current.id}.html?${new URLSearchParams({ lang: language, theme })}`;
+        frame.src = `${articleDirectory}${current.id}.html?${new URLSearchParams({ lang: language, theme })}`;
         frame.hidden = false;
         status.hidden = true;
         contents.querySelector('[aria-current="page"]').scrollIntoView({ block: "nearest" });

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Settings &amp; diagnostics | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Settings &amp; diagnostics</h1>
+            <p>
+                Configure the platform connection and inspect the installed Runtime and the local materials it retains.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Connection &amp; storage</dt>
+                <dd>
+                    Set the Server origin and optional HTTP(S) Proxy, and use
+                    <strong>Open resource directory</strong> to locate the current private profile. TLS uses the system
+                    trust store. The source workbench has a preset, read-only Origin and limited local diagnostics.
+                </dd>
+                <dt>Issuer trust and Diagnostics &amp; recovery</dt>
+                <dd>
+                    For a local HTTP development installation, trust requires administrator-supplied Public issuer JSON
+                    and an independently verified SHA256 fingerprint. In the installed workbench, diagnostics display
+                    the workbench, Agent and browser information and available check results. Recovery controls address
+                    interrupted runs and specific local credential states.
+                </dd>
+                <dt>Local retention cleanup</dt>
+                <dd>
+                    Set ages for successful and failed raw evidence, run metadata and unused packages, plus a
+                    per-request Batch limit. Cleanup applies to the Agent’s current local workspace. The result reports
+                    examined, retired and retained items and whether more candidates remain.
+                </dd>
+            </dl>
+            <h2>Review an idle QA device and clean one batch</h2>
+            <ol>
+                <li>
+                    On the installed <code>employee-qa-desktop</code>, choose <strong>Run diagnostics</strong> and
+                    review the returned status and version details. If a run was interrupted,
+                    <strong>Recover interrupted run</strong> requests recovery and displays the outcome.
+                </li>
+                <li>
+                    Before running local retention cleanup, verify the bound local workspace and stop online polling,
+                    execution and open evidence viewers. In <strong>Retention policy</strong>, use 14 successful raw
+                    evidence days, 30 failed raw evidence days, 90 run metadata days, 14 unused package days and a batch
+                    limit of 50, if these are suitable for the workspace.
+                </li>
+                <li>
+                    Choose <strong>Confirm and clean one batch</strong> and check the scope in the native confirmation.
+                    Review the returned counts before deciding whether to request another batch.
+                </li>
+                <li>
+                    For a planned upgrade or rollback, leave the Agent idle and resolve any unknown or quarantined
+                    processes. Choose <strong>Prepare verified update</strong>, select the administrator’s signed JSON
+                    update manifest with its installer beside it, and review the native confirmation. After successful
+                    preparation and exit, manually open the verified installer that VeriQ reveals.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                Diagnostics report the actual check result. Retention can retire expired materials, while pending
+                uploads, active runs and unknown or quarantined processes keep their protected data. Preparing a
+                verified update checks the manifest and installer and waits for the Agent to stop. The installer is
+                opened separately and the local profile is retained.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>设置与诊断</h1>
+            <p>配置平台连接，检查已安装的 Runtime 和本机保留材料。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>连接与存储</dt>
+                <dd>
+                    可设置服务端 Origin 和可选的 HTTP(S) 代理。点击<strong>打开资源目录</strong>可定位当前私有档案。TLS
+                    使用系统信任库。源码工作台的 Origin 预设为只读，可用的本机诊断有限。
+                </dd>
+                <dt>签发者信任和自检与恢复</dt>
+                <dd>
+                    本机 HTTP 开发环境建立信任时，需要管理员提供的公钥 JSON 和独立核对过的 SHA256
+                    指纹。安装版显示工作台、后台和浏览器信息及自检结果，并提供中断执行和特定凭据状态的恢复入口。
+                </dd>
+                <dt>本机保留期清理</dt>
+                <dd>
+                    分别设置成功和失败原始证据、执行元数据、未访问资源包的保留天数与本次批量上限。清理针对独立后台当前的本机工作区。结果显示已检查、已退休和保留的数量，以及是否还有候选。
+                </dd>
+            </dl>
+            <h2>检查空闲测试设备并清理一批</h2>
+            <ol>
+                <li>
+                    在安装版设备
+                    <code>employee-qa-desktop</code>
+                    上点击<strong>运行自检</strong>，查看返回状态和版本详情。若执行中断，可点击<strong>恢复中断执行</strong>并查看恢复结果。
+                </li>
+                <li>
+                    清理前核对当前绑定的本机工作区，停止在线领取、执行和打开的证据查看器。若符合工作区的保留需要，可采用示例策略：成功原始证据
+                    14 天、失败原始证据 30 天、执行元数据 90 天、未访问资源包 14 天、批量上限 50。
+                </li>
+                <li>
+                    点击<strong>核对并清理一批</strong>，在系统确认窗口检查范围。根据返回的数量判断是否还需处理下一批。
+                </li>
+                <li>
+                    计划升级或回滚时，先确保后台空闲，并处置未知或隔离的进程。点击<strong>准备已验证升级或回滚</strong>，选择管理员提供的签名
+                    JSON 更新清单，安装器应位于同一目录。核对系统确认内容，等待准备完成且工作台退出后，再手动打开 VeriQ
+                    展示的已验证安装器。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>
+                自检显示实际检查结果。保留期清理可退休已过期材料，未回传结果、活动执行和未知或隔离进程的材料仍受保护。升级准备会核验清单及安装器并等待后台停止。安装器单独启动，本机档案保留。
+            </p>
+        </article>
+    </body>
+</html>

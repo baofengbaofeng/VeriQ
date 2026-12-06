@@ -1,0 +1,15 @@
+[
+    {
+        "title": { "en": "Desktop workbench", "zh": "桌面工作台" },
+        "pages": [
+            { "id": "overview", "title": { "en": "Overview", "zh": "工作台" } },
+            { "id": "cloud-resources", "title": { "en": "Cloud resources", "zh": "云端资源" } },
+            { "id": "browser-test-design", "title": { "en": "Browser test design", "zh": "浏览器测试设计" } },
+            { "id": "reports-local", "title": { "en": "Local reports", "zh": "本机报告" } },
+            { "id": "reports-cloud", "title": { "en": "Cloud reports", "zh": "云端报告" } },
+            { "id": "ai-assistance", "title": { "en": "AI assistance", "zh": "AI 辅助" } },
+            { "id": "test-agent", "title": { "en": "Test Agent", "zh": "测试 Agent" } },
+            { "id": "settings-diagnostics", "title": { "en": "Settings & diagnostics", "zh": "设置与诊断" } }
+        ]
+    }
+]

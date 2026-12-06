@@ -47,7 +47,8 @@ import { object } from "../shared/ipc-payload.js";
 import { authorizeSender } from "./ipc/scope";
 import { RecordingView, type RecordingScope } from "./recording/recording-view";
 import type { RecordingBounds } from "../shared/recording";
-import { bundledAssetPath } from "./windows/asset-path";
+import { bundledRendererAssetPath } from "./windows/asset-path";
+import { desktopGuideAssetType, desktopGuideOrigin } from "../shared/help-guides";
 import { assertAgentReconfigurationAllowed } from "../shared/credential-status";
 import type { CloudOperation } from "../shared/operations.generated";
 import type { DesktopState } from "../shared/bridge";
@@ -1028,16 +1029,39 @@ async function main() {
     renderer.setPermissionCheckHandler(() => false);
     renderer.webRequest.onBeforeRequest((details, callback) =>
         callback({
-            cancel: !details.url.startsWith("veriq://app/") && !details.url.startsWith("blob:veriq://app/"),
+            cancel:
+                !details.url.startsWith("veriq://app/") &&
+                !details.url.startsWith("blob:veriq://app/") &&
+                !details.url.startsWith(`${desktopGuideOrigin}/`),
         }),
     );
     const assets = resolve(directory, "../renderer");
+    const guides = join(assets, "guides");
     await renderer.protocol.handle("veriq", async (request) => {
         const url = new URL(request.url);
+        if (url.hostname === "guide") {
+            const type = desktopGuideAssetType(url, request.method);
+            if (!type) return new Response("Not found", { status: 404 });
+            const target = join(guides, url.pathname.slice(1));
+            const info = await lstat(target).catch(() => undefined);
+            if (!info?.isFile() || info.isSymbolicLink()) return new Response("Not found", { status: 404 });
+            const response = await net.fetch(pathToFileURL(target).href);
+            return new Response(response.body, {
+                status: response.status,
+                headers: {
+                    "Content-Type": type,
+                    "Content-Security-Policy":
+                        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+                        "frame-src 'self'; frame-ancestors veriq://app veriq://guide; base-uri 'none'; form-action 'none'",
+                    "Referrer-Policy": "no-referrer",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            });
+        }
         if (url.hostname !== "app" || url.search || request.method !== "GET")
             return new Response("Not found", { status: 404 });
         const pathname = decodeURIComponent(url.pathname);
-        const target = bundledAssetPath(assets, pathname);
+        const target = bundledRendererAssetPath(assets, pathname);
         if (!target) return new Response("Not found", { status: 404 });
         const info = await lstat(target).catch(() => undefined);
         if (!info?.isFile() || info.isSymbolicLink()) return new Response("Not found", { status: 404 });
@@ -1047,7 +1071,7 @@ async function main() {
             "Content-Security-Policy",
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; fo" +
                 "nt-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none" +
-                "'; frame-src 'none'",
+                `'; frame-src ${desktopGuideOrigin}`,
         );
         return new Response(response.body, { headers, status: response.status });
     });
@@ -1063,6 +1087,7 @@ async function main() {
             sandbox: true,
             contextIsolation: true,
             nodeIntegration: false,
+            nodeIntegrationInSubFrames: false,
             webviewTag: false,
         },
     });

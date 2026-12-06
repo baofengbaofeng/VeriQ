@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import path from "node:path";
-import { bundledAssetPath } from "../src/main/windows/asset-path.ts";
+import { bundledAssetPath, bundledRendererAssetPath } from "../src/main/windows/asset-path.ts";
 
 /**
  * Verify the same static protocol entry with two real standard-library path rules, where both Windows backslashes
@@ -23,4 +23,23 @@ test("bundled assets use Windows and POSIX containment semantics", () => {
             assert.equal(bundledAssetPath(root, name, paths), undefined, name);
     }
     assert.equal(bundledAssetPath("C:\\VeriQ\\out\\renderer", "/..\\private.json", path.win32), undefined);
+});
+
+test("the workbench origin cannot serve local help from its renderer tree", () => {
+    for (const paths of [path.posix, path.win32]) {
+        const root = paths.resolve("renderer");
+        assert.equal(bundledRendererAssetPath(root, "/index.html", paths), paths.join(root, "index.html"));
+        assert.equal(
+            bundledRendererAssetPath(root, "/assets/editor.worker.js", paths),
+            paths.join(root, "assets/editor.worker.js"),
+        );
+        for (const pathname of [
+            "/guides/desktop/index.html",
+            "/Guides/desktop/index.html",
+            "/assets/../guides/desktop/index.html",
+            "/assets/..\\guides\\desktop\\index.html",
+        ]) {
+            assert.equal(bundledRendererAssetPath(root, pathname, paths), undefined);
+        }
+    }
 });
