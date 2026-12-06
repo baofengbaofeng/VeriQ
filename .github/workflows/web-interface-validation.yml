@@ -6,6 +6,7 @@ on:
         paths:
             - .github/workflows/web-interface-validation.yml
             - web/**
+            - guides/**
             - srv/**
             - runtime/**
             - packages/**
@@ -21,6 +22,7 @@ on:
         paths:
             - .github/workflows/web-interface-validation.yml
             - web/**
+            - guides/**
             - srv/**
             - runtime/**
             - packages/**

@@ -7,6 +7,7 @@ import { forwardRef, useRef, type ButtonHTMLAttributes, type ReactElement, type 
 import * as Dialog from "@radix-ui/react-dialog";
 import { cva } from "class-variance-authority";
 import { DialogActions, DialogDescription, DialogHeading, DialogSurface } from "./dialog-surface";
+export { HelpIcon } from "./help-icon";
 export {
     DialogActions,
     DialogCloseButton,

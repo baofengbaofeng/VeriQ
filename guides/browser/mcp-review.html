@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Review MCP operation | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Review MCP operation</h1>
+            <p>
+                Check and approve or reject a proposed write from an authorized MCP conversation. Open the review link
+                returned by that conversation with your own VeriQ Web session.
+            </p>
+            <h2>What to review</h2>
+            <dl>
+                <dt>Workspace, Action, and Expires at</dt>
+                <dd>Confirm the workspace name and Key, the requested operation, and when its approval expires.</dd>
+                <dt>Field, Change, Before, and After</dt>
+                <dd>
+                    Read the summary and compare each proposed change with the current value. Sensitive values may be
+                    redacted.
+                </dd>
+                <dt>References</dt>
+                <dd>
+                    When present, review the referenced objects to confirm the proposal points to the intended
+                    resources.
+                </dd>
+            </dl>
+            <h2>Review a browser change to a plan</h2>
+            <ol>
+                <li>
+                    In your MCP conversation, ask to change the browser for <code>Checkout smoke — staging</code> in
+                    <code>Checkout QA</code> from <code>firefox</code> to <code>chromium</code>. Open the returned
+                    review link and sign in with the same employee account.
+                </li>
+                <li>
+                    Confirm workspace Key <code>checkout-qa</code>, check the expiry, and verify the browser field shows
+                    the intended before and after values.
+                </li>
+                <li>
+                    Choose <strong>Approve operation</strong> if the proposal matches your intent. If the workspace or
+                    values are wrong, choose <strong>Reject operation</strong> and ask for a corrected proposal.
+                </li>
+                <li>
+                    After approval, return to the originating AI conversation to submit the approved operation. Check
+                    that the operation status shows it was applied.
+                </li>
+            </ol>
+            <h2>Result and expiry</h2>
+            <p>
+                Web approval records your decision. The write takes effect when the approved operation is submitted
+                through the original MCP authorization. If the approval expires or the operation becomes stale, request
+                a new preview before approving again.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>审阅 MCP 操作</h1>
+            <p>
+                核对已授权的 MCP 对话提出的写入操作，并决定批准或拒绝。使用自己的 VeriQ Web
+                会话打开该对话返回的审阅链接。
+            </p>
+            <h2>需要核对的信息</h2>
+            <dl>
+                <dt>工作区、操作与到期时间</dt>
+                <dd>确认工作区名称和 Key、请求的操作以及审批到期时间。</dd>
+                <dt>字段、变更、变更前与变更后</dt>
+                <dd>阅读摘要，逐项对照当前值和拟议值。敏感值可能显示为「已隐藏」。</dd>
+                <dt>关联对象</dt>
+                <dd>如果页面列出关联对象，核对提案是否引用了预期资源。</dd>
+            </dl>
+            <h2>计划浏览器变更审阅示例</h2>
+            <ol>
+                <li>
+                    在 MCP 对话中请求将 <code>Checkout QA</code> 工作区的 <code>结账冒烟 — 预发布</code> 计划从
+                    <code>firefox</code> 改为 <code>chromium</code>。打开返回的审阅链接，使用同一员工账号登录。
+                </li>
+                <li>确认工作区 Key 为 <code>checkout-qa</code>，检查到期时间，并核对浏览器字段的变更前后值。</li>
+                <li>内容符合预期时选择「批准操作」。工作区或字段有误时，选择「拒绝操作」并要求生成更正后的提案。</li>
+                <li>批准后回到发起操作的 AI 对话，提交已批准的操作，并确认状态显示「操作已提交」。</li>
+            </ol>
+            <h2>操作结果与到期处理</h2>
+            <p>
+                Web 审批会记录你的决定。通过原 MCP
+                授权提交已批准的操作后，变更才会生效。审批过期或操作发生变化时，重新生成预览后再审批。
+            </p>
+        </article>
+    </body>
+</html>

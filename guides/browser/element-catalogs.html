@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Element catalogs | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Element catalogs</h1>
+            <p>
+                Find reusable locators for a tested application. A catalog gives case authors stable element keys to use
+                in actions and UI assertions.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Name and Key</dt>
+                <dd>The name describes the application or screen. The Key identifies the catalog in this workspace.</dd>
+                <dt>Elements and References</dt>
+                <dd>See the element and reference counts before opening a catalog.</dd>
+                <dt>Status and activity</dt>
+                <dd>
+                    Check the status, last modifier and last saved time. Search by name or key and use the status filter
+                    to narrow the list.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                For a synthetic employee directory, use <strong>Employee directory elements</strong> as the Name and
+                <code>employee_catalog</code> as the Key.
+            </p>
+            <ol>
+                <li>
+                    Select the target workspace. Choose <strong>New element catalog</strong> and enter the example
+                    fields.
+                </li>
+                <li>Choose <strong>Create resource</strong> and acknowledge the result to open the draft.</li>
+                <li>
+                    To find it again, search for <code>employee_catalog</code> and use the row’s details action. Clear
+                    any status filter that excludes drafts.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                The new catalog appears as a draft in the selected workspace. Add the locators in its details and
+                publish a version before selecting it in a case.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>元素目录</h1>
+            <p>查找被测应用中可复用的定位规则。用例的动作和界面断言通过目录中的稳定元素 Key 引用页面元素。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>名称与标识</dt>
+                <dd>名称说明目录适用的应用或页面。Key 用于在当前工作区标识该目录。</dd>
+                <dt>元素数量与引用数量</dt>
+                <dd>打开目录前，可以先查看保存的元素数量和引用数量。</dd>
+                <dt>状态与保存信息</dt>
+                <dd>查看状态、最近修改人和最近保存时间。支持按名称或标识搜索，也可筛选状态。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>为演示员工目录填写名称<strong>员工目录元素</strong>，Key 填 <code>employee_catalog</code>。</p>
+            <ol>
+                <li>选择目标工作区，点击<strong>新建元素目录</strong>，填写示例字段。</li>
+                <li>点击<strong>创建资源</strong>，确认操作结果后进入草稿。</li>
+                <li>
+                    再次查找时，搜索
+                    <code>employee_catalog</code> 并点击该行的详情入口。若状态筛选排除了草稿，先清除筛选。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>新目录以草稿状态出现在所选工作区。进入详情配置定位规则并发布版本后，即可在用例中选择该版本。</p>
+        </article>
+    </body>
+</html>

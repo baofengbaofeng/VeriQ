@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Workspace settings · VeriQ Help</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Workspace settings</h1>
+            <p>
+                Manage the selected project's membership, role permissions, tested-system sign-in, AI providers, and
+                evidence sources. The available tabs and actions depend on your current permissions and the workspace's
+                status.
+            </p>
+
+            <h2>Basic information</h2>
+            <p>
+                Use the workspace selector to choose your project. <strong>Basic information</strong> shows the
+                workspace's name, status, ID, Key, your role, and creation time. Use the copy button beside
+                <strong>Workspace ID</strong> when you need the ID.
+            </p>
+            <p>
+                To create a project, open <strong>Add workspace</strong> beside the selector and enter a unique
+                <strong>Key</strong> such as <code>checkout-qa</code> and a <strong>Name</strong> such as
+                <code>Checkout QA</code>. A Key starts with an English letter or underscore. Subsequent characters can
+                include digits, dots, and hyphens. Renaming changes the displayed name. An archived workspace is
+                read-only and keeps its Key.
+            </p>
+
+            <h2>Members and invitations</h2>
+            <dl>
+                <dt>Email and role</dt>
+                <dd>
+                    Use the invitee's sign-in email, such as <code>lin.qa@example.test</code>. The selected role applies
+                    when the recipient accepts. Choose <strong>Send by configured SMTP</strong> if you want VeriQ to
+                    send the invitation through your installation's mail settings.
+                </dd>
+                <dt>Role and membership status</dt>
+                <dd>
+                    An existing member's role determines their workspace permissions. Set membership status to
+                    <strong>Active</strong> to allow access under that role, or <strong>Disabled</strong> to suspend
+                    access to this workspace.
+                </dd>
+            </dl>
+            <ol>
+                <li>
+                    Open <strong>Members</strong>, select <strong>Invite a member</strong>, and create the example
+                    invitation with the <strong>Viewer</strong> role.
+                </li>
+                <li>
+                    If you are delivering a link yourself or email delivery failed, copy the invitation link from the
+                    result and share it privately. Search the invitations by email to check their state.
+                </li>
+                <li>
+                    Once accepted, use the member's row to check their role and status. To stop a pending invitation
+                    from being used, revoke it from its invitation row.
+                </li>
+            </ol>
+            <p>
+                An active workspace must retain an enabled, active Owner. A workspace membership controls project access
+                independently of the user's platform administrator status.
+            </p>
+
+            <h2>Role permissions</h2>
+            <p>
+                Select an Owner, Administrator, Editor, Executor, or Viewer role. Review its checkboxes, such as
+                <strong>View Workspace resources</strong>, and select <strong>Save permissions</strong> to apply
+                changes. <strong>Use role defaults</strong> loads the default selections for the current role for review
+                before saving. Saving changes affects the selected role in this workspace. The Owner retains the
+                permissions needed to recover the policy.
+            </p>
+
+            <h2>Authentication adapters and credentials</h2>
+            <p>
+                Use <strong>Authentication and credentials</strong> to create fixed versions for the system under test.
+                An adapter describes how to sign in or verify an identity. A credential supplies the test identity's
+                secret value.
+            </p>
+            <ol>
+                <li>
+                    In <strong>Authentication adapters</strong>, choose <code>HTTP_BEARER</code> for a bearer-token
+                    example. Enter an <strong>Identity path</strong> like <code>/identity</code> and the
+                    <strong>Identity field path</strong> <code>/id</code> for a response such as
+                    <code>{"id":"checkout-reader"}</code>. Create the adapter version.
+                </li>
+                <li>
+                    For <code>HTTP_SESSION</code>, the adapter also needs the login path. For <code>BROWSER_SSO</code>,
+                    enter the protected entry path, identity provider origin and sign-in and form submission paths,
+                    application callback path, and the accessible names of the username and password fields and submit
+                    button.
+                </li>
+                <li>
+                    In <strong>Credentials</strong>, choose <strong>Create reference</strong>, enter
+                    <code>checkout-reader</code> as the <strong>Secret ref</strong>, and specify
+                    <code>checkout-reader</code> under <strong>Allowed identities</strong>. Separate multiple allowed
+                    identities with commas. Supply a real test token for <code>HTTP_BEARER</code> or a test username and
+                    password for <code>HTTP_SESSION</code>, then choose <strong>Save credential version</strong>.
+                </li>
+                <li>
+                    To rotate a secret, choose <strong>New version</strong>, select the existing reference, and enter
+                    the replacement value. Use version details to confirm the selected reference, version, and status
+                    before changing any environment.
+                </li>
+            </ol>
+            <p>
+                Secrets are write-only. Update affected environment references, then validate and publish the
+                environment again to use the new versions. Revoking a version prevents its continued use where a current
+                version is required.
+            </p>
+
+            <h2>AI providers</h2>
+            <p>
+                Use <strong>New provider</strong> to add a workspace model configuration. Set <strong>Name</strong>,
+                <strong>Adapter</strong>, approved <strong>Base URL</strong>, <strong>Model</strong>, and a
+                <strong>Write-only API key</strong>. Input and output prices per million tokens drive estimated costs.
+                The monthly budget, maximum request amount, and maximum output tokens bound use. Enable image support
+                only for a model that accepts images.
+            </p>
+            <p>
+                For an example, name the configuration <code>Checkout QA Model</code>, choose the OpenAI-compatible
+                adapter, and replace <code>https://models.example.test/v1</code> and <code>checkout-model</code> with
+                your approved endpoint and model ID. Set a monthly budget of <code>10</code> USD, maximum request amount
+                of <code>0.25</code> USD, and maximum output of <code>1024</code> tokens. Enter the actual rates and
+                key, enable the provider when ready, and save.
+            </p>
+            <p>
+                A saved, enabled provider can be selected for AI requests. Editing with the API key field left blank
+                retains the stored key. Checking a saved, enabled provider's connection makes a synthetic model call
+                subject to the budget and recorded in call history.
+            </p>
+
+            <h2>Evidence sources</h2>
+            <dl>
+                <dt>Local files</dt>
+                <dd>
+                    Name the connection and enter absolute log paths, one per line, such as
+                    <code>/var/log/checkout/run-events.jsonl</code>. Paths must be approved and readable in the VeriQ
+                    server's runtime environment.
+                </dd>
+                <dt>Elasticsearch</dt>
+                <dd>
+                    Enter an approved HTTPS origin such as <code>https://logs.example.test:9200</code> and exact indices
+                    such as <code>checkout-qa-events</code>, one per line. Select no authentication, API Key, or Basic
+                    authentication. Basic requires a username and password.
+                </dd>
+                <dt>SSH log files</dt>
+                <dd>
+                    Enter an approved host, port, username, SSH private key, and one absolute remote path per line. The
+                    server uses the installation's trusted host key.
+                </dd>
+                <dt>Git repositories</dt>
+                <dd>
+                    Choose a source code or knowledge role, then enter an approved repository address, the exact branch,
+                    and its authentication method. An example is
+                    <code>https://git.example.test/qa/checkout.git</code> on <code>release/checkout</code>. Supply an
+                    access token or SSH key when the method requires it.
+                </dd>
+            </dl>
+            <ol>
+                <li>
+                    Under <strong>Evidence sources</strong>, choose <strong>Add log connection</strong> or
+                    <strong>Add Git repository</strong>, enter the approved settings for your project, and select
+                    <strong>Save connection</strong>.
+                </li>
+                <li>
+                    In the connection row, use <strong>Check connection</strong>. A successful Git check displays the
+                    commit resolved from the selected branch.
+                </li>
+                <li>
+                    For legacy installations, expand <strong>Legacy evidence settings</strong> to select an existing
+                    approved log source or configure repository references for legacy excerpts.
+                </li>
+            </ol>
+            <p>
+                Enabled log connections supply evidence for the authorized run and time range. Git repositories supply
+                permitted context for investigation. The VeriQ server accesses those locations with the saved
+                connection. Credential values are write-only. For Elasticsearch, changing to no authentication clears
+                the saved credential, and changing the authentication mode or Basic username requires a new credential
+                when authentication is enabled.
+            </p>
+        </article>
+
+        <article lang="zh-CN">
+            <h1>工作区设置</h1>
+            <p>
+                管理所选项目的成员、角色权限、被测系统登录、AI
+                提供方及证据来源。可用页签和操作取决于当前权限和工作区状态。
+            </p>
+
+            <h2>基本信息</h2>
+            <p>
+                通过工作区选择器切换到项目。<strong>基本信息</strong>显示工作区名称、状态、工作区
+                ID、标识、我的角色和创建时间。需要使用工作区 ID 时，可点击旁边的复制按钮。
+            </p>
+            <p>
+                创建项目时，在选择器旁打开添加工作区的入口，填写唯一的<strong>标识</strong>（Key，例如
+                <code>checkout-qa</code>）和<strong>名称</strong>（例如
+                <code>结算测试</code
+                >）。标识以英文字母或下划线开头，之后可包含数字、点或连字符。重命名会修改显示名称，归档后工作区变为只读并保留其标识。
+            </p>
+
+            <h2>成员与邀请</h2>
+            <dl>
+                <dt>邮箱与角色</dt>
+                <dd>
+                    填写被邀请人的登录邮箱，例如 <code>lin.qa@example.test</code>。对方接受后获得所选角色。如需 VeriQ
+                    使用站点邮件配置发送邀请，勾选<strong>通过已配置的 SMTP 发送</strong>。
+                </dd>
+                <dt>角色与成员状态</dt>
+                <dd>
+                    现有成员的角色决定其工作区权限。成员状态设为<strong>有效</strong>时按角色授予访问，设为<strong>已禁用</strong>时暂停对本工作区的访问。
+                </dd>
+            </dl>
+            <ol>
+                <li>
+                    打开<strong>成员</strong>，选择<strong>邀请成员</strong>，以上述邮箱创建一条<strong>查看者</strong>邀请。
+                </li>
+                <li>
+                    若要自行交付链接或邀请邮件发送失败，从操作结果复制链接并私下交给被邀请人。可按邮箱搜索邀请并查看状态。
+                </li>
+                <li>邀请被接受后，在成员所在行核对角色和状态。需要阻止待接受的邀请被使用时，在邀请所在行吊销它。</li>
+            </ol>
+            <p>未归档的工作区需要保留至少一位已启用且成员状态有效的所有者。工作区成员关系独立控制项目访问权限。</p>
+
+            <h2>角色权限</h2>
+            <p>
+                选择所有者、管理员、编辑者、执行者或查看者中的一个角色，核对<strong>查看工作区资源</strong>等权限，使用<strong>保存权限</strong>生效。<strong>恢复角色默认权限</strong>会填入该角色的默认勾选项，供保存前核对。保存后，所选角色在当前工作区的权限会改变。所有者保有恢复策略所需的权限。
+            </p>
+
+            <h2>认证适配器与凭证</h2>
+            <p>
+                在<strong>认证与凭证</strong>中为被测系统创建固定版本。适配器定义登录或校验身份的方式，凭证提供测试身份的秘密值。
+            </p>
+            <ol>
+                <li>
+                    在<strong>认证适配器</strong>中，令牌示例选择 <code>HTTP_BEARER</code>。若身份接口返回
+                    <code>{"id":"checkout-reader"}</code>，可用 <code>/identity</code> 作为<strong>身份路径</strong>，用
+                    <code>/id</code> 作为身份字段路径，然后创建适配器版本。
+                </li>
+                <li>
+                    <code>HTTP_SESSION</code> 需要额外填写登录路径。<code>BROWSER_SSO</code>
+                    需要受保护入口路径、身份提供方
+                    Origin、登录与表单提交路径、应用回调路径，以及用户名、密码和提交按钮的可访问名称。
+                </li>
+                <li>
+                    在<strong>凭证</strong>中选择<strong>创建引用</strong>，将 <code>checkout-reader</code> 填为<strong
+                        >引用 Key</strong
+                    >，并在允许身份中填写 <code>checkout-reader</code>。多个允许身份用逗号分隔。<code>HTTP_BEARER</code>
+                    填实际测试令牌，<code>HTTP_SESSION</code>
+                    填测试用户名和密码，然后选择<strong>保存凭证新版本</strong>。
+                </li>
+                <li>
+                    轮换时选择<strong>新版本</strong>，选中已有引用并填写新值。修改环境前，在版本详情中核对引用、版本和状态。
+                </li>
+            </ol>
+            <p>
+                凭证原文只写。要使用新版本，请更新受影响的环境引用，再重新校验并发布环境。撤销后，需要有效版本的操作将无法继续使用该版本。
+            </p>
+
+            <h2>AI 提供方</h2>
+            <p>
+                通过<strong>新建 Provider</strong
+                >添加工作区模型配置。填写<strong>名称</strong>、<strong>适配器</strong>、获准的
+                <strong>Base URL</strong>、<strong>模型</strong>及<strong>只写 API Key</strong>。每百万输入和输出 Token
+                单价用于估算费用。每月预算、单次预算和最大输出 Token 限制用量。模型支持图片时才开启图片支持。
+            </p>
+            <p>
+                例如，创建 <code>结算测试模型</code>，选择 OpenAI 兼容适配器，将
+                <code>https://models.example.test/v1</code> 和 <code>checkout-model</code> 替换为获准的端点与模型
+                ID。可用 <code>10</code> 美元月预算、<code>0.25</code> 美元单次预算和 <code>1024</code> 最大输出
+                Token。填写实际费率与密钥，准备就绪后启用并保存。
+            </p>
+            <p>
+                保存并启用后，AI 请求可选择此提供方。编辑时将 API Key
+                留空会保留已存密钥。对已启用的提供方测试连接会发起一次受预算限制的合成调用，并计入调用历史。
+            </p>
+
+            <h2>证据来源</h2>
+            <dl>
+                <dt>本地文件</dt>
+                <dd>
+                    填写连接名称及绝对日志路径，例如
+                    <code>/var/log/checkout/run-events.jsonl</code>，每行一个路径。路径须获运维批准，并能由 VeriQ
+                    服务运行环境读取。
+                </dd>
+                <dt>Elasticsearch</dt>
+                <dd>
+                    填写获准的 HTTPS Origin，例如 <code>https://logs.example.test:9200</code>，及精确索引名，例如
+                    <code>checkout-qa-events</code>，每行一个索引。选择无需认证、API Key 或 Basic 认证。Basic
+                    需要用户名和密码。
+                </dd>
+                <dt>SSH 日志文件</dt>
+                <dd>
+                    填写获准的主机、端口、用户名、SSH
+                    私钥及远端绝对路径，每行一个路径。服务使用安装时配置的可信主机公钥。
+                </dd>
+                <dt>Git 仓库</dt>
+                <dd>
+                    选择源码仓库或知识库仓库角色，填写获准的仓库地址、准确分支名及认证方式。例如仓库
+                    <code>https://git.example.test/qa/checkout.git</code> 的
+                    <code>release/checkout</code> 分支。按所选认证方式填写访问令牌或 SSH 私钥。
+                </dd>
+            </dl>
+            <ol>
+                <li>
+                    在<strong>证据来源</strong>下选择<strong>添加日志连接</strong>或<strong>添加 Git 仓库</strong
+                    >，填入项目获准使用的设置并选择<strong>保存连接</strong>。
+                </li>
+                <li>在连接行选择<strong>检查连接</strong>。Git 检查成功时会显示所选分支解析出的提交。</li>
+                <li>
+                    如需沿用旧版配置，展开<strong>旧版证据设置</strong>，选择已有的获准日志来源，或为旧版仓库摘录配置仓库引用。
+                </li>
+            </ol>
+            <p>
+                启用的日志连接为获准的运行及其时间范围提供证据。Git 仓库为调查提供获准的上下文。VeriQ
+                服务使用已保存的连接读取这些位置，连接凭据只写。Elasticsearch
+                切换为无需认证会清除已有凭据，启用认证时若更换认证方式或 Basic 用户名，需填写新凭据。
+            </p>
+        </article>
+    </body>
+</html>

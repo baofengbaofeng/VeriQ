@@ -80,7 +80,7 @@
     height: var(--vq-banner-control-size);
     border-radius: 8px;
 }
-.vq-auth-main > .vq-breadcrumb {
+.vq-auth-main > .vq-breadcrumb-row {
     margin: 72px 24px 0;
 }
 .vq-auth-content {

@@ -1,0 +1,362 @@
+[
+    {
+        "title": {
+            "en": "Getting started",
+            "zh": "开始使用"
+        },
+        "pages": [
+            {
+                "id": "routing",
+                "route": "/",
+                "title": {
+                    "en": "Open VeriQ",
+                    "zh": "打开 VeriQ"
+                }
+            },
+            {
+                "id": "setup",
+                "route": "/setup",
+                "title": {
+                    "en": "Set up VeriQ",
+                    "zh": "初始化 VeriQ"
+                }
+            },
+            {
+                "id": "login",
+                "route": "/login",
+                "title": {
+                    "en": "Sign in",
+                    "zh": "登录"
+                }
+            },
+            {
+                "id": "password-reset",
+                "route": "/reset",
+                "title": {
+                    "en": "Request a password reset",
+                    "zh": "申请重置密码"
+                }
+            },
+            {
+                "id": "password-reset-confirmation",
+                "route": "/reset/confirm",
+                "title": {
+                    "en": "Choose a new password",
+                    "zh": "设置新密码"
+                }
+            },
+            {
+                "id": "invitation-acceptance",
+                "route": "/invitations/accept",
+                "title": {
+                    "en": "Accept a workspace invitation",
+                    "zh": "接受工作区邀请"
+                }
+            },
+            {
+                "id": "account",
+                "route": "/account",
+                "title": {
+                    "en": "Profile and sessions",
+                    "zh": "个人资料与会话"
+                }
+            },
+            {
+                "id": "notifications",
+                "route": "/notifications",
+                "title": {
+                    "en": "Notifications",
+                    "zh": "消息"
+                }
+            },
+            {
+                "id": "workspace-settings",
+                "route": "/workspaces",
+                "title": {
+                    "en": "Workspace settings",
+                    "zh": "工作区设置"
+                }
+            }
+        ]
+    },
+    {
+        "title": {
+            "en": "Test design",
+            "zh": "测试设计"
+        },
+        "pages": [
+            {
+                "id": "requirements",
+                "route": "/resources/requirements",
+                "title": {
+                    "en": "Requirement documents",
+                    "zh": "需求文档"
+                }
+            },
+            {
+                "id": "element-catalogs",
+                "route": "/resources/element-catalogs",
+                "title": {
+                    "en": "Element catalogs",
+                    "zh": "元素目录"
+                }
+            },
+            {
+                "id": "element-catalog-details",
+                "route": "/resources/element-catalogs/:catalogId",
+                "title": {
+                    "en": "Element catalog details",
+                    "zh": "元素目录详情"
+                }
+            },
+            {
+                "id": "datasets",
+                "route": "/resources/datasets",
+                "title": {
+                    "en": "Datasets",
+                    "zh": "数据集"
+                }
+            },
+            {
+                "id": "dataset-details",
+                "route": "/resources/datasets/:datasetId",
+                "title": {
+                    "en": "Dataset details",
+                    "zh": "数据集详情"
+                }
+            },
+            {
+                "id": "fixtures",
+                "route": "/resources/fixtures",
+                "title": {
+                    "en": "Fixtures",
+                    "zh": "夹具"
+                }
+            },
+            {
+                "id": "fixture-details",
+                "route": "/resources/fixtures/:resourceId",
+                "title": {
+                    "en": "Fixture details",
+                    "zh": "夹具详情"
+                }
+            },
+            {
+                "id": "assertions",
+                "route": "/resources/assertion",
+                "title": {
+                    "en": "Assertions",
+                    "zh": "断言"
+                }
+            },
+            {
+                "id": "assertion-details",
+                "route": "/resources/assertion/:resourceId",
+                "title": {
+                    "en": "Assertion details",
+                    "zh": "断言详情"
+                }
+            },
+            {
+                "id": "environments",
+                "route": "/resources/environments",
+                "title": {
+                    "en": "Execution environments",
+                    "zh": "执行环境"
+                }
+            },
+            {
+                "id": "environment-details",
+                "route": "/resources/environments/:resourceId",
+                "title": {
+                    "en": "Execution environment details",
+                    "zh": "执行环境详情"
+                }
+            },
+            {
+                "id": "flows",
+                "route": "/resources/flows",
+                "title": {
+                    "en": "Flows",
+                    "zh": "流程"
+                }
+            },
+            {
+                "id": "flow-details",
+                "route": "/resources/flows/:resourceId",
+                "title": {
+                    "en": "Flow details",
+                    "zh": "流程详情"
+                }
+            },
+            {
+                "id": "cases",
+                "route": "/resources/cases",
+                "title": {
+                    "en": "Cases",
+                    "zh": "用例"
+                }
+            },
+            {
+                "id": "case-details",
+                "route": "/resources/cases/:resourceId",
+                "title": {
+                    "en": "Case details",
+                    "zh": "用例详情"
+                }
+            },
+            {
+                "id": "suites",
+                "route": "/resources/suites",
+                "title": {
+                    "en": "Suites",
+                    "zh": "套件"
+                }
+            },
+            {
+                "id": "suite-details",
+                "route": "/resources/suites/:resourceId",
+                "title": {
+                    "en": "Suite details",
+                    "zh": "套件详情"
+                }
+            }
+        ]
+    },
+    {
+        "title": {
+            "en": "Execution",
+            "zh": "执行"
+        },
+        "pages": [
+            {
+                "id": "execution-plans",
+                "route": "/execution-plans",
+                "title": {
+                    "en": "Execution plans",
+                    "zh": "执行计划"
+                }
+            },
+            {
+                "id": "execution-devices",
+                "route": "/runtimes",
+                "title": {
+                    "en": "Execution devices",
+                    "zh": "执行设备"
+                }
+            },
+            {
+                "id": "reports",
+                "route": "/reports",
+                "title": {
+                    "en": "Execution reports",
+                    "zh": "执行报告"
+                }
+            },
+            {
+                "id": "workspace-audit",
+                "route": "/reports/audit",
+                "title": {
+                    "en": "Workspace audit",
+                    "zh": "工作区审计"
+                }
+            }
+        ]
+    },
+    {
+        "title": {
+            "en": "Quality management",
+            "zh": "质量管理"
+        },
+        "pages": [
+            {
+                "id": "quality-dashboard",
+                "route": "/quality/dashboard",
+                "title": {
+                    "en": "Quality dashboard",
+                    "zh": "质量看板"
+                }
+            },
+            {
+                "id": "manual-tests",
+                "route": "/quality/manual-tests",
+                "title": {
+                    "en": "Manual tests",
+                    "zh": "人工测试"
+                }
+            },
+            {
+                "id": "test-defects",
+                "route": "/quality/test-defects",
+                "title": {
+                    "en": "Test defects",
+                    "zh": "测试缺陷"
+                }
+            }
+        ]
+    },
+    {
+        "title": {
+            "en": "AI",
+            "zh": "AI"
+        },
+        "pages": [
+            {
+                "id": "ai-generation-analysis",
+                "route": "/ai/generation-analysis",
+                "title": {
+                    "en": "Generation & Analysis",
+                    "zh": "生成与分析"
+                }
+            },
+            {
+                "id": "ai-history",
+                "route": "/ai/history",
+                "title": {
+                    "en": "Call history",
+                    "zh": "调用历史"
+                }
+            }
+        ]
+    },
+    {
+        "title": {
+            "en": "Administration and integrations",
+            "zh": "系统管理与集成"
+        },
+        "pages": [
+            {
+                "id": "admin-users",
+                "route": "/admin/users",
+                "title": {
+                    "en": "Users",
+                    "zh": "用户"
+                }
+            },
+            {
+                "id": "system-audit",
+                "route": "/admin/audit",
+                "title": {
+                    "en": "Operation audit",
+                    "zh": "操作审计"
+                }
+            },
+            {
+                "id": "mcp-review",
+                "route": "/integrations/mcp/review",
+                "title": {
+                    "en": "MCP operation review",
+                    "zh": "MCP 操作审批"
+                }
+            },
+            {
+                "id": "component-preview",
+                "route": "/component-preview",
+                "title": {
+                    "en": "Component preview",
+                    "zh": "组件预览"
+                }
+            }
+        ]
+    }
+]

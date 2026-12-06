@@ -259,7 +259,7 @@ export function ConsoleApp() {
         ) {
             return (
                 <Routes>
-                    <Route element={<AuthLayout />}>
+                    <Route element={<AuthLayout signIn />}>
                         <Route path="*" element={<SignIn />} />
                     </Route>
                 </Routes>

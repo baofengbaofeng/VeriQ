@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Fixture details | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Fixture details</h1>
+            <p>
+                Describe the service contract for setting up test data, querying it and cleaning it up after an attempt.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Fixture service endpoints</dt>
+                <dd>
+                    Prepare uses POST and Query uses GET. Choose POST or DELETE for Cleanup. Enter paths beginning with
+                    <code>/</code> and set the test fixture’s lifetime in TTL seconds.
+                </dd>
+                <dt>Input schema and Output schema</dt>
+                <dd>
+                    Declare the payload supplied during preparation and the fields the fixture produces for the case.
+                </dd>
+                <dt>Content and versions</dt>
+                <dd>
+                    Edit fields in Content (Form), or apply edits from Content (JSON). Versions shows published
+                    revisions. Settings &amp; references shows resource settings and consumers.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                The VeriQ sample fixture service uses <code>POST /prepare</code>, <code>GET /query</code> and
+                <code>POST /cleanup</code>. For the example, use TTL <code>1800</code>. A sample input is
+                <code>{&quot;name&quot;:&quot;Ada Example&quot;}</code>, and the output schema declares a string
+                <code>code</code>.
+            </p>
+            <ol>
+                <li>
+                    In <strong>Content (Form)</strong>, set Prepare path to <code>/prepare</code>, Query path to
+                    <code>/query</code>, Cleanup method to <code>POST</code> and Cleanup path to <code>/cleanup</code>.
+                </li>
+                <li>
+                    Set <strong>TTL seconds</strong> to <code>1800</code>. In the object schemas, define required string
+                    property <code>name</code> in the input and required string property <code>code</code> in the
+                    output. Check the schemas against the fixture service you will run.
+                </li>
+                <li>
+                    Choose <strong>Save draft</strong> and <strong>Compile and validate</strong>. After validation
+                    passes, choose <strong>Publish version</strong> and confirm it in <strong>Versions</strong>.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                A case that pins the version can supply the declared input and use the prepared code. At execution, the
+                fixture paths operate against the fixture service configured in the selected environment, using its
+                independent fixture identity.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>夹具详情</h1>
+            <p>定义服务如何为测试执行准备数据、提供查询并完成清理。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>夹具服务端点</dt>
+                <dd>
+                    准备使用 POST，查询使用 GET，清理可以选择 POST 或 DELETE。路径以 <code>/</code> 开头，用 TTL
+                    秒设置夹具有效期。
+                </dd>
+                <dt>输入 Schema 与输出 Schema</dt>
+                <dd>声明准备数据时传入的载荷，以及准备完成后可供用例使用的字段。</dd>
+                <dt>内容和版本</dt>
+                <dd>
+                    可以在内容（表单）编辑，也可通过内容（JSON）应用修改。在版本页签查看已发布记录，在设置与引用中查看资源设置和使用方。
+                </dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                VeriQ 示例夹具服务使用 <code>POST /prepare</code>、<code>GET /query</code> 和
+                <code>POST /cleanup</code>。示例 TTL 为 <code>1800</code> 秒，示例输入为
+                <code>{&quot;name&quot;:&quot;Ada Example&quot;}</code>，输出 Schema 声明字符串字段 <code>code</code>。
+            </p>
+            <ol>
+                <li>
+                    在<strong>内容（表单）</strong>中，准备 POST 路径填 <code>/prepare</code>，只读查询 GET 路径填
+                    <code>/query</code>，清理方法选 <code>POST</code>，清理路径填 <code>/cleanup</code>。
+                </li>
+                <li>
+                    将<strong>TTL 秒</strong>设为 <code>1800</code>。在输入对象 Schema 中声明必填字符串属性
+                    <code>name</code>，在输出对象 Schema 中声明必填字符串属性
+                    <code>code</code>，并与实际会使用的夹具服务核对。
+                </li>
+                <li>
+                    点击<strong>保存草稿</strong>及<strong>编译校验</strong>。通过后点击<strong>发布版本</strong>，在<strong>版本</strong>中确认发布记录。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>
+                固定引用该版本的用例可以传入声明的输入，并使用准备阶段得到的员工编号。执行时，Runtime
+                使用所选环境的独立夹具身份访问该环境配置的夹具服务。
+            </p>
+        </article>
+    </body>
+</html>

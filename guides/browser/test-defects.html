@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Test defects | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Test defects</h1>
+            <p>
+                Record an observed failure against a specific execution, follow the repair, and retain the passing
+                retest that verifies it.
+            </p>
+            <h2>List and registration fields</h2>
+            <dl>
+                <dt>Search and filters</dt>
+                <dd>
+                    Search defect titles or external issue Keys. You can combine the search with status and registration
+                    dates in UTC. <strong>All</strong> resets the search and filters.
+                </dd>
+                <dt>Defect title, Defect description, and External issue Key</dt>
+                <dd>
+                    Describe the observed failure and its expected behavior. The external issue Key is optional and
+                    helps correlate a ticket tracked elsewhere.
+                </dd>
+                <dt>Source execution type and Source execution ID</dt>
+                <dd>
+                    Search for a failed or blocked manual test, or a failed execution of a published test case, by title
+                    or ID. Switching the type clears the selected execution.
+                </dd>
+                <dt>Status and Retest execution ID</dt>
+                <dd>
+                    Edit the workflow state in the detail drawer. Closing requires a passing manual retest linked to the
+                    original test, or a later passing automated execution of the same published case version.
+                </dd>
+            </dl>
+            <h2>Register and verify a subtotal defect</h2>
+            <ol>
+                <li>
+                    Choose <strong>Create test defect</strong>. You can also start with
+                    <strong>Report defect</strong> from an eligible execution to prefill its source.
+                </li>
+                <li>
+                    Enter <code>Cart subtotal stays at $12 after quantity changes</code>, describe that the subtotal
+                    should be $24 for two test mugs, and optionally enter <code>CHECKOUT-184</code> as the external
+                    issue Key.
+                </li>
+                <li>
+                    Choose <strong>Manual test execution</strong> and find the failed
+                    <code>Checkout — update cart quantity</code> execution. Submit the registration.
+                </li>
+                <li>
+                    Open <strong>View test defect</strong>, then <strong>Edit</strong>. Set the status to
+                    <strong>Ready for retest</strong> when the fix is ready. After the linked retest passes, set
+                    <strong>Closed</strong>, select the passing retest, and save.
+                </li>
+            </ol>
+            <h2>Result and evidence</h2>
+            <p>
+                The defect retains links to the original execution and the verification execution. When available and
+                authorized, the details drawer also offers system logs or analysis with Test Agent.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>测试缺陷</h1>
+            <p>将观察到的失败关联到一条具体执行，跟踪修复进度，并保留用于验证修复的通过记录。</p>
+            <h2>列表与登记字段</h2>
+            <dl>
+                <dt>搜索与筛选</dt>
+                <dd>
+                    可搜索缺陷标题或外部工单 Key，并组合使用状态和登记日期（UTC）。选择「查看全部」可重置搜索和筛选。
+                </dd>
+                <dt>缺陷标题、缺陷描述与外部工单 Key</dt>
+                <dd>写清实际现象和预期行为。外部工单 Key 可选，用于关联其他系统中的工单。</dd>
+                <dt>原始执行类型与原始执行 ID</dt>
+                <dd>按标题或 ID 查找失败或受阻的手工测试执行，或已发布用例的失败执行。切换类型会清空已选执行。</dd>
+                <dt>状态与复测执行 ID</dt>
+                <dd>
+                    在详情抽屉中编辑状态。关闭时须选中原测试关联的通过手工复测，或同一已发布用例版本中后续通过的自动化执行。
+                </dd>
+            </dl>
+            <h2>小计缺陷登记与验证示例</h2>
+            <ol>
+                <li>选择「登记测试缺陷」。也可以从符合条件的执行记录选择「报告缺陷」，自动带入原始执行。</li>
+                <li>
+                    填写标题 <code>修改数量后购物车小计仍为 12 元</code>，说明两只演示马克杯的预期小计为 24
+                    元。需要关联外部工单时填写 <code>CHECKOUT-184</code>。
+                </li>
+                <li>选择「手工测试执行」，找到失败的 <code>结账 — 修改购物车数量</code> 记录，提交登记。</li>
+                <li>
+                    打开「查看测试缺陷」，选择「编辑」。修复可验证时将状态改为「待复测」。关联复测通过后，将状态改为「已关闭」，选择通过的复测并保存。
+                </li>
+            </ol>
+            <h2>操作结果与证据</h2>
+            <p>
+                缺陷保留原始执行和复测执行的关联。满足证据条件且有权限时，还可在详情抽屉查看系统日志或通过测试 Agent
+                分析缺陷。
+            </p>
+        </article>
+    </body>
+</html>

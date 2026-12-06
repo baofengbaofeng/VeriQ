@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Assertions | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Assertions</h1>
+            <p>
+                Find and publish reusable checks for cases or flows. A shared assertion can capture a UI or network
+                expectation that multiple tests depend on.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Name, Key and Status</dt>
+                <dd>Identify the check and see whether its resource is a draft, published or archived.</dd>
+                <dt>Search and details</dt>
+                <dd>
+                    Search for the name or key, use the status filter if needed, and open the details action to review
+                    the expected result and its source.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                Use Name <strong>Employee name is visible</strong> and Key <code>employee_name_visible</code> for a
+                shared check of the employee form.
+            </p>
+            <ol>
+                <li>
+                    From <strong>Assertion</strong> in the intended workspace, choose <strong>New assertion</strong> and
+                    provide the sample Name and Key.
+                </li>
+                <li>Choose <strong>Create resource</strong> and acknowledge the result.</li>
+                <li>
+                    If returning to the list later, search for <code>employee_name_visible</code> and open the matching
+                    details.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                The draft can be edited in the assertion details. Once a version is published, a test step can reference
+                that exact version as a template.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>断言</h1>
+            <p>查找和发布可供用例或流程复用的检查。多个测试可以共用同一条界面或网络预期。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>名称、标识和状态</dt>
+                <dd>辨认检查项，并判断资源处于草稿、已发布还是已归档状态。</dd>
+                <dt>搜索与详情</dt>
+                <dd>按名称或标识搜索，需要时筛选状态，再从对应行打开详情，检查预期结果及其依据。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                为员工表单的共用检查填写名称<strong>员工姓名输入框可见</strong>，Key 填
+                <code>employee_name_visible</code>。
+            </p>
+            <ol>
+                <li>在目标工作区进入<strong>断言</strong>，点击<strong>新建断言</strong>，填写示例名称和 Key。</li>
+                <li>点击<strong>创建资源</strong>并确认结果。</li>
+                <li>之后可在列表搜索 <code>employee_name_visible</code>，打开该行详情。</li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>可以在详情中编辑断言草稿。发布后，测试步骤可以把这个固定版本作为模板引用。</p>
+        </article>
+    </body>
+</html>

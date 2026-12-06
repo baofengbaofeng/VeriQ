@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Call history | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Call history</h1>
+            <p>
+                Review the model calls visible in the current workspace, check their status and estimated cost, and
+                reopen an available generation result.
+            </p>
+            <h2>Usage and call information</h2>
+            <dl>
+                <dt>AI usage and Time range</dt>
+                <dd>
+                    Choose <strong>All</strong>, <strong>12 months</strong>, <strong>30 days</strong>,
+                    <strong>7 days</strong>, or <strong>24 hours</strong>. The time range, search, and status apply to
+                    both the chart and the call list.
+                </dd>
+                <dt>Purpose, Status, Caller, and Time</dt>
+                <dd>
+                    Identify the call by when it ran, what it did, and who initiated it. A visible report analysis task
+                    is labeled as such. Search matches recorded purpose, status, or timestamp.
+                </dd>
+                <dt>Cost, Input tokens, and Output tokens</dt>
+                <dd>
+                    Cost uses configured estimates. <strong>Unknown cost / reservation retained</strong> means verified
+                    usage was unavailable and the reservation remains held.
+                </dd>
+            </dl>
+            <h2>Inspect a recent failed case draft</h2>
+            <ol>
+                <li>
+                    Open <strong>AI</strong> → <strong>Call history</strong> for <code>Checkout QA</code>. Select
+                    <strong>7 days</strong> and search for the recorded purpose <code>CASE_DRAFT</code>.
+                </li>
+                <li>
+                    Choose <strong>Failed</strong> in the status filter. Find the call by its timestamp and caller, then
+                    choose <strong>View</strong> when available.
+                </li>
+                <li>
+                    Read the diagnostic. If it reports incomplete output, reduce the requested output or review the
+                    provider’s output Token limit before making another request. Choose <strong>All</strong> from the
+                    table controls to reset the search, status, and time range.
+                </li>
+            </ol>
+            <h2>Result and cancellation</h2>
+            <p>
+                Reviewing a history row lets you investigate the saved result and, for an accepted draft, return to its
+                case. An authorized editor can use <strong>Cancel local result</strong> for an eligible running call.
+                The provider may continue processing or billing after cancellation.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>调用历史</h1>
+            <p>查看当前工作区内可见的模型调用，核对状态与估算费用，并重新打开可查看的生成结果。</p>
+            <h2>用量和调用信息</h2>
+            <dl>
+                <dt>AI 用量与时间范围</dt>
+                <dd>
+                    可选「全部」「12 个月」「30 天」「7 天」或「24 小时」。时间范围、搜索和状态同时作用于图表与列表。
+                </dd>
+                <dt>用途、状态、调用人和时间</dt>
+                <dd>
+                    查看调用时间、用途和发起人。可见的报告分析任务会标明任务类型。搜索匹配记录的用途、状态或时间戳。
+                </dd>
+                <dt>费用、输入 Token 与输出 Token</dt>
+                <dd>费用按配置估算。「费用未知 / 保留预算」表示未取得可核实的用量，预算继续预留。</dd>
+            </dl>
+            <h2>失败的用例草稿调用查询示例</h2>
+            <ol>
+                <li>
+                    在 <code>Checkout QA</code> 工作区打开「AI」中的「调用历史」。选择「7 天」，搜索记录的用途
+                    <code>CASE_DRAFT</code>。
+                </li>
+                <li>将状态筛选设为「失败」。按时间和调用人找到记录，在提供该操作时选择「查看」。</li>
+                <li>
+                    阅读诊断。如果提示输出不完整，可缩小所需输出范围或核对 Provider 的输出 Token
+                    上限，再发起调用。选择表格的「查看全部」可重置搜索、状态和时间范围。
+                </li>
+            </ol>
+            <h2>操作结果与取消</h2>
+            <p>
+                通过历史记录可以查看已保存的结果，也可从已接受的草稿记录返回对应的用例。有编辑权限时，可对符合条件的进行中调用选择「取消本地结果」。取消后，Provider
+                仍可能继续处理或计费。
+            </p>
+        </article>
+    </body>
+</html>

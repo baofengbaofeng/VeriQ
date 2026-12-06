@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Flow details | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Flow details</h1>
+            <p>
+                Build a reusable sequence of actions for cases. Declare the inputs a caller must provide and order the
+                steps as they should run.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Flow parameters</dt>
+                <dd>
+                    Declare parameter names and types when the flow takes input. A caller provides the values in the
+                    Flow bindings for <code>callFlow</code>.
+                </dd>
+                <dt>Steps</dt>
+                <dd>
+                    Each row has a Step ID and an Action. The action determines its fields, such as Origin-relative path
+                    for <code>goto</code> or Target for a click or fill. Add assertions, observers or extractions where
+                    the step requires them.
+                </dd>
+                <dt>Versions and Settings &amp; references</dt>
+                <dd>Compare published versions with the draft and review consumers before changing a shared flow.</dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                Use a one-step flow to open the VeriQ sample employee directory. Set Step ID <code>open</code>, Action
+                <code>goto</code> and Origin-relative path <code>/</code>. The application in the execution environment
+                must serve the directory at that path.
+            </p>
+            <ol>
+                <li>
+                    In <strong>Content (Form)</strong>, edit the first step to match the example. Keep the parameter
+                    list empty for this fixed page path.
+                </li>
+                <li>
+                    Choose <strong>Save draft</strong> and <strong>Compile and validate</strong>. After validation
+                    passes, choose <strong>Publish version</strong>. Confirm the published version under
+                    <strong>Versions</strong>.
+                </li>
+                <li>
+                    In a case, set a step’s action to <code>callFlow</code>, then select the new version in
+                    <strong>Pinned flow</strong>.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                The calling case runs the flow’s steps at the call site. Updating the draft or publishing a new flow
+                leaves existing call sites pinned to their chosen versions.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>流程详情</h1>
+            <p>编写可供用例复用的一组动作。声明调用方需要提供的参数，并按实际执行顺序排列步骤。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>流程参数声明</dt>
+                <dd>流程需要输入时，声明参数名称和类型。调用方在 <code>callFlow</code> 的流程实参中提供参数值。</dd>
+                <dt>步骤</dt>
+                <dd>
+                    每条步骤都具有步骤 ID 和动作。动作决定要填写的字段，例如
+                    <code>goto</code> 需要相对路径，点击或填写需要元素 Key。按需要为步骤配置断言、观测或提取。
+                </dd>
+                <dt>版本和设置与引用</dt>
+                <dd>比较已发布版本和草稿。修改共用流程前查看使用方。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                用一个步骤打开 VeriQ 示例员工目录。步骤 ID 填 <code>open</code>，动作选 <code>goto</code>，相对路径填
+                <code>/</code>。执行环境中的被测应用须在该路径提供目录页面。
+            </p>
+            <ol>
+                <li>在<strong>内容（表单）</strong>中按示例编辑第一步。路径固定，可以留空流程参数。</li>
+                <li>
+                    点击<strong>保存草稿</strong>和<strong>编译校验</strong>。校验通过后点击<strong>发布版本</strong>，并在<strong>版本</strong>中核对发布记录。
+                </li>
+                <li>
+                    在用例中把一个步骤的动作设为
+                    <code>callFlow</code>，然后在<strong>固定流程版本</strong>中选择刚发布的版本。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>调用用例会在该步骤执行流程。保存草稿或发布后续版本时，已有调用仍使用原先固定的版本。</p>
+        </article>
+    </body>
+</html>

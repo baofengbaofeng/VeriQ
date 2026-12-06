@@ -21,6 +21,7 @@ import { useInbox } from "../features/notifications/InboxProvider";
 import { catalogDetailRoute, catalogListPath } from "../features/resources/catalog/catalog-routes";
 import { datasetDetailRoute, datasetListPath } from "../features/resources/datasets/dataset-routes";
 import { ThemeToggle, useThemePreference } from "./theme-toggle";
+import { PageGuide } from "./guides/PageGuide";
 
 import adminIcons from "../styles/admin-icons.svg?no-inline";
 import logoLight from "../../../assets/branding/verifyquality-logo-light.svg";
@@ -112,6 +113,7 @@ const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
     ["/setup", [{ label: "Set up VeriQ" }]],
     ["/reset", [{ label: "Reset your password" }]],
     ["/reset/confirm", [{ label: "Reset your password", to: "/reset" }, { label: "Choose a new password" }]],
+    ["/component-preview", [{ label: "Component preview" }]],
     ...[authoring, execution, quality, aiNavigation, administration].flatMap((group) =>
         group.items.map(
             (item) => [item.path, [{ label: group.label }, { label: item.breadcrumbLabel ?? item.label }]] as const,
@@ -125,7 +127,7 @@ const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
  * Independent loading and failure pages explicitly override the current item, and the home redirect shows only one home
  * item.
  */
-export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
+export function PageBreadcrumb({ currentLabel, guideRoute }: { currentLabel?: string; guideRoute?: string }) {
     useAppLocale();
     const { pathname, state } = useLocation();
     const path = pathname.toLowerCase().replace(/\/+$/, "") || "/";
@@ -150,7 +152,7 @@ export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
         : (datasetTrail ?? breadcrumbRoutes.get(path) ?? [{ label: "Page not found" }]);
     const trail: BreadcrumbItem[] =
         path === "/" && !currentLabel ? [{ label: "Home" }] : [{ label: "Home", to: "/" }, ...items];
-    return (
+    const breadcrumb = (
         <nav className="vq-breadcrumb" aria-label={tx("Breadcrumb")}>
             <ol>
                 {trail.map(({ label, to }, index) => (
@@ -179,6 +181,13 @@ export function PageBreadcrumb({ currentLabel }: { currentLabel?: string }) {
                 ))}
             </ol>
         </nav>
+    );
+    if (currentLabel && !guideRoute) return breadcrumb;
+    return (
+        <div className="vq-breadcrumb-row">
+            {breadcrumb}
+            <PageGuide route={guideRoute} />
+        </div>
     );
 }
 

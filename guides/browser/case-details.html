@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Case details | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Case details</h1>
+            <p>Define what an automated test does, what it checks and which published resources it relies on.</p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Case settings and dependencies</dt>
+                <dd>
+                    Set Case key, Title, Case kind and Business role. Pin a Catalog version and, when needed, a Fixture
+                    version or Dataset version. Dataset bindings provide named dataset versions to the case.
+                </dd>
+                <dt>Steps and inputs</dt>
+                <dd>
+                    Order the actions and add before or after assertions, observers and extractions where appropriate.
+                    Initial variable declarations define types, with values supplied at execution. A write case can
+                    declare a Persistence checkpoint.
+                </dd>
+                <dt>Versions and Settings &amp; references</dt>
+                <dd>Review published versions, compare them with the draft, and inspect resource references.</dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                For <code>employee_form_smoke</code>, use Title <strong>Employee form smoke check</strong>, Case kind
+                <code>READ</code> and Business role <code>editor</code> for the sample environment. Select a published
+                catalog with the element <code>employee.form.name</code>.
+            </p>
+            <ol>
+                <li>
+                    In <strong>Content (Form)</strong>, set the example case fields and choose the catalog under
+                    <strong>Catalog version</strong>.
+                </li>
+                <li>
+                    Set Step ID <code>open</code>, Action <code>goto</code> and Origin-relative path <code>/</code>. Add
+                    an after assertion of type <code>ui</code> with Target <code>employee.form.name</code>, Operator
+                    <code>visible</code>, Expected checked, Severity <code>BLOCK</code> and Expected source
+                    <code>EMP-DIR-01</code>.
+                </li>
+                <li>
+                    Choose <strong>Save draft</strong> and <strong>Compile and validate</strong>. After validation
+                    passes, choose <strong>Publish version</strong>. Confirm the published entry under
+                    <strong>Versions</strong>.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                In a run, the published case opens the sample page and checks the employee name input. Suites and
+                requirement links can now select the exact case version. Compilation checks the asset. Execution
+                provides the actual outcome.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>用例详情</h1>
+            <p>定义自动化测试的动作、检查项和依赖的已发布资源。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>用例设置和依赖</dt>
+                <dd>
+                    填写用例 Key、标题、读写类型和业务角色。固定元素目录版本，按需选择 Fixture
+                    版本和数据集版本。可通过数据集绑定为用例提供带别名的数据集版本。
+                </dd>
+                <dt>步骤与输入</dt>
+                <dd>
+                    排列动作顺序，按需添加前置、后置断言、观测或提取。初始变量仅声明类型，实际值在执行时提供。写用例还可设置持久化检查点。
+                </dd>
+                <dt>版本和设置与引用</dt>
+                <dd>查看已发布版本、比较草稿及已发布内容，并检查引用关系。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                以 <code>employee_form_smoke</code> 为例。标题填<strong>员工表单冒烟检查</strong>，读写类型选
+                <code>READ</code>，为示例环境填写业务角色 <code>editor</code>。准备包含
+                <code>employee.form.name</code> 的已发布元素目录。
+            </p>
+            <ol>
+                <li>
+                    在<strong>内容（表单）</strong>填写示例字段，在<strong>元素目录版本</strong>中选择已发布的目录。
+                </li>
+                <li>
+                    步骤 ID 填 <code>open</code>，动作选 <code>goto</code>，相对路径填 <code>/</code>。添加
+                    <code>ui</code> 类型的后置断言，元素 Key 为 <code>employee.form.name</code>，运算符选
+                    <code>visible</code>，勾选预期，严重性选 <code>BLOCK</code>，预期依据填 <code>EMP-DIR-01</code>。
+                </li>
+                <li>
+                    点击<strong>保存草稿</strong>和<strong>编译校验</strong>。校验通过后点击<strong>发布版本</strong>。在<strong>版本</strong>中核对新记录。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>
+                执行时，该用例打开示例页面并检查姓名输入框。套件和需求关联可以选择这个固定的用例版本。编译验证资源，实际结果由执行产生。
+            </p>
+        </article>
+    </body>
+</html>

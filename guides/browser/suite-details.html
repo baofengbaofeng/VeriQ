@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Suite details | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Suite details</h1>
+            <p>Assemble published cases into one versioned test suite for execution.</p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Suite cases</dt>
+                <dd>
+                    Each entry chooses a Case version. It can also specify a Dataset version, Roles and Browsers.
+                    Browser choices include <code>chromium</code>, <code>firefox</code> and <code>webkit</code>.
+                </dd>
+                <dt>Content (JSON)</dt>
+                <dd>
+                    Review or edit the exact case and dataset version IDs. Use Apply JSON to apply source edits before
+                    saving.
+                </dd>
+                <dt>Versions and Settings &amp; references</dt>
+                <dd>Review the published suite and its references before changing which cases it contains.</dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                For a one-case smoke suite, choose the published <code>employee_form_smoke</code> Case version, Roles
+                <code>editor</code> and Browsers <code>chromium</code>. The sample smoke case uses no dataset, so leave
+                Dataset version empty.
+            </p>
+            <ol>
+                <li>
+                    Open <strong>Content (Form)</strong> and set the fields under <strong>Suite cases</strong> for the
+                    first entry. Make sure the environment you will select includes the role and your device supports
+                    Chromium.
+                </li>
+                <li>
+                    Add another entry only when there is another case to include, and explicitly choose its published
+                    version.
+                </li>
+                <li>
+                    Choose <strong>Save draft</strong> and <strong>Compile and validate</strong>. After validation
+                    passes, choose <strong>Publish version</strong>. Verify the new suite version under
+                    <strong>Versions</strong>.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                An execution plan can pin the resulting suite version alongside an environment. Later runs of this suite
+                keep using the case versions it pins, even after further case publications.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>套件详情</h1>
+            <p>将已发布的用例组合成可供执行的套件版本。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>套件用例</dt>
+                <dd>
+                    每项选择一个用例固定版本，并可指定数据集固定版本、角色和浏览器。浏览器支持
+                    <code>chromium</code>、<code>firefox</code> 和 <code>webkit</code>。
+                </dd>
+                <dt>内容（JSON）</dt>
+                <dd>查看或编辑用例与数据集的具体版本 ID。源码修改必须先应用 JSON，再保存草稿。</dd>
+                <dt>版本和设置与引用</dt>
+                <dd>调整套件包含的用例前，可核对已发布的套件和引用关系。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                为只包含一条用例的冒烟套件选择已发布的 <code>employee_form_smoke</code> 用例版本，角色填
+                <code>editor</code>，浏览器选 <code>chromium</code>。示例用例无需数据集，可留空数据集固定版本。
+            </p>
+            <ol>
+                <li>
+                    打开<strong>内容（表单）</strong>，在<strong>套件用例</strong>中填写第一项。确认以后选用的环境包含该角色，所用设备支持
+                    Chromium。
+                </li>
+                <li>需要更多用例时添加一项，并在该项选择要执行的已发布版本。</li>
+                <li>
+                    点击<strong>保存草稿</strong>和<strong>编译校验</strong>。校验通过后点击<strong>发布版本</strong>，在<strong>版本</strong>中核对新发布的套件版本。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>执行计划可以同时固定选择套件和环境版本。该套件发布时固定的用例版本会继续保留，供后续重复执行。</p>
+        </article>
+    </body>
+</html>

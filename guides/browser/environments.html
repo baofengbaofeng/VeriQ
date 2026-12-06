@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Execution environments | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Execution environments</h1>
+            <p>
+                Find the runtime target settings that cases and suites use during execution. An environment identifies
+                the application and API endpoints, browser locale and timezone, and the business identities tests can
+                use.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Name, Key and Status</dt>
+                <dd>
+                    Use these fields to identify the target and see whether the environment resource is a draft,
+                    published or archived.
+                </dd>
+                <dt>Search and details</dt>
+                <dd>
+                    Search by name or key, narrow by status and open details to check the actual endpoint and identity
+                    settings.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                Use Name <strong>Employee demo local</strong> and Key <code>employee_demo_local</code> for an
+                environment that targets the VeriQ demo application on a local test device.
+            </p>
+            <ol>
+                <li>Confirm the current workspace and choose <strong>New execution environment</strong>.</li>
+                <li>
+                    Enter the example Name and Key, choose <strong>Create resource</strong> and acknowledge the result.
+                </li>
+                <li>Later, search for <code>employee_demo_local</code> and open the corresponding details action.</li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                Creating the resource opens an environment draft. After completing the connection and identity settings
+                and publishing, an execution plan can pin that environment version.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>执行环境</h1>
+            <p>
+                查找用例和套件执行所需的目标设置。执行环境定义被测应用和 API
+                的地址、浏览器语言与时区，以及测试使用的业务身份。
+            </p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>名称、标识和状态</dt>
+                <dd>用这些字段区分目标环境，并辨认草稿、已发布或已归档状态。</dd>
+                <dt>搜索与详情</dt>
+                <dd>可以按名称或标识搜索、按状态筛选，再打开详情核对具体地址和业务身份设置。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                为在本机测试设备上运行的 VeriQ 员工演示应用填写名称<strong>本机员工演示环境</strong>，Key 填
+                <code>employee_demo_local</code>。
+            </p>
+            <ol>
+                <li>核对当前工作区，点击<strong>新建执行环境</strong>。</li>
+                <li>填写示例名称和 Key，点击<strong>创建资源</strong>并确认结果。</li>
+                <li>之后可搜索 <code>employee_demo_local</code>，打开对应行的详情。</li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>创建后进入环境草稿。补齐连接和身份设置并发布后，执行计划可以固定选择该环境版本。</p>
+        </article>
+    </body>
+</html>

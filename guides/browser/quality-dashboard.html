@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Quality dashboard | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Quality dashboard</h1>
+            <p>
+                Check the current workspace’s automated runs, manual tests, defects, and requirement coverage before a
+                test cycle review.
+            </p>
+            <h2>What the dashboard counts</h2>
+            <dl>
+                <dt>Reporting period</dt>
+                <dd>
+                    Choose the last 7, 30, or 90 days. The default is 30 days. The creation range shows the UTC start
+                    date and snapshot time.
+                </dd>
+                <dt>Automated runs</dt>
+                <dd>
+                    Shows totals, finished runs, and the passed, failed, and unstable outcomes. Failed includes
+                    execution errors. The trend groups online runs by creation day and includes zero-count days. Debug
+                    runs and offline imports are excluded.
+                </dd>
+                <dt>Manual tests and test defects</dt>
+                <dd>
+                    Counts records created in the selected period by their current states. Manual test totals also
+                    include pending and in-progress tests.
+                </dd>
+                <dt>Requirement documents</dt>
+                <dd>
+                    Counts the latest revision of each requirement and how many of those revisions have case links. This
+                    card covers the workspace regardless of the reporting period.
+                </dd>
+            </dl>
+            <h2>Review the Checkout QA workspace</h2>
+            <ol>
+                <li>
+                    Select <code>Checkout QA</code> in the workspace picker and open <strong>Quality dashboard</strong>.
+                </li>
+                <li>
+                    Choose <strong>Last 7 days</strong> and check the displayed UTC dates. If the automated-run card
+                    shows 12 total, 10 finished, 8 passed, and 2 failed, two runs are still unfinished.
+                </li>
+                <li>
+                    Select <strong>View reports</strong> to look up the failed runs, or select
+                    <strong>Test defects</strong> to inspect records awaiting a retest.
+                </li>
+            </ol>
+            <h2>Result</h2>
+            <p>
+                Changing the period updates the counts and trend. The links open each area in the same workspace, where
+                you can use its own search and filters to find individual records.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>质量看板</h1>
+            <p>在测试周期回顾前，查看当前工作区的自动化运行、人工测试、缺陷和需求覆盖情况。</p>
+            <h2>看板的统计口径</h2>
+            <dl>
+                <dt>统计周期</dt>
+                <dd>可选最近 7 天、30 天或 90 天，默认最近 30 天。「创建时间范围 (UTC)」显示起始日期和统计时点。</dd>
+                <dt>自动化运行</dt>
+                <dd>
+                    显示总计、已结束、通过、失败和不稳定。失败包含执行错误。趋势按 UTC
+                    创建日期汇总在线运行，无运行的日期计为 0。调试运行和离线导入不计入。
+                </dd>
+                <dt>人工测试与测试缺陷</dt>
+                <dd>统计在所选周期内创建的记录，并按当前状态分类。人工测试总数也包含待执行和执行中的测试。</dd>
+                <dt>需求文档</dt>
+                <dd>每份需求只计入最新修订，并统计其中已链接用例的修订数。这张卡片覆盖整个工作区，不受周期限制。</dd>
+            </dl>
+            <h2>Checkout QA 工作区检查示例</h2>
+            <ol>
+                <li>在工作区选择器中选择 <code>Checkout QA</code>，打开「质量看板」。</li>
+                <li>
+                    选择「最近 7 天」，核对页面显示的 UTC 日期。如果自动化运行总计 12 次、已结束 10 次、通过 8 次、失败
+                    2 次，则有 2 次运行尚未结束。
+                </li>
+                <li>选择「查看报告」定位失败的运行，或选择「测试缺陷」查看待复测的记录。</li>
+            </ol>
+            <h2>操作结果</h2>
+            <p>切换周期会更新统计和趋势。链接会打开同一工作区内的对应页面，可使用该页面的搜索和筛选定位具体记录。</p>
+        </article>
+    </body>
+</html>

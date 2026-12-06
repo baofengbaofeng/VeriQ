@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Manual tests | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Manual tests</h1>
+            <p>
+                Assign a repeatable manual check, capture what the tester observed, and retain the result alongside its
+                exact requirement revision or published case version.
+            </p>
+            <h2>Assignment and result fields</h2>
+            <dl>
+                <dt>Test title and Assignee</dt>
+                <dd>
+                    Give the check a searchable title and choose an active workspace member, or use
+                    <strong>Assign to me</strong>.
+                </dd>
+                <dt>Requirement revision ID and Published case version ID</dt>
+                <dd>
+                    Optional links. Use the exact IDs from the current workspace if the test should be traceable to a
+                    particular imported revision or published case version.
+                </dd>
+                <dt>Test steps</dt>
+                <dd>
+                    Every step needs an <strong>Instruction</strong> and an <strong>Expected result</strong>. The
+                    assignee later records the <strong>Step result</strong> and an <strong>Observation</strong>. Failed
+                    and blocked steps require an observation.
+                </dd>
+            </dl>
+            <h2>Verify a quantity change in the shopping cart</h2>
+            <ol>
+                <li>
+                    Choose <strong>Assign manual test</strong>, enter <code>Checkout — update cart quantity</code>, and
+                    select <strong>Assign to me</strong> if you will run the check.
+                </li>
+                <li>
+                    Enter <code>Change the quantity of the $12 test mug from 1 to 2.</code> as the instruction and
+                    <code>The cart subtotal updates from $12 to $24.</code> as the expected result. Submit the
+                    assignment.
+                </li>
+                <li>
+                    Open the assigned row. Choose <strong>Record result</strong> and select <strong>Failed</strong> if
+                    the subtotal stays at $12. Enter
+                    <code>Quantity shows 2, but the subtotal remains $12 after saving.</code> and choose
+                    <strong>Save result</strong>.
+                </li>
+                <li>
+                    Choose <strong>Complete test</strong> after recording every step, or after recording a blocking
+                    result. Confirm completion.
+                </li>
+            </ol>
+            <h2>Result and follow-up</h2>
+            <p>
+                The saved observations determine the final result. The completed record is read-only. For a failed or
+                blocked test, authorized users can report a defect or assign a retest that carries forward the original
+                steps and linked sources.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>人工测试</h1>
+            <p>分派可重复执行的人工检查，记录执行人的观察结果，并关联到指定的需求修订或已发布用例版本。</p>
+            <h2>分派与结果字段</h2>
+            <dl>
+                <dt>测试标题与执行人</dt>
+                <dd>填写便于搜索的标题，选择工作区的有效成员，也可以选择「分派给自己」。</dd>
+                <dt>需求修订 ID 与已发布用例版本 ID</dt>
+                <dd>均为可选。需要追溯来源时，填写当前工作区中已导入需求修订或已发布用例版本的准确 ID。</dd>
+                <dt>测试步骤</dt>
+                <dd>
+                    每步都填写「操作说明」和「预期结果」。执行人随后填写「步骤结果」和「观察记录」。失败或受阻的步骤必须填写观察记录。
+                </dd>
+            </dl>
+            <h2>购物车数量变更验证示例</h2>
+            <ol>
+                <li>
+                    选择「分派人工测试」，输入标题
+                    <code>结账 — 修改购物车数量</code>。如由自己执行，选择「分派给自己」。
+                </li>
+                <li>
+                    在操作说明中填写 <code>将单价为 12 元的演示马克杯数量从 1 改为 2。</code>，在预期结果中填写
+                    <code>购物车小计从 12 元更新为 24 元。</code>，提交分派。
+                </li>
+                <li>
+                    打开已分派的记录，选择「记录结果」。如果小计仍为 12 元，选择「失败」，填写
+                    <code>数量显示为 2，保存后小计仍为 12 元。</code>，再选择「保存结果」。
+                </li>
+                <li>记录所有步骤结果，或记录一个受阻步骤后，选择「完成测试」并确认。</li>
+            </ol>
+            <h2>操作结果与后续处理</h2>
+            <p>
+                系统根据已保存的步骤结果确定最终结果。完成后的记录仅可查看。测试失败或受阻时，有权限的成员可以报告缺陷，或分派沿用原步骤和关联来源的重测。
+            </p>
+        </article>
+    </body>
+</html>

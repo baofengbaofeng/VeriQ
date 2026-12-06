@@ -1,0 +1,26 @@
+.vq-breadcrumb-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-block-size: 36px;
+    margin-block-end: 12px;
+}
+
+.vq-breadcrumb-row .vq-breadcrumb {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    margin-block-end: 0;
+}
+
+.vq-page-guide-trigger {
+    flex-shrink: 0;
+    margin-inline-start: auto;
+}
+
+.vq-page-guide-frame {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    border: 0;
+}

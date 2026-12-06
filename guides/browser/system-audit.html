@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>System operation audit | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>System operation audit</h1>
+            <p>
+                Use the system administration audit to investigate installation-level operations and other records your
+                current administrator permissions allow you to see.
+            </p>
+            <h2>Records and filters</h2>
+            <dl>
+                <dt>Workspace, Actor, and Target</dt>
+                <dd>
+                    The table identifies the workspace when recorded, the actor, and the target. Hover over names backed
+                    by UUIDs to get the identifiers for correlation.
+                </dd>
+                <dt>Operation, Source, Outcome, and Time</dt>
+                <dd>
+                    Check what was recorded, the reporting channel, the outcome, and the UTC timestamp. A
+                    browser-interface observation and a business operation have different sources.
+                </dd>
+                <dt>Filter and daily activity</dt>
+                <dd>
+                    Combine workspace, actor, UTC dates, source, and outcome. Available workspaces and actors follow
+                    audit visibility. The daily chart aggregates the same filtered records across all pages.
+                </dd>
+            </dl>
+            <h2>Investigate an account operation</h2>
+            <ol>
+                <li>
+                    As a system administrator, open <strong>Administration</strong> → <strong>Operation audit</strong>.
+                    Search for the account operation, for example the text <code>reset.requested</code> for a password
+                    reset request.
+                </li>
+                <li>
+                    Choose <strong>Filter</strong> and set a UTC range such as <code>2026-12-01</code> to
+                    <code>2026-12-04</code>. Leave the workspace at <strong>All</strong> for an installation-level
+                    operation, or select <code>Checkout QA</code> for a review specific to that workspace.
+                </li>
+                <li>
+                    Choose <strong>Apply</strong>. Inspect the source and outcome before interpreting the event. Add an
+                    actor or outcome filter if the query returns too many rows.
+                </li>
+            </ol>
+            <h2>Result</h2>
+            <p>
+                The list starts at the first matching page. <strong>All</strong> clears the search and filters. The
+                audit includes recorded failures, denials, and interruptions alongside successful operations.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>系统操作审计</h1>
+            <p>通过系统管理中的操作审计调查安装级操作，以及当前管理员权限允许查看的其他记录。</p>
+            <h2>记录与筛选字段</h2>
+            <dl>
+                <dt>工作区、操作人与目标</dt>
+                <dd>表格显示已记录的工作区、操作人和目标。将指针停在有 UUID 的名称上，可取得标识符用于关联记录。</dd>
+                <dt>操作、来源、结果与时间</dt>
+                <dd>核对记录的操作、事件来源、处理结果和 UTC 时间。网页界面观察和业务操作通过不同的来源标识。</dd>
+                <dt>筛选与每日审计活动</dt>
+                <dd>
+                    可组合工作区、操作者、UTC
+                    日期、来源和结果。可选工作区和操作者取决于审计可见范围。每日活动图汇总所有分页中的匹配记录。
+                </dd>
+            </dl>
+            <h2>账号操作调查示例</h2>
+            <ol>
+                <li>
+                    以系统管理员身份打开「系统管理」中的「操作审计」。搜索要调查的操作，例如用
+                    <code>reset.requested</code> 查找密码重置请求。
+                </li>
+                <li>
+                    选择「筛选」，设置 UTC 日期范围，例如 <code>2026-12-01</code> 至
+                    <code>2026-12-04</code>。调查安装级操作时可保留工作区「全部」，只检查某个工作区时可选择
+                    <code>Checkout QA</code>。
+                </li>
+                <li>选择「应用」，结合来源和结果解读事件。如果匹配行太多，可进一步筛选操作者或结果。</li>
+            </ol>
+            <h2>操作结果</h2>
+            <p>
+                列表从匹配结果的第一页开始显示。选择「查看全部」可清空搜索和筛选。审计涵盖已记录的成功、失败、拒绝和中止操作。
+            </p>
+        </article>
+    </body>
+</html>

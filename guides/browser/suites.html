@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Suites | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Suites</h1>
+            <p>
+                Find groups of automated cases that can be selected together for execution. A suite specifies which case
+                versions to run and can include role, browser and dataset selections for each case.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Name, Key and Status</dt>
+                <dd>
+                    Use these fields to identify the test group and see whether the resource is a draft, published or
+                    archived.
+                </dd>
+                <dt>Search and details</dt>
+                <dd>
+                    Search by name or key, filter by status, and open details to inspect the cases included by the
+                    suite.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                For a suite that checks the sample employee directory, use Name
+                <strong>Employee directory smoke</strong> and Key <code>employee_directory_smoke</code>.
+            </p>
+            <ol>
+                <li>In the target workspace, choose <strong>New suite</strong> and fill the sample Name and Key.</li>
+                <li>Choose <strong>Create resource</strong> and acknowledge the result to open the draft.</li>
+                <li>
+                    To reopen it later, search for <code>employee_directory_smoke</code> and use the row’s details
+                    action.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                The resource is a draft until you select the intended case versions and publish it. An execution plan
+                can then select the published suite version.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>套件</h1>
+            <p>查找需要一起执行的一组自动化用例。套件指定执行哪些用例版本，也可为每个用例指定角色、浏览器和数据集。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>名称、标识和状态</dt>
+                <dd>辨认测试分组，查看资源处于草稿、已发布还是已归档状态。</dd>
+                <dt>搜索与详情</dt>
+                <dd>按名称或标识搜索，或筛选状态，再从详情查看套件包含哪些用例。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                为示例员工目录的套件填写名称<strong>员工目录冒烟套件</strong>，Key 填
+                <code>employee_directory_smoke</code>。
+            </p>
+            <ol>
+                <li>在目标工作区点击<strong>新建套件</strong>，填写示例名称和 Key。</li>
+                <li>点击<strong>创建资源</strong>并确认结果，进入草稿。</li>
+                <li>再次打开时，搜索 <code>employee_directory_smoke</code> 并点击对应行的详情入口。</li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>创建后是套件草稿。选择要执行的用例版本并发布后，执行计划可以固定引用套件的发布版本。</p>
+        </article>
+    </body>
+</html>

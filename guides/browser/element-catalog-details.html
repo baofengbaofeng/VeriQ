@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Element catalog details | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Element catalog details</h1>
+            <p>
+                Define how Runtime locates elements in the tested page. A case can use the same catalog for navigation
+                actions and assertions.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Elements (Form)</dt>
+                <dd>
+                    Each row shows an Element key, Locator and Locator value. Parent scope restricts matching to another
+                    element in this catalog. Record key can match this element’s own <code>data-record-key</code>. Exact
+                    applies to locator types that offer text matching.
+                </dd>
+                <dt>Elements (JSON)</dt>
+                <dd>
+                    Apply JSON places source edits into the draft editor. Save draft persists edits. Compile and
+                    validate is available in the source toolbar.
+                </dd>
+                <dt>Versions and Settings &amp; references</dt>
+                <dd>
+                    Inspect published versions and reference impact. Settings also supports renaming, archiving and
+                    restoring the resource when permitted.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                In the synthetic employee directory, the application assigns VeriQ-ID <code>employee.form</code> to the
+                form and <code>name</code> to its name input.
+            </p>
+            <ol>
+                <li>
+                    In <strong>Elements (Form)</strong>, choose <strong>Add element</strong>. Enter Element key
+                    <code>employee.form</code>, select <strong>VeriQ-ID</strong>, and enter locator value
+                    <code>employee.form</code>. Choose <strong>Apply</strong>.
+                </li>
+                <li>
+                    Add <code>employee.form.name</code> with VeriQ-ID <code>name</code> and Parent scope
+                    <code>employee.form</code>. Apply the change and review the starter row if it is still present.
+                </li>
+                <li>
+                    Choose <strong>Save draft</strong> and <strong>Compile and validate</strong>. After validation
+                    passes, choose <strong>Publish version</strong>. Confirm the entry in <strong>Versions</strong>.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                Cases can pin the published catalog and use <code>employee.form.name</code> to find the input within the
+                form. Later catalog edits take effect when a consumer selects the new version. Review the references
+                before changing a shared element key.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>元素目录详情</h1>
+            <p>配置 Runtime 在被测页面中的定位规则。用例可以在动作和断言中使用同一份元素目录。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>元素（表单）</dt>
+                <dd>
+                    每行展示元素 Key、定位方式和定位内容。父作用域 Key 将查找限制到本目录中的另一个元素内。记录 Key
+                    可匹配当前元素自身的 <code>data-record-key</code>。支持文本匹配的定位方式可设置精确匹配。
+                </dd>
+                <dt>元素（JSON）</dt>
+                <dd>应用 JSON 将源码修改带入草稿编辑器，保存草稿才持久化修改。源码工具栏提供编译校验。</dd>
+                <dt>版本和设置与引用</dt>
+                <dd>查看发布版本和引用影响。有权限时，也可在设置中更新名称、归档或恢复资源。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                演示员工目录应用为表单设置了 VeriQ-ID <code>employee.form</code>，为表单内的姓名输入框设置了
+                <code>name</code>。
+            </p>
+            <ol>
+                <li>
+                    在<strong>元素（表单）</strong>中点击<strong>添加元素</strong>。元素 Key 填
+                    <code>employee.form</code>，定位方式选 <strong>VeriQ-ID</strong>，定位内容填
+                    <code>employee.form</code>，点击<strong>应用</strong>。
+                </li>
+                <li>
+                    再添加 <code>employee.form.name</code>，VeriQ-ID 填 <code>name</code>，父作用域 Key 选
+                    <code>employee.form</code>。应用修改，并检查是否还保留着初始示例行。
+                </li>
+                <li>
+                    点击<strong>保存草稿</strong>和<strong>编译校验</strong>。校验通过后点击<strong>发布版本</strong>。在<strong>版本</strong>中确认新记录。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>
+                用例可固定已发布的目录版本，并用
+                <code>employee.form.name</code>
+                在表单范围内定位姓名输入框。使用方选中新版本后才会采用后续修改。变更共用的元素 Key 前先查看引用。
+            </p>
+        </article>
+    </body>
+</html>

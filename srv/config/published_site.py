@@ -14,7 +14,7 @@ from jsonschema import ValidationError
 from srv import __version__
 from srv.config.settings import Settings
 from srv.core.validation import validate_api
-from srv.release_support import TRACE_VIEWER_DOCUMENTS
+from srv.release_support import TRACE_VIEWER_DOCUMENTS, guide_documents
 
 # These paths correspond to explicit routes in ConsoleApp; the client's asterisk error page is not interpreted as
 # permission for arbitrary server deep links. Adding a frontend route requires updating this table and the real HTTP
@@ -48,6 +48,7 @@ SPA_PATHS = (
     "/ai/generation-analysis",
     "/ai/history",
     "/reports",
+    "/reports/audit",
     "/notifications",
     "/integrations/mcp/review",
     "/execution-plans",
@@ -82,6 +83,7 @@ class PublishedSite:
     public_files: frozenset[str]
     build_info: dict[str, Any]
     public_digests: dict[str, str]
+    guide_documents: frozenset[str]
 
 
 def _published_file(root: Path, relative: str) -> Path:
@@ -220,7 +222,7 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
                 if any(value not in allowed for value in values):
                     raise ValueError("Missing Vite reference")
         # The inventory includes hidden build files for diagnostic verification, but they are not public URLs. HTML
-        # is restricted to the console and the two bundled Trace Viewer documents. Raw reports and import evidence
+        # is restricted to the console, bundled Trace Viewer, and cataloged help documents. Raw reports and import evidence
         # stay within the separate storage
         # boundary of the authenticated artifact API. The runtime allowlist is filtered from the full inventory and does
         # not gain privileges based on MIME, request Accept, or new files on disk. metadata is always projected by a
@@ -237,9 +239,8 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
         # registering a complete default type table. MIME comparison first takes the media type body before the
         # semicolon and strips surrounding whitespace; parameters such as charset and case cannot disguise an active
         # HTML document as another type.
-        for path in public:
-            if path == "index.html" or path in TRACE_VIEWER_DOCUMENTS:
-                continue
+        published_guides = guide_documents(root, published)
+        for path in public - ({"index.html"} | TRACE_VIEWER_DOCUMENTS | published_guides):
             mime_type, encoding = mimetypes.guess_type(path)
             if PurePosixPath(path).suffix.lower() in {
                 ".html",
@@ -254,7 +255,11 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
             ):
                 raise ValueError("Non-entry HTML in static inventory")
         return PublishedSite(
-            root, frozenset(public), info, {path: published[path] for path in public}
+            root,
+            frozenset(public),
+            info,
+            {path: published[path] for path in public},
+            published_guides,
         )
     except (OSError, ValueError, TypeError, ValidationError) as error:
         raise ValueError(

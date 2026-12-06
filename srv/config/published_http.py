@@ -38,6 +38,18 @@ _TRACE_VIEWER_CSP = "; ".join(
         "form-action 'none'",
     )
 )
+_GUIDE_CSP = "; ".join(
+    (
+        "default-src 'none'",
+        "script-src 'self'",
+        "style-src 'self'",
+        "connect-src 'self'",
+        "frame-src 'self'",
+        "frame-ancestors 'self'",
+        "base-uri 'none'",
+        "form-action 'none'",
+    )
+)
 
 
 def _headers(request: HttpRequest) -> dict[str, str]:
@@ -124,6 +136,8 @@ def _file_response(request: HttpRequest, site: PublishedSite, relative: str) -> 
         headers = _headers(request)
         if relative in TRACE_VIEWER_DOCUMENTS:
             headers["Content-Security-Policy"] = _TRACE_VIEWER_CSP
+        elif relative in site.guide_documents:
+            headers["Content-Security-Policy"] = _GUIDE_CSP
         hashed = re.fullmatch(r"assets/.+-[A-Za-z0-9_-]{8,}\.[^/]+", relative)
         headers.update(
             {

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Flows | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Flows</h1>
+            <p>Find reusable blocks of ordered steps, such as opening a form that several automated cases use.</p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Name, Key and Status</dt>
+                <dd>Identify the reusable task and see whether the resource is draft, published or archived.</dd>
+                <dt>Search and details</dt>
+                <dd>
+                    Search by name or key, filter by status and open the matching row to inspect the steps and parameter
+                    declarations.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                For a shared navigation step in the VeriQ demo, use Name <strong>Open employee directory</strong> and
+                Key <code>open_employee_directory</code>.
+            </p>
+            <ol>
+                <li>In the target workspace, choose <strong>New flow</strong>.</li>
+                <li>
+                    Fill the sample Name and Key and choose <strong>Create resource</strong>. Acknowledge the result to
+                    open details.
+                </li>
+                <li>
+                    To reopen it from the list, search for <code>open_employee_directory</code> and open the row’s
+                    details.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                The flow starts as a draft. Once published, its exact version becomes available to a
+                <code>callFlow</code> step.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>流程</h1>
+            <p>查找可复用的一组有序步骤，例如打开多个自动化用例都要访问的表单。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>名称、标识和状态</dt>
+                <dd>辨认流程的用途，查看资源处于草稿、已发布还是已归档状态。</dd>
+                <dt>搜索与详情</dt>
+                <dd>按名称或标识搜索，需要时筛选状态，再打开对应行详情检查步骤和参数声明。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                为 VeriQ 演示应用的共用导航步骤填写名称<strong>打开员工目录</strong>，Key 填
+                <code>open_employee_directory</code>。
+            </p>
+            <ol>
+                <li>在目标工作区点击<strong>新建流程</strong>。</li>
+                <li>填写示例名称和 Key，点击<strong>创建资源</strong>，确认结果后进入详情。</li>
+                <li>再次打开时，可在目录搜索 <code>open_employee_directory</code>，再点击该行的详情入口。</li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>新流程初始为草稿。发布后，<code>callFlow</code> 步骤可以固定选择该流程版本。</p>
+        </article>
+    </body>
+</html>

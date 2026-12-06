@@ -10,7 +10,7 @@ import logoDark from "../../../assets/branding/verifyquality-logo-dark.svg";
  * screens; the right column puts theme and language controls at the top and centers the content that bears the
  * authentication routes.
  */
-export function AuthLayout() {
+export function AuthLayout({ signIn = false }: { signIn?: boolean }) {
     useAppLocale();
     return (
         <div className="vq-auth">
@@ -23,7 +23,10 @@ export function AuthLayout() {
                     <ThemeToggle />
                     <LanguageDropdown />
                 </div>
-                <PageBreadcrumb />
+                <PageBreadcrumb
+                    currentLabel={signIn ? "Sign in to VeriQ" : undefined}
+                    guideRoute={signIn ? "/login" : undefined}
+                />
                 <div className="vq-auth-content">
                     <Outlet />
                 </div>

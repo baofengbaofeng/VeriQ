@@ -82,7 +82,7 @@ async def _published(static_package, production_settings):
         "/runtimes /resources /resources/element-catalogs /resources/datasets /resources/fixtures "
         "/resources/assertion /resources/environments /resources/flows /resources/cases /resources/suites "
         "/resources/requirements /quality/dashboard /quality/manual-tests /quality/test-defects "
-        "/ai/generation-analysis /ai/history /reports /notifications /execution-plans "
+        "/ai/generation-analysis /ai/history /reports /reports/audit /notifications /execution-plans "
         "/invitations/accept /integrations/mcp/review"
     ).split(),
 )
@@ -140,6 +140,29 @@ async def test_published_trace_viewer_scopes_documents_and_never_serves_raw_trac
         assert response.status_code == 404 and response.headers["content-type"].startswith(
             "application/json"
         )
+
+
+async def test_published_guide_documents_and_catalog_use_the_static_inventory(
+    published, static_package
+):
+    client, _ = published
+    for relative in ("guides/index.html", "guides/browser/login.html"):
+        response = await client.get(f"/{relative}?lang=zh&theme=dark")
+        assert response.status_code == 200
+        assert response.content == (static_package / relative).read_bytes()
+        assert "frame-ancestors 'self'" in response.headers["content-security-policy"]
+        assert "form-action 'none'" in response.headers["content-security-policy"]
+        assert response.headers["referrer-policy"] == "no-referrer"
+        head = await client.head(f"/{relative}")
+        assert head.status_code == 200 and head.content == b""
+    catalog = await client.get("/guides/browser/catalog.json")
+    assert catalog.status_code == 200 and catalog.json()[0]["pages"][0]["id"] == "login"
+    assert (await client.post("/guides/browser/login.html")).status_code == 405
+    (static_package / "guides/browser/uncataloged.html").write_text("<!doctype html>")
+    missing = await client.get("/guides/browser/uncataloged.html")
+    assert missing.status_code == 404 and missing.headers["content-type"].startswith(
+        "application/json"
+    )
 
 
 @pytest.mark.parametrize(
@@ -648,6 +671,7 @@ async def test_published_entry_requires_exact_root_filename(published, static_pa
         ("INDEX.HTML", None),
         ("Index.html", None),
         ("nested/index.html", None),
+        ("guides/browser/uncataloged.html", None),
         ("raw-evidence.custom-html", "text/html"),
         ("raw-evidence.custom-xhtml", "application/xhtml+xml"),
         ("raw-evidence.custom-html", "TEXT/HTML"),
@@ -663,7 +687,7 @@ async def test_published_entry_requires_exact_root_filename(published, static_pa
 async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
     static_package, production_settings, monkeypatch, tmp_path, path, custom_mime
 ):
-    """Except for the exact root entry index.html, HTML.
+    """Reject HTML and XHTML inventory entries outside the explicit document allowlist.
 
     XHTML inventory entries whose byte digests match must be rejected at production startup; recompute file length, file
     hash, and build-inventory hash for each variant, distinguishing inventory path-closure checks from the publish-type
@@ -717,7 +741,11 @@ async def test_non_entry_html_mime_is_rejected_with_valid_inventory(
     target = static_package / path
     target.parent.mkdir(parents=True, exist_ok=True)
     content = b"<!doctype html><html><body>Copied evidence</body></html>"
-    expected_error = "Non-entry HTML in static inventory"
+    expected_error = (
+        "Unlisted or missing browser guide file"
+        if path.startswith("guides/")
+        else "Non-entry HTML in static inventory"
+    )
     # Exclusive creation avoids overwriting the entry on a case-insensitive filesystem; if the system interprets a
     # variant as the same file, the inventory alias recomputes the digest from the entry's original bytes.
     # At this point the directory has only the exact entry name, and failure should come from inventory path-set

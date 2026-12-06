@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Generation &amp; Analysis | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Generation &amp; Analysis</h1>
+            <p>
+                Ask a configured model for a case draft, boundary suggestions, or a failure analysis. Review exactly
+                what will be sent before starting the call.
+            </p>
+            <h2>Request fields</h2>
+            <dl>
+                <dt>Provider, Purpose, and Requirement / expected-result basis</dt>
+                <dd>
+                    Choose an enabled workspace provider and the output you need. Describe the requirement and expected
+                    behavior in a nonblank prompt.
+                </dd>
+                <dt>Reference versions and Existing case</dt>
+                <dd>
+                    Choose up to 20 published versions from this workspace. Select a current case when you want to work
+                    on its draft. Leave it blank to create a new case if you accept the result.
+                </dd>
+                <dt>Run report</dt>
+                <dd>
+                    Select the run to analyze for <strong>Failure analysis</strong>. The selection identifies the report
+                    used as context.
+                </dd>
+                <dt>Supplied OpenAPI JSON and Supplied nonsecret test data JSON</dt>
+                <dd>
+                    These inputs are optional. Use a JSON object for relevant API definitions and valid JSON for
+                    synthetic or nonsecret test data.
+                </dd>
+            </dl>
+            <h2>Generate a cart quantity case draft</h2>
+            <ol>
+                <li>
+                    In <strong>Generation &amp; Analysis</strong>, select an enabled provider and
+                    <strong>Case draft</strong>. Keep <strong>Existing case</strong> empty for a new case.
+                </li>
+                <li>
+                    Enter
+                    <code
+                        >Draft a test for changing the cart quantity from 1 to 2. The test mug costs $12. Assert that
+                        the subtotal rises to $24 after saving.</code
+                    >
+                    Reference the applicable published resources and optionally paste the synthetic data below.
+                    <pre><code>{"quantityBefore":1,"quantityAfter":2,"unitPrice":12,"expectedSubtotal":24}</code></pre>
+                </li>
+                <li>
+                    Choose <strong>Review selected context and estimate</strong>. Check
+                    <strong>Data sent to the model</strong>, <strong>Resource and run sources</strong>, the input Token
+                    limit, and the estimated reservation. If you change the request, preview again.
+                </li>
+                <li>
+                    Choose <strong>Generate with reviewed context</strong>. When the result is ready, choose
+                    <strong>View generation result</strong> and compare it with the requirement. To keep a valid new
+                    draft, enter <code>checkout.cart-quantity</code> as its Key and
+                    <code>Cart subtotal after changing quantity</code> as its name, then choose
+                    <strong>Accept as DRAFT</strong>.
+                </li>
+            </ol>
+            <h2>Result and review</h2>
+            <p>
+                Accepting a case result saves a draft and opens case details for editing and validation. Debugging and
+                publication are separate editor actions. Boundary suggestions and failure analyses are review material.
+                The call appears in <strong>Call history</strong>.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>生成与分析</h1>
+            <p>使用已配置的模型生成用例草稿、提出边界建议或分析运行失败。发起调用前，先查看实际发送内容。</p>
+            <h2>请求字段</h2>
+            <dl>
+                <dt>Provider、用途与需求 / 预期结果依据</dt>
+                <dd>选择当前工作区中已启用的 Provider 和所需输出。填写非空的需求说明和预期行为。</dd>
+                <dt>参考版本与现有用例</dt>
+                <dd>
+                    最多选择当前工作区的 20
+                    个已发布版本。需要处理某个用例的草稿时，选择该用例。留空时，接受结果会新建用例。
+                </dd>
+                <dt>运行报告</dt>
+                <dd>选择「失败分析」时，必须选择用于提供上下文的运行报告。</dd>
+                <dt>提供的 OpenAPI JSON 与提供的非敏感测试数据 JSON</dt>
+                <dd>
+                    均为可选。接口定义使用仅包含相关内容的 JSON 对象。测试数据使用有效
+                    JSON，并仅填写演示数据或非敏感数据。
+                </dd>
+            </dl>
+            <h2>购物车数量用例草稿生成示例</h2>
+            <ol>
+                <li>
+                    在「生成与分析」中选择已启用的 Provider，并将用途设为「用例草稿」。要新建用例时，留空「现有用例」。
+                </li>
+                <li>
+                    输入
+                    <code
+                        >为将购物车数量从 1 改为 2 设计测试。演示马克杯单价为 12 元，断言保存后小计更新为 24 元。</code
+                    >
+                    按需选择已发布的参考版本，也可粘贴下方的演示数据。
+                    <pre><code>{"quantityBefore":1,"quantityAfter":2,"unitPrice":12,"expectedSubtotal":24}</code></pre>
+                </li>
+                <li>
+                    选择「预览所选上下文与预算」，核对「发给模型的数据」「资源和运行来源」、输入 Token
+                    上限和预计预留费用。请求改动后重新预览。
+                </li>
+                <li>
+                    选择「使用已审核上下文生成」。结果就绪后，选择「查看生成结果」并与需求对照。需要保留符合预期的新草稿时，填写新资源
+                    Key <code>checkout.cart-quantity</code> 和新资源名称
+                    <code>修改数量后的购物车小计</code>，再选择「接受为草稿」。
+                </li>
+            </ol>
+            <h2>操作结果与审核</h2>
+            <p>
+                接受用例结果会保存草稿，并打开用例详情以继续编辑和校验。调试和发布需在编辑器中另行操作。边界建议和失败分析供人工审阅。调用记录可在「调用历史」查看。
+            </p>
+        </article>
+    </body>
+</html>

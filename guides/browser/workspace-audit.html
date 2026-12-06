@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Workspace operation audit | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Workspace operation audit</h1>
+            <p>
+                Review visible operation records for the current workspace, such as who changed a plan and when the
+                change was recorded.
+            </p>
+            <h2>Records and filters</h2>
+            <dl>
+                <dt>Operation, Actor, Target, and Time</dt>
+                <dd>
+                    Read the action, recorded actor, affected record, and UTC time. Hover over a workspace, actor, or
+                    target with an identifier to see its UUID.
+                </dd>
+                <dt>Source and Outcome</dt>
+                <dd>
+                    Use the source to distinguish a recorded business operation from a browser-interface observation.
+                    The outcome indicates success, failure, denial, or interruption.
+                </dd>
+                <dt>Filter and daily activity</dt>
+                <dd>
+                    The workspace is fixed. Filter by actor, UTC dates, source, and outcome. The daily chart uses the
+                    same search and filters as the table across all result pages.
+                </dd>
+            </dl>
+            <h2>Find a plan change</h2>
+            <ol>
+                <li>
+                    In <strong>Reports</strong> for <code>Checkout QA</code>, expand
+                    <strong>Workspace audit</strong> and choose <strong>Open operation audit</strong>. In the search
+                    field, enter an operation such as <code>execution_plan.updated</code>, or an actor or target ID.
+                </li>
+                <li>
+                    Choose <strong>Filter</strong>, select the operator if known, and set a UTC range such as
+                    <code>2026-12-01</code> through <code>2026-12-04</code>. When both dates are set, the start date
+                    must be earlier than the end date.
+                </li>
+                <li>
+                    Set <strong>Source</strong> to <strong>Business operation</strong> and <strong>Outcome</strong> to
+                    <strong>Succeeded</strong>. Choose <strong>Apply</strong>, then inspect the matching operation and
+                    timestamp.
+                </li>
+            </ol>
+            <h2>Result</h2>
+            <p>
+                The table starts on the first page of the matching records. <strong>All</strong> clears the search and
+                filters within the selected workspace. Viewing outcomes other than success requires the workspace’s
+                security audit permission.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>工作区操作审计</h1>
+            <p>查看当前工作区内有权读取的操作记录，例如某个计划由谁修改，变更何时被记录。</p>
+            <h2>记录与筛选字段</h2>
+            <dl>
+                <dt>操作、操作人、目标与时间</dt>
+                <dd>
+                    用于核对操作、记录的身份、涉及的对象和 UTC
+                    时间。将指针停在带有标识符的工作区、操作人或目标上，可查看其 UUID。
+                </dd>
+                <dt>来源与结果</dt>
+                <dd>可根据来源区分已记录的业务操作和网页界面观察。结果包括成功、失败、已拒绝和已中止。</dd>
+                <dt>筛选与每日审计活动</dt>
+                <dd>
+                    工作区固定。可筛选操作者、UTC
+                    日期、来源和结果。每日活动图与表格使用相同的搜索和筛选条件，翻页时统计口径保持一致。
+                </dd>
+            </dl>
+            <h2>计划变更查询示例</h2>
+            <ol>
+                <li>
+                    打开
+                    <code>Checkout QA</code>
+                    的「报告」，展开「空间审计」，选择「打开操作审计」。在搜索框输入操作名，例如
+                    <code>execution_plan.updated</code>，也可输入操作人或目标的 ID。
+                </li>
+                <li>
+                    选择「筛选」，已知操作者时可选中该人员，并设置 UTC 日期范围，例如 <code>2026-12-01</code> 至
+                    <code>2026-12-04</code>。两个日期都填写时，开始日期必须早于结束日期。
+                </li>
+                <li>将「来源」设为「业务操作」，将「结果」设为「成功」。选择「应用」，核对匹配记录的操作和时间。</li>
+            </ol>
+            <h2>操作结果</h2>
+            <p>
+                表格回到匹配结果的第一页。选择「查看全部」可清空所选工作区内的搜索和筛选。查看成功以外的结果需要工作区的安全审计权限。
+            </p>
+        </article>
+    </body>
+</html>

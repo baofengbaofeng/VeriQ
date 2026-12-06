@@ -8,6 +8,7 @@ bytes, so serialization order is not changed during checking. The file set here 
 fonts, and publicly copied resources.
 """
 
+from collections.abc import Collection
 from hashlib import sha256
 import json
 import mimetypes
@@ -17,6 +18,49 @@ import stat
 from typing import Any, cast
 
 TRACE_VIEWER_DOCUMENTS = frozenset({"trace-viewer/index.html", "trace-viewer/snapshot.html"})
+_GUIDE_INDEX = "guides/index.html"
+_GUIDE_CATALOG = "guides/browser/catalog.json"
+_GUIDE_ASSETS = {
+    _GUIDE_INDEX,
+    _GUIDE_CATALOG,
+    "guides/guide.css",
+    "guides/guide.js",
+    "guides/index.js",
+}
+
+
+def guide_documents(root: Path, published: Collection[str]) -> frozenset[str]:
+    """Allow only the help index and articles named by the verified browser guide catalog."""
+    guide_files = {name for name in published if name.startswith("guides/")}
+    if not guide_files:
+        return frozenset()
+    if not _GUIDE_ASSETS <= guide_files:
+        raise ValueError("Missing browser guide asset")
+
+    catalog = json.loads((root / _GUIDE_CATALOG).read_bytes())
+    if not isinstance(catalog, list) or not catalog:
+        raise ValueError("Invalid browser guide catalog")
+    documents = {_GUIDE_INDEX}
+    for group in catalog:
+        if (
+            not isinstance(group, dict)
+            or not isinstance(group.get("pages"), list)
+            or not group["pages"]
+        ):
+            raise ValueError("Invalid browser guide group")
+        for page in group["pages"]:
+            identifier = page.get("id") if isinstance(page, dict) else None
+            if not isinstance(identifier, str) or not re.fullmatch(
+                r"[a-z][a-z0-9-]{0,79}", identifier
+            ):
+                raise ValueError("Invalid browser guide identifier")
+            path = f"guides/browser/{identifier}.html"
+            if path in documents:
+                raise ValueError("Duplicate browser guide document")
+            documents.add(path)
+    if guide_files != _GUIDE_ASSETS | documents:
+        raise ValueError("Unlisted or missing browser guide file")
+    return frozenset(documents)
 
 
 def safe_path(path: Path) -> None:
@@ -64,7 +108,7 @@ def files(root: Path) -> dict[str, Path]:
 def validate_static(root: Path, version: str) -> dict[str, Any]:
     """Formal artifacts must simultaneously satisfy the full inventory, four-field identity, Vite reference closure.
 
-    A single HTML entry; any byte or path mismatch is rejected, and this check needs no Git, database, or application
+    An explicit HTML allowlist; any byte or path mismatch is rejected, and this check needs no Git, database, or application
     runtime dependencies.
 
     The real directory set exactly equals the inventory set, preventing leftover assets from sneaking in. metadata is
@@ -120,7 +164,9 @@ def validate_static(root: Path, version: str) -> dict[str, Any]:
                 not isinstance(v, str) or v not in allowed for v in values
             ):
                 raise ValueError("Invalid frontend Vite reference")
-    for name in published - ({"index.html"} | TRACE_VIEWER_DOCUMENTS):
+    for name in published - (
+        {"index.html"} | TRACE_VIEWER_DOCUMENTS | guide_documents(root, published)
+    ):
         mime, encoding = mimetypes.guess_type(name)
         if Path(name).suffix.lower() in {".html", ".htm", ".shtml", ".xhtml", ".xht"} or (
             encoding is None

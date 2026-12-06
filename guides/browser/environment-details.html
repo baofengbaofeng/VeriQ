@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Execution environment details | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Execution environment details</h1>
+            <p>
+                Set the exact target and business identities Runtime will use. Configure a separate fixture identity
+                when a case needs to prepare or clean up test data.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Environment connection settings</dt>
+                <dd>
+                    Set Frontend URL, API URL, Allowed origins, Locale and Timezone. Build SHA can identify the tested
+                    build.
+                </dd>
+                <dt>Business role identities</dt>
+                <dd>
+                    A Role key maps to an Auth adapter version UUID, Secret reference and Secret version UUID. Allowed
+                    identity IDs constrain the identity accepted after authentication.
+                </dd>
+                <dt>Fixture identity</dt>
+                <dd>
+                    If configured, Fixture URL and pinned authentication references describe the fixture service and its
+                    independent identity.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                If the VeriQ sample app is running on the Runtime host, use <code>http://127.0.0.1:8090</code> for both
+                URLs, add the same Allowed origin, and use Locale <code>en-US</code> and Timezone <code>UTC</code>. On a
+                separate Runtime host, use addresses reachable from that host.
+            </p>
+            <ol>
+                <li>
+                    Enter the connection settings in <strong>Content (Form)</strong>. For the sample, set Role key
+                    <code>editor</code> and Allowed identity ID <code>editor</code>.
+                </li>
+                <li>
+                    Use <strong>Manage authentication and credentials</strong> to find the active records for this
+                    workspace. Enter the actual adapter and credential version UUIDs and the Secret reference for the
+                    demo business identity, such as <code>demo_business</code> if provisioned.
+                </li>
+                <li>
+                    For a case using a fixture, choose <strong>Add fixture identity</strong> and set the fixture
+                    endpoint and version references for the fixture account. Choose <strong>Save draft</strong> and
+                    <strong>Compile and validate</strong>. After validation passes, choose
+                    <strong>Publish version</strong>.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                An execution can pin the resulting version, including the application URLs and identity references.
+                After credential rotation, publish an environment that selects the new credential version and choose it
+                for future runs.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>执行环境详情</h1>
+            <p>配置 Runtime 实际访问的地址和业务身份。用例需要准备或清理测试数据时，为夹具服务配置独立身份。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>环境连接设置</dt>
+                <dd>填写前端 URL、API URL、允许来源、语言和时区。应用构建 SHA 可用于标识被测构建。</dd>
+                <dt>业务角色身份</dt>
+                <dd>
+                    业务角色 Key 对应认证适配器固定版本、凭证引用和凭证固定版本。允许身份 ID 限制认证后可接受的身份。
+                </dd>
+                <dt>夹具身份</dt>
+                <dd>启用后，夹具 URL 和固定的认证引用指向夹具服务及其独立身份。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                若 VeriQ 示例应用与 Runtime 在同一台主机，前端和 API URL 都可填写
+                <code>http://127.0.0.1:8090</code>，允许来源也填同一地址，语言填 <code>en-US</code>、时区填
+                <code>UTC</code>。Runtime 在其他主机时，改用该主机可以访问的地址。
+            </p>
+            <ol>
+                <li>
+                    在<strong>内容（表单）</strong>填写连接设置。此示例将业务角色 Key 和允许身份 ID 都填为
+                    <code>editor</code>。
+                </li>
+                <li>
+                    通过<strong>管理认证与凭证</strong>查询本工作区有效的版本。填写演示业务身份的实际适配器版本
+                    UUID、凭证版本 UUID 和凭证引用，如已配置的 <code>demo_business</code>。
+                </li>
+                <li>
+                    如果用例使用夹具，点击<strong>添加独立 Fixture 身份</strong
+                    >，填写夹具端点及夹具账户的版本引用。点击<strong>保存草稿</strong>和<strong>编译校验</strong>。校验通过后点击<strong>发布版本</strong>。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>
+                执行可以固定使用这个版本中的应用地址和身份引用。轮换凭证后，发布引用新凭证版本的环境，并为后续运行选择这个环境版本。
+            </p>
+        </article>
+    </body>
+</html>

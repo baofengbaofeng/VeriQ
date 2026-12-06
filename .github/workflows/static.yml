@@ -37,14 +37,16 @@ jobs:
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b
       - name: Stage the explicit public site inventory
         run: |
-          mkdir -p _site/assets/site _site/assets/branding
+          mkdir -p _site/assets/site _site/assets/branding _site/guides/browser
           cp index.html _site/index.html
           cp assets/site/theme.js assets/site/home.js assets/site/home.css _site/assets/site/
           cp assets/branding/veriq-logo.svg _site/assets/branding/
+          cp guides/index.html guides/index.js guides/guide.js guides/guide.css _site/guides/
+          cp guides/browser/catalog.json guides/browser/*.html _site/guides/browser/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
         with:
-          # Publish only the home-page assets explicitly listed in the previous step; service source and deployment
+          # Publish only the homepage and browser guide assets staged above; service source and deployment
           # configuration do not enter the site artifact.
           path: '_site'
       - name: Deploy to GitHub Pages

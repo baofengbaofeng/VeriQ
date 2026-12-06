@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Execution plans | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Execution plans</h1>
+            <p>
+                Save a repeatable automated execution configuration, preview the variants it will create, and trigger a
+                run in the current workspace.
+            </p>
+            <h2>Plan fields</h2>
+            <dl>
+                <dt>Plan name, Suite version, and Environment version</dt>
+                <dd>Choose the suite and environment resources, then select their published versions.</dd>
+                <dt>Plan roles and Plan variables</dt>
+                <dd>
+                    Enter environment role Keys separated by commas and a JSON object containing initial values. Use
+                    <code>{}</code> when you need no initial values.
+                </dd>
+                <dt>Browsers and Runtimes</dt>
+                <dd>Select one or more browsers and one or more devices that can run the plan.</dd>
+                <dt>Overlap policy and Case retries</dt>
+                <dd>
+                    Choose <strong>Queue</strong>, <strong>Skip</strong>, or <strong>Reject</strong> for triggers that
+                    overlap an unfinished run. Case retries sets the maximum retries for an eligible case.
+                </dd>
+            </dl>
+            <h2>Run the checkout smoke suite</h2>
+            <ol>
+                <li>
+                    Choose <strong>Create plan</strong>. Enter <code>Checkout smoke — staging</code>, select the
+                    published <code>Checkout Smoke</code> suite and <code>Staging</code> environment versions, and enter
+                    <code>shopper</code> if that role exists in the environment.
+                </li>
+                <li>
+                    Set the initial variables to <code>{"currency":"USD"}</code> if the cases use that variable. Select
+                    <code>chromium</code> and an available device such as <code>QA Browser Runner</code>. Choose
+                    <strong>Queue</strong> and set case retries to <code>1</code>. Choose <strong>Save plan</strong>.
+                </li>
+                <li>
+                    Choose <strong>Preview execution matrix</strong> on the saved row. Check the case and dataset
+                    versions, data row Keys, role, browser, and compatible devices for the variants shown.
+                </li>
+                <li>
+                    Choose <strong>Trigger</strong>. Check <strong>Trigger status</strong> and open
+                    <strong>Run report</strong> to follow the returned run.
+                </li>
+            </ol>
+            <h2>Result and scheduling</h2>
+            <p>
+                Saving records the plan configuration. Triggering submits a run request and displays its decision, such
+                as <strong>Enqueued</strong>. To run on a schedule, have an external scheduler trigger the plan over
+                HTTP. Authorized users can issue a plan execution token scoped to the selected plans and operations in
+                the service-token settings.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>执行计划</h1>
+            <p>为当前工作区保存可重复运行的自动化配置，预览将生成的执行变体，并触发运行。</p>
+            <h2>计划字段</h2>
+            <dl>
+                <dt>计划名称、套件版本与环境版本</dt>
+                <dd>先选择套件和环境资源，再分别选择已发布版本。</dd>
+                <dt>计划角色与计划变量</dt>
+                <dd>
+                    输入环境中的角色 Key，多个 Key 用逗号分隔。初始变量使用 JSON 对象，没有初始值时填写
+                    <code>{}</code>。
+                </dd>
+                <dt>浏览器与执行设备</dt>
+                <dd>至少选择一种浏览器和一台可执行该计划的设备。</dd>
+                <dt>重叠策略与整用例重试</dt>
+                <dd>
+                    上一次运行尚未结束时，可选择「排队」「跳过」或「拒绝」。整用例重试设置符合条件的用例最多可重试多少次。
+                </dd>
+            </dl>
+            <h2>结账冒烟测试触发示例</h2>
+            <ol>
+                <li>
+                    选择「创建计划」，填写 <code>结账冒烟 — 预发布</code>。选择已发布的
+                    <code>Checkout Smoke</code> 套件和 <code>Staging</code> 环境版本。如果环境中有
+                    <code>shopper</code> 角色，则填写该 Key。
+                </li>
+                <li>
+                    如果用例使用币种变量，初始变量可设为 <code>{"currency":"USD"}</code>。选择
+                    <code>chromium</code> 和可用设备，例如
+                    <code>QA Browser Runner</code>。选择「排队」，将整用例重试设为 <code>1</code>，再选择「保存计划」。
+                </li>
+                <li>
+                    在已保存的行中选择「预览执行矩阵」，核对变体所用的用例版本、数据集版本、数据行
+                    Key、角色、浏览器和兼容设备。
+                </li>
+                <li>选择「触发」，查看「触发状态」，再打开「运行报告」跟踪返回的运行。</li>
+            </ol>
+            <h2>操作结果与定时触发</h2>
+            <p>
+                保存会记录计划配置。触发会提交运行请求并显示决定，例如「已入队」。定时执行由外部调度器通过 HTTP
+                触发。有权限的成员可在服务令牌设置中签发计划执行令牌，并限定授权计划和操作。
+            </p>
+        </article>
+    </body>
+</html>

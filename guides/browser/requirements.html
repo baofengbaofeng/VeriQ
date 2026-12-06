@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Requirement documents | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Requirement documents</h1>
+            <p>
+                Import testable requirements, cite exact source locations and track coverage by published case version.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Key, File, Revision and Time (UTC)</dt>
+                <dd>
+                    The workspace list shows imported revisions, newest first. Search by requirement key or filename.
+                    Click a row’s key to see the extracted source for that exact revision.
+                </dd>
+                <dt>Source preview</dt>
+                <dd>
+                    Markdown, Word and XMind use numbered preview lines for links. Excel uses worksheet and cell
+                    references. Supported file types include <code>.md</code>, <code>.markdown</code>,
+                    <code>.xlsx</code>, <code>.docx</code> and <code>.xmind</code> up to 2 MiB.
+                </dd>
+                <dt>Linked test cases</dt>
+                <dd>
+                    Shows the linked versions, source locations, impact status and available manual and automated
+                    evidence. When available, Design tests with Agent opens a contextual draft and Assign manual test
+                    opens the assignment workflow.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>Save this synthetic two-line requirement as <code>employee-directory.md</code>.</p>
+            <pre><code># Employee directory
+The employee name field is visible when the directory opens.</code></pre>
+            <ol>
+                <li>
+                    In the target workspace, choose <strong>Import requirement</strong>. Enter Requirement Key
+                    <code>employee_directory</code>, select the file, click <strong>Import</strong> and acknowledge the
+                    result.
+                </li>
+                <li>
+                    Click <code>employee_directory</code> in the list and verify the requirement on line <code>2</code>.
+                    Under <strong>Linked test cases</strong>, choose <strong>Link case version</strong>, fill Line
+                    number <code>2</code> and select the published <code>employee_form_smoke</code> version. Submit the
+                    link.
+                </li>
+                <li>
+                    To record a revised requirement, import the edited file under the same Requirement Key and review
+                    the resulting coverage status.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                The link records the precise source location, requirement revision and published case version. A newer
+                revision can mark the link Source unchanged or Needs retest. The linked-cases table shows manual and
+                automated results when evidence exists for the linked version.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>需求文档</h1>
+            <p>导入可验证的需求，引用精确出处，并通过已发布的用例版本跟踪覆盖情况。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>Key、文件、修订和时间（UTC）</dt>
+                <dd>
+                    列表展示当前工作区导入的修订，最新的排在前面。可以按需求 Key 或文件名搜索。点击该行的 Key
+                    可查看该修订提取出的内容。
+                </dd>
+                <dt>来源预览</dt>
+                <dd>
+                    Markdown、Word 和 XMind 关联时使用预览行号，Excel 使用工作表和单元格。支持
+                    <code>.md</code>、<code>.markdown</code>、<code>.xlsx</code>、<code>.docx</code> 和
+                    <code>.xmind</code>，单个文件最大 2 MiB。
+                </dd>
+                <dt>关联用例</dt>
+                <dd>
+                    显示关联的用例版本、出处、影响状态以及已有的手工和自动化证据。具备权限时，可通过用测试 Agent
+                    设计用例打开上下文草稿，或从分派人工测试进入分派流程。
+                </dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>将以下两行演示需求保存为 <code>employee-directory.md</code>。</p>
+            <pre><code># 员工目录
+打开员工目录后，应显示员工姓名输入框。</code></pre>
+            <ol>
+                <li>
+                    在目标工作区点击<strong>导入需求</strong>。需求 Key 填
+                    <code>employee_directory</code>，选择文件，点击<strong>导入</strong>并确认结果。
+                </li>
+                <li>
+                    在列表点击 <code>employee_directory</code>，核对第
+                    <code>2</code> 行的需求。在<strong>关联用例</strong>中点击<strong>关联用例版本</strong>，行号填
+                    <code>2</code>，选择已发布的 <code>employee_form_smoke</code> 用例版本并提交。
+                </li>
+                <li>需求修改后，使用同一个需求 Key 导入更新文件，查看新的覆盖状态。</li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>
+                关联记录绑定精确出处、需求修订和已发布的用例版本。导入新修订后，关联可显示来源内容无变化或待重测。被关联版本已有执行证据时，表格会展示手工和自动化结果。
+            </p>
+        </article>
+    </body>
+</html>

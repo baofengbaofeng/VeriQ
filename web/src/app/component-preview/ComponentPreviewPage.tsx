@@ -10,6 +10,7 @@ import icons from "../../styles/admin-icons.svg?no-inline";
 import logoLight from "../../../../assets/branding/verifyquality-logo-light.svg";
 import logoDark from "../../../../assets/branding/verifyquality-logo-dark.svg";
 import { ThemeToggle } from "../theme-toggle";
+import { PageBreadcrumb } from "../layout";
 import { SourceDiff, SourceEditor } from "../../components/SourceEditor";
 import { SheetLayoutProvider } from "../../components/sheet-layout";
 import { DialogExamples, DrawerExample } from "./OverlayExamples";
@@ -215,6 +216,7 @@ export function ComponentPreviewPage() {
                             ref={body}
                             tabIndex={-1}
                         >
+                            <PageBreadcrumb />
                             <p className="vq-preview-context">{t("context")}</p>
                             <div className="vq-preview-sections">
                                 <PreviewSection section="dialogs">

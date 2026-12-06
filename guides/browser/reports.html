@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Reports | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Reports</h1>
+            <p>
+                Find an automated run and trace its outcome to a case, an Attempt, and the evidence captured during
+                execution.
+            </p>
+            <h2>What a report shows</h2>
+            <dl>
+                <dt>Run history</dt>
+                <dd>
+                    Lists Run ID, creation time, source, status, and outcome. You can search for a Run ID, filter by
+                    outcome, and use <strong>All</strong> to reset the list.
+                </dd>
+                <dt>Run overview and Execution diagnostics</dt>
+                <dd>
+                    The overview lists case count, first-pass and retry-pass counts, and infrastructure errors.
+                    <strong>Failure groups</strong> groups retained failures by error code or outcome.
+                    <strong>Retry recovery</strong> identifies cases that passed after a failed or errored Attempt.
+                </dd>
+                <dt>Cases, Attempts, and evidence</dt>
+                <dd>
+                    Open an Attempt to compare expected and actual results and inspect steps, assertions, and evidence.
+                    Available Trace and screenshot actions require current permission for restricted evidence.
+                </dd>
+            </dl>
+            <h2>Diagnose a failed cart assertion</h2>
+            <ol>
+                <li>
+                    From <strong>Reports</strong>, paste the Run ID from the execution-plan receipt into
+                    <strong>Search run history</strong>. An example ID is
+                    <code>c846a36b-c511-4df2-a615-5e43175f9890</code>. Open <strong>View run report</strong> for the
+                    matching row.
+                </li>
+                <li>
+                    Open <strong>Failure groups</strong> to identify the error. In <strong>Cases</strong>, find
+                    <code>Cart subtotal after changing quantity</code> and open the failed <strong>Attempt</strong>.
+                </li>
+                <li>
+                    Compare the assertion’s expected <code>$24.00</code> with the observed <code>$12.00</code>. If a
+                    retained Trace is available to you, choose <strong>Open Trace</strong> to examine the browser steps
+                    around the mismatch.
+                </li>
+            </ol>
+            <h2>Result and follow-up</h2>
+            <p>
+                Use the case and Attempt to correlate the failure with its execution context. When
+                <strong>Report defect</strong> is available on the case, it opens defect registration with the source
+                execution filled in.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>报告</h1>
+            <p>查找自动化运行，并从运行结果追查到用例、执行尝试（Attempt）和当时采集的证据。</p>
+            <h2>报告显示的信息</h2>
+            <dl>
+                <dt>运行历史</dt>
+                <dd>
+                    显示运行 ID、创建时间、来源、状态和结果。可按运行 ID 搜索、按结果筛选，并通过「查看全部」重置列表。
+                </dd>
+                <dt>运行概况与执行诊断</dt>
+                <dd>
+                    概况显示用例数、首次通过数、重试通过数和基础设施错误数。「失败分组」按错误代码或结果汇总保留的失败。「重试恢复」列出曾失败或发生错误、随后通过的用例。
+                </dd>
+                <dt>用例、Attempt 与证据</dt>
+                <dd>
+                    打开一次 Attempt，比较预期与实际结果，查看步骤、断言和证据。打开可用的 Trace
+                    或截图需要当前具备受限证据的访问权限。
+                </dd>
+            </dl>
+            <h2>购物车断言失败排查示例</h2>
+            <ol>
+                <li>
+                    打开「报告」，在「搜索运行历史」中粘贴计划触发回执里的运行 ID。示例 ID 为
+                    <code>c846a36b-c511-4df2-a615-5e43175f9890</code>。在匹配的行中选择「查看运行报告」。
+                </li>
+                <li>
+                    查看「失败分组」以定位错误，再在「用例」中找到 <code>修改数量后的购物车小计</code>，打开失败的
+                    Attempt。
+                </li>
+                <li>
+                    对照断言的预期值 <code>24.00 元</code> 和实际值 <code>12.00 元</code>。如果 Trace
+                    仍保留且有权访问，选择「打开 Trace」，检查出现差异前后的浏览器步骤。
+                </li>
+            </ol>
+            <h2>操作结果与后续处理</h2>
+            <p>
+                通过用例和 Attempt
+                将失败与当时的执行条件关联起来。如果用例提供「报告缺陷」，选择后会打开登记页面并带入原始执行。
+            </p>
+        </article>
+    </body>
+</html>

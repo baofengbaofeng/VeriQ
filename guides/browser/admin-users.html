@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>User administration · VeriQ Help</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>User administration</h1>
+            <p>
+                System administrators use this page to create platform accounts, control sign-in and administrator
+                access, and help users regain access.
+            </p>
+            <h2>What the controls mean</h2>
+            <dl>
+                <dt>Create user</dt>
+                <dd>
+                    Enter <strong>Email</strong>, <strong>Display name</strong>, and an
+                    <strong>Initial password</strong> of at least 12 characters. Select
+                    <strong>System administrator</strong> only when the user needs to manage platform accounts,
+                    sessions, and password resets.
+                </dd>
+                <dt>User list</dt>
+                <dd>
+                    Search by email or display name and filter by <strong>Account status</strong> and
+                    <strong>Permission</strong>. The list shows the platform role, enabled state, and administrator
+                    permission for each user.
+                </dd>
+                <dt>Row actions</dt>
+                <dd>
+                    The switches control sign-in and system administration. <strong>Reset link</strong> issues a
+                    one-time link for an enabled user. <strong>Revoke sessions</strong> ends the user's current
+                    sessions.
+                </dd>
+            </dl>
+            <h2>Create a standard user and find their account</h2>
+            <ol>
+                <li>
+                    Select <strong>Create user</strong> and enter <code>lin.qa@example.test</code>, <code>Lin QA</code>,
+                    and a unique initial password. Leave <strong>System administrator</strong> unchecked.
+                </li>
+                <li>
+                    Submit the form and share the initial password privately. Search for <code>lin.qa</code> to confirm
+                    the user is enabled and has the standard role.
+                </li>
+                <li>
+                    To help an enabled user reset a password, use their row's <strong>Reset link</strong> action. Check
+                    the expiry and share the link privately with that user.
+                </li>
+            </ol>
+            <h2>What changes</h2>
+            <p>
+                Disabling a user ends their sessions and blocks further sign-ins. Revoking sessions on an enabled
+                account allows the user to sign in again. System administrator permission applies to platform
+                administration. Manage project access separately through workspace memberships.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>用户管理</h1>
+            <p>系统管理员可在此创建平台账号、管理登录与管理员权限，以及协助用户恢复访问。</p>
+            <h2>控件用途</h2>
+            <dl>
+                <dt>创建用户</dt>
+                <dd>
+                    填写<strong>邮箱</strong>、<strong>显示名称</strong>和至少 12
+                    个字符的<strong>初始密码</strong>。需要管理平台账号、会话和密码重置时，再勾选<strong>系统管理员</strong>。
+                </dd>
+                <dt>用户列表</dt>
+                <dd>
+                    可按邮箱或显示名称搜索，也可按<strong>账号状态</strong>和<strong>权限</strong>筛选。每行显示该用户的平台角色、启用状态和管理员权限。
+                </dd>
+                <dt>行操作</dt>
+                <dd>
+                    开关分别控制登录和系统管理权限。使用<strong>重置链接</strong>可以为已启用的用户签发一次性链接。<strong>吊销会话</strong>会结束该用户当前的会话。
+                </dd>
+            </dl>
+            <h2>创建并查找普通用户</h2>
+            <ol>
+                <li>
+                    选择<strong>创建用户</strong>，填写 <code>lin.qa@example.test</code>、<code>Lin QA</code>
+                    和独立的初始密码。<strong>系统管理员</strong>保持未勾选。
+                </li>
+                <li>提交后，通过私密渠道交付初始密码。搜索 <code>lin.qa</code>，确认该账号已启用且为普通用户。</li>
+                <li>
+                    协助已启用的用户重置密码时，选择该行的<strong>重置链接</strong>操作，确认过期时间并通过私密渠道交给本人。
+                </li>
+            </ol>
+            <h2>操作影响</h2>
+            <p>
+                禁用用户会结束其会话并阻止后续登录。对已启用账号吊销会话后，该用户仍可重新登录。系统管理员权限用于平台管理，项目访问由工作区成员身份单独管理。
+            </p>
+        </article>
+    </body>
+</html>

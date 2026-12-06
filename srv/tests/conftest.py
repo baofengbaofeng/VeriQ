@@ -72,7 +72,7 @@ def static_package(tmp_path, monkeypatch):
     Tests can independently delete or corrupt files to check production startup failures while avoiding
     writes to the source package directory that would pollute later development checks.
 
-    Only the console and installed Trace Viewer documents are HTML entries. The JS and CSS fixture names match Vite's fingerprint style.
+    The console, Trace Viewer, and browser guide documents are HTML entries. The JS and CSS fixture names match Vite's fingerprint style.
     favicon deliberately stays outside Vite's assets references; this out-of-graph file must be
     authorized by the complete inventory before it is served. .vite/manifest.json preserves the real
     entry and CSS reference structure. The isEntry flag verifies that the build truly has a loadable
@@ -104,6 +104,14 @@ def static_package(tmp_path, monkeypatch):
     (viewer / "index.html").write_text("<!doctype html><title>Test Trace Viewer</title>")
     (viewer / "snapshot.html").write_text("<!doctype html><title>Test Trace Snapshot</title>")
     (viewer / "sw.bundle.js").write_text('self.addEventListener("install", () => {});')
+    guide = root / "guides"
+    (guide / "browser").mkdir(parents=True)
+    (guide / "index.html").write_text("<!doctype html><title>Test guide catalog</title>")
+    (guide / "guide.css").write_text("body { color: black; }")
+    (guide / "guide.js").write_text('document.documentElement.lang = "en";')
+    (guide / "index.js").write_text('document.title = "Test guide catalog";')
+    (guide / "browser" / "catalog.json").write_text('[{"pages":[{"id":"login"}]}]')
+    (guide / "browser" / "login.html").write_text("<!doctype html><title>Test sign-in help</title>")
     manifest = {
         "index.html": {
             "file": "assets/app-Abc123xy.js",

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Assertion details | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Assertion details</h1>
+            <p>
+                Define reusable assertions and their expected values so case and flow steps can apply the same checks.
+            </p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Template parameter types</dt>
+                <dd>Declare types for values supplied by a caller when the template needs parameters.</dd>
+                <dt>Assertions</dt>
+                <dd>
+                    Set Assertion ID, Assertion type, Severity and Expected source. The type controls fields such as
+                    Operator, Target, Network source and Expected.
+                </dd>
+                <dt>Content and versions</dt>
+                <dd>
+                    Work in Content (Form) or apply edits from Content (JSON). Use Versions to inspect the published
+                    result and Settings &amp; references to see consumers.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                For a form that should display an employee name field, use Assertion ID <code>name_visible</code>,
+                Assertion type <code>ui</code>, Target <code>employee.form.name</code>, Operator <code>visible</code>,
+                Expected checked, Severity <code>BLOCK</code> and Expected source <code>EMP-DIR-01</code>.
+            </p>
+            <ol>
+                <li>
+                    In <strong>Content (Form)</strong>, edit the starter assertion. Fill the example fields and leave
+                    template parameters empty for this fixed check.
+                </li>
+                <li>
+                    Choose <strong>Save draft</strong> and <strong>Compile and validate</strong>. After validation
+                    passes, choose <strong>Publish version</strong>. Review any validation feedback before confirming
+                    the new entry in <strong>Versions</strong>.
+                </li>
+                <li>
+                    In a case step after opening the form, add an after assertion of type <code>template</code> and
+                    select the published Assertion version. Use a catalog version that contains the example target key.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                The resulting step checks whether the element is visible. The blocking severity lets a failure stop the
+                case. Existing template references keep their selected versions.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>断言详情</h1>
+            <p>定义可复用的断言及其预期值，使多个用例或流程步骤采用同一检查规则。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>模板参数类型</dt>
+                <dd>当检查项需要调用方传值时，在这里声明参数类型。</dd>
+                <dt>断言</dt>
+                <dd>
+                    填写断言 ID、断言类型、严重性和预期依据。断言类型决定显示的运算符、元素
+                    Key、网络来源及预期值等字段。
+                </dd>
+                <dt>内容和版本</dt>
+                <dd>在内容（表单）或内容（JSON）中编辑。通过版本查看发布结果，通过设置与引用查看使用方。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>
+                检查员工姓名输入框是否显示。断言 ID 填 <code>name_visible</code>，类型选 <code>ui</code>，元素 Key 填
+                <code>employee.form.name</code>，运算符选 <code>visible</code>，勾选预期值，严重性选
+                <code>BLOCK</code>，预期依据填 <code>EMP-DIR-01</code>。
+            </p>
+            <ol>
+                <li>在<strong>内容（表单）</strong>中修改初始断言，填写示例字段。此检查的值固定，可留空模板参数。</li>
+                <li>
+                    点击<strong>保存草稿</strong>和<strong>编译校验</strong>。校验通过后点击<strong>发布版本</strong>。如有校验问题先处理，再到<strong>版本</strong>核对发布记录。
+                </li>
+                <li>
+                    在用例打开表单后的步骤中添加类型为
+                    <code>template</code> 的后置断言，并选择该断言版本。用例所用的目录版本应包含示例元素 Key。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>
+                执行此步骤时会检查元素是否可见。阻断级别会在检查失败时阻止用例继续。已有模板引用仍指向原来选定的版本。
+            </p>
+        </article>
+    </body>
+</html>

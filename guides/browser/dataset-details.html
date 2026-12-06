@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Dataset details | VeriQ Guide</title>
+        <script src="../guide.js"></script>
+        <link rel="stylesheet" href="../guide.css" />
+    </head>
+    <body class="guide-article">
+        <article lang="en">
+            <h1>Dataset details</h1>
+            <p>Configure reusable tabular or tree data and inspect what has been published.</p>
+            <h2>What you see</h2>
+            <dl>
+                <dt>Data (Form) and Data (JSON)</dt>
+                <dd>
+                    Static data has typed fields and editable rows or nodes. HTTP data has a request, authentication,
+                    response mapping and a masked row preview.
+                </dd>
+                <dt>Import</dt>
+                <dd>
+                    Available for supported static datasets. Review the preflight preview of data row keys, column
+                    mappings and inferred field types. For a tree, include a parent column and leave the root’s parent
+                    empty.
+                </dd>
+                <dt>Versions and Settings &amp; references</dt>
+                <dd>
+                    Inspect published versions and reference impact. Settings supports renaming, archiving and restoring
+                    when permitted.
+                </dd>
+            </dl>
+            <h2>Example and steps</h2>
+            <p>
+                In a static table, use these two synthetic rows. The <code>key</code> column supplies the row keys and
+                <code>name</code> is the data field.
+            </p>
+            <pre><code>key,name
+latin,Ada Example
+unicode,示例员工</code></pre>
+            <ol>
+                <li>
+                    Open <strong>Import</strong>, set <strong>Import format</strong> to <strong>Text</strong>, and paste
+                    the CSV. Wait for the preflight preview and check both row keys and the <code>name</code> mapping.
+                </li>
+                <li>
+                    Choose <strong>Apply import</strong> to replace the draft rows with the previewed rows. Acknowledge
+                    the result, then choose <strong>Save draft</strong>.
+                </li>
+                <li>
+                    Check that both rows appear in <strong>Data (Form)</strong>. Choose
+                    <strong>Compile and validate</strong>. After it passes, choose <strong>Publish version</strong> and
+                    confirm the new entry in <strong>Versions</strong>.
+                </li>
+            </ol>
+            <h2>Result and impact</h2>
+            <p>
+                Applying an import changes the local draft. Saving retains it. After publication, a case or suite can
+                select that data version for a repeatable run.
+            </p>
+        </article>
+        <article lang="zh-CN">
+            <h1>数据集详情</h1>
+            <p>配置可复用的表格或树形数据，并查看已发布的内容。</p>
+            <h2>页面信息</h2>
+            <dl>
+                <dt>数据（表单）与数据（JSON）</dt>
+                <dd>静态数据包含带类型的字段，以及可编辑的行或节点。HTTP 数据包含请求、认证、响应映射和脱敏行预览。</dd>
+                <dt>导入</dt>
+                <dd>
+                    支持导入的静态数据集有此页签。预检会展示数据行
+                    Key、列映射和推断的字段类型。导入树形数据时，提供父节点列，并留空根节点的父节点值。
+                </dd>
+                <dt>版本和设置与引用</dt>
+                <dd>查看已发布的版本和引用影响。有权限时可以更新名称、归档或恢复资源。</dd>
+            </dl>
+            <h2>填写示例与操作步骤</h2>
+            <p>用静态表格导入两条演示数据。<code>key</code> 列提供数据行 Key，<code>name</code> 是数据字段。</p>
+            <pre><code>key,name
+latin,Ada Example
+unicode,示例员工</code></pre>
+            <ol>
+                <li>
+                    打开<strong>导入</strong>，在<strong>导入格式</strong>中选择<strong>文本</strong>并粘贴示例
+                    CSV。等待预检，核对两个数据行 Key 和 <code>name</code> 的列映射。
+                </li>
+                <li>
+                    点击<strong>应用导入</strong>，用预览的行替换当前草稿行。确认操作结果后点击<strong>保存草稿</strong>。
+                </li>
+                <li>
+                    在<strong>数据（表单）</strong>中核对两行数据，点击<strong>编译校验</strong>。通过后点击<strong>发布版本</strong>，在<strong>版本</strong>中确认发布记录。
+                </li>
+            </ol>
+            <h2>结果与影响</h2>
+            <p>
+                应用导入会修改本地草稿，保存后才会保留。发布后，用例或套件可以固定引用这个版本，使执行使用指定的测试数据。
+            </p>
+        </article>
+    </body>
+</html>
