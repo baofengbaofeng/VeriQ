@@ -284,7 +284,7 @@ def _probe(project: _Compose, build: dict[str, Any]) -> dict[str, bool]:
     return checks
 
 
-def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
+def _exercise(project: _Compose, build: dict[str, Any], image: str | None = None) -> dict[str, Any]:
     """Run migration, initialization, and startup probes on one release image, then recheck data.
 
     Original persistent data and byte digests are verified separately after restart and recreation.
@@ -293,7 +293,14 @@ def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
     mysql = config["services"]["database"]["image"]
     if not re.fullmatch(r"mysql:8\.4\.\d+@sha256:[0-9a-f]{64}", mysql):
         raise ValueError("Compose database must use a pinned MySQL 8.4 image")
-    project.run("build", "api")
+    if image:
+        # Resolve the locally loaded deployment image, then tag only the isolated probe project.
+        identity = subprocess.check_output(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", "--", image], text=True
+        )
+        subprocess.run(["docker", "image", "tag", identity.strip(), project.image], check=True)
+    else:
+        project.run("build", "api")
     project.run("up", "--wait", "--wait-timeout", "120", "database")
     project.run(
         "exec", "-T", "database", "sh", "-ec",
@@ -333,6 +340,9 @@ def _exercise(project: _Compose, build: dict[str, Any]) -> dict[str, Any]:
     if project.artifact("read") != artifact:
         raise ValueError("Compose recreation did not retain the registered volume and artifact")
     return {
+        "apiImageId": subprocess.check_output(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", project.image], text=True
+        ).strip(),
         "mysqlImage": mysql,
         "mysqlVersion": project.run("exec", "-T", "database", "mysqld", "--version", capture=True),
         "mysqlClientVersion": artifact["mysqlClientVersion"],
@@ -352,6 +362,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("release", type=Path)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--image", help="Test a locally loaded deployment image against this release")
+    parser.add_argument("--require-ssh", action="store_true", help="Verify the SSH log client in the running API")
     args = parser.parse_args()
     context = args.release.resolve()
     verify_installation(context)
@@ -359,7 +371,11 @@ def main() -> None:
     with TemporaryDirectory(prefix="veriq-compose-smoke-") as directory:
         project = _Compose(context, Path(directory))
         try:
-            report = _exercise(project, manifest["wheel"]["buildInfo"])
+            report = _exercise(project, manifest["wheel"]["buildInfo"], args.image)
+            if args.require_ssh:
+                report["sshClient"] = project.run(
+                    "exec", "-T", "api", "sh", "-ec", "id -u && command -v ssh && ssh -V 2>&1", capture=True
+                )
         except (OSError, ValueError, subprocess.SubprocessError):
             project.run("logs", "--tail", "30", "database", "migrate", "api")
             raise

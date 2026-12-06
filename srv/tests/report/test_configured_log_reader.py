@@ -282,3 +282,15 @@ async def test_ssh_timeout_terminates_a_stalled_subsystem_and_removes_key(
         )
     assert requests[-1] == "READ"
     assert not sftp_subsystem[0].path.exists()
+
+
+async def test_ssh_requires_ssh_executable_even_if_sftp_is_installed(reader, tmp_path, monkeypatch):
+    """An installation with only sftp cannot start the OpenSSH subsystem transport."""
+    standalone = tmp_path / "sftp"
+    standalone.write_text("#!/bin/sh\nexit 0\n")
+    standalone.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    settings = {"host": "ssh.example.test", "port": 2222, "username": "reader", "paths": ["/tmp/service.log"]}
+    key = "-----BEGIN OPENSSH PRIVATE KEY-----\nsynthetic-key\n-----END OPENSSH PRIVATE KEY-----"
+    with pytest.raises(SystemLogSourceError, match="SYSTEM_LOG_SOURCE_UNAVAILABLE"):
+        await reader.check_configured_log("SSH", settings, key, **policy())
