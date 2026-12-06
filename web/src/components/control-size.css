@@ -1,4 +1,4 @@
-/* biome-ignore-all lint/complexity/noImportantStyles: Shared control dimensions apply across feature and theme styles. */
+/* biome-ignore-all lint/complexity/noImportantStyles: Keep shared control dimensions. */
 :root {
     --vq-control-height: 36px;
     --vq-control-inline-padding: 5px;

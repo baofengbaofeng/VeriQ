@@ -59,7 +59,9 @@ const defaults: ProviderForm = {
     maxRequestUsd: "0.5",
 };
 const namePattern = nonBlankTextPattern(160);
-const endpointPattern = String.raw`(?=.{1,2048}$)[Hh][Tt][Tt][Pp][Ss]?://(?:\[[0-9A-Fa-f:.]+\]|[^:@%\/\s?#\\\[\]]+)(?::[0-9]+)?(?:/(?:%[0-9A-Fa-f]{2}|[^%\s?#\\])*)?`;
+const endpointPattern =
+    String.raw`(?=.{1,2048}$)[Hh][Tt][Tt][Pp][Ss]?://(?:\[[0-9A-Fa-f:.]+\]|[^:@%\/\s?#\\\[\]]+)` +
+    String.raw`(?::[0-9]+)?(?:/(?:%[0-9A-Fa-f]{2}|[^%\s?#\\])*)?`;
 const keyPattern = nonBlankTextPattern(4096);
 /**
  * The directory and writes share the workspace cancellation signal; leaving the settings tab or unmounting the

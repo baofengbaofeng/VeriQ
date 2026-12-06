@@ -42,7 +42,7 @@ function SelectionTags({
     const counter = useRef<HTMLLIElement>(null);
     const [visibleCount, setVisibleCount] = useState(selection.selected.length);
     const hiddenCount = Math.max(0, selection.selected.length - visibleCount);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: Rebind the observer when selection replaces mounted tags.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: Selection replaces the observed tags.
     useLayoutEffect(() => {
         const list = tags.current;
         const summary = counter.current;

@@ -72,7 +72,7 @@ def static_package(tmp_path, monkeypatch):
     Tests can independently delete or corrupt files to check production startup failures while avoiding
     writes to the source package directory that would pollute later development checks.
 
-    The console, Trace Viewer, and browser guide documents are HTML entries. The JS and CSS fixture names match Vite's fingerprint style.
+    The console, Trace Viewer, and browser guide documents are HTML entries. JS and CSS use Vite naming.
     favicon deliberately stays outside Vite's assets references; this out-of-graph file must be
     authorized by the complete inventory before it is served. .vite/manifest.json preserves the real
     entry and CSS reference structure. The isEntry flag verifies that the build truly has a loadable

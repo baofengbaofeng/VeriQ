@@ -703,7 +703,8 @@ function DefectDetailsDrawer({
                                     context: { domain: "DEFECT_REPAIR", defectId: defect.id },
                                     prompt: repository
                                         ? tx(
-                                              "Review this defect against the configured Git repositories. Cite commits and lines.",
+                                              "Review this defect against the configured Git repositories. " +
+                                                  "Cite commits and lines.",
                                           )
                                         : undefined,
                                 };

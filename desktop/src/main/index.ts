@@ -1060,7 +1060,8 @@ async function main() {
                     "Content-Type": type,
                     "Content-Security-Policy":
                         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
-                        "frame-src 'self'; frame-ancestors veriq://app veriq://guide; base-uri 'none'; form-action 'none'",
+                        "frame-src 'self'; frame-ancestors veriq://app veriq://guide; " +
+                        "base-uri 'none'; form-action 'none'",
                     "Referrer-Policy": "no-referrer",
                     "X-Content-Type-Options": "nosniff",
                 },

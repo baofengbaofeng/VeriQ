@@ -45,7 +45,8 @@ export default defineConfig({
             command:
                 (editorSuite ? "node tests/e2e/browser/support/prepare-editor-agent.mjs && " : "") +
                 (process.env.VERIQ_TEST_DYLD_LIBRARY_PATH ? 'DYLD_LIBRARY_PATH="$VERIQ_TEST_DYLD_LIBRARY_PATH" ' : "") +
-                "UV_CACHE_DIR=/tmp/veriq-t02-uv uv run --project srv --frozen --no-sync python srv/tests/auth/browser_server.py",
+                "UV_CACHE_DIR=/tmp/veriq-t02-uv uv run --project srv --frozen --no-sync " +
+                "python srv/tests/auth/browser_server.py",
             env: editorSuite
                 ? {
                       VERIQ_TEST_ENGINE_INVENTORY: engineInventory,

@@ -5,7 +5,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { desktopCloseReceipts, observeDesktopProcess, type startTestDesktopClose } from "../../tests/e2e/desktop/desktop-close";
+import type { startTestDesktopClose } from "../../tests/e2e/desktop/desktop-close";
+import { desktopCloseReceipts, observeDesktopProcess } from "../../tests/e2e/desktop/desktop-close";
 import { OwnedRecovery } from "../../tests/e2e/desktop/owned-recovery";
 
 function deferred() {

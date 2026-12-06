@@ -69,8 +69,10 @@ for (const language of ["en", "zh"] as const) {
         if (!zh) {
             await execution.click();
             await expect(group).toBeHidden();
-            await nav.getByRole("link", { name: "Cases", exact: true }).click();
+            const cases = nav.getByRole("link", { name: "Cases", exact: true });
+            await cases.click();
             await expect(page).toHaveURL(/\/resources\/cases(?:[?#]|$)/u);
+            await expect(cases).toHaveAttribute("aria-current", "page");
             await page.goBack();
             await expect(page).toHaveURL(/\/reports\?workspaceId=/u);
             await expect(execution).toHaveAttribute("aria-expanded", "true");
@@ -1381,9 +1383,10 @@ for (const [language, theme] of [
     ["en", "light"],
     ["zh", "dark"],
 ] as const) {
-    test(`AI generation and analysis groups the request and context at the supported Web width (${language}, ${theme})`, async ({
-        page,
-    }) => {
+    const title =
+        "AI generation and analysis groups the request and context " +
+        `at the supported Web width (${language}, ${theme})`;
+    test(title, async ({ page }) => {
         const zh = language === "zh";
         await page.setViewportSize({ width: 1280, height: 800 });
         await consoleFixture(page, language);
@@ -1750,7 +1753,8 @@ test("AI context preview validates references and JSON before sending", async ({
     const failed = page.getByRole("dialog", { name: "Proposed output · Failed" });
     await expect(failed).toHaveClass(/\bvq-sheet\b/);
     await expect(failed.getByRole("alert")).toHaveText(
-        "The model returned an incomplete result. Reduce the requested output or check the provider’s output token limit",
+        "The model returned an incomplete result. " +
+            "Reduce the requested output or check the provider’s output token limit",
     );
     await expect(failed.getByRole("button", { name: "Accept as DRAFT" })).toHaveCount(0);
     await expect(page.locator(".vq-operation-result")).toHaveCount(0);
@@ -1908,7 +1912,8 @@ for (const [language, theme] of [
         await expect(failure).toHaveText(
             zh
                 ? "模型未返回完整结果，请缩小生成范围或检查 Provider 的输出 Token 上限"
-                : "The model returned an incomplete result. Reduce the requested output or check the provider’s output token limit",
+                : "The model returned an incomplete result. " +
+                      "Reduce the requested output or check the provider’s output token limit",
         );
         await failure.locator("span").hover();
         await expect(page.getByRole("tooltip").filter({ hasText: "AI_INCOMPLETE_OUTPUT" })).toBeVisible();
@@ -2276,9 +2281,9 @@ test("execution plan toolbar sends archive status to the server and pins the act
 });
 
 for (const language of ["en", "zh"]) {
-    test(`Agent CI management stays attached to its reply and uses scoped accounts and token tabs (${language})`, async ({
-        page,
-    }) => {
+    const title =
+        "Agent CI management stays attached to its reply " + `and uses scoped accounts and token tabs (${language})`;
+    test(title, async ({ page }) => {
         await consoleFixture(page, language);
         const zh = language === "zh";
         const name = zh ? "管理 CI 服务账号和计划令牌" : "Manage CI service accounts and plan tokens";

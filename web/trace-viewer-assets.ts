@@ -75,7 +75,8 @@ function reportViewerFiles() {
     application = replaceOnce(
         application,
         "let{method:t,params:n}=e.data;if(t!==`load`",
-        "if(window.parent===window||e.source!==window.parent||e.origin!==location.origin)return;let{method:t,params:n}=e.data??{};if(t!==`load`",
+        "if(window.parent===window||e.source!==window.parent||e.origin!==location.origin)return;" +
+            "let{method:t,params:n}=e.data??{};if(t!==`load`",
     );
     files.set(entry, application);
 
@@ -98,7 +99,9 @@ function reportViewerFiles() {
     worker = replaceOnce(
         worker,
         "if(!t)return;let r=new Headers;return r.set(`Content-Disposition`",
-        "let r=new Headers({'X-Content-Type-Options':'nosniff','Content-Security-Policy':\"sandbox; default-src 'none'\"});if(!t)return r;return r.set(`Content-Disposition`",
+        "let r=new Headers({'X-Content-Type-Options':'nosniff'," +
+            "'Content-Security-Policy':\"sandbox; default-src 'none'\"});if(!t)return r;" +
+            "return r.set(`Content-Disposition`",
     );
     files.set("sw.bundle.js", worker);
     const typography = readFileSync(createRequire(import.meta.url).resolve("@veriq/ui/typography.css"), "utf8");

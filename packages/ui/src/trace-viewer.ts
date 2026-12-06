@@ -153,7 +153,8 @@ function installTraceViewerPreferences(initial: TraceViewerPreferences, typograp
     const toolbar = document.createElement("div");
     toolbar.id = "veriq-trace-preferences";
     toolbar.style.cssText =
-        "display:flex;justify-content:flex-end;gap:12px;padding:4px 10px;flex:none;border-bottom:1px solid var(--vscode-panel-border);font:inherit";
+        "display:flex;justify-content:flex-end;gap:12px;padding:4px 10px;flex:none;" +
+        "border-bottom:1px solid var(--vscode-panel-border);font:inherit";
     document.body.style.flexDirection = "column";
     root.style.flex = "1";
     root.style.minHeight = "0";
@@ -239,5 +240,7 @@ function installTraceViewerPreferences(initial: TraceViewerPreferences, typograp
 
 export function traceViewerPreferencesScript(initial: TraceViewerPreferences, typography = ""): string {
     // Some bundlers insert a function-name helper, which the separate viewer realm does not otherwise have.
-    return `(()=>{const __name=(value)=>value;(${installTraceViewerPreferences.toString()})(${JSON.stringify(initial)},${JSON.stringify(typography)});})();`;
+    const args = [JSON.stringify(initial), JSON.stringify(typography)].join(",");
+    const installer = installTraceViewerPreferences.toString();
+    return `(()=>{const __name=(value)=>value;(${installer})(${args});})();`;
 }

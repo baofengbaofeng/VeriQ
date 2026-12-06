@@ -365,8 +365,7 @@ function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout: () =>
             <DropdownMenu.Root
                 open={open}
                 onOpenChange={(next) => {
-                    // A later navigation intent must override all old menu refocusing; only reopening the menu can reset
-                    // it, and a stale callback must not consume the marker.
+                    // Only reopening the menu resets a later navigation intent.
                     if (next) leaving.current = false;
                     setOpen(next);
                 }}
@@ -403,9 +402,7 @@ function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout: () =>
                         }}
                         align={collapsed ? "start" : "center"}
                         onCloseAutoFocus={(event) => {
-                            // An old menu's unmount refocus may arrive after a new menu for the same entry is committed;
-                            // at that point do not pull focus from the new option back to the trigger and close the new
-                            // menu.
+                            // An old unmount must not take focus from a reopened menu.
                             if (
                                 leaving.current ||
                                 !trigger.current?.isConnected ||

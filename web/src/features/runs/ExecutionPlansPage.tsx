@@ -1448,7 +1448,8 @@ function ServiceAccounts({
                                     >
                                         <small className="vq-field-hint">
                                             {tx(
-                                                "服务仅能使用自己拥有或所有者共享到空间的设备。 / Service-owned or explicitly Workspace-shared Runtimes only.",
+                                                "服务仅能使用自己拥有或所有者共享到空间的设备。 / " +
+                                                    "Service-owned or explicitly Workspace-shared Runtimes only.",
                                             )}
                                         </small>
                                         <div className="vq-plan-choices">

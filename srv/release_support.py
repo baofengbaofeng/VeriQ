@@ -114,7 +114,7 @@ def files(root: Path) -> dict[str, Path]:
 def validate_static(root: Path, version: str) -> dict[str, Any]:
     """Formal artifacts must simultaneously satisfy the full inventory, four-field identity, Vite reference closure.
 
-    An explicit HTML allowlist; any byte or path mismatch is rejected, and this check needs no Git, database, or application
+    An explicit HTML allowlist; any byte or path mismatch is rejected. This check needs no Git, database, or application
     runtime dependencies.
 
     The real directory set exactly equals the inventory set, preventing leftover assets from sneaking in. metadata is

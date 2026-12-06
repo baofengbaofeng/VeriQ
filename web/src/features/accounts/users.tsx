@@ -395,7 +395,8 @@ function UserDirectory({ userId }: { userId: string }) {
                                                 description={tx(
                                                     target.disabled
                                                         ? "{{name}} will be able to sign in."
-                                                        : "{{name}} will be signed out and will no longer be able to sign in.",
+                                                        : "{{name}} will be signed out and " +
+                                                              "will no longer be able to sign in.",
                                                     { name: target.displayName },
                                                 )}
                                                 onConfirm={(trigger) =>

@@ -123,7 +123,8 @@ const en = {
     diagnostics: "Diagnostics",
     generationErrors: {
         AI_INCOMPLETE_OUTPUT:
-            "The model returned an incomplete result. Reduce the requested output or check the provider’s output token limit",
+            "The model returned an incomplete result. " +
+            "Reduce the requested output or check the provider’s output token limit",
     },
     demoDiagnostics: {
         DEMO_REVIEW_DIAGNOSTICS: "Local demo for previewing draft review",

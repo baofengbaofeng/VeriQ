@@ -383,7 +383,8 @@ async def test_assertion_kind_upgrade_rolls_back_and_preserves_history(
                 "INSERT INTO veriq_resource_versions "
                 "(id,business_id,resource_id,workspace_id,kind,version_no,draft_revision,"
                 "document_json,sha256,source_hash,receipt_id,published_by) "
-                "VALUES (10203,'version','assertion','workspace','ASSERTION_TEMPLATE',3,6,%s,%s,'frozen','receipt','tester')",
+                "VALUES (10203,'version','assertion','workspace','ASSERTION_TEMPLATE',3,6,"
+                "%s,%s,'frozen','receipt','tester')",
                 (document.decode(), sha256(document).hexdigest()),
             )
 

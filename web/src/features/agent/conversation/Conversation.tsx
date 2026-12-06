@@ -1125,7 +1125,7 @@ function Thread({
                                 historyGesture.current = false;
                         }}
                         onWheel={(event) => {
-                            // An upward wheel gesture can request earlier history; even when current messages do not fill the
+                            // An upward wheel gesture requests history even in a short
                             // screen, paging and automatic scrolling do not trigger this gesture request.
                             historyGesture.current = event.deltaY < 0 && !history.loadEarlier(event.currentTarget);
                         }}

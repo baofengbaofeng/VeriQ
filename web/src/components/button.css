@@ -1,4 +1,4 @@
-/* biome-ignore-all lint/complexity/noImportantStyles: Icon contrast and flat surfaces apply across feature and theme styles. */
+/* biome-ignore-all lint/complexity/noImportantStyles: Keep icon contrast in each theme. */
 :root {
     --vq-icon-foreground: #243149;
     --vq-icon-danger: #9a241c;

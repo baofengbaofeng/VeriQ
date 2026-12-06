@@ -887,7 +887,8 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                                                                         );
                                                                         setToken("");
                                                                         complete(
-                                                                            "Service account disabled; its devices can no longer authenticate.",
+                                                                            "Service account disabled; its devices " +
+                                                                                "can no longer authenticate.",
                                                                         );
                                                                         await accounts.refetch();
                                                                     },
@@ -896,7 +897,8 @@ function ServiceAccounts({ workspace }: { workspace: Workspace }) {
                                                             }}
                                                         >
                                                             {tx(
-                                                                "Devices registered to this account can no longer authenticate after disabling it.",
+                                                                "Devices registered to this account " +
+                                                                    "can no longer authenticate after disabling it.",
                                                             )}
                                                         </ConfirmDialog>
                                                     </>

@@ -222,7 +222,8 @@ def load_published_site(settings: Settings) -> PublishedSite | None:
                 if any(value not in allowed for value in values):
                     raise ValueError("Missing Vite reference")
         # The inventory includes hidden build files for diagnostic verification, but they are not public URLs. HTML
-        # is restricted to the console, bundled Trace Viewer, and cataloged help documents. Raw reports and import evidence
+        # is restricted to the console, bundled Trace Viewer, and cataloged help documents.
+        # Raw reports and import evidence
         # stay within the separate storage
         # boundary of the authenticated artifact API. The runtime allowlist is filtered from the full inventory and does
         # not gain privileges based on MIME, request Accept, or new files on disk. metadata is always projected by a
