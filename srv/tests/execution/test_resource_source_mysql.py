@@ -29,7 +29,11 @@ from srv.execution.models import (
     RunRow,
 )
 from srv.execution.services.candidate_sources_orm import CandidateSources
-from srv.execution.services.revalidation_orm import revalidate_bundle
+from srv.execution.services.revalidation_orm import (
+    RevalidationRequest,
+    ValidatedBundle,
+    revalidate_bundle,
+)
 from srv.persistence.django_orm import orm_alias, run_orm_connection, run_orm_transaction
 from srv.reports.models import ArtifactRow, AttemptUploadRow
 from srv.resources.models import ResourceVersionRow, ValidationReceiptRow
@@ -2025,15 +2029,14 @@ async def test_historical_scheduler_redirect_keeps_only_its_original_lineage(
             bundle = sources.frozen(receipt.compiled_bundle_sha256)
             sibling, _ = revalidate_bundle(
                 sources,
-                db,
-                replacement,
-                source,
-                bundle,
-                receipt,
-                initiator=replacement.initiator_user_id,
-                token_id=None,
-                plan_id=None,
-                after_commit=lambda _: None,
+                RevalidationRequest(
+                    database=db,
+                    initiator=replacement.initiator_user_id,
+                    token_id=None,
+                    plan_id=None,
+                    after_commit=lambda _: None,
+                ),
+                ValidatedBundle(replacement, source, bundle, receipt),
             )
             assert sibling.validation_key != replacement.validation_key
             sibling.required_capabilities = {
