@@ -486,7 +486,9 @@ async def test_mutated_current_table_is_rejected_even_when_already_applied(migra
         await migrate(migrated_settings)
 
 
-async def test_runtime_bootstrap_requires_matching_migration_records(migration_settings, monkeypatch):
+async def test_runtime_bootstrap_requires_matching_migration_records(
+    migration_settings, monkeypatch
+):
     """An empty, partial or inconsistent database never receives a setup secret or an implicit migration."""
     from srv.config.installation import provision_setup_secret
     from srv.operations.models import InstallationRow
@@ -504,6 +506,7 @@ async def test_runtime_bootstrap_requires_matching_migration_records(migration_s
         assert not calls
 
     await refused()
+
     def interrupt_after_initial(_connection):
         raise RuntimeError("interrupted before additive migration")
 
@@ -528,6 +531,8 @@ async def test_runtime_bootstrap_requires_matching_migration_records(migration_s
     await run_orm_connection(alias, restore_head)
     assert await provision_setup_secret(migration_settings, secret, require_migrated=True)
     assert calls == [True]
-    await run_orm_connection(alias, lambda: InstallationRow.objects.using(alias).update(initialized=True))
+    await run_orm_connection(
+        alias, lambda: InstallationRow.objects.using(alias).update(initialized=True)
+    )
     assert not await provision_setup_secret(migration_settings, secret, require_migrated=True)
     assert calls == [True]

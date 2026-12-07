@@ -33,7 +33,9 @@ async def compiler_settings():
 
     Dedicated configuration so the MCP lifecycle can start a local Worker.
     """
-    build = await asyncio.create_subprocess_exec("node", "tests/e2e/browser/support/prepare-editor-agent.mjs")
+    build = await asyncio.create_subprocess_exec(
+        "node", "tests/e2e/browser/support/prepare-editor-agent.mjs"
+    )
     assert await build.wait() == 0
     release = Path(".superpowers/cache/t11/release").resolve()
     test_env = json.loads(Path(os.environ["VERIQ_TEST_ENV_PATH"]).read_text(encoding="utf-8"))

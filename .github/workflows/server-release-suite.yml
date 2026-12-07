@@ -10,8 +10,9 @@ permissions:
 jobs:
     ubuntu-release:
         runs-on: ubuntu-24.04
-        # The normal release independently runs the full Python, Web, Runtime and SDK gates before packaging.
-        timeout-minutes: ${{ inputs.suite == 'release' && 120 || 60 }}
+        # The hosted server run reached 48% of the Python suite before the old one-hour limit.
+        # Packaging repeats the Python gates with coverage, then runs Web, Runtime, SDK and Compose checks.
+        timeout-minutes: ${{ inputs.suite == 'release' && 300 || inputs.suite == 'server' && 180 || 60 }}
         env:
             PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.superpowers/cache/playwright
             VERIQ_SERVER_EVIDENCE: ${{ github.workspace }}/.superpowers/sdd/veriq-1/evidence/t20/server-${{ github.sha }}
@@ -223,7 +224,7 @@ jobs:
                   mkdir -p "$evidence"
                   pnpm --filter @veriq/web build 2>&1 | tee "$evidence/web-build.log"
                   uv run --project srv --frozen --no-sync python -m pytest \
-                    -c srv/pyproject.toml srv/tests --tb=short -q \
+                    -c srv/pyproject.toml srv/tests --tb=short --verbose --durations=20 \
                     --junitxml="$evidence/pytest.xml" 2>&1 | tee "$evidence/pytest.log"
                   python - "$evidence/pytest.xml" <<'PY'
                   import sys

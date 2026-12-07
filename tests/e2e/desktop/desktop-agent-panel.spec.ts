@@ -270,6 +270,8 @@ test("the native agent forms keep the private conversation and draft mounted", a
         ...management.map(({ label }) => label),
     ];
     const tasks = page.getByRole("button", { name: "Background tasks", exact: true });
+    const accountDialog = page.getByRole("dialog", { name: "Create account", exact: true });
+    const accountName = accountDialog.getByRole("textbox", { name: "Service account name", exact: true });
     for (const [index, label] of labels.entries()) {
         const source = page.getByRole("button", { name: label, exact: true });
         const feature = management[index - 6];
@@ -416,8 +418,9 @@ test("the native agent forms keep the private conversation and draft mounted", a
                     break;
             }
             if (feature.kind === "CI_PLAN_TOKENS") {
-                await form.getByRole("textbox", { name: "Service account name" }).fill("Release checks");
                 await form.getByRole("button", { name: "Create account", exact: true }).click();
+                await accountName.fill("Release checks");
+                await accountDialog.getByRole("button", { name: "Create account", exact: true }).click();
                 await expect
                     .poll(() =>
                         page.evaluate(() =>
@@ -435,6 +438,8 @@ test("the native agent forms keep the private conversation and draft mounted", a
                     .getByRole("dialog", { name: "Operation succeeded" })
                     .getByRole("button", { name: "OK" })
                     .click();
+                await expect(accountDialog).toHaveCount(0);
+                await expect(form.getByRole("rowheader", { name: "Release checks", exact: true })).toBeVisible();
             }
         }
         await form.getByRole("button", { name: "Close form" }).click();
@@ -455,10 +460,12 @@ test("the native agent forms keep the private conversation and draft mounted", a
         name: "Manage CI service accounts and plan tokens",
         exact: true,
     });
-    await expect(managementForm.getByRole("textbox", { name: "Service account name" })).toBeVisible();
+    await managementForm.getByRole("button", { name: "Create account", exact: true }).click();
+    await expect(accountName).toBeVisible();
     await page.evaluate(() => {
         Reflect.get(window, "nativeFormWorkspace").id = "55555555-5555-4555-8555-555555555555";
     });
+    await expect(accountDialog).toHaveCount(0);
     await expect(managementForm).toHaveCount(0);
     const reads = await page.evaluate(() =>
         Reflect.get(window, "nativeFormCalls")

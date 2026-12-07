@@ -174,7 +174,8 @@ def test_mysql_real_comments_are_counted_without_hiding_code(repository: Path) -
     Optimizer hints, minus signs, and strings do not increase the explanation count.
     """
     explanation = (
-        "This note records the original fields and execution order checked before and after the frozen migration."
+        "This note records the original fields and execution order checked "
+        "before and after the frozen migration."
     )
     _write(
         repository,

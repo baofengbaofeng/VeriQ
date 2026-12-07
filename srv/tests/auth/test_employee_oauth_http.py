@@ -38,9 +38,7 @@ async def oauth_fixture():
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
     public.update(kid="fixture-one", alg="RS256", use="sig")
-    state = SimpleNamespace(
-        tokens={}, inactive=set(), calls=0, introspection_available=True
-    )
+    state = SimpleNamespace(tokens={}, inactive=set(), calls=0, introspection_available=True)
 
     async def oauth(request):
         """Deliver the real JWKS or verify the introspection identity according to the method.
@@ -51,9 +49,7 @@ async def oauth_fixture():
             return json_response({"keys": [public]})
         if (request.method, request.url.path) != ("POST", "/introspect"):
             return httpx.Response(404)
-        expected = (
-            "Basic " + base64.b64encode(b"veriq-resource:synthetic-only").decode()
-        )
+        expected = "Basic " + base64.b64encode(b"veriq-resource:synthetic-only").decode()
         if request.headers.get("Authorization") != expected:
             return httpx.Response(401)
         if not state.introspection_available:
@@ -61,9 +57,7 @@ async def oauth_fixture():
         state.calls += 1
         token = parse_qs(request.content.decode()).get("token", [""])[0]
         claims = state.tokens.get(token, {})
-        return json_response(
-            {**claims, "active": bool(claims) and token not in state.inactive}
-        )
+        return json_response({**claims, "active": bool(claims) and token not in state.inactive})
 
     def issue(**changes):
         claims = {
@@ -78,9 +72,7 @@ async def oauth_fixture():
             "exp": int(time.time()) + 300,
             **changes,
         }
-        token = jwt.encode(
-            claims, key, algorithm="RS256", headers={"kid": "fixture-one"}
-        )
+        token = jwt.encode(claims, key, algorithm="RS256", headers={"kid": "fixture-one"})
         state.tokens[token] = claims
         return token
 
@@ -140,9 +132,7 @@ async def test_native_oauth_grant_uses_published_django_rows(oauth_deployment, s
     assert denied.json()["code"] == "OAUTH_REAUTHENTICATION_REQUIRED"
 
 
-async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(
-    oauth_deployment, site
-):
+async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(oauth_deployment, site):
     """Verify that OAuth and Cookie read the same account and business resources.
 
     Check the access boundary between employee credentials and device interfaces.
@@ -162,15 +152,11 @@ async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(
         assert created.status_code == 201, created.text
         workspace_id = created.json()["data"]["id"]
         path = f"/api/v1/workspaces/{workspace_id}"
-        assert (await native.get(path)).json()["data"] == (await c.get(path)).json()[
-            "data"
-        ]
+        assert (await native.get(path)).json()["data"] == (await c.get(path)).json()["data"]
         # The native employee uses the same authorized workspace and private temporary table; reads, writes, and
         # cleanup are all performed by the Bearer identity.
         collection = path + "/table-queries"
-        created_table = await native.post(
-            collection, json={"kind": "MESSAGE_TABLE", "rows": []}
-        )
+        created_table = await native.post(collection, json={"kind": "MESSAGE_TABLE", "rows": []})
         assert created_table.status_code == 201, created_table.text
         table = collection + "/" + created_table.json()["data"]["id"]
         page = await native.get(table, params={"revision": 1, "page": 2, "size": 1})
@@ -216,9 +202,7 @@ async def test_cookie_oauth_share_business_reads_writes_and_device_boundary(
         assert session.status_code == 200 and "set-cookie" not in session.headers
 
 
-async def test_local_revoke_preserves_grant_tombstone_and_rejects_refresh(
-    oauth_deployment, site
-):
+async def test_local_revoke_preserves_grant_tombstone_and_rejects_refresh(oauth_deployment, site):
     """After revoking the local session, check that the database still records the revocation marker.
 
     Verify that a reissued upstream grant token cannot restore access.
@@ -228,12 +212,8 @@ async def test_local_revoke_preserves_grant_tombstone_and_rejects_refresh(
     headers = {"Authorization": "Bearer " + token}
     assert (await c.get("/api/v1/account", headers=headers)).status_code == 200
     sessions = (await c.get("/api/v1/account/sessions")).json()["data"]["items"]
-    native_session = next(
-        row["id"] for row in sessions if row.get("browser") == "ELECTRON"
-    )
-    assert (
-        await c.delete(f"/api/v1/account/sessions/{native_session}")
-    ).status_code == 200
+    native_session = next(row["id"] for row in sessions if row.get("browser") == "ELECTRON")
+    assert (await c.delete(f"/api/v1/account/sessions/{native_session}")).status_code == 200
     old = oauth_deployment.tokens[token]
     refreshed = oauth_deployment.issue(
         grant_id=old["grant_id"], auth_time=old["auth_time"], exp=old["exp"] + 1
@@ -241,15 +221,11 @@ async def test_local_revoke_preserves_grant_tombstone_and_rejects_refresh(
     assert (
         await c.get("/api/v1/account", headers={"Authorization": "Bearer " + refreshed})
     ).status_code == 401
-    grant = await GrantRow.objects.using(orm_alias(db.settings)).aget(
-        session_id=native_session
-    )
+    grant = await GrantRow.objects.using(orm_alias(db.settings)).aget(session_id=native_session)
     assert grant.revoked is True
 
 
-async def test_account_revoke_also_blocks_previously_unseen_grants(
-    oauth_deployment, site
-):
+async def test_account_revoke_also_blocks_previously_unseen_grants(oauth_deployment, site):
     """Revoke employee authorization at the account level.
 
     Then request the same protected account endpoint with both an already-used and a previously unseen
@@ -263,9 +239,7 @@ async def test_account_revoke_also_blocks_previously_unseen_grants(
     ).status_code == 200
     assert (await c.post("/api/v1/account/sessions/revoke", json={})).status_code == 200
     for value in [token, unseen]:
-        response = await c.get(
-            "/api/v1/account", headers={"Authorization": "Bearer " + value}
-        )
+        response = await c.get("/api/v1/account", headers={"Authorization": "Bearer " + value})
         assert response.status_code == 401, response.text
 
 
@@ -287,18 +261,18 @@ async def test_upstream_revoke_and_account_disable_do_not_fall_back_to_cookie(
     ).status_code == 401
     assert (await c.get("/api/v1/account")).status_code == 200
     oauth_deployment.inactive.clear()
-    await EmployeeRow.objects.using(orm_alias(db.settings)).filter(
-        business_id=user["id"]
-    ).aupdate(disabled=True)
+    await (
+        EmployeeRow.objects.using(orm_alias(db.settings))
+        .filter(business_id=user["id"])
+        .aupdate(disabled=True)
+    )
     assert (
         await c.get("/api/v1/account", headers={"Authorization": "Bearer " + token})
     ).status_code == 401
     assert (await c.get("/api/v1/account")).status_code == 401
 
 
-async def test_oauth_obeys_current_membership_and_cross_workspace_denial(
-    oauth_deployment, site
-):
+async def test_oauth_obeys_current_membership_and_cross_workspace_denial(oauth_deployment, site):
     """The same ordinary employee reads an authorized space through Cookie and OAuth respectively, denies cross-space.
 
     Over-privileged writes, and a role change takes effect on the original token immediately.
@@ -317,16 +291,10 @@ async def test_oauth_obeys_current_membership_and_cross_workspace_denial(
         ) as native,
     ):
         for transport in [browser, native]:
+            assert (await transport.get(f"/api/v1/workspaces/{allowed}")).status_code == 200
+            assert (await transport.get(f"/api/v1/workspaces/{forbidden}")).status_code == 403
             assert (
-                await transport.get(f"/api/v1/workspaces/{allowed}")
-            ).status_code == 200
-            assert (
-                await transport.get(f"/api/v1/workspaces/{forbidden}")
-            ).status_code == 403
-            assert (
-                await transport.patch(
-                    f"/api/v1/workspaces/{allowed}", json={"name": "Denied"}
-                )
+                await transport.patch(f"/api/v1/workspaces/{allowed}", json={"name": "Denied"})
             ).status_code == 403
         response = await c.put(
             f"/api/v1/workspaces/{allowed}/members/{uid}",
@@ -334,9 +302,7 @@ async def test_oauth_obeys_current_membership_and_cross_workspace_denial(
         )
         assert response.status_code == 200, response.text
         assert (
-            await native.patch(
-                f"/api/v1/workspaces/{allowed}", json={"name": "Allowed"}
-            )
+            await native.patch(f"/api/v1/workspaces/{allowed}", json={"name": "Allowed"})
         ).status_code == 200
 
 
@@ -373,9 +339,7 @@ async def test_revocation_reaches_independent_application_and_database_pool(
                 ) as native,
             ):
                 assert (await native.get("/api/v1/account")).status_code == 200
-                assert (
-                    await c.post("/api/v1/account/sessions/revoke", json={})
-                ).status_code == 200
+                assert (await c.post("/api/v1/account/sessions/revoke", json={})).status_code == 200
                 old = oauth_deployment.tokens[token]
                 refreshed = oauth_deployment.issue(
                     grant_id=old["grant_id"], auth_time=old["auth_time"]
@@ -391,9 +355,7 @@ async def test_revocation_reaches_independent_application_and_database_pool(
             await peer_db.close()
 
 
-async def test_idle_notification_stream_closes_after_upstream_revoke(
-    oauth_deployment, site
-):
+async def test_idle_notification_stream_closes_after_upstream_revoke(oauth_deployment, site):
     """After the first delivery, revoke upstream authorization on a real notification stream.
 
     The connection must close even without new messages, and post-close monitoring must not keep accessing the
@@ -447,9 +409,11 @@ async def test_native_host_and_installation_fixture_reach_real_resource_server(
     """
     c, db = site
     _, user = await authorize(c, oauth_deployment)
-    await EmployeeRow.objects.using(orm_alias(db.settings)).filter(
-        business_id=user["id"]
-    ).aupdate(email="desktop-admin@example.com")
+    await (
+        EmployeeRow.objects.using(orm_alias(db.settings))
+        .filter(business_id=user["id"])
+        .aupdate(email="desktop-admin@example.com")
+    )
     fixture = Path("tests/e2e/desktop/desktop_oauth.py").resolve()
     monkeypatch.syspath_prepend(str(fixture.parent))
     provider = runpy.run_path(str(fixture))["DesktopOAuth"](port=0)

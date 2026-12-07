@@ -26,9 +26,7 @@ async def _workspace(client):
     """
     await setup(client)
     await login(client)
-    response = await client.post(
-        "/api/v1/workspaces", json={"key": "lookup", "name": "Lookup"}
-    )
+    response = await client.post("/api/v1/workspaces", json={"key": "lookup", "name": "Lookup"})
     assert response.status_code == 201
     return response.json()["data"]["id"]
 
@@ -40,9 +38,7 @@ async def test_version_options_direct_page_and_selected_content(site):
     """
     client, db = site
     workspace = await _workspace(client)
-    foreign = await client.post(
-        "/api/v1/workspaces", json={"key": "lookup-other", "name": "Other"}
-    )
+    foreign = await client.post("/api/v1/workspaces", json={"key": "lookup-other", "name": "Other"})
     assert foreign.status_code == 201
     foreign_workspace = foreign.json()["data"]["id"]
     resource_id = str(uuid4())
@@ -108,9 +104,11 @@ async def test_version_options_direct_page_and_selected_content(site):
         },
     }
     for identifier in ids[:4]:
-        await ResourceVersionRow.objects.using(alias).filter(
-            workspace_id=workspace, business_id=identifier
-        ).aupdate(document_json=large)
+        await (
+            ResourceVersionRow.objects.using(alias)
+            .filter(workspace_id=workspace, business_id=identifier)
+            .aupdate(document_json=large)
+        )
 
     base = f"/api/v1/workspaces/{workspace}/resource-version-options"
     response = await client.get(base, params={"page": 3, "size": 10, "kind": "DATASET"})
@@ -124,13 +122,10 @@ async def test_version_options_direct_page_and_selected_content(site):
         headers = await client.get(
             base, params={"resourceId": resource_id, "page": page, "size": 2}
         )
-        assert all(
-            len(item["sha256"]) == 64 for item in headers.json()["data"]["items"]
-        )
+        assert all(len(item["sha256"]) == 64 for item in headers.json()["data"]["items"])
         assert (
             len(headers.content) < 4096
-            and [r["id"] for r in headers.json()["data"]["items"]]
-            == ids[(page - 1) * 2 : page * 2]
+            and [r["id"] for r in headers.json()["data"]["items"]] == ids[(page - 1) * 2 : page * 2]
         )
     for identifier in (ids[0], ids[3]):
         body = await client.get(
@@ -152,15 +147,13 @@ async def test_version_options_direct_page_and_selected_content(site):
     assert crossed.status_code == 404 and crossed.json()["code"] == "VERSION_NOT_FOUND"
     found = (await client.get(base, params={"q": ids[-1]})).json()["data"]
     assert found["total"] == 1 and found["items"][0]["id"] == ids[-1]
-    assert (await client.get(base, params={"kind": "CASE"})).json()["data"][
-        "total"
-    ] == 0
-    await ResourceRow.objects.using(alias).filter(
-        workspace_id=workspace, business_id=resource_id
-    ).aupdate(status="ARCHIVED")
-    assert (await client.get(base, params={"excludeArchived": "true"})).json()["data"][
-        "total"
-    ] == 0
+    assert (await client.get(base, params={"kind": "CASE"})).json()["data"]["total"] == 0
+    await (
+        ResourceRow.objects.using(alias)
+        .filter(workspace_id=workspace, business_id=resource_id)
+        .aupdate(status="ARCHIVED")
+    )
+    assert (await client.get(base, params={"excludeArchived": "true"})).json()["data"]["total"] == 0
     assert (await client.get(base, params={"excludeArchived": "false"})).json()["data"][
         "total"
     ] == 31
@@ -229,12 +222,8 @@ async def test_exact_selector_filters_and_distinct_secret_references(site):
     """
     client, _ = site
     workspace = await _workspace(client)
-    await client.post(
-        "/api/v1/workspaces", json={"key": "lookup_other", "name": "Lookup other"}
-    )
-    found = (await client.get("/api/v1/workspaces", params={"key": "lookup"})).json()[
-        "data"
-    ]
+    await client.post("/api/v1/workspaces", json={"key": "lookup_other", "name": "Lookup other"})
+    found = (await client.get("/api/v1/workspaces", params={"key": "lookup"})).json()["data"]
     assert found["total"] == 1 and found["items"][0]["id"] == workspace
     prefix = f"/api/v1/workspaces/{workspace}"
     for key in ("exact", "exact_other"):
@@ -256,9 +245,7 @@ async def test_exact_selector_filters_and_distinct_secret_references(site):
             },
         )
         assert response.status_code == 201, response.text
-    resources = (
-        await client.get(prefix + "/resources", params={"key": "exact"})
-    ).json()["data"]
+    resources = (await client.get(prefix + "/resources", params={"key": "exact"})).json()["data"]
     assert resources["total"] == 1 and resources["items"][0]["key"] == "exact"
     created = []
     for ref in ("z_secret", "a_secret"):
@@ -279,33 +266,27 @@ async def test_exact_selector_filters_and_distinct_secret_references(site):
             )
         ).status_code == 201
     credentials = prefix + "/credentials"
-    distinct = (
-        await client.get(credentials, params={"distinctRef": "true", "size": 1})
-    ).json()["data"]
+    distinct = (await client.get(credentials, params={"distinctRef": "true", "size": 1})).json()[
+        "data"
+    ]
     assert distinct["total"] == 2 and distinct["totalPages"] == 2
     assert distinct["items"][0]["secretRef"] == "a_secret"
     second = (
-        await client.get(
-            credentials, params={"distinctRef": "true", "page": 2, "size": 1}
-        )
+        await client.get(credentials, params={"distinctRef": "true", "page": 2, "size": 1})
     ).json()["data"]
     assert second["items"][0]["secretRef"] == "z_secret"
-    exact = (await client.get(credentials, params={"versionId": created[0]})).json()[
-        "data"
-    ]
+    exact = (await client.get(credentials, params={"versionId": created[0]})).json()["data"]
     assert exact["total"] == 1 and exact["items"][0]["versionId"] == created[0]
-    assert (await client.get(credentials, params={"secretRef": "a_secret"})).json()[
-        "data"
-    ]["total"] == 2
+    assert (await client.get(credentials, params={"secretRef": "a_secret"})).json()["data"][
+        "total"
+    ] == 2
     assert (await client.get(credentials)).json()["data"]["total"] == 4
     for path, name, value in (
         ("/resources", "key", "exact"),
         ("/credentials", "versionId", created[0]),
         ("/credentials", "distinctRef", "true"),
     ):
-        response = await client.get(
-            prefix + path, params=[(name, value), (name, value)]
-        )
+        response = await client.get(prefix + path, params=[(name, value), (name, value)])
         assert response.status_code == 400, response.text
 
 
@@ -321,11 +302,7 @@ async def test_report_cases_direct_page_and_search_preserve_expiry(site):
     jobs = await queued_browser_jobs(client, db, workspace, 31)
     alias = orm_alias(db.settings)
     run_id = (await JobRow.objects.using(alias).aget(business_id=jobs[0])).run_id
-    cases = (
-        CaseExecutionRow.objects.using(alias)
-        .filter(run_id=run_id)
-        .order_by("business_id")
-    )
+    cases = CaseExecutionRow.objects.using(alias).filter(run_id=run_id).order_by("business_id")
     ids = [case.business_id async for case in cases]
     base = f"/api/v1/workspaces/{workspace}/runs/{run_id}/report/cases"
     head = await client.get(base.removesuffix("/cases") + "/header")
@@ -348,9 +325,7 @@ async def test_report_cases_direct_page_and_search_preserve_expiry(site):
         run.source = "OFFLINE_IMPORT"
         run.save(using=alias, update_fields=["source"])
         bundle = seed_bundle(alias, workspace, run.initiator_user_id)
-        seed_offline_import(
-            alias, bundle, run.initiator_user_id, run_id, str(uuid4()), "c" * 64
-        )
+        seed_offline_import(alias, bundle, run.initiator_user_id, run_id, str(uuid4()), "c" * 64)
 
     await run_orm_transaction(alias, mark_historical, lock_installation=True)
     offline = await client.get(base, params={"page": 3, "size": 10})
@@ -427,9 +402,7 @@ async def test_runtime_status_filter_precedes_count_and_direct_page(site):
 
     await run_orm_transaction(alias, seed_inventory)
     path = f"/api/v1/workspaces/{workspace}/runtimes"
-    response = await client.get(
-        path, params={"excludeStatus": "REVOKED", "page": 3, "size": 2}
-    )
+    response = await client.get(path, params={"excludeStatus": "REVOKED", "page": 3, "size": 2})
     assert response.status_code == 200, response.text
     data = response.json()["data"]
     assert data["total"] == 6 and data["totalPages"] == 3
@@ -471,10 +444,7 @@ async def test_runtime_directory_mutations_preserve_owner_consent_and_revoke(sit
     route = f"/api/v1/workspaces/{workspace}/runtimes/{identifier}"
     trust = {"trustStatus": "MANAGED", "allowCredentialDelivery": False}
     refusal = await client.put(route + "/trust", json=trust)
-    assert (
-        refusal.status_code == 403
-        and refusal.json()["code"] == "OWNER_CONSENT_REQUIRED"
-    )
+    assert refusal.status_code == 403 and refusal.json()["code"] == "OWNER_CONSENT_REQUIRED"
     granted = await client.put(
         route + "/grants",
         json={
@@ -490,10 +460,7 @@ async def test_runtime_directory_mutations_preserve_owner_consent_and_revoke(sit
     delivery = await client.put(
         route + "/credential-delivery", json={"allowCredentialDelivery": True}
     )
-    assert (
-        delivery.status_code == 200
-        and delivery.json()["data"]["allowCredentialDelivery"]
-    )
+    assert delivery.status_code == 200 and delivery.json()["data"]["allowCredentialDelivery"]
     revoked = await client.post(route + "/revoke", json={})
     assert revoked.status_code == 200 and revoked.json()["data"]["status"] == "REVOKED"
     assert not revoked.json()["data"]["allowCredentialDelivery"]
@@ -514,9 +481,7 @@ async def test_native_bundle_metadata_preserves_retention_history(site):
 
     client, db = site
     workspace = await _workspace(client)
-    foreign = await client.post(
-        "/api/v1/workspaces", json={"key": "foreign", "name": "Foreign"}
-    )
+    foreign = await client.post("/api/v1/workspaces", json={"key": "foreign", "name": "Foreign"})
     assert foreign.status_code == 201, foreign.text
     other = foreign.json()["data"]["id"]
     identifier = str(uuid4())
@@ -532,9 +497,11 @@ async def test_native_bundle_metadata_preserves_retention_history(site):
     assert data["manifestSha256"] == bundle.manifest_hash
     listed = await client.get(path, params={"q": "valid"})
     assert listed.status_code == 200 and listed.json()["data"]["items"] == [data]
-    await ArtifactRow.objects.using(alias).filter(
-        workspace_id=workspace, sha256=bundle.archive_hash
-    ).aupdate(expired_at=now(), has_expired_at=True)
+    await (
+        ArtifactRow.objects.using(alias)
+        .filter(workspace_id=workspace, sha256=bundle.archive_hash)
+        .aupdate(expired_at=now(), has_expired_at=True)
+    )
     expired = await client.get(f"{path}/{identifier}")
     assert (expired.status_code, expired.json()["code"]) == (410, "BUNDLE_EXPIRED")
     crossed = await client.get(f"/api/v1/workspaces/{other}/bundles/{identifier}")

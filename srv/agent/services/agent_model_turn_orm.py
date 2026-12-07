@@ -270,9 +270,11 @@ class _Admission:
             sanitize(context, {key}),
             agent_response_schema(),
             config["maxOutputTokens"],
-            model.system + ATTACHMENT_PROMPT
-            if intent.attachments.metadata or self.request.body.get("requirementDocumentId")
-            else model.system,
+            (
+                model.system + ATTACHMENT_PROMPT
+                if intent.attachments.metadata or self.request.body.get("requirementDocumentId")
+                else model.system
+            ),
             intent.attachments.images,
         )
         return _ModelInput(provider, config, key, context, draft)

@@ -16,16 +16,10 @@ from srv.config.settings import Settings
 def test_development_database_is_rejected_before_connection(tmp_path, host):
     profile = tmp_path / ".local/share/veriq-dev/veriq.json"
     profile.parent.mkdir(parents=True)
-    profile.write_text(
-        json.dumps({"database_url": "mysql://dev:secret@localhost/veriq_test"})
-    )
+    profile.write_text(json.dumps({"database_url": "mysql://dev:secret@localhost/veriq_test"}))
     address = f"[{host}]" if ":" in host else host
-    with pytest.raises(
-        RuntimeError, match="matches the local development database"
-    ) as error:
-        assert_isolated_database(
-            f"mysql://other:hidden@{address}:3306/veriq_test", home=tmp_path
-        )
+    with pytest.raises(RuntimeError, match="matches the local development database") as error:
+        assert_isolated_database(f"mysql://other:hidden@{address}:3306/veriq_test", home=tmp_path)
     assert "secret" not in str(error.value)
     assert "hidden" not in str(error.value)
     assert_isolated_database("mysql://test@127.0.0.1:13316/veriq_test", home=tmp_path)

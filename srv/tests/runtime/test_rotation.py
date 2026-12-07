@@ -56,8 +56,10 @@ async def test_rotation_recovery_rejects_expired_successor_revoked_owner_and_sam
     assert (await c.post(path, json=body, headers=headers)).status_code == 400
     body["replacementToken"] = secrets.token_urlsafe(32)
     assert (await c.post(path, json=body, headers=headers)).status_code == 200
-    await RuntimeTokenRow.objects.using(orm_alias(db.settings)).filter(revoked=False).aupdate(
-        expires_at=Now() - timedelta(seconds=1)
+    await (
+        RuntimeTokenRow.objects.using(orm_alias(db.settings))
+        .filter(revoked=False)
+        .aupdate(expires_at=Now() - timedelta(seconds=1))
     )
     assert (await c.post(path, json=body, headers=headers)).status_code == 401
     credential = await enroll(c, ws)
@@ -82,8 +84,10 @@ async def test_exact_recovery_rechecks_current_owner_after_successor_was_issued(
     assert (await c.post(path, json=body, headers=headers)).status_code == 200
     alias = orm_alias(db.settings)
     runtime = await RuntimeRow.objects.using(alias).aget(business_id=credential["runnerId"])
-    await EmployeeRow.objects.using(alias).filter(business_id=runtime.owner_user_id).aupdate(
-        disabled=True
+    await (
+        EmployeeRow.objects.using(alias)
+        .filter(business_id=runtime.owner_user_id)
+        .aupdate(disabled=True)
     )
     assert (await c.post(path, json=body, headers=headers)).status_code == 401
     assert (

@@ -25,8 +25,12 @@ class EvidenceConnectionRow(AttributedRow):
         max_length=45, null=True
     )
     key_id: models.CharField[str | None, str | None] = models.CharField(max_length=100, null=True)
-    nonce: models.BinaryField = models.BinaryField(null=True)
-    ciphertext: models.BinaryField = models.BinaryField(null=True)
+    nonce: models.BinaryField[bytes | None, bytes | memoryview | None] = models.BinaryField(
+        null=True
+    )
+    ciphertext: models.BinaryField[bytes | None, bytes | memoryview | None] = models.BinaryField(
+        null=True
+    )
     deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
     created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
     updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
@@ -85,20 +89,28 @@ class RunSystemLogRow(AttributedRow):
 class ManualExecutionRow(AttributedRow):
     """An assigned manual scenario with frozen instructions and an optimistic revision."""
 
-    business_id = models.CharField(max_length=45, unique=True)
-    workspace_id = models.CharField(max_length=45)
-    assignee_id = models.CharField(max_length=45)
-    title = models.CharField(max_length=200)
-    case_version_id = models.CharField(max_length=45, null=True)
-    document_id = models.CharField(max_length=45, null=True)
-    retest_of_id = models.CharField(max_length=45, null=True)
+    business_id: models.CharField[str, str] = models.CharField(max_length=45, unique=True)
+    workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
+    assignee_id: models.CharField[str, str] = models.CharField(max_length=45)
+    title: models.CharField[str, str] = models.CharField(max_length=200)
+    case_version_id: models.CharField[str | None, str | None] = models.CharField(
+        max_length=45, null=True
+    )
+    document_id: models.CharField[str | None, str | None] = models.CharField(
+        max_length=45, null=True
+    )
+    retest_of_id: models.CharField[str | None, str | None] = models.CharField(
+        max_length=45, null=True
+    )
     steps_json = models.JSONField()
-    state = models.CharField(max_length=16)
-    revision = models.PositiveIntegerField()
-    request_hash = models.CharField(max_length=100)
-    completed_at = models.DateTimeField(null=True)
-    created_at = models.DateTimeField()
-    deleted = models.BooleanField(default=False)
+    state: models.CharField[str, str] = models.CharField(max_length=16)
+    revision: models.PositiveIntegerField[int, int] = models.PositiveIntegerField()
+    request_hash: models.CharField[str, str] = models.CharField(max_length=100)
+    completed_at: models.DateTimeField[datetime | None, datetime | None] = models.DateTimeField(
+        null=True
+    )
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
+    deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Use the installed manual scenario table with scoped physical references."""
@@ -109,12 +121,12 @@ class ManualExecutionRow(AttributedRow):
 class ManualStepResultRow(AttributedRow):
     """One observation for a numbered manual execution step."""
 
-    workspace_id = models.CharField(max_length=45)
-    execution_id = models.CharField(max_length=45)
-    step_number = models.PositiveSmallIntegerField()
-    outcome = models.CharField(max_length=16)
-    observation = models.TextField()
-    deleted = models.BooleanField(default=False)
+    workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
+    execution_id: models.CharField[str, str] = models.CharField(max_length=45)
+    step_number: models.PositiveSmallIntegerField[int, int] = models.PositiveSmallIntegerField()
+    outcome: models.CharField[str, str] = models.CharField(max_length=16)
+    observation: models.TextField[str, str] = models.TextField()
+    deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Bind observations to the original scoped manual assignment."""
@@ -125,20 +137,28 @@ class ManualStepResultRow(AttributedRow):
 class TestDefectRow(AttributedRow):
     """Capture a verified failure source and any later retest separately."""
 
-    business_id = models.CharField(max_length=45, unique=True)
-    workspace_id = models.CharField(max_length=45)
-    manual_execution_id = models.CharField(max_length=45, null=True)
-    case_execution_id = models.CharField(max_length=45, null=True)
-    retest_execution_id = models.CharField(max_length=45, null=True)
-    retest_case_execution_id = models.CharField(max_length=45, null=True)
-    title = models.CharField(max_length=200)
-    description = models.TextField()
-    issue_key = models.CharField(max_length=100)
-    state = models.CharField(max_length=16)
-    revision = models.PositiveIntegerField()
-    request_hash = models.CharField(max_length=100)
-    created_at = models.DateTimeField()
-    deleted = models.BooleanField(default=False)
+    business_id: models.CharField[str, str] = models.CharField(max_length=45, unique=True)
+    workspace_id: models.CharField[str, str] = models.CharField(max_length=45)
+    manual_execution_id: models.CharField[str | None, str | None] = models.CharField(
+        max_length=45, null=True
+    )
+    case_execution_id: models.CharField[str | None, str | None] = models.CharField(
+        max_length=45, null=True
+    )
+    retest_execution_id: models.CharField[str | None, str | None] = models.CharField(
+        max_length=45, null=True
+    )
+    retest_case_execution_id: models.CharField[str | None, str | None] = models.CharField(
+        max_length=45, null=True
+    )
+    title: models.CharField[str, str] = models.CharField(max_length=200)
+    description: models.TextField[str, str] = models.TextField()
+    issue_key: models.CharField[str, str] = models.CharField(max_length=100)
+    state: models.CharField[str, str] = models.CharField(max_length=16)
+    revision: models.PositiveIntegerField[int, int] = models.PositiveIntegerField()
+    request_hash: models.CharField[str, str] = models.CharField(max_length=100)
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField()
+    deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
 
     class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
         """Preserve source and retest pointers scoped by physical foreign keys."""

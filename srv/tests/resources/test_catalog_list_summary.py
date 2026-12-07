@@ -217,12 +217,14 @@ async def test_catalog_summaries_are_saved_scoped_distinct_and_paginated(site):
     document["document"]["elements"].append({"key": "extra"})
     await run_orm_transaction(
         alias,
-        lambda: ResourceDraftRow.objects.using(alias)
-        .filter(resource_id=catalog)
-        .update(
-            document_json=document,
-            last_editor_user_id=owner,
-            updated_at=saved_at + timedelta(minutes=1),
+        lambda: (
+            ResourceDraftRow.objects.using(alias)
+            .filter(resource_id=catalog)
+            .update(
+                document_json=document,
+                last_editor_user_id=owner,
+                updated_at=saved_at + timedelta(minutes=1),
+            )
         ),
         lock_installation=True,
     )

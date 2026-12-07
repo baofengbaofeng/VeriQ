@@ -13,7 +13,6 @@ from fake_upstream import json_response, listen_upstream
 from srv.config.settings import Settings, load_settings
 from srv.quality.system_log_sources import SystemLogEvent, SystemLogSourceError, fetch_system_logs
 
-
 RUN = "11111111-1111-4111-8111-111111111111"
 OTHER_RUN = "22222222-2222-4222-8222-222222222222"
 START = datetime(2026, 12, 4, 10, tzinfo=UTC)
@@ -264,32 +263,42 @@ async def test_mixed_timestamp_fields_select_the_latest_250_before_projection(ol
             assert clauses["must_not"] == [{"exists": {"field": "@timestamp"}}]
             matches = [doc for doc in matches if "@timestamp" not in doc]
         matches.sort(key=lambda doc: tuple(doc.get(field, "") for field in fields), reverse=True)
-        return json_response({"hits": {"hits": [{"_source": doc} for doc in matches[:body["size"]]]}})
+        return json_response(
+            {"hits": {"hits": [{"_source": doc} for doc in matches[: body["size"]]]}}
+        )
 
     async with listen_upstream(upstream) as origin:
         cfg = settings(
-            {"elk": {"kind": "ELK", "address": origin + "/mixed/_search"}}, environment="development"
+            {"elk": {"kind": "ELK", "address": origin + "/mixed/_search"}},
+            environment="development",
         )
         events = await fetch_system_logs(cfg, "elk", RUN, START, END)
     assert [int(event.message) for event in events] == list(range(10, 260))
 
 
 @pytest.mark.parametrize("failure", ["combined_size", "failed_shard"])
-async def test_elk_discards_first_branch_when_the_second_exceeds_the_shared_budget_or_fails(failure):
+async def test_elk_discards_first_branch_when_the_second_exceeds_the_shared_budget_or_fails(
+    failure,
+):
     """Each response fits individually. A failed second branch invalidates the entire source."""
     count = 0
 
     async def upstream(request):
         nonlocal count
         count += 1
-        data = {"hits": {"hits": [{"_source": {**row("first"), "@timestamp": "2026-12-04T10:01:00Z"}}]}}
+        data = {
+            "hits": {"hits": [{"_source": {**row("first"), "@timestamp": "2026-12-04T10:01:00Z"}}]}
+        }
         if count == 2 and failure == "failed_shard":
             data["_shards"] = {"failed": 1}
         padding = b" " * (1024 * 1024) if failure == "combined_size" else b""
         return httpx.Response(200, content=json.dumps(data).encode() + padding)
 
     async with listen_upstream(upstream) as origin:
-        config = settings({"elk": {"kind": "ELK", "address": origin + "/mixed/_search"}}, environment="development")
+        config = settings(
+            {"elk": {"kind": "ELK", "address": origin + "/mixed/_search"}},
+            environment="development",
+        )
         with pytest.raises(SystemLogSourceError, match="SYSTEM_LOG_SOURCE_UNAVAILABLE"):
             await fetch_system_logs(config, "elk", RUN, START, END)
     assert count == 2

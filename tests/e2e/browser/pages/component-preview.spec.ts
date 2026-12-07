@@ -7,8 +7,103 @@ test.beforeEach(async ({ page }) => {
     });
 });
 
-test("the source editor preview edits and compares JSON in 12px monospace", async ({ page }) => {
+test("the component index uses nested keyboard tabs and stable numbered links", async ({ page }) => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto("/component-preview");
+    const nav = page.getByRole("navigation", { name: "Preview sections" });
+    const links = nav.getByRole("link");
+    await expect(links).toHaveCount(7);
+    const symbols = await links.locator("use").evaluateAll((icons) => icons.map((icon) => icon.getAttribute("href")));
+    expect(new Set(symbols).size).toBe(7);
+    const header = page.getByRole("banner");
+    await expect(header.getByRole("button", { name: "English", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(header.getByRole("button", { name: "中文", exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expect(header.locator('button use[href$="#locale-zh"]')).toBeVisible();
+    await expect(header.locator('button use[href$="#locale-en"]')).toBeVisible();
+
+    const primary = page.getByRole("tablist", { name: "Component categories" });
+    await expect(primary.getByRole("tab")).toHaveText(["Dialogs", "Confirmation", "Drawers", "Tables"]);
+    const dialogs = primary.getByRole("tab", { name: "Dialogs", exact: true });
+    await expect(dialogs).toHaveCSS("border-bottom-width", "2px");
+    await dialogs.focus();
+    await dialogs.press("ArrowRight");
+    const confirmation = primary.getByRole("tab", { name: "Confirmation", exact: true });
+    await expect(confirmation).toBeFocused();
+    await expect(dialogs).toHaveAttribute("aria-selected", "true");
+    await confirmation.press("Enter");
+    await expect(page.getByRole("button", { name: "Remove example", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Form dialog", exact: true })).toBeHidden();
+
+    await primary.getByRole("tab", { name: "Tables", exact: true }).click();
+    const secondary = page.getByRole("tablist", { name: "Table types" });
+    await expect(secondary).toHaveAttribute("aria-orientation", "vertical");
+    await expect(secondary.getByRole("tab")).toHaveText(["Simple table", "Details table", "Searchable table"]);
+    const simple = secondary.getByRole("tab", { name: "Simple table", exact: true });
+    await expect(simple).toHaveAttribute("aria-selected", "true");
+    await simple.focus();
+    await simple.press("ArrowDown");
+    const details = secondary.getByRole("tab", { name: "Details table", exact: true });
+    await expect(details).toBeFocused();
+    await details.press("Space");
+    const numbered = page.getByRole("link", { name: "VQ-C007", exact: true });
+    await expect(numbered).toHaveAttribute("href", /#VQ-C007$/u);
+    await numbered.click();
+    await expect(page.getByText("Copied", { exact: true })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("VQ-C007");
+    await page.reload();
+    await expect(details).toHaveAttribute("aria-selected", "true");
+    await header.getByRole("button", { name: "中文", exact: true }).click();
+    await expect(numbered).toBeVisible();
+    await expect(page.getByRole("tab", { name: "详情表格", exact: true })).toHaveAttribute("aria-selected", "true");
+});
+
+test("every preview example has its own direct numbered link", async ({ page }) => {
+    const numbers = Array.from({ length: 18 }, (_, index) => `VQ-C${String(index + 1).padStart(3, "0")}`);
+    for (const number of numbers) {
+        await page.goto(`/component-preview#${number}`);
+        const link = page.getByRole("link", { name: number, exact: true });
+        await expect(link).toBeVisible();
+        await expect(link).toHaveAttribute("href", `/component-preview#${number}`);
+    }
+    await expect(page.locator(".vq-preview-component-id")).toHaveCount(numbers.length);
+    await page.goBack();
+    await expect(page.getByRole("link", { name: "VQ-C017", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Source editor", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+});
+
+test("the preview help drawer and guide index explain tabs and numbered links in both languages", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C008");
+    for (const { language, theme, help, viewAll, close } of [
+        { language: "en", theme: "light", help: "Help", viewAll: "View all guides", close: "Close" },
+        { language: "zh", theme: "dark", help: "帮助", viewAll: "查看全部指南", close: "关闭" },
+    ]) {
+        if (language === "zh") {
+            await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+            await page.getByRole("button", { name: "中文", exact: true }).click();
+        }
+        await page.getByRole("button", { name: help, exact: true }).click();
+        const drawer = page.getByRole("dialog");
+        const frame = drawer.frameLocator("iframe");
+        await expect(frame.locator("html")).toHaveAttribute("lang", language === "zh" ? "zh-CN" : "en");
+        await expect(frame.locator("html")).toHaveAttribute("data-theme", theme);
+        const guidance = language === "zh" ? "请使用 VQ-C008 可搜索的表格" : "Use VQ-C008 for the searchable table";
+        await expect(frame.getByText(guidance, { exact: true })).toBeVisible();
+        const popup = page.waitForEvent("popup");
+        await drawer.getByRole("link", { name: viewAll, exact: true }).click();
+        const index = await popup;
+        await expect(index.frameLocator("#guide-frame").getByText(guidance, { exact: true })).toBeVisible();
+        await expect(index.frameLocator("#guide-frame").locator("html")).toHaveCSS("color-scheme", theme);
+        await index.close();
+        await drawer.getByRole("button", { name: close, exact: true }).click();
+        await expect(page.getByRole("link", { name: "VQ-C008", exact: true })).toBeVisible();
+    }
+});
+
+test("the source editor preview edits and compares JSON in 12px monospace", async ({ page }) => {
+    await page.goto("/component-preview#source-editor");
     const region = page.getByRole("region", { name: "Source editor", exact: true });
     const editor = region.getByRole("textbox", { name: "JSON source", exact: true });
     const lines = region.locator(".monaco-editor .view-lines");
@@ -17,8 +112,8 @@ test("the source editor preview edits and compares JSON in 12px monospace", asyn
     await editor.press("ControlOrMeta+a");
     await page.keyboard.insertText('{"name":"Updated example"}');
     await expect(lines).toContainText("Updated example");
-    await region.getByRole("button", { name: "Compare changes", exact: true }).click();
-    const diff = region.locator(".monaco-diff-editor");
+    await page.getByRole("tab", { name: "Compare changes", exact: true }).click();
+    const diff = page.getByRole("region", { name: "Compare changes", exact: true }).locator(".monaco-diff-editor");
     await expect(diff).toBeVisible();
     await expect(diff).toContainText("Updated example");
     const diffLines = diff.locator(".view-lines").last();
@@ -27,7 +122,7 @@ test("the source editor preview edits and compares JSON in 12px monospace", asyn
 });
 
 test("preview text, controls, and portaled dialogs use the same typography", async ({ page }) => {
-    await page.goto("/component-preview");
+    await page.goto("/component-preview#searchable-table");
     const reference = await page.locator("body").evaluate((body) => getComputedStyle(body).fontFamily);
     const combobox = page.getByRole("combobox", { name: "Open example choices" });
     const sidebarLink = page.getByRole("navigation", { name: "Preview sections" }).getByRole("link").first();
@@ -36,24 +131,33 @@ test("preview text, controls, and portaled dialogs use the same typography", asy
     for (const sample of [
         page.getByRole("heading", { level: 1 }),
         page.getByRole("columnheader", { name: "Status" }).first(),
-        combobox,
+        page.getByRole("searchbox", { name: "Search examples" }),
     ]) {
         await expect(sample).toHaveCSS("font-size", "12px");
         await expect(sample).toHaveCSS("font-family", reference);
     }
-    const select = page.getByRole("combobox", { name: "Select status" });
     const search = page.getByRole("searchbox", { name: "Search examples" });
-    for (const control of [select, combobox.locator(".."), search.locator("..")]) {
+    await expect(search.locator("..")).toHaveCSS("height", "36px");
+    await expect(search.locator("..")).toHaveCSS("padding-left", "5px");
+    await expect(search.locator("..")).toHaveCSS("padding-right", "5px");
+    await page.getByRole("link", { name: "Form controls", exact: true }).click();
+    await expect(combobox).toHaveCSS("font-size", "12px");
+    await expect(combobox).toHaveCSS("font-family", reference);
+    const select = page.getByRole("combobox", { name: "Select status" });
+    for (const control of [select, combobox.locator("..")]) {
         await expect(control).toHaveCSS("height", "36px");
         await expect(control).toHaveCSS("padding-left", "5px");
         await expect(control).toHaveCSS("padding-right", "5px");
     }
+    await page.getByRole("link", { name: "Tables", exact: true }).click();
+    await page.getByRole("tab", { name: "Details table", exact: true }).click();
     const info = page.getByRole("table", { name: "Details table", exact: true });
     const label = info.getByRole("rowheader").first();
     await expect(label).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await label.hover();
     await expect(label).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(info.getByRole("cell").first()).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await page.getByRole("tab", { name: "Confirmation", exact: true }).click();
     await page.getByRole("button", { name: "Remove example", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Remove example", exact: true });
     await expect(dialog.getByRole("heading")).toHaveCSS("font-size", "12px");
@@ -94,8 +198,11 @@ test("the standalone preview switches language and theme at the supported minimu
     await tables.click();
     await expect(page).toHaveURL(/#tables$/);
     await expect(tables).toHaveAttribute("aria-current", "location");
-    await expect(page.getByRole("heading", { name: "Tables", exact: true })).toBeInViewport();
+    await expect(page.getByRole("tab", { name: "Tables", exact: true })).toBeInViewport();
+    await expect(page.getByRole("tab", { name: "Tables", exact: true })).toHaveAttribute("aria-selected", "true");
     await page.setViewportSize({ width: 1280, height: 800 });
+    await nav.getByRole("link", { name: "Buttons", exact: true }).click();
+    await page.getByRole("tab", { name: "Icon action", exact: true }).click();
     const icon = page.getByRole("button", { name: "Icon action", exact: true });
     const themeToggle = header.getByRole("button", { name: /^(Dark mode|Light mode)$/ });
     await expect(icon).toHaveCSS("border-top-width", "0px");
@@ -103,26 +210,29 @@ test("the standalone preview switches language and theme at the supported minimu
     await expect(themeToggle).toHaveCSS("border-top-width", "0px");
     await expect(themeToggle).toHaveCSS("box-shadow", "none");
     await expect(icon).toHaveCSS("color", "rgb(36, 49, 73)");
-    const disabled = page.getByRole("button", { name: "Disabled button", exact: true });
-    await expect(disabled).toBeDisabled();
-    await expect(disabled).toHaveCSS("cursor", "default");
     await themeToggle.click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(icon).toHaveCSS("border-top-width", "0px");
     await expect(icon).toHaveCSS("box-shadow", "none");
     await expect(themeToggle).toHaveCSS("box-shadow", "none");
     await expect(icon).toHaveCSS("color", "rgb(227, 235, 255)");
-    const simple = page.getByRole("table", { name: "Simple table", exact: true });
-    await page.getByRole("button", { name: "Show empty results", exact: true }).click();
-    const stateColor = await simple.getByRole("status").evaluate((status) => getComputedStyle(status).color);
-    await page.getByRole("button", { name: "Show loading state", exact: true }).click();
-    await expect(simple.getByRole("status")).toHaveText("Loading…");
-    await expect(simple.getByRole("status")).toHaveCSS("color", stateColor);
-    await page.getByRole("button", { name: "English", exact: true }).click();
-    await page.getByRole("menuitemradio", { name: "中文", exact: true }).click();
+    await page.getByRole("tab", { name: "Buttons", exact: true }).click();
+    const disabled = page.getByRole("button", { name: "Disabled button", exact: true });
+    await expect(disabled).toBeDisabled();
+    await expect(disabled).toHaveCSS("cursor", "default");
+    await tables.click();
+    const stateColor = await page
+        .getByRole("table", { name: "Empty state", exact: true })
+        .getByRole("status")
+        .evaluate((status) => getComputedStyle(status).color);
+    const loading = page.getByRole("table", { name: "Loading state", exact: true }).getByRole("status");
+    await expect(loading).toHaveText("Loading…");
+    await expect(loading).toHaveCSS("color", stateColor);
+    await header.getByRole("button", { name: "中文", exact: true }).click();
     await expect(page.getByRole("heading", { name: "组件预览", level: 1 })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "表格", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "表格", exact: true })).toHaveAttribute("aria-selected", "true");
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+    await page.getByRole("tab", { name: "弹窗", exact: true }).click();
     await page.getByRole("button", { name: "失败提示", exact: true }).click();
     const failure = page.getByRole("dialog", { name: "操作失败", exact: true });
     await expect(failure.locator(".vq-operation-message")).toHaveText("请填写样例名称后重试");
@@ -166,12 +276,14 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await expectDescriptionAlignment(failure);
     await failure.getByRole("button", { name: "OK" }).click();
 
+    await page.getByRole("tab", { name: "Confirmation", exact: true }).click();
     await page.getByRole("button", { name: "Remove example", exact: true }).click();
     const confirmation = page.getByRole("dialog", { name: "Remove example", exact: true });
     await expectDescriptionAlignment(confirmation);
     await confirmation.getByRole("button", { name: "Confirm", exact: true }).click();
     await expect(page.getByText("Example removed", { exact: true })).toBeVisible();
 
+    await page.getByRole("tab", { name: "Dialogs", exact: true }).click();
     const action = page.getByRole("button", { name: "Action dialog", exact: true });
     await action.click();
     const actionDialog = page.getByRole("dialog", { name: "Action dialog" });
@@ -193,6 +305,7 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await expect(form).toBeHidden();
     await expect(page.getByText("Saved name: Preview draft", { exact: true })).toBeVisible();
 
+    await page.getByRole("tab", { name: "Drawers", exact: true }).click();
     const opener = page.getByRole("button", { name: "Open drawer", exact: true });
     await opener.click();
     const drawer = page.getByRole("dialog", { name: "Drawer preview", exact: true });
@@ -208,6 +321,17 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await expect(draft).toHaveValue("Preserve this note\nIncluding the second line");
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
+    await page.getByRole("tab", { name: "Dialogs", exact: true }).click();
+    await page.getByRole("tab", { name: "Drawers", exact: true }).click();
+    await opener.click();
+    await expect(draft).toHaveValue("Preserve this note\nIncluding the second line");
+    await page.goBack();
+    await expect(drawer).toBeHidden();
+    await expect(action).toBeVisible();
+    await page.goForward();
+    await expect(drawer).toBeHidden();
+    await opener.click();
+    await expect(draft).toHaveValue("Preserve this note\nIncluding the second line");
 });
 
 for (const theme of ["light", "dark"]) {
@@ -215,7 +339,7 @@ for (const theme of ["light", "dark"]) {
         page,
     }) => {
         await page.setViewportSize({ width: 1280, height: 800 });
-        await page.goto("/component-preview");
+        await page.goto("/component-preview#drawers");
         if (theme === "dark") await page.getByRole("button", { name: "Dark mode", exact: true }).click();
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         await page.getByRole("button", { name: "Open drawer", exact: true }).click();
@@ -260,17 +384,18 @@ for (const theme of ["light", "dark"]) {
 
 test("the preview table pages, searches, filters and exports server-backed sample rows", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/component-preview");
-    const simple = page.getByRole("table", { name: "Simple table", exact: true });
-    await page.getByRole("button", { name: "Show loading state", exact: true }).click();
-    await expect(simple.getByRole("status")).toContainText("Loading");
-    const loadingColor = await simple.getByRole("status").evaluate((status) => getComputedStyle(status).color);
-    await expect(simple.getByRole("columnheader", { name: "ID" })).toBeVisible();
-    await page.getByRole("button", { name: "Show empty results", exact: true }).click();
-    await expect(simple.getByRole("status")).toHaveText("No examples yet");
-    await expect(simple.getByRole("status")).toHaveCSS("color", loadingColor);
-    await page.getByRole("button", { name: "Show rows", exact: true }).click();
-    await expect(simple.getByRole("row")).toHaveCount(4);
+    await page.goto("/component-preview#tables");
+    const tables = page.getByRole("tabpanel", { name: "Simple table", exact: true });
+    const loading = tables.getByRole("table", { name: "Loading state", exact: true });
+    const empty = tables.getByRole("table", { name: "Empty state", exact: true });
+    await expect(loading.getByRole("status")).toContainText("Loading");
+    const loadingColor = await loading.getByRole("status").evaluate((status) => getComputedStyle(status).color);
+    await expect(loading.getByRole("columnheader", { name: "ID" })).toBeVisible();
+    await expect(empty.getByRole("status")).toHaveText("No examples yet");
+    await expect(empty.getByRole("status")).toHaveCSS("color", loadingColor);
+    await expect(tables.getByRole("table", { name: "With rows", exact: true }).getByRole("row")).toHaveCount(4);
+    await expect(tables.getByRole("button")).toHaveCount(0);
+    await page.getByRole("tab", { name: "Searchable table", exact: true }).click();
 
     const area = page.getByRole("region", { name: "Searchable table", exact: true });
     const table = area.getByRole("table");
@@ -326,13 +451,15 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     const download = page.waitForEvent("download");
     await area.getByRole("button", { name: "Download", exact: true }).click();
     expect((await download).suggestedFilename()).toMatch(/\.csv$/u);
+    await page.getByRole("link", { name: "Buttons", exact: true }).click();
+    await page.getByRole("tab", { name: "Icon action", exact: true }).click();
     await page.getByRole("button", { name: "Icon action", exact: true }).click();
     await expect(page.getByText("Last action: Icon action", { exact: true })).toBeVisible();
 });
 
 test("table actions show the row background until individually hovered in both themes", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/component-preview");
+    await page.goto("/component-preview#searchable-table");
     const area = page.getByRole("region", { name: "Searchable table", exact: true });
     const row = area.getByRole("row").filter({ hasText: "DEMO-01" });
     const rowLabel = row.getByRole("cell", { name: "DEMO-01", exact: true });
@@ -382,11 +509,12 @@ test("sample queries stay read-only and form controls can be operated", async ({
         ),
     ).toBe(true);
 
-    await page.goto("/component-preview");
+    await page.goto("/component-preview#controls");
     const combo = page.getByRole("combobox", { name: "Open example choices", exact: true });
     await combo.fill("DEMO-08");
     await page.getByRole("option", { name: "Synchronization 08", exact: true }).click();
     await expect(page.getByText("Selected example: DEMO-08", { exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: "Tabs", exact: true }).click();
     const overview = page.getByRole("tab", { name: "Overview", exact: true });
     await overview.focus();
     await overview.press("ArrowRight");
@@ -397,18 +525,23 @@ test("sample queries stay read-only and form controls can be operated", async ({
 });
 
 test("shared status, row actions and paged choices work across preview preferences", async ({ page }) => {
-    await page.goto("/component-preview");
+    await page.goto("/component-preview#status-labels");
     const status = page.getByRole("region", { name: "Status labels", exact: true });
     await expect(status.getByText("Ready", { exact: true })).toHaveAttribute("data-tone", "success");
     await expect(status.getByText("Active", { exact: true })).toHaveAttribute("data-tone", "accent");
     await status.getByRole("button", { name: "Change status", exact: true }).click();
     await expect(status.getByText("Paused", { exact: true })).toHaveAttribute("data-tone", "warning");
 
+    await page.getByRole("link", { name: "Tables", exact: true }).click();
+    await page.getByRole("tab", { name: "Searchable table", exact: true }).click();
     const area = page.getByRole("region", { name: "Searchable table", exact: true });
     const row = area.getByRole("row").filter({ hasText: "DEMO-01" });
-    await row.getByRole("link", { name: "Open example DEMO-01", exact: true }).click();
+    await row.getByRole("link", { name: "Open example DEMO-01", exact: true }).press("Enter");
     await expect(page).toHaveURL(/#status-labels$/u);
+    await expect(page.getByRole("tabpanel", { name: "Status labels", exact: true })).toBeFocused();
+    await expect(status.getByText("Paused", { exact: true })).toHaveAttribute("data-tone", "warning");
 
+    await page.getByRole("link", { name: "Form controls", exact: true }).click();
     const combo = page.getByRole("combobox", { name: "Open example choices", exact: true });
     await combo.click();
     await page.getByRole("button", { name: "Load more", exact: true }).click();
@@ -423,13 +556,15 @@ test("shared status, row actions and paged choices work across preview preferenc
     await expect(combo).toHaveValue("Notification delivery 06");
 
     await page.getByRole("button", { name: "Dark mode", exact: true }).click();
-    await page.getByRole("button", { name: "English", exact: true }).click();
-    await page.getByRole("menuitemradio", { name: "中文", exact: true }).click();
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "打开样例选项", exact: true })).toHaveValue("消息投递 06");
+    await page.getByRole("link", { name: "状态标签", exact: true }).click();
     await expect(page.getByRole("region", { name: "状态标签", exact: true }).getByText("暂停")).toHaveCSS(
         "background-color",
         "rgb(66, 51, 25)",
     );
-    await expect(page.getByRole("combobox", { name: "打开样例选项", exact: true })).toHaveValue("消息投递 06");
+    await page.getByRole("link", { name: "表格", exact: true }).click();
+    await page.getByRole("tab", { name: "可搜索的表格", exact: true }).click();
     await page.setViewportSize({ width: 1280, height: 800 });
     const localizedRow = page
         .getByRole("region", { name: "可搜索的表格", exact: true })

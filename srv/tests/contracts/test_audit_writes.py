@@ -15,9 +15,7 @@ from srv.workspaces.models import WorkspaceRow
 site = runpy.run_path(str(Path(__file__).parents[1] / "auth" / "conftest.py"))["site"]
 
 
-async def test_workspace_preserves_creation_actor_and_rolls_back_failed_update(
-    site, monkeypatch
-):
+async def test_workspace_preserves_creation_actor_and_rolls_back_failed_update(site, monkeypatch):
     """Use two real employee sessions to verify that creation audit data is not overwritten by later writes.
 
     Forged request headers have no effect, and original values survive a database transaction failure.
@@ -30,9 +28,7 @@ async def test_workspace_preserves_creation_actor_and_rolls_back_failed_update(
     creator = (await browser.get("/api/v1/account")).json()["data"]["id"]
     identifier = await workspace(browser, "native_audit")
     editor = await new_member(browser, identifier, role="ADMIN")
-    query = WorkspaceRow.objects.using(orm_alias(database.settings)).filter(
-        business_id=identifier
-    )
+    query = WorkspaceRow.objects.using(orm_alias(database.settings)).filter(business_id=identifier)
     created = await query.aget()
     assert (created.created_by, created.updated_by) == (
         f"USER:{creator}",

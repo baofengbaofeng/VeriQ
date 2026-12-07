@@ -68,19 +68,13 @@ async def test_temporary_query_pages_and_search_entire_snapshot(site):
     data = page.json()["data"]
     assert data["page"] == 3 and data["size"] == 20
     assert data["total"] == 61 and data["totalPages"] == 4
-    assert [item["id"] for item in data["items"]] == [
-        f"field-{index}" for index in range(40, 60)
-    ]
-    found = (await client.get(path, params={"q": "COL_60", "revision": 1})).json()[
-        "data"
-    ]
+    assert [item["id"] for item in data["items"]] == [f"field-{index}" for index in range(40, 60)]
+    found = (await client.get(path, params={"q": "COL_60", "revision": 1})).json()["data"]
     assert found["page"] == 1 and found["size"] == 25
     assert found["total"] == 1 and found["items"][0]["id"] == "field-60"
     empty = (await client.get(path, params={"q": "%", "revision": 1})).json()["data"]
     assert empty["items"] == [] and empty["totalPages"] == 0
-    outside = (await client.get(path, params={"page": 99, "revision": 1})).json()[
-        "data"
-    ]
+    outside = (await client.get(path, params={"page": 99, "revision": 1})).json()["data"]
     assert outside["page"] == 99 and outside["items"] == [] and outside["total"] == 61
     for params in ({"page": 0}, {"size": 101}, {"size": "1.5"}, {"page": "true"}):
         invalid = await client.get(path, params={**params, "revision": 1})
@@ -113,9 +107,7 @@ async def test_temporary_query_revisions_delete_and_source_isolation(site):
 @pytest.mark.skipif(
     find_spec("MySQLdb") is None, reason="Requires the production Django ORM driver"
 )
-async def test_native_replacement_releases_revision_lock_with_matching_rows(
-    site, monkeypatch
-):
+async def test_native_replacement_releases_revision_lock_with_matching_rows(site, monkeypatch):
     from srv.table_queries import native_queries
 
     client, _ = site
@@ -139,14 +131,10 @@ async def test_native_replacement_releases_revision_lock_with_matching_rows(
 
     monkeypatch.setattr(native_queries, "_save", wait_to_commit)
     monkeypatch.setattr(native_queries, "_locked_context", observe_read)
-    writer = asyncio.create_task(
-        client.put(path, json={"revision": 1, "rows": rows[-2:]})
-    )
+    writer = asyncio.create_task(client.put(path, json={"revision": 1, "rows": rows[-2:]}))
     try:
         await asyncio.wait_for(writing.wait(), 10)
-        reader = asyncio.create_task(
-            client.get(path, params={"revision": 2, "page": 1})
-        )
+        reader = asyncio.create_task(client.get(path, params={"revision": 2, "page": 1}))
         await asyncio.wait_for(reading.wait(), 10)
     finally:
         release.set()
@@ -172,9 +160,7 @@ async def test_native_replacement_releases_revision_lock_with_matching_rows(
 @pytest.mark.skipif(
     find_spec("MySQLdb") is None, reason="Requires the production Django ORM driver"
 )
-async def test_native_disconnect_rolls_back_uncommitted_context_and_audits(
-    site, monkeypatch
-):
+async def test_native_disconnect_rolls_back_uncommitted_context_and_audits(site, monkeypatch):
     from srv.table_queries import native_queries, table_query_drf
     from srv.transport.native_control import native_state
 
@@ -203,9 +189,7 @@ async def test_native_disconnect_rolls_back_uncommitted_context_and_audits(
 
     monkeypatch.setattr(native_queries, "_store", wait_for_disconnect)
     monkeypatch.setattr(table_query_drf.TableQueryCollection, "post", observe_other)
-    pending = asyncio.create_task(
-        client.post(base, json={"kind": "IMPORT_MAPPING", "rows": rows})
-    )
+    pending = asyncio.create_task(client.post(base, json={"kind": "IMPORT_MAPPING", "rows": rows}))
     other = None
     try:
         await asyncio.wait_for(wrote.wait(), 10)
@@ -224,9 +208,7 @@ async def test_native_disconnect_rolls_back_uncommitted_context_and_audits(
             success = await other
     assert success.status_code == 201, success.text
     created = success.json()["data"]
-    listed = await client.get(
-        f"{base}/{created['id']}", params={"revision": created["revision"]}
-    )
+    listed = await client.get(f"{base}/{created['id']}", params={"revision": created["revision"]})
     assert listed.json()["data"]["items"] == rows[:1]
 
     alias = orm_alias(db.settings)
@@ -287,19 +269,17 @@ async def test_close_and_expiry_remove_private_rows_without_database_cascade(sit
     expired_id = other.json()["data"]["id"]
 
     async def row_count(identifier):
-        return (
-            await TableQueryValueRow.objects.using(alias)
-            .filter(query_id=identifier)
-            .acount()
-        )
+        return await TableQueryValueRow.objects.using(alias).filter(query_id=identifier).acount()
 
     assert await row_count(context["id"]) == len(rows)
     assert (await client.delete(f"{base}/{context['id']}")).status_code == 204
     assert await row_count(context["id"]) == 0
     assert await row_count(expired_id) == 2
-    await TableQueryContextRow.objects.using(alias).filter(
-        business_id=expired_id
-    ).aupdate(expires_at=now())
+    await (
+        TableQueryContextRow.objects.using(alias)
+        .filter(business_id=expired_id)
+        .aupdate(expires_at=now())
+    )
     assert await run_orm_transaction(alias, lambda: cleanup_table_queries(alias)) == 1
     assert await row_count(expired_id) == 0
 
@@ -317,12 +297,12 @@ async def test_temporary_query_expiry_and_foreign_context_denied(site):
     other = f"/api/v1/workspaces/{workspace.json()['data']['id']}/table-queries/{context['id']}"
     assert (await client.get(other, params={"revision": 1})).status_code == 404
     alias = orm_alias(db.settings)
-    await TableQueryContextRow.objects.using(alias).filter(
-        business_id=context["id"]
-    ).aupdate(expires_at=Now() - timedelta(seconds=1))
-    assert (
-        await client.get(base + "/" + context["id"], params={"revision": 1})
-    ).status_code == 410
+    await (
+        TableQueryContextRow.objects.using(alias)
+        .filter(business_id=context["id"])
+        .aupdate(expires_at=Now() - timedelta(seconds=1))
+    )
+    assert (await client.get(base + "/" + context["id"], params={"revision": 1})).status_code == 410
 
     assert await run_orm_transaction(alias, lambda: cleanup_table_queries(alias)) == 1
     assert not await TableQueryContextRow.objects.using(alias).aexists()
@@ -357,15 +337,13 @@ async def test_import_preflight_is_authoritative_for_candidate_fields_and_rows(s
     assert accepted.status_code == 200
     assert accepted.json()["data"] == {"issues": []}
     dataset["source"]["rows"].append({"key": "a", "values": {"amount": 3}})
-    duplicate = (
-        await client.post(path, json={"dataset": dataset, "columns": columns})
-    ).json()["data"]
+    duplicate = (await client.post(path, json={"dataset": dataset, "columns": columns})).json()[
+        "data"
+    ]
     assert duplicate["issues"][0]["code"] == "DATASET_DUPLICATE_ROW_KEY"
 
 
-async def test_expiry_cleanup_does_not_delete_a_concurrently_renewed_context(
-    site, monkeypatch
-):
+async def test_expiry_cleanup_does_not_delete_a_concurrently_renewed_context(site, monkeypatch):
     """While the real page transaction holds the lock, verify expiry cleanup skips this row.
 
     The query then completes renewal and preserves its data.
@@ -394,9 +372,7 @@ async def test_expiry_cleanup_does_not_delete_a_concurrently_renewed_context(
         return query_page(*args)
 
     monkeypatch.setattr(native_queries, "_page", read_while_locked)
-    reading = asyncio.create_task(
-        client.get(f"{base}/{context['id']}", params={"revision": 1})
-    )
+    reading = asyncio.create_task(client.get(f"{base}/{context['id']}", params={"revision": 1}))
     try:
         await asyncio.wait_for(locked.wait(), timeout=10)
         monkeypatch.setattr(table_query, "now", lambda: expiry + timedelta(seconds=1))
@@ -435,8 +411,7 @@ def test_query_transport_preserves_existing_ten_mib_dataset_capacity():
     }
     assert len(canonical_bytes(dataset)) < 10 * 1024 * 1024
     wrapped = [
-        {"id": str(uuid4()), "value": {"row": row, "index": i}}
-        for i, row in enumerate(source)
+        {"id": str(uuid4()), "value": {"row": row, "index": i}} for i, row in enumerate(source)
     ]
     assert len(canonical_bytes(wrapped)) > 10 * 1024 * 1024
     prepared, size = prepare_temporary_rows("DATASET_ROWS", wrapped)
@@ -509,31 +484,18 @@ async def test_large_legal_dataset_query_transport_and_business_limit(site):
         "fields": {"text": {"type": "string", "required": True, "nullable": False}},
         "source": {"kind": "STATIC", "rows": source},
     }
-    assert (
-        len(canonical_bytes({"kind": "DATASET", "document": dataset}))
-        < 10 * 1024 * 1024
-    )
+    assert len(canonical_bytes({"kind": "DATASET", "document": dataset})) < 10 * 1024 * 1024
     wrapped = [
-        {"id": str(uuid4()), "value": {"row": row, "index": i}}
-        for i, row in enumerate(source)
+        {"id": str(uuid4()), "value": {"row": row, "index": i}} for i, row in enumerate(source)
     ]
-    response = await client.post(
-        base, json={"kind": "DATASET_ROWS", "rows": wrapped}, timeout=60
-    )
+    response = await client.post(base, json={"kind": "DATASET_ROWS", "rows": wrapped}, timeout=60)
     assert response.status_code == 201, response.text
     context = response.json()["data"]
-    page = await client.get(
-        base + "/" + context["id"], params={"revision": 1, "page": 400}
-    )
+    page = await client.get(base + "/" + context["id"], params={"revision": 1, "page": 400})
     assert page.status_code == 200, page.text
     result = page.json()["data"]
-    assert (
-        result["total"] == 10000
-        and result["items"][-1]["value"]["row"]["key"] == "row_9999"
-    )
-    dataset["source"]["rows"] = [
-        {"key": "too_large", "values": {"text": "x" * (10 * 1024 * 1024)}}
-    ]
+    assert result["total"] == 10000 and result["items"][-1]["value"]["row"]["key"] == "row_9999"
+    dataset["source"]["rows"] = [{"key": "too_large", "values": {"text": "x" * (10 * 1024 * 1024)}}]
     invalid = await client.post(
         base + "/import-preview", json={"dataset": dataset, "columns": []}, timeout=60
     )
@@ -550,9 +512,7 @@ def test_search_projection_rejects_utf8_beyond_mediumtext_capacity():
     from srv.core.problem import Problem
     from srv.table_queries.services.table_query import prepare_temporary_rows
 
-    rows = [
-        {"id": "message", "value": {"cells": [{"text": "界" * 5592406, "html": ""}]}}
-    ]
+    rows = [{"id": "message", "value": {"cells": [{"text": "界" * 5592406, "html": ""}]}}]
     with pytest.raises(Problem) as error:
         prepare_temporary_rows("MESSAGE_TABLE", rows)
     assert error.value.status == 413 and error.value.code == "BODY_TOO_LARGE"
@@ -589,9 +549,7 @@ async def test_editor_choices_scopes_page_and_revision(site):
     path = base + "/" + created.json()["data"]["id"]
 
     async def choices(field, **params):
-        resp = await client.get(
-            path, params={"revision": 1, "choiceField": field, **params}
-        )
+        resp = await client.get(path, params={"revision": 1, "choiceField": field, **params})
         assert resp.status_code == 200, resp.text
         return resp.json()["data"]
 
@@ -608,9 +566,7 @@ async def test_editor_choices_scopes_page_and_revision(site):
         "request:net2",
         "response:net2",
     ]
-    assert (await choices("requests", stepIndex=2, exactChoice="response:net2"))[
-        "total"
-    ] == 0
+    assert (await choices("requests", stepIndex=2, exactChoice="response:net2"))["total"] == 0
     for params in (
         {},
         {"choiceField": "oops"},
@@ -618,18 +574,12 @@ async def test_editor_choices_scopes_page_and_revision(site):
         {"choiceField": "pages", "stepIndex": 3},
         {"choiceField": "bindings", "stepIndex": "1"},
     ):
-        assert (
-            await client.get(path, params={"revision": 1, **params})
-        ).status_code == 400
-    assert (
-        await client.put(path, json={"revision": 1, "rows": body["rows"]})
-    ).status_code == 200
+        assert (await client.get(path, params={"revision": 1, **params})).status_code == 400
+    assert (await client.put(path, json={"revision": 1, "rows": body["rows"]})).status_code == 200
     assert (
         await client.get(path, params={"revision": 1, "choiceField": "bindings"})
     ).status_code == 409
-    other = await client.post(
-        "/api/v1/workspaces", json={"key": "other-editor", "name": "other"}
-    )
+    other = await client.post("/api/v1/workspaces", json={"key": "other-editor", "name": "other"})
     foreign = (
         base.replace(base.split("/")[4], other.json()["data"]["id"])
         + "/"
@@ -657,14 +607,11 @@ async def test_http_parameter_declarations_and_form_rows_use_revision_pages(site
     params = {"choiceField": "parameters", "revision": 1}
     page = (await client.get(path, params={**params, "page": 2})).json()["data"]
     assert page["total"] == 35 and len(page["items"]) == 10
-    found = (
-        await client.get(path, params={**params, "exactChoice": "parameter_30"})
-    ).json()["data"]
-    assert [r["value"] for r in found["items"]] == ["parameter_30"]
-    rows = [
-        {"id": str(i), "value": {"index": i, "terms": [name]}}
-        for i, name in enumerate(names)
+    found = (await client.get(path, params={**params, "exactChoice": "parameter_30"})).json()[
+        "data"
     ]
+    assert [r["value"] for r in found["items"]] == ["parameter_30"]
+    rows = [{"id": str(i), "value": {"index": i, "terms": [name]}} for i, name in enumerate(names)]
     rows[0]["value"]["type"] = None
     rows[-1]["value"]["type"] = "null"
     form = await client.post(base, json={"kind": "FORM_ROWS", "rows": rows})
@@ -700,15 +647,11 @@ async def test_private_v1_undeclared_fields_are_projected_before_paging(site):
     }
     found = await client.get(path, params={"revision": 1, "q": "odd."})
     assert found.json()["data"]["items"] == [target]
-    assert (await client.get(path, params={"revision": 1, "q": "col_30"})).json()[
-        "data"
-    ]["total"] == 0
-    other = await client.post(
-        "/api/v1/workspaces", json={"key": "other-field", "name": "other"}
-    )
-    foreign = (
-        base.replace(base.split("/")[4], other.json()["data"]["id"]) + "/" + identifier
-    )
+    assert (await client.get(path, params={"revision": 1, "q": "col_30"})).json()["data"][
+        "total"
+    ] == 0
+    other = await client.post("/api/v1/workspaces", json={"key": "other-field", "name": "other"})
+    foreign = base.replace(base.split("/")[4], other.json()["data"]["id"]) + "/" + identifier
     assert (await client.get(foreign, params={"revision": 1})).status_code == 404
     for malformed in (
         [None],
@@ -720,9 +663,7 @@ async def test_private_v1_undeclared_fields_are_projected_before_paging(site):
         invalid = await client.post(base, json={"kind": kind, "rows": malformed})
         assert invalid.status_code == 400, invalid.text
     declared.append("Odd.字段")
-    assert (
-        await client.put(path, json={"revision": 1, "rows": rows})
-    ).status_code == 200
+    assert (await client.put(path, json={"revision": 1, "rows": rows})).status_code == 200
     assert (await client.get(path, params={"revision": 1})).status_code == 409
     assert (await client.get(path, params={"revision": 2, "q": "odd."})).json()["data"][
         "total"
@@ -753,16 +694,9 @@ async def test_large_dataset_snapshot_keeps_backend_pages_search_and_replacement
     identifier = created.json()["data"]["id"]
     path = f"{base}/{identifier}"
     alias = orm_alias(db.settings)
-    context = await TableQueryContextRow.objects.using(alias).aget(
-        business_id=identifier
-    )
+    context = await TableQueryContextRow.objects.using(alias).aget(business_id=identifier)
     assert context.kind == "DATASET_ROWS_PACKED"
-    assert (
-        await TableQueryValueRow.objects.using(alias)
-        .filter(query_id=identifier)
-        .acount()
-        == 1
-    )
+    assert await TableQueryValueRow.objects.using(alias).filter(query_id=identifier).acount() == 1
     last = await client.get(path, params={"revision": 1, "page": 41, "size": 100})
     assert last.status_code == 200, last.text
     assert last.json()["data"]["total"] == 4100
@@ -826,25 +760,17 @@ async def test_saved_dataset_source_copies_authorized_revision_and_keeps_private
     assert created.status_code == 201, created.text
     context = created.json()["data"]
     path = base + "/" + context["id"]
-    page = (
-        await client.get(path, params={"revision": 1, "page": 3, "size": 20})
-    ).json()["data"]
+    page = (await client.get(path, params={"revision": 1, "page": 3, "size": 20})).json()["data"]
     assert page["total"] == 61
     assert [item["id"] for item in page["items"]] == [str(i) for i in range(40, 60)]
     assert page["items"][0]["value"] == {"row": rows[40], "index": 40}
-    found = (await client.get(path, params={"revision": 1, "q": "ITEM_60"})).json()[
-        "data"
-    ]
+    found = (await client.get(path, params={"revision": 1, "q": "ITEM_60"})).json()["data"]
     assert found["total"] == 1 and found["items"][0]["value"] == {
         "row": rows[60],
         "index": 60,
     }
-    assert (await client.get(path, params={"revision": 1, "q": "%"})).json()["data"][
-        "total"
-    ] == 0
-    outside = (await client.get(path, params={"revision": 1, "page": 99})).json()[
-        "data"
-    ]
+    assert (await client.get(path, params={"revision": 1, "q": "%"})).json()["data"]["total"] == 0
+    outside = (await client.get(path, params={"revision": 1, "page": 99})).json()["data"]
     assert outside["items"] == [] and outside["total"] == 61
     other = (
         await client.post(
@@ -854,14 +780,10 @@ async def test_saved_dataset_source_copies_authorized_revision_and_keeps_private
     assert (
         await client.post(f"/api/v1/workspaces/{other}/table-queries", json=body)
     ).status_code == 404
-    assert (
-        await client.post(base, json={**body, "kind": "MESSAGE_TABLE"})
-    ).status_code == 400
+    assert (await client.post(base, json={**body, "kind": "MESSAGE_TABLE"})).status_code == 400
     assert (await client.post(base, json={**body, "rows": []})).status_code == 400
     content["document"]["source"]["rows"] = [rows[0]]
-    changed = await client.put(
-        draft_path, json={"revision": draft["revision"], "content": content}
-    )
+    changed = await client.put(draft_path, json={"revision": draft["revision"], "content": content})
     assert changed.status_code == 200, changed.text
     assert (await client.post(base, json=body)).status_code == 409
     unchanged = (await client.get(path, params={"revision": 1})).json()["data"]

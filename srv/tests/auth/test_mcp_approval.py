@@ -140,9 +140,7 @@ async def _approval_setup(site):
     ws = await workspace(web, "approval")
     account = (await web.get("/api/v1/account")).json()["data"]
     alias = orm_alias(db.settings)
-    member = await MemberRow.objects.using(alias).aget(
-        workspace_id=ws, user_id=account["id"]
-    )
+    member = await MemberRow.objects.using(alias).aget(workspace_id=ws, user_id=account["id"])
     assert member.role == "OWNER"
     identity = OAuthIdentity(
         account["id"],
@@ -155,9 +153,7 @@ async def _approval_setup(site):
     )
     return (
         db,
-        OrmApprovalCall(
-            orm_alias(db.settings), account["id"], identity, db, lambda _: None
-        ),
+        OrmApprovalCall(orm_alias(db.settings), account["id"], identity, db, lambda _: None),
         ws,
     )
 
@@ -259,13 +255,9 @@ async def test_concurrent_commits_and_applied_replay(approval_setup, monkeypatch
     await _approve(call, ws, operation_id)
 
     async def commit(bindings):
-        return await _action(
-            call, bindings, "commit", _operation_args(ws, operation_id)
-        )
+        return await _action(call, bindings, "commit", _operation_args(ws, operation_id))
 
-    workspace_row = await WorkspaceRow.objects.using(orm_alias(db.settings)).aget(
-        business_id=ws
-    )
+    workspace_row = await WorkspaceRow.objects.using(orm_alias(db.settings)).aget(business_id=ws)
     assert workspace_row.name != "Updated"
     variants = {binding.name: binding}
     result, duplicate = await asyncio.gather(commit(variants), commit(variants))
@@ -273,9 +265,7 @@ async def test_concurrent_commits_and_applied_replay(approval_setup, monkeypatch
     assert result == duplicate
     assert result["status"] == "APPLIED"
     assert result["receipt"] == {"targetId": ws}
-    members = MemberRow.objects.using(call.alias).filter(
-        workspace_id=ws, user_id=call.employee_id
-    )
+    members = MemberRow.objects.using(call.alias).filter(workspace_id=ws, user_id=call.employee_id)
     await members.aupdate(role="VIEWER")
 
     def later(_self):
@@ -299,9 +289,7 @@ async def test_concurrent_commits_and_applied_replay(approval_setup, monkeypatch
 
 
 @pytest.mark.parametrize("method", ["get", "commit"])
-async def test_incompatible_mcp_binding_preserves_approved_operation(
-    approval_setup, method
-):
+async def test_incompatible_mcp_binding_preserves_approved_operation(approval_setup, method):
     """When a node with a different contract version reads or commits an approved operation, return a retryable error.
 
     The original published version can still apply the same frozen request.
@@ -311,9 +299,7 @@ async def test_incompatible_mcp_binding_preserves_approved_operation(
     state = await _prepare(approval_setup, binding, str(uuid4()))
     operation_id = state["operationId"]
     await _approve(call, ws, operation_id)
-    incompatible = replace(
-        binding, operation=replace(binding.operation, contract_version=2)
-    )
+    incompatible = replace(binding, operation=replace(binding.operation, contract_version=2))
     with pytest.raises(Problem) as unavailable:
         await _action(
             call,
@@ -325,9 +311,7 @@ async def test_incompatible_mcp_binding_preserves_approved_operation(
     assert unavailable.value.code == "OPERATION_BINDING_UNAVAILABLE"
     row = await McpReviewRow.objects.using(call.alias).aget(business_id=operation_id)
     assert row.status == "APPROVED"
-    workspace_row = await WorkspaceRow.objects.using(orm_alias(db.settings)).aget(
-        business_id=ws
-    )
+    workspace_row = await WorkspaceRow.objects.using(orm_alias(db.settings)).aget(business_id=ws)
     assert workspace_row.name != "Updated"
     result = await _action(
         call, {binding.name: binding}, "commit", _operation_args(ws, operation_id)
@@ -336,9 +320,7 @@ async def test_incompatible_mcp_binding_preserves_approved_operation(
 
 
 @pytest.mark.parametrize("method", ["GET", "POST"])
-async def test_web_node_without_binding_preserves_pending_operation(
-    approval_setup, site, method
-):
+async def test_web_node_without_binding_preserves_pending_operation(approval_setup, site, method):
     """When a web node missing the extension alias reads or decides a pending operation.
 
     Both entry points must retain the shared record for the correct node to continue.
@@ -346,9 +328,7 @@ async def test_web_node_without_binding_preserves_pending_operation(
     db, call, ws = approval_setup
     web, _ = site
     binding = _binding()
-    operation_id = (await _prepare(approval_setup, binding, str(uuid4())))[
-        "operationId"
-    ]
+    operation_id = (await _prepare(approval_setup, binding, str(uuid4())))["operationId"]
     operations = McpReviewRow.objects.using(call.alias)
     payload_hash = (await operations.aget(business_id=operation_id)).payload_hash
     endpoint = f"/api/v1/workspaces/{ws}/mcp-operations/{operation_id}"
@@ -362,9 +342,7 @@ async def test_web_node_without_binding_preserves_pending_operation(
     )
     assert response.status_code == 503, response.text
     assert response.json()["code"] == "OPERATION_BINDING_UNAVAILABLE"
-    assert (
-        await operations.aget(business_id=operation_id)
-    ).status == "PENDING_APPROVAL"
+    assert (await operations.aget(business_id=operation_id)).status == "PENDING_APPROVAL"
     await _approve(call, ws, operation_id)
     result = await _action(
         call, {binding.name: binding}, "commit", _operation_args(ws, operation_id)
@@ -475,16 +453,11 @@ async def test_web_review_uses_cookie_csrf_and_preserves_business_state(
         json=submitted,
         headers={"Origin": "https://not-origin.example"},
     )
-    assert (
-        wrong_origin.status_code == 403
-        and wrong_origin.json()["code"] == "ORIGIN_FORBIDDEN"
-    )
+    assert wrong_origin.status_code == 403 and wrong_origin.json()["code"] == "ORIGIN_FORBIDDEN"
     wrong_workspace = await workspace(web, "wrong-review")
     unrelated = await web.get(endpoint.replace(ws, wrong_workspace))
     assert unrelated.status_code == 404
-    stale_hash = await web.post(
-        endpoint + "/decision", json={**submitted, "payloadHash": "0" * 64}
-    )
+    stale_hash = await web.post(endpoint + "/decision", json={**submitted, "payloadHash": "0" * 64})
     assert stale_hash.status_code == 409
     assert (await web.get(endpoint)).json()["data"]["status"] == "PENDING_APPROVAL"
     if find_spec("MySQLdb") is not None:
@@ -506,13 +479,8 @@ async def test_web_review_uses_cookie_csrf_and_preserves_business_state(
     assert approved.json()["data"]["status"] == "APPROVED"
     repeated = await web.post(endpoint + "/decision", json=submitted)
     assert repeated.json()["data"] == approved.json()["data"]
-    conflict = await web.post(
-        endpoint + "/decision", json={**submitted, "decision": "REJECT"}
-    )
-    assert (
-        conflict.status_code == 409
-        and conflict.json()["code"] == "OPERATION_ALREADY_DECIDED"
-    )
+    conflict = await web.post(endpoint + "/decision", json={**submitted, "decision": "REJECT"})
+    assert conflict.status_code == 409 and conflict.json()["code"] == "OPERATION_ALREADY_DECIDED"
     events = AuditRow.objects.using(orm_alias(db.settings)).filter(
         action="mcp.operation_approved",
         workspace_id=ws,
@@ -520,17 +488,15 @@ async def test_web_review_uses_cookie_csrf_and_preserves_business_state(
         actor_id=approval_setup[1].employee_id,
     )
     assert await events.acount() == 1
-    assert (await web.get(f"/api/v1/workspaces/{ws}")).json()["data"][
-        "name"
-    ] != "Updated"
+    assert (await web.get(f"/api/v1/workspaces/{ws}")).json()["data"]["name"] != "Updated"
 
     pending = await _prepare(approval_setup, binding, str(uuid4()))
-    expired_endpoint = (
-        f"/api/v1/workspaces/{ws}/mcp-operations/{pending['operationId']}"
+    expired_endpoint = f"/api/v1/workspaces/{ws}/mcp-operations/{pending['operationId']}"
+    await (
+        McpReviewRow.objects.using(orm_alias(db.settings))
+        .filter(business_id=pending["operationId"])
+        .aupdate(expires_at=now() - timedelta(seconds=1))
     )
-    await McpReviewRow.objects.using(orm_alias(db.settings)).filter(
-        business_id=pending["operationId"]
-    ).aupdate(expires_at=now() - timedelta(seconds=1))
     review = (await web.get(expired_endpoint)).json()["data"]
     assert review["status"] == "EXPIRED"
     late = await web.post(
@@ -561,9 +527,7 @@ async def test_mcp_approval_roundtrip_rechecks_local_grant_at_commit(
         allowed_output_fields=frozenset(APPROVAL_PREVIEW_SCHEMA["properties"]),
     )
     manifests = [
-        item
-        for item in manifest_entries()
-        if item["name"] in {"get_operation", "commit_operation"}
+        item for item in manifest_entries() if item["name"] in {"get_operation", "commit_operation"}
     ]
     manifests.append(
         {
@@ -635,9 +599,7 @@ async def test_mcp_approval_roundtrip_rechecks_local_grant_at_commit(
             finally:
                 continue_call.set()
         assert pending.result()["error"]["code"] == "AUTHENTICATION_REQUIRED"
-        row = await WorkspaceRow.objects.using(orm_alias(db.settings)).aget(
-            business_id=ws
-        )
+        row = await WorkspaceRow.objects.using(orm_alias(db.settings)).aget(business_id=ws)
         assert row.name == "First applied name"
 
 
@@ -657,17 +619,11 @@ async def test_failed_business_effect_rolls_back_and_can_retry(approval_setup):
         raise Problem(429, "RUN_LIMIT", "Test saturated capacity")
 
     failed_policy = replace(binding.operation.approval, execute=partial_effect)
-    failing = replace(
-        binding, operation=replace(binding.operation, approval=failed_policy)
-    )
+    failing = replace(binding, operation=replace(binding.operation, approval=failed_policy))
     with pytest.raises(Problem) as failed:
-        await _action(
-            call, {binding.name: failing}, "commit", _operation_args(ws, operation_id)
-        )
+        await _action(call, {binding.name: failing}, "commit", _operation_args(ws, operation_id))
     assert failed.value.code == "RUN_LIMIT"
-    workspace_row = await WorkspaceRow.objects.using(orm_alias(db.settings)).aget(
-        business_id=ws
-    )
+    workspace_row = await WorkspaceRow.objects.using(orm_alias(db.settings)).aget(business_id=ws)
     assert workspace_row.name != "Updated"
     result = await _action(
         call, {binding.name: binding}, "commit", _operation_args(ws, operation_id)

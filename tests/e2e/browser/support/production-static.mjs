@@ -25,7 +25,7 @@ try {
     // downgrading official configuration to development mode. Unlike development proxy tests, there is no Vite
     // service here.
     // Each script instance starts with empty Cookie storage and cannot borrow a previous sign-in state.
-    const context = await browser.newContext({ ignoreHTTPSErrors: true });
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, colorScheme: "light" });
     const page = await context.newPage();
     // Visit the registered sign-in path directly to verify the server's deep-link entry, then wait for the
     // actual frontend and session probe to finish before filling the form; do not inject a fake user into the
@@ -50,9 +50,12 @@ try {
     // the same origin.
     // With no Workspace it should still show the plan page's real empty state.
     // Do not create plans, execute jobs, or call external services.
-    const darkMode = page.getByRole("button", { name: "Dark mode" });
-    await darkMode.click();
-    await expect(darkMode).toHaveAttribute("aria-pressed", "true");
+    const profile = page.getByRole("button", { name: "Administrator", exact: true });
+    const darkMode = page.getByRole("menuitemcheckbox", { name: "Dark mode", exact: true });
+    await profile.press("Enter");
+    await expect(darkMode).toHaveAttribute("aria-checked", "false");
+    await darkMode.press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await page.goto(`${origin}/execution-plans`);
     // Defer delivery of the real entry module to observe the theme before first paint; after assertions,
     // continue the original request and use the normal page to verify authentication is still valid.
@@ -75,8 +78,10 @@ try {
     } finally {
         resume.resolve();
     }
-    await expect(darkMode).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("heading", { name: "Execution plans" })).toBeVisible();
+    await profile.press("Enter");
+    await expect(darkMode).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
     // Request the entry with the same browser context and verify no-cache, avoiding the page appearing
     // successful from previous client state; the service must keep the revalidation semantics for every
     // refresh of the entry.

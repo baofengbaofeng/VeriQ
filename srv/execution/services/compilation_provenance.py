@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-
 if TYPE_CHECKING:
     from srv.execution.models import JobRow
     from srv.resources.models import ValidationReceiptRow

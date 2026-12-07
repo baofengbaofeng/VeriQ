@@ -1,157 +1,158 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { Avatar, Button, Field, IconButton, Select, SelectItem, Tooltip } from "../../components";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Button } from "../../components";
 import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
-import { StatusTag } from "../../components/StatusTag";
-import { Notice } from "../../components/ui";
-import { LanguageDropdown } from "../../i18n/locale-ui";
+import { SheetLayoutProvider } from "../../components/sheet-layout";
+import { tx, useAppLocale } from "../../i18n/locale";
 import icons from "../../styles/admin-icons.svg?no-inline";
 import logoLight from "../../../../assets/branding/verifyquality-logo-light.svg";
 import logoDark from "../../../../assets/branding/verifyquality-logo-dark.svg";
 import { ThemeToggle } from "../theme-toggle";
 import { PageBreadcrumb } from "../layout";
-import { SourceDiff, SourceEditor } from "../../components/SourceEditor";
-import { SheetLayoutProvider } from "../../components/sheet-layout";
-import { DialogExamples, DrawerExample } from "./OverlayExamples";
-import { ExampleCombobox, TableExamples } from "./TableExamples";
-import { type PreviewCopy, usePreviewCopy } from "./copy";
+import { originalSource } from "./ControlExamples";
+import { getPreviewSelection, previewGroups, previewSidebar, type PreviewLeaf } from "./preview-catalog";
+import { usePreviewCopy } from "./copy";
 import "./component-preview.css";
 
 export const componentPreviewPath = "/component-preview";
 
-const sections = [
-    ["dialogs", "design"],
-    ["drawers", "chevron-right"],
-    ["tables", "table"],
-    ["status-labels", "check"],
-    ["buttons", "execution"],
-    ["controls", "settings"],
-    ["source-editor", "code"],
-] as const;
-type PreviewSectionId = (typeof sections)[number][0];
-const buttonStyles = [
-    { label: "primary", tone: "primary" },
-    { label: "secondary", tone: "secondary" },
-    { label: "danger", tone: "danger" },
-    { label: "ghost", tone: "ghost" },
-] as const;
-
-function PreviewSection({ section, children }: { section: PreviewSectionId; children: ReactNode }) {
-    const t = usePreviewCopy();
+function PreviewLanguageButtons() {
+    const { language, setLanguage } = useAppLocale();
     return (
-        <section id={section} className="vq-preview-section panel" aria-labelledby={section + "-heading"}>
-            <h2 id={section + "-heading"}>{t(section)}</h2>
-            {children}
-        </section>
-    );
-}
-
-function currentSection(): PreviewSectionId {
-    const fragment = window.location.hash.slice(1);
-    return sections.find(([id]) => id === fragment)?.[0] ?? sections[0][0];
-}
-
-function ButtonExamples() {
-    const t = usePreviewCopy();
-    const [last, setLast] = useState<PreviewCopy>();
-    return (
-        <div className="vq-preview-stack">
-            <div className="vq-preview-controls">
-                {buttonStyles.map(({ label, tone }) => (
-                    <Button key={label} tone={tone} size="regular" onClick={() => setLast(label)}>
-                        {t(label)}
-                    </Button>
-                ))}
-                <IconButton aria-label={t("icon")} title={t("icon")} onClick={() => setLast("icon")}>
+        <fieldset aria-label={tx("Language")} className="vq-preview-languages">
+            {(
+                [
+                    ["zh", "中文"],
+                    ["en", "English"],
+                ] as const
+            ).map(([locale, label]) => (
+                <Button
+                    key={locale}
+                    size="regular"
+                    tone="secondary"
+                    aria-pressed={language === locale}
+                    onClick={() => setLanguage(locale)}
+                >
                     <svg aria-hidden="true" width="16" height="16">
-                        <use href={`${icons}#settings`} />
+                        <use href={`${icons}#locale-${locale}`} />
                     </svg>
-                </IconButton>
-                <Button size="regular" disabled>
-                    {t("disabled")}
+                    {label}
                 </Button>
-            </div>
-            {last && <Notice message={t("lastAction") + t(last)} />}
-        </div>
+            ))}
+        </fieldset>
     );
 }
 
-function StatusExamples() {
+function PreviewNumberLink({ id }: { id: string }) {
     const t = usePreviewCopy();
-    const [ready, setReady] = useState(true);
-    return (
-        <div className="vq-preview-controls">
-            <span aria-live="polite">
-                <StatusTag tone={ready ? "success" : "warning"}>{t(ready ? "ready" : "paused")}</StatusTag>
-            </span>
-            <StatusTag tone="neutral">{t("neutral")}</StatusTag>
-            <StatusTag tone="accent">{t("activeStatus")}</StatusTag>
-            <StatusTag tone="warning">{t("warning")}</StatusTag>
-            <StatusTag tone="danger">{t("failedStatus")}</StatusTag>
-            <Button tone="secondary" onClick={() => setReady((current) => !current)}>
-                {t("changeStatus")}
-            </Button>
-        </div>
-    );
-}
+    const [result, setResult] = useState<"copied" | "copyFailed">();
+    const timer = useRef<number>();
+    useEffect(() => () => window.clearTimeout(timer.current), []);
 
-function SourceEditorExample() {
-    const t = usePreviewCopy();
-    const original = '{\n  "name": "Example",\n  "enabled": true\n}';
-    const [value, setValue] = useState(original);
-    const [comparing, setComparing] = useState(false);
+    async function copy(event: MouseEvent<HTMLAnchorElement>) {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        window.clearTimeout(timer.current);
+        try {
+            await navigator.clipboard.writeText(id);
+            setResult("copied");
+            timer.current = window.setTimeout(() => setResult(undefined), 1800);
+        } catch {
+            setResult("copyFailed");
+        }
+    }
+
     return (
         <>
-            <SourceEditor value={value} onChange={setValue} automaticTabNavigation />
-            <Button tone="secondary" aria-pressed={comparing} onClick={() => setComparing((current) => !current)}>
-                {t("compareSource")}
-            </Button>
-            {comparing && <SourceDiff original={original} modified={value} />}
+            <Link to={`#${id}`} title={t("copyNumber")} className="vq-preview-component-id" onClick={copy}>
+                {id}
+            </Link>
+            <span role="status" className="vq-preview-copy-status">
+                {result && t(result)}
+            </span>
         </>
     );
 }
 
-function ControlExamples() {
+function PreviewTabs({ selected }: { selected: ReturnType<typeof getPreviewSelection> }) {
     const t = usePreviewCopy();
-    const selectId = useId();
-    const tabId = useId();
-    const [status, setStatus] = useState("ready");
-    const [tab, setTab] = useState<"overview" | "details">("overview");
+    const navigate = useNavigate();
+    const [source, setSource] = useState(originalSource);
+    // Keep interacted-with examples mounted so switching tabs preserves drafts and sample selections.
+    const [visited, setVisited] = useState(() => new Set([selected.leaf]));
+    useEffect(() => {
+        setVisited((previous) => (previous.has(selected.leaf) ? previous : new Set(previous).add(selected.leaf)));
+    }, [selected.leaf]);
+
+    function activate(id: string) {
+        if (selected.leaf !== id && selected.primary !== id) navigate({ hash: id });
+    }
+
+    function examples(leaf: PreviewLeaf) {
+        if (leaf.id !== selected.leaf && !visited.has(leaf.id)) return null;
+        return (
+            <div className="vq-preview-stack">
+                {leaf.examples.map(({ id, label, Demo }) => (
+                    <section key={id} id={id} className="vq-preview-example" aria-labelledby={`${id}-title`}>
+                        <div className="vq-preview-example-heading">
+                            <h2 id={`${id}-title`}>{t(label)}</h2>
+                            <PreviewNumberLink id={id} />
+                        </div>
+                        <Demo active={leaf.id === selected.leaf} source={source} setSource={setSource} />
+                    </section>
+                ))}
+            </div>
+        );
+    }
+
     return (
-        <div className="vq-preview-stack">
-            <div className="vq-preview-fields">
-                <Field label={t("select")} htmlFor={selectId}>
-                    <Select id={selectId} value={status} onValueChange={setStatus}>
-                        <SelectItem value="ready">{t("ready")}</SelectItem>
-                        <SelectItem value="paused">{t("paused")}</SelectItem>
-                    </Select>
-                </Field>
-                <ExampleCombobox />
-            </div>
-            <SettingsTabList
-                tabs={[
-                    { id: "overview", label: t("overview") },
-                    { id: "details", label: t("details") },
-                ]}
-                selected={tab}
-                activate={setTab}
-                prefix={tabId}
-                label={t("tabs")}
-                className="vq-settings-tabs"
-            />
-            <SettingsPanel prefix={tabId} selected={tab} tab="overview">
-                {t("aboutOverview")}
-            </SettingsPanel>
-            <SettingsPanel prefix={tabId} selected={tab} tab="details">
-                {t("aboutDetails")}
-            </SettingsPanel>
-            <div className="vq-preview-controls">
-                <Avatar name="VeriQ" />
-                <Tooltip content={t("helpHint")}>
-                    <Button tone="secondary">{t("help")}</Button>
-                </Tooltip>
-            </div>
+        <div className="vq-preview-section panel">
+            {previewGroups.map((group) => {
+                const prefix = `preview-${group.id}`;
+                return (
+                    <div key={group.id} hidden={selected.group !== group.id}>
+                        <SettingsTabList
+                            tabs={group.tabs.map(({ id, label, icon }) => ({ id, label: t(label), icon }))}
+                            selected={selected.group === group.id ? selected.primary : group.tabs[0].id}
+                            activate={activate}
+                            prefix={prefix}
+                            label={t("componentCategories")}
+                            className="vq-settings-tabs vq-preview-primary-tabs"
+                        />
+                        {group.tabs.map((tab) => (
+                            <SettingsPanel key={tab.id} tab={tab.id} prefix={prefix} selected={selected.primary}>
+                                {"children" in tab ? (
+                                    <div className="vq-preview-subtabs">
+                                        <SettingsTabList
+                                            tabs={tab.children.map(({ id, label }) => ({ id, label: t(label) }))}
+                                            selected={selected.primary === tab.id ? selected.leaf : tab.children[0].id}
+                                            activate={activate}
+                                            prefix={tab.id}
+                                            label={t("tableTypes")}
+                                            orientation="vertical"
+                                            className="vq-vertical-tabs"
+                                        />
+                                        <div className="vq-preview-subpanels">
+                                            {tab.children.map((leaf) => (
+                                                <SettingsPanel
+                                                    key={leaf.id}
+                                                    tab={leaf.id}
+                                                    prefix={tab.id}
+                                                    selected={selected.leaf}
+                                                >
+                                                    {examples(leaf)}
+                                                </SettingsPanel>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    examples(tab)
+                                )}
+                            </SettingsPanel>
+                        ))}
+                    </div>
+                );
+            })}
         </div>
     );
 }
@@ -162,12 +163,18 @@ export function ComponentPreviewPage() {
     const body = useRef<HTMLElement>(null);
     const header = useRef<HTMLElement>(null);
     const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
-    const [selected, setSelected] = useState(currentSection);
+    const { hash, state } = useLocation();
+    const selected = getPreviewSelection(hash);
     useEffect(() => {
-        const sync = () => setSelected(currentSection());
-        window.addEventListener("hashchange", sync);
-        return () => window.removeEventListener("hashchange", sync);
-    }, []);
+        if (selected.fragment.startsWith("VQ-C")) {
+            document.getElementById(selected.fragment)?.scrollIntoView({ block: "nearest" });
+        } else {
+            window.scrollTo({ top: 0 });
+        }
+        if (state?.focusPreview === true) {
+            document.getElementById(`preview-${selected.group}-${selected.primary}-panel`)?.focus();
+        }
+    }, [selected.fragment, selected.group, selected.primary, state]);
     useEffect(() => {
         const previous = document.title;
         document.title = `${title} · VeriQ`;
@@ -187,18 +194,18 @@ export function ComponentPreviewPage() {
                             </Link>
                         </div>
                         <nav className="vq-nav vq-preview-nav" aria-label={t("navigation")}>
-                            {sections.map(([section, icon]) => (
-                                <a
-                                    key={section}
+                            {previewSidebar.map(({ id, label, icon, sidebarLabel }) => (
+                                <Link
+                                    key={id}
                                     className="vq-nav-item"
-                                    href={`#${section}`}
-                                    aria-current={section === selected ? "location" : undefined}
+                                    to={`#${id}`}
+                                    aria-current={id === selected.sidebar ? "location" : undefined}
                                 >
                                     <svg className="vq-nav-icon" aria-hidden="true" width="16" height="16">
                                         <use href={`${icons}#${icon}`} />
                                     </svg>
-                                    <span>{t(section)}</span>
-                                </a>
+                                    <span>{t(sidebarLabel ?? label)}</span>
+                                </Link>
                             ))}
                         </nav>
                     </aside>
@@ -207,7 +214,7 @@ export function ComponentPreviewPage() {
                             <h1>{title}</h1>
                             <div className="vq-header-tools">
                                 <ThemeToggle />
-                                <LanguageDropdown />
+                                <PreviewLanguageButtons />
                             </div>
                         </header>
                         <main
@@ -218,29 +225,7 @@ export function ComponentPreviewPage() {
                         >
                             <PageBreadcrumb />
                             <p className="vq-preview-context">{t("context")}</p>
-                            <div className="vq-preview-sections">
-                                <PreviewSection section="dialogs">
-                                    <DialogExamples />
-                                </PreviewSection>
-                                <PreviewSection section="drawers">
-                                    <DrawerExample />
-                                </PreviewSection>
-                                <PreviewSection section="tables">
-                                    <TableExamples />
-                                </PreviewSection>
-                                <PreviewSection section="status-labels">
-                                    <StatusExamples />
-                                </PreviewSection>
-                                <PreviewSection section="buttons">
-                                    <ButtonExamples />
-                                </PreviewSection>
-                                <PreviewSection section="controls">
-                                    <ControlExamples />
-                                </PreviewSection>
-                                <PreviewSection section="source-editor">
-                                    <SourceEditorExample />
-                                </PreviewSection>
-                            </div>
+                            <PreviewTabs selected={selected} />
                         </main>
                     </div>
                 </div>

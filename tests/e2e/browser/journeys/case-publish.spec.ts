@@ -1544,13 +1544,20 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
                     .and(page.locator('input[value="after-flow"]')),
             })
             .getByRole("combobox", { name: "Action page", exact: true });
+        const saveCaller = async () => {
+            // Escape returns focus to the picker. Leave it before clicking Save so removing its inline search and
+            // pagination controls cannot move the button between pointerdown and pointerup.
+            await page.getByRole("button", { name: "Save draft", exact: true }).focus();
+            await expect(page.getByRole("searchbox", { name: "Action page", exact: true })).toHaveCount(0);
+            return saveDraft(page);
+        };
         await expect(callerPages.getByText("detail", { exact: true })).toBeVisible();
         await callerPages.press("Enter");
         const availablePages = page.getByRole("listbox");
         await expect(availablePages.getByRole("option")).toHaveText(["—", "detail"]);
         await page.keyboard.press("Escape");
         await expect(callerPages).toBeFocused();
-        expect((await saveDraft(page)).content).toEqual(callerSource);
+        expect((await saveCaller()).content).toEqual(callerSource);
         await compiler.publish();
         // Unresolved references in the imported document should still display clearly in the editor by original
         // identifier and must not be passed off as an existing page in the current space; the assertion keeps
@@ -1577,7 +1584,7 @@ test("T11-R3 reusable flow/template page keys round-trip and resolve only in cal
         const unavailablePage = page.getByRole("option", { name: /inside/ });
         await expect(unavailablePage).toBeDisabled();
         await page.keyboard.press("Escape");
-        await saveDraft(page);
+        await saveCaller();
         const failed = await queueValidation(page);
         await compiler.compile();
         await expect

@@ -4,7 +4,6 @@ Current workspace authorization only decides whether to deliver the entry point;
 still confirmed by the domain form.
 """
 
-
 from srv.accounts.auth.authorization import Permission
 from srv.agent.services.tool_contract import AgentTool, ToolHandler
 from srv.core.problem import Problem
@@ -51,8 +50,6 @@ def workspace_form_payload(workspace_id: str, capability: str) -> dict[str, str]
         "workspaceId": workspace_id,
         "capability": capability,
     }
-
-
 
 
 def workspace_form_tool(handler: ToolHandler) -> AgentTool:

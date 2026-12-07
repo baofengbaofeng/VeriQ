@@ -121,9 +121,9 @@ async def test_fixture_form_records_writes_with_committed_revision(site):
     assert (
         await run_orm_transaction(
             alias,
-            lambda: ResourceDraftRow.objects.using(alias)
-            .filter(resource_id=rid)
-            .update(revision=high),
+            lambda: (
+                ResourceDraftRow.objects.using(alias).filter(resource_id=rid).update(revision=high)
+            ),
             lock_installation=True,
         )
         == 1

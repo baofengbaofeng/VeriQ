@@ -92,9 +92,7 @@ async def test_users_filtered_direct_pages_and_caps(site):
     empty = (await c.get("/api/v1/admin/users", params={"q": "team-%"})).json()["data"]
     assert empty == {"items": [], "page": 1, "size": 25, "total": 0, "totalPages": 0}
     admins = (
-        await c.get(
-            "/api/v1/admin/users", params={"disabled": "false", "systemAdmin": "true"}
-        )
+        await c.get("/api/v1/admin/users", params={"disabled": "false", "systemAdmin": "true"})
     ).json()["data"]["items"]
     assert len(admins) == 1 and admins[0]["email"] == "admin@example.com"
     # After logout, request the same valid page again; the administrator list must still reject unauthenticated
@@ -133,9 +131,7 @@ async def test_own_sessions_stable_ties_scope_and_caps(site):
                 metadata={},
             ).business_id
 
-        owned = [
-            session(admin, f"owned-session-{index}", expires) for index in range(105)
-        ]
+        owned = [session(admin, f"owned-session-{index}", expires) for index in range(105)]
         session(admin, "expired-own-session", now() - timedelta(seconds=1))
         session(other, "foreign-session", expires)
         return owned
@@ -143,25 +139,23 @@ async def test_own_sessions_stable_ties_scope_and_caps(site):
     own_ids = await run_orm_transaction(alias, seed)
     ids = []
     for number in range(1, 13):
-        page = (
-            await c.get("/api/v1/account/sessions", params={"size": 9, "page": number})
-        ).json()["data"]
+        page = (await c.get("/api/v1/account/sessions", params={"size": 9, "page": number})).json()[
+            "data"
+        ]
         ids.extend(item["id"] for item in page["items"])
         assert page["total"] == 106 and page["totalPages"] == 12
     assert ids == sorted(own_ids) + [current] and len(ids) == len(set(ids))
     for params in [{"size": "101"}, {"page": "0"}, {"cursor": "invalid"}]:
-        assert (
-            await c.get("/api/v1/account/sessions", params=params)
-        ).status_code == 400
+        assert (await c.get("/api/v1/account/sessions", params=params)).status_code == 400
     async with httpx.AsyncClient(
         base_url=str(c.base_url), headers={"Origin": str(c.base_url).rstrip("/")}
     ) as other_client:
         state = await other_client.get("/api/v1/setup")
         other_client.headers["X-CSRF-Token"] = state.json()["data"]["csrfToken"]
         await login(other_client, "other@example.com")
-        other = (
-            await other_client.get("/api/v1/account/sessions", params={"page": 2})
-        ).json()["data"]
+        other = (await other_client.get("/api/v1/account/sessions", params={"page": 2})).json()[
+            "data"
+        ]
         assert other["items"] == [] and other["total"] == 2
         assert (
             await other_client.get("/api/v1/admin/users", params={"page": 2})
@@ -184,9 +178,7 @@ async def test_persisted_search_runs_on_all_authorized_collection_routes(site):
         "kind": "ELEMENT_CATALOG",
         "document": {
             "schemaVersion": "1.0",
-            "elements": [
-                {"key": "save", "locator": {"by": "veriqId", "value": "save"}}
-            ],
+            "elements": [{"key": "save", "locator": {"by": "veriqId", "value": "save"}}],
         },
     }
     response = await client.post(
@@ -202,9 +194,9 @@ async def test_persisted_search_runs_on_all_authorized_collection_routes(site):
     resource = base + "/resources/" + response.json()["data"]["id"]
     created = await client.post(base + "/agent/sessions", json={"title": "Day shift"})
     conversation = created.json()["data"]["id"]
-    account = (
-        await client.post(base + "/service-accounts", json={"name": "shift"})
-    ).json()["data"]["id"]
+    account = (await client.post(base + "/service-accounts", json={"name": "shift"})).json()[
+        "data"
+    ]["id"]
     paths = [
         "/api/v1/workspaces",
         "/api/v1/admin/users",
@@ -243,9 +235,7 @@ async def test_persisted_search_runs_on_all_authorized_collection_routes(site):
         response = await client.get(path, params=params)
         assert response.status_code == 200, (path, response.text)
         page = response.json()["data"]
-        assert {
-            k: page[k] for k in ("items", "page", "size", "total", "totalPages")
-        } == {
+        assert {k: page[k] for k in ("items", "page", "size", "total", "totalPages")} == {
             "items": [],
             "page": 3,
             "size": 1,
@@ -262,9 +252,7 @@ async def test_persisted_search_runs_on_all_authorized_collection_routes(site):
         assert result["total"] == len(result["items"]) == 1, path
 
 
-async def test_page_transaction_reads_membership_count_and_rows_in_one_snapshot(
-    site, monkeypatch
-):
+async def test_page_transaction_reads_membership_count_and_rows_in_one_snapshot(site, monkeypatch):
     """After the real list request counts, pause page reading while another connection commits an employee.
 
     Then compare this snapshot's and the next request's visible scope.
@@ -304,9 +292,7 @@ async def test_page_transaction_reads_membership_count_and_rows_in_one_snapshot(
         response = await request
     assert response.status_code == 200
     page = response.json()["data"]
-    assert page["total"] == 1 and [row["id"] for row in page["items"]] == [
-        owner.business_id
-    ]
+    assert page["total"] == 1 and [row["id"] for row in page["items"]] == [owner.business_id]
     next_response = await client.get(path)
     assert next_response.status_code == 200
     page = next_response.json()["data"]
@@ -365,12 +351,10 @@ async def test_search_session_device_as_displayed(site):
         ("其他浏览器 / 其他操作系统", ids[2:3]),
         ("Microsoft Edge / —", ids[3:]),
     ]:
-        page = (
-            await client.get("/api/v1/account/sessions", params={"q": term})
-        ).json()["data"]
-        assert {item["id"] for item in page["items"]} == set(expected) and page[
-            "total"
-        ] == len(expected), term
+        page = (await client.get("/api/v1/account/sessions", params={"q": term})).json()["data"]
+        assert {item["id"] for item in page["items"]} == set(expected) and page["total"] == len(
+            expected
+        ), term
 
 
 async def test_single_identifier_filters_reject_ambiguous_inputs(site):
@@ -392,21 +376,14 @@ async def test_single_identifier_filters_reject_ambiguous_inputs(site):
         ("/api/v1/admin/users", "workspaceId"),
     ]:
         for values in [[""], [ws, ws]] + ([[f" {ws}"]] if name != "identityId" else []):
-            response = await client.get(
-                path, params=[(name, value) for value in values]
-            )
-            assert (
-                response.status_code == 400
-                and response.json()["code"] == "INVALID_FILTER"
-            ), (
+            response = await client.get(path, params=[(name, value) for value in values])
+            assert response.status_code == 400 and response.json()["code"] == "INVALID_FILTER", (
                 name,
                 values,
                 response.text,
             )
         response = await client.get(path)
-        assert response.status_code == (
-            400 if name == "sourceWorkspaceId" else 200
-        ), path
+        assert response.status_code == (400 if name == "sourceWorkspaceId" else 200), path
 
 
 async def test_invitation_filter_and_dto_share_request_time(site, monkeypatch):
@@ -435,6 +412,4 @@ async def test_invitation_filter_and_dto_share_request_time(site, monkeypatch):
         f"/api/v1/workspaces/{ws}/invitations", params={"status": "PENDING"}
     )
     page = response.json()["data"]
-    assert page["total"] == 1 and [row["status"] for row in page["items"]] == [
-        "PENDING"
-    ]
+    assert page["total"] == 1 and [row["status"] for row in page["items"]] == ["PENDING"]

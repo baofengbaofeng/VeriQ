@@ -445,11 +445,13 @@ async def test_reviewed_proposal_without_delegation_choice_does_not_acquire_foll
     alias = orm_alias(db.settings)
     await run_orm_transaction(
         alias,
-        lambda: AgentHistoryTurnRow.objects.using(alias)
-        .filter(business_id=turn_id)
-        .update(
-            delegation_mode="",
-            has_delegation_mode=False,
+        lambda: (
+            AgentHistoryTurnRow.objects.using(alias)
+            .filter(business_id=turn_id)
+            .update(
+                delegation_mode="",
+                has_delegation_mode=False,
+            )
         ),
         lock_installation=True,
     )

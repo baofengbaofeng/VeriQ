@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-
-
 if TYPE_CHECKING:
     from srv.execution.models import AttemptRow
 
@@ -31,8 +29,6 @@ def gate(
     return {"passed": not reasons, "reasons": reasons}
 
 
-
-
 class RuntimeAuthority(NamedTuple):
     """Record this dispatch's eligibility and credential delivery permission separately.
 
@@ -44,8 +40,6 @@ class RuntimeAuthority(NamedTuple):
 
 
 type ReportAuthorities = dict[tuple[str, str], RuntimeAuthority]
-
-
 
 
 def current_gate(attempt: AttemptRow, authority: RuntimeAuthority) -> dict[str, Any]:

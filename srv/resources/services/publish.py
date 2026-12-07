@@ -49,8 +49,6 @@ def receipt_dto(row: ValidationReceiptRow) -> dict[str, Any]:
     }
 
 
-
-
 def invalid_publication_provenance() -> Problem:
     """Unify external feedback when compilation information referenced by the receipt is missing or inconsistent."""
     return Problem(

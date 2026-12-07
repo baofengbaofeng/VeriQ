@@ -303,7 +303,11 @@ def _exercise(project: _Compose, build: dict[str, Any], image: str | None = None
         project.run("build", "api")
     project.run("up", "--wait", "--wait-timeout", "120", "database")
     project.run(
-        "exec", "-T", "database", "sh", "-ec",
+        "exec",
+        "-T",
+        "database",
+        "sh",
+        "-ec",
         'MYSQL_PWD="$(cat /run/secrets/mysql_root_password)" exec mysql --protocol=socket -uroot',
         contents=_RUNTIME_GRANTS,
     )
@@ -362,8 +366,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("release", type=Path)
     parser.add_argument("--evidence", type=Path, required=True)
-    parser.add_argument("--image", help="Test a locally loaded deployment image against this release")
-    parser.add_argument("--require-ssh", action="store_true", help="Verify the SSH log client in the running API")
+    parser.add_argument(
+        "--image", help="Test a locally loaded deployment image against this release"
+    )
+    parser.add_argument(
+        "--require-ssh", action="store_true", help="Verify the SSH log client in the running API"
+    )
     args = parser.parse_args()
     context = args.release.resolve()
     verify_installation(context)
@@ -374,7 +382,13 @@ def main() -> None:
             report = _exercise(project, manifest["wheel"]["buildInfo"], args.image)
             if args.require_ssh:
                 report["sshClient"] = project.run(
-                    "exec", "-T", "api", "sh", "-ec", "id -u && command -v ssh && ssh -V 2>&1", capture=True
+                    "exec",
+                    "-T",
+                    "api",
+                    "sh",
+                    "-ec",
+                    "id -u && command -v ssh && ssh -V 2>&1",
+                    capture=True,
                 )
         except (OSError, ValueError, subprocess.SubprocessError):
             project.run("logs", "--tail", "30", "database", "migrate", "api")

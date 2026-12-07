@@ -137,12 +137,12 @@ def write_employee_session_activity(
 
     The update compares the observed value inside the database.
     """
-    SessionRow.objects.using(alias).filter(
-        business_id=session_id,
-        expires_at__gt=Now(),
-    ).filter(
-        Q(has_last_active_at=False) | Q(last_active_at__lte=observed - interval)
-    ).update(last_active_at=observed, has_last_active_at=True, updated_by=editor)
+    (
+        SessionRow.objects.using(alias)
+        .filter(business_id=session_id, expires_at__gt=Now())
+        .filter(Q(has_last_active_at=False) | Q(last_active_at__lte=observed - interval))
+        .update(last_active_at=observed, has_last_active_at=True, updated_by=editor)
+    )
 
 
 def issue_employee_reset(

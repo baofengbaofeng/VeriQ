@@ -28,9 +28,7 @@ def test_mysql_url_preserves_encoded_credentials_and_tls_options():
     """
     from srv.persistence.mysql_url import parse_mysql_url
 
-    raw = (
-        "mysql://employee:p%40ss%2Bword@[::1]:3307/veriq_test?ssl_ca=%2Ftrust%2Fca.pem"
-    )
+    raw = "mysql://employee:p%40ss%2Bword@[::1]:3307/veriq_test?ssl_ca=%2Ftrust%2Fca.pem"
     address = parse_mysql_url(raw)
     assert (address.host, address.port, address.database) == ("::1", 3307, "veriq_test")
     assert address.username == "employee" and address.password == "p@ss+word"
@@ -61,9 +59,7 @@ def test_mysql_url_rejects_ambiguous_targets_without_credentials_in_errors(url):
 
 
 @pytest.mark.parametrize("replace", [False, True])
-def test_private_file_sync_failure_preserves_published_state(
-    tmp_path, monkeypatch, replace
-):
+def test_private_file_sync_failure_preserves_published_state(tmp_path, monkeypatch, replace):
     """Simulate a sync failure after the file is written; first creation must be retryable.
 
     When updating an existing configuration readers can still obtain the original complete bytes.
@@ -150,9 +146,7 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await p.communicate(
-            stdin_text.encode() if stdin_text else None
-        )
+        stdout, stderr = await p.communicate(stdin_text.encode() if stdin_text else None)
         failure = "Operator command failed (output withheld to protect secrets)"
         assert p.returncode == expected_exit, failure
         assert env["VERIQ_DATABASE_URL"].encode() not in stdout + stderr
@@ -212,13 +206,9 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
                         except (httpx.ConnectError, httpx.ConnectTimeout):
                             await asyncio.sleep(0.05)
                     else:
-                        pytest.fail(
-                            f"CLI serve exited before startup (code {p.returncode})"
-                        )
+                        pytest.fail(f"CLI serve exited before startup (code {p.returncode})")
             except TimeoutError:
-                pytest.fail(
-                    "CLI serve did not open its loopback port within 30 seconds"
-                )
+                pytest.fail("CLI serve did not open its loopback port within 30 seconds")
             assert response.status_code == 200
             assert response.headers["content-type"].startswith("application/json")
             assert response.json()["data"]["initialized"] is True
@@ -227,13 +217,11 @@ async def test_real_cli_init_migrate_create_admin_and_serve(site, tmp_path):
             assert ready.status_code == 200
             assert ready.json()["data"]["status"] == "ok"
             assert all(ready.json()["data"]["checks"].values())
-            installation = await InstallationRow.objects.using(
-                orm_alias(database.settings)
-            ).aget(singleton_key=1)
+            installation = await InstallationRow.objects.using(orm_alias(database.settings)).aget(
+                singleton_key=1
+            )
             assert installation.has_file_volume_id
-            assert (
-                artifacts / ".veriq-volume"
-            ).read_text() == installation.file_volume_id
+            assert (artifacts / ".veriq-volume").read_text() == installation.file_volume_id
     finally:
         if p.returncode is None:
             with suppress(ProcessLookupError):
@@ -256,8 +244,7 @@ def test_incomplete_or_plaintext_production_smtp_is_rejected():
         with pytest.raises(ValidationError) as invalid:
             Settings(**values, smtp_host="smtp.example.com", smtp_from=sender)
         assert (
-            invalid.value.errors()[0]["msg"]
-            == "Value error, SMTP requires a valid sender address"
+            invalid.value.errors()[0]["msg"] == "Value error, SMTP requires a valid sender address"
         )
     with pytest.raises(ValidationError, match="Production SMTP requires TLS"):
         Settings(
@@ -275,9 +262,7 @@ def test_incomplete_or_plaintext_production_smtp_is_rejected():
             smtp_from="sender@example.com",
             smtp_username="user",
         )
-    with pytest.raises(
-        ValidationError, match="SMTP host is required when delivery is configured"
-    ):
+    with pytest.raises(ValidationError, match="SMTP host is required when delivery is configured"):
         Settings(**values, smtp_from="sender@example.com")
     valid = Settings(
         **values,
@@ -359,9 +344,7 @@ def test_resolve_settings_reads_every_declared_environment_field(tmp_path, monke
             value if isinstance(value, str) else json.dumps(value),
         )
     monkeypatch.setenv("VERIQ_UNKNOWN_SETTINGS_FIELD", "ignored")
-    actual = srv.config.settings.resolve_settings_values(
-        path, {"port": 8003, "public_url": None}
-    )
+    actual = srv.config.settings.resolve_settings_values(path, {"port": 8003, "public_url": None})
     assert actual == {**expected, "port": 8003}
     overrides = {"server_compiler_release_dirs": {}, "dataset_connections": {}}
     assert srv.config.settings.resolve_settings_values(path, overrides) == {
@@ -416,9 +399,7 @@ async def test_init_resolves_all_effective_settings(tmp_path, monkeypatch, resum
     }
     if resumed:
         config.write_text(json.dumps(stored))
-        config.with_suffix(".installation-secret").write_text(
-            "existing-operator-secret"
-        )
+        config.with_suffix(".installation-secret").write_text("existing-operator-secret")
     monkeypatch.setenv("VERIQ_DATABASE_URL", stored["database_url"])
     monkeypatch.setenv("VERIQ_PUBLIC_URL", "https://env.example.com")
     monkeypatch.setenv("VERIQ_PORT", "8002")
@@ -466,14 +447,9 @@ async def test_init_resolves_all_effective_settings(tmp_path, monkeypatch, resum
         assert persisted["master_key"] == stored["master_key"]
         assert persisted["signing_key"] == stored["signing_key"]
         assert persisted["host"] == "cli-host" and persisted["port"] == 8003
-        assert (
-            persisted["session_hours"] == 24
-            and persisted["smtp_host"] == "smtp.example.com"
-        )
+        assert persisted["session_hours"] == 24 and persisted["smtp_host"] == "smtp.example.com"
     else:
-        assert (
-            persisted["master_key"] == "c" * 64 and persisted["signing_key"] == "d" * 64
-        )
+        assert persisted["master_key"] == "c" * 64 and persisted["signing_key"] == "d" * 64
         assert persisted["port"] == 8003 and persisted["session_hours"] == 24
         assert persisted["smtp_host"] == "smtp.example.com"
 
@@ -506,9 +482,7 @@ async def test_init_validates_environment_before_writes(
     assert not config.exists()
 
 
-def test_keyring_file_environment_and_explicit_override_precedence(
-    tmp_path, monkeypatch
-):
+def test_keyring_file_environment_and_explicit_override_precedence(tmp_path, monkeypatch):
     """Provide different historical keys through the configuration file, environment variables.
 
     Explicit arguments in turn, verifying the identifier and raw key value when each source takes effect.
@@ -523,13 +497,9 @@ def test_keyring_file_environment_and_explicit_override_precedence(
         "previous_master_keys": {"old": "c" * 64},
     }
     path.write_text(json.dumps(values))
-    assert (
-        load_settings(path).previous_master_keys["old"].get_secret_value() == "c" * 64
-    )
+    assert load_settings(path).previous_master_keys["old"].get_secret_value() == "c" * 64
     monkeypatch.setenv("VERIQ_PREVIOUS_MASTER_KEYS", json.dumps({"older": "d" * 64}))
-    assert (
-        load_settings(path).previous_master_keys["older"].get_secret_value() == "d" * 64
-    )
+    assert load_settings(path).previous_master_keys["older"].get_secret_value() == "d" * 64
     assert (
         load_settings(path, {"previous_master_keys": {"explicit": "e" * 64}})
         .previous_master_keys["explicit"]
@@ -538,9 +508,7 @@ def test_keyring_file_environment_and_explicit_override_precedence(
     )
 
 
-async def test_cli_keyring_roundtrip_and_resumed_init_preserves_key_id_pair(
-    site, tmp_path
-):
+async def test_cli_keyring_roundtrip_and_resumed_init_preserves_key_id_pair(site, tmp_path):
     """Repeatedly initialize the keyring through the real CLI, verifying the master key.
 
     Identifier are retained as a pair and invalid historical keys do not rewrite the existing file.
@@ -593,12 +561,8 @@ async def test_cli_keyring_roundtrip_and_resumed_init_preserves_key_id_pair(
     assert await command() == 0
     persisted = json.loads(path.read_text())
     assert {
-        key: persisted[key]
-        for key in ["master_key", "master_key_id", "previous_master_keys"]
-    } == {
-        key: first[key]
-        for key in ["master_key", "master_key_id", "previous_master_keys"]
-    }
+        key: persisted[key] for key in ["master_key", "master_key_id", "previous_master_keys"]
+    } == {key: first[key] for key in ["master_key", "master_key_id", "previous_master_keys"]}
     env["VERIQ_PREVIOUS_MASTER_KEYS"] = "invalid-secret-json"
     assert await command() == 1
     assert json.loads(path.read_text()) == persisted

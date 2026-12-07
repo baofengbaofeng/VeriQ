@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { PlatformComponents } from "@veriq/contracts";
 import { consoleFixture, pageData, workspace } from "../support/mock-console";
 
 test("imports a requirement revision and opens its source in Test Agent", async ({ page }) => {
@@ -16,6 +17,16 @@ test("imports a requirement revision and opens its source in Test Agent", async 
     };
     let imported = false;
     let agentTurns = 0;
+    const providerId = "11111111-2222-4333-8444-555555555560";
+    const settings: PlatformComponents["schemas"]["AgentSettingsDTO"] = {
+        defaultProviderId: providerId,
+        agentProviderId: null,
+        resolvedProviderId: providerId,
+        providerStatus: "READY",
+    };
+    await page.route(`**/api/v1/workspaces/${workspace.id}/agent/settings`, (route) =>
+        route.fulfill({ json: { data: settings } }),
+    );
     await page.route(`**${root}**`, async (route) => {
         const req = route.request();
         const url = new URL(req.url());
@@ -64,7 +75,7 @@ test("imports a requirement revision and opens its source in Test Agent", async 
         expect(url.searchParams.get("size")).toBe("25");
         return route.fulfill({ json: { data: pageData(imported ? [data] : []) } });
     });
-    await page.route("**/agent/sessions/**/turns*", async (route) => {
+    await page.route(/\/agent\/sessions\/[^/]+\/turns(?:\/stream)?(?:\?|$)/, async (route) => {
         if (route.request().method() === "POST") agentTurns += 1;
         await route.fallback();
     });
@@ -92,6 +103,8 @@ test("imports a requirement revision and opens its source in Test Agent", async 
     await expect(detail.getByRole("link", { name: "FAILED", exact: true })).toHaveAttribute("href", /\/reports\?/);
     await detail.getByRole("button", { name: "Design tests with Agent", exact: true }).click();
     await expect(page).toHaveURL(/\/resources\/requirements$/);
-    await expect(page.getByRole("dialog", { name: "Test Agent" })).toBeVisible();
+    await expect(detail).toBeHidden();
+    const agent = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    await expect(agent.getByText("Ready", { exact: true })).toBeVisible();
     expect(agentTurns).toBe(0);
 });

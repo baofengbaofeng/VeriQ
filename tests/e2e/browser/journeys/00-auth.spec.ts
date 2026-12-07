@@ -562,9 +562,9 @@ test("real setup, login, account, administration and one-time reset", async ({ p
 
     /**
      * When an old sign-out has succeeded on the real backend but its response is still held, let an earlier
-     * session read get a real 401 and open the sign-in page; then another account must establish a visible
-     * identity before the old response is released, and a successful login must not be silently discarded or
-     * deferred until sign-out completes.
+     * session read get a real 401. The browser transport read stays independent of the account view because
+     * the inbox stream can learn of revocation first and unmount that view. Another account must establish a
+     * visible identity before the old response is released.
      */
     await page.getByRole("textbox", { name: "Email" }).fill("browser-admin@example.com");
     await page.getByLabel("Password").fill("Browser password 123!");
@@ -595,9 +595,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
             newerLoginEvents.push({ event: "response", path, status: response.status() });
     };
     page.on("response", recordNewerLogin);
-    const verifyNewerLogin = async () => {
-        await profileButton(page).click();
-        await page.getByRole("menuitem", { name: "Account settings", exact: true }).click();
+    const forwardReadAfterLogout = async () => {
         await oldRead.held;
         newerLoginEvents.push({ event: "old-sessions-get-held-before-backend" });
         await signOut(page);
@@ -607,16 +605,26 @@ test("real setup, login, account, administration and one-time reset", async ({ p
             event: "old-logout-real200-held-after-revocation",
             status: realLogout.status,
         });
-        const realExpiredRead = page.waitForResponse(
-            (response) =>
-                response.request().method() === "GET" &&
-                new URL(response.url()).pathname === "/api/v1/account/sessions" &&
-                response.status() === 401,
-        );
         await oldRead.forward();
-        expect((await realExpiredRead).status()).toBe(401);
+    };
+    const verifyNewerLogin = async () => {
+        const [expiredRead] = await Promise.all([
+            page.evaluate(async () => {
+                const path = "/src/features/accounts/adapters.ts";
+                const { accountApi } = await import(/* @vite-ignore */ path);
+                try {
+                    await accountApi.sessions({ page: 1, size: 25 });
+                    return null;
+                } catch (error) {
+                    if (!(error instanceof Error && "status" in error && "code" in error)) throw error;
+                    return { status: error.status, code: error.code };
+                }
+            }),
+            forwardReadAfterLogout(),
+        ]);
+        expect(expiredRead).toEqual({ status: 401, code: "AUTHENTICATION_REQUIRED" });
         await expect(page.getByRole("heading", { name: "Sign in to VeriQ" })).toBeVisible();
-        newerLoginEvents.push({ event: "real-sessions401-opened-signin-old-logout-still-held" });
+        newerLoginEvents.push({ event: "real-sessions401-and-signin-before-old-logout-release" });
         await page.getByRole("textbox", { name: "Email" }).fill("browser-user@example.com");
         await page.getByLabel("Password").fill("Final password 123!");
         const cancelledLogout = page.waitForEvent(

@@ -263,7 +263,8 @@ class SnapshotTarget:
     content: dict[str, Any]
 
 
-class SnapshotDependency(Protocol):  # pylint: disable=too-few-public-methods  # Structural row contract.
+# pylint: disable-next=too-few-public-methods  # Structural row contract.
+class SnapshotDependency(Protocol):
     """Immutable resource fields needed by a publish snapshot."""
 
     resource_id: str

@@ -10,7 +10,6 @@ import pytest
 from srv.config.settings import Settings
 from srv.quality.git_mirror import GitMirrorError, GitMirrorFile, fetch_git_mirror_file
 
-
 URL = "https://git.example/project.git"
 
 

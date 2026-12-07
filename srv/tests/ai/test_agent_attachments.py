@@ -263,16 +263,28 @@ async def test_requirement_revisions_are_paged_and_can_ground_a_conversation(sit
     assert entry["caseVersionId"] == case_id and entry["status"] == "LINKED"
     assert (await c.post(link_path, json=link_data)).json()["data"]["id"] == entry["id"]
     manual = f"/api/v1/workspaces/{workspace}/manual-tests"
-    assignment = await c.post(manual, json={
-        "requestId": str(uuid4()), "title": "Check refund limit", "caseVersionId": case_id,
-        "documentId": document_id,
-        "steps": [{"instruction": "Check refunds on day six", "expected": "Refund is available"}],
-    })
+    assignment = await c.post(
+        manual,
+        json={
+            "requestId": str(uuid4()),
+            "title": "Check refund limit",
+            "caseVersionId": case_id,
+            "documentId": document_id,
+            "steps": [
+                {"instruction": "Check refunds on day six", "expected": "Refund is available"}
+            ],
+        },
+    )
     assert assignment.is_success, assignment.text
     manual_id = assignment.json()["data"]["id"]
-    step = await c.put(f"{manual}/{manual_id}/steps/1", json={"revision": 1, "outcome": "PASSED", "observation": ""})
+    step = await c.put(
+        f"{manual}/{manual_id}/steps/1",
+        json={"revision": 1, "outcome": "PASSED", "observation": ""},
+    )
     assert step.is_success, step.text
-    completed = await c.post(f"{manual}/{manual_id}/complete", json={"revision": step.json()["data"]["revision"]})
+    completed = await c.post(
+        f"{manual}/{manual_id}/complete", json={"revision": step.json()["data"]["revision"]}
+    )
     assert completed.is_success, completed.text
     linked_evidence = (await c.get(link_path)).json()["data"]["items"][0]
     assert linked_evidence["manualEvidence"] == {"id": manual_id, "outcome": "PASSED"}

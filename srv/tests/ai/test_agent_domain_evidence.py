@@ -59,8 +59,10 @@ async def test_domain_evidence_reuses_scoped_defect_logs_and_run_retention(site)
     case = await CaseExecutionRow.objects.using(alias).aget(
         workspace_id=workspace_id, run_id=run_id
     )
-    await CaseExecutionRow.objects.using(alias).filter(pk=case.pk).aupdate(
-        state="FINISHED", has_outcome=True, outcome_value="FAILED"
+    await (
+        CaseExecutionRow.objects.using(alias)
+        .filter(pk=case.pk)
+        .aupdate(state="FINISHED", has_outcome=True, outcome_value="FAILED")
     )
     reported = await web.post(
         root + "/test-defects",
@@ -161,8 +163,10 @@ async def test_domain_evidence_reuses_scoped_defect_logs_and_run_retention(site)
         with pytest.raises(Problem) as missing:
             await read(tool, argument, foreign_id)
         assert missing.value.code == error
-    await CaseExecutionRow.objects.using(alias).filter(pk=case.pk).aupdate(
-        provenance={**case.provenance, "metadataExpiredAt": stamp(now())}
+    await (
+        CaseExecutionRow.objects.using(alias)
+        .filter(pk=case.pk)
+        .aupdate(provenance={**case.provenance, "metadataExpiredAt": stamp(now())})
     )
     with pytest.raises(Problem) as expired:
         await read(diagnostics, {"runId": run_id})

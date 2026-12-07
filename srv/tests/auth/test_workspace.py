@@ -54,9 +54,7 @@ async def test_workspace_isolation_roles_archival_and_owner(site):
         items = (await member.get("/api/v1/workspaces")).json()["data"]["items"]
         assert [row["id"] for row in items] == [ws]
         assert (await member.get(f"/api/v1/workspaces/{other_ws}")).status_code == 403
-        assert (
-            await member.get(f"/api/v1/workspaces/{other_ws}/members")
-        ).status_code == 403
+        assert (await member.get(f"/api/v1/workspaces/{other_ws}/members")).status_code == 403
         assert (
             await member.patch(f"/api/v1/workspaces/{ws}", json={"name": "Denied"})
         ).status_code == 403
@@ -69,9 +67,7 @@ async def test_workspace_isolation_roles_archival_and_owner(site):
     own = (await c.get("/api/v1/account")).json()["data"]["id"]
     route = f"/api/v1/workspaces/{ws}/members/{own}"
     assert (await c.delete(route)).status_code == 409
-    assert (
-        await c.put(route, json={"role": "VIEWER", "status": "ACTIVE"})
-    ).status_code == 409
+    assert (await c.put(route, json={"role": "VIEWER", "status": "ACTIVE"})).status_code == 409
     # The current owner first makes the member an ADMIN, then verifies the member's self-promotion to OWNER
     # and removal of the current owner both return 403.
     member_route = f"/api/v1/workspaces/{ws}/members/{uid}"
@@ -83,9 +79,9 @@ async def test_workspace_isolation_roles_archival_and_owner(site):
             await member.put(member_route, json={"role": "OWNER", "status": "ACTIVE"})
         ).status_code == 403
         assert (await member.delete(route)).status_code == 403
-    assert (await c.patch(f"/api/v1/workspaces/{ws}", json={"name": "Renamed"})).json()[
-        "data"
-    ]["name"] == "Renamed"
+    assert (await c.patch(f"/api/v1/workspaces/{ws}", json={"name": "Renamed"})).json()["data"][
+        "name"
+    ] == "Renamed"
     assert (await c.delete(f"/api/v1/workspaces/{ws}")).status_code == 200
     assert (await c.get(f"/api/v1/workspaces/{ws}")).json()["data"]["archived"] is True
     assert (
@@ -118,9 +114,7 @@ async def test_workspace_role_policy_updates_effective_permissions_and_collectio
 
     async with client(c, "member@example.com") as member:
         assert (await member.get(policy_endpoint)).status_code == 403
-        assert (
-            await member.patch(endpoint, json={"name": "Denied"})
-        ).status_code == 403
+        assert (await member.patch(endpoint, json={"name": "Denied"})).status_code == 403
         policy_state["roles"]["EDITOR"].append("manage_workspace")
         update = {"version": 1, "roles": policy_state["roles"]}
         response = await c.put(policy_endpoint, json=update)
@@ -128,9 +122,7 @@ async def test_workspace_role_policy_updates_effective_permissions_and_collectio
         assert response.json()["data"]["version"] == 2
         capabilities = (await member.get(endpoint)).json()["data"]["permissions"]
         assert "manage_workspace" in capabilities
-        assert (
-            await member.patch(endpoint, json={"name": "Authorized"})
-        ).status_code == 200
+        assert (await member.patch(endpoint, json={"name": "Authorized"})).status_code == 200
         assert (await c.put(policy_endpoint, json=update)).status_code == 409
 
         update["version"] = 2
@@ -153,30 +145,20 @@ async def test_workspace_policy_update_and_archive_routes(site):
     workspace_id = await workspace(c, "native_alpha")
     await workspace(c, "native_beta")
     assert (
-        await c.post(
-            "/api/v1/workspaces", json={"key": "native_alpha", "name": "Duplicate"}
-        )
+        await c.post("/api/v1/workspaces", json={"key": "native_alpha", "name": "Duplicate"})
     ).json()["code"] == "WORKSPACE_KEY_EXISTS"
-    second = (
-        await c.get("/api/v1/workspaces?page=2&size=1&q=native_&role=OWNER")
-    ).json()["data"]
+    second = (await c.get("/api/v1/workspaces?page=2&size=1&q=native_&role=OWNER")).json()["data"]
     assert (second["total"], second["items"][0]["key"]) == (2, "native_beta")
     detail = (await c.get(f"/api/v1/workspaces/{workspace_id}")).json()["data"]
-    assert (
-        detail["id"] == workspace_id and "manage_role_policy" in detail["permissions"]
-    )
+    assert detail["id"] == workspace_id and "manage_role_policy" in detail["permissions"]
     grants = await c.get(f"/api/v1/workspaces/{workspace_id}/role-policy")
     assert grants.status_code == 200 and grants.json()["data"]["version"] == 1
     policy = grants.json()["data"]
     grants_endpoint = f"/api/v1/workspaces/{workspace_id}/role-policy"
-    response = await c.put(
-        grants_endpoint, json={"version": 1, "roles": policy["roles"]}
-    )
+    response = await c.put(grants_endpoint, json={"version": 1, "roles": policy["roles"]})
     assert response.status_code == 200 and response.json()["data"]["version"] == 2
     endpoint = f"/api/v1/workspaces/{workspace_id}"
-    denied = await c.patch(
-        endpoint, json={"name": "Denied"}, headers={"X-CSRF-Token": "invalid"}
-    )
+    denied = await c.patch(endpoint, json={"name": "Denied"}, headers={"X-CSRF-Token": "invalid"})
     assert denied.status_code == 403 and denied.json()["code"] == "CSRF_FORBIDDEN"
     renamed = await c.patch(endpoint, json={"name": "Renamed"})
     assert renamed.status_code == 200 and renamed.json()["data"]["name"] == "Renamed"
@@ -184,18 +166,14 @@ async def test_workspace_policy_update_and_archive_routes(site):
     assert fake.status_code == 404 and fake.json()["code"] == "AGENT_FORM_NOT_FOUND"
     assert (await c.delete(endpoint)).json()["data"] == {}
     assert (await c.get(endpoint)).json()["data"]["archived"] is True
-    records = (await c.get(f"/api/v1/workspaces/{workspace_id}/audit")).json()["data"][
-        "items"
-    ]
+    records = (await c.get(f"/api/v1/workspaces/{workspace_id}/audit")).json()["data"]["items"]
     assert {event["action"] for event in records} >= {
         "workspace.created",
         "workspace.updated",
         "workspace.role_policy_updated",
         "workspace.archived",
     }
-    assert (await c.get("/api/v1/workspaces?page=1&page=2")).json()[
-        "code"
-    ] == "INVALID_FILTER"
+    assert (await c.get("/api/v1/workspaces?page=1&page=2")).json()["code"] == "INVALID_FILTER"
 
 
 async def test_native_workspace_rolls_back_when_domain_audit_fails(site, monkeypatch):
@@ -245,28 +223,20 @@ async def test_native_workspace_directory_scopes_and_pages_mysql_queries(site):
     assert [row["id"] for row in found.json()["data"]["items"]] == [first]
 
     path = f"/api/v1/workspaces/{first}"
-    response = await c.get(
-        path + "/members", params={"q": "查看者", "active": "true", "size": 1}
-    )
+    response = await c.get(path + "/members", params={"q": "查看者", "active": "true", "size": 1})
     assert response.status_code == 200, response.text
-    assert [
-        (row["userId"], row["role"]) for row in response.json()["data"]["items"]
-    ] == [(target, "VIEWER")]
+    assert [(row["userId"], row["role"]) for row in response.json()["data"]["items"]] == [
+        (target, "VIEWER")
+    ]
     page = (await c.get(path + "/members?page=3&size=1")).json()["data"]
     assert (page["total"], page["items"]) == (2, [])
-    invitations = await c.get(
-        path + "/invitations?status=PENDING&q=PENDING%40&role=EXECUTOR"
-    )
+    invitations = await c.get(path + "/invitations?status=PENDING&q=PENDING%40&role=EXECUTOR")
     assert invitations.status_code == 200, invitations.text
-    assert [row["email"] for row in invitations.json()["data"]["items"]] == [
-        "pending@example.com"
-    ]
+    assert [row["email"] for row in invitations.json()["data"]["items"]] == ["pending@example.com"]
     async with client(c, "member@example.com") as member:
         assert (await member.get(path + "/members")).status_code == 200
         assert (await member.get(path + "/invitations")).status_code == 403
-        assert (
-            await member.get(f"/api/v1/workspaces/{second}/members")
-        ).status_code == 403
+        assert (await member.get(f"/api/v1/workspaces/{second}/members")).status_code == 403
 
 
 async def test_native_workspace_mutations_keep_roles_and_audit_in_scope(site):
@@ -280,22 +250,16 @@ async def test_native_workspace_mutations_keep_roles_and_audit_in_scope(site):
     target = await new_member(c, ws, role="VIEWER")
     await invite(c, ws, "pending@example.com", role="EDITOR")
     stem = f"/api/v1/workspaces/{ws}"
-    item = (await c.get(stem + "/invitations?status=PENDING")).json()["data"]["items"][
-        0
-    ]
+    item = (await c.get(stem + "/invitations?status=PENDING")).json()["data"]["items"][0]
 
     member = f"{stem}/members/{target}"
     updated = await c.put(member, json={"role": "EDITOR", "status": "ACTIVE"})
     assert updated.status_code == 200, updated.text
     assert updated.json()["data"]["role"] == "EDITOR"
     own = (await c.get("/api/v1/account")).json()["data"]["id"]
-    assert (await c.delete(f"{stem}/members/{own}")).json()[
-        "code"
-    ] == "SELF_REMOVAL_FORBIDDEN"
+    assert (await c.delete(f"{stem}/members/{own}")).json()["code"] == "SELF_REMOVAL_FORBIDDEN"
     assert (
-        await c.put(
-            f"{stem}/members/{own}", json={"role": "VIEWER", "status": "ACTIVE"}
-        )
+        await c.put(f"{stem}/members/{own}", json={"role": "VIEWER", "status": "ACTIVE"})
     ).json()["code"] == "LAST_OWNER"
     assert (
         await c.delete(f"/api/v1/workspaces/{foreign}/invitations/{item['id']}")
@@ -328,9 +292,7 @@ async def test_native_workspace_invites_bind_existing_and_new_accounts(site):
     assert (response.status_code, response.json()["code"]) == (409, "SMTP_UNAVAILABLE")
 
     new_token = await invite(c, ws, "first@example.com")
-    accepted = await accept(
-        c, new_token, password="Long password 123!", displayName="First"
-    )
+    accepted = await accept(c, new_token, password="Long password 123!", displayName="First")
     assert accepted.status_code == 200, accepted.text
     user_id = accepted.json()["data"]["id"]
     assert (await accept(c, new_token)).json()["code"] == "INVALID_INVITATION"
@@ -363,9 +325,7 @@ async def test_self_removal_is_rejected_even_with_another_owner(site, role):
     uid = await new_member(c, ws, role="ADMIN")
     route = f"/api/v1/workspaces/{ws}/members/{uid}"
     if role == "OWNER":
-        assert (
-            await c.put(route, json={"role": role, "status": "ACTIVE"})
-        ).status_code == 200
+        assert (await c.put(route, json={"role": role, "status": "ACTIVE"})).status_code == 200
     async with client(c, "member@example.com") as member:
         response = await member.delete(route)
         assert response.status_code == 409
@@ -412,9 +372,9 @@ async def test_existing_account_invitation_never_resets_identity(site):
         async with httpx.AsyncClient(
             base_url=str(c.base_url), headers={"Origin": str(c.base_url).rstrip("/")}
         ) as anonymous:
-            anonymous.headers["X-CSRF-Token"] = (
-                await anonymous.get("/api/v1/setup")
-            ).json()["data"]["csrfToken"]
+            anonymous.headers["X-CSRF-Token"] = (await anonymous.get("/api/v1/setup")).json()[
+                "data"
+            ]["csrfToken"]
             assert (
                 await accept(
                     anonymous,
@@ -457,22 +417,20 @@ async def test_invite_expiry_replay_revocation_and_disabled_accounts(site):
     ws = await workspace(c)
     uid = await new_member(c, ws)
     token = await invite(c, ws, "member@example.com")
-    assert (
-        await c.patch(f"/api/v1/admin/users/{uid}", json={"disabled": True})
-    ).status_code == 200
+    assert (await c.patch(f"/api/v1/admin/users/{uid}", json={"disabled": True})).status_code == 200
     assert (await accept(c, token)).status_code == 403
     token = await invite(c, ws, "expired@example.com")
-    await InvitationRow.objects.using(orm_alias(db.settings)).filter(
-        token_hash=digest(token)
-    ).aupdate(expires_at=now() - timedelta(seconds=1))
+    await (
+        InvitationRow.objects.using(orm_alias(db.settings))
+        .filter(token_hash=digest(token))
+        .aupdate(expires_at=now() - timedelta(seconds=1))
+    )
     assert (
         await accept(c, token, password="Long password 123!", displayName="Expired")
     ).status_code == 400
     page = (await c.get(f"/api/v1/workspaces/{ws}/invitations")).json()["data"]
     assert len(page["items"]) == 3
-    assert all(
-        "invitationUrl" not in row and "token" not in row for row in page["items"]
-    )
+    assert all("invitationUrl" not in row and "token" not in row for row in page["items"])
     assert (
         await c.delete(f"/api/v1/workspaces/{ws}/invitations/{page['items'][-1]['id']}")
     ).status_code == 200
@@ -562,28 +520,20 @@ async def test_workspace_member_and_invite_pages_keep_limits_and_scope(site):
     ids = [await workspace(c, f"ws-{i}") for i in range(4)]
     page = (await c.get("/api/v1/workspaces?size=2")).json()["data"]
     assert [row["id"] for row in page["items"]] == ids[:2]
-    tail = (await c.get("/api/v1/workspaces", params={"page": 2, "size": 2})).json()[
-        "data"
-    ]
+    tail = (await c.get("/api/v1/workspaces", params={"page": 2, "size": 2})).json()["data"]
     assert [row["id"] for row in tail["items"]] == ids[2:] and tail["totalPages"] == 2
     for i in range(3):
         await invite(c, ids[0], f"m{i}@example.com")
-    page = (await c.get(f"/api/v1/workspaces/{ids[0]}/invitations?size=1")).json()[
+    page = (await c.get(f"/api/v1/workspaces/{ids[0]}/invitations?size=1")).json()["data"]
+    assert len(page["items"]) == 1 and page["totalPages"] == 3
+    other = (await c.get(f"/api/v1/workspaces/{ids[1]}/invitations", params={"page": 2})).json()[
         "data"
     ]
-    assert len(page["items"]) == 1 and page["totalPages"] == 3
-    other = (
-        await c.get(f"/api/v1/workspaces/{ids[1]}/invitations", params={"page": 2})
-    ).json()["data"]
     assert other["items"] == [] and other["total"] == 0
     match = (
-        await c.get(
-            f"/api/v1/workspaces/{ids[0]}/invitations", params={"q": "m2@", "size": 1}
-        )
+        await c.get(f"/api/v1/workspaces/{ids[0]}/invitations", params={"q": "m2@", "size": 1})
     ).json()["data"]
-    assert [item["email"] for item in match["items"]] == ["m2@example.com"] and match[
-        "total"
-    ] == 1
+    assert [item["email"] for item in match["items"]] == ["m2@example.com"] and match["total"] == 1
     for path in [
         "/api/v1/workspaces",
         f"/api/v1/workspaces/{ids[0]}/members",
@@ -608,9 +558,7 @@ async def test_scoped_policy_denies_foreign_references_and_private_dispatch():
     assert reference.value.code == "INVALID_REFERENCE"
     for role in ["OWNER", "ADMIN", "EDITOR", "EXECUTOR", "VIEWER"]:
         with pytest.raises(Problem):
-            Authorization.require(
-                Actor("user", "alpha", role), scope, Permission.PRIVATE_DISPATCH
-            )
+            Authorization.require(Actor("user", "alpha", role), scope, Permission.PRIVATE_DISPATCH)
 
 
 async def test_workspace_key_contract_accepts_full_length(site):
@@ -673,10 +621,7 @@ async def test_two_enabled_owners_cannot_both_be_disabled(site):
             ]
         )
         assert sorted(r.status_code for r in results) == [200, 409]
-        assert (
-            next(r for r in results if r.status_code == 409).json()["code"]
-            == "LAST_OWNER"
-        )
+        assert next(r for r in results if r.status_code == 409).json()["code"] == "LAST_OWNER"
 
     owners = MemberRow.objects.using(orm_alias(db.settings)).filter(
         workspace_id=ws, role="OWNER", status="ACTIVE", user__disabled=False
@@ -695,9 +640,7 @@ async def test_workspace_member_and_invitation_never_cross_space(site):
     a, b = await workspace(c), await workspace(c, "other")
     uid = await new_member(c, a)
     await invite(c, a, "future@example.com")
-    invitation = (await c.get(f"/api/v1/workspaces/{a}/invitations")).json()["data"][
-        "items"
-    ][0]
+    invitation = (await c.get(f"/api/v1/workspaces/{a}/invitations")).json()["data"]["items"][0]
     members = (await c.get(f"/api/v1/workspaces/{b}/members")).json()["data"]
     assert uid not in {row["userId"] for row in members["items"]}
     invites = (await c.get(f"/api/v1/workspaces/{b}/invitations")).json()["data"]
@@ -789,9 +732,7 @@ async def test_members_and_invitations_traverse_real_bounded_pages(site):
         assert len(cap["items"]) == 100 and cap["total"] == total
         emails = []
         for number in range(1, (total + 8) // 9 + 1):
-            page = (await c.get(route, params={"size": 9, "page": number})).json()[
-                "data"
-            ]
+            page = (await c.get(route, params={"size": 9, "page": number})).json()["data"]
             assert 0 < len(page["items"]) <= 9 and page["total"] == total
             emails += [row["email"] for row in page["items"]]
         assert len(emails) == len(set(emails)) == total and emails == sorted(emails)
@@ -808,28 +749,17 @@ async def test_invitation_concurrent_single_use_and_password_hashes(site):
     ws = await workspace(c)
     token = await invite(c, ws)
     results = await asyncio.gather(
-        *[
-            accept(c, token, password="Long password 123!", displayName="Member")
-            for _ in range(2)
-        ]
+        *[accept(c, token, password="Long password 123!", displayName="Member") for _ in range(2)]
     )
     assert sorted(r.status_code for r in results) == [200, 400]
     alias = orm_alias(db.settings)
     inv = await InvitationRow.objects.using(alias).aget()
-    user = await EmployeePasswordRow.objects.using(alias).aget(
-        email="member@example.com"
-    )
+    user = await EmployeePasswordRow.objects.using(alias).aget(email="member@example.com")
     assert inv.token_hash == digest(token) and token not in inv.token_hash
-    assert (
-        inv.consumed
-        and user.password_hash.startswith("$argon2id$")
-        and not user.system_admin
-    )
+    assert inv.consumed and user.password_hash.startswith("$argon2id$") and not user.system_admin
     # The same invitation is accepted twice concurrently by the inviter's session; then read the current
     # account to confirm the session still uses the administrator identity that issued the invitation.
-    assert (await c.get("/api/v1/account")).json()["data"][
-        "email"
-    ] == "admin@example.com"
+    assert (await c.get("/api/v1/account")).json()["data"]["email"] == "admin@example.com"
 
 
 async def test_disabled_members_and_revoked_invites_cannot_authorize(site):
@@ -852,13 +782,9 @@ async def test_disabled_members_and_revoked_invites_cannot_authorize(site):
         assert (await member.get(f"/api/v1/workspaces/{ws}")).status_code == 403
         assert (await member.get("/api/v1/workspaces")).json()["data"]["items"] == []
     token = await invite(c, ws, "revoked@example.com")
-    invitations = (await c.get(f"/api/v1/workspaces/{ws}/invitations")).json()["data"][
-        "items"
-    ]
+    invitations = (await c.get(f"/api/v1/workspaces/{ws}/invitations")).json()["data"]["items"]
     inv = next(i for i in invitations if i["email"] == "revoked@example.com")
-    assert (
-        await c.delete(f"/api/v1/workspaces/{ws}/invitations/{inv['id']}")
-    ).status_code == 200
+    assert (await c.delete(f"/api/v1/workspaces/{ws}/invitations/{inv['id']}")).status_code == 200
     assert (
         await accept(c, token, password="Long password 123!", displayName="Revoked")
     ).status_code == 400
@@ -901,9 +827,7 @@ async def test_globally_disabled_owner_does_not_count_as_successor(site):
     assert (
         await c.put(f"{route}/{uid}", json={"role": "OWNER", "status": "ACTIVE"})
     ).status_code == 200
-    assert (
-        await c.patch(f"/api/v1/admin/users/{uid}", json={"disabled": True})
-    ).status_code == 200
+    assert (await c.patch(f"/api/v1/admin/users/{uid}", json={"disabled": True})).status_code == 200
     r = await c.put(f"{route}/{own}", json={"role": "VIEWER", "status": "ACTIVE"})
     assert r.status_code == 409 and r.json()["code"] == "LAST_OWNER"
 
@@ -918,9 +842,7 @@ async def test_workspace_audit_preserves_scope_without_invitation_secrets(site):
     await login(c)
     ws = await workspace(c)
     await new_member(c, ws)
-    query = AuditRow.objects.using(orm_alias(db.settings)).filter(
-        action__startswith="workspace."
-    )
+    query = AuditRow.objects.using(orm_alias(db.settings)).filter(action__startswith="workspace.")
     rows = [row async for row in query]
     assert len(rows) == 3
     assert all(row.has_workspace_id and row.workspace_id == ws for row in rows)
@@ -997,9 +919,9 @@ async def test_real_smtp_invitation_delivery_and_copyable_failure(site, caplog):
                 base_url=settings.public_url, headers={"Origin": settings.public_url}
             ) as mail,
         ):
-            mail.headers["X-CSRF-Token"] = (await mail.get("/api/v1/setup")).json()[
-                "data"
-            ]["csrfToken"]
+            mail.headers["X-CSRF-Token"] = (await mail.get("/api/v1/setup")).json()["data"][
+                "csrfToken"
+            ]
             await login(mail)
             r = await mail.post(
                 f"/api/v1/workspaces/{ws}/invitations",
@@ -1032,9 +954,7 @@ async def test_real_smtp_invitation_delivery_and_copyable_failure(site, caplog):
                 },
             )
             assert r.status_code == 201 and r.json()["data"]["delivery"] == "FAILED"
-            fallback = parse_qs(urlsplit(r.json()["data"]["invitationUrl"]).fragment)[
-                "token"
-            ][0]
+            fallback = parse_qs(urlsplit(r.json()["data"]["invitationUrl"]).fragment)["token"][0]
             assert (
                 await accept(
                     mail,

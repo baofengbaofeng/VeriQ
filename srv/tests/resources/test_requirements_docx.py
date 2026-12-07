@@ -8,7 +8,6 @@ import pytest
 from srv.core.problem import Problem
 from srv.resources.services.requirements_docx import extract_docx
 
-
 _DOCUMENT = "word/document.xml"
 _NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _STRICT_NS = "http://purl.oclc.org/ooxml/wordprocessingml/main"

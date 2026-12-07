@@ -64,15 +64,17 @@ async def test_saved_bundle_detail_expires_while_list_and_session_remain_availab
         await client.get(f"/api/v1/workspaces/{foreign}/bundles/{bundle.business_id}")
     ).status_code == 404
 
-    await ArtifactRow.objects.using(alias).filter(
-        workspace_id=workspace_id, sha256=bundle.archive_hash
-    ).aupdate(expired_at=now() - timedelta(seconds=1), has_expired_at=True)
+    await (
+        ArtifactRow.objects.using(alias)
+        .filter(workspace_id=workspace_id, sha256=bundle.archive_hash)
+        .aupdate(expired_at=now() - timedelta(seconds=1), has_expired_at=True)
+    )
     expired = await client.get(detail)
     assert expired.status_code == 410 and expired.json()["code"] == "BUNDLE_EXPIRED"
     assert _data(await client.get(route)) == page
-    await MemberRow.objects.using(alias).filter(
-        workspace_id=workspace_id, user_id=user_id
-    ).adelete()
+    await (
+        MemberRow.objects.using(alias).filter(workspace_id=workspace_id, user_id=user_id).adelete()
+    )
     denied = await client.get(detail)
     assert denied.status_code == 403 and denied.json()["code"] == "WORKSPACE_FORBIDDEN"
     assert _data(await client.get("/api/v1/account"))["id"] == user_id

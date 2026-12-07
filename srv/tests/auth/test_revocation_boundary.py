@@ -70,16 +70,12 @@ async def test_revoke_own_waits_for_installation_boundary(site, monkeypatch):
     assert 'veriq_session=""' in response.headers["set-cookie"]
     assert client.cookies.get("veriq_session") is None
     assert (
-        await client.get(
-            "/api/v1/auth/session", headers={"Cookie": f"veriq_session={original}"}
-        )
+        await client.get("/api/v1/auth/session", headers={"Cookie": f"veriq_session={original}"})
     ).status_code == 401
 
 
 @pytest.mark.parametrize("operation", ["password", "sessions/revoke"])
-async def test_self_revocation_clears_cookie_only_after_commit(
-    site, monkeypatch, operation
-):
+async def test_self_revocation_clears_cookie_only_after_commit(site, monkeypatch, operation):
     """When an in-transaction failure is injected, keep the original session and Cookie.
 
     On successful commit, both entry points revoke the old session and clear the Cookie.
@@ -107,7 +103,7 @@ async def test_self_revocation_clears_cookie_only_after_commit(
         """
         raise IntegrityError("Synthetic commit failure")
 
-    original_audit = account_drf._record_revocation
+    original_audit = account_drf.record_request_employee_audit
 
     def audit_then_reject(request, action, target):
         """Write the domain audit before rejecting the commit.
@@ -115,12 +111,10 @@ async def test_self_revocation_clears_cookie_only_after_commit(
         Reject only the transaction commit on the Django connection used by this request.
         """
         original_audit(request, action, target)
-        injection.setattr(
-            connections[native_state(request).alias], "_commit", reject_commit
-        )
+        injection.setattr(connections[native_state(request).alias], "_commit", reject_commit)
 
     with monkeypatch.context() as injection:
-        injection.setattr(account_drf, "_record_revocation", audit_then_reject)
+        injection.setattr(account_drf, "record_request_employee_audit", audit_then_reject)
         failed = await client.post(f"/api/v1/account/{operation}", json=body)
     assert failed.status_code == 409
     assert "set-cookie" not in failed.headers
@@ -134,16 +128,12 @@ async def test_self_revocation_clears_cookie_only_after_commit(
     assert 'veriq_session=""' in successful.headers["set-cookie"]
     assert client.cookies.get("veriq_session") is None
     assert (
-        await client.get(
-            "/api/v1/auth/session", headers={"Cookie": f"veriq_session={original}"}
-        )
+        await client.get("/api/v1/auth/session", headers={"Cookie": f"veriq_session={original}"})
     ).status_code == 401
     assert (await written.aget()).has_actor_id
 
 
-async def test_non_account_integrity_error_has_generic_private_response(
-    site, monkeypatch
-):
+async def test_non_account_integrity_error_has_generic_private_response(site, monkeypatch):
     """An integrity error outside account creation goes through the real error handler.
 
     Exposing only a generic conflict without account-specific meaning or underlying private text.
@@ -161,7 +151,7 @@ async def test_non_account_integrity_error_has_generic_private_response(
         """
         raise IntegrityError("SYNTHETIC_DB_SECRET")
 
-    monkeypatch.setattr(account_drf, "_record_revocation", fail)
+    monkeypatch.setattr(account_drf, "record_request_employee_audit", fail)
     response = await client.post("/api/v1/account/sessions/revoke", json={})
     assert response.status_code == 409
     assert response.json()["code"] == "CONFLICT"

@@ -179,6 +179,60 @@
         <polygon fill="#ffde00" points="11.04,6.73 12.94,6.66 11.44,7.83 11.96,6.00 12.62,7.79"/>
         <polygon fill="#ffde00" points="9.22,8.38 11.00,9.05 9.16,9.55 10.35,8.06 10.26,9.96"/>
     </symbol>
+    <symbol id="preview-dialog" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+        stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2.5" y="4" width="19" height="16" rx="2" />
+        <rect x="6.5" y="7.5" width="11" height="9" rx="1.5" />
+        <path d="M10 11h4m-1 2.5h1.5" />
+    </symbol>
+    <symbol id="preview-confirmation" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+        stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4.5" width="18" height="15" rx="2" />
+        <path d="m8 12 2.5 2.5L16 9" />
+    </symbol>
+    <symbol id="preview-drawer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+        stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3" />
+        <rect x="12" y="4" width="9" height="16" rx="1.5" />
+        <path d="M15 8h3m-3 3h3m-12 1h3m-1.5-1.5L9 12l-1.5 1.5" />
+    </symbol>
+    <symbol id="preview-table" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+        stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4.5" width="18" height="15" rx="2" />
+        <path d="M3 9.5h18m-18 5h18m-12-5v10" />
+    </symbol>
+    <symbol id="preview-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+        stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3.5 5.5v6a2 2 0 0 0 .6 1.4l7.2 7.2a2 2 0 0 0 2.8 0l6-6a2 2 0 0 0 0-2.8l-7.2-7.2a2 2 0 0 0-1.4-.6h-6a2 2 0 0 0-2 2Z" />
+        <circle cx="8" cy="8" r="1" />
+        <path d="m11 13 1.5 1.5 3-3" />
+    </symbol>
+    <symbol id="preview-button" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+        stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2.5" y="5" width="19" height="9" rx="2.5" />
+        <path d="M8 9.5h5.5m.5 8.5 1.5-5.5 4 4-2.5.5.5 2.5" />
+    </symbol>
+    <symbol id="preview-icon-button" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+        stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="4" width="16" height="16" rx="3" />
+        <path d="M8.5 12h7m-3.5-3.5v7" />
+    </symbol>
+    <symbol id="preview-form" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+        stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4.5" width="18" height="6" rx="1.5" />
+        <rect x="3" y="14" width="5" height="5" rx="1" />
+        <path d="M6.5 7.5h5m4.5-.5 1.5 1.5L19 7m-8 9.5h7" />
+    </symbol>
+    <symbol id="preview-tabs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+        stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M3 10h18M9 4v6m6-6v6m-8 4h7m-7 3h4" />
+    </symbol>
+    <symbol id="preview-source" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+        stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M3 8h18m-12 3-3 3 3 3m6-6 3 3-3 3m-2-5.5-2 5" />
+    </symbol>
     <symbol id="bell" viewBox="0 0 24 24">
         <path d="M15 17H9m6 0a3 3 0 0 0 3-3V9a6 6 0 1 0-12 0v5a3 3 0 0 0 3 3m6 0v1a3 3 0 0 1-6 0v-1"
             fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />

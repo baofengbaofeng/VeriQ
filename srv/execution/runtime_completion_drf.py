@@ -40,8 +40,8 @@ class _Events(_AttemptProof):
 class AttemptCompletion(NativeMachineAPIView):
     """Choose the domain settlement path by event or completion request.
 
-        Device identity, original fence, evidence checks, and changes are still handled in the shared
-        transaction.
+    Device identity, original fence, evidence checks, and changes are still handled in the shared
+    transaction.
     """
 
     body_limit = CHUNK_BYTES

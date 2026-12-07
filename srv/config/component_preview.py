@@ -7,7 +7,6 @@ from srv.core.problem import Problem
 from srv.transport.native_control import DjangoQueryArguments
 from srv.transport.pagination import Page, enums
 
-
 _EXAMPLES = (
     ("Checkout", "结账流程"),
     ("Synchronization", "数据同步"),

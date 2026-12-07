@@ -1,4 +1,6 @@
-"""Existing signed values are framework-independent, and the SSE writer can uniformly recognize a disconnected client.
+"""Verify that signed values are framework-independent.
+
+The SSE writer recognizes a disconnected client through the same interface.
 """
 
 import pytest

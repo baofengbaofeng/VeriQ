@@ -32,9 +32,7 @@ def storage(django_db_blocker, tmp_path):
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": str(tmp_path / "witness.sqlite3"),
     }
-    connections.databases[alias] = connections.configure_settings(
-        {"default": settings}
-    )["default"]
+    connections.databases[alias] = connections.configure_settings({"default": settings})["default"]
     with django_db_blocker.unblock():
         connection = connections[alias]
         try:
@@ -80,9 +78,7 @@ def test_generated_witness_business_reference_and_audit_survive_restore(storage)
     restore_witness_rows(storage, _TABLE, _COLUMNS, [archived()], expected_rows=1)
     with storage.cursor() as cursor:
         cursor.execute("SELECT * FROM relation_fixture")
-        assert dict(zip(_COLUMNS, cursor.fetchone(), strict=True)) == dict(
-            archived(), id=41
-        )
+        assert dict(zip(_COLUMNS, cursor.fetchone(), strict=True)) == dict(archived(), id=41)
 
 
 def test_inconsistent_witness_snapshot_is_rejected_before_audit_change(storage):
@@ -117,6 +113,4 @@ def test_missing_generated_witness_and_duplicate_archived_rows_are_rejected(stor
             expected_rows=1,
         )
     with pytest.raises(ValueError, match="WITNESS_ROW_COUNT_MISMATCH"):
-        restore_witness_rows(
-            storage, _TABLE, _COLUMNS, [archived(), archived()], expected_rows=2
-        )
+        restore_witness_rows(storage, _TABLE, _COLUMNS, [archived(), archived()], expected_rows=2)

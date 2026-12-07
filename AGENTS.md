@@ -208,7 +208,7 @@ Table filter menu categories, options, and selection summaries stay on one line 
 
 Use `StatusTag` with a localized label and a supported tone. Use `TableActionHeader`, `TableActionCell` and `RowActions` for a single-line action column. Give each `IconLink` an accessible name and use it for route navigation. Use `PagedSearchCombobox` for server-paged choices and `usePagedOptions` in selectors with specialized presentation. The feature supplies the scoped query and exact selected-item lookup. Verify Load more, Load less, selected labels outside the current page, and keyboard interaction.
 
-The standalone Web component preview at `/component-preview` uses the full viewport with a left component index and a sticky top bar for theme and language. Its dedicated read-only query at `/component-preview/data` bounds server-side search, filtering, and paging to fixed sample rows. Verify section links, shared component interactions, and that direct access does not initialize an account or workspace. Check the entry against the production SPA allowlist.
+The standalone Web component preview at `/component-preview` uses a left component index, horizontal icon tabs, vertical table-type tabs, and direct language buttons with flags. Give each example a stable, unique `VQ-C` number in the catalog and preserve it when moving or translating the example. Verify keyboard tab navigation, clipboard copy, direct links by number, shared component interactions, and direct access without account or workspace initialization. The read-only query at `/component-preview/data` limits search, filtering, and paging to fixed sample rows. Check the entry against the production SPA allowlist.
 
 ## Pagination, Search, and Filtering Rules
 
