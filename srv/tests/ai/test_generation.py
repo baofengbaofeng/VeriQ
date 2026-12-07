@@ -149,6 +149,18 @@ def request(pid, **changes):
     }
 
 
+async def assert_generation_history(c, base, generation):
+    """Verify history preserves the generation result and attributes it to the signed-in employee."""
+    actor = (await c.get("/api/v1/account")).json()["data"]
+    history = await c.get(base + "/generations/" + generation["id"])
+    assert history.status_code == 200, history.text
+    assert history.json()["data"] == {
+        **generation,
+        "actorId": actor["id"],
+        "actorName": actor["displayName"],
+    }
+
+
 async def test_generation_rejects_blank_prompt_before_model_call(site):
     """Reject blank prompts in preview and generation before any model request or reservation."""
     c, _ = site
@@ -607,7 +619,7 @@ async def test_fix1_unusable_output_finalizes_known_usage_without_draft(site, un
             "AI_OUTPUT_NESTING_LIMIT" if unusable == "nested_case" else "AI_OUTPUT_NOT_PORTABLE"
         )
         assert "output" not in g
-        assert (await c.get(base + "/generations/" + g["id"])).json()["data"] == g
+        await assert_generation_history(c, base, g)
         assert (await c.get(f"/api/v1/workspaces/{ws}/resources?kind=CASE")).json()["data"][
             "items"
         ] == []
@@ -650,7 +662,7 @@ async def test_fix1_truncated_sdk_reply_retains_verified_usage(site, adapter):
         assert "output" not in g
         budget = (await c.get(base + "/providers/" + p["id"])).json()["data"]["budget"]
         assert budget["heldUsd"] == 0 and budget["estimatedUsedUsd"] == 0.000144
-        assert (await c.get(base + "/generations/" + g["id"])).json()["data"] == g
+        await assert_generation_history(c, base, g)
         assert len(model.calls) == 1
 
 
@@ -679,7 +691,7 @@ async def test_fix1_parser_failure_finalizes_known_usage(site, raw):
         assert g["costState"] == "ESTIMATED" and g["costUsd"] == 0.00016
         assert (g["inputTokens"], g["outputTokens"]) == (80, 40)
         assert "output" not in g
-        assert (await c.get(base + "/generations/" + g["id"])).json()["data"] == g
+        await assert_generation_history(c, base, g)
         assert (await c.get(base + "/providers/" + p["id"])).json()["data"]["budget"][
             "heldUsd"
         ] == 0

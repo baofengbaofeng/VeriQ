@@ -90,9 +90,11 @@ async def test_session_summary_and_activity_follow_authenticated_use(site):
     # Set the session to historical activity directly without real waiting; then observe server-recorded
     # changes and throttling boundaries through independent requests.
     previous = now() - timedelta(minutes=2)
-    await SessionRow.objects.using(orm_alias(db.settings)).filter(
-        business_id=summary["id"]
-    ).aupdate(last_active_at=previous)
+    await (
+        SessionRow.objects.using(orm_alias(db.settings))
+        .filter(business_id=summary["id"])
+        .aupdate(last_active_at=previous)
+    )
     assert (await c.get("/api/v1/auth/session")).status_code == 200
     listing = (await c.get(SESSIONS)).json()["data"]["items"][0]
     assert listing["lastActiveAt"] == stamp(previous)
@@ -125,9 +127,7 @@ async def test_account_and_session_routes_use_native_drf(site):
     assert current["current"] and summary["total"] == 1
     assert current["browserVersion"] == "130"
     display_time = datetime.fromisoformat(current["createdAt"]) + timedelta(hours=8)
-    filtered = await client.get(
-        SESSIONS, params={"q": display_time.strftime("%Y-%m-%d %H:%M:%S")}
-    )
+    filtered = await client.get(SESSIONS, params={"q": display_time.strftime("%Y-%m-%d %H:%M:%S")})
     assert filtered.json()["data"]["total"] == 1
     client.headers.update(
         {
@@ -136,9 +136,7 @@ async def test_account_and_session_routes_use_native_drf(site):
             "Sec-CH-UA-Platform-Version": '"15.1.2"',
         }
     )
-    refined = await client.get(
-        SESSIONS, params={"q": "Chrome 130.0.6723.92 / macOS 15.1.2"}
-    )
+    refined = await client.get(SESSIONS, params={"q": "Chrome 130.0.6723.92 / macOS 15.1.2"})
     enriched = refined.json()["data"]["items"][0]
     assert enriched["browserVersion"] == "130.0.6723.92"
     assert enriched["operatingSystemVersion"] == "15.1.2"
@@ -200,7 +198,7 @@ async def test_native_password_change_revokes_sessions_tokens_and_grants_atomica
         raise RuntimeError("Synthetic audit write failure")
 
     with monkeypatch.context() as failure:
-        failure.setattr(account_drf, "_record_revocation", fail_audit)
+        failure.setattr(account_drf, "record_request_employee_audit", fail_audit)
         rolled_back = await client.post(path, json=body)
     assert rolled_back.status_code == 500 and "set-cookie" not in rolled_back.headers
     assert (await employees.aget(business_id=user_id)).password_hash == original_hash
@@ -209,9 +207,7 @@ async def test_native_password_change_revokes_sessions_tokens_and_grants_atomica
     assert await sessions.aexists()
 
     changed = await client.post(path, json=body)
-    assert (
-        changed.status_code == 200 and "veriq_session" in changed.headers["set-cookie"]
-    )
+    assert changed.status_code == 200 and "veriq_session" in changed.headers["set-cookie"]
     saved = await employees.aget(business_id=user_id)
     assert saved.password_hash != original_hash
     directory_entry = await EmployeeRow.objects.using(alias).aget(business_id=user_id)
@@ -303,9 +299,7 @@ async def test_revoke_only_unexpired_other_sessions_owned_by_caller(site):
         # When the same session is revoked concurrently twice, only one request deletes the record and succeeds;
         # the other keeps the no-valid-session result.
         first, second = await gather(c.delete(destination), c.delete(destination))
-        successful, unavailable = sorted(
-            (first, second), key=lambda response: response.status_code
-        )
+        successful, unavailable = sorted((first, second), key=lambda response: response.status_code)
         assert successful.status_code == 200 and successful.json()["data"] == {}
         assert (unavailable.status_code, unavailable.json()["code"]) == (
             404,
@@ -314,9 +308,7 @@ async def test_revoke_only_unexpired_other_sessions_owned_by_caller(site):
         assert (await other.get("/api/v1/auth/session")).status_code == 401
         assert (await foreign.get("/api/v1/auth/session")).status_code == 200
         assert (await c.get("/api/v1/auth/session")).status_code == 200
-        assert [
-            row["id"] for row in (await c.get(SESSIONS)).json()["data"]["items"]
-        ] == [current]
+        assert [row["id"] for row in (await c.get(SESSIONS)).json()["data"]["items"]] == [current]
 
         audit = await AuditRow.objects.using(alias).aget(action="session.revoked")
         assert (audit.actor_id, audit.target_id, audit.has_workspace_id) == (
