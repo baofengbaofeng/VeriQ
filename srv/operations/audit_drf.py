@@ -233,6 +233,7 @@ class AuditOptions(NativeAPIView):
         page = Page.read(args)
         field = argument(args, "field")
         records = _visible_audit(alias, scope, security_detail)
+        query: QuerySet[WorkspaceRow | AuditRow, dict[str, Any]]
         if field == "workspace":
             query = (
                 WorkspaceRow.objects.using(alias)

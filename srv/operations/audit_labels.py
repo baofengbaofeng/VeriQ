@@ -1,6 +1,7 @@
 """Resolve display labels only for subjects and targets in an already authorized audit page."""
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -110,6 +111,7 @@ def _read_labels(alias: str, references: set[_Reference]) -> dict[_Reference, st
     for lookup, workspaces in groups.items():
         query = lookup.model.objects.using(alias)
         ids = f"{lookup.identifier}__in"
+        rows: Iterable[tuple[str, object, str | None]]
         if lookup.scoped:
             scope = Q()
             for workspace, identifiers in workspaces.items():
