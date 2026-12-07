@@ -2,11 +2,13 @@ import { once } from "node:events";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, type _electron } from "../../../desktop/tests/fixtures";
 import { desktopCloseObservation } from "./desktop-close-observation";
 import type { ChildProcess } from "node:child_process";
 
 const command = promisify(execFile);
+const nativeConfirm = fileURLToPath(new URL("./native_confirm.py", import.meta.url));
 type Desktop = Awaited<ReturnType<typeof _electron.launch>>;
 let observationOwner = 0;
 
@@ -127,10 +129,7 @@ export function startTestDesktopClose(electron: Desktop, intent: "cleanup" | "qu
                 .poll(() => {
                     if (frameworkFailed || child.exitCode !== null || child.signalCode !== null)
                         throw new Error("TEST_DESKTOP_CONFIRMATION_UNAVAILABLE");
-                    return command("python", [
-                        resolve("../../tests/e2e/desktop/native_confirm.py"),
-                        native.nativeId,
-                    ]).then(
+                    return command("python", [nativeConfirm, native.nativeId]).then(
                         () => {
                             record("native-confirm-sent");
                             return true;

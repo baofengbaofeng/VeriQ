@@ -731,7 +731,7 @@ test("production candidate completes the real connected desktop workflow", async
         expect(report.cases[0].attempts[0].facts.processStopped).toBe(true);
         await writeFile(resolve(evidence, "connected-report-summary.json"), JSON.stringify(report, null, 4) + "\n");
         await page.getByRole("button", { name: "报告与历史", exact: true }).click();
-        await page.getByRole("button", { name: run.id, exact: true }).click();
+        await page.getByRole("button", { name: `查看运行 ${run.id} 的报告`, exact: true }).click();
         await expect(page.getByRole("region", { name: "运行报告", exact: true })).toBeVisible();
         await page.screenshot({ path: resolve(evidence, "desktop-connected-executed-1280.png"), fullPage: true });
         workflow = {
@@ -899,7 +899,7 @@ recoveryTest(recoveryTitle, async ({ request, owned }, testInfo) => {
         diagnose = () => checkpoint("primary-failure");
         expect((await report(saved.runId)).run.outcome).toBe("PASSED");
         await page.getByRole("button", { name: "报告与历史", exact: true }).click();
-        await page.getByRole("button", { name: saved.runId, exact: true }).click();
+        await page.getByRole("button", { name: `查看运行 ${saved.runId} 的报告`, exact: true }).click();
         await page.getByRole("button", { name: /1 ·/ }).first().click();
         const nativeId = await electron.evaluate(({ BrowserWindow }) =>
             BrowserWindow.getAllWindows()[0]!.getNativeWindowHandle().readUInt32LE().toString(),
