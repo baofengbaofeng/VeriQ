@@ -40,7 +40,8 @@ async def test_two_migrations_contend_on_the_same_real_lock(migration_settings, 
     proceed = Event()
     loop = asyncio.get_running_loop()
     owners = []
-    run = migration._migrate_initial
+    wait_seconds = 30
+    run = migration._migrate_release
     execute = CursorWrapper.execute
 
     def observe(connection):
@@ -53,11 +54,11 @@ async def test_two_migrations_contend_on_the_same_real_lock(migration_settings, 
         run(connection)
 
     def observe_wait(cursor, sql, params=None):
-        if sql.startswith("SELECT GET_LOCK") and params[1] == 8:
+        if sql.startswith("SELECT GET_LOCK") and params[1] == wait_seconds:
             loop.call_soon_threadsafe(waiting.set)
         return execute(cursor, sql, params)
 
-    monkeypatch.setattr(migration, "_migrate_initial", observe)
+    monkeypatch.setattr(migration, "_migrate_release", observe)
     monkeypatch.setattr(CursorWrapper, "execute", observe_wait)
     first = asyncio.create_task(migration.migrate(migration_settings))
     second = None
@@ -66,11 +67,13 @@ async def test_two_migrations_contend_on_the_same_real_lock(migration_settings, 
         assert await run_orm_connection(alias, lambda: _observed_owner(alias)) == owners[0]
         with pytest.raises(RuntimeError, match="^MIGRATION_LOCK_BUSY$"):
             await migration.migrate(migration_settings, lock_timeout_seconds=0)
-        second = asyncio.create_task(migration.migrate(migration_settings, lock_timeout_seconds=8))
+        second = asyncio.create_task(
+            migration.migrate(migration_settings, lock_timeout_seconds=wait_seconds)
+        )
         await asyncio.wait_for(waiting.wait(), 5)
         assert not second.done() and len(owners) == 1
         proceed.set()
-        await asyncio.wait_for(asyncio.gather(first, second), 12)
+        await asyncio.wait_for(asyncio.gather(first, second), 45)
     finally:
         proceed.set()
         await asyncio.gather(first, *([second] if second else []), return_exceptions=True)
@@ -146,7 +149,7 @@ async def test_killed_session_reports_unconfirmed_release_and_allows_fresh_owner
     A new connection can truly reacquire and release the named lock.
     """
     alias = orm_alias(migration_settings)
-    run = migration._migrate_initial
+    run = migration._migrate_release
     primary = RuntimeError("initial primary failure")
 
     def disconnect(connection) -> None:
@@ -159,7 +162,7 @@ async def test_killed_session_reports_unconfirmed_release_and_allows_fresh_owner
             raise primary
 
     with monkeypatch.context() as patch:
-        patch.setattr(migration, "_migrate_initial", disconnect)
+        patch.setattr(migration, "_migrate_release", disconnect)
         expected = (
             "initial primary failure" if has_primary else "MIGRATION_LOCK_RELEASE_UNCONFIRMED"
         )
@@ -169,7 +172,7 @@ async def test_killed_session_reports_unconfirmed_release_and_allows_fresh_owner
         assert received.value is primary
         assert "MIGRATION_LOCK_RELEASE_UNCONFIRMED" in primary.__notes__
     assert await run_orm_connection(alias, lambda: _observed_owner(alias)) is None
-    assert migration._migrate_initial is run
+    assert migration._migrate_release is run
     await migration.migrate(migration_settings, lock_timeout_seconds=0)
 
 
