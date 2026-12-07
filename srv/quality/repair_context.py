@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING, Any
 
 from srv.core.log_format import redact_log_text
 from srv.execution.services.run_queries_orm import get_workspace_case_execution, get_workspace_run
-from srv.quality.evidence_connections import LOG_KINDS, connection_rows
+from srv.quality.evidence_connections import connection_rows
 from srv.quality.defects import defect
 from srv.quality.evidence_sources import evidence_source, kept_repository
 from srv.quality.git_mirror import GitMirrorError, fetch_git_mirror_file
-from srv.quality.system_logs import retained_logs
+from srv.quality.system_logs import retained_logs, system_log_source_configured
 
 if TYPE_CHECKING:
     from srv.config.settings import Settings
@@ -85,12 +85,7 @@ def repair_context(
         actions.append("INSPECT_CORRELATED_LOGS")
     elif (
         run_id
-        and (
-            (configuration and configuration.log_source_key in settings.quality_log_sources)
-            or connection_rows(alias, workspace_id)
-            .filter(enabled=True, kind__in=LOG_KINDS)
-            .exists()
-        )
+        and system_log_source_configured(alias, settings, workspace_id, configuration)
         and get_workspace_run(alias, workspace_id, run_id).source != "OFFLINE_IMPORT"
     ):
         actions.append("COLLECT_SYSTEM_LOGS")

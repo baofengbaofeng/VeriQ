@@ -1,3 +1,4 @@
+import { Tooltip } from "../../../components/Tooltip";
 /**
  * The HTTP dataset editor handles only declarations, credential references, and redacted preview results; the browser
  * takes no part in outbound signing, target resolution, or raw response reading.
@@ -540,7 +541,7 @@ function MaskedSample({
                 {
                     ...pageParam,
                     page: pageParam.page ?? 1,
-                    size: pageParam.size ?? 25,
+                    size: pageParam.size ?? 10,
                     id: context.id,
                     revision: context.revision,
                 },
@@ -603,7 +604,9 @@ function MaskedSample({
                             {view.rows.map((row, index) => (
                                 <tr key={row.id}>
                                     <td>{(view.page - 1) * view.pageSize + index + 1}</td>
-                                    <td title={row.value.fields.join(", ")}>{row.value.fields.join(", ")}</td>
+                                    <Tooltip content={row.value.fields.join(", ")}>
+                                        <td>{row.value.fields.join(", ")}</td>
+                                    </Tooltip>
                                 </tr>
                             ))}
                         </TableBody>

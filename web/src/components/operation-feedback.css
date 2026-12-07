@@ -35,20 +35,6 @@
     --vq-result-mark: #d92d20;
     --vq-result-halo: #fee4e2;
 }
-.vq-operation-result[data-result="pending"] {
-    --vq-result-mark: var(--vq-brand, #465fff);
-    --vq-result-halo: var(--vq-brand-soft, #ecf3ff);
-}
-@media (prefers-reduced-motion: no-preference) {
-    .vq-operation-result[data-result="pending"] .vq-operation-mark svg {
-        animation: vq-operation-waiting 1s linear infinite;
-    }
-}
-@keyframes vq-operation-waiting {
-    to {
-        transform: rotate(1turn);
-    }
-}
 [data-theme="dark"] .vq-operation-result[data-result="success"] {
     --vq-result-mark: #75e0a7;
     --vq-result-halo: #153e30;

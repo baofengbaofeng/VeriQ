@@ -330,7 +330,7 @@ function ModelSettingsTrigger({ disabled, onClick }: { disabled: boolean; onClic
         <IconButton
             tone="ghost"
             aria-label={tx("Model settings")}
-            title={tx("Model settings")}
+            tooltip={tx("Model settings")}
             disabled={disabled}
             onClick={onClick}
         >

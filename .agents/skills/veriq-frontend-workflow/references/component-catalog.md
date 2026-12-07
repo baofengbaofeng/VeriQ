@@ -35,7 +35,8 @@ Dependency changes follow the repository's approval and ADR rules.
   [Upstream Popover][u-popover] · [Workspace filter][workspace] · [Web Tooltip][tooltip]
 - **Display system tables.** Web, Electron, and shared views all reuse `DataTable`, adopting Data Table 3's table
   body, record range, pagination, and current-page download. Organize toolbars into groups according to Basic Table 5
-  for search, filtering, and operations. Use semantic `table` to preserve business columns and row operations. Views
+  for search, filtering, and operations. Use semantic `table` to preserve business columns and row operations. Center
+  sequence headings and values, vertically center cells, leave missing values blank, and let long text widen its column. Views
   with complete data reuse `useTableView` for filtering and pagination; server-side cursor views fetch the
   corresponding page and authorized records according to the actual cursor.
   [Data table standards][data-tables] · [Shared table][table-view] · [Resource list][resources]
@@ -47,6 +48,14 @@ Dependency changes follow the repository's approval and ADR rules.
   the information display.
   [Upstream Badge][u-badge] · [Badge styles][admin-styles] · [Members and invitations][workspace]
   · [Provider enabled status][providers] · [Resource status][resources]
+
+## Analytics charts
+
+- Use the shared Web `AnalyticsChart` for audit activity, model usage and quality trends. The page supplies
+  authorized series, bucket granularity, applied period and its query action. The chart provides the five-button
+  period selector, summary-only header, 250px gradient area plot, explicit empty state and single-point markers.
+  [Component source](../../../../web/src/components/AnalyticsChart.tsx) · [TailAdmin Analytics](https://react-demo.tailadmin.com/analytics)
+  · Component preview `/component-preview#VQ-C019`.
 
 ## Confirmation, Feedback, and Editing
 
@@ -89,6 +98,15 @@ Dependency changes follow the repository's approval and ADR rules.
 
 ## Page Skeleton and Navigation
 
+- **Show initial page loading.** Use VQ-C020. The shared Web card follows TailAdmin Blank with a themed border and
+  rounded corners, centered in the available content area below the breadcrumb. Report pages use the quiet variant.
+  Subsequent pagination and filtering use the table’s inline state.
+  [Component source](../../../../web/src/components/PageLoading.tsx) · [TailAdmin Blank](https://react-demo.tailadmin.com/blank)
+  · Component preview `/component-preview#VQ-C020`.
+- **Show an operation in progress.** Use VQ-C021. Center the TailAdmin Spinner 1 indicator on both axes in its
+  waiting region. Keep the accessible status name and any operation-specific instructions. Respect reduced motion.
+  [Component source](../../../../web/src/components/Spinner.tsx) · [TailAdmin Spinners](https://react-demo.tailadmin.com/spinners)
+  · Component preview `/component-preview#VQ-C021`.
 - **Locate pages within the console.** Upstream `AppLayout`, header, `Sidebar`, and `PageBreadcrumb` provide visual
   and structural references. Compose VeriQ's `AppShell`, `PageBreadcrumb`, and existing sidebar groups; see the
   account and resource routes. Standalone login uses its own `AuthLayout`.

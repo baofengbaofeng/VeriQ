@@ -3,6 +3,7 @@ import type { LocalPageQuery } from "../host/page-query.ts";
 
 type S = PlatformComponents["schemas"];
 export type PageQuery = LocalPageQuery;
+export type ReportCasesQuery = PageQuery & { status?: S["ReportCaseStatus"]; caseExecutionId?: string };
 export type ResourceQuery = PageQuery & {
     kind?: ResourceKind;
     status?: S["ResourceDTO"]["status"];

@@ -1,9 +1,9 @@
 import { defineConfig } from "electron-vite";
 import react from "@vitejs/plugin-react";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { guideAssets } from "./guide-assets";
+import { traceViewerTypography } from "../web/trace-viewer-typography";
 
 const require = createRequire(import.meta.url);
 
@@ -18,9 +18,7 @@ export default defineConfig(({ mode }) => {
         main: {
             define: {
                 __VERIQ_SOURCE_WORKBENCH__: JSON.stringify(source),
-                __VERIQ_TYPOGRAPHY_CSS__: JSON.stringify(
-                    readFileSync(require.resolve("@veriq/ui/typography.css"), "utf8"),
-                ),
+                __VERIQ_TYPOGRAPHY_CSS__: JSON.stringify(traceViewerTypography()),
             },
             build: {
                 ...(source ? { outDir: resolve("out-source/main") } : {}),

@@ -26,13 +26,14 @@ from srv.quality.evidence_connections import (
     require_current_connection,
 )
 from srv.quality.evidence_sources import evidence_source
-from srv.quality.models import RunSystemLogRow
+from srv.quality.models import EvidenceConnectionRow, RunSystemLogRow
 from srv.quality.system_log_sources import SystemLogSourceError, fetch_system_logs
 from srv.transport.pagination import Page
 
 if TYPE_CHECKING:
     from srv.config.settings import Settings
     from srv.quality.system_log_sources import SystemLogEvent
+    from srv.workspaces.models import WorkspaceEvidenceSourceRow
 
 _MAX_EVENTS_PER_RUN = 10_000
 _CONNECTION_PREFIX = "connection:"
@@ -59,6 +60,20 @@ class LogCollections:
     unreadable: tuple[Problem, ...] = ()
 
 
+def _enabled_log_connections(alias: str, workspace_id: str) -> QuerySet[EvidenceConnectionRow]:
+    """Select the live log connections eligible for collection in this workspace."""
+    return connection_rows(alias, workspace_id).filter(enabled=True, kind__in=LOG_KINDS)
+
+
+def system_log_source_configured(
+    alias: str, settings: "Settings", workspace_id: str, legacy: "WorkspaceEvidenceSourceRow | None"
+) -> bool:
+    """Check configured sources without opening a connection or decrypting credentials."""
+    return bool(legacy and legacy.log_source_key in settings.quality_log_sources) or (
+        _enabled_log_connections(alias, workspace_id).exists()
+    )
+
+
 def plan_collections(
     alias: str, settings: "Settings", workspace_id: str, run_id: str
 ) -> LogCollections:
@@ -79,10 +94,7 @@ def plan_collections(
                 workspace_id, run.business_id, legacy.log_source_key, legacy.revision, start, end
             )
         )
-    rows = (
-        connection_rows(alias, workspace_id).filter(enabled=True, kind__in=LOG_KINDS).order_by("id")
-    )
-    for row in rows:
+    for row in _enabled_log_connections(alias, workspace_id).order_by("id"):
         try:
             connection = open_connection(settings, row)
         except Problem as error:
@@ -260,11 +272,25 @@ def retained_logs(
 
 
 def log_page(
-    alias: str, settings: "Settings", workspace_id: str, run_id: str, page: Page
+    alias: str,
+    settings: "Settings",
+    workspace_id: str,
+    run_id: str,
+    page: Page,
+    *,
+    levels: tuple[str, ...] = (),
+    include_levels: bool = False,
 ) -> dict[str, Any]:
     """Read and page stored redacted lines with predictable newest-first ordering."""
     run = get_workspace_run(alias, workspace_id, run_id)
     rows = retained_logs(alias, settings, workspace_id, run.business_id)
+    available_levels = (
+        list(rows.order_by("level").values_list("level", flat=True).distinct())
+        if include_levels
+        else []
+    )
+    if levels:
+        rows = rows.filter(level__in=levels)
     if page.q:
         query = page.q.lower()
         rows = rows.alias(
@@ -292,7 +318,7 @@ def log_page(
         .filter(business_id__in=ids)
         .values_list("business_id", "name")
     )
-    return page.result(
+    result = page.result(
         [
             {
                 "id": row.business_id,
@@ -311,3 +337,6 @@ def log_page(
         ],
         count,
     )
+    if include_levels:
+        result["availableLevels"] = available_levels
+    return result

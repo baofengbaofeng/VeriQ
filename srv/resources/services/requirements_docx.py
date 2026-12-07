@@ -7,6 +7,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as ZipDataError
 
 from srv.core.problem import Problem
+from srv.core.upload_limits import ATTACHMENT_FILE_BYTES
 from srv.resources.services.requirement_archives import (
     MAX_PART_BYTES,
     BoundedXmlTree,
@@ -35,7 +36,6 @@ _WRAPPERS = {
 }
 _EMBEDDED = {"altChunk", "drawing", "object", "pict"}
 _REVIEW = "[Embedded Word content requires review]"
-_MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 _MAX_XML_DEPTH = 64
 _MAX_XML_ELEMENTS = 50_000
 
@@ -51,7 +51,7 @@ def _limit() -> Problem:
 
 
 def _read_document(raw: bytes) -> ElementTree.Element:
-    if len(raw) > _MAX_UPLOAD_BYTES:
+    if len(raw) > ATTACHMENT_FILE_BYTES:
         raise _limit()
     with ZipFile(BytesIO(raw)) as archive:
         for entry in archive_parts(archive, _limit, _invalid).values():

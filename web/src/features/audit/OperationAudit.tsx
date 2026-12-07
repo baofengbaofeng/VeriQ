@@ -1,26 +1,30 @@
+import { PageLoading } from "../../components/PageLoading";
 import { StatusTag } from "../../components/StatusTag";
-import { lazy, Suspense, useContext, useState } from "react";
+import { useContext, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Auth } from "../accounts/auth-context";
 import { useCollectionPage } from "../../components/collection-page";
-import { Button, Tooltip } from "../../components";
+import { AnalyticsChart, Button, Tooltip } from "../../components";
 import { tx, useAppLocale } from "../../i18n/locale";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { dateRangeInstants } from "../../components/collection-dates";
+import { type CollectionPeriod } from "../../components/collection-periods";
 import { getSystemAudit, getWorkspaceAudit } from "../../generated/control-client";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { Notice, Panel } from "../../components/ui";
 import { TableResetButton } from "../../components/TableFilters";
 import { AuditFilterDialog, auditSources, auditOutcomes, emptyAuditFilters } from "./AuditFilterDialog";
+import { auditPeriodRange } from "./audit-period";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import "./operation-audit.css";
 
-const AuditTrend = lazy(() => import("./AuditTrend"));
 const outcomeTones = { success: "success", failure: "danger", denied: "warning", aborted: "neutral" } as const;
 const auditIdPattern = String.raw`\s*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\s*`;
 const auditUuid = new RegExp(`^${auditIdPattern}$`);
 const auditColumns = [
     "Audit workspace",
-    "创建或轮换 / Operation",
+    "Audit operation",
     "Audit actor",
     "Audit target",
     "Source",
@@ -33,7 +37,7 @@ const display = (options: readonly (readonly [string, string])[], value: string)
 
 function AuditIdentifierCell({ name, identifier }: { name?: string | null; identifier: string | null }) {
     const uuid = identifier && auditUuid.test(identifier) ? identifier : null;
-    const label = name || (uuid ? tx("Audit name unavailable") : identifier || "—");
+    const label = name || (uuid ? tx("Audit name unavailable") : identifier);
     return (
         <td>
             {uuid ? (
@@ -97,32 +101,39 @@ export function OperationAudit({
     signal?: AbortSignal;
 }) {
     const { language } = useAppLocale();
+    const timeZone = useDisplayTimeZone();
     const [filters, setFilters] = useState(emptyAuditFilters);
     const [filterOpen, setFilterOpen] = useState(false);
-    const { source, outcome, startDate, endDate } = filters;
-    const from = startDate?.toString();
-    const to = endDate?.add({ days: 1 }).toString();
+    const { actorIds, sources, outcomes, startDate, endDate, preset } = filters;
+    const period = preset?.period ?? "ALL";
+    const presetRange = preset && auditPeriodRange(preset.period, preset.observedAt, timeZone);
+    const { fromAt, toAt } = presetRange ?? dateRangeInstants(startDate, endDate, timeZone);
     const query = useCollectionPage({
         queryKey: [
             "workspace",
             "operation-audit",
             identity,
             workspaceId,
-            source,
-            outcome,
-            filters.actorId,
+            sources,
+            outcomes,
+            actorIds,
             filters.workspaceId,
-            from,
-            to,
+            period,
+            fromAt,
+            toAt,
         ],
         queryFn: ({ pageParam, signal: requestSignal }) => {
             const params = {
                 ...pageParam,
-                source: source || undefined,
-                outcome: outcome || undefined,
-                actorId: filters.actorId || undefined,
-                from,
-                to,
+                source: sources.length === 1 ? sources[0] : undefined,
+                sources: sources.length > 1 ? sources.join(",") : undefined,
+                outcome: outcomes.length === 1 ? outcomes[0] : undefined,
+                outcomes: outcomes.length > 1 ? outcomes.join(",") : undefined,
+                actorId: actorIds.length === 1 ? actorIds[0] : undefined,
+                actorIds: actorIds.length > 1 ? actorIds.join(",") : undefined,
+                period,
+                fromAt,
+                toAt,
             };
             const options = { signal: signal ? AbortSignal.any([signal, requestSignal]) : requestSignal };
             return workspaceId
@@ -134,25 +145,72 @@ export function OperationAudit({
     const rows = shown?.items ?? [];
     const loading = !shown && !query.error && (query.isPending || query.isFetching);
     const hasFilters = Boolean(
-        query.params.q || source || outcome || filters.actorId || filters.workspaceId || from || to,
+        query.params.q || sources.length || outcomes.length || actorIds.length || filters.workspaceId || fromAt || toAt,
     );
     const columns = auditColumns.length;
     const title = tx("Operation audit");
-    const displayedTime = (value: string) => new Date(value).toLocaleString(language, { timeZone: "UTC" });
+    const displayedTime = (value: string) => new Date(value).toLocaleString(language, { timeZone });
+    const choosePeriod = (period: CollectionPeriod) => {
+        setFilters((current) => ({
+            ...current,
+            startDate: "",
+            endDate: "",
+            preset: { period, observedAt: new Date().toISOString() },
+        }));
+        query.view.setPage(1);
+    };
     return (
         <div className="vq-operation-audit">
-            {shown?.daily && shown.daily.length > 0 && (
-                <Suspense fallback={<p role="status">{tx("Loading VeriQ…")}</p>}>
-                    <AuditTrend daily={shown.daily} />
-                </Suspense>
-            )}
+            <PageLoading pending={loading} initialOnly />
+            <AnalyticsChart
+                title={tx("Audit activity")}
+                description={
+                    shown
+                        ? tx("Matching audit records: {{total}}", {
+                              total: new Intl.NumberFormat(language).format(shown.total),
+                          })
+                        : undefined
+                }
+                periodLabel={tx("Statistics period")}
+                period={fromAt || toAt ? (preset?.period ?? null) : "ALL"}
+                onPeriodChange={choosePeriod}
+                unit={shown?.trend?.unit ?? "day"}
+                points={
+                    shown?.trend?.points ??
+                    shown?.daily?.map(({ date, count }) => ({ at: date + "T00:00:00Z", count })) ??
+                    []
+                }
+                series={[{ field: "count", label: tx("Operations") }]}
+                empty={shown?.total === 0}
+                emptyMessage={tx(shown?.total ? "No trend data for this period." : "No matching audit entries.")}
+                loading={loading}
+                error={
+                    query.error && (
+                        <div className="vq-audit-query-error">
+                            <Notice error={query.error.message} />
+                            <Button tone="secondary" onClick={() => void query.refetch()}>
+                                {tx("Retry")}
+                            </Button>
+                        </div>
+                    )
+                }
+            />
             {filterOpen && (
                 <AuditFilterDialog
                     identity={identity}
                     workspaceId={workspaceId}
                     workspaceName={workspaceName}
-                    value={filters}
+                    value={{
+                        ...filters,
+                        startDate: presetRange?.startDate ?? startDate,
+                        endDate: presetRange?.endDate ?? endDate,
+                    }}
+                    timeZone={timeZone}
                     signal={signal}
+                    onClearDates={() => {
+                        setFilters((current) => ({ ...current, preset: undefined, startDate: "", endDate: "" }));
+                        query.view.setPage(1);
+                    }}
                     onClose={() => setFilterOpen(false)}
                     onApply={(value) => {
                         setFilters(value);
@@ -194,25 +252,19 @@ export function OperationAudit({
                     </>
                 }
             >
-                {query.error && (
-                    <div className="vq-audit-query-error">
-                        <Notice error={query.error.message} />
-                        <Button tone="secondary" onClick={() => void query.refetch()}>
-                            {tx("Retry")}
-                        </Button>
-                    </div>
-                )}
                 <TableViewport>
                     <Table appearance="standard" className="vq-operation-audit-table" aria-label={title}>
                         <thead>
                             <tr>
                                 {auditColumns.map((caption) => (
-                                    <th
-                                        key={caption}
-                                        scope="col"
-                                        title={caption === "Audit time" ? tx("Time (UTC)") : undefined}
-                                    >
-                                        {tx(caption)}
+                                    <th key={caption} scope="col">
+                                        {caption === "Audit time" ? (
+                                            <Tooltip content={timeZone}>
+                                                <span>{tx(caption)}</span>
+                                            </Tooltip>
+                                        ) : (
+                                            tx(caption)
+                                        )}
                                     </th>
                                 ))}
                             </tr>

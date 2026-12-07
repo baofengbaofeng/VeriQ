@@ -6,7 +6,7 @@ excluded subjects or conditions.
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
 
@@ -61,6 +61,39 @@ def identifier_filter(handler: QueryArguments, name: str) -> str | None:
     if value is not None and validate_schema("Id", value):
         raise Problem(400, "INVALID_FILTER", f"Invalid {name}")
     return value
+
+
+def instant_filter(handler: QueryArguments, name: str) -> datetime | None:
+    """Read an RFC 3339 instant and normalize it to the UTC database clock."""
+    value = argument(handler, name)
+    if value is None:
+        return None
+    try:
+        if not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-5][0-9]:[0-5][0-9]"
+            r"(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-5][0-9])",
+            value,
+        ):
+            raise ValueError
+        parsed = datetime.fromisoformat(value).astimezone(UTC).replace(tzinfo=None)
+        if parsed.year < 1000:
+            raise ValueError
+        return parsed
+    except (OverflowError, ValueError):
+        raise Problem(400, "INVALID_FILTER", f"Invalid {name} instant") from None
+
+
+def identifiers_filter(handler: QueryArguments, name: str, maximum: int = 100) -> tuple[str, ...]:
+    """Validate a bounded comma-separated selection of persistent UUIDs."""
+    value = argument(handler, name)
+    if value is None:
+        return ()
+    if len(value) > maximum * 37 - 1:
+        raise Problem(400, "INVALID_FILTER", f"Invalid {name}")
+    values = value.split(",", maximum)
+    if len(values) > maximum or any(validate_schema("Id", item) for item in values):
+        raise Problem(400, "INVALID_FILTER", f"Invalid {name}")
+    return tuple(dict.fromkeys(values))
 
 
 def text_filter(

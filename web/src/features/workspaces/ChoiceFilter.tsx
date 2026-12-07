@@ -1,3 +1,4 @@
+import { Tooltip } from "../../components/Tooltip";
 /**
  * Single-value filters inside a table filter popup share the inline label and compact radio menu.
  */
@@ -68,7 +69,9 @@ export function ChoiceFilter({
                                     className="vq-dropdown-item"
                                     textValue={option}
                                 >
-                                    <span title={option}>{option}</span>
+                                    <Tooltip content={option}>
+                                        <span>{option}</span>
+                                    </Tooltip>
                                     <SelectionIndicator className="vq-dropdown-check">
                                         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
                                             <path

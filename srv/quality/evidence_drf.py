@@ -24,7 +24,13 @@ from srv.quality.evidence_connections import (
 )
 from srv.quality.evidence_sources import evidence_source, source_configuration, update_sources
 from srv.quality.repair_context import mirror_evidence, mirror_targets, repair_context
-from srv.quality.system_logs import fetch_collections, log_page, plan_collections, save_collections
+from srv.quality.system_logs import (
+    fetch_collections,
+    log_page,
+    plan_collections,
+    save_collections,
+    system_log_source_configured,
+)
 from srv.transport.native_control import (
     DjangoQueryArguments,
     EmployeeAuthentication,
@@ -205,12 +211,28 @@ class RunSystemLogs(_EvidenceView):
     def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
         """Return a page of authorized run log events."""
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
-        page = Page.read(DjangoQueryArguments(request.query_params))
-        return Response(
-            log_page(
-                native_state(request).alias, self.installation, workspace.business_id, run_id, page
-            )
+        args = DjangoQueryArguments(request.query_params)
+        page = Page.read(args)
+        levels = args.get_query_arguments("levels", strip=False)
+        if len(levels) > 100 or any(
+            not 1 <= len(level) <= 16 or level != level.strip() for level in levels
+        ):
+            raise Problem(400, "INVALID_FILTER", "Invalid system log levels")
+        alias = native_state(request).alias
+        identifier = workspace.business_id
+        logs = log_page(
+            alias,
+            self.installation,
+            identifier,
+            run_id,
+            page,
+            levels=tuple(dict.fromkeys(levels)),
+            include_levels=True,
         )
+        logs["sourceConfigured"] = system_log_source_configured(
+            alias, self.installation, identifier, evidence_source(alias, identifier)
+        )
+        return Response(logs)
 
 
 class CollectRunSystemLogs(_EvidenceView):

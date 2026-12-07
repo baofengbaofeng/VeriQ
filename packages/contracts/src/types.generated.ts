@@ -237,6 +237,22 @@ export type Outcome = "PASSED" | "FAILED" | "ERROR" | "UNSTABLE" | "CANCELLED" |
 export type NotificationDTO = NotificationWorkspaceInviteDTO | NotificationAgentReplyDTO | NotificationRunDTO;
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "ReportCaseStatus".
+ */
+export type ReportCaseStatus =
+  | "QUEUED"
+  | "RUNNING"
+  | "CANCEL_REQUESTED"
+  | "FINISHED"
+  | "PASSED"
+  | "FAILED"
+  | "ERROR"
+  | "UNSTABLE"
+  | "CANCELLED"
+  | "INCOMPLETE"
+  | "SKIPPED";
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "AttemptOutcome".
  */
 export type AttemptOutcome = "PASSED" | "FAILED" | "ERROR" | "CANCELLED" | "INCOMPLETE" | "SKIPPED";
@@ -2141,6 +2157,72 @@ export type TestDefectCreate = {
   issueKey?: string;
   manualExecutionId?: Id;
   caseExecutionId?: Id;
+  /**
+   * @maxItems 10
+   */
+  attachments?:
+    | []
+    | [DefectAttachmentUpload]
+    | [DefectAttachmentUpload, DefectAttachmentUpload]
+    | [DefectAttachmentUpload, DefectAttachmentUpload, DefectAttachmentUpload]
+    | [DefectAttachmentUpload, DefectAttachmentUpload, DefectAttachmentUpload, DefectAttachmentUpload]
+    | [
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload
+      ]
+    | [
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload
+      ]
+    | [
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload
+      ]
+    | [
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload
+      ]
+    | [
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload
+      ]
+    | [
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload,
+        DefectAttachmentUpload
+      ];
 } & TestDefectCreate1;
 export type TestDefectCreate1 =
   | {
@@ -2542,6 +2624,7 @@ export interface ContractDefinitions {
   NotificationInboxEvent?: NotificationInboxEvent;
   NotificationAuthorizationEvent?: NotificationAuthorizationEvent;
   Outcome?: Outcome;
+  ReportCaseStatus?: ReportCaseStatus;
   AttemptOutcome?: AttemptOutcome;
   CleanupStatus?: CleanupStatus;
   TrustStatus?: TrustStatus;
@@ -2681,6 +2764,8 @@ export interface ContractDefinitions {
   ManualExecutionComplete?: ManualExecutionComplete;
   ManualExecutionDTO?: ManualExecutionDTO;
   TestDefectState?: TestDefectState;
+  DefectAttachmentUpload?: DefectAttachmentUpload;
+  DefectAttachmentDTO?: DefectAttachmentDTO;
   TestDefectCreate?: TestDefectCreate;
   TestDefectUpdate?: TestDefectUpdate;
   TestDefectDTO?: TestDefectDTO;
@@ -2712,6 +2797,7 @@ export interface ContractDefinitions {
   AgentAttachmentMediaType?: AgentAttachmentMediaType;
   AgentAttachmentUpload?: AgentAttachmentUpload;
   AgentAttachmentDTO?: AgentAttachmentDTO;
+  AgentAttachmentDetailsDTO?: AgentAttachmentDetailsDTO;
   AgentTask?: AgentTask;
   AgentTaskCreate?: AgentTaskCreate;
   AgentTaskCollection?: AgentTaskCollection;
@@ -4389,6 +4475,26 @@ export interface ManualExecutionDTO {
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "DefectAttachmentUpload".
+ */
+export interface DefectAttachmentUpload {
+  name: string;
+  /**
+   * Standard Base64 for at most 10 MiB of original bytes.
+   */
+  dataBase64: string;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "DefectAttachmentDTO".
+ */
+export interface DefectAttachmentDTO {
+  id: Id;
+  name: string;
+  sizeBytes: number;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
  * via the `definition` "TestDefectUpdate".
  */
 export interface TestDefectUpdate {
@@ -4415,6 +4521,66 @@ export interface TestDefectDTO {
   runId?: Id;
   retestExecutionId?: Id;
   retestCaseExecutionId?: Id;
+  /**
+   * @maxItems 10
+   */
+  attachments?:
+    | []
+    | [DefectAttachmentDTO]
+    | [DefectAttachmentDTO, DefectAttachmentDTO]
+    | [DefectAttachmentDTO, DefectAttachmentDTO, DefectAttachmentDTO]
+    | [DefectAttachmentDTO, DefectAttachmentDTO, DefectAttachmentDTO, DefectAttachmentDTO]
+    | [DefectAttachmentDTO, DefectAttachmentDTO, DefectAttachmentDTO, DefectAttachmentDTO, DefectAttachmentDTO]
+    | [
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO
+      ]
+    | [
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO
+      ]
+    | [
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO
+      ]
+    | [
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO
+      ]
+    | [
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO,
+        DefectAttachmentDTO
+      ];
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -4690,6 +4856,14 @@ export interface EvidenceConnectionCheckDTO {
  */
 export interface SystemLogPageDTO {
   /**
+   * The workspace has an enabled log connection or a selected installation-approved legacy log source.
+   */
+  sourceConfigured: boolean;
+  /**
+   * Distinct levels in the authorized run's retained logs before search or level filtering.
+   */
+  availableLevels?: string[];
+  /**
    * @maxItems 100
    */
   items: {
@@ -4949,6 +5123,8 @@ export interface DefectRepairContextDTO {
  * via the `definition` "QualityDashboardDTO".
  */
 export interface QualityDashboardDTO {
+  period?: "ALL" | "12M" | "30D" | "7D" | "24H";
+  startAt?: string;
   days: 7 | 30 | 90;
   startDay: string;
   asOf: string;
@@ -5038,6 +5214,14 @@ export interface QualityDashboardDTO {
       unstable: number;
     }[]
   ];
+  periodTrend?: {
+    at: string;
+    day: string;
+    runs: number;
+    passed: number;
+    failed: number;
+    unstable: number;
+  }[];
 }
 /**
  * This interface was referenced by `ContractDefinitions`'s JSON-Schema
@@ -5117,7 +5301,7 @@ export interface AgentAttachmentUpload {
   name: string;
   mediaType: AgentAttachmentMediaType;
   /**
-   * Standard Base64 file bytes. Attachments total at most 2 MiB decoded per turn.
+   * Standard Base64 file bytes. Each attachment is at most 10 MiB decoded.
    */
   dataBase64: string;
 }
@@ -5126,6 +5310,15 @@ export interface AgentAttachmentUpload {
  * via the `definition` "AgentAttachmentDTO".
  */
 export interface AgentAttachmentDTO {
+  name: string;
+  mediaType: AgentAttachmentMediaType;
+  sizeBytes: number;
+}
+/**
+ * This interface was referenced by `ContractDefinitions`'s JSON-Schema
+ * via the `definition` "AgentAttachmentDetailsDTO".
+ */
+export interface AgentAttachmentDetailsDTO {
   name: string;
   mediaType: AgentAttachmentMediaType;
   sizeBytes: number;
@@ -5342,12 +5535,70 @@ export interface AgentTurnSubmit {
   text: string;
   /**
    * @minItems 1
-   * @maxItems 3
+   * @maxItems 10
    */
   attachments?:
     | [AgentAttachmentUpload]
     | [AgentAttachmentUpload, AgentAttachmentUpload]
-    | [AgentAttachmentUpload, AgentAttachmentUpload, AgentAttachmentUpload];
+    | [AgentAttachmentUpload, AgentAttachmentUpload, AgentAttachmentUpload]
+    | [AgentAttachmentUpload, AgentAttachmentUpload, AgentAttachmentUpload, AgentAttachmentUpload]
+    | [
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload
+      ]
+    | [
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload
+      ]
+    | [
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload
+      ]
+    | [
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload
+      ]
+    | [
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload
+      ]
+    | [
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload,
+        AgentAttachmentUpload
+      ];
   delegationMode?: AgentDelegationMode;
 }
 /**
@@ -5413,6 +5664,78 @@ export interface AgentTurnDTO {
     | [AgentAttachmentDTO]
     | [AgentAttachmentDTO, AgentAttachmentDTO]
     | [AgentAttachmentDTO, AgentAttachmentDTO, AgentAttachmentDTO];
+  /**
+   * All attachment metadata when the legacy attachment list omits any entry.
+   *
+   * @minItems 1
+   * @maxItems 10
+   */
+  attachmentDetails?:
+    | [AgentAttachmentDetailsDTO]
+    | [AgentAttachmentDetailsDTO, AgentAttachmentDetailsDTO]
+    | [AgentAttachmentDetailsDTO, AgentAttachmentDetailsDTO, AgentAttachmentDetailsDTO]
+    | [AgentAttachmentDetailsDTO, AgentAttachmentDetailsDTO, AgentAttachmentDetailsDTO, AgentAttachmentDetailsDTO]
+    | [
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO
+      ]
+    | [
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO
+      ]
+    | [
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO
+      ]
+    | [
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO
+      ]
+    | [
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO
+      ]
+    | [
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO,
+        AgentAttachmentDetailsDTO
+      ];
+  /**
+   * The text is a display label for a turn submitted with files and no message.
+   */
+  attachmentOnly?: true;
   status: "RUNNING" | "COMPLETED" | "FAILED";
   createdAt: Timestamp;
   reply?: string;

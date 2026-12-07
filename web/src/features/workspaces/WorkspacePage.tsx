@@ -1,3 +1,6 @@
+import { PageLoading } from "../../components/PageLoading";
+import { Tooltip } from "../../components/Tooltip";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { StatusTag } from "../../components/StatusTag";
 import { IconButton } from "../../components/Button";
@@ -43,11 +46,14 @@ const message = (error: Error | null) =>
     error instanceof ApiError ? error.message : error ? "Unable to load Workspace data. Please retry." : "";
 
 /**
- * Workspace information and the member and invitation tables share Shanghai-time-zone timestamp display; table
+ * Workspace information and the member and invitation tables share the selected display time zone; table
  * downloads reuse the same conversion so original records can be cross-checked.
  */
-const workspaceTimestamp = (value: string, locale?: string) =>
-    new Date(value).toLocaleString(locale, { timeZone: "Asia/Shanghai" });
+function useWorkspaceTimestamp() {
+    const { language } = useAppLocale();
+    const timeZone = useDisplayTimeZone();
+    return (value: string) => new Date(value).toLocaleString(language, { timeZone });
+}
 
 /**
  * When a background query fails temporarily, already-read results can still be viewed; when the service explicitly
@@ -192,7 +198,7 @@ function WorkspaceDetail({ id, identity, pinned, renderAiProviders }: PageProps 
         ]);
     };
     const status = detail.isPending ? (
-        <p role="status">{tx("Loading Workspace…")}</p>
+        <PageLoading />
     ) : (
         <WorkspaceQueryError error={detail.error} retryLabel="Retry Workspace" retry={() => void detail.refetch()} />
     );
@@ -267,7 +273,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
     const recordAudit = useUiAudit();
     const { signal } = useWorkspace(),
         a = useAction();
-    const { language } = useAppLocale();
+    const workspaceTimestamp = useWorkspaceTimestamp();
     const { id } = ws;
     const canManage = hasWorkspacePermission(ws, "manage_workspace") && !ws.archived;
     const canArchive = hasWorkspacePermission(ws, "ownership") && !ws.archived;
@@ -313,12 +319,12 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         <div className="vq-workspace-overview-identity">
                             <dt>{tx("Workspace ID")}</dt>
                             <dd>
-                                <span className="vq-workspace-overview-id" title={id}>
-                                    {id}
-                                </span>
+                                <Tooltip content={id}>
+                                    <span className="vq-workspace-overview-id">{id}</span>
+                                </Tooltip>
                                 <IconButton
                                     type="button"
-                                    title={tx("Copy Workspace ID")}
+                                    tooltip={tx("Copy Workspace ID")}
                                     aria-label={tx("Copy Workspace ID")}
                                     onClick={() => void copyWorkspaceId()}
                                 >
@@ -345,7 +351,9 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         </div>
                         <div>
                             <dt>{tx("Key")}</dt>
-                            <dd title={ws.key}>{ws.key}</dd>
+                            <Tooltip content={ws.key}>
+                                <dd>{ws.key}</dd>
+                            </Tooltip>
                         </div>
                         <div>
                             <dt>{tx("My role")}</dt>
@@ -354,9 +362,7 @@ function WorkspaceBasics({ ws, refresh, archiveOnly = false }: SettingsProps & {
                         <div>
                             <dt>{tx("Created")}</dt>
                             <dd>
-                                <time dateTime={ws.createdAt}>
-                                    {workspaceTimestamp(ws.createdAt, language === "zh" ? "zh-CN" : "en")}
-                                </time>
+                                <time dateTime={ws.createdAt}>{workspaceTimestamp(ws.createdAt)}</time>
                             </dd>
                         </div>
                     </dl>
@@ -540,7 +546,8 @@ function WorkspaceMembers({
     const [membership, setMembership] = useState("");
     const [disabled, setDisabled] = useState("");
     const [systemAdmin, setSystemAdmin] = useState("");
-    const [memberPageSize, setMemberPageSize] = useState(25);
+    const workspaceTimestamp = useWorkspaceTimestamp();
+    const [memberPageSize, setMemberPageSize] = useState(10);
     const [page, setPage] = useState(1);
     const users = useQuery({
         queryKey: ["workspace-users", ws.id, q, roleFilter, membership, disabled, systemAdmin, memberPageSize, page],
@@ -964,7 +971,7 @@ function WorkspaceMembers({
                             type="button"
                             size="regular"
                             aria-label={tx("Invite a member")}
-                            title={tx("Invite a member")}
+                            tooltip={tx("Invite a member")}
                             aria-haspopup="dialog"
                             disabled={invitationAccessDenied}
                             onClick={() => setInviteOpen(true)}

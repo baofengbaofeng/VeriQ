@@ -9,9 +9,9 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as ZipDataError
 
 from srv.core.problem import Problem
+from srv.core.upload_limits import ATTACHMENT_FILE_BYTES
 from srv.resources.services.requirement_archives import BoundedXmlTree, archive_parts
 
-_MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 _MAX_DEPTH = 192
 _XML_NS = {"x": "urn:xmind:xmap:xmlns:content:2.0"}
 _BRANCHES = ("attached", "detached", "summary", "callout")
@@ -163,7 +163,7 @@ def _sheet_lines(sheet: dict[str, Any]) -> Iterator[str]:
 
 def extract_xmind(raw: bytes, max_text_bytes: int) -> list[dict[str, str | int]]:
     """Return numbered topic paths, plain notes, and relationships found in each sheet."""
-    if len(raw) > _MAX_UPLOAD_BYTES:
+    if len(raw) > ATTACHMENT_FILE_BYTES:
         raise _limit()
     lines: list[dict[str, str | int]] = []
     budget = max_text_bytes - 1  # Closing bracket of the compact JSON array.

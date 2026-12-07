@@ -464,6 +464,8 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):
         assert diagnostic["data"]["items"] == [
             {"kind": "FAILURE", "code": "ASSERTION_FAILED", "occurrences": 1}
         ]
+        combined = await call("list_run_diagnostics", **report_args, kind="ALL")
+        assert combined["data"] == diagnostic["data"]
         assert private not in str(diagnostic)
         no_match = await call("list_run_diagnostics", **report_args, q=private)
         assert no_match["data"]["total"] == 0
@@ -482,6 +484,15 @@ async def test_run_queries_use_authoritative_results(oauth_deployment, site):
             assert quality.status_code == 200, quality.text
             assert quality.json()["data"]["runs"] == dashboard["data"]["runs"]
             assert quality.json()["data"]["trend"] == dashboard["data"]["trend"]
+            for period in ("24H", "7D", "30D", "12M", "ALL"):
+                selected_period = await member.get(dashboard_url, params={"period": period})
+                assert selected_period.is_success, selected_period.text
+                snapshot = selected_period.json()["data"]
+                assert (
+                    snapshot["period"] == period and snapshot["runs"] == dashboard["data"]["runs"]
+                )
+                assert sum(bucket["runs"] for bucket in snapshot["periodTrend"]) == 3
+                assert len(snapshot["trend"]) == 30
         old_run = RunRow.objects.using(alias).filter(workspace_id=chosen, business_id=first)
         assert await old_run.aupdate(created_at=created - timedelta(days=10)) == 1
         weekly = (await call("get_quality_dashboard", **ws_args, days=7))["data"]

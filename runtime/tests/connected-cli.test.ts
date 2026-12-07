@@ -122,7 +122,9 @@ test("report diagnostics submits default and explicit page queries with employee
     );
     assert.equal(filtered.code, 0, filtered.stderr);
     assert.deepEqual(JSON.parse(filtered.stdout), receipt);
-    assert.equal(requests.length, 2);
+    const combined = await employeeCommand(fixture, diagnosticsCommand, "--kind", "ALL");
+    assert.equal(combined.code, 0, combined.stderr);
+    assert.equal(requests.length, 3);
     for (const request of requests) {
         assert.equal(request.method, "GET");
         assert.equal(request.authorization, `Bearer ${token}`);
@@ -131,13 +133,14 @@ test("report diagnostics submits default and explicit page queries with employee
     const urls = requests.map(({ path }) => new URL(path ?? "", origin));
     assert.deepEqual(
         urls.map((url) => url.pathname),
-        [diagnosticsPath, diagnosticsPath],
+        [diagnosticsPath, diagnosticsPath, diagnosticsPath],
     );
     assert.deepEqual(
         urls.map((url) => Object.fromEntries(url.searchParams)),
         [
             { kind: "FAILURE", page: "1", size: "25" },
             { kind: "RETRY_RECOVERY", page: "4", size: "7", q: "重试 + %?" },
+            { kind: "ALL", page: "1", size: "25" },
         ],
     );
 });

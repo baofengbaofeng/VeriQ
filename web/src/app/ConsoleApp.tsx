@@ -18,6 +18,7 @@ import { TestDefectsPage } from "../features/quality/defects/TestDefectsPage";
 import { QualityDashboardPage } from "../features/quality/dashboard/QualityDashboardPage";
 import { McpOperationReviewPage, mcpOperationReviewPath } from "../features/mcp/McpOperationReviewPage";
 import { ReportPage } from "../features/reports/ReportPage";
+import { reportDiagnosticTarget } from "../features/reports/report-location";
 import { OperationAuditPage } from "../features/audit/OperationAudit";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, Link, Navigate, Outlet, Route, Routes } from "react-router-dom";
@@ -43,6 +44,7 @@ import { LanguageDropdown } from "../i18n/locale-ui";
 import { resourceListPathForDetail } from "./workspace-route";
 import { WorkspaceDirectory } from "../features/workspaces/WorkspaceDirectory";
 import { AppShell, PageBreadcrumb } from "./layout";
+import { PageLoading } from "../components/PageLoading";
 import { InboxProvider } from "../features/notifications/InboxProvider";
 import { NotificationsPage } from "../features/notifications/NotificationsPage";
 import { useOperationFeedback } from "../components/operation-feedback";
@@ -50,6 +52,8 @@ import { ConsoleAudit } from "./ConsoleAudit";
 
 export function ConsoleApp() {
     const { pathname, search, key: locationKey } = useLocation();
+    const routeParams = new URLSearchParams(search);
+    const diagnosticPage = pathname === "/reports" && routeParams.has("runId") && reportDiagnosticTarget(routeParams);
     useAppLocale();
     const { showFailure } = useOperationFeedback();
     const [user, setUser] = useState<User | null>(null),
@@ -160,10 +164,8 @@ export function ConsoleApp() {
         );
     if (!ready)
         return (
-            <main id="main-content" className="vq-standalone" tabIndex={-1}>
-                <PageBreadcrumb currentLabel="Loading VeriQ…" />
-                <LanguageDropdown />
-                <p role="status">{tx("Loading VeriQ…")}</p>
+            <main id="main-content" className="vq-standalone vq-startup" tabIndex={-1}>
+                <PageLoading quiet={pathname === "/reports"} />
             </main>
         );
     const shell = (invitation?: React.ReactNode) => {
@@ -192,7 +194,7 @@ export function ConsoleApp() {
                                 resourceListPathForDetail={resourceListPathForDetail}
                             >
                                 <AgentWindowProvider>
-                                    <InboxProvider>
+                                    <InboxProvider liveUpdates={diagnosticPage ? "poll" : "stream"}>
                                         <AppShell onLogout={() => void logout()}>
                                             <Outlet />
                                         </AppShell>

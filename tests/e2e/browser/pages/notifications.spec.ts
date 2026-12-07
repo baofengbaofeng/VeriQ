@@ -108,10 +108,12 @@ test("notification actions appear in Chinese and align to the right", async ({ p
     if (!resetBox || !markAllBox) throw new Error("Notification toolbar actions are missing");
     expect(markAllBox.y).toBeCloseTo(resetBox.y, 0);
     expect(markAllBox.x).toBeGreaterThanOrEqual(resetBox.x + resetBox.width);
-    const invitation = table.getByRole("row").filter({ hasText: workspaceName });
-    const invitationType = invitation.getByRole("link", { name: "工作区邀请", exact: true });
-    await expect(invitation.getByRole("cell").nth(1).getByRole("link")).toHaveText("工作区邀请");
-    await expect(invitationType).toHaveCSS("text-decoration-line", "underline");
+    const invitation = table
+        .getByRole("row")
+        .filter({ has: page.getByRole("cell", { name: "工作区邀请", exact: true }) });
+    await expect(invitation.getByRole("cell").nth(1)).toHaveText("工作区邀请");
+    await expect(table.getByRole("link")).toHaveCount(0);
+    await expect(invitation.getByRole("button", { name: "查看", exact: true }).locator("svg")).toBeVisible();
     await expect(invitation.getByRole("cell").nth(2)).toHaveText(/^【Invitation workspace】Inviter.*（待接受）$/u);
     await expect(table.getByRole("button", { name: "查看", exact: true })).toHaveCount(2);
     const tableReply = table.getByRole("row").filter({ hasText: sessionTitle });
@@ -172,7 +174,7 @@ test("the account item opens the notification list directly and restores focus o
     const table = page.getByRole("table", { name: "Notifications", exact: true });
     await expect(table).toBeVisible();
     await expect(page.getByRole("dialog", { name: "Notifications", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeFocused();
+    await expect(page.getByRole("heading", { name: "Notifications", exact: true })).not.toBeFocused();
     await openNotifications(page);
     await expect(account).toBeFocused();
     const report = table.getByRole("button", { name: "View report", exact: true });
@@ -181,12 +183,15 @@ test("the account item opens the notification list directly and restores focus o
     await expect(report).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     const reportRow = table.getByRole("row").filter({ hasText: row.planName });
     const destination = `/reports?workspaceId=${workspace.id}&runId=${row.runId}`;
-    const reportType = reportRow.getByRole("cell").nth(1).getByRole("link", { name: "Plan run finished" });
-    await expect(reportType).toHaveAttribute("href", destination);
+    const reportType = reportRow.getByRole("cell").nth(1);
+    await expect(reportType).toHaveText("Plan run finished");
+    await expect(reportType.getByRole("link")).toHaveCount(0);
     const summary = reportRow.getByRole("cell").nth(2);
     const englishSummary = "[Notification workspace] Earlier run (Passed)";
     await expect(summary).toHaveText(englishSummary);
-    await expect(summary.getByTitle(englishSummary, { exact: true })).toBeVisible();
+    await expect(summary.locator("[title]")).toHaveCount(0);
+    await summary.getByText(englishSummary, { exact: true }).hover();
+    await expect(page.getByRole("tooltip")).toHaveText(englishSummary);
     await expect(reportRow).toHaveCSS("height", "48px");
 
     await setConsoleTheme(page, true);
@@ -411,7 +416,11 @@ test("an Agent notification opens and acknowledges the exact reply on an older p
     // Keep document and reply rendering real, simulating only that the host window is not yet focused;
     // verify intersection results cannot send a displayed receipt in that state either.
     await page.evaluate(() => Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false }));
-    await table.getByRole("link", { name: "Agent reply", exact: true }).click();
+    await table
+        .getByRole("row")
+        .filter({ hasText: "Agent reply" })
+        .getByRole("button", { name: "View", exact: true })
+        .click();
     const drawer = page.getByRole("dialog", { name: "Test Agent", exact: true });
     const target = drawer.locator("[tabindex='-1']").filter({ hasText: "Exact earlier reply" });
     await expect(target).toBeFocused();

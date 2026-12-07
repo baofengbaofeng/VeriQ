@@ -93,10 +93,8 @@ test("edits a role and finds the recorded change in the authorized audit", async
     expect(policy.ok(), await policy.text()).toBe(true);
     expect((await policy.json()).data.roles.VIEWER).toContain("edit");
 
-    await page.goto(`/reports?workspaceId=${workspaceId}`);
-    await page.getByText("Workspace audit", { exact: true }).click();
-    await page.getByRole("link", { name: "Open operation audit", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Operation audit", exact: true })).toBeFocused();
+    await page.goto(`/reports/audit?workspaceId=${workspaceId}`);
+    await expect(page.getByRole("heading", { name: "Operation audit", exact: true })).not.toBeFocused();
     const search = page.getByRole("searchbox", { name: "Search audit operations", exact: true });
     const filtered = page.waitForResponse((response) => {
         const url = new URL(response.url());
@@ -109,8 +107,8 @@ test("edits a role and finds the recorded change in the authorized audit", async
     expect(data.daily).toEqual(expect.arrayContaining([expect.objectContaining({ count: 1 })]));
     const audit = page.getByRole("table", { name: "Operation audit", exact: true });
     await expect(audit.getByRole("cell", { name: "workspace.role_policy_updated", exact: true })).toBeVisible();
-    const trend = page.getByRole("region", { name: "Audit activity by day", exact: true });
-    await expect(trend.locator(".recharts-responsive-container")).toHaveCSS("height", "200px");
+    const trend = page.getByRole("region", { name: "Audit activity", exact: true });
+    await expect(trend.locator(".recharts-responsive-container")).toHaveCSS("height", "250px");
     await expect(trend.locator("svg.recharts-surface").first()).toBeVisible();
 
     const filter = page.getByRole("button", { name: "Filter", exact: true });
@@ -133,12 +131,12 @@ test("edits a role and finds the recorded change in the authorized audit", async
     await calendar.locator(".react-aria-CalendarCell:not([data-outside-month])").filter({ hasText: /^1$/ }).click();
     const dateQuery = page.waitForRequest((request) => {
         const url = new URL(request.url());
-        return url.pathname.endsWith("/audit") && url.searchParams.has("from") && url.searchParams.has("to");
+        return url.pathname.endsWith("/audit") && url.searchParams.has("fromAt") && url.searchParams.has("toAt");
     });
     await apply.click();
     const dates = new URL((await dateQuery).url()).searchParams;
-    expect(dates.get("to")).toMatch(/-02$/);
-    expect(Date.parse(dates.get("to") ?? "") - Date.parse(dates.get("from") ?? "")).toBeGreaterThanOrEqual(172_800_000);
+    expect(dates.get("toAt")).toMatch(/T.*Z$/);
+    expect(Date.parse(dates.get("toAt") ?? "")).toBeGreaterThan(Date.parse(dates.get("fromAt") ?? ""));
 
     await page.goto("/admin/audit");
     await expect(page.getByRole("heading", { name: "Operation audit", exact: true })).toBeVisible();

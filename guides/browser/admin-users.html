@@ -19,15 +19,15 @@
                 <dt>Create user</dt>
                 <dd>
                     Enter <strong>Email</strong>, <strong>Display name</strong>, and an
-                    <strong>Initial password</strong> of at least 12 characters. Select
-                    <strong>System administrator</strong> only when the user needs to manage platform accounts,
-                    sessions, and password resets.
+                    <strong>Initial password</strong> of at least 12 characters. <strong>Platform role</strong> defaults
+                    to <strong>Standard user</strong>. Select <strong>System administrator</strong> only when the user
+                    needs to manage platform accounts, sessions, and password resets.
                 </dd>
                 <dt>User list</dt>
                 <dd>
-                    Search by email or display name and filter by <strong>Account status</strong> and
-                    <strong>Permission</strong>. The list shows the platform role, enabled state, and administrator
-                    permission for each user.
+                    Search by email or display name and filter by <strong>Account status</strong>,
+                    <strong>Role</strong>, and <strong>Permission</strong>. Role and permission allow multiple
+                    selections. The table starts at 10 users per page.
                 </dd>
                 <dt>Row actions</dt>
                 <dd>
@@ -40,7 +40,7 @@
             <ol>
                 <li>
                     Select <strong>Create user</strong> and enter <code>lin.qa@example.test</code>, <code>Lin QA</code>,
-                    and a unique initial password. Leave <strong>System administrator</strong> unchecked.
+                    and a unique initial password. Keep the default <strong>Standard user</strong> role.
                 </li>
                 <li>
                     Submit the form and share the initial password privately. Search for <code>lin.qa</code> to confirm
@@ -65,31 +65,33 @@
             <dl>
                 <dt>创建用户</dt>
                 <dd>
-                    填写<strong>邮箱</strong>、<strong>显示名称</strong>和至少 12
-                    个字符的<strong>初始密码</strong>。需要管理平台账号、会话和密码重置时，再勾选<strong
-                    >系统管理员</strong>。
+                    填写<strong>邮箱</strong>、<strong>显示名称</strong>和<strong>初始密码</strong>。<!--
+                    -->密码至少 12 个字符。<strong>平台角色</strong>默认为<strong>普通用户</strong>。<!--
+                    -->需要管理账号、会话和密码重置时，选择<strong>系统管理员</strong>。
                 </dd>
                 <dt>用户列表</dt>
                 <dd>
-                    可按邮箱或显示名称搜索，也可按<strong>账号状态</strong>和<strong>权限</strong
-                    >筛选。每行显示该用户的平台角色、启用状态和管理员权限。
+                    可搜索邮箱或显示名称。<!--
+                    -->按<strong>账号状态</strong>、<strong>角色</strong>和<strong>权限</strong>筛选。<!--
+                    -->角色与权限支持多选。表格默认每页显示 10 位用户。
                 </dd>
                 <dt>行操作</dt>
                 <dd>
-                    开关分别控制登录和系统管理权限。使用<strong>重置链接</strong
-                    >可以为已启用的用户签发一次性链接。<strong>吊销会话</strong>会结束该用户当前的会话。
+                    开关分别控制登录和系统管理权限。<!--
+                    -->使用<strong>重置链接</strong>可以为已启用的用户签发一次性链接。<!--
+                    --><strong>吊销会话</strong>会结束该用户当前的会话。
                 </dd>
             </dl>
             <h2>创建并查找普通用户</h2>
             <ol>
                 <li>
                     选择<strong>创建用户</strong>，填写 <code>lin.qa@example.test</code>、<code>Lin QA</code>
-                    和独立的初始密码。<strong>系统管理员</strong>保持未勾选。
+                    和独立的初始密码。<strong>平台角色</strong>保留默认的<strong>普通用户</strong>。
                 </li>
                 <li>提交后，通过私密渠道交付初始密码。搜索 <code>lin.qa</code>，确认该账号已启用且为普通用户。</li>
                 <li>
-                    协助已启用的用户重置密码时，选择该行的<strong>重置链接</strong
-                    >操作，确认过期时间并通过私密渠道交给本人。
+                    协助已启用的用户重置密码时，选择该行的<strong>重置链接</strong>操作。<!--
+                    -->确认过期时间并通过私密渠道交给本人。
                 </li>
             </ol>
             <h2>操作影响</h2>

@@ -3,7 +3,7 @@
  * while waiting, and on failure the original input and trigger position are preserved.
  */
 import { DialogHeading, DialogCloseButton, DialogSurface, type DialogSize } from "@veriq/ui";
-import { useId, useRef, type ReactNode, type RefObject } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx } from "../i18n/locale";
 import { modalPageFocusFallback, useModalEscape } from "./modal-escape";
@@ -15,7 +15,6 @@ export function FormDialog({
     description,
     size,
     busy = false,
-    initialFocus,
     onAfterClose,
     children,
 }: {
@@ -25,7 +24,6 @@ export function FormDialog({
     description?: string;
     size?: DialogSize;
     busy?: boolean;
-    initialFocus?: RefObject<HTMLElement>;
     onAfterClose?: () => void;
     children: ReactNode;
 }) {
@@ -47,18 +45,8 @@ export function FormDialog({
                 size={size}
                 ref={content}
                 aria-describedby={description ? descriptionId : undefined}
-                onOpenAutoFocus={(event) => {
+                onOpenAutoFocus={() => {
                     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                    const first =
-                        initialFocus?.current ??
-                        content.current?.querySelector<HTMLElement>(
-                            'input:not([type="hidden"]):not(:disabled), ' +
-                                'textarea:not(:disabled), [role="combobox"]:not([disabled])',
-                        );
-                    if (first) {
-                        event.preventDefault();
-                        first.focus();
-                    }
                 }}
                 onEscapeKeyDown={(event) => {
                     if (busy) event.preventDefault();

@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { createElement, type ComponentType } from "react";
 import {
     AvatarExample,
     ButtonExample,
@@ -12,6 +12,10 @@ import {
 } from "./ControlExamples";
 import { ActionExample, ConfirmationExample, DrawerExample, FeedbackExample, FormExample } from "./OverlayExamples";
 import { DetailsTableExample, ExampleCombobox, SearchableTableExample, SimpleTableExample } from "./TableExamples";
+import { AnalyticsExample } from "./AnalyticsExample";
+import { PageLoading } from "../../components/PageLoading";
+import { Spinner } from "../../components/Spinner";
+import { tx } from "../../i18n/locale";
 import type { PreviewCopy } from "./copy";
 
 export type PreviewExample = {
@@ -86,6 +90,18 @@ const overlays: PreviewGroup = {
 export const previewGroups: readonly PreviewGroup[] = [
     overlays,
     {
+        id: "charts",
+        tabs: [
+            {
+                id: "analytics",
+                label: "analyticsChart",
+                sidebarLabel: "analyticsChart",
+                icon: "execution",
+                examples: [{ id: "VQ-C019", label: "analyticsChart", Demo: AnalyticsExample }],
+            },
+        ],
+    },
+    {
         id: "statuses",
         tabs: [
             {
@@ -94,6 +110,19 @@ export const previewGroups: readonly PreviewGroup[] = [
                 sidebarLabel: "status-labels",
                 icon: "preview-tag",
                 examples: [{ id: "VQ-C009", label: "status-labels", Demo: StatusExample }],
+            },
+            {
+                id: "page-loading",
+                label: "pageLoading",
+                icon: "preview-tag",
+                examples: [
+                    { id: "VQ-C020", label: "pageLoading", Demo: () => createElement(PageLoading) },
+                    {
+                        id: "VQ-C021",
+                        label: "spinner",
+                        Demo: () => createElement(Spinner, { label: tx("Operation in progress") }),
+                    },
+                ],
             },
         ],
     },

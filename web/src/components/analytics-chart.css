@@ -1,0 +1,87 @@
+section.vq-analytics {
+    --vq-analytics-primary: #465fff;
+    --vq-analytics-axis: #6b7280;
+    --vq-analytics-grid: #f3f4f6;
+    min-inline-size: 0;
+    padding: 24px 24px 20px;
+    border: 1px solid var(--vq-border);
+    border-radius: 16px;
+    background: var(--vq-surface);
+}
+[data-theme="dark"] .vq-analytics {
+    --vq-analytics-primary: #809bff;
+    --vq-analytics-axis: #94a3b8;
+    --vq-analytics-grid: #1e2640;
+}
+.vq-analytics-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-block-end: 24px;
+}
+.vq-analytics-header p {
+    margin: 0;
+    font-weight: 500;
+}
+.vq-analytics .vq-analytics-periods {
+    --vq-control-height: 32px;
+    border: 0;
+    margin: 0 0 0 auto;
+    min-inline-size: 0;
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: #f2f4f7;
+}
+.vq-analytics .vq-analytics-periods button {
+    margin: 0;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #667085;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.vq-analytics .vq-analytics-periods button:hover {
+    color: #101828;
+    filter: none;
+}
+.vq-analytics .vq-analytics-periods button[aria-pressed="true"] {
+    background: #fff;
+    color: #101828;
+    box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+}
+[data-theme="dark"] .vq-analytics .vq-analytics-periods {
+    background: #101828;
+}
+[data-theme="dark"] .vq-analytics-periods button {
+    color: #98a2b3;
+}
+[data-theme="dark"] .vq-analytics .vq-analytics-periods button:hover {
+    color: #fff;
+}
+[data-theme="dark"] .vq-analytics .vq-analytics-periods button[aria-pressed="true"] {
+    background: #1d2939;
+    color: white;
+}
+.vq-analytics-plot {
+    position: relative;
+    min-inline-size: 0;
+    block-size: 250px;
+}
+.vq-analytics-message {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    color: var(--vq-muted);
+}
+.vq-analytics .vq-analytics-message[role="status"] {
+    color: inherit;
+}

@@ -47,6 +47,8 @@ test("trace snapshot exception does not permit main frames or external traffic",
     const origin = "http://127.0.0.1:43127";
     assert.equal(allowedTraceRequest("data:text/html;base64,PGJvZHk+", "subFrame", origin), true);
     assert.equal(allowedTraceRequest("data:text/html;base64,PGJvZHk+", "mainFrame", origin), false);
+    assert.equal(allowedTraceRequest("data:font/woff2;base64,d09GMg==", "font", origin), true);
+    assert.equal(allowedTraceRequest("data:font/woff2;base64,d09GMg==", "mainFrame", origin), false);
     assert.equal(allowedTraceRequest("http://127.0.0.1:43128/trace/index.html", "mainFrame", origin), false);
     assert.equal(allowedTraceRequest("https://example.com/", "xhr", origin), false);
     assert.equal(allowedTraceRequest(origin + "/private/trace/file?path=trace.zip", "xhr", origin), true);

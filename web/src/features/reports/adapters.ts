@@ -29,6 +29,34 @@ function reportStreamUnavailable(error: unknown): boolean {
         (error instanceof Error && error.message === "STREAM_TRANSPORT_UNAVAILABLE")
     );
 }
+
+const diagnosticRefreshMs = 5_000;
+
+// HTTP/1.1 tabs share a small pool of connections. Keep one live diagnostic stream per origin and let the
+// other diagnostic tabs recheck current access and refresh with finite requests.
+export async function observeDiagnosticReport(
+    adapter: ReportAdapter,
+    runId: string,
+    receive: (header: ReportHeader) => void,
+    signal: AbortSignal,
+) {
+    const poll = async () => {
+        while (!signal.aborted) {
+            await waitForStreamRetry(diagnosticRefreshMs, signal);
+            if (signal.aborted) return;
+            try {
+                receive(await adapter.header(runId, signal));
+            } catch (error) {
+                if (!signal.aborted && !reportStreamUnavailable(error)) throw error;
+            }
+        }
+    };
+    if (!navigator.locks) return poll();
+    return navigator.locks.request("veriq:diagnostic-report-stream", { ifAvailable: true }, (lock) => {
+        if (signal.aborted) return Promise.resolve();
+        return lock ? adapter.subscribeHeader(runId, receive, signal) : poll();
+    });
+}
 /**
  * RunReportDTO: the aggregate gate, case results, and current Attempt pointers for a Run, shared by the report
  * header and list. Gate fields distinguish execution-time values from current ones.
@@ -102,6 +130,11 @@ export interface ReportAdapter {
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/attempts/{attemptId}/artifacts">,
         signal?: AbortSignal,
     ): Promise<S["ReportArtifactsDTO"]>;
+    runArtifacts?(
+        runId: string,
+        options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/runs/{runId}/report/artifacts">,
+        signal?: AbortSignal,
+    ): Promise<S["RunReportArtifacts"]>;
     download(attemptId: string, artifactId: string, signal?: AbortSignal): Promise<Blob>;
     audit(
         options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/audit">,
@@ -161,8 +194,15 @@ export class CloudReportAdapter implements ReportAdapter {
             undefined,
             signal,
         );
+    runArtifacts: NonNullable<ReportAdapter["runArtifacts"]> = (runId, options, signal) =>
+        request<S["RunReportArtifacts"]>(
+            `${this.base()}/runs/${runId}/report/artifacts${pageQueryString(options)}`,
+            "GET",
+            undefined,
+            signal,
+        );
     audit = (options?: CollectionQuery<"/api/v1/workspaces/{workspaceId}/audit">, signal?: AbortSignal) =>
-        getWorkspaceAudit(encodeURIComponent(this.workspaceId), { page: 1, size: 25, ...options }, { signal });
+        getWorkspaceAudit(encodeURIComponent(this.workspaceId), { page: 1, size: 10, ...options }, { signal });
     async download(attemptId: string, artifactId: string, signal?: AbortSignal) {
         const response = await binaryRequest(this.base() + `/attempts/${attemptId}/artifacts/${artifactId}`, signal);
         if (!response.ok) throw new Error((await response.json()).message);

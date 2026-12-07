@@ -61,6 +61,8 @@ export function TraceReplay({
 
         const themeObserver = new MutationObserver(sendPreferences);
         themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+        const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+        systemTheme.addEventListener("change", sendPreferences);
         window.addEventListener("message", receive);
         const timeout = window.setTimeout(() => {
             if (!ready && !active.aborted) {
@@ -87,6 +89,7 @@ export function TraceReplay({
             pending = undefined;
             window.clearTimeout(timeout);
             window.removeEventListener("message", receive);
+            systemTheme.removeEventListener("change", sendPreferences);
             themeObserver.disconnect();
         };
     }, [adapter, artifactId, attemptId, sendPreferences, signal]);
@@ -100,7 +103,7 @@ export function TraceReplay({
                 ref={frame}
                 className="report-trace-frame"
                 src="/trace-viewer/index.html"
-                title={tx("Playwright Trace Viewer")}
+                title="Playwright Trace"
                 sandbox="allow-scripts allow-same-origin allow-downloads"
             />
         </>

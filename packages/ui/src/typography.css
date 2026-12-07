@@ -55,6 +55,10 @@ body {
     --vscode-list-activeSelectionForeground: inherit;
 }
 
+:root[data-veriq-trace-viewer] .setting:has(> #setting-Theme) {
+    display: none;
+}
+
 :root[data-veriq-trace-viewer] :focus,
 :root[data-veriq-trace-viewer] :is(.tree-view-content, .list-view-content):focus .selected,
 :root[data-veriq-trace-viewer] .cm-wrapper:has(textarea:focus-visible) {

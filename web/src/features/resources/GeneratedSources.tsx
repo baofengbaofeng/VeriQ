@@ -1,3 +1,4 @@
+import { Tooltip } from "../../components/Tooltip";
 import { StatusTag } from "../../components/StatusTag";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { TableResetButton } from "../../components/TableFilters";
@@ -71,7 +72,7 @@ export function GeneratedSources({
             >
                 {files.error && <ErrorState error={files.error} retry={() => void files.refetch()} />}
                 <TableViewport className="vq-resource-table-scroll">
-                    <Table aria-label={label} className="vq-generated-files-table">
+                    <Table aria-label={label}>
                         <thead>
                             <tr>
                                 <th scope="col">{tx("File path")}</th>
@@ -89,19 +90,21 @@ export function GeneratedSources({
                             {rows.map((row) => (
                                 <tr key={row.path}>
                                     <td>
-                                        <code title={row.path}>{row.path}</code>
+                                        <Tooltip content={row.path}>
+                                            <code>{row.path}</code>
+                                        </Tooltip>
                                     </td>
                                     <td>{row.sizeBytes}</td>
                                     <td>
-                                        <code className="vq-generated-file-hash" title={row.sha256}>
-                                            {row.sha256}
-                                        </code>
+                                        <Tooltip content={row.sha256}>
+                                            <code className="vq-generated-file-hash">{row.sha256}</code>
+                                        </Tooltip>
                                     </td>
                                     <TableActionCell>
                                         <IconButton
                                             tone="secondary"
                                             aria-label={tx("View source")}
-                                            title={tx("View source")}
+                                            tooltip={tx("View source")}
                                             onClick={() => setFile(row)}
                                         >
                                             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">

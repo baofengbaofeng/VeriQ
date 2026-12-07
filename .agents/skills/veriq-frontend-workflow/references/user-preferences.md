@@ -21,6 +21,15 @@ the user's own words.
 - Continue the TailAdmin/Radix components, line-style tabs, table toolbars, required markers,
   bilingual support, and focus standards; see ui-standards.md for details.
 - Display full filter menu labels on one line and show the selected count for every active multiselect filter.
+- Place contextual help to the right of the account name in the Web sidebar footer. Truncate the name as space requires.
+  Highlight both controls as one row with equal side spacing, and match the account menu to its full width in the
+  expanded sidebar. Theme and language open the same way as time zone. Place the time-zone search above its
+  options and persist the selected zone for the employee in the current browser.
+- Use TailAdmin Default Tooltip for pointer and focus hints. Shared tables start at 10 rows and include first and last
+  page controls.
+
+- Center the shared TailAdmin Blank-style page loader in the right-side main content area. Reports omit visible
+  loading and completion text for automatic reads, including case executions.
 
 ## Consistency Guidelines Adopted from the Direction Above
 - Lists handle finding and selection, short create/edit forms use controlled dialogs, and complex details are

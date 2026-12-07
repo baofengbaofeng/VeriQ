@@ -40,7 +40,8 @@ export function ownedTraceOrigin(value: string): string {
  * that viewer origin and cannot bypass restrictions through a blob from another source. The official blank snapshot
  * uses a base64 HTML subframe, and only this exact resource type and prefix are allowed. The data main frame is not in
  * the exception, so the application cannot be navigated to an arbitrary document carrying scripts. Ordinary fetch,
- * image, and script requests cannot borrow the subFrame exception. This decision is driven by the real
+ * image, and script requests cannot borrow the subFrame exception. Only font requests can use the bundled
+ * WOFF2 data URLs. This decision is driven by the real
  * webRequest resource type in the main process and does not read the page's self-reported type. Window permission
  * handlers still reject everything, and network allowance does not grant system permissions such as camera or
  * clipboard.
@@ -50,7 +51,8 @@ export function allowedTraceRequest(value: string, resourceType: string, origin:
     return (
         url.origin === origin ||
         value.startsWith(`blob:${origin}/`) ||
-        (resourceType === "subFrame" && value.startsWith("data:text/html;base64,"))
+        (resourceType === "subFrame" && value.startsWith("data:text/html;base64,")) ||
+        (resourceType === "font" && value.startsWith("data:font/woff2;base64,"))
     );
 }
 export function parseTraceViewerPreferences(input: unknown): TraceViewerPreferences {

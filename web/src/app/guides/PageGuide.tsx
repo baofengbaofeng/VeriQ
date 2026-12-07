@@ -16,7 +16,7 @@ function currentTheme() {
 /**
  * Show the current route's static article without including business route parameters in the iframe URL.
  */
-export function PageGuide({ route }: { route?: string }) {
+export function PageGuide({ route, iconOnly = false }: { route?: string; iconOnly?: boolean }) {
     const { pathname } = useLocation();
     const { language } = useAppLocale();
     const page = pages.find((item) => matchPath(item.route, route ?? pathname)) ?? pages[0];
@@ -40,6 +40,9 @@ export function PageGuide({ route }: { route?: string }) {
                 ref={trigger}
                 tone="ghost"
                 className="vq-page-guide-trigger"
+                data-vq-icon-only={iconOnly || undefined}
+                aria-label={tx("Help")}
+                tooltip={iconOnly ? tx("Help") : undefined}
                 aria-haspopup="dialog"
                 aria-expanded={open}
                 onClick={() => {
@@ -48,7 +51,7 @@ export function PageGuide({ route }: { route?: string }) {
                 }}
             >
                 <HelpIcon />
-                {tx("Help")}
+                {!iconOnly && tx("Help")}
             </Button>
             <Sheet
                 open={open}

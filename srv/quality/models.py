@@ -164,3 +164,21 @@ class TestDefectRow(AttributedRow):
         """Preserve source and retest pointers scoped by physical foreign keys."""
 
         db_table = "veriq_test_defects"
+
+
+class DefectAttachmentRow(AttributedRow):
+    """Store private evidence bytes under the physical identifier of their owning defect."""
+
+    business_id: models.CharField[str, str] = models.CharField(max_length=45, unique=True)
+    defect_id: models.BigIntegerField[int, int] = models.BigIntegerField()
+    name: models.CharField[str, str] = models.CharField(max_length=200)
+    size_bytes: models.PositiveIntegerField[int, int] = models.PositiveIntegerField()
+    payload: models.BinaryField[bytes, bytes | memoryview] = models.BinaryField()
+    deleted: models.BooleanField[bool, bool] = models.BooleanField(default=False)
+    created_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+    updated_at: models.DateTimeField[datetime, datetime] = models.DateTimeField(db_default=Now())
+
+    class Meta(AttributedRow.Meta):  # pylint: disable=too-few-public-methods
+        """Map the release-owned defect evidence table without runtime DDL."""
+
+        db_table = "veriq_defect_attachments"

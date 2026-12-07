@@ -38,10 +38,10 @@ const locatorValue = (element: CatalogElementV1) =>
         : element.locator.value;
 const exactValue = (element: CatalogElementV1) => {
     const locator = element.locator;
-    if (locator.by === "role") return locator.name ? (locator.exact ? tx("Yes") : tx("No")) : "—";
+    if (locator.by === "role") return locator.name ? (locator.exact ? tx("Yes") : tx("No")) : null;
     if (locator.by === "text" || locator.by === "label" || locator.by === "placeholder")
         return locator.exact !== false ? tx("Yes") : tx("No");
-    return "—";
+    return null;
 };
 
 type Edit = { id?: string; element: CatalogElementV1 };
@@ -106,7 +106,7 @@ export function CatalogElements({
                         ref={addElementButton}
                         disabled={readOnly}
                         aria-label={tx("Add element")}
-                        title={tx("Add element")}
+                        tooltip={tx("Add element")}
                         onClick={() =>
                             setEditing({
                                 element: {
@@ -198,11 +198,11 @@ export function CatalogElements({
                                             <code>{element.key}</code>
                                         </td>
                                         <td>{locatorLabel(element.locator.by)}</td>
-                                        <td className="vq-catalog-locator-value">
+                                        <td>
                                             <code>{locatorValue(element)}</code>
                                         </td>
-                                        <td>{element.scope ? <code>{element.scope}</code> : "—"}</td>
-                                        <td>{element.recordKey ? <code>{element.recordKey}</code> : "—"}</td>
+                                        <td>{element.scope ? <code>{element.scope}</code> : null}</td>
+                                        <td>{element.recordKey ? <code>{element.recordKey}</code> : null}</td>
                                         <td>{exactValue(element)}</td>
                                         <TableActionCell>
                                             <RowActions className="vq-catalog-element-actions">
@@ -210,7 +210,7 @@ export function CatalogElements({
                                                     tone="secondary"
                                                     disabled={readOnly}
                                                     aria-label={tx("Edit element")}
-                                                    title={tx("Edit element")}
+                                                    tooltip={tx("Edit element")}
                                                     onClick={() =>
                                                         setEditing({ id, element: structuredClone(element) })
                                                     }
@@ -222,7 +222,7 @@ export function CatalogElements({
                                                 <IconButton
                                                     tone="danger"
                                                     aria-label={tx("Remove element")}
-                                                    title={tx("Remove element")}
+                                                    tooltip={tx("Remove element")}
                                                     disabled={readOnly}
                                                     onClick={() => setRemoval({ id, key: element.key })}
                                                 >

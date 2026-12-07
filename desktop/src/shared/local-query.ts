@@ -1,7 +1,7 @@
 import type { PlatformComponents, PlatformPaths } from "@veriq/contracts";
 import type { StepPhase } from "./recording-draft.js";
 
-import type { HistoryQuery, PageQuery, ResourceRead } from "@veriq/runtime/local-query";
+import type { HistoryQuery, PageQuery, ReportCasesQuery, ResourceRead } from "@veriq/runtime/local-query";
 export type { HistoryQuery, PageQuery, ResourceQuery, ResourceRead } from "@veriq/runtime/local-query";
 
 type S = PlatformComponents["schemas"];
@@ -17,7 +17,7 @@ export type LocalRead =
     | { operation: "historyPage"; workspaceId: string; query?: HistoryQuery | undefined }
     | { operation: "runPage" | "auditPage"; workspaceId: string; query?: PageQuery | undefined }
     | { operation: "reportHeader"; workspaceId: string; runId: string }
-    | { operation: "casesPage"; workspaceId: string; runId: string; query?: PageQuery | undefined }
+    | { operation: "casesPage"; workspaceId: string; runId: string; query?: ReportCasesQuery | undefined }
     | { operation: "reportDisplay"; workspaceId: string; runId: string; attemptId: string }
     | {
           operation: "artifactPage";

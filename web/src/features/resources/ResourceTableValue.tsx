@@ -33,7 +33,7 @@ export function ResourceTableValue({ value, label, open }: { value: string; labe
             ref={open ? undefined : setElement}
             tone="ghost"
             className="vq-resource-table-value"
-            title={value}
+            tooltip={value}
             onClick={open}
         >
             {value}

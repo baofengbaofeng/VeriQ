@@ -141,7 +141,7 @@ def test_duplicate_archive_members_are_rejected():
 
 
 def test_oversized_upload_is_rejected_before_zip_parsing():
-    raw = b"x" * (2 * 1024 * 1024 + 1)
+    raw = b"x" * (10 * 1024 * 1024 + 1)
 
     with pytest.raises(Problem) as error:
         extract_xmind(raw, 4096)

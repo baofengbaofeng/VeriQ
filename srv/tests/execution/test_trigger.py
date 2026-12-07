@@ -552,9 +552,16 @@ async def test_native_employee_run_report_header_and_cases(site):
     empty = await c.get(path + "/cases", params={"page": 2, "size": 1})
     assert empty.status_code == 200 and empty.json()["data"]["items"] == []
     assert empty.json()["data"]["total"] == 1
+    evidence = await c.get(path + "/artifacts")
+    assert evidence.status_code == 200 and evidence.json()["data"]["total"] == 0
     _, token = await service_token(c, ws, plan)
-    denied = await c.get(path + "/header", headers={"Authorization": "Bearer " + token["token"]})
+    service = {"Authorization": "Bearer " + token["token"]}
+    denied = await c.get(path + "/header", headers=service)
     assert denied.status_code == 401
+    assert (await c.get(path + "/artifacts", headers=service)).status_code == 401
+    assert (
+        await c.get(path + "/artifacts", headers={"Authorization": "Bearer invalid"})
+    ).status_code == 401
     runtime_path = f"/api/v1/workspaces/{ws}/runtimes/{runtime['runnerId']}"
     shared = await c.put(
         runtime_path + "/grants",
@@ -625,6 +632,10 @@ async def test_native_employee_run_report_header_and_cases(site):
     ci = await c.get(ci_path)
     assert ci.status_code == 200 and ci.json()["data"]["gatePassed"] is True
     assert "fixture-private" not in ci.text
+    service_ci = await c.get(ci_path, headers=service)
+    assert service_ci.status_code == 200 and service_ci.json()["data"] == ci.json()["data"]
+    junit = await c.get(run_info["statusUrl"] + "/junit", headers=service)
+    assert junit.status_code == 200 and b"fixture-private" not in junit.content
     withdrawn = await c.put(
         runtime_path + "/credential-delivery", json={"allowCredentialDelivery": False}
     )
@@ -642,7 +653,7 @@ async def test_native_employee_run_report_header_and_cases(site):
         rows.update(provenance={**case.provenance, "metadataExpiredAt": "2026-12-02T00:00:00Z"})
 
     await run_orm_transaction(alias, expire_case_metadata)
-    for endpoint in (path, path + "/header", path + "/cases?page=2"):
+    for endpoint in (path, path + "/header", path + "/cases?page=2", path + "/artifacts"):
         expired = await c.get(endpoint)
         assert expired.status_code == 410, (endpoint, expired.text)
         assert expired.json()["code"] == "REPORT_EXPIRED"
@@ -873,6 +884,11 @@ async def test_native_historical_offline_report(site):
     ]
     denied = await client.get(route + "/diagnostics", headers={"Authorization": "Bearer invalid"})
     assert denied.status_code == 401
+    combined = await client.get(route + "/diagnostics", params={"kind": "ALL", "size": 2})
+    assert combined.status_code == 200, combined.text
+    assert combined.json()["data"]["items"] == (
+        cluster.json()["data"]["items"] + recovered.json()["data"]["items"]
+    )
 
 
 async def test_native_cancel_service_scope_rolls_back_with_notification(site, monkeypatch):

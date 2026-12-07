@@ -203,7 +203,7 @@ export function useTemporaryTable<Row>(
         enabled?: boolean;
         rowId?: (row: Row, index: number) => string;
         rowType?: string;
-        initialPageSize?: 25 | 100;
+        initialPageSize?: 10 | 100;
         shared?: TableSource<Row>;
         draftSource?: DatasetDraftSource;
     },
@@ -248,7 +248,7 @@ export function useTemporaryTable<Row>(
     const [search, setSearchState] = useState("");
     const [term, setTerm] = useState("");
     const [page, setPage] = useState(1);
-    const [size, setSize] = useState<number>(options.initialPageSize ?? 25);
+    const [size, setSize] = useState<number>(options.initialPageSize ?? 10);
     const [revealLast, setRevealLast] = useState(false);
     const [retryCount, setRetryCount] = useState(0);
     const [syncing, setSyncing] = useState(false);

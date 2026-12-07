@@ -19,7 +19,7 @@ export function registerReportDiagnostics(program: Command, signal: AbortSignal)
         .requiredOption("--run-id <id>", "Run UUID")
         .addOption(
             new Option("--kind <kind>", "Diagnostic category")
-                .choices(["FAILURE", "RETRY_RECOVERY"])
+                .choices(["ALL", "FAILURE", "RETRY_RECOVERY"])
                 .makeOptionMandatory(),
         )
         .action(async (options: WorkspaceListOptions & { runId: string; kind: string }) => {

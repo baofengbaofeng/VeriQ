@@ -7,6 +7,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, 
 import * as Dialog from "@radix-ui/react-dialog";
 import { tx, useAppLocale } from "../i18n/locale";
 import { modalPageFocusFallback, useModalEscape } from "./modal-escape";
+import { Spinner } from "./Spinner";
 import "./operation-feedback.css";
 
 /**
@@ -80,7 +81,6 @@ export function useOperationFeedback() {
 export function OperationFeedbackProvider({ children }: { children: ReactNode }) {
     useAppLocale();
     const [results, setResults] = useState<OperationResult[]>([]);
-    const acknowledge = useRef<HTMLButtonElement>(null);
     const dialogContent = useRef<HTMLDivElement>(null);
     const returnFocus = useRef<HTMLElement | null>(null);
     const afterDismiss = useRef<(() => void)[]>([]);
@@ -126,6 +126,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
     const copy = current && feedbackCopy(current);
     const success = current?.variant === "success";
     const waiting = current?.variant === "pending";
+    const genericWaiting = waiting && (!copy?.text || /^(?:Working|正在处理)[…]?$/u.test(copy.text));
     const retry = current?.variant === "failure" ? current.retry : undefined;
     const dismiss = () => {
         if (!current || (waiting && current.pending?.dismissible === false)) return;
@@ -139,11 +140,13 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
         const previous = previousResult.current;
         previousResult.current = current;
         if (!previous || !current || (previous.id === current.id && previous.variant === current.variant)) return;
-        // When the waiting entry turns into a result, keep the original dialog node and move focus from the
-        // non-dismissible progress area to the newly enabled confirmation button.
-        if (waiting && current.pending?.dismissible === false) dialogContent.current?.focus();
-        else acknowledge.current?.focus();
-    }, [current, waiting]);
+        const surface = dialogContent.current;
+        const active = surface?.ownerDocument.activeElement;
+        // Keep the user's control when it survives the transition. A replacement result or a removed
+        // control returns navigation to the same surface.
+        const activeControlLost = !surface?.contains(active ?? null) || active?.matches(":disabled");
+        if (surface && (previous.id !== current.id || activeControlLost)) surface.focus({ preventScroll: true });
+    }, [current]);
 
     return (
         <OperationFeedbackContext.Provider value={feedback}>
@@ -164,12 +167,9 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                             if (waiting && current.pending?.dismissible === false) event.preventDefault();
                         }}
                         onPointerDownOutside={(event) => event.preventDefault()}
-                        onOpenAutoFocus={(event) => {
-                            event.preventDefault();
+                        onOpenAutoFocus={() => {
                             const previous = current.trigger ?? current.pending?.trigger ?? document.activeElement;
                             returnFocus.current = previous instanceof HTMLElement ? previous : null;
-                            if (waiting && current.pending?.dismissible === false) dialogContent.current?.focus();
-                            else acknowledge.current?.focus();
                         }}
                         onCloseAutoFocus={(event) => {
                             event.preventDefault();
@@ -205,17 +205,12 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                                 </svg>
                             </Dialog.Close>
                         )}
-                        <div className="vq-operation-mark" aria-hidden="true">
-                            <svg width="42" height="42" viewBox="0 0 42 42" fill="none" aria-hidden="true">
-                                <circle
-                                    cx="21"
-                                    cy="21"
-                                    r="17"
-                                    stroke="currentColor"
-                                    strokeWidth="2.5"
-                                    strokeDasharray={waiting ? "75 32" : undefined}
-                                />
-                                {!waiting && (
+                        {waiting ? (
+                            <Spinner />
+                        ) : (
+                            <div className="vq-operation-mark" aria-hidden="true">
+                                <svg width="42" height="42" viewBox="0 0 42 42" fill="none" aria-hidden="true">
+                                    <circle cx="21" cy="21" r="17" stroke="currentColor" strokeWidth="2.5" />
                                     <path
                                         d={success ? "m13 21 5 5 11-11" : "m15 15 12 12m0-12L15 27"}
                                         stroke="currentColor"
@@ -223,9 +218,9 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                                         strokeLinecap="round"
                                         strokeLinejoin="round"
                                     />
-                                )}
-                            </svg>
-                        </div>
+                                </svg>
+                            </div>
+                        )}
                         <Dialog.Title hidden>
                             {tx(
                                 waiting
@@ -236,10 +231,10 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                             )}
                         </Dialog.Title>
                         <DialogDescription
-                            className="vq-operation-message"
+                            className={genericWaiting ? "vq-visually-hidden" : "vq-operation-message"}
                             aria-live={current.pending ? "polite" : undefined}
                         >
-                            {copy?.text}
+                            {genericWaiting ? tx("Operation in progress") : copy?.text}
                         </DialogDescription>
                         {copy?.details && <div className="vq-operation-details">{copy.details}</div>}
                         <div className="vq-operation-actions">
@@ -248,7 +243,7 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                                     type="button"
                                     className="vq-operation-acknowledge vq-operation-retry"
                                     onClick={() => {
-                                        acknowledge.current?.focus();
+                                        dialogContent.current?.focus({ preventScroll: true });
                                         setResults((queue) =>
                                             queue.map((entry) =>
                                                 entry.id === current.id
@@ -269,7 +264,6 @@ export function OperationFeedbackProvider({ children }: { children: ReactNode })
                             )}
                             <Dialog.Close
                                 type="button"
-                                ref={acknowledge}
                                 className="vq-operation-acknowledge"
                                 disabled={waiting && current.pending?.dismissible === false}
                             >

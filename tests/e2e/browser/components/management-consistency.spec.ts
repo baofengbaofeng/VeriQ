@@ -64,7 +64,7 @@ for (const language of ["en", "zh"] as const) {
         await expect(reports).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
         const breadcrumb = page.getByRole("navigation", { name: zh ? "面包屑导航" : "Breadcrumb", exact: true });
         await expect(breadcrumb.getByText(executionLabel, { exact: true })).toBeVisible();
-        await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(labels[2]);
+        await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(zh ? "运行报告" : "Run report");
 
         if (!zh) {
             await execution.click();
@@ -193,14 +193,10 @@ for (const language of ["en", "zh"] as const) {
         await expect(page).toHaveURL(`/ai/generation-analysis?workspaceId=${workspace.id}#details`);
         await expect(generate).toHaveAttribute("aria-current", "page");
         await expect(breadcrumb.getByRole("listitem")).toHaveText([zh ? "首页" : "Home", "AI", generationLabel]);
-        const manageProviders = page.getByRole("link", { name: zh ? "管理 AI 提供方" : "Manage AI providers" });
-        await expect(manageProviders).toHaveAttribute(
-            "href",
-            `/workspaces?workspaceId=${workspace.id}&tab=ai-providers`,
-        );
+        await expect(page.getByRole("link", { name: zh ? "管理 AI 提供方" : "Manage AI providers" })).toHaveCount(0);
         await page.reload();
         await expect(generate).toHaveAttribute("aria-current", "page");
-        await manageProviders.click();
+        await page.goto(`/workspaces?workspaceId=${workspace.id}&tab=ai-providers`);
         await expect(page.getByRole("tab", { name: zh ? "AI 提供方" : "AI providers" })).toHaveAttribute(
             "aria-selected",
             "true",
@@ -253,67 +249,41 @@ for (const language of ["en", "zh"] as const) {
         const name = account.locator(".vq-user-name");
         const beforeHover = await avatar.boundingBox();
         const nameBeforeHover = await name.boundingBox();
+        const accountRow = sidebar.locator(".vq-sidebar-account-row");
+        const help = sidebar.getByRole("button", { name: zh ? "帮助" : "Help", exact: true });
         const lightSurface = "rgb(255, 255, 255)";
         const lightHover = "rgb(242, 244, 247)";
         const darkSurface = "rgb(29, 41, 57)";
         const darkHover = "rgb(38, 50, 68)";
         await account.focus();
         await expect(account).toBeFocused();
-        await expect(account).toHaveCSS("background-color", lightSurface);
+        await expect(accountRow).toHaveCSS("background-color", lightSurface);
         await expect(account).toHaveCSS("outline-style", "none");
         await account.blur();
         await account.hover();
-        await expect(account).toHaveCSS("background-color", lightHover);
-        const renderedBackground = async () => {
-            const screenshot = await account.screenshot({ scale: "css" });
-            return page.evaluate(async (encoded) => {
-                const png = new Blob([Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))], {
-                    type: "image/png",
-                });
-                const image = await createImageBitmap(png);
-                const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
-                if (!context) throw new Error("Cannot read the rendered account background");
-                context.drawImage(image, 0, 0);
-                const scanline = context.getImageData(image.width - 24, 0, 1, image.height).data;
-                image.close();
-                const colors = new Set<string>();
-                for (let i = 0; i < scanline.length; i += 4) colors.add(scanline.slice(i, i + 4).join(","));
-                return [...colors];
-            }, screenshot.toString("base64"));
-        };
-        const lightGrayPixels = ["242,244,247,255"];
-        expect(await renderedBackground()).toEqual(lightGrayPixels);
-        expect(
-            await account.evaluate((button) => {
-                const hover = getComputedStyle(button, "::before");
-                return [hover.top, hover.left, hover.pointerEvents];
-            }),
-        ).toEqual(["-4px", "-6px", "none"]);
+        await expect(accountRow).toHaveCSS("background-color", lightHover);
+        await help.hover();
+        await expect(accountRow).toHaveCSS("background-color", lightHover);
+        await expect(help).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
         expect(await avatar.boundingBox()).toEqual(beforeHover);
         expect(await name.boundingBox()).toEqual(nameBeforeHover);
-        const hoverColor = await account.evaluate((button) => getComputedStyle(button, "::before").backgroundColor);
         await page.mouse.move(0, 0);
-        await expect(account).toHaveCSS("background-color", lightSurface);
+        await expect(accountRow).toHaveCSS("background-color", lightSurface);
         await account.click();
         const menu = page.getByRole("menu");
         await expect(menu).toBeVisible();
-        await expect(account).toHaveCSS("background-color", lightHover);
-        expect(await renderedBackground()).toEqual(lightGrayPixels);
+        await expect(accountRow).toHaveCSS("background-color", lightHover);
         await page.mouse.move(0, 0);
-        const triggerBox = await account.boundingBox();
+        const rowBox = await accountRow.boundingBox();
         const menuBox = await menu.boundingBox();
-        if (!triggerBox || !menuBox) throw new Error("Expected visible account trigger and menu");
-        expect(menuBox.x).toBeCloseTo(triggerBox.x - 6, 0);
-        expect(menuBox.x + menuBox.width).toBeCloseTo(triggerBox.x + triggerBox.width + 6, 0);
-        expect(await account.evaluate((button) => getComputedStyle(button, "::before").backgroundColor)).toBe(
-            hoverColor,
-        );
+        if (!rowBox || !menuBox) throw new Error("Expected visible account row and menu");
+        expect(menuBox.x).toBeCloseTo(rowBox.x, 0);
+        expect(menuBox.width).toBeCloseTo(rowBox.width, 0);
         expect(await avatar.boundingBox()).toEqual(beforeHover);
         expect(await name.boundingBox()).toEqual(nameBeforeHover);
         const messages = menu.getByRole("menuitem", { name: zh ? "消息" : "Notifications", exact: true });
         await messages.hover();
-        await expect(account).toHaveCSS("background-color", lightHover);
-        expect(await renderedBackground()).toEqual(lightGrayPixels);
+        await expect(accountRow).toHaveCSS("background-color", lightHover);
         await expect(messages.locator(".vq-notification-dot")).toHaveCSS("background-color", "rgb(217, 45, 32)");
         await expect(menu.getByRole("menuitem", { name: zh ? "语言" : "Language" })).toBeVisible();
         await expect(menu.getByRole("menuitem", { name: zh ? "退出登录" : "Sign out" })).toBeVisible();
@@ -327,28 +297,29 @@ for (const language of ["en", "zh"] as const) {
         await expect(account.locator(".vq-notification-dot")).toHaveCount(0);
         await account.press("Enter");
         await expect(messages.locator(".vq-notification-dot")).toHaveCount(0);
-        await menu.getByRole("menuitemcheckbox", { name: zh ? "深色模式" : "Dark mode" }).press("Enter");
+        await page.getByRole("menuitem", { name: zh ? "主题" : "Theme", exact: true }).press("ArrowRight");
+        await page.getByRole("menuitemradio", { name: zh ? "深色主题" : "Dark theme", exact: true }).press("Enter");
         await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
         await expect(account).toBeFocused();
-        await expect(account).toHaveCSS("background-color", darkSurface);
+        await expect(accountRow).toHaveCSS("background-color", darkSurface);
         await expect(account).toHaveCSS("outline-style", "none");
         await page.mouse.move(1000, 100);
         await expect(account).toBeFocused();
-        await expect(account).toHaveCSS("background-color", darkSurface);
+        await expect(accountRow).toHaveCSS("background-color", darkSurface);
         await account.hover();
-        await expect(account).toHaveCSS("background-color", darkHover);
+        await expect(accountRow).toHaveCSS("background-color", darkHover);
         await account.click();
         await expect(menu).toBeVisible();
-        await expect(account).toHaveCSS("background-color", darkHover);
+        await expect(accountRow).toHaveCSS("background-color", darkHover);
         await messages.hover();
-        await expect(account).toHaveCSS("background-color", darkHover);
+        await expect(accountRow).toHaveCSS("background-color", darkHover);
         await page.mouse.move(0, 0);
-        await expect(account).toHaveCSS("background-color", darkHover);
+        await expect(accountRow).toHaveCSS("background-color", darkHover);
         await expect(name).toHaveCSS("color", "rgb(208, 213, 221)");
         await account.click();
         await expect(menu).toBeHidden();
         await page.mouse.move(0, 0);
-        await expect(account).toHaveCSS("background-color", darkSurface);
+        await expect(accountRow).toHaveCSS("background-color", darkSurface);
 
         for (const theme of ["dark", "light"]) {
             const nextLanguage = theme === "dark" ? (zh ? "en" : "zh") : language;
@@ -358,12 +329,13 @@ for (const language of ["en", "zh"] as const) {
             await expect(page.locator("html")).toHaveAttribute("lang", nextLanguage === "zh" ? "zh-CN" : "en");
             await expect(account).toBeFocused();
             await page.mouse.move(0, 0);
-            await expect(account).toHaveCSS("background-color", theme === "dark" ? darkSurface : lightSurface);
+            await expect(accountRow).toHaveCSS("background-color", theme === "dark" ? darkSurface : lightSurface);
             await expect(account).toHaveCSS("outline-style", "none");
             await expect(account).toHaveCSS("border-top-width", "0px");
             if (theme === "dark") {
                 await account.click();
-                await menu.getByRole("menuitemcheckbox", { name: /^(Dark mode|深色模式)$/ }).click();
+                await page.getByRole("menuitem", { name: /^(Theme|主题)$/u }).hover();
+                await page.getByRole("menuitemradio", { name: /^(Light theme|浅色主题)$/u }).click();
                 await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
             }
         }
@@ -490,7 +462,7 @@ test("provider directory opens creation in a modal and keeps rejected values", a
     const trigger = page.getByRole("button", { name: "New provider", exact: true });
     await trigger.click();
     const form = page.getByRole("dialog", { name: "New provider", exact: true });
-    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await expect(form).toBeFocused();
     await form.getByRole("textbox", { name: "Name", exact: true }).fill("Example model");
     await form.getByRole("textbox", { name: "Model", exact: true }).fill("example-model");
     await form.getByLabel("Write-only API key").fill("keep-on-failure");
@@ -604,7 +576,7 @@ test("closing a provider form preserves focus in a newly opened filter submenu a
     const form = page.getByRole("dialog", { name: "New provider", exact: true });
     const filter = panel.getByRole("button", { name: "Filter", exact: true });
     await create.press("Enter");
-    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await expect(form).toBeFocused();
     await page.clock.install({ time: new Date("2026-11-29T00:00:00Z") });
     await page.clock.pauseAt(new Date("2026-11-29T00:00:01Z"));
     await page.keyboard.press("Escape");
@@ -623,7 +595,7 @@ test("closing a provider form preserves focus in a newly opened filter submenu a
     await expect(filter).toBeFocused();
 
     await create.press("Enter");
-    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await expect(form).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(form).toHaveCount(0);
     const search = panel.getByRole("searchbox", { name: "Search providers", exact: true });
@@ -642,7 +614,7 @@ test("administrator creation uses a centered modal and restores focus", async ({
     const email = form.getByRole("textbox", { name: "Email", exact: true });
     const name = form.getByRole("textbox", { name: "Display name", exact: true });
     const password = form.getByLabel("Initial password (at least 12 characters)");
-    await expect(email).toBeFocused();
+    await expect(form).toBeFocused();
     await email.fill("invalid");
     await name.fill("   ");
     await password.pressSequentially("short");
@@ -712,8 +684,8 @@ test("administrator users keep the initial row, pinned actions and backend filte
     expect(requests.at(-1)?.get("disabled")).toBe("false");
     await page.keyboard.press("Escape");
     await page.getByRole("menuitem", { name: "权限", exact: true }).hover();
-    await page.getByRole("menuitemradio", { name: "系统管理员", exact: true }).click();
-    await expect.poll(() => requests.at(-1)?.get("systemAdmin")).toBe("true");
+    await page.getByRole("menuitemcheckbox", { name: "系统管理员", exact: true }).click();
+    await expect.poll(() => requests.at(-1)?.get("permissions")).toBe("administrator");
     expect(requests.at(-1)?.get("disabled")).toBe("false");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
@@ -892,7 +864,12 @@ test("administrator audit keeps the table during loading and clears backend filt
         const records = query.get("q") === "no match" ? [] : [audit];
         const counts = records.length ? (query.has("actorId") ? [0, 3, 6] : [8, 14, 2]) : [0, 0, 0];
         const daily = counts.map((count, index) => ({ date: `2026-01-0${index + 1}`, count }));
-        await route.fulfill({ json: { data: { ...pageData(records), size: Number(query.get("size")), daily } } });
+        const points = daily.map(({ date, count }) => ({ at: date + "T00:00:00Z", count }));
+        await route.fulfill({
+            json: {
+                data: { ...pageData(records), size: Number(query.get("size")), daily, trend: { unit: "day", points } },
+            },
+        });
     });
     await page.goto("/admin/audit");
     const table = page.getByRole("table", { name: "Operation audit", exact: true });
@@ -915,7 +892,7 @@ test("administrator audit keeps the table during loading and clears backend filt
     await expect(loading).toHaveCSS("height", "48px");
     release();
     await expect(table.getByRole("cell", { name: "Succeeded" })).toBeVisible();
-    const chart = page.getByRole("region", { name: "Audit activity by day", exact: true });
+    const chart = page.getByRole("region", { name: "Audit activity", exact: true });
     const area = chart.locator(".recharts-area-area");
     await expect(area).toBeVisible();
     const row = table.getByRole("row").nth(1);
@@ -953,7 +930,7 @@ test("administrator audit keeps the table during loading and clears backend filt
     expect(moved[2]).toBeLessThan(0);
     expect(moved[3]).toBeLessThan(0);
 
-    await expect(chart.locator(".recharts-responsive-container")).toHaveCSS("height", "200px");
+    await expect(chart.locator(".recharts-responsive-container")).toHaveCSS("height", "250px");
     await expect(page.getByText("Daily counts", { exact: true })).toHaveCount(0);
     const [chartBox, tableBox] = await Promise.all([chart.boundingBox(), table.boundingBox()]);
     if (!chartBox || !tableBox) throw new Error("Expected visible chart and audit table");
@@ -973,16 +950,17 @@ test("administrator audit keeps the table during loading and clears backend filt
     const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
     const apply = dialog.getByRole("button", { name: "Apply filters", exact: true });
     const dates = dialog.locator(".vq-audit-date-control");
+    const selectors = dialog.locator(".vq-workspace-picker");
     const [workspaceBox, actorBox, startBox, endBox, calendarBox, sourceBox, outcomeBox, cancelBox, applyBox] =
         await Promise.all(
             [
-                workspaceFilter.locator(".."),
-                actor.locator(".."),
+                selectors.nth(0),
+                selectors.nth(1),
                 dates.first(),
                 dates.last(),
                 endCalendar,
-                source,
-                outcome,
+                selectors.nth(2),
+                selectors.nth(3),
                 cancel,
                 apply,
             ].map((control) => control.boundingBox()),
@@ -1082,13 +1060,13 @@ test("administrator audit keeps the table during loading and clears backend filt
     expect(requests.at(-1)?.get("workspaceId")).toBe(workspace.id);
     expect(requests.at(-1)?.get("source")).toBe("domain");
     expect(requests.at(-1)?.get("outcome")).toBe("success");
-    expect(requests.at(-1)?.has("from")).toBe(true);
-    expect(requests.at(-1)?.has("to")).toBe(true);
+    expect(requests.at(-1)?.has("fromAt")).toBe(true);
+    expect(requests.at(-1)?.has("toAt")).toBe(true);
     await expect(area).not.toHaveAttribute("d", initialArea);
     const filteredArea = await area.getAttribute("d");
     if (!filteredArea) throw new Error("Expected a gradient area for the filtered results");
     await filter.click();
-    await expect(actor).toHaveValue(user.displayName);
+    await expect(dialog.getByRole("list", { name: "Actor", exact: true })).toContainText(user.displayName);
     await source.click();
     await page.getByRole("option", { name: "Web session", exact: true }).click();
     await cancel.click();
@@ -1103,21 +1081,19 @@ test("administrator audit keeps the table during loading and clears backend filt
     expect(requests.at(-1)?.get("q")).toBe("no match");
     expect(requests.at(-1)?.get("actorId")).toBe(user.id);
     await expect(table.getByRole("row").nth(1)).toHaveCSS("height", "48px");
-    await page.getByRole("button", { name: "All", exact: true }).click();
+    await page.locator(".vq-data-table-toolbar").getByRole("button", { name: "All", exact: true }).click();
     await expect(search).toHaveValue("");
     await expect(table.getByRole("cell", { name: "Succeeded" })).toBeVisible();
-    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({ page: "1", size: "25" });
+    expect(Object.fromEntries(requests.at(-1) ?? [])).toEqual({ page: "1", size: "10", period: "ALL" });
     await expect(area).toHaveAttribute("d", initialArea);
-    await page.evaluate(async () => {
-        const modulePath = "/src/i18n/locale.ts";
-        const { appI18n } = await import(/* @vite-ignore */ modulePath);
-        await appI18n.changeLanguage("zh");
-    });
+    await page.getByRole("complementary").getByRole("button", { name: user.displayName, exact: true }).click();
+    await page.getByRole("menuitem", { name: "Language", exact: true }).hover();
+    await page.getByRole("menuitemradio", { name: "中文", exact: true }).click();
     const localized = page.getByRole("table", { name: "操作审计", exact: true });
     await expect(localized.getByRole("columnheader")).toHaveText([
         "#",
         "工作区",
-        "创建或轮换",
+        "操作",
         "操作人",
         "目标",
         "来源",
@@ -1125,7 +1101,9 @@ test("administrator audit keeps the table during loading and clears backend filt
         "时间",
     ]);
     await expect(localized.getByRole("cell", { name: "成功" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "查看全部", exact: true })).toBeVisible();
+    await expect(
+        page.locator(".vq-data-table-toolbar").getByRole("button", { name: "查看全部", exact: true }),
+    ).toBeVisible();
 
     await page.route(`**/api/v1/workspaces/${workspace.id}/audit?*`, (route) =>
         route.fulfill({
@@ -1485,7 +1463,7 @@ for (const [language, theme] of [
             name: zh ? "预览所选上下文与预算" : "Review selected context and estimate",
         });
         const resourceLink = page.getByRole("link", { name: zh ? "管理 AI 提供方" : "Manage AI providers" });
-        await expect(resourceLink).toHaveAttribute("href", `/workspaces?workspaceId=${workspace.id}&tab=ai-providers`);
+        await expect(resourceLink).toHaveCount(0);
         await expect(provider).toContainText("Model");
         await expect(purpose).toBeVisible();
         await expect(provider).toHaveCSS("height", "36px");
@@ -1526,12 +1504,17 @@ for (const [language, theme] of [
         const pickerFrame = versions.locator("xpath=ancestor::*[@data-vq-multiple][1]");
         for (const frame of [pickerFrame, candidate.locator(".."), runPicker.locator("..")])
             await expect(frame).toHaveCSS("height", "36px");
-        await searchAiReference(versions, "Search", /Search catalog · v2/);
+        await searchAiReference(versions, "Search", /v2 Search catalog/);
         const versionList = page.getByRole("listbox", { name: zh ? "参考版本" : "Reference versions" });
         const selectedVersions = pickerFrame.getByRole("list", {
             name: zh ? "已选参考版本" : "Selected reference versions",
         });
-        const catalog = versionList.getByRole("option", { name: /Search catalog · v2/ });
+        const catalog = versionList.getByRole("option", { name: /v2 Search catalog/ });
+        await expect(catalog.locator(":scope > span")).toHaveText([
+            zh ? "元素目录" : "Element catalog",
+            "v2",
+            "Search catalog",
+        ]);
         await expect(selectedVersions.getByRole("listitem")).toHaveCount(1);
         await expect(versionList).toHaveAttribute("aria-multiselectable", "true");
         await expect(catalog).toHaveAttribute("aria-selected", "true");
@@ -1541,8 +1524,14 @@ for (const [language, theme] of [
         await expect(selectedVersions.getByRole("listitem")).toHaveCount(1);
         await expect(versions).toHaveValue("Search");
         await page.getByRole("button", { name: zh ? "加载更多" : "Load more", exact: true }).click();
-        const dataset = versionList.getByRole("option", { name: /Search data · v3/ });
+        const dataset = versionList.getByRole("option", { name: /v3 Search data/ });
         await expect(dataset).toBeVisible();
+        for (const index of [0, 1, 2]) {
+            const column = await Promise.all(
+                [catalog, dataset].map((option) => option.locator(":scope > span").nth(index).boundingBox()),
+            );
+            expect(column[0]?.x).toBeCloseTo(column[1]?.x ?? 0, 0);
+        }
         await page.getByRole("button", { name: zh ? "减少加载" : "Load less", exact: true }).click();
         await expect(dataset).toHaveCount(0);
         await page.getByRole("button", { name: zh ? "加载更多" : "Load more", exact: true }).click();
@@ -1558,7 +1547,7 @@ for (const [language, theme] of [
         await page.setViewportSize({ width: 1920, height: 900 });
         await expect(overflow).toHaveCount(0);
         await expect(selectedVersions.getByRole("listitem")).toHaveCount(2);
-        const extra = versionList.getByRole("option", { name: /Search extra · v7/ });
+        const extra = versionList.getByRole("option", { name: /v7 Search extra/ });
         await extra.click();
         const widerOverflow = pickerFrame.getByRole("button", {
             name: zh ? /^已选参考版本 \(\+\d+\)$/ : /^Selected reference versions \(\+\d+\)$/,
@@ -1572,18 +1561,18 @@ for (const [language, theme] of [
         await overflow.click();
         const picked = page.getByRole("listbox", { name: zh ? "已选参考版本" : "Selected reference versions" });
         await expect(picked.getByRole("option", { selected: true })).toHaveCount(2);
-        await picked.getByRole("option", { name: /Search data · v3/ }).click();
+        await picked.getByRole("option", { name: /v3 Search data/ }).click();
         await expect(overflow).toHaveCount(0);
         await expect(picked.getByRole("option")).toHaveCount(1);
         await versions.fill("Search");
         await dataset.click();
-        await selectedVersions.getByRole("button", { name: /^(移除|Remove) Search catalog/ }).click();
+        await selectedVersions.getByRole("button", { name: /^(移除|Remove).*v2 Search catalog/ }).click();
         await expect(selectedVersions.getByRole("listitem")).toHaveCount(1);
         await expect(pickerFrame).toHaveCSS("height", "36px");
         await expect(catalog).toHaveAttribute("aria-selected", "false");
         await versions.press("Escape");
         await expect(versionList).toHaveCount(0);
-        await expect(selectedVersions).toContainText("Search data · v3");
+        await expect(selectedVersions).toContainText("v3 Search data");
         await pickerFrame.click({ position: { x: 3, y: 3 } });
         await expect(versionList).toBeVisible();
         await expect(versions).toBeFocused();
@@ -1654,6 +1643,9 @@ for (const [language, theme] of [
         const generate = review.getByRole("button", {
             name: zh ? "使用已审核上下文生成" : "Generate with reviewed context",
         });
+        const generateBounds = (await generate.boundingBox())!;
+        expect(generateBounds.width).toBeCloseTo(previewBounds.width, 0);
+        expect(generateBounds.width).toBeLessThan(240);
         await generate.click();
         const completed = page.getByRole("dialog", { name: zh ? "建议输出 · 已完成" : "Proposed output · Completed" });
         await expect(completed).toHaveClass(/\bvq-sheet\b/);
@@ -1678,9 +1670,8 @@ for (const [language, theme] of [
         await completed.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
         const reopen = page.getByRole("button", { name: zh ? "查看生成结果" : "View generation result" });
         await expect(reopen).toBeFocused();
-        const [generateBounds, reopenBounds] = await Promise.all([generate.boundingBox(), reopen.boundingBox()]);
-        expect(reopenBounds!.y).toBeCloseTo(generateBounds!.y, 0);
-        expect(reopenBounds!.x).toBeGreaterThanOrEqual(generateBounds!.x + generateBounds!.width);
+        await expect(generate).toHaveCount(0);
+        expect((await reopen.boundingBox())?.width).toBeCloseTo(generateBounds.width, 0);
         await reopen.click();
         await expect(completed).toBeVisible();
         await completed.getByRole("button", { name: zh ? "关闭" : "Close", exact: true }).click();
@@ -1688,7 +1679,7 @@ for (const [language, theme] of [
         await page.getByRole("option", { name: zh ? "清除选择" : "Clear selection", exact: true }).click();
         await expect(candidate).toHaveValue("");
         await expect(review).toHaveCount(0);
-        await expect(reopen).toBeVisible();
+        await expect(reopen).toHaveCount(0);
     });
 }
 
@@ -2103,7 +2094,12 @@ test("AI usage and history share period controls while pagination changes only t
     const usage = page.getByRole("region", { name: "AI usage", exact: true });
     const periods = usage.getByRole("group", { name: "Time range" });
     await expect(periods.getByRole("button")).toHaveText(["All", "12 months", "30 days", "7 days", "24 hours"]);
-    await expect(usage.locator(".recharts-area-curve")).toHaveCount(3);
+    await expect(usage.getByRole("heading")).toHaveCount(0);
+    await expect(usage.locator(".vq-analytics-plot")).toHaveCSS("height", "250px");
+    const curves = usage.locator(".recharts-area-curve");
+    await expect(curves).toHaveCount(3);
+    await expect(curves.nth(1)).toHaveCSS("stroke", "rgb(8, 159, 201)");
+    await expect(curves.nth(2)).toHaveCSS("stroke-width", "1.5px");
     const table = page.getByRole("table", { name: "Call history", exact: true });
     await expect(table.getByRole("columnheader", { name: "Caller" })).toBeVisible();
     for (const [label, id] of [
@@ -2493,7 +2489,7 @@ test("workspace creation waits for a confirmed result and retains a rejected dra
     const trigger = page.getByRole("button", { name: "Add workspace", exact: true });
     await trigger.click();
     const form = page.getByRole("dialog", { name: "Add workspace", exact: true });
-    await expect(form.getByRole("textbox", { name: "Key", exact: true })).toBeFocused();
+    await expect(form).toBeFocused();
     await form.getByRole("textbox", { name: "Key", exact: true }).fill("preserved_workspace");
     await form.getByRole("textbox", { name: "Name", exact: true }).fill("Preserved workspace");
     await form.getByRole("button", { name: "Create Workspace", exact: true }).click();
@@ -2693,7 +2689,30 @@ test("AI accepted generation remains pending until its confirmed terminal state"
         .click();
     await page.getByRole("button", { name: "Generate with reviewed context", exact: true }).click();
     const result = page.getByRole("dialog", { name: /^Proposed output · / });
-    await expect(result.getByRole("status")).toContainText("Call in progress");
+    const pending = result.getByRole("status");
+    await expect(pending).toContainText("Call in progress");
+    const progressLayout = () =>
+        pending.evaluate((element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const lines = range.getClientRects();
+            const text = range.getBoundingClientRect();
+            const body = element.parentElement?.getBoundingClientRect();
+            return {
+                lines: lines.length,
+                leftInset: text.left - (body?.left ?? 0),
+                rightInset: (body?.right ?? 0) - text.right,
+            };
+        });
+    const compact = await progressLayout();
+    expect(compact.lines).toBeGreaterThan(1);
+    expect(compact.leftInset).toBeCloseTo(0, 0);
+    await result.getByRole("button", { name: "Full width", exact: true }).click();
+    const wide = await progressLayout();
+    expect(wide.lines).toBe(1);
+    expect(wide.leftInset).toBeGreaterThan(0);
+    expect(wide.leftInset).toBeCloseTo(wide.rightInset, 0);
+    await result.getByRole("button", { name: "Minimum width", exact: true }).click();
     const original = await result.elementHandle();
     release();
     await expect(result).toHaveAccessibleName("Proposed output · Completed");
@@ -2710,6 +2729,8 @@ test("AI accepted generation remains pending until its confirmed terminal state"
         if (index > 0) expect(row!.y).toBeGreaterThanOrEqual(rows[index - 1]!.y + rows[index - 1]!.height);
     }
     const reject = (await actions.getByRole("button", { name: "Reject" }).boundingBox())!;
+    const accept = (await actions.getByRole("button", { name: "Accept as DRAFT" }).boundingBox())!;
+    expect(accept.width).toBeGreaterThan(reject.width);
     expect(reject.x + reject.width).toBeCloseTo(rows[4]!.x + rows[4]!.width, 0);
 });
 test("AI unresolved progress is dismissed when its workspace view leaves", async ({ page }) => {

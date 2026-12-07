@@ -30,53 +30,15 @@
     border: 0;
     padding: 0;
 }
-.vq-ai .vq-ai-usage {
-    --vq-ai-usage-cost: var(--vq-brand);
-    --vq-ai-usage-input: #95601a;
-    --vq-ai-usage-output: #6552bd;
-    min-inline-size: 0;
+.vq-ai .vq-analytics {
+    --vq-ai-usage-input: #089fc9;
+    --vq-ai-usage-output: #9355eb;
     margin-block-end: 14px;
-    padding: 14px 16px 8px;
-    border: 1px solid var(--vq-border);
-    border-radius: 10px;
-    background: var(--vq-surface);
+    padding-top: 24px;
 }
-[data-theme="dark"] .vq-ai .vq-ai-usage {
-    --vq-ai-usage-input: #ffd084;
-    --vq-ai-usage-output: #b9a4fc;
-}
-.vq-ai-usage-header,
-.vq-ai .vq-ai-usage-periods {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-.vq-ai-usage-header {
-    justify-content: space-between;
-    margin-block-end: 8px;
-}
-.vq-ai-usage-header h2,
-.vq-ai-usage-message {
-    margin: 0;
-}
-.vq-ai .vq-ai-usage-periods {
-    margin: 0;
-    padding: 3px;
-    border: 0;
-    border-radius: 8px;
-    background: var(--vq-canvas);
-}
-.vq-ai-usage-periods button {
-    margin: 0;
-}
-.vq-ai-usage-message {
-    display: grid;
-    min-block-size: 200px;
-    place-content: center;
-    color: var(--vq-muted);
-}
-.vq-ai-usage .recharts-cartesian-axis-tick-value {
-    fill: var(--vq-muted);
+[data-theme="dark"] .vq-ai .vq-analytics {
+    --vq-ai-usage-input: #58d8ef;
+    --vq-ai-usage-output: #bc9dff;
 }
 @media (max-width: 700px) {
     :where(:root:not([data-veriq-web])) .vq-ai fieldset {
@@ -89,7 +51,6 @@
 .vq-ai-generation-workbench {
     max-width: none;
 }
-.vq-ai-request-intro,
 .vq-ai-context-actions {
     display: flex;
     flex-wrap: wrap;
@@ -97,14 +58,10 @@
     align-items: center;
     gap: 12px;
 }
-.vq-ai-request-intro p,
 .vq-ai-request-note,
 .vq-ai-request-note p,
 .vq-ai-context-preview :is(h3, h4, dl, dd) {
     margin: 0;
-}
-.vq-ai-request-intro a {
-    color: var(--vq-brand);
 }
 .vq-ai-request-note {
     color: var(--vq-muted);
@@ -167,6 +124,16 @@
 .vq-ai-request-actions {
     display: flex;
     justify-content: flex-end;
+}
+.vq-ai-action-label {
+    display: grid;
+    justify-items: center;
+}
+.vq-ai-action-label > span {
+    grid-area: 1 / 1;
+}
+.vq-ai-action-label > [aria-hidden="true"] {
+    visibility: hidden;
 }
 .vq-ai .vq-ai-context-preview .vq-monaco-field {
     margin-block-start: 4px;
@@ -384,6 +351,12 @@
 }
 .vq-ai-generation-detail > p {
     margin: 0;
+}
+.vq-ai-generation-detail > .vq-ai-generation-pending {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    margin-inline: auto;
+    text-align: start;
 }
 .vq-ai-generation-detail h4 {
     margin: 0 0 4px;

@@ -1,3 +1,5 @@
+import { Tooltip } from "../../components/Tooltip";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 /**
  * The list and detail view reuse the same notification summaries and actions; wording comes from the constrained
  * event kinds, and user and model text is rendered only as plain nodes.
@@ -25,20 +27,22 @@ export function noticeTitle(row: InboxNotification) {
 }
 
 /**
- * Notification times display in the console time zone; the machine-readable datetime attribute keeps the server's
- * original event time so the browser time zone cannot change the result.
+ * Notification times display in the selected zone while the machine-readable dateTime retains the original instant.
  */
 export function NoticeTime({ stamp }: { stamp: string }) {
+    const timeZone = useDisplayTimeZone();
     const { language } = useAppLocale();
     const label = new Intl.DateTimeFormat(language, {
         dateStyle: "medium",
         timeStyle: "short",
-        timeZone: "Asia/Shanghai",
+        timeZone,
     }).format(new Date(stamp));
     return (
-        <time className="vq-notice-time" dateTime={stamp} title={label}>
-            {label}
-        </time>
+        <Tooltip content={label}>
+            <time className="vq-notice-time" dateTime={stamp}>
+                {label}
+            </time>
+        </Tooltip>
     );
 }
 
@@ -55,7 +59,7 @@ function summaryParts(row: InboxNotification): [heading: string, description: st
 }
 
 /**
- * Show a single-line list summary and expose its full text when clipped.
+ * Show a single-line list summary with a hover and focus hint.
  */
 export function NoticeSummary({ row, inline = false }: { row: InboxNotification; inline?: boolean }) {
     const { language } = useAppLocale();
@@ -71,9 +75,9 @@ export function NoticeSummary({ row, inline = false }: { row: InboxNotification;
         const suffix = status ? (chinese ? `（${status}）` : ` (${status})`) : "";
         const text = `${workspace}${chinese ? "" : " "}${message}${suffix}`;
         return (
-            <div className="vq-notice-summary-inline" title={text}>
-                {text}
-            </div>
+            <Tooltip content={text}>
+                <span>{text}</span>
+            </Tooltip>
         );
     }
     return (
@@ -100,22 +104,17 @@ export function NoticeActions({ row, details = false }: { row: InboxNotification
             : "View";
     return (
         <RowActions className="vq-notice-actions">
-            {!details && viewLabel === "View report" && (
+            {!details && (
                 <IconButton
                     disabled={busy}
                     aria-label={tx(viewLabel)}
-                    title={tx(viewLabel)}
+                    tooltip={tx(viewLabel)}
                     onClick={() => void openItem(row)}
                 >
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
                         <use href={`${icons}#view`} />
                     </svg>
                 </IconButton>
-            )}
-            {!details && viewLabel !== "View report" && (
-                <Button tone="secondary" disabled={busy} onClick={() => void openItem(row)}>
-                    {tx(viewLabel)}
-                </Button>
             )}
             {row.kind === "WORKSPACE_INVITED" && row.invitationStatus === "PENDING" && (
                 <Button disabled={busy} onClick={(event) => void accept(row, event.currentTarget)}>

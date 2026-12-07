@@ -1,10 +1,18 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import type { AgentNotificationTarget } from "../notifications/model";
 import type { AgentContext } from "./domain-shortcut";
+import type { DefectDraftAttachment } from "./defect-draft";
 
 export type AgentWindowTarget =
     | ({ kind: "notification" } & AgentNotificationTarget)
     | { kind: "context"; workspaceId: string; context: AgentContext; prompt?: string }
+    | {
+          kind: "defect";
+          workspaceId: string;
+          context: AgentContext;
+          prompt: string;
+          attachments: DefectDraftAttachment[];
+      }
     | { kind: "plan"; workspaceId: string; planId: string };
 
 type AgentWindowRequest = { sequence: number; target: AgentWindowTarget };

@@ -1,3 +1,4 @@
+import { PageLoading } from "../../components/PageLoading";
 import { ErrorState, requestErrorMessage } from "../../components/ErrorState";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../workspaces/workspace-access";
 import { VersionSelectionScope } from "./version-selection";
@@ -72,7 +73,10 @@ type DraftLoaderProps = {
 
 export function DraftLoader(props: DraftLoaderProps) {
     return (
-        <ResourceLifetime parent={props.signal} fallback={<p role="status">{tx("正在加载草稿 / Loading draft…")}</p>}>
+        <ResourceLifetime
+            parent={props.signal}
+            fallback={props.standalone ? <PageLoading /> : <p role="status">{tx("正在加载草稿 / Loading draft…")}</p>}
+        >
             {(signal) => <DraftQuery {...props} signal={signal} />}
         </ResourceLifetime>
     );
@@ -87,7 +91,11 @@ function DraftQuery(props: DraftLoaderProps) {
     });
     const denied = draft.error instanceof ApiError && [401, 403, 404].includes(draft.error.status);
     const feedback = draft.error && <ErrorState error={draft.error} retry={() => void draft.refetch()} />;
-    if (!draft.data || denied) return feedback ?? <p role="status">{tx("正在加载草稿 / Loading draft…")}</p>;
+    if (!draft.data || denied)
+        return (
+            feedback ??
+            (props.standalone ? <PageLoading /> : <p role="status">{tx("正在加载草稿 / Loading draft…")}</p>)
+        );
     // When a background re-read fails temporarily, keep the existing editor and just-entered content; place the
     // retry area after the editor, and a recovered re-read does not reset the draft.
     return (
@@ -118,7 +126,10 @@ type ResourceEditorViewProps = {
  */
 export function ResourceEditorView(props: ResourceEditorViewProps) {
     return (
-        <ResourceLifetime parent={props.signal} fallback={<p role="status">{tx("正在加载草稿 / Loading draft…")}</p>}>
+        <ResourceLifetime
+            parent={props.signal}
+            fallback={props.standalone ? <PageLoading /> : <p role="status">{tx("正在加载草稿 / Loading draft…")}</p>}
+        >
             {(signal) => (
                 <TemporaryTableScope workspaceId={props.workspace.id} transport={props.adapter.temporaryTables}>
                     <ScopedResourceEditor {...props} signal={signal} />

@@ -125,7 +125,7 @@ test("defect filters use the server query and the row action edits in the same d
     const params = new URL((await filtered).url()).searchParams;
     expect(Object.fromEntries(params)).toEqual({
         page: "1",
-        size: "25",
+        size: "10",
         q: "QA-27",
         state: "IN_PROGRESS,OPEN",
         source: "AUTOMATED,MANUAL",
@@ -382,14 +382,14 @@ test("log connections search and paginate through the workspace API", async ({ p
     const logs = page.getByRole("region", { name: "日志连接", exact: true });
     await expect(logs.getByRole("cell", { name: "Checkout log", exact: true })).toBeVisible();
     await logs.getByRole("searchbox", { name: "搜索日志连接" }).fill("checkout");
-    await expect.poll(() => reads).toContainEqual({ group: "LOG", page: "1", size: "25", q: "checkout" });
+    await expect.poll(() => reads).toContainEqual({ group: "LOG", page: "1", size: "10", q: "checkout" });
     await logs.getByRole("button", { name: "2", exact: true }).click();
     await expect(logs.getByRole("cell", { name: "第二页日志", exact: true })).toBeVisible();
-    expect(reads).toContainEqual({ group: "LOG", page: "2", size: "25", q: "checkout" });
-    expect(reads).toContainEqual({ kind: "GIT", page: "1", size: "25" });
+    expect(reads).toContainEqual({ group: "LOG", page: "2", size: "10", q: "checkout" });
+    expect(reads).toContainEqual({ kind: "GIT", page: "1", size: "10" });
     await logs.getByRole("combobox", { name: "筛选日志连接类型" }).click();
     await page.getByRole("option", { name: "SSH 日志文件" }).click();
-    await expect.poll(() => reads).toContainEqual({ kind: "SSH", page: "1", size: "25", q: "checkout" });
+    await expect.poll(() => reads).toContainEqual({ kind: "SSH", page: "1", size: "10", q: "checkout" });
     await logs.getByRole("button", { name: "查看全部", exact: true }).click();
     await expect(logs.getByRole("cell", { name: "Checkout log", exact: true })).toBeVisible();
     await expect(logs.getByRole("searchbox", { name: "搜索日志连接" })).toHaveValue("");
@@ -683,6 +683,7 @@ test("protected report logs paginate, search and collect with a confirmed result
     await page.setViewportSize({ width: 1280, height: 800 });
     await consoleFixture(page, "zh", "EXECUTOR");
     const reads: string[] = [];
+    const longMessage = "Second page " + "Message must remain fully selectable. ".repeat(30).trim();
     const collections: unknown[] = [];
     await page.route(`**${runPath}/**`, (route) => {
         const { pathname, search } = new URL(route.request().url());
@@ -702,14 +703,17 @@ test("protected report logs paginate, search and collect with a confirmed result
                 const current = Number(query.get("page"));
                 const q = query.get("q");
                 const log = { id: defectId, eventAt: time, level: "ERROR", service: "checkout" };
-                const message = current === 2 ? "Second page" : q ? "Filtered result" : "First page";
+                const message = current === 2 ? longMessage : q ? "Filtered result" : "First page";
+                const levels = query.getAll("levels");
                 return route.fulfill({
                     json: {
                         data: {
                             ...pageData([{ ...log, message }]),
+                            sourceConfigured: true,
+                            availableLevels: ["ERROR", "WARN"],
                             page: current,
-                            total: q ? 1 : 26,
-                            totalPages: q ? 1 : 2,
+                            total: q || levels.length ? 1 : 26,
+                            totalPages: q || levels.length ? 1 : 2,
                         },
                     },
                 });
@@ -725,11 +729,37 @@ test("protected report logs paginate, search and collect with a confirmed result
     const logs = page.getByRole("region", { name: "系统日志", exact: true });
     await expect(logs.getByRole("cell", { name: "First page" })).toBeVisible();
     await logs.getByRole("button", { name: "2", exact: true }).click();
-    await expect(logs.getByRole("cell", { name: "Second page" })).toBeVisible();
+    const message = logs.getByText(longMessage, { exact: true });
+    await expect(message).toHaveCSS("white-space", "nowrap");
+    await expect(message).toHaveCSS("text-overflow", "ellipsis");
+    expect(
+        await message.evaluate((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.toString();
+        }),
+    ).toBe(longMessage);
+    await message.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(longMessage);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await logs.getByRole("button", { name: "筛选" }).click();
+    await page.getByRole("menuitem", { name: "级别", exact: true }).press("ArrowRight");
+    await page.getByRole("menuitemcheckbox", { name: "WARN", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "ERROR", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect.poll(() => reads).toContain("?page=1&size=10&levels=WARN&levels=ERROR");
+    await logs.getByRole("button", { name: "查看全部" }).click();
     await logs.getByRole("searchbox", { name: "搜索系统日志" }).fill("checkout");
     await expect(logs.getByRole("cell", { name: "Filtered result" })).toBeVisible();
-    expect(reads).toContain("?page=1&size=25&q=checkout");
-    await logs.getByRole("button", { name: "采集系统日志" }).click();
+    expect(reads).toContain("?page=1&size=10&q=checkout");
+    const recollect = logs.getByRole("button", { name: "重新采集" });
+    await expect(recollect).toHaveClass(/vq-btn-primary/);
+    expect((await recollect.boundingBox())?.height).toBe(
+        (await logs.getByRole("button", { name: "查看全部" }).boundingBox())?.height,
+    );
+    await recollect.click();
     await expect(page.getByText("匹配 7 条日志，保存 2 条", { exact: true })).toBeVisible();
     expect(collections).toEqual([{}]);
 });
@@ -768,9 +798,18 @@ test("defect repair context links to protected logs and leaves repository naviga
         if (pathname.endsWith("/system-logs"))
             return route.fulfill({
                 json: {
-                    data: pageData([
-                        { id: defectId, eventAt: time, level: "ERROR", service: "checkout", message: "Correlated log" },
-                    ]),
+                    data: {
+                        ...pageData([
+                            {
+                                id: defectId,
+                                eventAt: time,
+                                level: "ERROR",
+                                service: "checkout",
+                                message: "Correlated log",
+                            },
+                        ]),
+                        sourceConfigured: true,
+                    },
                 },
             });
         return route.fallback();
@@ -779,7 +818,7 @@ test("defect repair context links to protected logs and leaves repository naviga
     await expect(page).toHaveURL(reportPath);
     const logs = page.getByRole("region", { name: "System logs" });
     await expect(logs.getByRole("cell", { name: "Correlated log" })).toBeVisible();
-    await expect(logs.getByRole("button", { name: "Collect system logs" })).toHaveCount(0);
+    await expect(logs.getByRole("button", { name: "Recollect" })).toHaveCount(0);
 });
 
 test("repair context expands approved excerpts as plain text with pinned provenance", async ({ page }) => {

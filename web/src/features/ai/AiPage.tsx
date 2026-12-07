@@ -1,3 +1,4 @@
+import { PageLoading } from "../../components/PageLoading";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { StatusTag } from "../../components/StatusTag";
 import { IconButton } from "../../components/Button";
@@ -9,19 +10,9 @@ import { useCollectionPage, useSelectedOptions, CollectionControls } from "../..
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
-import {
-    lazy,
-    Suspense,
-    useCallback,
-    useContext,
-    useEffect,
-    useId,
-    useMemo,
-    useRef,
-    useState,
-    type ReactNode,
-} from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Navigate, useNavigate } from "react-router-dom";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { validateSchema, type PlatformComponents } from "@veriq/contracts";
@@ -34,7 +25,8 @@ import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../.
 import { SourceEditor } from "../../components/SourceEditor";
 import { nonBlankTextPattern, parseInputJson } from "../../components/inline-form-validation";
 import { Panel } from "../../components/ui";
-import { TableFilters } from "../../components/TableFilters";
+import { TableResetButton } from "../../components/TableFilters";
+import { dateRangeInstants } from "../../components/collection-dates";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
 import { ResourceEditorView } from "../resources/ResourceEditorView";
@@ -48,14 +40,15 @@ import {
     type GenerationUsagePeriod,
 } from "./adapters";
 import { aiI18n } from "./i18n";
+import UsageChart from "./UsageChart";
+import { AiHistoryFilterDialog, emptyAiHistoryFilters } from "./AiHistoryFilterDialog";
 import { AiRequestReferences, maxAiReferenceVersions, type AiReferenceInputs } from "./AiRequestReferences";
 import { trackAiGeneration, useProviderDirectory } from "./ProviderControls";
 import icons from "../../styles/admin-icons.svg?no-inline";
 type S = PlatformComponents["schemas"];
 const useLabels = () => useTranslation("ai", { i18n: aiI18n }).t;
-const UsageChart = lazy(() => import("./UsageChart"));
+const generationActions = ["preview", "generate", "viewGenerationResult"] as const;
 const json = (v: unknown) => JSON.stringify(v, null, 2);
-const callStatuses = ["RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"] as const;
 const generationPurposes = ["CASE_DRAFT", "BOUNDARY_SUGGESTION", "FAILURE_ANALYSIS"] as const;
 const callTones = {
     RUNNING: "warning",
@@ -68,6 +61,19 @@ const callTones = {
 type AiSection = "generation-analysis" | "history";
 type GenerationResult = { record: Generation; error?: never } | { record?: never; error: string };
 type ReviewDrawer = { source: "generation"; open: boolean } | { source: "history"; open: boolean; record: Generation };
+
+function GenerationActionLabel({ action }: { action: (typeof generationActions)[number] }) {
+    const t = useLabels();
+    return (
+        <span className="vq-ai-action-label">
+            {generationActions.map((key) => (
+                <span key={key} aria-hidden={key !== action || undefined}>
+                    {t(key)}
+                </span>
+            ))}
+        </span>
+    );
+}
 /**
  * Builds the model and resource adapters for the workspace selected in the top-bar directory; switching spaces
  * replaces the form and stops async tasks from the previous space.
@@ -124,6 +130,7 @@ type RequestState = {
     inputs: RequestInputs;
     preview?: S["AiContextDTO"];
     reviewedRequest?: GenerationRequest;
+    result?: GenerationResult;
 };
 /**
  * The generation form uses only the current workspace's Providers; call records and generation drafts are managed
@@ -146,13 +153,10 @@ export function AiWorkspaceView({
     section?: AiSection;
     onOpenCase?: (id: string) => void;
 }) {
-    useAppLocale();
+    const { language } = useAppLocale();
+    const timeZone = useDisplayTimeZone();
     const t = useLabels();
-    const { signal, providers, rows, manage, busy, error, setError, action } = useProviderDirectory(
-        workspace,
-        adapter,
-        parent,
-    );
+    const { signal, providers, rows, busy, error, setError, action } = useProviderDirectory(workspace, adapter, parent);
     const showGeneration = section !== "history";
     const showHistory = section !== "generation-analysis";
     const edit = hasWorkspacePermission(workspace, "edit") && !workspace.archived;
@@ -169,7 +173,7 @@ export function AiWorkspaceView({
             runId: "",
         },
     });
-    const { inputs, preview, reviewedRequest } = requestState;
+    const { inputs, preview, reviewedRequest, result } = requestState;
     const { providerId, purpose, prompt, versions, openapi, data, resourceId, runId } = inputs;
     /**
      * All request field writes share one stable callback and compare raw values inside the functional update; an
@@ -181,20 +185,17 @@ export function AiWorkspaceView({
             Object.is(current.inputs[field], value)
                 ? current
                 : {
-                      ...current,
                       inputs: { ...current.inputs, [field]: value },
-                      preview: undefined,
-                      reviewedRequest: undefined,
                   },
         );
     }, []);
-    const [result, setResult] = useState<GenerationResult>();
     const [drawer, setDrawer] = useState<ReviewDrawer>();
     const [editorId, setEditorId] = useState("");
     const hasResult = generating || !!result;
     const openDraft = onOpenCase ?? setEditorId;
     const historyOpener = useRef<HTMLButtonElement | null>(null);
     const resultOpener = useRef<HTMLButtonElement | null>(null);
+    const previewOpener = useRef<HTMLButtonElement | null>(null);
     const viewingResult = drawer?.source === "generation";
     const drawerRecord = drawer?.source === "history" ? drawer.record : result?.record;
     const drawerError = viewingResult ? result?.error : undefined;
@@ -202,31 +203,41 @@ export function AiWorkspaceView({
     const openResult = () => setDrawer({ source: "generation", open: true });
     const closeDrawer = () => setDrawer((current) => current && { ...current, open: false });
     const requestField = useId();
-    const [callStatus, setCallStatus] = useState("");
+    const [historyFilters, setHistoryFilters] = useState(emptyAiHistoryFilters);
+    const [historyFilterOpen, setHistoryFilterOpen] = useState(false);
     const [period, setPeriod] = useState<GenerationUsagePeriod>("ALL");
     const historyPeriod = section === "history" ? period : undefined;
-    const status = (callStatus || undefined) as Generation["status"] | undefined;
+    const conditions = {
+        statuses: historyFilters.status.join(",") || undefined,
+        purpose: historyFilters.purpose.join(",") || undefined,
+        actorId: historyFilters.actorId || undefined,
+        costMin: historyFilters.costMin || undefined,
+        costMax: historyFilters.costMax || undefined,
+        ...dateRangeInstants(historyFilters.startDate, historyFilters.endDate, timeZone),
+    };
+    const historyFiltered = Object.values(conditions).some((value) => value !== undefined) || period !== "ALL";
+    const displayedTime = (createdAt: string) => new Date(createdAt).toLocaleString(language, { timeZone });
     const [invalidInputs, setInvalidInputs] = useState<Partial<Record<keyof RequestInputs, boolean>>>({});
     const clearInputError = (field: keyof RequestInputs) =>
         setInvalidInputs((current) => (current[field] ? { ...current, [field]: false } : current));
     const history = useCollectionPage({
-        queryKey: ["workspace", workspace.id, "ai", "history", status, historyPeriod],
+        queryKey: ["workspace", workspace.id, "ai", "history", conditions, historyPeriod],
         queryFn: ({ pageParam, signal: request }) =>
-            adapter.history({ ...pageParam, status, period: historyPeriod }, AbortSignal.any([signal, request])),
+            adapter.history({ ...pageParam, ...conditions, period: historyPeriod }, AbortSignal.any([signal, request])),
     });
     const readUsage = adapter.usage;
     const usage = useQuery({
-        queryKey: ["workspace", workspace.id, "ai", "usage", period, status, history.params.q],
+        queryKey: ["workspace", workspace.id, "ai", "usage", period, conditions, history.params.q],
         queryFn:
             historyPeriod && readUsage
                 ? ({ signal: request }) =>
-                      readUsage({ period, status, q: history.params.q }, AbortSignal.any([signal, request]))
+                      readUsage({ period, ...conditions, q: history.params.q }, AbortSignal.any([signal, request]))
                 : skipToken,
     });
     const historyDenied = history.error instanceof ApiError && [401, 403, 404].includes(history.error.status);
     const calls = historyDenied ? [] : (history.data?.items ?? []);
     const callView = { ...history.view, rows: calls };
-    const caller = (entry: Generation) => (entry.taskId ? t("analysisTask") : (entry.actorName ?? "—"));
+    const caller = (entry: Generation) => (entry.taskId ? t("analysisTask") : entry.actorName);
     const choices = useSelectedOptions(
         ["workspace", workspace.id, "ai-provider"],
         [providerId],
@@ -252,29 +263,35 @@ export function AiWorkspaceView({
         enabled: !!editorId,
     });
     const requestDisabled = !edit || busy || generating;
+    const previewDisabled = requestDisabled || !provider?.enabled;
     const runRequired = purpose === "FAILURE_ANALYSIS";
     const generateFromPreview = async () => {
         if (requestDisabled || !reviewedRequest || signal.aborted) return;
-        setResult(undefined);
+        const currentRequest = reviewedRequest;
         setGenerating(true);
         setError("");
         openResult();
+        const settleResult = (result: GenerationResult) =>
+            setRequestState((current) =>
+                current.reviewedRequest === currentRequest
+                    ? { ...current, reviewedRequest: undefined, result }
+                    : current,
+            );
         try {
-            const accepted = await adapter.generate(reviewedRequest, signal);
+            const accepted = await adapter.generate(currentRequest, signal);
             const record = await trackAiGeneration(adapter, accepted, signal);
             if (signal.aborted) return;
-            setResult({ record });
-            setRequestState((current) => ({ ...current, reviewedRequest: undefined }));
+            settleResult({ record });
             void refresh();
         } catch (failure: unknown) {
             if (!signal.aborted)
-                setResult({ error: (failure instanceof Error && failure.message) || t("generationFailed") });
+                settleResult({ error: (failure instanceof Error && failure.message) || t("generationFailed") });
         } finally {
             if (!signal.aborted) setGenerating(false);
         }
     };
     const previewRequest = () => {
-        if (requestDisabled || !provider?.enabled) return;
+        if (previewDisabled) return;
         const versionIds = versions.map((version) => version.id);
         const apiDocument = parseInputJson(openapi.trim() || "{}");
         const contextData = parseInputJson(data.trim() || "{}");
@@ -305,31 +322,17 @@ export function AiWorkspaceView({
         void action(async () => {
             const p = await adapter.preview(req, signal);
             if (signal.aborted) return;
-            setRequestState((current) => ({
-                ...current,
-                preview: p,
-                reviewedRequest: { ...req, contextHash: p.contextHash },
-            }));
+            setRequestState((current) =>
+                current.inputs === inputs
+                    ? { inputs, preview: p, reviewedRequest: { ...req, contextHash: p.contextHash } }
+                    : current,
+            );
         }, t("contextReady"));
     };
     const generationForm = (
         <>
-            <div className="vq-ai-request-intro">
-                <p>{t("requestIntro")}</p>
-                {section === "generation-analysis" && manage && (
-                    <Link to={`/workspaces?workspaceId=${encodeURIComponent(workspace.id)}&tab=ai-providers`}>
-                        {t("manageProviders")}
-                    </Link>
-                )}
-            </div>
             {!edit && <p className="vq-ai-request-note">{t("readonly")}</p>}
             {providers.isPending && <p role="status">{t("loading")}</p>}
-            {!providers.isPending && !providers.isError && !providers.view.search && !providers.data?.total && (
-                <div className="vq-ai-request-note">
-                    <p>{t("empty")}</p>
-                    <p>{t("independent")}</p>
-                </div>
-            )}
             <form
                 className="vq-ai-request"
                 onSubmit={(event) => {
@@ -453,8 +456,8 @@ export function AiWorkspaceView({
                     </div>
                 </fieldset>
                 <div className="vq-ai-request-actions">
-                    <Button size="regular" disabled={requestDisabled || !provider?.enabled} type="submit">
-                        {t("preview")}
+                    <Button ref={previewOpener} size="regular" disabled={previewDisabled} type="submit">
+                        <GenerationActionLabel action="preview" />
                     </Button>
                 </div>
             </form>
@@ -486,18 +489,17 @@ export function AiWorkspaceView({
                             </dl>
                         )}
                         <div className="vq-ai-generation-actions">
-                            {preview && (
+                            {hasResult ? (
+                                <Button ref={resultOpener} size="regular" tone="secondary" onClick={openResult}>
+                                    <GenerationActionLabel action="viewGenerationResult" />
+                                </Button>
+                            ) : (
                                 <Button
                                     size="regular"
                                     disabled={requestDisabled || !reviewedRequest}
                                     onClick={() => void generateFromPreview()}
                                 >
-                                    {t("generate")}
-                                </Button>
-                            )}
-                            {hasResult && (
-                                <Button ref={resultOpener} size="regular" tone="secondary" onClick={openResult}>
-                                    {t("viewGenerationResult")}
+                                    <GenerationActionLabel action="generate" />
                                 </Button>
                             )}
                         </div>
@@ -516,6 +518,10 @@ export function AiWorkspaceView({
                     : "vq-ai vq-ai-workbench"
             }
         >
+            <PageLoading
+                pending={(showGeneration && providers.isPending) || (showHistory && history.isPending)}
+                initialOnly
+            />
             {relevantError && <p role="alert">{relevantError}</p>}
             {showGeneration && generationForm}
             {showHistory && (
@@ -524,25 +530,23 @@ export function AiWorkspaceView({
                     className={section === "history" ? "vq-ai-standalone-history" : undefined}
                 >
                     {historyPeriod && (
-                        <Suspense fallback={<p role="status">{t("loading")}</p>}>
-                            <UsageChart
-                                period={period}
-                                points={usage.data?.points ?? []}
-                                loading={usage.isPending && !usage.isError}
-                                error={usage.error?.message}
-                                onPeriodChange={(next) => {
-                                    setPeriod(next);
-                                    callView.setPage(1);
-                                }}
-                            />
-                        </Suspense>
+                        <UsageChart
+                            period={period}
+                            points={usage.data?.points ?? []}
+                            loading={usage.isPending && !usage.isError}
+                            error={usage.error?.message}
+                            onPeriodChange={(next) => {
+                                setPeriod(next);
+                                callView.setPage(1);
+                            }}
+                        />
                     )}
                     {section === undefined && (
                         <div className="vq-ai-pagination">
                             <h3>{t("history")}</h3>
                             <IconButton
                                 aria-label={t("refresh")}
-                                title={t("refresh")}
+                                tooltip={t("refresh")}
                                 onClick={() => void action(refresh)}
                             >
                                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -563,6 +567,20 @@ export function AiWorkspaceView({
                             </IconButton>
                         </div>
                     )}
+                    {historyFilterOpen && (
+                        <AiHistoryFilterDialog
+                            value={historyFilters}
+                            workspaceId={workspace.id}
+                            signal={signal}
+                            timeZone={timeZone}
+                            onClose={() => setHistoryFilterOpen(false)}
+                            onApply={(filters) => {
+                                setHistoryFilters(filters);
+                                callView.setPage(1);
+                                setHistoryFilterOpen(false);
+                            }}
+                        />
+                    )}
                     <DataTable
                         label={t("history")}
                         view={callView}
@@ -574,39 +592,44 @@ export function AiWorkspaceView({
                             { label: t("purpose"), value: (call) => t(call.purpose) },
                             { label: t("status"), value: (call) => t(call.status) },
                             { label: t("caller"), value: caller },
-                            { label: t("time"), value: (call) => call.createdAt },
+                            { label: t("time"), value: (call) => displayedTime(call.createdAt) },
                             {
                                 label: t("cost"),
                                 value: (call) => (call.costState === "UNKNOWN" ? t("unknown") : "USD " + call.costUsd),
                             },
-                            { label: t("tokensIn"), value: (call) => call.inputTokens ?? "?" },
-                            { label: t("tokensOut"), value: (call) => call.outputTokens ?? "?" },
+                            { label: t("tokensIn"), value: (call) => call.inputTokens },
+                            { label: t("tokensOut"), value: (call) => call.outputTokens },
                         ]}
                         beforeDownload={
-                            <TableFilters
-                                filters={[
-                                    {
-                                        label: t("filterCallStatus"),
-                                        value: callStatus,
-                                        choices: [
-                                            ["", t("all")],
-                                            ...callStatuses.map((value) => [value, t(value)] as const),
-                                        ],
-                                        onChange: (value) => {
-                                            setCallStatus(value);
-                                            callView.setPage(1);
-                                        },
-                                    },
-                                ]}
-                                onReset={() => {
-                                    if (period === "ALL" && !callStatus && !history.params.q && callView.page === 1) {
-                                        void refresh();
-                                    }
-                                    setPeriod("ALL");
-                                    setCallStatus("");
-                                    callView.setSearch("");
-                                }}
-                            />
+                            <>
+                                <Button
+                                    tone="secondary"
+                                    size="regular"
+                                    className="vq-table-filter-button"
+                                    aria-haspopup="dialog"
+                                    onClick={() => setHistoryFilterOpen(true)}
+                                >
+                                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                                        <path
+                                            d="M2 4.5h12M4.5 8h7M6.5 11.5h3"
+                                            stroke="currentColor"
+                                            strokeWidth="1.5"
+                                            strokeLinecap="round"
+                                        />
+                                    </svg>
+                                    {tx("Filter")}
+                                </Button>
+                                <TableResetButton
+                                    onReset={() => {
+                                        if (!historyFiltered && !history.params.q && callView.page === 1)
+                                            void refresh();
+                                        setPeriod("ALL");
+                                        setHistoryFilters(emptyAiHistoryFilters);
+                                        callView.setSearch("");
+                                        callView.setPage(1);
+                                    }}
+                                />
+                            </>
                         }
                     >
                         {!history.isError && (
@@ -632,7 +655,11 @@ export function AiWorkspaceView({
                                         {!callView.rows.length && (
                                             <tr>
                                                 <TableStateCell colSpan={8}>
-                                                    {t(callView.search || callStatus ? "noMatchingCalls" : "noHistory")}
+                                                    {t(
+                                                        callView.search || historyFiltered
+                                                            ? "noMatchingCalls"
+                                                            : "noHistory",
+                                                    )}
                                                 </TableStateCell>
                                             </tr>
                                         )}
@@ -647,17 +674,19 @@ export function AiWorkspaceView({
                                                         <span>{caller(g)}</span>
                                                     </Tooltip>
                                                 </td>
-                                                <td>{g.createdAt}</td>
+                                                <td>
+                                                    <time dateTime={g.createdAt}>{displayedTime(g.createdAt)}</time>
+                                                </td>
                                                 <td>{g.costState === "UNKNOWN" ? t("unknown") : "USD " + g.costUsd}</td>
-                                                <td>{g.inputTokens ?? "?"}</td>
-                                                <td>{g.outputTokens ?? "?"}</td>
+                                                <td>{g.inputTokens}</td>
+                                                <td>{g.outputTokens}</td>
                                                 <TableActionCell className="vq-ai-history-actions">
                                                     {!g.taskId && (
                                                         <RowActions>
                                                             <IconButton
                                                                 tone="secondary"
                                                                 aria-label={t("view")}
-                                                                title={t("view")}
+                                                                tooltip={t("view")}
                                                                 onClick={(event) => {
                                                                     const entry = event.currentTarget;
                                                                     void action(async () => {
@@ -686,7 +715,7 @@ export function AiWorkspaceView({
                                                                 <IconButton
                                                                     tone="danger"
                                                                     aria-label={t("cancel")}
-                                                                    title={t("cancel")}
+                                                                    tooltip={t("cancel")}
                                                                     disabled={busy}
                                                                     onClick={() =>
                                                                         void action(async () => {
@@ -733,13 +762,13 @@ export function AiWorkspaceView({
                 />
             )}
             <Sheet
-                open={!!drawer?.open && (viewingResult ? showGeneration : showHistory)}
+                open={!!drawer?.open && (viewingResult ? showGeneration && hasResult : showHistory)}
                 size="narrow"
                 resizable
                 fallbackFocus={viewingResult ? resultOpener : historyOpener}
                 onAfterClose={
                     viewingResult && showGeneration
-                        ? () => resultOpener.current?.focus({ preventScroll: true })
+                        ? () => (resultOpener.current ?? previewOpener.current)?.focus({ preventScroll: true })
                         : undefined
                 }
                 onOpenChange={(open) => {
@@ -755,7 +784,9 @@ export function AiWorkspaceView({
                     {drawerError ? (
                         <p role="alert">{drawerError}</p>
                     ) : drawerStatus === "RUNNING" ? (
-                        <p role="status">{t("pending")}</p>
+                        <p className="vq-ai-generation-pending" role="status">
+                            {t("pending")}
+                        </p>
                     ) : (
                         drawerRecord && (
                             <GenerationDetail
@@ -763,7 +794,12 @@ export function AiWorkspaceView({
                                 generation={drawerRecord}
                                 compact={!viewingResult}
                                 onReviewed={(record) => {
-                                    if (viewingResult) setResult({ record });
+                                    if (viewingResult)
+                                        setRequestState((current) =>
+                                            current.result?.record?.id === record.id
+                                                ? { ...current, result: { record } }
+                                                : current,
+                                        );
                                     else setDrawer({ source: "history", open: true, record });
                                 }}
                                 onEdit={(id) => {
@@ -975,9 +1011,11 @@ function GenerationDetail({
                 </form>
             )}
             {generation.status === "REVIEWED" && generation.resourceId && (
-                <Button size="regular" tone="secondary" onClick={() => onEdit(generation.resourceId!)}>
-                    {t(onOpenCase ? "openCase" : "edit")}
-                </Button>
+                <div className="vq-ai-actions">
+                    <Button size="regular" tone="secondary" onClick={() => onEdit(generation.resourceId!)}>
+                        {t(onOpenCase ? "openCase" : "edit")}
+                    </Button>
+                </div>
             )}
         </>
     );

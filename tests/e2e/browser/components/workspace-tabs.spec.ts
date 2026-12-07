@@ -854,7 +854,7 @@ test("workspace settings tabs isolate member management and provider configurati
         (url) =>
             url.pathname === providerPath &&
             url.searchParams.get("page") === "1" &&
-            url.searchParams.get("size") === "25",
+            url.searchParams.get("size") === "10",
         async (route) => {
             const response = await route.fetch();
             captured(response);

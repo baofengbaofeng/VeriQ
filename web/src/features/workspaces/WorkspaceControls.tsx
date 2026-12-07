@@ -1,3 +1,4 @@
+import { Tooltip } from "../../components/Tooltip";
 /**
  * The top bar provides the member-space menu and a centered create dialog. Creation is bound to the current
  * signed-in identity; after the account unmounts, stale results are ignored, and workspace switching does not
@@ -56,19 +57,20 @@ export function WorkspaceControls({ visible }: { visible: boolean }) {
     return (
         <>
             {visible && <WorkspaceCombobox />}
-            <button
-                ref={trigger}
-                className="vq-workspace-icon"
-                aria-label={tx("Add workspace")}
-                title={tx("Add workspace")}
-                type="button"
-                aria-haspopup="dialog"
-                onClick={() => setOpen(true)}
-            >
-                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
-                    <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-            </button>
+            <Tooltip content={tx("Add workspace")}>
+                <button
+                    ref={trigger}
+                    className="vq-workspace-icon"
+                    aria-label={tx("Add workspace")}
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => setOpen(true)}
+                >
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+                        <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    </svg>
+                </button>
+            </Tooltip>
             <Link
                 className="vq-workspace-icon"
                 to="/workspaces"

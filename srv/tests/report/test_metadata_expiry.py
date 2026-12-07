@@ -521,6 +521,7 @@ async def test_attempt_metadata_expiry_hides_live_report_projections(
     report_path = run.run_url + "/report"
     history_path = run.attempt_url + "/history"
     artifacts_path = run.attempt_url + "/artifacts"
+    run_artifacts_path = report_path + "/artifacts"
     display_path = f"{run.run_url}/attempts/{run.attempt_id}/display"
     report = _json(await run.client.get(report_path), "RunReportDTOEnvelope")["data"]
     assert report["cases"][0]["attempts"][0]["id"] == run.attempt_id
@@ -544,10 +545,24 @@ async def test_attempt_metadata_expiry_hides_live_report_projections(
         "ReportArtifactsDTOEnvelope",
     )["data"]
     assert matches["total"] == 1 and matches["items"] == []
+    run_evidence = _json(
+        await run.client.get(
+            run_artifacts_path, params={"caseExecutionId": run.case_id, "q": "TRACE"}
+        ),
+        "RunReportArtifactsEnvelope",
+    )["data"]
+    assert run_evidence["items"] == [
+        {**evidence["items"][0], "caseExecutionId": run.case_id, "attemptNo": 1}
+    ]
+    _error(
+        await run.client.get(run_artifacts_path, params={"caseExecutionId": "invalid"}),
+        400,
+        "INVALID_FILTER",
+    )
     display = _json(await run.client.get(display_path), "ReportDisplayDTOEnvelope")["data"]
     assert display["metadataStatus"] == "ABSENT"
     await _expire_attempt(run)
-    for path in (report_path, history_path, artifacts_path, display_path):
+    for path in (report_path, history_path, artifacts_path, run_artifacts_path, display_path):
         _error(await run.client.get(path), 410, "REPORT_EXPIRED")
 
 

@@ -51,8 +51,9 @@ try {
     // With no Workspace it should still show the plan page's real empty state.
     // Do not create plans, execute jobs, or call external services.
     const profile = page.getByRole("button", { name: "Administrator", exact: true });
-    const darkMode = page.getByRole("menuitemcheckbox", { name: "Dark mode", exact: true });
+    const darkMode = page.getByRole("menuitemradio", { name: "Dark theme", exact: true });
     await profile.press("Enter");
+    await page.getByRole("menuitem", { name: "Theme", exact: true }).press("ArrowRight");
     await expect(darkMode).toHaveAttribute("aria-checked", "false");
     await darkMode.press("Enter");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");

@@ -1,3 +1,4 @@
+import { Tooltip } from "../../../components/Tooltip";
 /**
  * HTTP request declarations use one compact table and controlled dialog; query and form parameters preserve duplicate
  * keys and order, and record fields are written back whole to preserve dotted key names.
@@ -134,18 +135,22 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                         };
                                         return (
                                             <tr key={index}>
-                                                <td title={pair.name}>{pair.name || "—"}</td>
-                                                <td
-                                                    title={
+                                                <Tooltip content={pair.name}>
+                                                    <td>{pair.name}</td>
+                                                </Tooltip>
+                                                <Tooltip
+                                                    content={
                                                         typeof pair.value === "string"
                                                             ? pair.value
                                                             : pair.value.parameter
                                                     }
                                                 >
-                                                    {typeof pair.value === "string"
-                                                        ? pair.value
-                                                        : `${tx("Parameter")}: ${pair.value.parameter}`}
-                                                </td>
+                                                    <td>
+                                                        {typeof pair.value === "string"
+                                                            ? pair.value
+                                                            : `${tx("Parameter")}: ${pair.value.parameter}`}
+                                                    </td>
+                                                </Tooltip>
                                                 <TableActionCell className="vq-http-entry-action-cell">
                                                     <RowActions className="vq-http-entry-actions">
                                                         {ordered && (
@@ -153,7 +158,7 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                                                 <IconButton
                                                                     tone="secondary"
                                                                     aria-label={tx("Move up")}
-                                                                    title={tx("Move up")}
+                                                                    tooltip={tx("Move up")}
                                                                     disabled={readOnly || table.busy || index === 0}
                                                                     onClick={() => move(-1)}
                                                                 >
@@ -162,7 +167,7 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                                                 <IconButton
                                                                     tone="secondary"
                                                                     aria-label={tx("Move down")}
-                                                                    title={tx("Move down")}
+                                                                    tooltip={tx("Move down")}
                                                                     disabled={
                                                                         readOnly ||
                                                                         table.busy ||
@@ -177,7 +182,7 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                                         <IconButton
                                                             tone="secondary"
                                                             aria-label={tx("Edit entry")}
-                                                            title={tx("Edit entry")}
+                                                            tooltip={tx("Edit entry")}
                                                             disabled={readOnly || table.busy}
                                                             onClick={() =>
                                                                 setEditing({ original: index, pair: { ...pair } })
@@ -190,7 +195,7 @@ export function HttpRequestEntries({ name, mode, readOnly }: { name: string; mod
                                                         <IconButton
                                                             tone="danger"
                                                             aria-label={tx("Remove entry")}
-                                                            title={tx("Remove entry")}
+                                                            tooltip={tx("Remove entry")}
                                                             disabled={readOnly || table.busy}
                                                             onClick={() => setRemoving(index)}
                                                         >

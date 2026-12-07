@@ -1,6 +1,7 @@
+import { PageLoading } from "../../components/PageLoading";
 import { ErrorState } from "../../components/ErrorState";
 import { tx, useAppLocale } from "../../i18n/locale";
-import { useContext, useLayoutEffect, useMemo, useRef } from "react";
+import { useContext, useMemo } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ResourceKind } from "@veriq/contracts";
@@ -68,7 +69,7 @@ export function DatasetDetailPage({
             </Panel>
         );
     return (
-        <ResourceLifetime parent={signal} fallback={<Panel title={detailTitle}>{tx("Loading…")}</Panel>}>
+        <ResourceLifetime parent={signal} fallback={<PageLoading />}>
             {(lifetime) => (
                 <DatasetDetail
                     key={`${workspace.id}:${datasetId}`}
@@ -120,18 +121,6 @@ function DatasetDetail({
             return resource;
         },
     });
-    const heading = useRef<HTMLHeadingElement>(null);
-    useLayoutEffect(() => {
-        const target = heading.current;
-        if (!target) return;
-        const document = target.ownerDocument;
-        const active = document.activeElement;
-        // After workspace authorization returns, hand focus to the detail page heading only if the page is still at
-        // the default focus or the main content area left by the route.
-        if (!active || active === document.body || active === target.closest("main")) {
-            target.focus({ preventScroll: true });
-        }
-    }, []);
     const resource = header.data && matchesDetail(header.data) ? header.data : undefined;
     const error = header.data && !resource ? new ResourceDetailIdentityError(notFound) : header.error;
     const denied =
@@ -142,12 +131,10 @@ function DatasetDetail({
         <section className="panel">
             <div className="vq-resources" data-console>
                 <div className="vq-page-heading">
-                    <h1 ref={heading} tabIndex={-1}>
-                        {resource && !denied ? resource.name : tx(resourcePages[kind].detail)}
-                    </h1>
+                    <h1 tabIndex={-1}>{resource && !denied ? resource.name : tx(resourcePages[kind].detail)}</h1>
                 </div>
                 {!resource || denied ? (
-                    (feedback ?? <p role="status">{tx("Loading…")}</p>)
+                    (feedback ?? <PageLoading />)
                 ) : (
                     <>
                         <DraftLoader

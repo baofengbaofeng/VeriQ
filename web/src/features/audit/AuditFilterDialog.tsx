@@ -1,20 +1,8 @@
-import { useId, useState, type ComponentProps } from "react";
+import { useId, useState } from "react";
 import { DialogActions } from "@veriq/ui";
-import {
-    Button as CalendarButton,
-    Calendar,
-    CalendarCell,
-    CalendarGrid,
-    DateInput,
-    DatePicker,
-    DateSegment,
-    Dialog,
-    Group,
-    Heading,
-    I18nProvider,
-    Popover,
-} from "react-aria-components";
-import { Button, Field, Select, SelectItem } from "../../components";
+import { Button, Field } from "../../components";
+import { FilterDateRange, FilterMultiSelect } from "../../components/CollectionFilterFields";
+import type { CollectionPeriod } from "../../components/collection-periods";
 import { FormDialog } from "../../components/FormDialog";
 import { PagedSearchCombobox } from "../../components/PagedSearchCombobox";
 import {
@@ -23,7 +11,7 @@ import {
     type GetWorkspaceAuditOutcome,
     type GetWorkspaceAuditSource,
 } from "../../generated/control-client";
-import { tx, useAppLocale } from "../../i18n/locale";
+import { tx } from "../../i18n/locale";
 import type { PageQuery } from "../../lib/page-query";
 
 export const auditSources = [
@@ -45,23 +33,23 @@ export const auditOutcomes = [
     ["aborted", "Aborted"],
 ] as const;
 
-type AuditDate = Parameters<NonNullable<ComponentProps<typeof DatePicker>["onChange"]>>[0];
 type OptionField = "workspace" | "actor";
 export type AuditFilters = {
     workspaceId: string;
-    actorId: string;
-    startDate: AuditDate;
-    endDate: AuditDate;
-    source: GetWorkspaceAuditSource | "";
-    outcome: GetWorkspaceAuditOutcome | "";
+    actorIds: string[];
+    startDate: string;
+    endDate: string;
+    sources: GetWorkspaceAuditSource[];
+    outcomes: GetWorkspaceAuditOutcome[];
+    preset?: { period: CollectionPeriod; observedAt: string };
 };
 export const emptyAuditFilters: AuditFilters = {
     workspaceId: "",
-    actorId: "",
-    startDate: null,
-    endDate: null,
-    source: "",
-    outcome: "",
+    actorIds: [],
+    startDate: "",
+    endDate: "",
+    sources: [],
+    outcomes: [],
 };
 
 export function AuditFilterDialog({
@@ -70,20 +58,23 @@ export function AuditFilterDialog({
     workspaceName,
     value,
     signal,
+    timeZone,
     onApply,
     onClose,
+    onClearDates,
 }: {
     identity: string;
     workspaceId?: string;
     workspaceName?: string;
     value: AuditFilters;
     signal?: AbortSignal;
+    timeZone: string;
     onApply: (value: AuditFilters) => void;
     onClose: () => void;
+    onClearDates: () => void;
 }) {
     const [draft, setDraft] = useState(value);
     const [invalidDates, setInvalidDates] = useState(false);
-    const { language } = useAppLocale();
     const id = useId();
     function options(field: OptionField) {
         const selectedWorkspace = field === "actor" ? draft.workspaceId || undefined : undefined;
@@ -106,25 +97,25 @@ export function AuditFilterDialog({
         };
     }
     const workspaceOptions = options("workspace");
-    function changeDate(field: "startDate" | "endDate", date: AuditDate) {
-        setDraft((current) => ({ ...current, [field]: date }));
+    function changeDate(field: "startDate" | "endDate", date: string) {
+        setDraft((current) => ({ ...current, [field]: date, preset: undefined }));
         setInvalidDates(false);
     }
 
     return (
         <FormDialog open onOpenChange={(open) => !open && onClose()} title={tx("Filter audit records")} size="large">
             <form
-                className="vq-audit-filter-form"
+                className="vq-collection-filter-form"
                 onSubmit={(event) => {
                     event.preventDefault();
-                    if (draft.startDate && draft.endDate && draft.startDate.compare(draft.endDate) >= 0) {
+                    if (!draft.preset && draft.startDate && draft.endDate && draft.startDate >= draft.endDate) {
                         setInvalidDates(true);
                         return;
                     }
                     onApply(draft);
                 }}
             >
-                <div className="vq-audit-filter-row">
+                <div className="vq-collection-filter-row">
                     <Field label={tx("Audit workspace")} htmlFor={`${id}-workspace`}>
                         <PagedSearchCombobox
                             {...workspaceOptions}
@@ -140,7 +131,7 @@ export function AuditFilterDialog({
                                 setDraft((current) =>
                                     current.workspaceId === workspaceId
                                         ? current
-                                        : { ...current, workspaceId, actorId: "" },
+                                        : { ...current, workspaceId, actorIds: [] },
                                 )
                             }
                         />
@@ -150,77 +141,61 @@ export function AuditFilterDialog({
                             {...options("actor")}
                             key={draft.workspaceId}
                             id={`${id}-actor`}
-                            value={draft.actorId}
-                            fallbackLabel={draft.actorId || tx("All")}
+                            value=""
+                            fallbackLabel={draft.actorIds.length ? "" : tx("All")}
                             placeholder={tx("Search audit actors")}
                             toggleLabel={tx("Select audit actor")}
-                            onChange={(actorId) => setDraft((current) => ({ ...current, actorId }))}
+                            emptyOption={undefined}
+                            isOptionDisabled={(row) => draft.actorIds.length >= 100 && !draft.actorIds.includes(row.id)}
+                            onChange={(actorId) =>
+                                setDraft((current) => ({
+                                    ...current,
+                                    actorIds: [...current.actorIds, actorId],
+                                }))
+                            }
+                            multiple={{
+                                label: tx("Audit filter actor"),
+                                selected: draft.actorIds.map((id) => ({
+                                    id,
+                                    label: id,
+                                    removeLabel: tx("Remove {{name}}", { name: id }),
+                                })),
+                                onRemove: (actorId) =>
+                                    setDraft((current) => ({
+                                        ...current,
+                                        actorIds: current.actorIds.filter((id) => id !== actorId),
+                                    })),
+                            }}
                         />
                     </Field>
                 </div>
-                <I18nProvider locale={language === "zh" ? "zh-CN" : "en-US"}>
-                    <fieldset className="vq-audit-dates" onFocus={() => setInvalidDates(false)}>
-                        <legend>{tx("Audit date range (UTC)")}</legend>
-                        <div className="vq-audit-date-inputs">
-                            <AuditDatePicker
-                                label={tx("Audit start date")}
-                                calendarLabel={tx("Select audit start date")}
-                                value={draft.startDate}
-                                invalid={invalidDates}
-                                onChange={(date) => changeDate("startDate", date)}
-                            />
-                            <AuditDatePicker
-                                label={tx("Audit end date")}
-                                calendarLabel={tx("Select audit end date")}
-                                value={draft.endDate}
-                                invalid={invalidDates}
-                                onChange={(date) => changeDate("endDate", date)}
-                            />
-                        </div>
-                    </fieldset>
-                </I18nProvider>
-                <div className="vq-audit-filter-row">
+                <FilterDateRange
+                    label={tx("Audit date range ({{timeZone}})", { timeZone })}
+                    startDate={draft.startDate}
+                    endDate={draft.endDate}
+                    onStartChange={(date) => changeDate("startDate", date)}
+                    onEndChange={(date) => changeDate("endDate", date)}
+                    invalid={invalidDates}
+                    onFocus={() => setInvalidDates(false)}
+                />
+                <div className="vq-collection-filter-row">
                     <Field label={tx("Source")} htmlFor={`${id}-source`}>
-                        <Select
+                        <FilterMultiSelect
                             id={`${id}-source`}
-                            value={draft.source || "all"}
-                            appearance="default-dropdown"
-                            escapeClosesSelectOnly
-                            onValueChange={(source) =>
-                                setDraft((current) => ({
-                                    ...current,
-                                    source: source === "all" ? "" : (source as AuditFilters["source"]),
-                                }))
-                            }
-                        >
-                            <SelectItem value="all">{tx("All")}</SelectItem>
-                            {auditSources.map(([code, label]) => (
-                                <SelectItem key={code} value={code}>
-                                    {tx(label)}
-                                </SelectItem>
-                            ))}
-                        </Select>
+                            label={tx("Source")}
+                            value={draft.sources}
+                            choices={auditSources.map(([code, label]) => [code, tx(label)])}
+                            onChange={(sources) => setDraft((current) => ({ ...current, sources }))}
+                        />
                     </Field>
                     <Field label={tx("Outcome")} htmlFor={`${id}-outcome`}>
-                        <Select
+                        <FilterMultiSelect
                             id={`${id}-outcome`}
-                            value={draft.outcome || "all"}
-                            appearance="default-dropdown"
-                            escapeClosesSelectOnly
-                            onValueChange={(outcome) =>
-                                setDraft((current) => ({
-                                    ...current,
-                                    outcome: outcome === "all" ? "" : (outcome as AuditFilters["outcome"]),
-                                }))
-                            }
-                        >
-                            <SelectItem value="all">{tx("All")}</SelectItem>
-                            {auditOutcomes.map(([code, label]) => (
-                                <SelectItem key={code} value={code}>
-                                    {tx(label)}
-                                </SelectItem>
-                            ))}
-                        </Select>
+                            label={tx("Outcome")}
+                            value={draft.outcomes}
+                            choices={auditOutcomes.map(([code, label]) => [code, tx(label)])}
+                            onChange={(outcomes) => setDraft((current) => ({ ...current, outcomes }))}
+                        />
                     </Field>
                 </div>
                 <DialogActions>
@@ -228,8 +203,9 @@ export function AuditFilterDialog({
                         <Button
                             tone="ghost"
                             onClick={() => {
-                                setDraft((current) => ({ ...current, startDate: null, endDate: null }));
+                                setDraft((current) => ({ ...current, startDate: "", endDate: "", preset: undefined }));
                                 setInvalidDates(false);
+                                onClearDates();
                             }}
                         >
                             {tx("Clear dates")}
@@ -242,79 +218,5 @@ export function AuditFilterDialog({
                 </DialogActions>
             </form>
         </FormDialog>
-    );
-}
-
-function AuditDatePicker({
-    label,
-    calendarLabel,
-    value,
-    invalid,
-    onChange,
-}: {
-    label: string;
-    calendarLabel: string;
-    value: AuditDate;
-    invalid: boolean;
-    onChange: (date: AuditDate) => void;
-}) {
-    const [calendarHost, setCalendarHost] = useState<HTMLDivElement | null>(null);
-    return (
-        <DatePicker
-            className="vq-audit-date-picker"
-            aria-label={label}
-            value={value}
-            onChange={onChange}
-            isInvalid={invalid}
-            validationBehavior="aria"
-            granularity="day"
-        >
-            <Group className="vq-audit-date-control">
-                <DateInput>{(segment) => <DateSegment segment={segment} />}</DateInput>
-                <CalendarButton type="button" className="vq-icon-button" aria-label={calendarLabel}>
-                    <svg
-                        aria-hidden="true"
-                        width="16"
-                        height="16"
-                        viewBox="0 0 20 20"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                    >
-                        <rect x="2.5" y="4.5" width="15" height="13" rx="2" />
-                        <path d="M2.5 8.5h15M6.5 2.5v4m7-4v4" />
-                    </svg>
-                </CalendarButton>
-            </Group>
-            <div ref={setCalendarHost} />
-            {calendarHost && (
-                <Popover
-                    className="vq-audit-calendar"
-                    placement="bottom end"
-                    UNSTABLE_portalContainer={calendarHost}
-                    offset={4}
-                >
-                    <Dialog>
-                        <Calendar>
-                            <header>
-                                <CalendarButton
-                                    slot="previous"
-                                    className="vq-icon-button"
-                                    aria-label={tx("Previous month")}
-                                >
-                                    ‹
-                                </CalendarButton>
-                                <Heading />
-                                <CalendarButton slot="next" className="vq-icon-button" aria-label={tx("Next month")}>
-                                    ›
-                                </CalendarButton>
-                            </header>
-                            <CalendarGrid>{(date) => <CalendarCell date={date} />}</CalendarGrid>
-                        </Calendar>
-                    </Dialog>
-                </Popover>
-            )}
-        </DatePicker>
     );
 }

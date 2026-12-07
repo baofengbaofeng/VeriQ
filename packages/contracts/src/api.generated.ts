@@ -725,6 +725,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["downloadDefectAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/test-defects/{defectId}": {
         parameters: {
             query?: never;
@@ -2927,6 +2943,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/runs/{runId}/report/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description List evidence metadata from all attempts in the run, or from one case execution, in execution
+         * order before paging.
+         */
+        get: operations["listRunReportArtifacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/runs/{runId}/report/cases": {
         parameters: {
             query?: never;
@@ -2994,7 +3030,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List retained failure groups or retry recoveries for a run
+         * List retained failure groups and retry recoveries for a run
          */
         get: operations["listRunDiagnostics"];
         put?: never;
@@ -5730,11 +5766,16 @@ export interface components {
             name: string;
             mediaType: components["schemas"]["AgentAttachmentMediaType"];
             /**
-             * @description Standard Base64 file bytes. Attachments total at most 2 MiB decoded per turn.
+             * @description Standard Base64 file bytes. Each attachment is at most 10 MiB decoded.
              */
             dataBase64: string;
         };
         AgentAttachmentDTO: {
+            name: string;
+            mediaType: components["schemas"]["AgentAttachmentMediaType"];
+            sizeBytes: number;
+        };
+        AgentAttachmentDetailsDTO: {
             name: string;
             mediaType: components["schemas"]["AgentAttachmentMediaType"];
             sizeBytes: number;
@@ -5862,6 +5903,15 @@ export interface components {
             routing?: components["schemas"]["AgentRouting"];
             attachments?: components["schemas"]["AgentAttachmentDTO"][];
             /**
+             * @description All attachment metadata when the legacy attachment list omits any entry.
+             */
+            attachmentDetails?: components["schemas"]["AgentAttachmentDetailsDTO"][];
+            /**
+             * @description The text is a display label for a turn submitted with files and no message.
+             * @constant
+             */
+            attachmentOnly?: true;
+            /**
              * @enum {string}
              */
             status: "RUNNING" | "COMPLETED" | "FAILED";
@@ -5937,6 +5987,7 @@ export interface components {
             issueKey?: string;
             manualExecutionId?: components["schemas"]["Id"];
             caseExecutionId?: components["schemas"]["Id"];
+            attachments?: components["schemas"]["DefectAttachmentUpload"][];
         } & ({
             manualExecutionId: components["schemas"]["Id"];
         } | {
@@ -5962,6 +6013,7 @@ export interface components {
             runId?: components["schemas"]["Id"];
             retestExecutionId?: components["schemas"]["Id"];
             retestCaseExecutionId?: components["schemas"]["Id"];
+            attachments?: components["schemas"]["DefectAttachmentDTO"][];
         };
         ManualExecutionEnvelope: {
             data: components["schemas"]["ManualExecutionDTO"];
@@ -7346,6 +7398,11 @@ export interface components {
              */
             finishedAt: string | null;
         };
+        /**
+         * @enum {string}
+         */
+        ReportCaseStatus: "QUEUED" | "RUNNING" | "CANCEL_REQUESTED" | "FINISHED" | "PASSED" | "FAILED" | "ERROR"
+            | "UNSTABLE" | "CANCELLED" | "INCOMPLETE" | "SKIPPED";
         ReportCaseDTO: {
             id: components["schemas"]["Id"];
             caseVersionId: components["schemas"]["Id"];
@@ -7405,6 +7462,34 @@ export interface components {
              * @enum {unknown}
              */
             state: "AVAILABLE" | "EXPIRED";
+        };
+        RunReportArtifactDTO: {
+            id: components["schemas"]["Id"];
+            attemptId: components["schemas"]["Id"];
+            sha256: components["schemas"]["Sha256"];
+            sizeBytes: number;
+            kind: string;
+            /**
+             * @constant
+             */
+            sensitivity: "CREDENTIAL_RESTRICTED";
+            /**
+             * @enum {unknown}
+             */
+            state: "AVAILABLE" | "EXPIRED";
+            caseExecutionId: components["schemas"]["Id"];
+            attemptNo: number;
+        };
+        RunReportArtifacts: {
+            items: components["schemas"]["RunReportArtifactDTO"][];
+            page: number;
+            size: number;
+            total: number;
+            totalPages: number;
+        };
+        RunReportArtifactsEnvelope: {
+            data: components["schemas"]["RunReportArtifacts"];
+            requestId: string;
         };
         ReportArtifactsDTO: {
             items: components["schemas"]["ReportArtifactDTO"][];
@@ -7505,6 +7590,19 @@ export interface components {
             size: number;
             total: number;
             totalPages: number;
+            trend?: {
+                /**
+                 * @enum {string}
+                 */
+                unit: "hour" | "day" | "month";
+                points: {
+                    /**
+                     * Format: date-time
+                     */
+                    at: string;
+                    count: number;
+                }[];
+            };
             daily: {
                 date: string;
                 count: number;
@@ -7948,6 +8046,15 @@ export interface components {
             availableLogSources: components["schemas"]["EvidenceLogSource"][];
         };
         SystemLogPageDTO: {
+            /**
+             * @description The workspace has an enabled log connection or a selected installation-approved legacy log
+             * source.
+             */
+            sourceConfigured: boolean;
+            /**
+             * @description Distinct levels in the authorized run's retained logs before search or level filtering.
+             */
+            availableLevels?: string[];
             items: {
                 id: components["schemas"]["Id"];
                 eventAt: components["schemas"]["Timestamp"];
@@ -8188,6 +8295,14 @@ export interface components {
         };
         QualityDashboardDTO: {
             /**
+             * @enum {string}
+             */
+            period?: "ALL" | "12M" | "30D" | "7D" | "24H";
+            /**
+             * Format: date-time
+             */
+            startAt?: string;
+            /**
              * @default 30
              * @enum {integer}
              */
@@ -8225,6 +8340,20 @@ export interface components {
                 linked: number;
             };
             trend: {
+                /**
+                 * Format: date
+                 */
+                day: string;
+                runs: number;
+                passed: number;
+                failed: number;
+                unstable: number;
+            }[];
+            periodTrend?: {
+                /**
+                 * Format: date-time
+                 */
+                at: string;
                 /**
                  * Format: date
                  */
@@ -8504,6 +8633,18 @@ export interface components {
          * @enum {string}
          */
         TestDefectState: "OPEN" | "IN_PROGRESS" | "READY_FOR_RETEST" | "CLOSED";
+        DefectAttachmentDTO: {
+            id: components["schemas"]["Id"];
+            name: string;
+            sizeBytes: number;
+        };
+        DefectAttachmentUpload: {
+            name: string;
+            /**
+             * @description Standard Base64 for at most 10 MiB of original bytes.
+             */
+            dataBase64: string;
+        };
         RequirementSource: {
             lines?: {
                 line: number;
@@ -13502,6 +13643,10 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
+                /**
+                 * @description Match any selected retained log level before search and pagination.
+                 */
+                levels?: string[];
             };
             header?: never;
             path: {
@@ -13814,6 +13959,10 @@ export interface operations {
         parameters: {
             query?: {
                 days?: 7 | 30 | 90;
+                /**
+                 * @description Rolling UTC window. Supply period without days.
+                 */
+                period?: "ALL" | "12M" | "30D" | "7D" | "24H";
             };
             header?: never;
             path: {
@@ -13886,6 +14035,30 @@ export interface operations {
                 page?: number;
                 size?: number;
                 q?: string;
+                /**
+                 * @description Match a single assignee. Use either assigneeId or assigneeIds.
+                 */
+                assigneeId?: components["schemas"]["Id"];
+                /**
+                 * @description Match a single state. Use either state or states.
+                 */
+                state?: "PENDING" | "IN_PROGRESS" | "PASSED" | "FAILED" | "BLOCKED";
+                /**
+                 * @description Match any selected assignee. Use either assigneeIds or assigneeId.
+                 */
+                assigneeIds?: components["schemas"]["Id"][];
+                /**
+                 * @description Match any selected state. Use either states or state.
+                 */
+                states?: ("PENDING" | "IN_PROGRESS" | "PASSED" | "FAILED" | "BLOCKED")[];
+                /**
+                 * @description Inclusive UTC creation date.
+                 */
+                from?: string;
+                /**
+                 * @description Inclusive UTC creation date.
+                 */
+                to?: string;
             };
             header?: never;
             path: {
@@ -14202,6 +14375,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestDefectExecutionOptionsEnvelope"];
+                };
+            };
+            /**
+             * @description Stable error.
+             */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    downloadDefectAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                defectId: components["schemas"]["Id"];
+                attachmentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Private download of the original attachment bytes.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             /**
@@ -17217,6 +17427,26 @@ export interface operations {
                 q?: string;
                 order?: "ID_ASC" | "CREATED_DESC";
                 outcome?: components["schemas"]["Outcome"];
+                /**
+                 * @description Comma-separated run sources. Match any selected value.
+                 */
+                sources?: string;
+                /**
+                 * @description Comma-separated run states. Match any selected value.
+                 */
+                states?: string;
+                /**
+                 * @description Comma-separated run outcomes. PENDING matches runs awaiting an outcome.
+                 */
+                outcomes?: string;
+                /**
+                 * @description Inclusive lower bound on run creation time, normalized to UTC.
+                 */
+                from?: string;
+                /**
+                 * @description Exclusive upper bound on run creation time, normalized to UTC.
+                 */
+                to?: string;
             };
             header?: never;
             path: {
@@ -19142,11 +19372,43 @@ export interface operations {
     listGenerations: {
         parameters: {
             query?: {
+                /**
+                 * @description Comma-separated public generation purposes.
+                 */
+                purpose?: string;
+                /**
+                 * @description Caller display name or identifier search.
+                 */
+                caller?: string;
+                /**
+                 * @description Exact employee identifier for the caller.
+                 */
+                actorId?: components["schemas"]["Id"];
+                /**
+                 * @description Inclusive timestamp.
+                 */
+                fromAt?: string;
+                /**
+                 * @description Exclusive timestamp.
+                 */
+                toAt?: string;
+                /**
+                 * @description Inclusive minimum known cost in USD.
+                 */
+                costMin?: string;
+                /**
+                 * @description Inclusive maximum known cost in USD.
+                 */
+                costMax?: string;
                 page?: number;
                 size?: number;
                 period?: components["schemas"]["GenerationUsagePeriod"];
                 q?: string;
                 status?: "RUNNING" | "SUCCEEDED" | "FAILED" | "REVIEWED" | "REJECTED" | "CANCELLED";
+                /**
+                 * @description Up to six comma-separated generation statuses.
+                 */
+                statuses?: string;
             };
             header?: never;
             path: {
@@ -19376,9 +19638,41 @@ export interface operations {
     getGenerationUsage: {
         parameters: {
             query?: {
+                /**
+                 * @description Comma-separated public generation purposes.
+                 */
+                purpose?: string;
+                /**
+                 * @description Caller display name or identifier search.
+                 */
+                caller?: string;
+                /**
+                 * @description Exact employee identifier for the caller.
+                 */
+                actorId?: components["schemas"]["Id"];
+                /**
+                 * @description Inclusive timestamp.
+                 */
+                fromAt?: string;
+                /**
+                 * @description Exclusive timestamp.
+                 */
+                toAt?: string;
+                /**
+                 * @description Inclusive minimum known cost in USD.
+                 */
+                costMin?: string;
+                /**
+                 * @description Inclusive maximum known cost in USD.
+                 */
+                costMax?: string;
                 period?: components["schemas"]["GenerationUsagePeriod"];
                 q?: string;
                 status?: "RUNNING" | "SUCCEEDED" | "FAILED" | "REVIEWED" | "REJECTED" | "CANCELLED";
+                /**
+                 * @description Up to six comma-separated generation statuses.
+                 */
+                statuses?: string;
             };
             header?: never;
             path: {
@@ -19959,6 +20253,30 @@ export interface operations {
     getWorkspaceAudit: {
         parameters: {
             query?: {
+                /**
+                 * @description Request a trend for the selected period and apply its time boundaries before pagination.
+                 */
+                period?: "ALL" | "12M" | "30D" | "7D" | "24H";
+                /**
+                 * @description Comma-separated actor UUIDs. Mutually exclusive with actorId.
+                 */
+                actorIds?: string;
+                /**
+                 * @description Comma-separated sources. Mutually exclusive with source.
+                 */
+                sources?: string;
+                /**
+                 * @description Comma-separated outcomes. Mutually exclusive with outcome.
+                 */
+                outcomes?: string;
+                /**
+                 * @description Inclusive timestamp.
+                 */
+                fromAt?: string;
+                /**
+                 * @description Exclusive timestamp.
+                 */
+                toAt?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -23346,6 +23664,30 @@ export interface operations {
     getSystemAudit: {
         parameters: {
             query?: {
+                /**
+                 * @description Request a trend for the selected period and apply its time boundaries before pagination.
+                 */
+                period?: "ALL" | "12M" | "30D" | "7D" | "24H";
+                /**
+                 * @description Comma-separated actor UUIDs. Mutually exclusive with actorId.
+                 */
+                actorIds?: string;
+                /**
+                 * @description Comma-separated sources. Mutually exclusive with source.
+                 */
+                sources?: string;
+                /**
+                 * @description Comma-separated outcomes. Mutually exclusive with outcome.
+                 */
+                outcomes?: string;
+                /**
+                 * @description Inclusive timestamp.
+                 */
+                fromAt?: string;
+                /**
+                 * @description Exclusive timestamp.
+                 */
+                toAt?: string;
                 page?: number;
                 size?: number;
                 q?: string;
@@ -23602,6 +23944,14 @@ export interface operations {
     listGlobalUsers: {
         parameters: {
             query?: {
+                /**
+                 * @description Comma-separated installation account roles.
+                 */
+                accountRole?: string;
+                /**
+                 * @description Comma-separated installation permission groups.
+                 */
+                permissions?: string;
                 /**
                  * @description Filter by disabled status. Omit to include both.
                  */
@@ -28429,12 +28779,123 @@ export interface operations {
             };
         };
     };
+    listRunReportArtifacts: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                q?: string;
+                caseExecutionId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["schemas"]["Id"];
+                runId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description Success
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunReportArtifactsEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description Error
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /**
+             * @description The retained report, bundle or AI payload has expired. This is a domain result and does not
+             * revoke the employee session.
+             */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     listRunReportCases: {
         parameters: {
             query?: {
                 page?: number;
                 size?: number;
                 q?: string;
+                /**
+                 * @description Match this exact case execution within the run.
+                 */
+                caseExecutionId?: components["schemas"]["Id"];
+                /**
+                 * @description Exact protected execution code or FAILED/ERROR fallback from a failure group. Restricts
+                 * both matching cases and the attempts returned for each case.
+                 */
+                failureCode?: string;
+                /**
+                 * @description Match the displayed case status, using the outcome when present and the execution state
+                 * otherwise.
+                 */
+                status?: components["schemas"]["ReportCaseStatus"];
                 outcome?: components["schemas"]["Outcome"];
             };
             header?: never;
@@ -28753,7 +29214,11 @@ export interface operations {
     listRunDiagnostics: {
         parameters: {
             query?: {
-                kind?: "FAILURE" | "RETRY_RECOVERY";
+                /**
+                 * @description ALL pages failure groups first, followed by retry recoveries, with a shared search and
+                 * total.
+                 */
+                kind?: "FAILURE" | "RETRY_RECOVERY" | "ALL";
                 page?: number;
                 size?: number;
                 q?: string;

@@ -1,3 +1,4 @@
+import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
 import { TableActionCell, RowActions, TableActionHeader } from "../../../components/TableActions";
 import { StatusTag } from "../../../components/StatusTag";
 import { IconButton } from "../../../components/Button";
@@ -94,7 +95,7 @@ function VersionDetailsDialog({
     return (
         <Dialog.Root>
             <Dialog.Trigger asChild>
-                <IconButton tone="secondary" aria-label={triggerLabel} title={tx("Details")}>
+                <IconButton tone="secondary" aria-label={triggerLabel} tooltip={tx("Details")}>
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
                         <use href={`${icons}#view`} />
                     </svg>
@@ -250,7 +251,7 @@ function RevokeVersionButton({
                     tone="danger"
                     disabled={busy || revoked}
                     aria-label={revokeLabel}
-                    title={revokeLabel}
+                    tooltip={revokeLabel}
                 >
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
                         <use href={`${icons}#revoke`} />
@@ -438,15 +439,16 @@ function IdentityForms({
     scope: AbortSignal;
     readOnly: boolean;
 }) {
+    const timeZone = useDisplayTimeZone();
     const { language } = useAppLocale();
     const credentialDateFormat = useMemo(
         () =>
             new Intl.DateTimeFormat(language, {
                 dateStyle: "medium",
                 timeStyle: "medium",
-                timeZone: "Asia/Shanghai",
+                timeZone,
             }),
-        [language],
+        [language, timeZone],
     );
     const tabPrefix = useId();
     const [tab, setTab] = useState<(typeof identityTabs)[number]["id"]>("adapters");

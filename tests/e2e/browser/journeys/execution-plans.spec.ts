@@ -271,6 +271,8 @@ test("plan lifecycle, scoped tokens and report history through actual GUI", asyn
         // selection when switching language, and after closing the report check the real cancel and archive.
         await page.getByRole("tab", { name: "Plan list", exact: true }).click();
         await triggerStatus.getByRole("link", { name: "Run report", exact: true }).click();
+        await expect(page.getByRole("region", { name: "Run report", exact: true })).toBeVisible();
+        await page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Reports" }).click();
         const search = page.getByRole("searchbox", { name: "Search run history", exact: true });
         const history = page.getByRole("table", { name: "Run history", exact: true });
         const run = history.getByRole("row").filter({

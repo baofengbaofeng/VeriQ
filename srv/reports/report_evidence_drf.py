@@ -7,18 +7,22 @@ from asgiref.sync import sync_to_async
 from django.db import connections, transaction
 from django.db.models import (
     BooleanField,
+    Case,
     Exists,
     F,
     Func,
     JSONField,
     OuterRef,
+    PositiveIntegerField,
     Q,
     QuerySet,
     Subquery,
     Value,
+    When,
 )
 from django.db.models.fields.json import KeyTextTransform
-from django.db.models.functions import JSONObject, Lower
+from django.db.models.expressions import BaseExpression
+from django.db.models.functions import Cast, JSONObject, Lower, Replace
 from django.http import HttpResponse
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -27,7 +31,7 @@ from srv.accounts.auth.authorization import Permission
 from srv.accounts.auth.oauth import OAuthVerifier
 from srv.config.settings import Settings
 from srv.core.problem import Problem
-from srv.execution.models import AttemptRow
+from srv.execution.models import AttemptEventRow, AttemptRow
 from srv.execution.native_run_access import authorized_run
 from srv.persistence.django_orm import lock_native_installation
 from srv.reports.artifact_orm import native_artifact_store
@@ -45,6 +49,7 @@ from srv.reports.services.attempt_evidence_orm import (
     attempt_display,
     attempt_history,
 )
+from srv.reports.services.run_report_orm import RunReport
 from srv.transport.native_control import (
     DjangoQueryArguments,
     EmployeeAuthentication,
@@ -52,9 +57,11 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page
+from srv.transport.pagination import Page, identifier_filter
 from srv.workspaces.models import WorkspaceRow
 from srv.workspaces.native_access import authorize_workspace, record_workspace_audit
+
+ArtifactUploads = QuerySet[AttemptUploadRow] | QuerySet[OfflineImportUploadRow]
 
 
 class _EvidenceRead(NativeAPIView):
@@ -103,7 +110,7 @@ class _Artifacts(_EvidenceRead):
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
         alias = native_state(request).alias
         offline = _offline_attempt(alias, workspace.business_id, attempt_id)
-        uploads: QuerySet[AttemptUploadRow] | QuerySet[OfflineImportUploadRow]
+        uploads: ArtifactUploads
         if offline is None:
             _require_online_attempt(alias, workspace.business_id, attempt_id)
             uploads = (
@@ -136,28 +143,9 @@ class _Artifacts(_EvidenceRead):
                     state="COMPLETE",
                 )
                 .annotate(kind_value=F("kind"))
-                .filter(
-                    Func(
-                        Value(offline.document, output_field=JSONField()),
-                        JSONObject(
-                            path=F("path"),
-                            sha256=F("sha256"),
-                            sizeBytes=F("size_bytes"),
-                            kind=F("kind"),
-                        ),
-                        Value("$.artifacts"),
-                        function="JSON_CONTAINS",
-                        output_field=BooleanField(),
-                    )
-                )
+                .filter(_in_offline_manifest(Value(offline.document, output_field=JSONField())))
             )
-        evidence = ArtifactRow.objects.using(alias).filter(
-            workspace_id=workspace.business_id,
-            sha256=OuterRef("sha256"),
-        )
-        uploads = uploads.filter(Exists(evidence)).annotate(
-            stored_expired=Subquery(evidence.values("has_expired_at")[:1])
-        )
+        uploads = _listed_artifacts(uploads, alias, workspace.business_id)
         if page.q:
             term = page.q.lower()
             uploads = uploads.alias(
@@ -170,6 +158,194 @@ class _Artifacts(_EvidenceRead):
                 | Q(folded_kind__contains=term)
             )
         return Response(_artifact_page(uploads, attempt_id, page))
+
+
+def _in_offline_manifest(document: BaseExpression) -> Func:
+    return Func(
+        document,
+        JSONObject(path=F("path"), sha256=F("sha256"), sizeBytes=F("size_bytes"), kind=F("kind")),
+        Value("$.artifacts"),
+        function="JSON_CONTAINS",
+        output_field=BooleanField(),
+    )
+
+
+def _listed_artifacts(uploads: ArtifactUploads, alias: str, workspace_id: str) -> ArtifactUploads:
+    evidence = ArtifactRow.objects.using(alias).filter(
+        workspace_id=workspace_id, sha256=OuterRef("sha256")
+    )
+    return uploads.filter(Exists(evidence)).annotate(
+        stored_expired=Subquery(evidence.values("has_expired_at")[:1])
+    )
+
+
+class _RunArtifacts(_EvidenceRead):
+    def get(self, request: Request, workspace_id: str, run_id: str) -> Response:
+        """List evidence metadata for this run or a single case, without reading raw bytes."""
+        args = DjangoQueryArguments(request.query_params)
+        page = Page.read(args)
+        case_id = identifier_filter(args, "caseExecutionId")
+        workspace, run = authorized_run(request, workspace_id, run_id)
+        report = RunReport(native_state(request).alias, workspace, run)
+        report.check_bounds()
+        if run.source == "OFFLINE_IMPORT":
+            uploads = _offline_run_uploads(report, case_id)
+            if uploads is None:
+                return Response(page.result([], 0))
+        else:
+            uploads = _online_run_uploads(report, case_id)
+        uploads = _listed_artifacts(uploads, report.alias, workspace_id)
+        if page.q:
+            term = page.q.lower()
+            uploads = uploads.filter(
+                Q(business_id__icontains=term)
+                | Q(case_value__icontains=term)
+                | Q(attempt_value__icontains=term)
+                | Q(kind_value__icontains=term)
+                | Q(sha256__icontains=term)
+            )
+        return Response(_run_artifact_page(uploads, page))
+
+
+def _online_run_uploads(report: RunReport, case_id: str | None) -> QuerySet[AttemptUploadRow]:
+    alias, workspace_id = report.alias, report.workspace.business_id
+    cases = report.cases if case_id is None else report.cases.filter(business_id=case_id)
+    jobs = report.jobs.filter(case_execution_id__in=cases.values("business_id"))
+    attempts = (
+        report.online_attempts(jobs)
+        .filter(business_id=OuterRef("attempt_id"))
+        .annotate(
+            case_value=Subquery(
+                jobs.filter(business_id=OuterRef("job_id")).values("case_execution_id")[:1]
+            ),
+            execution_start=Case(
+                When(has_activated_at=True, then=F("activated_at_value")), default=F("created_at")
+            ),
+        )
+    )
+    events = AttemptEventRow.objects.using(alias).filter(
+        workspace_id=workspace_id,
+        attempt_id=OuterRef("attempt_id"),
+        document__type="ARTIFACT_CREATED",
+        document__payload__artifactId=OuterRef("business_id"),
+    )
+    return (
+        AttemptUploadRow.objects.using(alias)
+        .filter(workspace_id=workspace_id, complete=True)
+        .filter(Exists(attempts))
+        .annotate(
+            attempt_value=F("attempt_id"),
+            case_value=Subquery(attempts.values("case_value")[:1]),
+            attempt_number=Subquery(attempts.values("attempt_no")[:1]),
+            attempt_order=Subquery(attempts.values("id")[:1]),
+            execution_start=Subquery(attempts.values("execution_start")[:1]),
+            kind_value=KeyTextTransform("kind", "metadata_json"),
+            evidence_sequence=Subquery(events.order_by("sequence").values("sequence")[:1]),
+        )
+        .order_by(
+            "execution_start", "attempt_order", F("evidence_sequence").asc(nulls_last=True), "id"
+        )
+    )
+
+
+def _offline_run_uploads(
+    report: RunReport, case_id: str | None
+) -> QuerySet[OfflineImportUploadRow] | None:
+    imported = report.imports.first()
+    if imported is None:
+        return None
+    cases = report.cases if case_id is None else report.cases.filter(business_id=case_id)
+    attempts = (
+        report.offline_attempts()
+        .filter(
+            import_id=imported.business_id,
+            case_execution_id__in=cases.values("business_id"),
+            local_attempt_id=OuterRef("local_attempt_id"),
+        )
+        .annotate(execution_start=KeyTextTransform.from_lookup("document__events__0__timestamp"))
+    )
+    document = Subquery(attempts.values("document")[:1])
+    # JSON_SEARCH treats its search string as a LIKE pattern. Escape every wildcard in the
+    # upload path before extracting the index from the exact manifest entry's JSON path.
+    path = Replace(
+        Replace(Replace(F("path"), Value("="), Value("==")), Value("_"), Value("=_")),
+        Value("%"),
+        Value("=%"),
+    )
+    match = Func(
+        document,
+        Value("one"),
+        path,
+        Value("="),
+        Value("$.artifacts[*].path"),
+        function="JSON_SEARCH",
+    )
+    index = Func(
+        Func(match, Value("]"), Value(1), function="SUBSTRING_INDEX"),
+        Value("["),
+        Value(-1),
+        function="SUBSTRING_INDEX",
+    )
+    return (
+        OfflineImportUploadRow.objects.using(report.alias)
+        .filter(
+            workspace_id=report.workspace.business_id,
+            bundle_id=imported.bundle_id,
+            local_run_id=imported.local_run_id,
+            state="COMPLETE",
+        )
+        .filter(Exists(attempts), _in_offline_manifest(document))
+        .annotate(
+            attempt_value=Subquery(attempts.values("business_id")[:1]),
+            case_value=Subquery(attempts.values("case_execution_id")[:1]),
+            attempt_number=Subquery(attempts.values("attempt_no")[:1]),
+            attempt_order=Subquery(attempts.values("id")[:1]),
+            execution_start=Subquery(attempts.values("execution_start")[:1]),
+            kind_value=F("kind"),
+            evidence_sequence=Cast(index, PositiveIntegerField()),
+        )
+        .order_by(
+            F("execution_start").asc(nulls_last=True),
+            "attempt_order",
+            F("evidence_sequence").asc(nulls_last=True),
+            "id",
+        )
+    )
+
+
+def _run_artifact_page(uploads: ArtifactUploads, page: Page) -> dict[str, Any]:
+    total = uploads.count()
+    offset = (page.page - 1) * page.size
+    rows = uploads.values(
+        "business_id",
+        "attempt_value",
+        "case_value",
+        "attempt_number",
+        "sha256",
+        "size_bytes",
+        "kind_value",
+        "has_expired_at",
+        "stored_expired",
+    )
+    return page.result(
+        [
+            {
+                "id": row["business_id"],
+                "attemptId": row["attempt_value"],
+                "caseExecutionId": row["case_value"],
+                "attemptNo": row["attempt_number"],
+                "sha256": row["sha256"],
+                "sizeBytes": row["size_bytes"],
+                "kind": row["kind_value"],
+                "sensitivity": "CREDENTIAL_RESTRICTED",
+                "state": (
+                    "EXPIRED" if row["has_expired_at"] or row["stored_expired"] else "AVAILABLE"
+                ),
+            }
+            for row in (rows[offset : offset + page.size] if offset < total else ())
+        ],
+        total,
+    )
 
 
 def _artifact_page(
@@ -353,5 +529,6 @@ def report_evidence_views(
         ("report-history", "GET"): _History.as_view(config=config),
         ("report-display", "GET"): _Display.as_view(config=config),
         ("report-artifacts", "GET"): _Artifacts.as_view(),
+        ("report-run-artifacts", "GET"): _RunArtifacts.as_view(),
         ("report-artifact", "GET"): _Download.as_view(config=config, verifier=verifier),
     }

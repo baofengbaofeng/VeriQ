@@ -193,7 +193,6 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
     const [apiKey, setKey] = useState("");
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [formOpen, setFormOpen] = useState(false);
-    const firstField = useRef<HTMLInputElement>(null);
     const testing = useRef<AbortController>();
 
     const options = useSelectedOptions(
@@ -308,7 +307,6 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                         editing && editingProvider ? `${t("editProvider")} · ${editingProvider.name}` : t("newProvider")
                     }
                     busy={busy}
-                    initialFocus={firstField}
                 >
                     <div className="vq-ai vq-ai-provider-dialog">
                         <form
@@ -342,7 +340,6 @@ export function WorkspaceAiProviders({ workspace }: { workspace: Workspace }) {
                                 <h4>{t("connection")}</h4>
                                 <Field label={t("name")} hint={t("providerNameHint")} required>
                                     <input
-                                        ref={firstField}
                                         required
                                         pattern={namePattern}
                                         value={form.name}

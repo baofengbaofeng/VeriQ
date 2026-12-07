@@ -38,7 +38,9 @@ test("global locale preserves unsent login fields and persists a supported prefe
     await page.getByRole("button", { name: "中文" }).click();
     await page.getByRole("menuitemradio", { name: "English" }).click();
     await page.getByRole("link", { name: "Forgot password?", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Reset your password", exact: true })).toBeFocused();
+    const reset = page.getByRole("heading", { name: "Reset your password", exact: true });
+    await expect(reset).toBeVisible();
+    await expect(reset).not.toBeFocused();
 });
 
 test("editor and AI locale events synchronize without replacing unsaved resource controls", async ({ page }) => {

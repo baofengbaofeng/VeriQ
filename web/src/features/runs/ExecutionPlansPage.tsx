@@ -1,3 +1,5 @@
+import { PageLoading } from "../../components/PageLoading";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { StatusTag } from "../../components/StatusTag";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { useAgentWindow } from "../agent/agent-window";
@@ -419,6 +421,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
         );
     return (
         <div className="vq-plan-workspace">
+            <PageLoading pending={plans.isPending || (!!requestedPlanId && requested.isPending)} initialOnly />
             <SettingsTabList
                 tabs={[
                     { id: "plans" as const, label: tx("Plan list") },
@@ -521,7 +524,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                         >
                             {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard scroll entry. */}
                             <TableViewport as="section" aria-label={tx("Plan list")} tabIndex={0}>
-                                <Table className="vq-plan-table vq-plan-list-table" aria-label={tx("Plan list")}>
+                                <Table className="vq-plan-table" aria-label={tx("Plan list")}>
                                     <colgroup>
                                         <col className="vq-plan-name-column" />
                                         <col className="vq-plan-policy-column" />
@@ -571,7 +574,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                                                 <IconButton
                                                                     tone="secondary"
                                                                     aria-label={tx("编辑 / Edit")}
-                                                                    title={tx("编辑 / Edit")}
+                                                                    tooltip={tx("编辑 / Edit")}
                                                                     disabled={busy}
                                                                     onClick={() => edit(p)}
                                                                 >
@@ -582,7 +585,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                                                 <IconButton
                                                                     tone="danger"
                                                                     aria-label={tx("归档 / Archive")}
-                                                                    title={tx("归档 / Archive")}
+                                                                    tooltip={tx("归档 / Archive")}
                                                                     disabled={busy}
                                                                     onClick={(event) =>
                                                                         void archive(p, event.currentTarget)
@@ -607,7 +610,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                                                             })
                                                                         }
                                                                         aria-label={tx("Discuss with Test Agent")}
-                                                                        title={tx("Discuss with Test Agent")}
+                                                                        tooltip={tx("Discuss with Test Agent")}
                                                                     >
                                                                         <svg
                                                                             aria-hidden="true"
@@ -626,7 +629,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                                                 <IconButton
                                                                     tone="secondary"
                                                                     aria-label={tx("Preview execution matrix")}
-                                                                    title={tx("Preview execution matrix")}
+                                                                    tooltip={tx("Preview execution matrix")}
                                                                     disabled={busy}
                                                                     onClick={() => setPreviewPlan(p)}
                                                                 >
@@ -636,7 +639,7 @@ function PlanWorkspace({ workspace, requestedPlanId }: { workspace: Workspace; r
                                                                 </IconButton>
                                                                 <IconButton
                                                                     aria-label={tx("触发 / Trigger")}
-                                                                    title={tx("触发 / Trigger")}
+                                                                    tooltip={tx("触发 / Trigger")}
                                                                     disabled={busy}
                                                                     onClick={(event) =>
                                                                         void trigger(p, event.currentTarget)
@@ -1000,6 +1003,7 @@ function ServiceAccounts({
     activate: (tab: "tokens") => void;
     prefix: string;
 }) {
+    const timeZone = useDisplayTimeZone();
     const { language } = useAppLocale();
     const base = `/workspaces/${workspace}/service-accounts`,
         cache = useQueryClient();
@@ -1071,14 +1075,14 @@ function ServiceAccounts({
             ),
         enabled: !!account,
     });
-    const formatDate = (value: string) => new Date(value).toLocaleString(language, { timeZone: "Asia/Shanghai" });
+    const formatDate = (value: string) => new Date(value).toLocaleString(language, { timeZone });
     // Search and download share the token metadata projection already displayed by the UI; the secret delivered
     // once at issuance never enters the table data.
     const tokenPurpose = ({ purpose }: S["ServiceTokenMetadata"]) => tx(`Token purpose: ${purpose}`);
     const tokenOperations = ({ purpose, operations }: S["ServiceTokenMetadata"]) =>
         operations
             .map((operation) => (purpose === "EXECUTION" ? tx(`Token scope: ${operation}`) : operation))
-            .join(", ") || "—";
+            .join(", ");
     const tokenStatus = ({ revoked, consumed }: S["ServiceTokenMetadata"]) =>
         [
             revoked && tx("Token state: revoked"),
@@ -1223,7 +1227,7 @@ function ServiceAccounts({
                                                     aria-label={tx(
                                                         executionOnly ? "Manage plan tokens" : "Manage service tokens",
                                                     )}
-                                                    title={tx(
+                                                    tooltip={tx(
                                                         executionOnly ? "Manage plan tokens" : "Manage service tokens",
                                                     )}
                                                     disabled={busy || (executionOnly && row.disabled)}
@@ -1538,7 +1542,7 @@ function ServiceAccounts({
                                     { label: tx("操作 / Operations"), value: tokenOperations },
                                     {
                                         label: tx("授权计划 / Allowed plans"),
-                                        value: ({ planIds }) => planIds.join(", ") || "—",
+                                        value: ({ planIds }) => planIds.join(", "),
                                     },
                                     { label: tx("Status"), value: tokenStatus },
                                 ]}
@@ -1583,7 +1587,7 @@ function ServiceAccounts({
                                                         </time>
                                                     </td>
                                                     <td>{tokenOperations(token)}</td>
-                                                    <td>{token.planIds.join(", ") || "—"}</td>
+                                                    <td>{token.planIds.join(", ")}</td>
                                                     <td>
                                                         <StatusTag
                                                             tone={
@@ -1602,7 +1606,7 @@ function ServiceAccounts({
                                                             <IconButton
                                                                 tone="danger"
                                                                 aria-label={tx("吊销 / Revoke")}
-                                                                title={tx("吊销 / Revoke")}
+                                                                tooltip={tx("吊销 / Revoke")}
                                                                 disabled={busy}
                                                                 onClick={(event) =>
                                                                     void revokeToken(token.id, event.currentTarget)

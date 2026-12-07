@@ -113,12 +113,7 @@ export function Select({
  */
 export function SelectItem({ value, children, disabled }: { value: string; children: ReactNode; disabled?: boolean }) {
     return (
-        <SelectPrimitive.Item
-            className="vq-select-item"
-            value={value}
-            disabled={disabled}
-            title={typeof children === "string" ? children : undefined}
-        >
+        <SelectPrimitive.Item className="vq-select-item" value={value} disabled={disabled}>
             <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
             <SelectPrimitive.ItemIndicator className="vq-dropdown-check" aria-hidden="true">
                 <svg width="16" height="16" aria-hidden="true">

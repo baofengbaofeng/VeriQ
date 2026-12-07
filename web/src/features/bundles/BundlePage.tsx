@@ -7,11 +7,13 @@ import { useCollectionPage, useSelectedOptions, CollectionControls } from "../..
  */
 
 import { tx, useAppLocale } from "../../i18n/locale";
+import { useDisplayTimestamp } from "../../i18n/display-time-zone";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 
 import { Auth } from "../accounts/auth-context";
 import { useOperationFeedback } from "../../components/operation-feedback";
+import { Spinner } from "../../components/Spinner";
 import { Panel } from "../../components/ui";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../workspaces/WorkspaceDirectory";
 import { useWorkspace } from "../workspaces/WorkspaceContext";
@@ -62,7 +64,7 @@ export function BundleWorkspaceView({
     canDownload: boolean;
     canEdit: boolean;
 }) {
-    useAppLocale();
+    const timestamp = useDisplayTimestamp();
     const feedback = useOperationFeedback();
     const resources = useMemo(() => new CloudResourceAdapter(workspaceId), [workspaceId]);
     const [kind, setKind] = useState<"CASE" | "SUITE" | "DRAFT">("CASE"),
@@ -393,7 +395,8 @@ export function BundleWorkspaceView({
                     {(bundles.data?.items ?? []).map((b) => (
                         <article key={b.id}>
                             <p>
-                                {b.id} · {b.validationStatus} · {b.createdAt}
+                                {b.id} · {b.validationStatus} ·{" "}
+                                <time dateTime={b.createdAt}>{timestamp(b.createdAt)}</time>
                             </p>
                             <button type="button" disabled={busy} onClick={() => void download(b.id)}>
                                 {tx("下载 / Download")}
@@ -416,7 +419,7 @@ export function BundleWorkspaceView({
                         bundles.error?.message}
                 </p>
             )}
-            {busy && <p role="status">{tx("处理中 / Working…")}</p>}
+            {busy && <Spinner label={tx("Operation in progress")} />}
         </section>
     );
 }

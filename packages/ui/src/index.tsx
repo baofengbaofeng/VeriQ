@@ -7,6 +7,8 @@ import { forwardRef, useRef, type ButtonHTMLAttributes, type ReactElement, type 
 import * as Dialog from "@radix-ui/react-dialog";
 import { cva } from "class-variance-authority";
 import { DialogActions, DialogDescription, DialogHeading, DialogSurface } from "./dialog-surface";
+import { Tooltip } from "./Tooltip";
+export { Tooltip };
 export { HelpIcon } from "./help-icon";
 export {
     DialogActions,
@@ -14,6 +16,7 @@ export {
     DialogDescription,
     DialogHeading,
     DialogSurface,
+    focusDialogOnOpen,
     type DialogSize,
 } from "./dialog-surface";
 const button = cva("vq-button", {
@@ -34,10 +37,13 @@ export const Button = forwardRef<
     HTMLButtonElement,
     ButtonHTMLAttributes<HTMLButtonElement> & {
         tone?: "primary" | "secondary" | "danger";
+        tooltip?: string | undefined;
     }
->(({ tone, className, type = "button", ...props }, ref) => (
-    <button ref={ref} type={type} className={button({ tone, className })} {...props} />
-));
+>(({ tone, className, type = "button", tooltip, title, ...props }, ref) => {
+    const element = <button ref={ref} type={type} className={button({ tone, className })} {...props} />;
+    const hint = tooltip ?? title;
+    return hint ? <Tooltip content={hint}>{element}</Tooltip> : element;
+});
 /**
  * The shared confirmation dialog preserves Radix's focus management and keyboard close semantics; callers may supply
  * button copy in the current language or supply a ref-forwarding button as the trigger,
@@ -81,7 +87,7 @@ export function ConfirmDialog({
                         tone="secondary"
                         className={triggerClassName}
                         aria-label={triggerIcon ? trigger : undefined}
-                        title={triggerTitle ?? (triggerIcon ? trigger : undefined)}
+                        tooltip={triggerTitle ?? (triggerIcon ? trigger : undefined)}
                     >
                         {triggerIcon ?? trigger}
                     </Button>

@@ -10,19 +10,39 @@ type StepWrite = Schemas["ManualStepWrite"];
 export type ManualOutcome = StepWrite["outcome"];
 export const manualOutcomes = ["PASSED", "FAILED", "BLOCKED"] as const satisfies readonly ManualOutcome[];
 export type ManualState = Execution["state"];
+export const manualStates = {
+    PENDING: ["Manual test pending", undefined],
+    IN_PROGRESS: ["Manual test in progress", "warning"],
+    PASSED: ["Manual test passed", "success"],
+    FAILED: ["Manual test failed", "danger"],
+    BLOCKED: ["Manual test blocked", "warning"],
+} as const satisfies Record<ManualState, readonly [string, string | undefined]>;
 export type ManualStep = NonNullable<Execution["steps"]>[number];
 export type ManualTest = Execution & { steps: ManualStep[] };
 export type ManualTestAssignment = Omit<Assignment, "requestId">;
+export type ManualFilters = {
+    assignees: { id: string; label: string }[];
+    states: ManualState[];
+    from: string;
+    to: string;
+};
 
-export const manualTestIdPattern = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-export const manualTestId = new RegExp(`^${manualTestIdPattern}$`);
+export const manualTestId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$(?![\s\S])/i;
 
 export function manualTestsApi(workspaceId: string) {
     const root = `/workspaces/${workspaceId}/manual-tests`;
     return {
-        list: (params: PageQuery, signal: AbortSignal) =>
+        list: ({ assignees, states, ...params }: PageQuery & ManualFilters, signal: AbortSignal) =>
             request<Schemas["ManualExecutionPageEnvelope"]["data"]>(
-                root + pageQueryString(params),
+                root +
+                    pageQueryString({
+                        ...params,
+                        assigneeIds: assignees
+                            .map(({ id }) => id)
+                            .sort()
+                            .join(","),
+                        states: [...states].sort().join(","),
+                    }),
                 "GET",
                 undefined,
                 signal,

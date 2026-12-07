@@ -1,3 +1,4 @@
+import { consoleFixture } from "../support/mock-console";
 import { origin as testOrigin } from "../support/editor-fixture";
 import {
     chooseLanguage,
@@ -56,14 +57,16 @@ test("reports show real Workspace history and clear scope on switch", async ({ p
         link.click();
         link.ownerDocument.querySelector<HTMLButtonElement>(".vq-sidebar-footer button.vq-user-trigger")?.focus();
     });
-    await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
+    await expect(
+        page.getByRole("navigation", { name: "Breadcrumb" }).getByText("Reports", { exact: true }),
+    ).toBeVisible();
     await expect(profileButton(page)).toBeFocused();
     await chooseLanguage(page, "en");
     await chooseWorkspace(page, (await a.json()).data.id);
     await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
     await chooseWorkspace(page, (await b.json()).data.id);
     await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
-    await expect(page.getByText("Select a run to inspect its report.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Select a run to inspect its report.", { exact: true })).toHaveCount(0);
 });
 
 /**
@@ -139,7 +142,9 @@ test("reports discover URL workspace on a later genuine page and retain manual c
     await expect(selector).toHaveAttribute("data-workspace-id", target.id);
     await chooseWorkspace(page, fallback.id);
     await chooseLanguage(page, "en");
-    await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
+    await expect(
+        page.getByRole("navigation", { name: "Breadcrumb" }).getByText("Reports", { exact: true }),
+    ).toBeVisible();
     await expect(selector).toHaveAttribute("data-workspace-id", fallback.id);
     // The same real list also covers first-screen visible targets and missing targets, and page navigation
     // creates a selection lifecycle; do not assume creation order is server order, as all targets and fallback
@@ -295,67 +300,15 @@ for (const initialResponse of ["stale report", "authentication error"]) {
     });
 }
 
-test("workspace audit reads on demand and requests the selected page", async ({ page }) => {
-    const headers = await reportSession(page);
-    const created = await page.request.post("/api/v1/workspaces", {
-        headers,
-        data: { key: `reports-${randomUUID()}`, name: "Audit pagination" },
-    });
-    expect(created.status()).toBe(201);
-    const workspace = (await created.json()).data.id;
-    const first = randomUUID(),
-        last = randomUUID();
-    const requests: (string | null)[] = [];
-    await page.route(`**/api/v1/workspaces/${workspace}/audit*`, async (route) => {
-        const after = new URL(route.request().url()).searchParams.get("page");
-        requests.push(after);
-        if (after === "3") {
-            await route.fulfill({
-                status: 403,
-                json: { code: "WORKSPACE_FORBIDDEN", message: "Workspace access revoked", requestId: randomUUID() },
-            });
-            return;
-        }
-        const id = after === "2" ? last : first;
-        await route.fulfill({
-            json: {
-                requestId: randomUUID(),
-                data: {
-                    items: [
-                        {
-                            id,
-                            actorId: null,
-                            targetId: id,
-                            action: after === "2" ? "service_account.disabled" : "service_account.created",
-                            createdAt: "2026-01-02T00:00:00Z",
-                        },
-                    ],
-                    page: Number(after),
-                    size: 25,
-                    total: 51,
-                    totalPages: 3,
-                },
-            },
-        });
+test("report history stays independent of the workspace audit feed", async ({ page }) => {
+    await consoleFixture(page);
+    const reads: string[] = [];
+    page.on("request", (request) => {
+        if (/\/api\/v1\/workspaces\/[^/]+\/audit(?:\?|$)/.test(request.url())) reads.push(request.url());
     });
     await page.goto("/reports");
-    await chooseWorkspace(page, workspace);
     await chooseLanguage(page, "en");
-    await chooseWorkspace(page, workspace);
-    await expect(workspacePicker(page)).toHaveAttribute("data-workspace-id", workspace);
-    await expect(page.getByText("No runs in this Workspace", { exact: true })).toBeVisible();
-    expect(requests).toEqual([]);
-    await page.getByText("Workspace audit", { exact: true }).click();
-    await expect(page.getByText(/service_account\.created/)).toBeVisible();
-    await page.getByRole("navigation", { name: "More audit entries" }).getByRole("button", { name: "Next" }).click();
-    await expect(page.getByText(/service_account\.disabled/)).toBeVisible();
-    await expect(page.getByText(/service_account\.created/)).toHaveCount(0);
-    await page.getByRole("navigation", { name: "More audit entries" }).getByRole("button", { name: "Next" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "Workspace access revoked" })).toBeVisible();
-    await expect(page.getByText(/service_account\.created/)).toHaveCount(0);
-    await expect(page.getByText(/service_account\.disabled/)).toHaveCount(0);
-    await expect(
-        page.getByRole("navigation", { name: "More audit entries" }).getByRole("button", { name: "Next" }),
-    ).toHaveCount(0);
-    expect(requests).toEqual(["1", "2", "3"]);
+    await expect(page.getByRole("table", { name: "Run history" })).toBeVisible();
+    await expect(page.getByText("Workspace audit", { exact: true })).toHaveCount(0);
+    expect(reads).toEqual([]);
 });

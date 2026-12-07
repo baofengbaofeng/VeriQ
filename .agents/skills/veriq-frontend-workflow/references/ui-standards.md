@@ -6,7 +6,7 @@
   to establish hierarchy. Pages and components inherit typography and set their interaction dimensions independently.
 - The minimum supported Web viewport is 1280 × 800 CSS pixels. Below 1280 pixels wide, retain the desktop layout and
   scroll the page horizontally. Check wide tables inside supported viewports with long content or constrained table
-  containers. Keep table text on one line and provide keyboard access to truncated values.
+  containers. Scroll within the table when its columns exceed the container width.
 - Arrange the title, page actions, filter area, and table within the existing page shell. Keep table headers and
   column alignment when filtering or changing pages. Indicate hierarchy through breadcrumbs and the current
   navigation state, and clarify the scope of primary actions and row actions. [Component index][components]
@@ -21,6 +21,9 @@
   Electron shared views, read-only details, editing or preview tables in dialogs and drawers, and data tables
   actually rendered in messages. Use shared typography and preserve themes and control styles.
   [TailAdmin React example][Data Table 3] · [Shared table][DataTable]
+- Center the heading and values of row-number and explicit sequence columns horizontally. Vertically center all header
+  and data cells. Leave missing values blank and show meaningful values such as zero. Long values stay on one line and
+  expand their columns. Use the table viewport for horizontal scrolling.
 - Toolbars use Basic Table 5's grouping. On the left, place only the page size; on the right, place the
   always-visible standalone search box, filter, see all, and download, in that order. The download icon and text are
   vertically centered within the button. Collect business filters in the filter entry, preserving query semantics and
@@ -40,10 +43,11 @@
   every nonempty multiselect category. The submenu shows the selected options with checkmarks.
 - Pagination, search, filtering, and sorting for all lists, selectors, and temporary previews are performed by a
   trusted backend; the frontend only submits conditions and renders the current page. HTTP, IPC, and temporary
-  queries use `page` and `size` uniformly, with defaults `1` and `25` and a maximum `size` of `100`. Do not fetch
+  queries use `page` and `size` uniformly, with API defaults `1` and `25` and a maximum `size` of `100`. The
+  shared table initially requests 10 rows. Do not fetch
   everything and query locally.
 - Data Table 3's footer shows the backend-returned current record range and actual total match count on the left, and
-  previous page, page numbers, and next page on the right. Support specifying a page directly; return to the first
+  first page, previous page, page numbers, next page, and last page on the right. Support specifying a page directly; return to the first
   page after changing page size, search, or filters. In narrow containers, the toolbar and footer may wrap, and the
   table body scrolls horizontally on its own. Pagination uses body font size; page-number button height grows
   naturally from line height and vertical padding. Focus retains the resting appearance.
@@ -56,6 +60,15 @@
 - When a table has no records or filters match nothing, keep the `thead`, column header semantics, toolbar, and
   footer. In one row of `tbody`, use a single cell spanning all visible columns to display the corresponding empty
   state centered. Loading and read failures follow the prompt of the page they are on.
+
+## Initial Page Loading
+
+- Use VQ-C020 for initial page reads in the Web console. Center the loading indicator horizontally and vertically in
+  the main content area below the breadcrumb. Adopt TailAdmin Blank’s themed surface, border, and 16px radius.
+  Provide a localized accessible status and honor reduced motion. Report pages omit visible loading text.
+  Keep subsequent filters, pagination, and partial reads within their own regions.
+- Use VQ-C021 for generic operation progress. Center Spinner 1 within the waiting region on both axes, expose a
+  localized status to assistive technology, and stop rotation under reduced motion. Keep specific instructions visible.
 
 ## Operations, States, and Authorization
 
@@ -96,6 +109,11 @@
 
 ## Fields, Keyboard, and Localization
 
+- Display hover and keyboard-focus hints with the shared `Tooltip`, using TailAdmin's Default Tooltip treatment.
+  Use a dark rounded surface, white 12px text and a matching arrow in either theme. Use an accessible name for
+  icon-only controls, and reserve native `title` for elements such as iframes where it supplies an accessible name.
+  [TailAdmin Default Tooltip](https://react-demo.tailadmin.com/tooltips)
+
 - Form fields are arranged in the order label, control, hint. Show a red `*` to the left of the label text according
   to the business or control's required rule; required fields with default values or preselected options are marked
   the same way. Optional fields and optional filter controls omit the asterisk. Required controls retain required
@@ -114,11 +132,17 @@
   stay compact. Shared dropdowns use the TailAdmin default background and mark the selected item with a checkmark.
   Use a subtle background color change on mouse hover.
 - Web and desktop controls keep their resting border, background, text, and shadow when focus changes. Mouse hover,
-  active selections, and validation have their own styles. The Web account trigger uses the sidebar surface at rest
-  and the current theme's neutral hover color while hovered or open, including when the pointer enters the menu.
-  The light theme uses white at rest and light gray for hover and open.
+  active selections, and validation have their own styles. The Web sidebar account and question-mark help controls
+  share one padded row, with equal space to the side edges and space above and below. The row uses the current
+  theme's neutral hover color while hovered or open, including when the pointer enters the menu.
+  In the expanded sidebar the menu matches the row width.
+  Theme, language, and time zone share the same submenu pattern. The time-zone submenu keeps a search field above
+  its scrollable options.
   [Web styles][web-styles] · [Desktop styles][desktop-styles]
 - Tabs use the Line Variant. Horizontal tabs mark the active tab with a brand-color underline.
+- Opening a page leaves focus where the user put it. Dialogs, drawers, and operation feedback anchor keyboard
+  navigation on the named container when opened. Tab moves to the first available control. Keep focus on a
+  surviving control as feedback updates and retain explicit navigation, validation, and close-time focus handling.
 - Provide accessible names for icon buttons, and use the keyboard to complete activation, selection, closing, and
   focus return. Escape in nested floating layers closes the topmost layer first. After closing, focus returns to an
   operable entry still on the page. When the entry has been removed, use an appropriate focus target of the current
@@ -153,3 +177,11 @@
 [Electron copy]: ../../../../desktop/src/renderer/app/App.tsx
 [Electron window]: ../../../../desktop/src/main/index.ts
 [Public contracts]: ../../../../docs/公共契约.md
+
+## Analytics charts
+
+Reuse `AnalyticsChart` for audit, quality and model call trends. Its 250px plot reserves space during loading,
+errors and empty results. Keep the chart name accessible and use the visible header for a summary such as the matching count. Use bright series colors with 1.5px lines. Use the theme’s normal text color for loading and empty labels and omit their final period. A single bucket has a visible marker. Period buttons use a light-gray track with a white
+selected button, or the corresponding dark surfaces. A period change applies to every view of the same result set
+and returns a linked table to its first page. Check the visible records and matching total with data on both sides
+of a time boundary. [TailAdmin Analytics](https://react-demo.tailadmin.com/analytics)

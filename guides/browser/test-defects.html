@@ -18,8 +18,15 @@
             <dl>
                 <dt>Search and filters</dt>
                 <dd>
-                    Search defect titles or external issue Keys. You can combine the search with status and registration
-                    dates in UTC. <strong>All</strong> resets the search and filters.
+                    Search defect titles or external issue Keys. In <strong>Filter</strong>, select one or more statuses
+                    and source execution types on their own rows and set UTC dates on the date row. Choose
+                    <strong>Apply filters</strong> to use those selections. <strong>All</strong> resets the search and
+                    filters.
+                </dd>
+                <dt>Defect attachments</dt>
+                <dd>
+                    Attach up to ten files, each up to 10 MiB. Check the filenames shown below the file picker before
+                    registering the defect. Workspace viewers can download saved files from the details.
                 </dd>
                 <dt>Defect title, Defect description, and External issue Key</dt>
                 <dd>
@@ -61,7 +68,10 @@
             <h2>Result and evidence</h2>
             <p>
                 The defect retains links to the original execution and the verification execution. When available and
-                authorized, the details drawer also offers system logs or analysis with Test Agent.
+                authorized, the <strong>Context</strong> ribbon marks repair evidence. The details drawer also offers
+                system logs or analysis with Test Agent. The analysis action creates a private conversation with an
+                editable prompt and the defect attachments. Files supported by the selected model are read when you send
+                the draft.
             </p>
         </article>
         <article lang="zh-CN">
@@ -71,10 +81,16 @@
             <dl>
                 <dt>搜索与筛选</dt>
                 <dd>
-                    可搜索缺陷标题或外部工单 Key，并组合使用状态和登记日期（UTC）。选择「查看全部」可重置搜索和筛选。
+                    可搜索缺陷标题或外部工单 Key。在「筛选」中分行多选状态和原始执行类型，按需填写 UTC
+                    登记日期，再选择「应用筛选」。选择「查看全部」可重置搜索和筛选。
                 </dd>
                 <dt>缺陷标题、缺陷描述与外部工单 Key</dt>
                 <dd>写清实际现象和预期行为。外部工单 Key 可选，用于关联其他系统中的工单。</dd>
+                <dt>缺陷附件</dt>
+                <dd>
+                    最多可添加 10 个文件，每个不超过 10 MiB。登记前，在文件选择框下核对已选文件。<!--
+                    -->具有工作区查看权限的成员可在详情下载已保存的附件。
+                </dd>
                 <dt>原始执行类型与原始执行 ID</dt>
                 <dd>按标题或 ID 查找失败或受阻的手工测试执行，或已发布用例的失败执行。切换类型会清空已选执行。</dd>
                 <dt>状态与复测执行 ID</dt>
@@ -98,8 +114,9 @@
             </ol>
             <h2>操作结果与证据</h2>
             <p>
-                缺陷保留原始执行和复测执行的关联。满足证据条件且有权限时，还可在详情抽屉查看系统日志或通过测试 Agent
-                分析缺陷。
+                缺陷保留原始执行和复测执行的关联。详情右推窗中标有 Context
+                的区域提供修复证据。有权限时还可查看系统日志或通过测试 Agent
+                分析缺陷。分析操作新建私有会话，带入可编辑的提示词和缺陷附件。主动发送草稿时才读取所选模型支持的附件。
             </p>
         </article>
     </body>

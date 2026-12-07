@@ -4,6 +4,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from srv.migrations.assertion_resource_kind import ASSERTION_KIND_NAME, ASSERTION_KIND_PENDING
+from srv.migrations.defect_attachments import (
+    DEFECT_ATTACHMENTS_NAME,
+    DEFECT_ATTACHMENTS_PENDING,
+    DEFECT_ATTACHMENTS_SIGNATURES,
+)
 
 from srv.migrations.evidence_connections import (
     EVIDENCE_CONNECTIONS_NAME,
@@ -47,6 +52,9 @@ ADDITIONS = (
     ),
     SchemaAddition(ASSERTION_KIND_NAME, ASSERTION_KIND_PENDING, {}),
     SchemaAddition(RUN_LOG_POLLS_NAME, RUN_LOG_POLLS_PENDING, RUN_LOG_POLLS_SIGNATURES),
+    SchemaAddition(
+        DEFECT_ATTACHMENTS_NAME, DEFECT_ATTACHMENTS_PENDING, DEFECT_ATTACHMENTS_SIGNATURES
+    ),
 )
 ADDITIONAL_TABLES = {
     name: digest for addition in ADDITIONS for name, digest in addition.tables.items()

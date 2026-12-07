@@ -1,3 +1,4 @@
+import { Tooltip } from "../../../components/Tooltip";
 /**
  * Background tasks are read independently per employee, workspace, and session; switching sessions cancels polling
  * and write receipts, and stopping a follow-up affects only the corresponding task.
@@ -239,27 +240,28 @@ export function BackgroundTasks({
             className="vq-workspace-combobox vq-agent-task-picker"
             data-vq-combobox-open={tasks.open || undefined}
         >
-            <button
-                ref={trigger}
-                type="button"
-                className="vq-workspace-icon"
-                title={tx("Background tasks")}
-                aria-label={tx("Background tasks")}
-                aria-haspopup="dialog"
-                aria-expanded={tasks.open}
-                aria-controls={tasks.open ? listId : undefined}
-                onClick={() => (tasks.open ? tasks.close() : tasks.setOpen(true))}
-            >
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                    <path
-                        d="m3 6 1.5 1.5L7 5M10 6h11M3 12l1.5 1.5L7 11M10 12h11M3 18l1.5 1.5L7 17M10 18h11"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                    />
-                </svg>
-            </button>
+            <Tooltip content={tx("Background tasks")}>
+                <button
+                    ref={trigger}
+                    type="button"
+                    className="vq-workspace-icon"
+                    aria-label={tx("Background tasks")}
+                    aria-haspopup="dialog"
+                    aria-expanded={tasks.open}
+                    aria-controls={tasks.open ? listId : undefined}
+                    onClick={() => (tasks.open ? tasks.close() : tasks.setOpen(true))}
+                >
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                        <path
+                            d="m3 6 1.5 1.5L7 5M10 6h11M3 12l1.5 1.5L7 11M10 12h11M3 18l1.5 1.5L7 17M10 18h11"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
+                    </svg>
+                </button>
+            </Tooltip>
             {tasks.open && (
                 <section
                     id={listId}

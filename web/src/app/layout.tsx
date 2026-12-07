@@ -1,5 +1,6 @@
 import { resourcePageAt } from "../features/resources/resource-routes";
 import { aiGenerationAnalysisPath, aiHistoryPath } from "../features/ai/ai-routes";
+import { reportDiagnosticTarget, reportOverviewSearch } from "../features/reports/report-location";
 /**
  * App shell: after sign-in the left column is a full-height sidebar, and the right column's sticky header groups
  * workspace, theme, notifications, and account actions while the content area scrolls independently. Guests have no
@@ -10,7 +11,8 @@ import { aiGenerationAnalysisPath, aiHistoryPath } from "../features/ai/ai-route
 import { useContext, useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, matchPath, NavLink, useLocation, useNavigate } from "react-router-dom";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Avatar } from "../components";
+import { Avatar, Input } from "../components";
+import { Tooltip } from "../components/Tooltip";
 import { SheetLayoutProvider } from "../components/sheet-layout";
 import { Auth } from "../features/accounts/auth-context";
 import { tx, useAppLocale } from "../i18n/locale";
@@ -22,8 +24,10 @@ import { catalogDetailRoute, catalogListPath } from "../features/resources/catal
 import { datasetDetailRoute, datasetListPath } from "../features/resources/datasets/dataset-routes";
 import { ThemeToggle, useThemePreference } from "./theme-toggle";
 import { PageGuide } from "./guides/PageGuide";
+import { DisplayTimeZone, localTimeZone, readDisplayTimeZone, saveDisplayTimeZone } from "../i18n/display-time-zone";
 
 import adminIcons from "../styles/admin-icons.svg?no-inline";
+import { PageLoadingArea } from "../components/PageLoading";
 import logoLight from "../../../assets/branding/verifyquality-logo-light.svg";
 import logoDark from "../../../assets/branding/verifyquality-logo-dark.svg";
 import logoIcon from "../../../assets/branding/veriq-logo.svg";
@@ -127,9 +131,17 @@ const breadcrumbRoutes = new Map<string, readonly BreadcrumbItem[]>([
  * Independent loading and failure pages explicitly override the current item, and the home redirect shows only one home
  * item.
  */
-export function PageBreadcrumb({ currentLabel, guideRoute }: { currentLabel?: string; guideRoute?: string }) {
+export function PageBreadcrumb({
+    currentLabel,
+    guideRoute,
+    showGuide = !currentLabel || !!guideRoute,
+}: {
+    currentLabel?: string;
+    guideRoute?: string;
+    showGuide?: boolean;
+}) {
     useAppLocale();
-    const { pathname, state } = useLocation();
+    const { pathname, search, state } = useLocation();
     const path = pathname.toLowerCase().replace(/\/+$/, "") || "/";
     const resourceDetail = resourcePageAt(path);
     const datasetTrail: BreadcrumbItem[] | undefined = matchPath(datasetDetailRoute, path)
@@ -147,9 +159,24 @@ export function PageBreadcrumb({ currentLabel, guideRoute }: { currentLabel?: st
                   { label: resourceDetail.detail },
               ]
             : undefined;
+    const reportParams = new URLSearchParams(search);
+    const diagnostic = reportDiagnosticTarget(reportParams);
+    const reportTrail =
+        path === "/reports" && reportParams.has("workspaceId") && reportParams.has("runId")
+            ? [
+                  { label: execution.label },
+                  { label: "Reports", to: "/reports" },
+                  ...(diagnostic
+                      ? [
+                            { label: "Run report", to: `/reports?${reportOverviewSearch(reportParams)}` },
+                            { label: "Diagnostic execution attempts" },
+                        ]
+                      : [{ label: "Run report" }]),
+              ]
+            : undefined;
     const items = currentLabel
         ? [{ label: currentLabel }]
-        : (datasetTrail ?? breadcrumbRoutes.get(path) ?? [{ label: "Page not found" }]);
+        : (reportTrail ?? datasetTrail ?? breadcrumbRoutes.get(path) ?? [{ label: "Page not found" }]);
     const trail: BreadcrumbItem[] =
         path === "/" && !currentLabel ? [{ label: "Home" }] : [{ label: "Home", to: "/" }, ...items];
     const breadcrumb = (
@@ -182,7 +209,7 @@ export function PageBreadcrumb({ currentLabel, guideRoute }: { currentLabel?: st
             </ol>
         </nav>
     );
-    if (currentLabel && !guideRoute) return breadcrumb;
+    if (!showGuide) return breadcrumb;
     return (
         <div className="vq-breadcrumb-row">
             {breadcrumb}
@@ -232,7 +259,9 @@ function revealCurrentGroup(groups: MenuGroup[], pathname: string) {
 /*
  * The sidebar keeps independent group expansion and reveals the active route's group on navigation.
  */
-function Sidebar({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => void }) {
+type TimeZonePreference = { timeZone: string; setTimeZone: (value: string) => void };
+
+function Sidebar({ collapsed, onLogout, ...zone }: { collapsed: boolean; onLogout: () => void } & TimeZonePreference) {
     useAppLocale();
     const { user } = useContext(Auth);
     const location = useLocation();
@@ -272,18 +301,44 @@ function Sidebar({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => 
                 {renderGroup(aiNavigation)}
                 {user?.systemAdmin && renderGroup(administration)}
             </nav>
-            <UserMenu collapsed={collapsed} onLogout={onLogout} />
+            <div className="vq-sidebar-footer">
+                <UserMenu collapsed={collapsed} onLogout={onLogout} {...zone} />
+            </div>
         </aside>
     );
 }
-/**
- * The language submenu reuses the current page's translation instance and closes naturally via the root menu after a
- * selection; pressing Escape only goes back one level, leaving keyboard focus on the language entry.
- */
-function LanguageMenu() {
-    const { language, setLanguage } = useAppLocale();
+const timeZoneChoices = [...new Set(["UTC", localTimeZone, ...Intl.supportedValuesOf("timeZone")])].map(
+    (zone) => [zone, zone] as const,
+);
+
+function preferenceSearch(text: string) {
+    return text
+        .toLowerCase()
+        .replace(/[/_\s]+/gu, " ")
+        .trim();
+}
+
+function AccountPreferenceMenu<Value extends string>({
+    icon,
+    label,
+    value,
+    choices,
+    onChange,
+    searchable = false,
+}: {
+    icon: string;
+    label: string;
+    value: Value;
+    choices: readonly (readonly [Value, string])[];
+    onChange: (value: Value) => void;
+    searchable?: boolean;
+}) {
     const [open, setOpen] = useState(false);
+    const [search, setSearch] = useState("");
     const trigger = useRef<HTMLDivElement>(null);
+    const content = useRef<HTMLDivElement>(null);
+    const searchInput = useRef<HTMLInputElement>(null);
+    const focusSearch = useRef(false);
     const [breakpoint] = useState(() => window.matchMedia("(max-width: 520px)"));
     const [inline, setInline] = useState(breakpoint.matches);
     useLayoutEffect(() => {
@@ -291,33 +346,89 @@ function LanguageMenu() {
         breakpoint.addEventListener("change", resize);
         return () => breakpoint.removeEventListener("change", resize);
     }, [breakpoint]);
-    const choices = (
+
+    function changeOpen(next: boolean) {
+        setOpen(next);
+        if (!next) {
+            focusSearch.current = false;
+            setSearch("");
+        }
+    }
+
+    const term = preferenceSearch(search);
+    const shown = open ? choices.filter(([, text]) => preferenceSearch(text).includes(term)) : [];
+    const menu = (
         <DropdownMenu.SubContent
-            className="vq-menu vq-language-menu"
+            ref={content}
+            className="vq-menu vq-preference-menu"
+            data-searchable={searchable || undefined}
             sideOffset={3}
             alignOffset={-2}
             collisionPadding={8}
+            onFocus={() => {
+                if (!focusSearch.current) return;
+                focusSearch.current = false;
+                // Radix gives its first radio item focus while opening a submenu by keyboard.
+                requestAnimationFrame(() => searchInput.current?.focus({ preventScroll: true }));
+            }}
             onEscapeKeyDown={(event) => {
                 event.preventDefault();
-                setOpen(false);
+                changeOpen(false);
                 trigger.current?.focus();
             }}
         >
-            <DropdownMenu.RadioGroup value={language} onValueChange={setLanguage}>
-                {(["en", "zh"] as const).map((value) => (
-                    <DropdownMenu.RadioItem key={value} value={value} className="vq-menu-item">
-                        <Icon name={`locale-${value}`} />
-                        {value === "en" ? "English" : "中文"}
+            {searchable && (
+                <Input
+                    ref={searchInput}
+                    className="vq-preference-search"
+                    type="search"
+                    aria-label={tx("Search time zones")}
+                    placeholder={tx("Search time zones")}
+                    value={search}
+                    onChange={(event) => setSearch(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                        if (event.key === "Escape") return;
+                        event.stopPropagation();
+                        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                            event.preventDefault();
+                            const options = content.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]');
+                            if (options?.length) options[event.key === "ArrowDown" ? 0 : options.length - 1]?.focus();
+                        }
+                    }}
+                />
+            )}
+            <DropdownMenu.RadioGroup
+                className="vq-preference-options"
+                value={value}
+                onValueChange={(selected) => {
+                    const choice = shown.find(([id]) => id === selected);
+                    if (choice) onChange(choice[0]);
+                }}
+            >
+                {shown.map(([id, text]) => (
+                    <DropdownMenu.RadioItem key={id} value={id} className="vq-menu-item">
+                        {text}
+                        <DropdownMenu.ItemIndicator className="vq-preference-indicator">
+                            <Icon name="check" />
+                        </DropdownMenu.ItemIndicator>
                     </DropdownMenu.RadioItem>
                 ))}
+                {!shown.length && (
+                    <div className="vq-preference-empty" role="status">
+                        {tx("No matching time zones")}
+                    </div>
+                )}
             </DropdownMenu.RadioGroup>
         </DropdownMenu.SubContent>
     );
     return (
-        <DropdownMenu.Sub open={open} onOpenChange={setOpen}>
+        <DropdownMenu.Sub open={open} onOpenChange={changeOpen}>
             <DropdownMenu.SubTrigger
                 className="vq-menu-item"
                 ref={trigger}
+                onKeyDown={(event) => {
+                    if (searchable && ["ArrowRight", "Enter", " "].includes(event.key)) focusSearch.current = true;
+                }}
                 onPointerMove={(event) => {
                     if (inline) event.preventDefault();
                 }}
@@ -325,17 +436,16 @@ function LanguageMenu() {
                     if (inline && open) event.preventDefault();
                 }}
             >
-                <Icon name="globe" />
-                {tx("Language")}
-                <span className="vq-locale-badge">
-                    {language.toUpperCase()}
-                    <Icon name={`locale-${language}`} />
+                <Icon name={icon} />
+                {label}
+                <span className="vq-preference-indicator">
+                    <Icon name="chevron-right" />
                 </span>
             </DropdownMenu.SubTrigger>
             {inline ? (
-                open && <div className="vq-language-inline">{choices}</div>
+                open && <div className="vq-preference-inline">{menu}</div>
             ) : (
-                <DropdownMenu.Portal>{choices}</DropdownMenu.Portal>
+                <DropdownMenu.Portal>{menu}</DropdownMenu.Portal>
             )}
         </DropdownMenu.Sub>
     );
@@ -344,118 +454,147 @@ function LanguageMenu() {
 /**
  * The sidebar account menu hands off focus to the selected route.
  */
-function UserMenu({ collapsed, onLogout }: { collapsed: boolean; onLogout: () => void }) {
-    useAppLocale();
+function UserMenu({
+    collapsed,
+    onLogout,
+    timeZone,
+    setTimeZone,
+}: { collapsed: boolean; onLogout: () => void } & TimeZonePreference) {
+    const { language, setLanguage } = useAppLocale();
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
     const unreadDescription = useId();
     const { user } = useContext(Auth);
     const { snapshot } = useInbox();
-    const { dark, toggle } = useThemePreference();
+    const { dark, changeTheme } = useThemePreference();
     const navigate = useNavigate();
     const { pathname } = useLocation();
     const leaving = useRef(false);
     const unreadCount = snapshot?.unreadCount ?? 0;
     if (!user) return null;
     return (
-        <div className="vq-sidebar-footer">
-            {unreadCount > 0 && (
-                <span id={unreadDescription} className="vq-visually-hidden" role="status">
-                    {tx("Unread notifications: {{count}}", { count: unreadCount })}
-                </span>
-            )}
-            <DropdownMenu.Root
-                open={open}
-                onOpenChange={(next) => {
-                    // Only reopening the menu resets a later navigation intent.
-                    if (next) leaving.current = false;
-                    setOpen(next);
-                }}
-                modal={false}
-            >
-                <DropdownMenu.Trigger
-                    ref={trigger}
-                    className="vq-user-trigger"
-                    aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
+        <div className="vq-sidebar-account-row">
+            <div className="vq-sidebar-account">
+                {unreadCount > 0 && (
+                    <span id={unreadDescription} className="vq-visually-hidden" role="status">
+                        {tx("Unread notifications: {{count}}", { count: unreadCount })}
+                    </span>
+                )}
+                <DropdownMenu.Root
+                    open={open}
+                    onOpenChange={(next) => {
+                        // Only reopening the menu resets a later navigation intent.
+                        if (next) leaving.current = false;
+                        setOpen(next);
+                    }}
+                    modal={false}
                 >
-                    <Avatar name={user.displayName} size={collapsed ? 16 : 32} />
-                    <span className="vq-user-name">{user.displayName}</span>
-                    {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                    <DropdownMenu.Content
-                        className="vq-menu vq-profile-menu"
-                        data-collapsed={collapsed || undefined}
-                        side="top"
-                        sideOffset={10}
-                        collisionPadding={8}
-                        onKeyDown={(event) => {
-                            // After the submenu closes, the handoff listened for at the root layer may span the next
-                            // keypress; only re-take an unhandled exit key that originates from the current menu.
-                            if (
-                                !event.defaultPrevented &&
-                                event.key === "Escape" &&
-                                event.target instanceof Element &&
-                                event.target.closest('[role="menu"]') === event.currentTarget
-                            ) {
-                                event.preventDefault();
-                                setOpen(false);
-                            }
-                        }}
-                        align={collapsed ? "start" : "center"}
-                        onCloseAutoFocus={(event) => {
-                            // An old unmount must not take focus from a reopened menu.
-                            if (
-                                leaving.current ||
-                                !trigger.current?.isConnected ||
-                                trigger.current.getAttribute("aria-expanded") === "true"
-                            )
-                                event.preventDefault();
-                        }}
-                    >
-                        <DropdownMenu.Label className="vq-menu-identity">
-                            <strong>{user.displayName}</strong>
-                            <span>{user.email}</span>
-                        </DropdownMenu.Label>
-                        <DropdownMenu.Separator className="vq-menu-separator" />
-                        <DropdownMenu.Item
-                            className="vq-menu-item"
-                            onSelect={() => {
-                                leaving.current = pathname !== "/account";
-                                void navigate("/account");
-                            }}
-                        >
-                            <Icon name="settings" />
-                            {tx("Account settings")}
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                            className="vq-menu-item vq-menu-notifications"
+                    <Tooltip content={open ? undefined : user.displayName} disableHoverableContent>
+                        <DropdownMenu.Trigger
+                            ref={trigger}
+                            className="vq-user-trigger"
                             aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
-                            onSelect={() => {
-                                leaving.current = pathname !== "/notifications";
-                                void navigate("/notifications");
+                        >
+                            <Avatar name={user.displayName} size={collapsed ? 16 : 32} showTitle={false} />
+                            <span className="vq-user-name">{user.displayName}</span>
+                            {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
+                        </DropdownMenu.Trigger>
+                    </Tooltip>
+                    <DropdownMenu.Portal>
+                        <DropdownMenu.Content
+                            className="vq-menu vq-profile-menu"
+                            data-collapsed={collapsed || undefined}
+                            side="top"
+                            sideOffset={10}
+                            collisionPadding={8}
+                            onKeyDown={(event) => {
+                                // Handle Escape here only after focus returns from a submenu.
+                                if (
+                                    !event.defaultPrevented &&
+                                    event.key === "Escape" &&
+                                    event.target instanceof Element &&
+                                    event.target.closest('[role="menu"]') === event.currentTarget
+                                ) {
+                                    event.preventDefault();
+                                    setOpen(false);
+                                }
+                            }}
+                            align="start"
+                            onCloseAutoFocus={(event) => {
+                                // An old unmount must not take focus from a reopened menu.
+                                if (
+                                    leaving.current ||
+                                    !trigger.current?.isConnected ||
+                                    trigger.current.getAttribute("aria-expanded") === "true"
+                                )
+                                    event.preventDefault();
                             }}
                         >
-                            <Icon name="bell" />
-                            {tx("Notifications")}
-                            {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
-                        </DropdownMenu.Item>
-                        <DropdownMenu.CheckboxItem className="vq-menu-item" checked={dark} onCheckedChange={toggle}>
-                            <Icon name={dark ? "sun" : "moon"} />
-                            {tx("Dark mode")}
-                            <DropdownMenu.ItemIndicator className="vq-menu-theme-indicator">
-                                <Icon name="check" />
-                            </DropdownMenu.ItemIndicator>
-                        </DropdownMenu.CheckboxItem>
-                        <LanguageMenu />
-                        <DropdownMenu.Separator className="vq-menu-separator" />
-                        <DropdownMenu.Item className="vq-menu-item vq-sign-out" onSelect={onLogout}>
-                            <Icon name="logout" />
-                            {tx("Sign out")}
-                        </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-            </DropdownMenu.Root>
+                            <DropdownMenu.Label className="vq-menu-identity">
+                                <strong>{user.displayName}</strong>
+                                <span>{user.email}</span>
+                            </DropdownMenu.Label>
+                            <DropdownMenu.Separator className="vq-menu-separator" />
+                            <DropdownMenu.Item
+                                className="vq-menu-item"
+                                onSelect={() => {
+                                    leaving.current = pathname !== "/account";
+                                    void navigate("/account");
+                                }}
+                            >
+                                <Icon name="settings" />
+                                {tx("Account settings")}
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item
+                                className="vq-menu-item vq-menu-notifications"
+                                aria-describedby={unreadCount > 0 ? unreadDescription : undefined}
+                                onSelect={() => {
+                                    leaving.current = pathname !== "/notifications";
+                                    void navigate("/notifications");
+                                }}
+                            >
+                                <Icon name="bell" />
+                                {tx("Notifications")}
+                                {unreadCount > 0 && <span className="vq-notification-dot" aria-hidden="true" />}
+                            </DropdownMenu.Item>
+                            <AccountPreferenceMenu
+                                icon={dark ? "moon" : "sun"}
+                                label={tx("Theme")}
+                                value={dark ? "dark" : "light"}
+                                choices={[
+                                    ["light", tx("Light theme")],
+                                    ["dark", tx("Dark theme")],
+                                ]}
+                                onChange={changeTheme}
+                            />
+                            <AccountPreferenceMenu
+                                icon="globe"
+                                label={tx("Language")}
+                                value={language}
+                                choices={[
+                                    ["en", "English"],
+                                    ["zh", "中文"],
+                                ]}
+                                onChange={setLanguage}
+                            />
+                            <AccountPreferenceMenu
+                                icon="time-zone"
+                                label={tx("Time zone")}
+                                value={timeZone}
+                                choices={timeZoneChoices}
+                                onChange={setTimeZone}
+                                searchable
+                            />
+                            <DropdownMenu.Separator className="vq-menu-separator" />
+                            <DropdownMenu.Item className="vq-menu-item vq-sign-out" onSelect={onLogout}>
+                                <Icon name="logout" />
+                                {tx("Sign out")}
+                            </DropdownMenu.Item>
+                        </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+            </div>
+            <PageGuide iconOnly />
         </div>
     );
 }
@@ -516,27 +655,47 @@ function Header({
  */
 export function AppShell({ children, onLogout }: { children: ReactNode; onLogout: () => void }) {
     const { user } = useContext(Auth);
+    const [preference, setPreference] = useState<{ accountId: string; timeZone: string }>();
+    const timeZone = user
+        ? preference?.accountId === user.id
+            ? preference.timeZone
+            : readDisplayTimeZone(user.id)
+        : localTimeZone;
+    const setTimeZone = (value: string) => {
+        if (!user) return;
+        saveDisplayTimeZone(user.id, value);
+        setPreference({ accountId: user.id, timeZone: value });
+    };
     const [collapsed, setCollapsed] = useState(false);
     const body = useRef<HTMLElement>(null);
     const header = useRef<HTMLElement>(null);
     return (
-        <SheetLayoutProvider body={body} header={header}>
-            <div className="vq-shell">
-                {user ? <Sidebar collapsed={collapsed} onLogout={onLogout} /> : null}
-                <div className="vq-main">
-                    <Header
-                        collapsed={collapsed}
-                        onToggleCollapse={() => setCollapsed(!collapsed)}
-                        headerRef={header}
-                    />
-                    <main id="main-content" className="vq-content vq-sheet-layout-body" ref={body} tabIndex={-1}>
-                        <div className="vq-content-inner">
-                            <PageBreadcrumb />
-                            {children}
-                        </div>
-                    </main>
+        <DisplayTimeZone.Provider value={timeZone}>
+            <SheetLayoutProvider body={body} header={header}>
+                <div className="vq-shell">
+                    {user ? (
+                        <Sidebar
+                            collapsed={collapsed}
+                            onLogout={onLogout}
+                            timeZone={timeZone}
+                            setTimeZone={setTimeZone}
+                        />
+                    ) : null}
+                    <div className="vq-main">
+                        <Header
+                            collapsed={collapsed}
+                            onToggleCollapse={() => setCollapsed(!collapsed)}
+                            headerRef={header}
+                        />
+                        <main id="main-content" className="vq-content vq-sheet-layout-body" ref={body} tabIndex={-1}>
+                            <div className="vq-content-inner">
+                                <PageBreadcrumb showGuide={!user} />
+                                <PageLoadingArea>{children}</PageLoadingArea>
+                            </div>
+                        </main>
+                    </div>
                 </div>
-            </div>
-        </SheetLayoutProvider>
+            </SheetLayoutProvider>
+        </DisplayTimeZone.Provider>
     );
 }

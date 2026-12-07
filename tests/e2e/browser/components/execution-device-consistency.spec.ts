@@ -336,13 +336,14 @@ test("reports reset search and outcome through the backend", async ({ page }) =>
     const search = page.getByRole("searchbox", { name: "Search run history" });
     await search.fill("missing");
     await page.getByRole("button", { name: "Filter", exact: true }).click();
-    await page.getByRole("menuitem", { name: /Outcome/ }).click();
-    await page.getByRole("menuitemradio", { name: "Passed" }).click();
+    const dialog = page.getByRole("dialog", { name: "Filter reports" });
+    await dialog.getByRole("combobox", { name: "Outcome" }).click();
+    await dialog.getByRole("option", { name: "Passed", exact: true }).click();
+    await dialog.getByRole("combobox", { name: "Outcome" }).press("Escape");
+    await dialog.getByRole("button", { name: "Apply filters" }).click();
     await expect
-        .poll(() => requests.some((params) => params.get("outcome") === "PASSED" && params.get("q") === "missing"))
+        .poll(() => requests.some((params) => params.get("outcomes") === "PASSED" && params.get("q") === "missing"))
         .toBe(true);
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "All", exact: true }).click();
     await expect(search).toHaveValue("");
     await expect(page.getByRole("table", { name: "Run history" }).getByText("No runs in this Workspace")).toBeVisible();

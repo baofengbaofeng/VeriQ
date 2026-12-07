@@ -55,7 +55,7 @@ export function MemberActions({ ws, member, refresh }: Management & { member: Ac
                 }}
             >
                 <Dialog.Trigger asChild>
-                    <IconButton tone="secondary" aria-label={tx("Edit membership")} title={tx("Edit membership")}>
+                    <IconButton tone="secondary" aria-label={tx("Edit membership")} tooltip={tx("Edit membership")}>
                         <svg aria-hidden="true" width="16" height="16">
                             <use href={`${icons}#edit`} />
                         </svg>

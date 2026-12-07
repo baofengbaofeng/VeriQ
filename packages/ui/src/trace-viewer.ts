@@ -12,13 +12,14 @@ export function traceViewerPreferences(language: TraceViewerPreferences["languag
 // Serialized for the Web iframe and the isolated desktop window. Keep all viewer logic inside this function.
 function installTraceViewerPreferences(initial: TraceViewerPreferences, typography: string) {
     const container = document.getElementById("root");
-    if (!container || document.getElementById("veriq-trace-preferences")) return;
+    if (!container || document.documentElement.hasAttribute("data-veriq-trace-viewer")) return;
     const root = container;
+    const documentRoot = document.documentElement;
+    documentRoot.setAttribute("data-veriq-trace-viewer", "");
     if (typography) {
         const style = document.createElement("style");
         style.textContent = typography;
         document.head.append(style);
-        document.documentElement.setAttribute("data-veriq-trace-viewer", "");
     }
 
     const labels: Record<string, string> = {
@@ -150,62 +151,37 @@ function installTraceViewerPreferences(initial: TraceViewerPreferences, typograp
         }
     }
 
-    const toolbar = document.createElement("div");
-    toolbar.id = "veriq-trace-preferences";
-    toolbar.style.cssText =
-        "display:flex;justify-content:flex-end;gap:12px;padding:4px 10px;flex:none;" +
-        "border-bottom:1px solid var(--vscode-panel-border);font:inherit";
-    document.body.style.flexDirection = "column";
-    root.style.flex = "1";
-    root.style.minHeight = "0";
-    root.before(toolbar);
-
-    const languageLabel = document.createElement("label");
-    const languageText = document.createTextNode("");
-    const languageSelect = document.createElement("select");
-    languageSelect.add(new Option("English", "en"));
-    languageSelect.add(new Option("简体中文", "zh"));
-    languageLabel.append(languageText, languageSelect);
-
-    const themeLabel = document.createElement("label");
-    const themeText = document.createTextNode("");
-    const themeSelect = document.createElement("select");
-    const light = new Option("Light", "light");
-    const dark = new Option("Dark", "dark");
-    themeSelect.add(light);
-    themeSelect.add(dark);
-    themeLabel.append(themeText, themeSelect);
-    toolbar.append(languageLabel, themeLabel);
+    function updateProductName() {
+        const product = root.querySelector(".workbench-loader-header .product");
+        if (product && product.textContent !== "Playwright Trace") product.textContent = "Playwright Trace";
+    }
 
     function setLanguage(value: TraceViewerPreferences["language"]) {
         language = value;
-        document.documentElement.lang = value === "zh" ? "zh-CN" : "en";
-        document.title = value === "zh" ? "Playwright Trace 回看" : "Playwright Trace Viewer";
-        languageSelect.value = value;
-        languageText.data = value === "zh" ? "语言 " : "Language ";
-        themeText.data = value === "zh" ? "主题 " : "Theme ";
-        light.textContent = value === "zh" ? "浅色" : "Light";
-        dark.textContent = value === "zh" ? "深色" : "Dark";
+        documentRoot.lang = value === "zh" ? "zh-CN" : "en";
         translateSubtree(root);
     }
 
-    function setTheme(value: TraceViewerPreferences["theme"]) {
-        const root = document.documentElement;
-        const choice = `${value}-mode`;
-        try {
-            localStorage.setItem("theme", choice);
-        } catch {
-            // The explicit theme still works when the viewer has no storage access.
-        }
-        root.classList.toggle("dark-mode", value === "dark");
-        root.classList.toggle("light-mode", value === "light");
-        themeSelect.value = value;
+    let theme = initial.theme;
+    function applyTheme() {
+        documentRoot.classList.toggle("dark-mode", theme === "dark");
+        documentRoot.classList.toggle("light-mode", theme === "light");
     }
 
+    function setTheme(value: TraceViewerPreferences["theme"]) {
+        theme = value;
+        try {
+            localStorage.setItem("theme", `${theme}-mode`);
+        } catch {
+            // Apply the current appearance even when the isolated viewer has no storage.
+        }
+        applyTheme();
+    }
+
+    document.title = "Playwright Trace";
+    updateProductName();
     setLanguage(initial.language);
     setTheme(initial.theme);
-    languageSelect.addEventListener("change", () => setLanguage(languageSelect.value === "zh" ? "zh" : "en"));
-    themeSelect.addEventListener("change", () => setTheme(themeSelect.value === "dark" ? "dark" : "light"));
     window.addEventListener("message", (event: MessageEvent) => {
         if (window.parent === window || event.source !== window.parent || event.origin !== location.origin) return;
         if (event.data?.method !== "veriq-trace-preferences") return;
@@ -214,11 +190,9 @@ function installTraceViewerPreferences(initial: TraceViewerPreferences, typograp
         if (preferences?.theme === "light" || preferences?.theme === "dark") setTheme(preferences.theme);
     });
 
-    // Keep Playwright's own settings page and the toolbar aligned when either sets the theme.
-    new MutationObserver(() => {
-        themeSelect.value = document.documentElement.classList.contains("dark-mode") ? "dark" : "light";
-    }).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    new MutationObserver(applyTheme).observe(documentRoot, { attributes: true, attributeFilter: ["class"] });
     new MutationObserver((records) => {
+        if (records.some((record) => record.type === "childList")) updateProductName();
         if (language === "en") return;
         for (const record of records) {
             if (record.target instanceof Text) translateText(record.target);

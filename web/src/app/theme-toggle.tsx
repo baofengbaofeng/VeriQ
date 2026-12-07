@@ -8,11 +8,10 @@ import { tx } from "../i18n/locale";
 import adminIcons from "../styles/admin-icons.svg?no-inline";
 export function useThemePreference() {
     const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
-    function toggle() {
-        const next = dark ? "light" : "dark";
+    function changeTheme(next: "light" | "dark") {
         document.documentElement.dataset.theme = next;
         document.documentElement.style.colorScheme = next;
-        setDark(!dark);
+        setDark(next === "dark");
         try {
             localStorage.setItem("veriq.theme", next);
         } catch {
@@ -20,7 +19,7 @@ export function useThemePreference() {
             // current page, and the app keeps responding to further toggles.
         }
     }
-    return { dark, toggle };
+    return { dark, changeTheme, toggle: () => changeTheme(dark ? "light" : "dark") };
 }
 
 export function ThemeToggle() {

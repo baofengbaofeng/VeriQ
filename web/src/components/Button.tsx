@@ -6,6 +6,7 @@
 
 import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
+import { Tooltip } from "./Tooltip";
 
 /**
  * Tone describes an operation's priority or risk. The size class controls icon-only hit areas and the alignment of
@@ -29,16 +30,18 @@ const button = cva("vq-btn", {
 /**
  * The button component preserves native attributes and also accepts a tone and a presentation size.
  */
-export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof button>;
+export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof button> & { tooltip?: string };
 
 /**
  * The button has the primary tone by default and does not submit its owning form. The native type, disabled state, and
  * ref pass through to the actual button, preserving keyboard focus behavior.
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-    ({ tone, size, className, type = "button", ...props }, ref) => (
-        <button ref={ref} type={type} className={button({ tone, size, className })} {...props} />
-    ),
+    ({ tone, size, className, type = "button", tooltip, title, ...props }, ref) => {
+        const element = <button ref={ref} type={type} className={button({ tone, size, className })} {...props} />;
+        const hint = tooltip ?? title;
+        return hint ? <Tooltip content={hint}>{element}</Tooltip> : element;
+    },
 );
 Button.displayName = "Button";
 

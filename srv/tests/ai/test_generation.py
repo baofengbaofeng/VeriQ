@@ -783,3 +783,93 @@ async def test_history_caller_and_usage_share_the_period_and_filter_scope(site):
         assert empty.status_code == 200, empty.text
         assert len(empty.json()["data"]["points"]) == 7
         assert not any(bucket["inputTokens"] for bucket in empty.json()["data"]["points"])
+        filters = {
+            "purpose": "BOUNDARY_SUGGESTION,FAILURE_ANALYSIS",
+            "statuses": "SUCCEEDED,FAILED",
+            "caller": employee["displayName"],
+            "actorId": employee["id"],
+            "fromAt": generations[1]["createdAt"],
+            "costMin": "0",
+            "costMax": f"{generations[1]['costUsd']:.6f}",
+        }
+        response = await c.get(base + "/generations", params={**filters, "size": 1})
+        assert response.status_code == 200, response.text
+        data = response.json()["data"]
+        assert data["total"] == 1 and [row["id"] for row in data["items"]] == [generations[1]["id"]]
+        aggregated = await c.get(base + "/generations/usage", params=filters)
+        assert aggregated.status_code == 200, aggregated.text
+        assert (
+            sum(row["inputTokens"] for row in aggregated.json()["data"]["points"])
+            == (generations[1]["inputTokens"])
+        )
+        for invalid in (
+            {"purpose": "CASE_DRAFT,CONVERSATION"},
+            {"status": "SUCCEEDED,FAILED"},
+            {"statuses": "SUCCEEDED,UNKNOWN"},
+            {"statuses": ",".join(["FAILED"] * 7)},
+            {"actorId": "not-an-id"},
+            {"fromAt": "2026-01-02"},
+            {"fromAt": "2026-01-02T00:00:00Z", "toAt": "2026-01-01T00:00:00Z"},
+            {"costMin": "1.0000001"},
+            {"costMin": "2", "costMax": "1"},
+        ):
+            for suffix in ("", "/usage"):
+                rejected = await c.get(base + "/generations" + suffix, params=invalid)
+                assert rejected.status_code == 400, rejected.text
+
+
+async def test_history_filters_exact_disabled_member_and_respects_workspace_scope(site):
+    """Keep historical results for disabled members and omit foreign candidates from the scoped directory."""
+    c, _ = site
+    async with emulator() as model:
+        workspace_id, base, provider = await ai_setup(c, model.base_url)
+        member_email = "former-operator@example.com"
+        member_id = await new_member(c, workspace_id, member_email, role="EDITOR")
+        viewer_email = "read-only@example.com"
+        await new_member(c, workspace_id, viewer_email)
+        foreign_workspace = await workspace(c, "foreign")
+        foreign = await new_member(c, foreign_workspace, "foreign-member@example.com")
+
+        model.output = {"suggestions": ["fixture"], "basis": "fixture"}
+        owner = await c.post(base + "/generations", json=request(provider["id"]))
+        assert owner.status_code == 201, owner.text
+        async with client(c, member_email) as member:
+            call = await member.post(base + "/generations", json=request(provider["id"]))
+            assert call.status_code == 201, call.text
+            model.output = {"bogus": "invalid suggestions"}
+            failed = await member.post(base + "/generations", json=request(provider["id"]))
+            assert failed.status_code == 201, failed.text
+        calls = [call.json()["data"], failed.json()["data"]]
+        assert {row["status"] for row in calls} == {"SUCCEEDED", "FAILED"}
+        assert (
+            await c.patch(f"/api/v1/admin/users/{member_id}", json={"disabled": True})
+        ).is_success
+
+        async with client(c, viewer_email) as viewer:
+            directory = f"/api/v1/workspaces/{workspace_id}/members"
+            candidates = await viewer.get(directory, params={"q": "former-operator", "size": 1})
+            assert candidates.status_code == 200, candidates.text
+            choices = candidates.json()["data"]["items"]
+            assert [(row["userId"], row["userDisabled"]) for row in choices] == [(member_id, True)]
+            exact = await viewer.get(directory, params={"userId": member_id})
+            assert exact.json()["data"]["items"] == choices
+            assert (await viewer.get(directory, params={"userId": foreign})).json()["data"][
+                "items"
+            ] == []
+            foreign_directory = f"/api/v1/workspaces/{foreign_workspace}/members"
+            assert (await viewer.get(foreign_directory)).status_code in {403, 404}
+
+            filters = {"actorId": member_id, "statuses": "SUCCEEDED,FAILED"}
+            visible = (await viewer.get(base + "/generations", params=filters)).json()["data"]
+            assert visible["total"] == 2
+            assert {row["id"] for row in visible["items"]} == {row["id"] for row in calls}
+            usage = (await viewer.get(base + "/generations/usage", params=filters)).json()["data"]
+            assert sum(point["inputTokens"] for point in usage["points"]) == sum(
+                row.get("inputTokens", 0) for row in calls
+            )
+            only_failed = await viewer.get(
+                base + "/generations", params={**filters, "status": "FAILED"}
+            )
+            assert [row["id"] for row in only_failed.json()["data"]["items"]] == [calls[1]["id"]]
+            empty = await viewer.get(base + "/generations", params={"actorId": foreign})
+            assert empty.json()["data"]["total"] == 0

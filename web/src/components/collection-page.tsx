@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { hashKey, useQuery, useQueries, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
 import { TablePagination, TableSearch, type TableDataView } from "./table-view";
-import type { PageQuery } from "../lib/page-query";
+import { defaultTablePageSize, type PageQuery } from "../lib/page-query";
 
 type Metadata = { page: number; size: number; total: number; totalPages: number };
 type Options<Result extends Metadata> = {
@@ -37,7 +37,7 @@ export function useCollectionPage<Result extends Metadata>({
     const [state, setState] = useState({
         scope,
         page: initial?.page ?? 1,
-        size: initial?.pageSize ?? 25,
+        size: initial?.pageSize ?? defaultTablePageSize,
         q: initial?.search ?? "",
     });
     if (scope !== state.scope) setState({ ...state, scope, page: 1 });

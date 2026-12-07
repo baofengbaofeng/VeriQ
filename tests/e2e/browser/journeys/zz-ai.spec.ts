@@ -58,11 +58,11 @@ async function dismissGenerationWait(page: Page) {
     await expect(dialog).toBeHidden();
 }
 
-test("AI configuration is a real workspace page and explains no-provider execution", async ({ page }) => {
+test("AI configuration keeps generation unavailable in a workspace without a provider", async ({ page }) => {
     await editorScope(page, "ai-browser");
     await openAiSection(page, "generation-analysis");
-    await expect(page.getByText("No providers configured")).toBeVisible();
-    await expect(page.getByText("Deterministic execution works without a model")).toBeVisible();
+    await expect(page.getByText("No providers configured", { exact: false })).toHaveCount(0);
+    await expect(page.getByText("Deterministic execution works without a model", { exact: false })).toHaveCount(0);
     const provider = page.getByRole("combobox", { name: "Provider", exact: true });
     const purpose = page.getByRole("combobox", { name: "Purpose", exact: true });
     const prompt = page.getByRole("textbox", { name: "Requirement / expected-result basis", exact: true });
@@ -218,7 +218,11 @@ test("real UI config, paid-call preview, review, genuine compiler, cancel and sc
         await page
             .getByLabel("Requirement / expected-result basis")
             .fill("REQ-LOGIN: open the login page. Expected results must cite this requirement.");
-        await searchAiReference(page.getByRole("combobox", { name: "Reference versions" }), catalogId, /catalog · v1/i);
+        await searchAiReference(
+            page.getByRole("combobox", { name: "Reference versions" }),
+            catalogId,
+            /element catalog v1/i,
+        );
         await editSource(
             page.getByRole("textbox", { name: "Supplied nonsecret test data JSON" }),
             '{"password":"do-not-send","username":"test-user"}',
@@ -539,7 +543,7 @@ test("AI call history filters across real numbered pages", async ({ page }) => {
     const { workspaceId, headers } = await editorScope(page, `ai-call-table-${randomUUID()}`);
     const provider = await aiEffectProvider(page, headers, workspaceId, 11);
     const base = `/api/v1/workspaces/${workspaceId}/ai`;
-    for (let index = 0; index < 26; index++) {
+    for (let index = 0; index < 21; index++) {
         const response = await page.request.post(`${base}/providers/${provider.id}/connection-tests`, {
             headers,
             data: { requestId: randomUUID() },
@@ -554,16 +558,25 @@ test("AI call history filters across real numbered pages", async ({ page }) => {
     await expect(search).toBeVisible();
     const table = section.getByRole("table");
     const pagination = section.getByRole("navigation", { name: "Call history pagination", exact: true });
-    await expect(table.getByRole("row")).toHaveCount(26);
+    await expect(table.getByRole("row")).toHaveCount(11);
     await pagination.getByRole("button", { name: "2", exact: true }).click();
+    await expect(pagination.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(table.getByRole("row")).toHaveCount(11);
+    await pagination.getByRole("button", { name: "3", exact: true }).click();
     await expect(table.getByRole("row")).toHaveCount(2);
     await search.fill("connection_test");
     await expect(pagination.getByRole("button", { name: "1", exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(table.getByRole("row")).toHaveCount(26);
-    await chooseAiCallStatus(page, "Failed");
+    await expect(table.getByRole("row")).toHaveCount(11);
+    await addAiCallStatus(page, "Failed");
     await expect(section.getByText("No matching calls", { exact: true })).toBeVisible();
-    await chooseAiCallStatus(page, "Completed");
-    await expect(table.getByRole("row")).toHaveCount(26);
+    const combined = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === `${base}/generations` && url.searchParams.get("statuses") === "FAILED,SUCCEEDED";
+    });
+    await addAiCallStatus(page, "Completed", ["Failed"]);
+    const response = await combined;
+    expect(response.ok(), await response.text()).toBe(true);
+    await expect(table.getByRole("row")).toHaveCount(11);
 });
 
 /**
@@ -836,14 +849,15 @@ test("AI request inputs invalidate reviewed context and preserve manual scope", 
     ).toContainText("Completed");
     await openAiSection(page, "generation-analysis");
     await expect(page.getByRole("heading", { name: "Exact sanitized context" }).locator("..")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Generate with reviewed context" })).toBeDisabled();
-    await page
-        .getByLabel("Requirement / expected-result basis")
-        .fill("REQ-EFFECTS: later invalidation retains completed output.");
-    await expect(page.getByRole("heading", { name: "Exact sanitized context" }).locator("..")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Generate with reviewed context" })).toHaveCount(0);
     await page.getByRole("button", { name: "View generation result" }).click();
     await expect(completed).toBeVisible();
     await completed.getByRole("button", { name: "Close", exact: true }).click();
+    await page
+        .getByLabel("Requirement / expected-result basis")
+        .fill("REQ-EFFECTS: later invalidation hides the result from the changed form.");
+    await expect(page.getByRole("heading", { name: "Exact sanitized context" }).locator("..")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "View generation result" })).toHaveCount(0);
     await openAiSection(page, "history");
     await expect(
         page
@@ -930,14 +944,18 @@ test("AI generation completion stays in its owning workspace", async ({ page }) 
 });
 
 /**
- * Select the status from the AI call history's public directory filter menu, reusing the existing HTTP enum as
- * the status filter value in the request.
+ * Add a status in the call-history filter and check that the previously applied selections are still present.
  */
-async function chooseAiCallStatus(page: Page, status: string) {
+async function addAiCallStatus(page: Page, status: string, selected: readonly string[] = []) {
     const section = page.getByRole("region", { name: "Call history", exact: true });
     await section.getByRole("button", { name: "Filter", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Filter by call status", exact: true }).press("ArrowRight");
-    await page.getByRole("menuitemradio", { name: status, exact: true }).click();
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+    const filter = page.getByRole("dialog", { name: "Filter model calls", exact: true });
+    await filter.getByRole("combobox", { name: "Status", exact: true }).click();
+    for (const name of selected) {
+        await expect(filter.getByRole("option", { name, exact: true })).toHaveAttribute("aria-selected", "true");
+    }
+    const option = filter.getByRole("option", { name: status, exact: true });
+    await option.click();
+    await expect(option).toHaveAttribute("aria-selected", "true");
+    await filter.getByRole("button", { name: "Apply filters", exact: true }).click();
 }

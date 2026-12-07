@@ -1,0 +1,68 @@
+.vq-page-loading-host:empty {
+    display: none;
+}
+
+.vq-content:has(.vq-content-inner > .vq-page-loading-host:not(:empty)) {
+    display: grid;
+}
+
+.vq-content-inner:has(> .vq-page-loading-host:not(:empty)) {
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+}
+
+.vq-content-inner:has(> .vq-page-loading-host:not(:empty))
+    > :not(.vq-breadcrumb, .vq-breadcrumb-row, .vq-page-loading-host) {
+    display: none;
+}
+
+.vq-page-loading-host {
+    display: flex;
+    flex: 1;
+}
+
+.vq-page-loading-host > .vq-page-loading ~ .vq-page-loading {
+    display: none;
+}
+
+:root .vq-page-loading[role="status"] {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 12px;
+    min-block-size: min(240px, 50dvh);
+    inline-size: 100%;
+    border: 1px solid var(--vq-border);
+    border-radius: 16px;
+    background: var(--vq-surface);
+    color: var(--vq-brand-text);
+    text-align: center;
+}
+
+.vq-page-loading-spinner {
+    box-sizing: border-box;
+    inline-size: 24px;
+    block-size: 24px;
+    border: 2px solid var(--vq-border);
+    border-block-start-color: var(--vq-brand-text);
+    border-radius: 50%;
+    animation: vq-page-loading-spin 800ms linear infinite;
+}
+
+@keyframes vq-page-loading-spin {
+    to {
+        transform: rotate(1turn);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vq-page-loading-spinner {
+        animation: none;
+    }
+}
+
+.vq-startup {
+    display: flex;
+    min-block-size: calc(100dvh - 88px);
+}

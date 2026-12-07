@@ -5,6 +5,14 @@
  * translation.
  */
 export const interactionMessages: Record<string, readonly [string, string]> = {
+    "Time zone": ["时区", "Time zone"],
+    "Search time zones": ["搜索时区", "Search time zones"],
+    "No matching time zones": ["没有匹配的时区", "No matching time zones"],
+    Theme: ["主题", "Theme"],
+    "Light theme": ["浅色主题", "Light theme"],
+    "Dark theme": ["深色主题", "Dark theme"],
+    "First page": ["首页", "First page"],
+    "Last page": ["尾页", "Last page"],
     "Main navigation": ["主要导航", "Main navigation"],
     "Version difference": ["版本差异", "Version difference"],
     Kind: ["类型", "Kind"],

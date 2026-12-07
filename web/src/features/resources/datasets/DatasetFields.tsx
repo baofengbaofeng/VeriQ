@@ -1,3 +1,4 @@
+import { Tooltip } from "../../../components/Tooltip";
 import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DialogActions, Button } from "@veriq/ui";
@@ -212,15 +213,16 @@ function multiline(label: string, value: string, change: (value: string) => void
     return (
         <label>
             {label}
-            <textarea
-                aria-label={label}
-                rows={1}
-                title={value}
-                value={displayString(value)}
-                onChange={({ currentTarget }) =>
-                    change(editedString(value, currentTarget.value, currentTarget.selectionStart))
-                }
-            />
+            <Tooltip content={value}>
+                <textarea
+                    aria-label={label}
+                    rows={1}
+                    value={displayString(value)}
+                    onChange={({ currentTarget }) =>
+                        change(editedString(value, currentTarget.value, currentTarget.selectionStart))
+                    }
+                />
+            </Tooltip>
         </label>
     );
 }
@@ -326,14 +328,14 @@ export function DatasetFields({
                     {entries.map(([key, field]) => (
                         <div key={key} className="vq-dataset-field-card">
                             <div className="vq-dataset-field-heading">
-                                <code className="vq-dataset-field-name" title={key}>
-                                    {key}
-                                </code>
+                                <Tooltip content={key}>
+                                    <code className="vq-dataset-field-name">{key}</code>
+                                </Tooltip>
                                 <RowActions className="vq-dataset-field-actions">
                                     <IconButton
                                         tone="secondary"
                                         aria-label={tx("Edit field")}
-                                        title={tx("Edit field")}
+                                        tooltip={tx("Edit field")}
                                         disabled={readOnly}
                                         onClick={() =>
                                             setEditing({
@@ -351,7 +353,7 @@ export function DatasetFields({
                                     <IconButton
                                         tone="danger"
                                         aria-label={tx("Remove field")}
-                                        title={tx("Remove field")}
+                                        tooltip={tx("Remove field")}
                                         disabled={readOnly}
                                         onClick={() => setRemoval(key)}
                                     >
@@ -377,9 +379,11 @@ export function DatasetFields({
                                 </div>
                             </div>
                             {http && (
-                                <code className="vq-dataset-field-pointer" title={http.mapping.values[key]}>
-                                    {http.mapping.values[key] || tx("Root pointer")}
-                                </code>
+                                <Tooltip content={http.mapping.values[key]}>
+                                    <code className="vq-dataset-field-pointer">
+                                        {http.mapping.values[key] || tx("Root pointer")}
+                                    </code>
+                                </Tooltip>
                             )}
                         </div>
                     ))}
@@ -639,9 +643,9 @@ function DatasetRows({
                                     </>
                                 )}
                                 {visibleFields.map(([key]) => (
-                                    <th key={key} scope="col" title={key}>
-                                        {key}
-                                    </th>
+                                    <Tooltip content={key} key={key}>
+                                        <th scope="col">{key}</th>
+                                    </Tooltip>
                                 ))}
                                 <TableActionHeader scope="col" className="vq-dataset-actions-column" />
                             </tr>
@@ -763,7 +767,7 @@ function DatasetRows({
                                             <IconButton
                                                 tone="danger"
                                                 aria-label={tx("Remove row")}
-                                                title={tx("Remove row")}
+                                                tooltip={tx("Remove row")}
                                                 disabled={readOnly || state.busy}
                                                 onClick={() => setRemoval({ id: ids.keys[index]!, key: row.key })}
                                             >
@@ -931,11 +935,11 @@ function DatasetValueCell({
         <div ref={cellRef} className="vq-dataset-cell">
             {editor}
             {field.nullable && actual !== "null" && (
-                <Button tone="secondary" onClick={() => onChange(null)} aria-label={setNull} title={setNull}>
+                <Button tone="secondary" onClick={() => onChange(null)} aria-label={setNull} tooltip={setNull}>
                     null
                 </Button>
             )}
-            <Button tone="secondary" onClick={onClear} aria-label={missing} title={missing} data-vq-icon-only="">
+            <Button tone="secondary" onClick={onClear} aria-label={missing} tooltip={missing} data-vq-icon-only="">
                 <span aria-hidden="true">×</span>
             </Button>
         </div>

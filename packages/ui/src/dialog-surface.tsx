@@ -9,6 +9,12 @@ const surfaces = {
 
 export type DialogSize = "medium" | "large" | "wide" | "extra-wide";
 
+/** Anchor keyboard navigation on the surface without selecting a control on open. */
+export function focusDialogOnOpen(event: Event) {
+    event.preventDefault();
+    if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true });
+}
+
 /**
  * All modal layers share the same portal, accessibility primitive and stacking variants.
  * Callers retain ownership of dismissal, focus handoff and form state.
@@ -20,7 +26,7 @@ export const DialogSurface = forwardRef<
         size?: DialogSize;
         overlayClassName?: string;
     }
->(({ layout = "center", size, className, overlayClassName, ...props }, ref) => {
+>(({ layout = "center", size, className, overlayClassName, onOpenAutoFocus, ...props }, ref) => {
     const { overlay, content } = surfaces[layout];
     return (
         <Dialog.Portal>
@@ -31,6 +37,10 @@ export const DialogSurface = forwardRef<
                 className={className ? `${content} ${className}` : content}
                 data-vq-dialog={layout}
                 data-vq-dialog-size={layout === "center" ? size : undefined}
+                onOpenAutoFocus={(event) => {
+                    onOpenAutoFocus?.(event);
+                    if (!event.defaultPrevented) focusDialogOnOpen(event);
+                }}
             />
         </Dialog.Portal>
     );

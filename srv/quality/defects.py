@@ -16,6 +16,7 @@ from srv.execution.models import CaseExecutionRow
 from srv.execution.services.run_queries_orm import get_workspace_case_execution
 from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc
+from srv.quality.defect_attachments import attachment_metadata, read_attachments, save_attachments
 from srv.quality.manual_executions import FAILURES, manual_execution
 from srv.quality.models import ManualExecutionRow, TestDefectRow
 from srv.resources.models import ResourceVersionRow
@@ -94,6 +95,8 @@ def defect_detail(alias: str, row: TestDefectRow) -> dict[str, Any]:
     if row.case_execution_id:
         source = get_workspace_case_execution(alias, row.workspace_id, row.case_execution_id)
         data["runId"] = source.run_id
+    if attachments := attachment_metadata(alias, row):
+        data["attachments"] = attachments
     return data
 
 
@@ -248,7 +251,11 @@ def create_defect(
     identifier = str(
         uuid5(NAMESPACE_URL, f"veriq:defect:{workspace}:{employee}:{data['requestId'].lower()}")
     )
-    digest = sha256(canonical_bytes([manual, automated, title, description, issue_key])).hexdigest()
+    files = read_attachments(data.get("attachments", []))
+    intent: list[Any] = [manual, automated, title, description, issue_key]
+    if files:
+        intent.append([file.fingerprint() for file in files])
+    digest = sha256(canonical_bytes(intent)).hexdigest()
     rows = TestDefectRow.objects.using(alias)
     existing = rows.filter(workspace_id=workspace, business_id=identifier, deleted=False).first()
     if existing:
@@ -274,6 +281,7 @@ def create_defect(
         created_by=actor,
         updated_by=actor,
     )
+    save_attachments(alias, row, files, actor)
     record_domain_audit(
         alias, actor, "test_defect.created", identifier, actor_id=employee, workspace_id=workspace
     )

@@ -6,7 +6,9 @@ Use the public contract, real employee sessions, and the local model protocol.
 import base64
 from io import BytesIO
 import json
+import struct
 from uuid import uuid4
+import zlib
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
@@ -66,17 +68,22 @@ def test_attachment_only_turn_requires_a_nonempty_file_list():
         validate_api("AgentTurnSubmit", {**request, "text": "\n", "attachments": [valid_file]})
 
 
-def test_decoded_text_limit_and_image_integrity_are_checked():
-    """Validate the total text amount per turn.
+def test_text_excerpt_and_image_integrity_are_checked():
+    """Limit text sent to the model and keep the original attachment metadata.
 
     Reject binaries disguised as text, corrupt pixel containers, and submissions trying to turn file names
     into directory addresses.
     """
     large = b"X" * TEXT_ATTACHMENT_LIMIT
     files = [_file("full.txt", "text/plain", large), _file("extra.csv", "text/csv", b"Id")]
-    with pytest.raises(Problem) as too_large:
-        read_attachments(files)
-    assert too_large.value.code == "AGENT_ATTACHMENT_LIMIT"
+    attachments = read_attachments(files)
+    assert attachments.metadata[0]["sizeBytes"] == len(large)
+    assert attachments.materials[0]["contentTruncated"] == "true"
+    assert attachments.materials[1]["content"] == "Id"
+    assert (
+        sum(len(entry["content"].encode()) for entry in attachments.materials)
+        <= TEXT_ATTACHMENT_LIMIT
+    )
     png = bytearray(base64.b64decode(PNG_DATA))
     png[29] ^= 1
     for invalid in (
@@ -93,6 +100,29 @@ def test_decoded_text_limit_and_image_integrity_are_checked():
         with pytest.raises(Problem) as error:
             read_attachments([invalid])
         assert error.value.code == "AGENT_ATTACHMENT_INVALID"
+
+
+def test_attachment_limit_is_ten_mib_per_file_and_ten_files():
+    """Accept the file size boundary independently of the aggregate and enforce the batch limit."""
+    source = base64.b64decode(PNG_DATA)
+    size = 10 * 1024 * 1024
+    part = b"tEXt" + b"X" * (size - len(source) - 12)
+    png = (
+        source[:-12]
+        + struct.pack(">I", len(part) - 4)
+        + part
+        + struct.pack(">I", zlib.crc32(part))
+        + source[-12:]
+    )
+    image = _file("large.png", "image/png", png)
+    text = _file("note.txt", "text/plain", b"Note")
+    files = [image, *[text] * 9]
+    validate_api("AgentTurnSubmit", {"requestId": str(uuid4()), "text": "", "attachments": files})
+    assert [row["sizeBytes"] for row in read_attachments(files).metadata] == [size, *[4] * 9]
+    for invalid in ([*files, text], [_file("large.png", "image/png", png + b"x")]):
+        with pytest.raises(Problem) as result:
+            read_attachments(invalid)
+        assert result.value.code == "AGENT_ATTACHMENT_LIMIT"
 
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -548,3 +578,72 @@ async def test_attachment_upload_rejects_wrong_session_and_unsupported_vision(si
             "AGENT_SESSION_NOT_FOUND",
         )
         assert not model.calls
+
+
+async def test_invalid_attachment_batches_leave_history_and_receipts_unchanged(site):
+    """Check the count and decoded file limit through the native conversation entry point."""
+    c, _ = site
+    workspace = await _scope(c)
+    async with emulator() as model:
+        path, _, _ = await conversation(c, workspace, model)
+        generations = f"/api/v1/workspaces/{workspace}/ai/generations"
+        baseline = (await c.get(generations)).json()["data"]
+        request_id = str(uuid4())
+        extra_files = [_file("note.txt", "text/plain", b"note")] * 11
+        oversize = [_file("note.txt", "text/plain", b"X" * (10 * 1024 * 1024 + 1))]
+        for files, status, code in (
+            (extra_files, 400, "INVALID_REQUEST"),
+            (oversize, 413, "AGENT_ATTACHMENT_LIMIT"),
+        ):
+            rejected = await c.post(
+                path,
+                json={"requestId": request_id, "text": "Read the material", "attachments": files},
+            )
+            assert (rejected.status_code, rejected.json()["code"]) == (status, code)
+        assert (await c.get(path)).json()["data"]["items"] == []
+        assert (await c.get(generations)).json()["data"] == baseline
+        assert not model.calls
+
+        source = b"X" * (10 * 1024 * 1024)
+        accepted = await c.post(
+            path,
+            json={
+                "requestId": request_id,
+                "text": "",
+                "attachments": [_file("note.txt", "text/plain", source)],
+            },
+        )
+        assert accepted.is_success, accepted.text
+        turn = accepted.json()["data"]
+        assert "attachments" not in turn
+        assert turn["attachmentOnly"] is True
+        assert turn["text"] == "Sent attachments"
+        assert turn["attachmentDetails"][0]["sizeBytes"] == len(source)
+        assert (await c.get(path)).json()["data"]["items"] == [turn]
+        assert len(model.calls) == 1
+        model_parts = model.calls[0]["body"]["messages"][-1]["content"]
+        assert len(json.dumps(model_parts)) < 65536
+
+
+async def test_requirement_upload_checks_decoded_size_before_saving(site):
+    """Reject a file one byte over the limit even when its Base64 length fits the schema."""
+    c, _ = site
+    workspace = await _scope(c)
+    path = f"/api/v1/workspaces/{workspace}/requirement-documents"
+    before = (await c.get(path)).json()["data"]
+    request_id = str(uuid4())
+    request = {"requestId": request_id, "key": "oversize"}
+    rejected = await c.post(
+        path,
+        json={
+            **request,
+            "file": _file("source.md", "text/markdown", b"X" * (10 * 1024 * 1024 + 1)),
+        },
+    )
+    assert (rejected.status_code, rejected.json()["code"]) == (413, "REQUIREMENT_SOURCE_LIMIT")
+    assert (await c.get(path)).json()["data"] == before
+    accepted = await c.post(
+        path, json={**request, "file": _file("source.md", "text/markdown", b"# Source")}
+    )
+    assert accepted.is_success
+    assert accepted.json()["data"]["revision"] == 1

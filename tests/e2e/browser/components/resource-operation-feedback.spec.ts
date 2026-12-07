@@ -68,11 +68,12 @@ test("resource creation reports confirmed outcomes and keeps rejected inputs", a
     expect(created.status(), await created.text()).toBe(201);
     const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     const detail = page.getByRole("heading", { name: "New resource name", exact: true, level: 1 });
-    await expect(result.getByRole("button", { name: "OK", exact: true })).toBeFocused();
+    await expect(result).toBeFocused();
     await expect(createDialog).toHaveCount(0);
     await expect(detail).toHaveCount(0);
     await acknowledgeOperation(page, "Resource created");
-    await expect(detail).toBeFocused();
+    await expect(detail).toBeVisible();
+    await expect(detail).not.toBeFocused();
     await closeResourceEditor(page);
     await expect(start).toBeVisible();
 
@@ -335,7 +336,7 @@ test("filtered dataset row edits retain their original draft positions", async (
             response.request().method() === "GET" &&
             url.pathname.startsWith(`/api/v1/workspaces/${workspaceId}/table-queries/`) &&
             url.searchParams.get("page") === "2" &&
-            url.searchParams.get("size") === "25"
+            url.searchParams.get("size") === "10"
         );
     });
     await editor
@@ -357,7 +358,7 @@ test("filtered dataset row edits retain their original draft positions", async (
                 url.pathname === queryPath &&
                 url.searchParams.get("q") === key &&
                 url.searchParams.get("page") === "1" &&
-                url.searchParams.get("size") === "25"
+                url.searchParams.get("size") === "10"
             );
         });
         await search.fill(key);

@@ -1,3 +1,4 @@
+import { Tooltip } from "./Tooltip";
 /**
  * Tables group filters into one keyboard menu, while the caller owns the
  * selected conditions, query scope, and page-reset behavior.
@@ -127,11 +128,11 @@ export function TableFilters({
                                     actionSelected.current = true;
                                 }}
                             >
-                                <span title={action.label}>{action.label}</span>
+                                <span>{action.label}</span>
                                 {action.summary && (
-                                    <span className="vq-table-filter-value" title={action.summary}>
-                                        {action.summary}
-                                    </span>
+                                    <Tooltip content={action.summary}>
+                                        <span className="vq-table-filter-value">{action.summary}</span>
+                                    </Tooltip>
                                 )}
                             </DropdownMenu.Item>
                         )}
@@ -185,7 +186,7 @@ function FilterSection({
                 aria-label={filter.label}
                 aria-describedby={selected ? summaryId : undefined}
             >
-                <span title={filter.label}>{filter.label}</span>
+                <span>{filter.label}</span>
                 {filter.multiple ? (
                     <>
                         <span className="vq-table-filter-value vq-table-filter-count" aria-hidden="true">
@@ -199,9 +200,11 @@ function FilterSection({
                     </>
                 ) : (
                     selected && (
-                        <span id={summaryId} className="vq-table-filter-value" title={selected}>
-                            {selected}
-                        </span>
+                        <Tooltip content={selected}>
+                            <span id={summaryId} className="vq-table-filter-value">
+                                {selected}
+                            </span>
+                        </Tooltip>
                     )
                 )}
                 <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
@@ -214,6 +217,12 @@ function FilterSection({
                     ref={contentRef}
                     sideOffset={4}
                     collisionPadding={8}
+                    onFocusOutside={(event) => {
+                        // Radix can briefly focus the parent menu surface while the pointer crosses the submenu gap.
+                        if (filter.multiple && event.target instanceof HTMLElement && event.target.role === "menu") {
+                            event.preventDefault();
+                        }
+                    }}
                 >
                     <FilterOptions filter={filter} />
                 </DropdownMenu.SubContent>
@@ -247,7 +256,7 @@ function FilterOptions({ filter }: { filter: TableFilter }) {
                 }
                 onSelect={(event) => event.preventDefault()}
             >
-                <span title={label}>{label}</span>
+                <span>{label}</span>
                 {check}
             </DropdownMenu.CheckboxItem>
         ));
@@ -260,7 +269,7 @@ function FilterOptions({ filter }: { filter: TableFilter }) {
                     onSelect={(event) => event.preventDefault()}
                     className="vq-dropdown-item"
                 >
-                    <span title={label}>{label}</span>
+                    <span>{label}</span>
                     {check}
                 </DropdownMenu.RadioItem>
             ))}

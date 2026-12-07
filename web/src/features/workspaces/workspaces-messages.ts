@@ -67,7 +67,6 @@ export const workspacesMessages: Record<string, readonly [string, string]> = {
     "Load less": ["减少加载", "Load less"],
     "Selected Workspace": ["已选工作区", "Selected Workspace"],
     "Create Workspace": ["创建工作区", "Create Workspace"],
-    "Loading Workspace…": ["正在加载工作区…", "Loading Workspace…"],
     "Retry Workspace": ["重试工作区", "Retry Workspace"],
     Archived: ["已归档", "Archived"],
     Active: ["有效", "Active"],

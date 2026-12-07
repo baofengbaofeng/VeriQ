@@ -1,7 +1,10 @@
+import { PageLoading } from "../../components/PageLoading";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { useContext, useId, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "react-router-dom";
 import type { components } from "@veriq/contracts/openapi";
+import { attachmentFileBytes } from "@veriq/contracts";
 import { Button, Field, Input } from "../../components";
 import { FormDialog } from "../../components/FormDialog";
 import { useCollectionPage } from "../../components/collection-page";
@@ -65,6 +68,7 @@ function RequirementDocuments({
     workspace: Workspace;
     signal?: AbortSignal;
 }) {
+    const timeZone = useDisplayTimeZone();
     const { language } = useAppLocale();
     const writable = !workspace.archived && hasWorkspacePermission(workspace, "edit");
     const root = `/workspaces/${workspace.id}/requirement-documents`;
@@ -95,6 +99,7 @@ function RequirementDocuments({
 
     return (
         <>
+            <PageLoading pending={list.isPending} initialOnly />
             <DataTable
                 label={title}
                 searchLabel={tx("Search requirement documents")}
@@ -109,7 +114,7 @@ function RequirementDocuments({
                     <Table appearance="standard" aria-label={title}>
                         <thead>
                             <tr>
-                                {["Key", "File", "Revision", "Time (UTC)"].map((column) => (
+                                {["Key", "File", "Revision", "Audit time"].map((column) => (
                                     <th key={column} scope="col">
                                         {tx(column)}
                                     </th>
@@ -131,7 +136,7 @@ function RequirementDocuments({
                                     </td>
                                     <td>{row.sourceName}</td>
                                     <td>{row.revision}</td>
-                                    <td>{new Date(row.createdAt).toLocaleString(language, { timeZone: "UTC" })}</td>
+                                    <td>{new Date(row.createdAt).toLocaleString(language, { timeZone })}</td>
                                 </tr>
                             ))}
                         </TableBody>
@@ -254,7 +259,7 @@ function RequirementImportDialog({
         const file = fileSelection.current;
         const suffix = file instanceof File ? file.name.toLowerCase().match(/\.[^.]+$/)?.[0] : undefined;
         const mediaType = suffix ? fileTypes.get(suffix) : undefined;
-        if (!file || !file.size || file.size > 2 * 1024 * 1024 || !mediaType) {
+        if (!file || !file.size || file.size > attachmentFileBytes || !mediaType) {
             setFileInvalid(true);
             return;
         }
@@ -325,7 +330,7 @@ function RequirementImportDialog({
                     htmlFor={`${id}-file`}
                     required
                     invalid={fileInvalid}
-                    hint={tx("Select a Markdown, Excel, Word or XMind file up to 2 MiB.")}
+                    hint={tx("Select a Markdown, Excel, Word or XMind file up to 10 MiB.")}
                 >
                     <Input
                         id={`${id}-file`}

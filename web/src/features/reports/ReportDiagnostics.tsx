@@ -1,64 +1,38 @@
 import type { PlatformComponents } from "@veriq/contracts";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
-import { SettingsPanel, SettingsTabList } from "../../components/SettingsTabs";
+import { StatusTag } from "../../components/StatusTag";
+import { IconLink, TableActionCell, TableActionHeader } from "../../components/TableActions";
+import { TableFilters } from "../../components/TableFilters";
+import { Tooltip } from "../../components/Tooltip";
+import icons from "../../styles/admin-icons.svg?no-inline";
 import { useCollectionPage } from "../../components/collection-page";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
-import { tx } from "../../i18n/locale";
 import { pageQueryString } from "../../lib/page-query";
 import { ApiError, request } from "../../transport/api";
 import { reportI18n } from "./i18n";
+import { reportOverviewSearch } from "./report-location";
 
 type DiagnosticPage = PlatformComponents["schemas"]["RunDiagnosticEnvelope"]["data"];
-type Kind = PlatformComponents["schemas"]["RunDiagnosticEntry"]["kind"];
+const diagnosticKinds = ["FAILURE", "RETRY_RECOVERY"] as const;
+type DiagnosticKind = (typeof diagnosticKinds)[number];
+
 type ReportScope = {
     workspaceId: string;
     runId: string;
     signal?: AbortSignal;
     generation: number;
-    onSelectCase: (caseExecutionId: string) => void;
 };
 
-export function ReportDiagnostics(scope: ReportScope) {
+export function ReportDiagnostics({ workspaceId, runId, signal, generation }: ReportScope) {
     const { t } = useTranslation("reports", { i18n: reportI18n });
-    const [kind, setKind] = useState<Kind>("FAILURE");
-    const prefix = useId();
-    const titleId = `${prefix}-title`;
-    const tabs = [
-        { id: "FAILURE", label: t("diagnostics.failure") },
-        { id: "RETRY_RECOVERY", label: t("diagnostics.recovery") },
-    ] as const;
-    return (
-        <section className="report-diagnostics" aria-labelledby={titleId}>
-            <h3 id={titleId}>{t("diagnostics.title")}</h3>
-            <SettingsTabList
-                tabs={tabs}
-                selected={kind}
-                prefix={prefix}
-                activate={setKind}
-                label={t("diagnostics.title")}
-                className="vq-settings-tabs"
-            />
-            {tabs.map(({ id, label }) => (
-                <SettingsPanel key={id} tab={id} prefix={prefix} selected={kind}>
-                    {id === kind && <DiagnosticTable {...scope} kind={id} label={label} />}
-                </SettingsPanel>
-            ))}
-        </section>
-    );
-}
-
-function DiagnosticTable({
-    workspaceId,
-    runId,
-    signal,
-    generation,
-    onSelectCase,
-    kind,
-    label,
-}: ReportScope & { kind: Kind; label: string }) {
-    const { t } = useTranslation("reports", { i18n: reportI18n });
+    const [params] = useSearchParams();
+    const label = t("diagnostics.title");
+    const [selected, setSelected] = useState<string[]>([]);
+    const kind = selected.length === 1 ? selected[0] : "ALL";
+    const kindLabel = (kind: DiagnosticKind) => t(kind === "FAILURE" ? "diagnostics.failure" : "diagnostics.recovery");
     const diagnostics = useCollectionPage({
         queryKey: ["workspace", "run-diagnostics", workspaceId, runId, kind],
         gcTime: 0,
@@ -78,100 +52,140 @@ function DiagnosticTable({
         previousGeneration.current = generation;
         void refetch();
     }, [generation, refetch]);
-    const failure = kind === "FAILURE";
-    const columns = failure
-        ? [t("diagnostics.code"), t("diagnostics.occurrences")]
-        : [t("diagnostics.caseExecutionId"), t("diagnostics.firstOutcome"), t("diagnostics.attemptCount")];
+    const columns = [
+        { label: t("diagnostics.kind") },
+        { label: t("diagnostics.identifier") },
+        { label: t("diagnostics.occurrences"), numeric: true },
+        { label: t("diagnostics.firstOutcome") },
+        { label: t("diagnostics.attemptCount"), numeric: true },
+    ];
     const rows = diagnostics.isError ? [] : (diagnostics.data?.items ?? []);
     const view = { ...diagnostics.view, filteredCount: diagnostics.isError ? 0 : diagnostics.view.filteredCount, rows };
     const status = diagnostics.error instanceof ApiError ? diagnostics.error.status : undefined;
     const denied = status === 401 || status === 403 || status === 404;
     const expired = status === 410;
+    const columnCount = columns.length + 1;
     return (
-        <DataTable
-            label={label}
-            view={view}
-            searchLabel={t(failure ? "diagnostics.searchFailures" : "diagnostics.searchRecoveries")}
-            busy={diagnostics.isFetching}
-            beforeDownload={
-                <Button size="regular" tone="secondary" onClick={() => view.setSearch("")}>
-                    {tx("Table show all")}
-                </Button>
-            }
-        >
-            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep independent horizontal scroll. */}
-            <TableViewport as="section" aria-label={label} tabIndex={0}>
-                <Table className="report-diagnostics-table" aria-label={label}>
-                    <thead>
-                        <tr>
-                            {columns.map((column) => (
-                                <th key={column} scope="col">
-                                    {column}
-                                </th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <TableBody
-                        columns={columns.length}
-                        loading={diagnostics.isFetching && !rows.length}
-                        loadingLabel={t("diagnostics.loading")}
-                    >
-                        {diagnostics.isError ? (
+        <section className="report-diagnostics" aria-label={label}>
+            <DataTable
+                label={label}
+                view={view}
+                searchLabel={t("diagnostics.search")}
+                busy={diagnostics.isFetching}
+                beforeDownload={
+                    <TableFilters
+                        filters={[
+                            {
+                                label: t("diagnostics.kind"),
+                                multiple: true,
+                                value: selected,
+                                choices: diagnosticKinds.map((kind) => [kind, kindLabel(kind)]),
+                                onChange: (values) => {
+                                    setSelected(values);
+                                    view.setPage(1);
+                                },
+                            },
+                        ]}
+                        onReset={() => {
+                            setSelected([]);
+                            view.setSearch("");
+                        }}
+                    />
+                }
+            >
+                {/* biome-ignore lint/a11y/noNoninteractiveTabindex: keep independent horizontal scroll. */}
+                <TableViewport tabIndex={0}>
+                    <Table className="report-diagnostics-table" aria-label={label}>
+                        <thead>
                             <tr>
-                                <TableStateCell colSpan={columns.length}>
-                                    <span role="alert">
-                                        {t(
-                                            denied
-                                                ? "diagnostics.denied"
-                                                : expired
-                                                  ? "diagnostics.expired"
-                                                  : "diagnostics.failed",
-                                        )}
-                                    </span>
-                                    {!denied && !expired && (
-                                        <Button tone="secondary" onClick={() => void refetch()}>
-                                            {t("diagnostics.retry")}
-                                        </Button>
-                                    )}
-                                </TableStateCell>
+                                {columns.map(({ label, numeric }) => (
+                                    <th
+                                        key={label}
+                                        scope="col"
+                                        className={numeric ? "report-diagnostics-count" : undefined}
+                                    >
+                                        {label}
+                                    </th>
+                                ))}
+                                <TableActionHeader />
                             </tr>
-                        ) : rows.length ? (
-                            rows.map((row) =>
-                                row.kind === "FAILURE" ? (
-                                    <tr key={row.code}>
-                                        <td>{row.code}</td>
-                                        <td>{row.occurrences}</td>
-                                    </tr>
-                                ) : (
-                                    <tr key={row.caseExecutionId}>
-                                        <td>
-                                            <Button
-                                                tone="secondary"
-                                                aria-label={t("diagnostics.viewCase", { id: row.caseExecutionId })}
-                                                onClick={() => onSelectCase(row.caseExecutionId)}
-                                            >
-                                                {row.caseExecutionId}
+                        </thead>
+                        <TableBody
+                            columns={columnCount}
+                            loading={diagnostics.isFetching && !rows.length}
+                            loadingLabel={null}
+                        >
+                            {diagnostics.isError ? (
+                                <tr>
+                                    <TableStateCell colSpan={columnCount}>
+                                        <span role="alert">
+                                            {t(
+                                                denied
+                                                    ? "diagnostics.denied"
+                                                    : expired
+                                                      ? "diagnostics.expired"
+                                                      : "diagnostics.failed",
+                                            )}
+                                        </span>
+                                        {!denied && !expired && (
+                                            <Button tone="secondary" onClick={() => void refetch()}>
+                                                {t("diagnostics.retry")}
                                             </Button>
-                                        </td>
-                                        <td>{t(`status.${row.firstOutcome}`)}</td>
-                                        <td>{row.attemptCount}</td>
-                                    </tr>
-                                ),
-                            )
-                        ) : (
-                            <tr>
-                                <TableStateCell colSpan={columns.length}>
-                                    {t(
-                                        diagnostics.params.q || view.filteredCount
-                                            ? "diagnostics.noMatches"
-                                            : "diagnostics.empty",
-                                    )}
-                                </TableStateCell>
-                            </tr>
-                        )}
-                    </TableBody>
-                </Table>
-            </TableViewport>
-        </DataTable>
+                                        )}
+                                    </TableStateCell>
+                                </tr>
+                            ) : rows.length ? (
+                                rows.map((row) => {
+                                    const failure = row.kind === "FAILURE";
+                                    const identifier = failure ? row.code : row.caseExecutionId;
+                                    const viewLabel = t("diagnostics.viewAttempts", { id: identifier });
+                                    const target = reportOverviewSearch(params);
+                                    target.set(failure ? "failureCode" : "caseExecutionId", identifier);
+                                    return (
+                                        <tr key={`${row.kind}-${identifier}`}>
+                                            <td>{kindLabel(row.kind)}</td>
+                                            <td>{identifier}</td>
+                                            <td className="report-diagnostics-count">{failure && row.occurrences}</td>
+                                            <td>
+                                                {!failure && (
+                                                    <StatusTag tone="danger">
+                                                        {t(`status.${row.firstOutcome}`)}
+                                                    </StatusTag>
+                                                )}
+                                            </td>
+                                            <td className="report-diagnostics-count">{!failure && row.attemptCount}</td>
+                                            <TableActionCell>
+                                                <Tooltip content={viewLabel}>
+                                                    <IconLink
+                                                        aria-label={viewLabel}
+                                                        to={{ search: target.toString(), hash: "" }}
+                                                        target="_blank"
+                                                        rel="noopener"
+                                                    >
+                                                        <svg width="16" height="16" aria-hidden="true">
+                                                            <use href={`${icons}#view`} />
+                                                        </svg>
+                                                    </IconLink>
+                                                </Tooltip>
+                                            </TableActionCell>
+                                        </tr>
+                                    );
+                                })
+                            ) : (
+                                <tr>
+                                    <TableStateCell colSpan={columnCount}>
+                                        {t(
+                                            diagnostics.params.q || selected.length || view.filteredCount
+                                                ? "diagnostics.noMatches"
+                                                : "diagnostics.empty",
+                                        )}
+                                    </TableStateCell>
+                                </tr>
+                            )}
+                        </TableBody>
+                    </Table>
+                </TableViewport>
+            </DataTable>
+        </section>
     );
 }

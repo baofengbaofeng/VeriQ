@@ -96,9 +96,10 @@ export const accountsMessages: Record<string, readonly [string, string]> = {
         "通过私密方式将初始密码交给该用户。",
         "Share the initial password privately with this user.",
     ],
-    "System administrator guidance": [
-        "允许管理平台账号、用户会话和密码重置。",
-        "Allows account, session and password reset administration.",
+    "Platform role": ["平台角色", "Platform role"],
+    "Platform role guidance": [
+        "系统管理员可管理平台账号、会话和密码重置。工作区角色在工作区设置中分配。",
+        "Admins manage accounts, sessions and password resets. Set workspace roles in workspace settings.",
     ],
     "Initial password (at least 12 characters)": [
         "初始密码（至少 12 个字符）",

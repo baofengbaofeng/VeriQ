@@ -10,18 +10,20 @@ import {
     useRef,
     useState,
     type ReactNode,
+    type CSSProperties,
     type FocusEventHandler,
     type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import icons from "../styles/admin-icons.svg?no-inline";
 import { tx } from "../i18n/locale";
+import { Tooltip } from "./Tooltip";
 import "./search-combobox.css";
 
-type Option = { id: string; label: string; disabled?: boolean };
+type Option = { id: string; label: string; columns?: readonly string[]; disabled?: boolean };
 type MultipleSelection = {
     label: string;
-    selected: readonly (Pick<Option, "id" | "label"> & { removeLabel: string })[];
+    selected: readonly (Pick<Option, "id" | "label" | "columns"> & { removeLabel: string })[];
     onRemove: (id: string) => void;
 };
 
@@ -87,7 +89,9 @@ function SelectionTags({
         <ul ref={tags} className="vq-combobox-tags" role="list" aria-label={selection.label}>
             {selection.selected.map((item, index) => (
                 <li data-vq-selection-tag key={item.id} aria-hidden={index >= visibleCount || undefined}>
-                    <span title={item.label}>{item.label}</span>
+                    <Tooltip content={item.label} disableHoverableContent>
+                        <span>{item.label}</span>
+                    </Tooltip>
                     <button
                         type="button"
                         data-vq-icon-only
@@ -195,6 +199,7 @@ export function SearchCombobox({
         callbacks.current.onOpenChange?.(next);
     }, []);
     const options: readonly Option[] = showSelected && multiple ? multiple.selected : results;
+    const columnCount = options.find((item) => item.columns)?.columns?.length;
     const option = options[active];
     const isMultiple = multiple !== undefined;
     const selectedIds = new Set(multiple ? multiple.selected.map((item) => item.id) : [value]);
@@ -316,39 +321,49 @@ export function SearchCombobox({
                 aria-labelledby={isMultiple ? undefined : id}
                 aria-multiselectable={isMultiple || undefined}
                 aria-busy={!showSelected && busy}
+                data-option-columns={columnCount ?? undefined}
+                style={columnCount ? ({ "--vq-option-fields": columnCount - 1 } as CSSProperties) : undefined}
             >
                 {options.map((item, index) => (
-                    <div
-                        key={item.id}
-                        id={`${listId}-${index}`}
-                        role="option"
-                        tabIndex={-1}
-                        aria-selected={selectedIds.has(item.id)}
-                        aria-disabled={item.disabled || undefined}
-                        className="vq-workspace-combobox-option"
-                        title={item.label}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onPointerMove={() => {
-                            if (!item.disabled) {
-                                setKeyboard(false);
-                                setActive(index);
-                            }
-                        }}
-                        onClick={() => choose(item)}
-                        onKeyDown={(event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                                event.preventDefault();
-                                choose(item);
-                            }
-                        }}
-                    >
-                        <span>{item.label}</span>
-                        {selectedIds.has(item.id) && (
-                            <svg aria-hidden="true" width="14" height="14">
-                                <use href={`${icons}#check`} />
-                            </svg>
-                        )}
-                    </div>
+                    <Tooltip key={item.id} content={item.label} disableHoverableContent>
+                        <div
+                            id={`${listId}-${index}`}
+                            role="option"
+                            tabIndex={-1}
+                            aria-label={item.columns ? item.label : undefined}
+                            aria-selected={selectedIds.has(item.id)}
+                            aria-disabled={item.disabled || undefined}
+                            className="vq-workspace-combobox-option"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onPointerMove={() => {
+                                if (!item.disabled) {
+                                    setKeyboard(false);
+                                    setActive(index);
+                                }
+                            }}
+                            onClick={() => choose(item)}
+                            onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                    event.preventDefault();
+                                    choose(item);
+                                }
+                            }}
+                        >
+                            {item.columns ? (
+                                item.columns.map((value, column) => (
+                                    // biome-ignore lint/suspicious/noArrayIndexKey: Fields have fixed column positions.
+                                    <span key={column}>{value}</span>
+                                ))
+                            ) : (
+                                <span className="vq-combobox-option-label">{item.label}</span>
+                            )}
+                            {selectedIds.has(item.id) && (
+                                <svg aria-hidden="true" width="14" height="14">
+                                    <use href={`${icons}#check`} />
+                                </svg>
+                            )}
+                        </div>
+                    </Tooltip>
                 ))}
             </div>
             {(showSelected || (!busy && !error)) && options.length === 0 && (
@@ -407,7 +422,6 @@ export function SearchCombobox({
             aria-activedescendant={open && option ? `${listId}-${active}` : undefined}
             disabled={disabled}
             value={open ? (showSelected ? "" : search) : label}
-            title={label}
             placeholder={!open && multiple?.selected.length ? undefined : placeholder}
             autoComplete="off"
             maxLength={254}
@@ -465,7 +479,9 @@ export function SearchCombobox({
                         {searchInput}
                     </div>
                 ) : (
-                    searchInput
+                    <Tooltip content={label || null} disableHoverableContent>
+                        {searchInput}
+                    </Tooltip>
                 )}
                 <button
                     type="button"

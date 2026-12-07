@@ -2,47 +2,47 @@
 
 路由以 `web/src/main.tsx`、`web/src/app/ConsoleApp.tsx` 和各资源的路由定义为准。下表的旧文件名记录迁移前的对应关系。参数化资源详情单独计为页面。设置页签、右推窗、报告详情和 Agent 窗口归属其所在页面或跨页流程。
 
-| 页面或入口                               | 迁移前主要用例（相对于 `web/tests`）                                                              | 迁移后的页面文件（相对于 `browser/pages`） |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `/setup`                                 | `00-auth.spec.ts` 跨页安装和登录                                                                  | `setup.spec.ts`                            |
-| `/login`                                 | `00-auth.spec.ts`、`console/auth-layout.spec.ts`                                                  | `login.spec.ts`                            |
-| `/reset`                                 | `00-auth.spec.ts`                                                                                 | `password-reset.spec.ts`                   |
-| `/reset/confirm`                         | `00-auth.spec.ts`、`console/breadcrumbs.spec.ts`                                                  | `password-reset-confirmation.spec.ts`      |
-| `/invitations/accept`                    | `workspaces.spec.ts`、`console/workspace-tabs.spec.ts`                                            | `invitation-acceptance.spec.ts`            |
-| `/account`                               | `00-auth.spec.ts`、`console/account-session-details.spec.ts`、`console/account-tables.spec.ts`    | `account.spec.ts`                          |
-| `/workspaces`                            | `workspaces.spec.ts`、`console/workspace-*.spec.ts`、`quality-evidence.spec.ts`                   | `workspace-settings.spec.ts`               |
-| `/resources/element-catalogs`            | `console/resource-menus.spec.ts`、`management-consistency.spec.ts`                                | `element-catalogs.spec.ts`                 |
-| `/resources/element-catalogs/:catalogId` | `case-publish.spec.ts`、`interactions.spec.ts`                                                    | `element-catalog-details.spec.ts`          |
-| `/resources/datasets`                    | `console/resource-menus.spec.ts`、`console/dataset-list-summary.spec.ts`                          | `datasets.spec.ts`                         |
-| `/resources/datasets/:datasetId`         | `console/dataset-details-page.spec.ts`、`console/dataset-excel.spec.ts`、`case-publish.spec.ts`   | `dataset-details.spec.ts`                  |
-| `/resources/fixtures`                    | `console/resource-menus.spec.ts`                                                                  | `fixtures.spec.ts`                         |
-| `/resources/fixtures/:resourceId`        | `console/resource-menus.spec.ts`、`case-publish.spec.ts`                                          | `fixture-details.spec.ts`                  |
-| `/resources/assertion`                   | `console/resource-menus.spec.ts`                                                                  | `assertions.spec.ts`                       |
-| `/resources/assertion/:resourceId`       | `console/resource-menus.spec.ts`、`case-publish.spec.ts`                                          | `assertion-details.spec.ts`                |
-| `/resources/environments`                | `console/resource-menus.spec.ts`、`console/workspace-tabs.spec.ts`                                | `environments.spec.ts`                     |
-| `/resources/environments/:resourceId`    | `console/resource-menus.spec.ts`、`case-publish.spec.ts`                                          | `environment-details.spec.ts`              |
-| `/resources/flows`                       | `console/resource-menus.spec.ts`                                                                  | `flows.spec.ts`                            |
-| `/resources/flows/:resourceId`           | `case-publish.spec.ts`                                                                            | `flow-details.spec.ts`                     |
-| `/resources/cases`                       | `console/resource-menus.spec.ts`、`case-publish.spec.ts`                                          | `cases.spec.ts`                            |
-| `/resources/cases/:resourceId`           | `case-publish.spec.ts`、`resource-editor-effects.spec.ts`                                         | `case-details.spec.ts`                     |
-| `/resources/suites`                      | `console/resource-menus.spec.ts`                                                                  | `suites.spec.ts`                           |
-| `/resources/suites/:resourceId`          | `case-publish.spec.ts`                                                                            | `suite-details.spec.ts`                    |
-| `/resources/requirements`                | `requirement-documents.spec.ts`、`agent-domain-entry.spec.ts`                                     | `requirements.spec.ts`                     |
-| `/quality/dashboard`                     | `quality-dashboard.spec.ts` 模拟统计 API                                                          | `quality-dashboard.spec.ts`                |
-| `/quality/manual-tests`                  | 服务端人工测试用例及跨页缺陷入口，缺独立 Web 页面用例                                             | `manual-tests.spec.ts`                     |
-| `/quality/test-defects`                  | `quality-evidence.spec.ts` 模拟数据和证据 API                                                     | `test-defects.spec.ts`                     |
-| `/execution-plans`                       | `execution-plans.spec.ts`、`console/execution-plan-token-result.spec.ts`                          | `execution-plans.spec.ts`                  |
-| `/runtimes`                              | `z-runtimes.spec.ts`、`execution-device-consistency.spec.ts`                                      | `execution-devices.spec.ts`                |
-| `/reports`                               | `reports.spec.ts`、`report-diagnostics.spec.ts`、`trace-viewer.spec.ts`                           | `reports.spec.ts`                          |
-| `/reports/audit`                         | `reports.spec.ts`、`console/role-policy-audit.spec.ts`                                            | `workspace-audit.spec.ts`                  |
-| `/ai/generation-analysis`                | `zz-ai.spec.ts`、`management-consistency.spec.ts`                                                 | `ai-generation-analysis.spec.ts`           |
-| `/ai/history`                            | `zz-ai.spec.ts`、`management-consistency.spec.ts`                                                 | `ai-history.spec.ts`                       |
-| `/admin/users`                           | `00-auth.spec.ts`、`management-consistency.spec.ts`、`console/table-empty.spec.ts`                | `admin-users.spec.ts`                      |
-| `/admin/audit`                           | `console/role-policy-audit.spec.ts`、`management-consistency.spec.ts`                             | `system-audit.spec.ts`                     |
-| `/notifications`                         | `console/notifications.spec.ts`、`management-consistency.spec.ts`                                 | `notifications.spec.ts`                    |
-| `/integrations/mcp/review`               | `mcp-review.spec.ts`                                                                              | `mcp-review.spec.ts`                       |
-| `/component-preview`                     | `component-preview.spec.ts`、`page-guides.spec.ts`                                                | `component-preview.spec.ts`                |
-| `/`、未注册路径                          | `console/breadcrumbs.spec.ts`、`00-auth.spec.ts`；旧功能路径在 `bundles.spec.ts` 中做退役边界验证 | `routing.spec.ts`                          |
+| 页面或入口                               | 迁移前主要用例（相对于 `web/tests`）                                                                                              | 迁移后的页面文件（相对于 `browser/pages`） |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `/setup`                                 | `00-auth.spec.ts` 跨页安装和登录                                                                                                  | `setup.spec.ts`                            |
+| `/login`                                 | `00-auth.spec.ts`、`console/auth-layout.spec.ts`                                                                                  | `login.spec.ts`                            |
+| `/reset`                                 | `00-auth.spec.ts`                                                                                                                 | `password-reset.spec.ts`                   |
+| `/reset/confirm`                         | `00-auth.spec.ts`、`console/breadcrumbs.spec.ts`                                                                                  | `password-reset-confirmation.spec.ts`      |
+| `/invitations/accept`                    | `workspaces.spec.ts`、`console/workspace-tabs.spec.ts`                                                                            | `invitation-acceptance.spec.ts`            |
+| `/account`                               | `00-auth.spec.ts`、`console/account-session-details.spec.ts`、`console/account-tables.spec.ts`                                    | `account.spec.ts`                          |
+| `/workspaces`                            | `workspaces.spec.ts`、`console/workspace-*.spec.ts`、`quality-evidence.spec.ts`                                                   | `workspace-settings.spec.ts`               |
+| `/resources/element-catalogs`            | `console/resource-menus.spec.ts`、`management-consistency.spec.ts`                                                                | `element-catalogs.spec.ts`                 |
+| `/resources/element-catalogs/:catalogId` | `case-publish.spec.ts`、`interactions.spec.ts`                                                                                    | `element-catalog-details.spec.ts`          |
+| `/resources/datasets`                    | `console/resource-menus.spec.ts`、`console/dataset-list-summary.spec.ts`                                                          | `datasets.spec.ts`                         |
+| `/resources/datasets/:datasetId`         | `console/dataset-details-page.spec.ts`、`console/dataset-excel.spec.ts`、`case-publish.spec.ts`                                   | `dataset-details.spec.ts`                  |
+| `/resources/fixtures`                    | `console/resource-menus.spec.ts`                                                                                                  | `fixtures.spec.ts`                         |
+| `/resources/fixtures/:resourceId`        | `console/resource-menus.spec.ts`、`case-publish.spec.ts`                                                                          | `fixture-details.spec.ts`                  |
+| `/resources/assertion`                   | `console/resource-menus.spec.ts`                                                                                                  | `assertions.spec.ts`                       |
+| `/resources/assertion/:resourceId`       | `console/resource-menus.spec.ts`、`case-publish.spec.ts`                                                                          | `assertion-details.spec.ts`                |
+| `/resources/environments`                | `console/resource-menus.spec.ts`、`console/workspace-tabs.spec.ts`                                                                | `environments.spec.ts`                     |
+| `/resources/environments/:resourceId`    | `console/resource-menus.spec.ts`、`case-publish.spec.ts`                                                                          | `environment-details.spec.ts`              |
+| `/resources/flows`                       | `console/resource-menus.spec.ts`                                                                                                  | `flows.spec.ts`                            |
+| `/resources/flows/:resourceId`           | `case-publish.spec.ts`                                                                                                            | `flow-details.spec.ts`                     |
+| `/resources/cases`                       | `console/resource-menus.spec.ts`、`case-publish.spec.ts`                                                                          | `cases.spec.ts`                            |
+| `/resources/cases/:resourceId`           | `case-publish.spec.ts`、`resource-editor-effects.spec.ts`                                                                         | `case-details.spec.ts`                     |
+| `/resources/suites`                      | `console/resource-menus.spec.ts`                                                                                                  | `suites.spec.ts`                           |
+| `/resources/suites/:resourceId`          | `case-publish.spec.ts`                                                                                                            | `suite-details.spec.ts`                    |
+| `/resources/requirements`                | `requirement-documents.spec.ts`、`agent-domain-entry.spec.ts`                                                                     | `requirements.spec.ts`                     |
+| `/quality/dashboard`                     | `quality-dashboard.spec.ts` 五档周期、250px 单点与空态、双列饼图及右侧指标、真实统计 API                                          | `quality-dashboard.spec.ts`                |
+| `/quality/manual-tests`                  | `manual-tests.spec.ts` 分派、步骤、筛选、标题字重与跨页缺陷入口                                                                   | `manual-tests.spec.ts`                     |
+| `/quality/test-defects`                  | `test-defects.spec.ts` 登记、附件、筛选及 `quality-evidence.spec.ts`                                                              | `test-defects.spec.ts`                     |
+| `/execution-plans`                       | `execution-plans.spec.ts`、`console/execution-plan-token-result.spec.ts`                                                          | `execution-plans.spec.ts`                  |
+| `/runtimes`                              | `z-runtimes.spec.ts`、`execution-device-consistency.spec.ts`                                                                      | `execution-devices.spec.ts`                |
+| `/reports`                               | `reports.spec.ts`（摘要、门禁、诊断多标签页并发和撤权、日志筛选、尝试状态和证据页签）、`report-diagnostics.spec.ts`、`trace-viewer.spec.ts` | `reports.spec.ts`                          |
+| `/reports/audit`                         | `reports.spec.ts`、`console/role-policy-audit.spec.ts`                                                                            | `workspace-audit.spec.ts`                  |
+| `/ai/generation-analysis`                | `zz-ai.spec.ts`、`management-consistency.spec.ts`                                                                                 | `ai-generation-analysis.spec.ts`           |
+| `/ai/history`                            | `zz-ai.spec.ts`、`management-consistency.spec.ts`                                                                                 | `ai-history.spec.ts`                       |
+| `/admin/users`                           | `00-auth.spec.ts`、`management-consistency.spec.ts`、`console/table-empty.spec.ts`                                                | `admin-users.spec.ts`                      |
+| `/admin/audit`                           | `console/role-policy-audit.spec.ts`、`management-consistency.spec.ts`                                                             | `system-audit.spec.ts`                     |
+| `/notifications`                         | `console/notifications.spec.ts`、`management-consistency.spec.ts`                                                                 | `notifications.spec.ts`                    |
+| `/integrations/mcp/review`               | `mcp-review.spec.ts`                                                                                                              | `mcp-review.spec.ts`                       |
+| `/component-preview`                     | `component-preview.spec.ts`、`page-guides.spec.ts`                                                                                | `component-preview.spec.ts`                |
+| `/`、未注册路径                          | `console/breadcrumbs.spec.ts`、`00-auth.spec.ts`；旧功能路径在 `bundles.spec.ts` 中做退役边界验证                                 | `routing.spec.ts`                          |
 
 ## 迁移与维护
 
@@ -52,6 +52,15 @@
 4. 变更页面功能、路由、表单校验或授权呈现时，同一个 PR 更新对应的页面用例和本表。跨页业务变化同步更新流程用例。
 
 页面帮助沿用本表的入口，在 `guides/browser/catalog.json` 注册双语文章。跨页用例 `browser/journeys/page-guides.spec.ts` 核对访客入口、资源列表和详情、语言主题继承，以及独立目录的选中页。
+
+系统审计页覆盖日期回填、清除日期与恢复全部。工作区审计页通过真实事件核对五档周期的表格行、总数及多选结果和来源。用户管理逐页用例覆盖创建普通用户与系统管理员、重开后的默认角色及工作区成员隔离。用户管理和调用历史的逐页用例核对组合筛选实际发出的查询。调用历史验证禁用成员搜索和精确 UUID，以及用途和状态多选。生成页用例核对空 Provider 时顶部文案及页内操作宽度，双语布局用例比较生成、查看结果与预览按钮。
+
+首次页面加载使用 VQ-C020。人工测试页定向验证面包屑下方主内容区的居中位置和首屏渲染。组件预览验证编号、双主题和减少动态效果。
+
+报告页用例覆盖组合筛选、时间边界、独立详情与页签、合并诊断分页、诊断新页跳过摘要读取、Vertical Tab、自动读取全部事件、事件字段独立列、严重程度徽章及等宽耗时胶囊、序号居中、缺值留空、长值单行横向滚动、请求关联列随表滚动、滚动时保留事件表外框、点击查看图标打开无边框请求关联浮窗、请求字段分组与长路径换行、只读 JSON 编辑器铺满且随高度变化、证据右推窗的编号提示、KB 单位、截图和弹窗联动放大、隔离 HTML、JSON/XML 缩进、只读源文件、原始日志和全屏 Trace、按日志源配置展示日志、无名称用例、报告与用例等待及完成时不显示提示、运行证据跨用例分页、按精确用例执行查看右推窗，以及关闭后保持原页签和页码。
+
+人工测试页用例覆盖分派右推窗、步骤菜单布局、拖动排序、步骤记录、完成，以及多执行人和多状态的组合查询、右对齐筛选按钮及步骤字重。消息页用例覆盖通知类型纯文本、查看图标、单条已读与关联内容定位。测试缺陷页用例覆盖已选附件列表、清空、附件登记与下载、三行筛选布局和 Context 标记。
+缺陷到 Agent 的新会话、草稿与显式发送由 `browser/journeys/agent-domain-entry.spec.ts` 验证。
 
 ## 执行入口
 

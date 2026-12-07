@@ -3,13 +3,22 @@
 from collections.abc import Callable
 from typing import Any
 
+from django.http import HttpResponse
+from django.utils.http import content_disposition_header
 from rest_framework import serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from srv.accounts.auth.authorization import Permission
 from srv.core.problem import Problem
-from srv.quality.dashboard import DASHBOARD_WINDOWS, DEFAULT_DASHBOARD_DAYS, quality_dashboard
+from srv.core.upload_limits import ATTACHMENT_BATCH_COUNT, attachment_body_bytes
+from srv.quality.defect_attachments import attachment_payload
+from srv.quality.dashboard import (
+    DASHBOARD_PERIODS,
+    DASHBOARD_WINDOWS,
+    DEFAULT_DASHBOARD_DAYS,
+    quality_dashboard,
+)
 from srv.quality.defects import (
     DEFECT_EXECUTION_SOURCES,
     DefectFilters,
@@ -22,6 +31,7 @@ from srv.quality.defects import (
     update_defect,
 )
 from srv.quality.manual_executions import (
+    ManualExecutionFilters,
     assign_manual_execution,
     complete_manual_execution,
     list_manual_executions,
@@ -66,6 +76,7 @@ class _DefectCreate(RequestSerializer[Any]):
     issueKey = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
     manualExecutionId = serializers.CharField(required=False, trim_whitespace=False)
     caseExecutionId = serializers.CharField(required=False, trim_whitespace=False)
+    attachments = serializers.ListField(child=serializers.DictField(), required=False)
 
 
 class _DefectUpdate(_Revision):
@@ -82,12 +93,17 @@ class QualityDashboard(NativeAPIView):
         """Compile the authorized workspace's dashboard in the current read transaction."""
         workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
         options = DjangoQueryArguments(request.query_params)
-        days = next(
-            iter(enums(options, "days", {str(days) for days in DASHBOARD_WINDOWS})),
-            DEFAULT_DASHBOARD_DAYS,
-        )
+        periods = enums(options, "period", set(DASHBOARD_PERIODS))
+        days = enums(options, "days", {str(days) for days in DASHBOARD_WINDOWS})
+        if periods and days:
+            raise Problem(400, "INVALID_FILTER", "Choose a period or a day count")
         return Response(
-            quality_dashboard(native_state(request).alias, workspace.business_id, int(days))
+            quality_dashboard(
+                native_state(request).alias,
+                workspace.business_id,
+                int(days[0]) if days else DEFAULT_DASHBOARD_DAYS,
+                period=periods[0] if periods else None,
+            )
         )
 
 
@@ -99,11 +115,13 @@ class ManualExecutionCollection(NativeAPIView):
     def get(self, request: Request, workspace_id: str) -> Response:
         """Page manual test metadata with current workspace authorization."""
         authorize_workspace(request, workspace_id, Permission.VIEW)
+        args = DjangoQueryArguments(request.query_params)
         return Response(
             list_manual_executions(
                 native_state(request).alias,
                 workspace_id,
-                Page.read(DjangoQueryArguments(request.query_params)),
+                Page.read(args),
+                ManualExecutionFilters.read(args),
             )
         )
 
@@ -169,7 +187,7 @@ class ManualCompletion(NativeAPIView):
 
 
 class DefectCollection(NativeAPIView):
-    """Provide authorized defect browsing and creation from real test results."""
+    """Provide authorized, paged defect browsing."""
 
     def get(self, request: Request, workspace_id: str) -> Response:
         """Page the defect list within the current workspace."""
@@ -183,6 +201,12 @@ class DefectCollection(NativeAPIView):
                 DefectFilters.read(args),
             )
         )
+
+
+class DefectRegistration(NativeAPIView):
+    """Register a defect with bounded evidence from a real test result."""
+
+    body_limit = attachment_body_bytes(ATTACHMENT_BATCH_COUNT)
 
     def post(self, request: Request, workspace_id: str) -> Response:
         """Record the failure source without modifying its original test outcome."""
@@ -244,6 +268,35 @@ class DefectDetail(NativeAPIView):
         )
 
 
+class DefectAttachmentDetail(NativeAPIView):
+    """Return private evidence only after checking its current workspace and defect."""
+
+    def get(
+        self, request: Request, workspace_id: str, defect_id: str, attachment_id: str
+    ) -> Response:
+        """Deliver the original bytes as a download with restrictive response headers."""
+        workspace = authorize_workspace(request, workspace_id, Permission.VIEW)
+        state = native_state(request)
+        alias = state.alias
+        row = defect(alias, workspace.business_id, defect_id)
+        name, payload = attachment_payload(alias, row, attachment_id)
+
+        async def download() -> HttpResponse:
+            return HttpResponse(
+                payload,
+                content_type="application/octet-stream",
+                headers={
+                    "Content-Disposition": content_disposition_header(True, name),
+                    "Cache-Control": "private, no-store",
+                    "X-Content-Type-Options": "nosniff",
+                    "Content-Security-Policy": "default-src 'none'; sandbox",
+                },
+            )
+
+        state.after_commit = download
+        return Response()
+
+
 def quality_views() -> dict[tuple[str, str], Callable[..., Response]]:
     """Register quality business operations with the same employee transport policy."""
     return {
@@ -254,8 +307,9 @@ def quality_views() -> dict[tuple[str, str], Callable[..., Response]]:
         ("manual-test-step", "PUT"): ManualStep.as_view(),
         ("manual-test-complete", "POST"): ManualCompletion.as_view(),
         ("test-defects", "GET"): DefectCollection.as_view(),
-        ("test-defects", "POST"): DefectCollection.as_view(),
+        ("test-defects", "POST"): DefectRegistration.as_view(),
         ("test-defect-execution-options", "GET"): DefectExecutionOptions.as_view(),
         ("test-defect", "GET"): DefectDetail.as_view(),
         ("test-defect", "PATCH"): DefectDetail.as_view(),
+        ("test-defect-attachment", "GET"): DefectAttachmentDetail.as_view(),
     }

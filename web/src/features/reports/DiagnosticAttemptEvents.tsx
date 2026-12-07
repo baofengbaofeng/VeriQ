@@ -1,0 +1,284 @@
+import { Button, Dialog, DialogTrigger, Heading, OverlayArrow, Popover } from "react-aria-components";
+import { useTranslation } from "react-i18next";
+import { StatusTag, type StatusTone } from "../../components/StatusTag";
+import { DetailTable } from "../../components/DetailTable";
+import { TableActionCell } from "../../components/TableActions";
+import { Tooltip } from "../../components/Tooltip";
+import { Table, TableBody, TableStateCell, TableViewport } from "../../components/table-view";
+import { useDisplayTimestamp } from "../../i18n/display-time-zone";
+import { tx } from "../../i18n/locale";
+import icons from "../../styles/admin-icons.svg?no-inline";
+import type { ReportDisplay, ReportEvent } from "./adapters";
+import { reportI18n } from "./i18n";
+
+function eventObject(value: unknown): Record<string, unknown> {
+    return value !== null && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : {};
+}
+
+const eventTones: Readonly<Record<string, StatusTone | undefined>> = {
+    PASSED: "success",
+    FAILED: "danger",
+    ERROR: "danger",
+    WARN: "warning",
+};
+const severityTones: Readonly<Record<string, StatusTone | undefined>> = {
+    BLOCK: "danger",
+    CONTINUE_FAIL: "danger",
+    WARN: "warning",
+};
+const fieldColumns = ["duration", "severity", "basis", "expected", "actual", "eventErrorCode"] as const;
+const columnCount = 6 + fieldColumns.length;
+const requestFields = [
+    ["method", "observerRequestMethod"],
+    ["status", "observerRequestStatus"],
+    ["path", "observerRequestPath"],
+    ["requestId", "observerRequestId"],
+] as const;
+
+function RequestCorrelation({
+    payload,
+    redacted,
+    rule,
+}: {
+    payload: Record<string, unknown>;
+    redacted: boolean;
+    rule?: string;
+}) {
+    const { t } = useTranslation("reports", { i18n: reportI18n });
+    const requests = (Array.isArray(payload.requests) ? payload.requests : [])
+        .map((item) => {
+            const request = eventObject(item);
+            const details = requestFields.flatMap(([key, label]) => {
+                const value = request[key];
+                return (typeof value === "string" && value.trim()) ||
+                    (key === "status" && typeof value === "number" && Number.isFinite(value))
+                    ? [{ key, label, value: String(value) }]
+                    : [];
+            });
+            return { id: typeof request.requestId === "string" ? request.requestId : "", details };
+        })
+        .filter(({ details }) => details.length > 0);
+    const { matchedCount, windowMode, ambiguous } = payload;
+    const fields = (
+        [
+            ["observerRule", rule],
+            ["observerCount", typeof matchedCount === "number" ? matchedCount : undefined],
+            [
+                "observerWindow",
+                typeof windowMode === "string"
+                    ? t(`observerWindows.${windowMode}`, { defaultValue: windowMode })
+                    : undefined,
+            ],
+            [
+                "observerMatch",
+                typeof ambiguous === "boolean" ? t(ambiguous ? "observerAmbiguous" : "observerClear") : undefined,
+            ],
+        ] as const
+    ).filter(([, value]) => value !== undefined);
+    return (
+        <DialogTrigger>
+            <Tooltip content={t("viewObserver")}>
+                <Button aria-label={t("viewObserver")} className="vq-btn vq-btn-secondary vq-icon-button">
+                    <svg aria-hidden="true" width="16" height="16">
+                        <use href={`${icons}#view`} />
+                    </svg>
+                </Button>
+            </Tooltip>
+            <Popover className="report-request-popover" placement="top" offset={8}>
+                <OverlayArrow className="report-request-arrow" />
+                <Dialog className="report-request-dialog">
+                    <Heading level={2} slot="title">
+                        {t("requests")}
+                    </Heading>
+                    {fields.length > 0 && (
+                        <DetailTable
+                            label={t("requests")}
+                            fields={fields.map(([field, value]) => ({ label: t(field), value }))}
+                        />
+                    )}
+                    {requests.length > 0 && (
+                        <section className="report-matched-requests" aria-label={t("observerRequests")}>
+                            <h3>{t("observerRequests")}</h3>
+                            <ol role="list">
+                                {requests.map(({ id, details }, index) => (
+                                    <li key={`${id}-${index}`}>
+                                        <dl className="report-matched-request">
+                                            {details.map(({ key, label, value }) => (
+                                                <div key={key} data-request-field={key}>
+                                                    <dt>{t(label)}</dt>
+                                                    <dd>
+                                                        <code>{value}</code>
+                                                    </dd>
+                                                </div>
+                                            ))}
+                                        </dl>
+                                    </li>
+                                ))}
+                            </ol>
+                        </section>
+                    )}
+                    {redacted && <span>{t("withheld")}</span>}
+                    {!fields.length && !requests.length && !redacted && <p>{t("noResult")}</p>}
+                </Dialog>
+            </Popover>
+        </DialogTrigger>
+    );
+}
+
+export function DiagnosticAttemptEvents({
+    events,
+    display,
+    busy,
+}: {
+    events: readonly ReportEvent[];
+    display?: ReportDisplay["display"];
+    busy: boolean;
+}) {
+    const { t } = useTranslation("reports", { i18n: reportI18n });
+    const timestamp = useDisplayTimestamp();
+    const steps = new Map(display?.steps.map((step) => [step.id, step]));
+    return (
+        <TableViewport pinEdges={false} className="report-event-viewport">
+            <Table
+                appearance="standard"
+                numberRows={false}
+                className="report-event-table"
+                aria-label={t("steps")}
+                aria-busy={busy}
+            >
+                <thead>
+                    <tr>
+                        <th scope="col" className="vq-table-sequence">
+                            {t("eventSequence")}
+                        </th>
+                        <th scope="col">{t("eventTime")}</th>
+                        <th scope="col">{t("eventType")}</th>
+                        <th scope="col">{t("eventTarget")}</th>
+                        <th scope="col">{tx("Status")}</th>
+                        {fieldColumns.map((column) => (
+                            <th
+                                key={column}
+                                scope="col"
+                                className={column === "duration" ? "report-event-duration" : undefined}
+                            >
+                                {t(column)}
+                            </th>
+                        ))}
+                        <th scope="col" className="vq-table-action-column">
+                            {t("requests")}
+                        </th>
+                    </tr>
+                </thead>
+                <TableBody columns={columnCount} loading={busy && !events.length} loadingLabel={null}>
+                    {events.map((event) => {
+                        const payload = eventObject(event.payload);
+                        const step = event.stepId ? steps.get(event.stepId) : undefined;
+                        const assertion = step?.assertions.find(({ id }) => id === event.assertionId);
+                        const observer = step?.observers.find(({ id }) => id === payload.observerId);
+                        const target = [
+                            step?.sourceId ?? event.stepId,
+                            event.type === "STEP_STARTED" || event.type === "STEP_FINISHED" ? step?.action : undefined,
+                            assertion
+                                ? [assertion.sourceId, assertion.type, assertion.operator].filter(Boolean).join(" ")
+                                : event.assertionId,
+                            observer?.id ?? payload.observerId,
+                        ].filter((value): value is string => typeof value === "string");
+                        const state = payload.status ?? payload.outcome ?? payload.phase ?? payload.cleanupStatus;
+                        const isAssertion = event.type === "ASSERTION_RESULT";
+                        const isObserver = event.type === "OBSERVER_RESULT";
+                        const redacted = !event.valuesAvailable || payload.withheld === true;
+                        const actual = eventObject(payload.actual);
+                        const sample = eventObject(payload.sample);
+                        const expected = "expected" in payload ? <pre>{JSON.stringify(payload.expected)}</pre> : null;
+                        const observed =
+                            actual.present === false ? (
+                                t("missing")
+                            ) : "value" in actual ? (
+                                <pre>{JSON.stringify(actual.value)}</pre>
+                            ) : null;
+                        return (
+                            <tr key={event.sequence}>
+                                <td className="vq-table-sequence">{event.sequence}</td>
+                                <td>
+                                    <time dateTime={event.timestamp}>{timestamp(event.timestamp)}</time>
+                                </td>
+                                <td>{t(`eventTypes.${event.type}`, { defaultValue: event.type })}</td>
+                                <td>
+                                    {target.join(" · ")}
+                                    {redacted && !isAssertion && !isObserver && (
+                                        <small className="report-event-note">
+                                            {target.length > 0 && " · "}
+                                            {t("withheld")}
+                                        </small>
+                                    )}
+                                </td>
+                                <td>
+                                    {typeof state === "string" ? (
+                                        <StatusTag tone={eventTones[state]}>
+                                            {t(`status.${state}`, { defaultValue: state })}
+                                        </StatusTag>
+                                    ) : null}
+                                </td>
+                                <td>
+                                    {typeof payload.durationMs === "number" && (
+                                        <span className="report-duration-pill">
+                                            <span>{payload.durationMs}</span>{" "}
+                                            <span className="report-duration-unit">ms</span>
+                                        </span>
+                                    )}
+                                </td>
+                                <td>
+                                    {typeof payload.severity === "string" && (
+                                        <StatusTag tone={severityTones[payload.severity]}>
+                                            {t(`severityLabel.${payload.severity}`, { defaultValue: payload.severity })}
+                                        </StatusTag>
+                                    )}
+                                </td>
+                                <td>
+                                    {typeof payload.expectedSource === "string" && payload.expectedSource}
+                                    {typeof sample.fetchedAt === "string" &&
+                                        typeof sample.sourceVersionId === "string" && (
+                                            <small className="report-event-note">
+                                                {typeof payload.expectedSource === "string" && " · "}
+                                                {tx("采样时间 / Sampled at")}{" "}
+                                                <time dateTime={sample.fetchedAt}>{timestamp(sample.fetchedAt)}</time>
+                                            </small>
+                                        )}
+                                </td>
+                                <td className="report-event-value">
+                                    {isAssertion && (redacted ? t("withheld") : expected)}
+                                </td>
+                                <td className="report-event-value">
+                                    {isAssertion && (redacted ? t("withheld") : observed)}
+                                </td>
+                                <td>{typeof payload.errorCode === "string" && payload.errorCode}</td>
+                                <TableActionCell>
+                                    {isObserver && (
+                                        <RequestCorrelation
+                                            payload={payload}
+                                            redacted={redacted}
+                                            rule={
+                                                observer
+                                                    ? [observer.method ?? observer.kind, observer.path]
+                                                          .filter(Boolean)
+                                                          .join(" ")
+                                                    : undefined
+                                            }
+                                        />
+                                    )}
+                                </TableActionCell>
+                            </tr>
+                        );
+                    })}
+                    {!events.length && (
+                        <tr>
+                            <TableStateCell colSpan={columnCount}>{t("noEvents")}</TableStateCell>
+                        </tr>
+                    )}
+                </TableBody>
+            </Table>
+        </TableViewport>
+    );
+}

@@ -139,10 +139,6 @@
     max-inline-size: 400px;
 }
 
-.vq-preview-simple-table {
-    table-layout: fixed;
-}
-
 .vq-preview-simple-table th:nth-child(2),
 .vq-preview-simple-table th:last-child {
     width: 22%;

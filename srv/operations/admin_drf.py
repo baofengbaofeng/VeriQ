@@ -107,6 +107,8 @@ class _Employees(_AdminView):
         args = DjangoQueryArguments(request.query_params)
         disabled = boolean_filter(args, "disabled")
         system_admin = boolean_filter(args, "systemAdmin")
+        account_roles = enums(args, "accountRole", {"administrator", "standard"}, multiple=True)
+        permissions = enums(args, "permissions", {"administrator", "standard"}, multiple=True)
         membership = next(iter(enums(args, "membership", {"member", "non-member"})), None)
         roles = enums(args, "role", set(ROLES), multiple=True)
         page = Page.read(args)
@@ -122,6 +124,11 @@ class _Employees(_AdminView):
             employees = employees.filter(disabled=disabled)
         if system_admin is not None:
             employees = employees.filter(system_admin=system_admin)
+        for selection in (account_roles, permissions):
+            if selection:
+                employees = employees.filter(
+                    system_admin__in=[value == "administrator" for value in selection]
+                )
         if membership == "member":
             employees = employees.filter(member_status="ACTIVE")
         elif membership == "non-member":

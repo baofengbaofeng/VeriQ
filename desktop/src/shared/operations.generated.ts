@@ -338,6 +338,14 @@ export type CloudOperation =
           query?: Record<string, string | number | boolean>;
       }
     | {
+          operation: "downloadDefectAttachment";
+          params: {
+              workspaceId: string;
+              defectId: string;
+              attachmentId: string;
+          };
+      }
+    | {
           operation: "getTestDefect";
           params: {
               workspaceId: string;
@@ -1156,6 +1164,14 @@ export type CloudOperation =
               workspaceId: string;
           };
           data: S["TableImportPreviewRequest"];
+      }
+    | {
+          operation: "listRunReportArtifacts";
+          params: {
+              workspaceId: string;
+              runId: string;
+          };
+          query?: Record<string, string | number | boolean>;
       }
     | {
           operation: "listRunReportCases";

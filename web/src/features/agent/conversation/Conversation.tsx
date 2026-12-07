@@ -1,3 +1,4 @@
+import { Tooltip } from "../../../components/Tooltip";
 import { Button } from "../../../components";
 import { ActionDialog } from "../../../components/ActionDialog";
 import { hasWorkspacePermission } from "../../workspaces/workspace-access";
@@ -11,6 +12,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState }
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { EventSourceParserStream } from "eventsource-parser/stream";
+import { attachmentBatchCount } from "@veriq/contracts";
 import { tx } from "../../../i18n/locale";
 import icons from "../../../styles/admin-icons.svg?no-inline";
 import { Avatar, Select, SelectItem } from "../../../components";
@@ -23,6 +25,7 @@ import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { canExportWorkspaceTable } from "../../workspaces/workspace-access";
 import { agentSubmission, clearAgentSubmission, pendingAgentConfirmationTarget } from "./retry";
 import { originalAgentContext, type AgentContext } from "../domain-shortcut";
+import type { DefectDraftAttachment } from "../defect-draft";
 import { AgentError, agentOperationError, agentProblem } from "../feedback";
 import { useOperationFeedback } from "../../../components/operation-feedback";
 import { copyForAudit, useUiAudit } from "../../audit/audit-context";
@@ -39,6 +42,7 @@ import type { AgentNotificationTarget } from "../../notifications/model";
 import {
     AgentAttachmentList,
     AgentAttachmentPicker,
+    agentAttachmentMediaType,
     encodeAgentAttachments,
     stageAgentAttachments,
     type StagedAgentAttachment,
@@ -104,6 +108,7 @@ export interface ConversationDraft {
     editedContext?: AgentContext | null;
     delegationMode: AgentSchemas["AgentDelegationMode"];
     attachments: StagedAgentAttachment[];
+    defectAttachments?: DefectDraftAttachment[];
     reattach: boolean;
 }
 
@@ -117,6 +122,7 @@ interface ConversationProps {
     sessionId: string;
     initialMessage: string;
     draftState?: { draft?: ConversationDraft };
+    initialDefectAttachments?: DefectDraftAttachment[];
     context?: AgentContext;
     focusTurnId?: string;
     onReplyVisible?: (target: AgentNotificationTarget, signal: AbortSignal) => Promise<void>;
@@ -142,6 +148,7 @@ function Thread({
     sessionId: id,
     initialMessage,
     draftState,
+    initialDefectAttachments,
     context,
     focusTurnId,
     onReplyVisible,
@@ -174,12 +181,21 @@ function Thread({
     );
     const { showFailure } = useOperationFeedback();
     const [attachments, setAttachments] = useState<StagedAgentAttachment[]>(() => draftState?.draft?.attachments ?? []);
+    const [defectAttachments, setDefectAttachments] = useState(
+        () => draftState?.draft?.defectAttachments ?? initialDefectAttachments ?? [],
+    );
+    const defectSelections = defectAttachments.map((attachment) => {
+        const mime = agentAttachmentMediaType(attachment.name);
+        return { ...attachment, unavailable: !mime || (!supportsImages && mime.startsWith("image/")) };
+    });
+    const sendableDefectFiles = defectSelections.filter((attachment) => !attachment.unavailable);
+    const attachmentCount = attachments.length + defectAttachments.length;
     const [reattach, setReattach] = useState(() => draftState?.draft?.reattach ?? false);
     useLayoutEffect(() => {
         if (draftState && !signal.aborted) {
-            draftState.draft = { text, editedContext, delegationMode, attachments, reattach };
+            draftState.draft = { text, editedContext, delegationMode, attachments, defectAttachments, reattach };
         }
-    }, [draftState, signal, text, editedContext, delegationMode, attachments, reattach]);
+    }, [draftState, signal, text, editedContext, delegationMode, attachments, defectAttachments, reattach]);
     const [operation, setOperation] = useState<"send" | "confirm" | "archive">();
     const [archiveOpen, setArchiveOpen] = useState(false);
     const [copiedKey, setCopiedKey] = useState("");
@@ -382,8 +398,8 @@ function Thread({
     const pendingType = pendingTarget ? turns.find((turn) => turn.id === pendingTarget)?.proposal?.type : undefined;
     const canRetryConfirmation = allowed(pendingType);
     const canSend = isConfirmation
-        ? !attachments.length && (mayConfirmText || (pendingType && canRetryConfirmation && phrase(pendingType)))
-        : plan && (!!text.trim() || !!attachments.length);
+        ? !attachmentCount && (mayConfirmText || (pendingType && canRetryConfirmation && phrase(pendingType)))
+        : plan && (!!text.trim() || !!attachments.length || !!sendableDefectFiles.length);
     const busy = !!operation || running;
 
     // After learning the run's terminal state from the snapshot, reallocate the live subscription slot; do not mistake
@@ -441,10 +457,19 @@ function Thread({
         opts: { confirmation: boolean; expectedProposalId?: string },
         files: StagedAgentAttachment[] = [],
         messageContext = draftContext,
+        defectFiles: DefectDraftAttachment[] = [],
     ) {
-        if ((!opts.confirmation && !modelConfigured) || (!messageText.trim() && !files.length) || busy) return;
+        if (
+            (!opts.confirmation && !modelConfigured) ||
+            (!messageText.trim() && !files.length && !defectFiles.length) ||
+            busy
+        )
+            return;
         void act("send", async () => {
-            const attachments = await encodeAgentAttachments(files, signal);
+            const downloads: File[] = [];
+            for (const file of defectFiles) downloads.push(await file.download(signal));
+            const allFiles = downloads.length ? stageAgentAttachments(files, downloads, supportsImages) : files;
+            const attachments = await encodeAgentAttachments(allFiles, signal);
             const data = await agentSubmission(
                 retryKey,
                 messageText,
@@ -511,6 +536,7 @@ function Thread({
                     setText("");
                     setEditedContext(undefined);
                     setAttachments([]);
+                    setDefectAttachments([]);
                     setReattach(false);
                     recovering.current = { id: turn.id, requestId: data.requestId };
                     receive(turn);
@@ -548,6 +574,7 @@ function Thread({
                     setText("");
                     setEditedContext(undefined);
                     setAttachments([]);
+                    setDefectAttachments([]);
                     setReattach(false);
                     setStreamText((previous) => {
                         const next = new Map(previous);
@@ -585,22 +612,29 @@ function Thread({
             messagesRef.current.scrollTo({ top: messagesRef.current.scrollHeight, behavior: "instant" });
         }
         const expectedProposalId = isConfirmation && mayConfirmText ? latest?.id : undefined;
-        submitText(text.trim() ? text : "", { confirmation: isConfirmation, expectedProposalId }, attachments);
+        submitText(
+            text.trim() ? text : "",
+            { confirmation: isConfirmation, expectedProposalId },
+            attachments,
+            draftContext,
+            sendableDefectFiles,
+        );
     }
 
     // Restore explicit context with the saved body. Historical attachment bytes still require a fresh selection.
     function editMessage(turn: Turn) {
         if (signal.aborted) return;
-        setText(turn.text);
+        setText(turn.attachmentOnly ? "" : turn.text);
         setEditedContext(originalAgentContext(turn.routing));
         setAttachments([]);
-        setReattach(!!turn.attachments?.length);
+        setDefectAttachments([]);
+        setReattach(!!(turn.attachmentDetails ?? turn.attachments)?.length);
         inputRef.current?.focus({ preventScroll: true });
     }
 
     function regenerate(turn: Turn) {
         if (!modelConfigured || busy || signal.aborted) return;
-        if (turn.attachments?.length) {
+        if ((turn.attachmentDetails ?? turn.attachments)?.length) {
             editMessage(turn);
             return;
         }
@@ -617,6 +651,7 @@ function Thread({
     function addFiles(files: File[]) {
         if (!files.length || signal.aborted || busy) return;
         try {
+            if (attachmentCount + files.length > attachmentBatchCount) throw new Error("AGENT_ATTACHMENT_LIMIT");
             setAttachments(stageAgentAttachments(attachments, files, supportsImages));
             setReattach(false);
         } catch (failure) {
@@ -701,8 +736,12 @@ function Thread({
                                 <div className="vq-agent-user-content">
                                     <span className="vq-agent-user-name">{ownerName}</span>
                                     <div className="vq-agent-user-text">
-                                        {turn.text && <Markdown exportAllowed={exportAllowed}>{turn.text}</Markdown>}
-                                        <AgentAttachmentList attachments={turn.attachments ?? []} />
+                                        {turn.text && !turn.attachmentOnly && (
+                                            <Markdown exportAllowed={exportAllowed}>{turn.text}</Markdown>
+                                        )}
+                                        <AgentAttachmentList
+                                            attachments={turn.attachmentDetails ?? turn.attachments ?? []}
+                                        />
                                     </div>
                                 </div>
                                 <Avatar name={ownerName} size={32} />
@@ -711,7 +750,7 @@ function Thread({
                                 <button
                                     type="button"
                                     aria-label={tx("Copy message")}
-                                    disabled={!turn.text}
+                                    disabled={!turn.text || turn.attachmentOnly}
                                     onClick={() => void copyText(`${turn.id}-user`, turn.text)}
                                 >
                                     {copiedKey === `${turn.id}-user` ? (
@@ -1061,37 +1100,39 @@ function Thread({
     const toolbar = (
         <>
             {editable && (
+                <Tooltip content={tx("Archive conversation")}>
+                    <button
+                        type="button"
+                        className="vq-workspace-icon"
+                        disabled={busy}
+                        aria-label={tx("Archive conversation")}
+                        onClick={() => setArchiveOpen(true)}
+                    >
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                            <use href={`${icons}#archive`} />
+                        </svg>
+                    </button>
+                </Tooltip>
+            )}
+            <Tooltip content={tx("Refresh conversation")}>
                 <button
                     type="button"
                     className="vq-workspace-icon"
-                    disabled={busy}
-                    aria-label={tx("Archive conversation")}
-                    title={tx("Archive conversation")}
-                    onClick={() => setArchiveOpen(true)}
+                    aria-label={tx("Refresh conversation")}
+                    disabled={current.isFetching || history.isFetching}
+                    onClick={() => void refresh()}
                 >
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                        <use href={`${icons}#archive`} />
+                        <path
+                            d="M20 7v5h-5M4 17v-5h5M6.1 6.1A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.9 5.9"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
                     </svg>
                 </button>
-            )}
-            <button
-                type="button"
-                className="vq-workspace-icon"
-                aria-label={tx("Refresh conversation")}
-                title={tx("Refresh conversation")}
-                disabled={current.isFetching || history.isFetching}
-                onClick={() => void refresh()}
-            >
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                    <path
-                        d="M20 7v5h-5M4 17v-5h5M6.1 6.1A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.9 5.9"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                    />
-                </svg>
-            </button>
+            </Tooltip>
             <BackgroundTasks tasks={tasks} editable={editable} canReadAnalysis={editor} />
         </>
     );
@@ -1134,86 +1175,101 @@ function Thread({
                         {messages}
                     </section>
                 </Viewport>
-                {execute && (plan || canRetryConfirmation || allowed(proposalType)) && (
-                    <Composer>
-                        <form
-                            className="vq-agent-composer"
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                send();
-                            }}
-                        >
-                            {!isConfirmation && contextLabel && contextId && (
-                                <p className="vq-agent-shortcut-context">
-                                    {tx(contextLabel)} · <code>{contextId}</code>
-                                </p>
-                            )}
-                            <Input
-                                ref={inputRef}
-                                className="vq-agent-composer-input"
-                                value={text}
-                                rows={presentation ? 3 : 4}
-                                maxLength={8_000}
-                                placeholder={tx("Type your message…")}
-                                aria-label={tx("Message")}
-                                onChange={(event) => setText(event.target.value)}
-                                disabled={!!operation}
-                            />
-                            <AgentAttachmentList
-                                attachments={attachments}
-                                remove={(id) => setAttachments((files) => files.filter((file) => file.id !== id))}
-                                disabled={busy}
-                            />
-                            {isConfirmation && !canSend && (
-                                <p>
-                                    {tx(
-                                        attachments.length
-                                            ? "Remove attachments before confirming."
-                                            : "Review a matching proposal before confirming it.",
+                {execute &&
+                    (plan ||
+                        initialDefectAttachments !== undefined ||
+                        canRetryConfirmation ||
+                        allowed(proposalType)) && (
+                        <Composer>
+                            <form
+                                className="vq-agent-composer"
+                                onSubmit={(event) => {
+                                    event.preventDefault();
+                                    send();
+                                }}
+                            >
+                                {!isConfirmation && contextLabel && contextId && (
+                                    <p className="vq-agent-shortcut-context">
+                                        {tx(contextLabel)} · <code>{contextId}</code>
+                                    </p>
+                                )}
+                                <Input
+                                    ref={inputRef}
+                                    className="vq-agent-composer-input"
+                                    value={text}
+                                    rows={presentation ? 3 : 4}
+                                    maxLength={8_000}
+                                    placeholder={tx("Type your message…")}
+                                    aria-label={tx("Message")}
+                                    onChange={(event) => setText(event.target.value)}
+                                    disabled={!!operation}
+                                />
+                                <AgentAttachmentList
+                                    attachments={[...attachments, ...defectSelections]}
+                                    remove={(id) => {
+                                        setAttachments((files) => files.filter((file) => file.id !== id));
+                                        setDefectAttachments((files) => files.filter((file) => file.id !== id));
+                                    }}
+                                    disabled={busy}
+                                />
+                                {isConfirmation && !canSend && (
+                                    <p>
+                                        {tx(
+                                            attachmentCount
+                                                ? "Remove attachments before confirming."
+                                                : "Review a matching proposal before confirming it.",
+                                        )}
+                                    </p>
+                                )}
+                                {!plan && <p>{tx("You can confirm a run proposal here.")}</p>}
+                                <div className="vq-agent-composer-footer">
+                                    {plan && (
+                                        <AgentAttachmentPicker disabled={busy} reattach={reattach} onAdd={addFiles} />
                                     )}
-                                </p>
-                            )}
-                            {!plan && <p>{tx("You can confirm a run proposal here.")}</p>}
-                            <div className="vq-agent-composer-footer">
-                                {plan && <AgentAttachmentPicker disabled={busy} reattach={reattach} onAdd={addFiles} />}
-                                <div className="vq-agent-composer-actions">
-                                    <Select
-                                        aria-label={tx("Run follow-up")}
-                                        appearance="default-dropdown"
-                                        contentClassName="vq-agent-followup-menu"
-                                        escapeClosesSelectOnly
-                                        value={isConfirmation ? (latest?.delegationMode ?? "AUTO") : delegationMode}
-                                        disabled={busy || isConfirmation || !modelConfigured}
-                                        onValueChange={(mode) => {
-                                            if (mode === "AUTO" || mode === "MAIN" || mode === "SUBAGENT")
-                                                setDelegationMode(mode);
-                                        }}
-                                    >
-                                        <SelectItem value="AUTO">{tx("Auto follow-up")}</SelectItem>
-                                        <SelectItem value="SUBAGENT">{tx("Delegate follow-up")}</SelectItem>
-                                        <SelectItem value="MAIN">{tx("Main conversation only")}</SelectItem>
-                                    </Select>
-                                    <button
-                                        type="submit"
-                                        className="vq-agent-send"
-                                        disabled={busy || !canSend}
-                                        aria-label={tx("Send")}
-                                    >
-                                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                                            <path
-                                                d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"
-                                                stroke="currentColor"
-                                                strokeWidth="1.5"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                            />
-                                        </svg>
-                                    </button>
+                                    <div className="vq-agent-composer-actions">
+                                        <Select
+                                            aria-label={tx("Run follow-up")}
+                                            appearance="default-dropdown"
+                                            contentClassName="vq-agent-followup-menu"
+                                            escapeClosesSelectOnly
+                                            value={isConfirmation ? (latest?.delegationMode ?? "AUTO") : delegationMode}
+                                            disabled={busy || isConfirmation || !modelConfigured}
+                                            onValueChange={(mode) => {
+                                                if (mode === "AUTO" || mode === "MAIN" || mode === "SUBAGENT")
+                                                    setDelegationMode(mode);
+                                            }}
+                                        >
+                                            <SelectItem value="AUTO">{tx("Auto follow-up")}</SelectItem>
+                                            <SelectItem value="SUBAGENT">{tx("Delegate follow-up")}</SelectItem>
+                                            <SelectItem value="MAIN">{tx("Main conversation only")}</SelectItem>
+                                        </Select>
+                                        <button
+                                            type="submit"
+                                            className="vq-agent-send"
+                                            disabled={busy || !canSend}
+                                            aria-label={tx("Send")}
+                                        >
+                                            <svg
+                                                aria-hidden="true"
+                                                width="16"
+                                                height="16"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                            >
+                                                <path
+                                                    d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"
+                                                    stroke="currentColor"
+                                                    strokeWidth="1.5"
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                />
+                                            </svg>
+                                        </button>
+                                    </div>
                                 </div>
-                            </div>
-                        </form>
-                    </Composer>
-                )}
+                            </form>
+                        </Composer>
+                    )}
                 <ActionDialog
                     open={archiveOpen}
                     onOpenChange={setArchiveOpen}

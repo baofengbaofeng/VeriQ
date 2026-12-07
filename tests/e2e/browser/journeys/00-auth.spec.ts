@@ -377,7 +377,8 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByRole("textbox", { name: "Email" }).fill("browser-second-admin@example.com");
     await page.getByRole("textbox", { name: /^Display name/ }).fill("Second Administrator");
     await page.getByLabel("Password").fill("Second password 123!");
-    await page.getByRole("checkbox", { name: "System administrator", exact: true }).check();
+    await page.getByRole("combobox", { name: "Platform role", exact: true }).click();
+    await page.getByRole("option", { name: "System administrator", exact: true }).click();
     await page.getByRole("button", { name: "Create user" }).click();
     await acknowledge("Operation succeeded", "User created");
     await expect(page.getByRole("row", { name: /Second Administrator/ })).toBeVisible();
@@ -488,7 +489,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
             url.origin === origin &&
             url.pathname === "/api/v1/account/sessions" &&
             url.searchParams.get("page") === "1" &&
-            url.searchParams.get("size") === "25",
+            url.searchParams.get("size") === "10",
         (route) => (route.request().method() === "GET" ? route.abort("failed") : route.continue()),
         { times: 1 },
     );
@@ -498,7 +499,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
     await page.getByRole("button", { name: "Retry sessions" }).click();
     await expect(sessionTable.locator("tbody tr")).toHaveCount(1);
     await expect(sessionLimits).toBeEnabled();
-    await expect(sessionLimits).toContainText("25");
+    await expect(sessionLimits).toContainText("10");
     await page.getByRole("link", { name: "Workspace settings", exact: true }).click();
     const sessionBarrier = await holdBackendResponse(page, "/api/v1/account/sessions");
     const verifySessionOwnership = async () => {
@@ -523,7 +524,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         await expect(sessionTable.locator("tbody tr")).toHaveCount(current.length);
         await sessionBarrier.release();
         await expect(sessionLimits).toBeEnabled();
-        await expect(sessionLimits).toContainText("25");
+        await expect(sessionLimits).toContainText("10");
         await expect(sessionTable.locator("tbody tr")).toHaveCount(current.length);
         await expect(sessionTable.getByRole("button", { name: "This session", exact: true })).toBeDisabled();
         await expect(sessionPages.getByRole("button", { name: "Next" })).toBeDisabled();
@@ -545,7 +546,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
             idleReads.push(path);
     };
     await expect(sessionLimits).toBeEnabled();
-    await expect(sessionLimits).toContainText("25");
+    await expect(sessionLimits).toContainText("10");
     const changePassword = page.getByRole("button", { name: "Change password", exact: true });
     await changePassword.click();
     const passwordDialog = page.getByRole("dialog", { name: "Change password", exact: true });
@@ -641,7 +642,7 @@ test("real setup, login, account, administration and one-time reset", async ({ p
         await expect(page.locator("dl")).toContainText("Browser User");
         await expect(sessionTable.locator("tbody tr")).toHaveCount(1);
         await expect(sessionLimits).toBeEnabled();
-        await expect(sessionLimits).toContainText("25");
+        await expect(sessionLimits).toContainText("10");
         newerLoginEvents.push({ event: "new-account-visible-before-old-logout-release" });
         const cancelled = await cancelledLogout;
         expect(cancelled.failure()?.errorText).toMatch(/ABORTED|CANCELLED/i);

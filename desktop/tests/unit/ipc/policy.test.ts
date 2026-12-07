@@ -323,16 +323,64 @@ test("conversation streaming and manual titles follow the typed Workspace policy
         resolveOperation({ operation: "renameAgentSession", params, data: { title: "Smoke" } }, workspaceId),
         { path, method: "PATCH", kind: "json", data: { title: "Smoke" } },
     );
-    const attachments = [{ name: "screen.png", mediaType: "image/png", dataBase64: "A".repeat(4 * 1024 * 1024) }];
+    const file = { name: "screen.png", mediaType: "image/png" };
+    const attachments = [{ ...file, dataBase64: "A".repeat(13_981_020) }];
     for (const operation of ["streamAgentTurn", "submitAgentTurn"]) {
         assert.throws(
             () => resolveOperation({ operation, params, data: { ...data, attachments } }, workspaceId),
-            /IPC_PAYLOAD_LIMIT/,
+            /IPC_PAYLOAD_INVALID/,
         );
-        const withinLimit = [{ ...attachments[0]!, dataBase64: "A".repeat(2 * 1024 * 1024) }];
+        const withinLimit = [{ ...file, dataBase64: `${"A".repeat(13_981_014)}==` }];
         assert.deepEqual(
             resolveOperation({ operation, params, data: { ...data, attachments: withinLimit } }, workspaceId).data,
             { ...data, attachments: withinLimit },
         );
+    }
+});
+
+test("requirement import and defect registration allow the full attachment size", () => {
+    const workspaceId = "00000000-0000-4000-8000-000000000001";
+    const requestId = "00000000-0000-4000-8000-000000000002";
+    const file = { name: "evidence.md", dataBase64: `${"A".repeat(13_981_014)}==` };
+    const imported = {
+        operation: "importRequirementDocument",
+        data: { requestId, key: "test", file: { ...file, mediaType: "text/markdown" } },
+    };
+    const registered = {
+        operation: "createTestDefect",
+        data: {
+            requestId,
+            manualExecutionId: requestId,
+            title: "Refund test",
+            description: "Observed the maximum-file boundary.",
+            attachments: [file],
+        },
+    };
+    for (const request of [imported, registered]) {
+        assert.equal(resolveOperation({ ...request, params: { workspaceId } }, workspaceId).data, request.data);
+    }
+});
+
+test("model history queries carry a verified workspace caller and multiple statuses", () => {
+    const workspaceId = "00000000-0000-4000-8000-000000000001";
+    const actorId = "00000000-0000-4000-8000-000000000002";
+    for (const operation of ["listGenerations", "getGenerationUsage"]) {
+        const params = { workspaceId };
+        const query = { actorId, statuses: "FAILED,CANCELLED" };
+        const result = resolveOperation({ operation, params, query }, workspaceId);
+        const url = new URL(result.path, "https://veriq.invalid");
+        assert.equal(url.searchParams.get("actorId"), actorId);
+        assert.equal(url.searchParams.get("statuses"), query.statuses);
+        for (const invalid of [
+            { ...query, actorId: "unknown" },
+            { ...query, statuses: "FAILED,UNKNOWN" },
+        ]) {
+            assert.throws(() => resolveOperation({ operation, params, query: invalid }, workspaceId), {
+                message: "IPC_PAYLOAD_INVALID",
+            });
+        }
+        assert.throws(() => resolveOperation({ operation, params, query }, actorId), {
+            message: "WORKSPACE_SCOPE_MISMATCH",
+        });
     }
 });

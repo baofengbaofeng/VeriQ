@@ -1,3 +1,4 @@
+import { PageLoading } from "../../components/PageLoading";
 import { useCollectionPage, type CollectionView } from "../../components/collection-page";
 /**
  * The server shell maintains a single member-space directory for the current login. The selected item's
@@ -149,6 +150,7 @@ export function WorkspaceDirectory({
                   "manualExecutionId",
                   "documentId",
                   "caseExecutionId",
+                  "failureCode",
                   "fromAgentForm",
               ];
         if (resourceList) {
@@ -207,7 +209,7 @@ export function WorkspaceDirectory({
  * Workspace pages share loading, failure, and empty-directory feedback, and a retry still targets the member
  * directory or target authorization request that actually failed.
  */
-export function WorkspaceStatus() {
+export function WorkspaceStatus({ quiet = false, inline = false }: { quiet?: boolean; inline?: boolean } = {}) {
     const { workspace, loading, error, retry } = useWorkspaceDirectory();
     if (error)
         return (
@@ -218,7 +220,7 @@ export function WorkspaceStatus() {
                 </Button>
             </div>
         );
-    if (loading) return <p role="status">{tx("Loading Workspaces…")}</p>;
+    if (loading) return inline ? <p role="status">{tx("Loading Workspaces…")}</p> : <PageLoading quiet={quiet} />;
     if (!workspace) return <p>{tx("No Workspaces yet.")}</p>;
     return null;
 }

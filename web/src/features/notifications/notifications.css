@@ -12,16 +12,6 @@
     box-shadow: 0 0 0 2px var(--vq-surface);
     pointer-events: none;
 }
-.vq-notification-row-title {
-    color: var(--vq-brand-dark);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    white-space: nowrap;
-}
-.vq-notification-row-title[aria-disabled="true"] {
-    opacity: 0.6;
-    cursor: default;
-}
 .vq-notice-summary {
     display: grid;
     min-inline-size: 0;
@@ -38,12 +28,6 @@
 .vq-notification-empty {
     padding: 12px;
     text-align: center;
-}
-.vq-notice-summary-inline {
-    max-inline-size: 460px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 .vq-notification-detail {
     display: grid;

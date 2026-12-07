@@ -46,12 +46,6 @@
     align-items: center;
     gap: 8px;
     inline-size: max-content;
-    max-inline-size: clamp(10rem, 42vw, 25rem);
-}
-
-.vq-admin-user-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 /*
@@ -124,10 +118,6 @@
 
 .vq-admin-user-create .vq-admin-user-actions {
     justify-content: flex-end;
-}
-
-.vq-admin-user-check p {
-    margin: 4px 0 0;
 }
 
 .vq-admin-reset-link {

@@ -54,6 +54,11 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
             ("GET", "PATCH"),
         ),
         (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/test-defects/([0-9a-fA-F-]{36})/attachments/([0-9a-fA-F-]{36})",
+            "test-defect-attachment",
+            ("GET",),
+        ),
+        (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/mcp-operations/([0-9a-fA-F-]{36})",
             "mcp-review",
             ("GET",),
@@ -232,6 +237,11 @@ def control_routes() -> list[tuple[str, str, tuple[str, ...]]]:
         (
             "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/report/cases",
             "report-cases",
+            ("GET",),
+        ),
+        (
+            "/api/v1/workspaces/([0-9a-fA-F-]{36})/runs/([0-9a-fA-F-]{36})/report/artifacts",
+            "report-run-artifacts",
             ("GET",),
         ),
         (

@@ -200,7 +200,7 @@ test("resource directory loads after StrictMode effect replay", async ({ page })
         expect(url.pathname).toBe(path);
         expect(url.searchParams.get("kind")).toBe("DATASET");
         expect(url.searchParams.get("page")).toBe("1");
-        expect(url.searchParams.get("size")).toBe("25");
+        expect(url.searchParams.get("size")).toBe("10");
         await route.fulfill({ json: { code: "OK", data: { items: [], page: 1, size: 25, total: 0, totalPages: 0 } } });
         completedReads++;
     });
@@ -347,7 +347,7 @@ async function expectAgentPanelComposer(page: Page) {
     await expect(turns.last()).toHaveCSS("border-bottom-width", "0px");
     await expectComposerInset();
     const guidance =
-        "Up to 3 TXT, Markdown, CSV, PNG or JPEG files, 2 MiB total. Sending shares them with the selected provider.";
+        "Up to 10 TXT, Markdown, CSV, PNG or JPEG files at 10 MiB each. The model gets images and excerpts.";
     await expect(attachment).toHaveAccessibleDescription(guidance);
     // Give the controls room to exercise inline guidance independently of native action text widths.
     const roomyComposer = await page.addStyleTag({ content: ".vq-agent-panel { padding-inline: 0; }" });
@@ -384,7 +384,7 @@ async function expectAgentPanelComposer(page: Page) {
         await setLanguage("zh");
         await composer.getByRole("button", { name: "添加附件", exact: true }).hover();
         await expect(tooltip).toHaveText(
-            "最多 3 个 TXT、Markdown、CSV、PNG 或 JPEG 文件，总计 2 MiB。发送时会提交给所选模型提供方。",
+            "最多 10 个 TXT、Markdown、CSV、PNG 或 JPEG 文件，单个上限 10 MiB。模型会接收图片和文本摘录。",
         );
         await page.mouse.move(0, 0);
         await setLanguage("en");
@@ -914,10 +914,17 @@ test("Agent picker can browse archived sessions and still rename and archive an 
     await expect(options).toHaveCount(100);
     await expect(options.first()).toHaveText("Active conversation 1");
     await page.getByRole("option", { name: "Active conversation 1", exact: true }).click();
-    await page.getByRole("button", { name: "Rename conversation", exact: true }).click();
+    const renameButton = page.getByRole("button", { name: "Rename conversation", exact: true });
+    await renameButton.click();
     const rename = page.getByRole("dialog", { name: "Rename conversation", exact: true });
+    await expect(rename).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(rename.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(rename.getByRole("textbox", { name: "Conversation title", exact: true })).toBeFocused();
-    await rename.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(rename).toBeHidden();
+    await expect(renameButton).toBeFocused();
     const archiveButton = page.getByRole("button", { name: "Archive conversation", exact: true });
     await archiveButton.click();
     const archive = page.getByRole("dialog", { name: "Archive conversation", exact: true });
@@ -1488,7 +1495,7 @@ test("dataset row table shows a centered loading message on initial read and pag
     const firstPageRequested = Promise.withResolvers<void>();
     await page.route("**/workspaces/synthetic-dataset/table-queries/**", async (route) => {
         const query = new URL(route.request().url()).searchParams;
-        if (route.request().method() === "GET" && query.get("size") === "25") {
+        if (route.request().method() === "GET" && query.get("size") === "10") {
             if (query.get("page") === "1") firstPageRequested.resolve();
             await holds[Number(query.get("page")) - 1];
         }
@@ -5161,7 +5168,7 @@ test.describe("element catalog upgrade", () => {
         await page.getByRole("searchbox").fill("checkout");
         await expect.poll(() => queries.at(-1)?.get("q")).toBe("checkout");
         expect(queries.at(-1)?.get("page")).toBe("1");
-        expect(queries.at(-1)?.get("size")).toBe("25");
+        expect(queries.at(-1)?.get("size")).toBe("10");
         expect(queries.at(-1)?.get("kind")).toBe("ELEMENT_CATALOG");
         await page.getByRole("button", { name: "2", exact: true }).click();
         await expect.poll(() => queries.at(-1)?.get("page")).toBe("2");
@@ -5315,7 +5322,8 @@ test.describe("element catalog upgrade", () => {
             await serveFormPages(page);
             await page.goto(`/resources/${dataset ? "datasets" : "element-catalogs"}/${id}?workspaceId=${ws}`);
             const heading = page.getByRole("heading", { name: "Catalog", level: 1, exact: true });
-            await expect(heading).toBeFocused();
+            await expect(heading).toBeVisible();
+            await expect(heading).not.toBeFocused();
             await expect(heading).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
             if (dataset) {
                 const actions = page.locator(".vq-dataset-row-actions");

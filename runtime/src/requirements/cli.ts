@@ -2,6 +2,7 @@
  * Register employee-only requirement commands with the ordinary VeriQ control API.
  */
 import { basename, extname } from "node:path";
+import { attachmentFileBytes } from "@veriq/contracts";
 import type { Command } from "commander";
 import { RuntimeError } from "../agent/enrollment.ts";
 import {
@@ -42,7 +43,9 @@ export function registerRequirements(program: Command, signal: AbortSignal) {
             const ext = extname(path).toLowerCase();
             const mediaType = documentTypes.get(ext);
             if (!mediaType) throw new RuntimeError(sourceErrors.invalid, 0);
-            const dataBase64 = (await readBoundedFile(path, 2 * 1024 * 1024, signal, sourceErrors)).toString("base64");
+            const dataBase64 = (await readBoundedFile(path, attachmentFileBytes, signal, sourceErrors)).toString(
+                "base64",
+            );
             await request(options, {
                 method: "POST",
                 path: requirementsPath,

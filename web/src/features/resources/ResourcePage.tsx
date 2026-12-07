@@ -70,7 +70,7 @@ function CloudWorkspace({
                 (previous?.search ?? "") === position.search &&
                 (previous?.status ?? "") === position.status &&
                 (previous?.page ?? 1) === position.page &&
-                (previous?.pageSize ?? 25) === position.pageSize
+                (previous?.pageSize ?? 10) === position.pageSize
             )
                 return;
             // The list's history entry is also needed when Back bypasses the detail page's breadcrumb.

@@ -25,6 +25,10 @@ test("adapter creation shows its returned version in the shared success dialog",
     await expect(result).toBeVisible();
     await expect(result).toContainText(`Adapter created: ${versionId}`);
     await expect(result).toHaveCSS("border-radius", "16px");
+    await expect(result).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(result.getByRole("button", { name: "Close", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
     const ok = result.getByRole("button", { name: "OK", exact: true });
     await expect(ok).toBeFocused();
     await ok.press("Escape");

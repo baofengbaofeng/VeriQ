@@ -1,3 +1,4 @@
+import { PageLoading } from "../../components/PageLoading";
 /**
  * The user management page is owned by the current system administrator identity; the list keeps the submitted
  * filters and current page number, and operation results appear only after server confirmation.
@@ -12,9 +13,11 @@ import { accountApi, type ResetLink, type User, type UserListQuery } from "./ada
 import { ApiError } from "../../transport/api";
 import { Auth } from "./auth-context";
 import { copyForAudit, useUiAudit } from "../audit/audit-context";
-import { Avatar, Button, Field, Input, ToggleSwitch } from "../../components";
+import { Avatar, Button, Field, Input, Select, SelectItem, ToggleSwitch } from "../../components";
 import { TableFilters } from "../../components/TableFilters";
 import { tx, useAppLocale } from "../../i18n/locale";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
+import { defaultTablePageSize } from "../../lib/page-query";
 import { ConfirmDialog } from "../../i18n/locale-ui";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
 import { Notice, Panel, useAction, values } from "../../components/ui";
@@ -61,14 +64,16 @@ function UserDirectory({ userId }: { userId: string }) {
     const action = useAction();
     const recordAudit = useUiAudit();
     const { language } = useAppLocale();
+    const timeZone = useDisplayTimeZone();
     const [users, setUsers] = useState<User[] | null>(null);
     const [listing, setListing] = useState(true);
     const [failure, setFailure] = useState<ListFailure>();
     const [link, setLink] = useState<ResetLink>();
     const [createOpen, setCreateOpen] = useState(false);
-    const [filters, setFilters] = useState<UserListQuery>({ size: 25 });
+    const [filters, setFilters] = useState<UserListQuery>({ size: defaultTablePageSize });
     const [query, setQuery] = useState("");
-    const hasFilters = !!filters.q?.trim() || filters.disabled !== undefined || filters.systemAdmin !== undefined;
+    const hasFilters =
+        !!filters.q?.trim() || filters.disabled !== undefined || filters.accountRole || filters.permissions;
     const [pagination, setPagination] = useState(firstUserPage);
     const createTrigger = useRef<HTMLButtonElement>(null);
     const resetTrigger = useRef<HTMLButtonElement | null>(null);
@@ -167,7 +172,7 @@ function UserDirectory({ userId }: { userId: string }) {
         );
     }
 
-    function createUser(event: FormEvent<HTMLFormElement>) {
+    function createUser(event: FormEvent<HTMLFormElement>, systemAdmin: boolean) {
         const input = values(event);
         const submitter = (event.nativeEvent as SubmitEvent).submitter;
         void action.submit(
@@ -176,7 +181,7 @@ function UserDirectory({ userId }: { userId: string }) {
                     email: input.email,
                     displayName: input.displayName,
                     password: input.password,
-                    systemAdmin: input.systemAdmin === "on",
+                    systemAdmin,
                 });
                 complete("User created.", () => setCreateOpen(false));
                 await load();
@@ -199,7 +204,7 @@ function UserDirectory({ userId }: { userId: string }) {
         submitFilters({ ...filters, q: query.trim() || undefined });
     }
 
-    const pageSize = filters.size ?? 25;
+    const pageSize = filters.size ?? defaultTablePageSize;
 
     return (
         <Panel
@@ -240,7 +245,7 @@ function UserDirectory({ userId }: { userId: string }) {
                     <p>
                         {tx("Expires ")}
                         {new Date(link.expiresAt).toLocaleString(language === "zh" ? "zh-CN" : "en", {
-                            timeZone: "Asia/Shanghai",
+                            timeZone,
                         })}
                         {tx(". Share privately with this user.")}
                     </p>
@@ -323,17 +328,32 @@ function UserDirectory({ userId }: { userId: string }) {
                                 },
                                 {
                                     label: tx("Permission"),
-                                    value: String(filters.systemAdmin ?? ""),
+                                    multiple: true,
+                                    value: filters.permissions?.split(",") ?? [],
                                     choices: [
-                                        ["", tx("All users")],
-                                        ["true", tx("System administrators")],
-                                        ["false", tx("Users without system administration")],
+                                        ["administrator", tx("System administrators")],
+                                        ["standard", tx("Users without system administration")],
                                     ],
                                     onChange: (value) =>
                                         submitFilters({
                                             ...filters,
                                             q: query.trim() || undefined,
-                                            systemAdmin: value === "" ? undefined : value === "true",
+                                            permissions: value.join(",") || undefined,
+                                        }),
+                                },
+                                {
+                                    label: tx("Role"),
+                                    multiple: true,
+                                    value: filters.accountRole?.split(",") ?? [],
+                                    choices: [
+                                        ["administrator", tx("System administrator")],
+                                        ["standard", tx("Standard user")],
+                                    ],
+                                    onChange: (value) =>
+                                        submitFilters({
+                                            ...filters,
+                                            q: query.trim() || undefined,
+                                            accountRole: value.join(",") || undefined,
                                         }),
                                 },
                             ]}
@@ -345,6 +365,7 @@ function UserDirectory({ userId }: { userId: string }) {
                         />
                     }
                 >
+                    <PageLoading pending={!users && !failure} initialOnly />
                     {failure && (
                         <div className="vq-admin-user-query-error">
                             <Notice error={`${tx("Users could not be loaded.")} ${tx(failure.message)}`} />
@@ -445,7 +466,7 @@ function UserDirectory({ userId }: { userId: string }) {
                                             <RowActions className="vq-admin-user-actions">
                                                 <UserRowAction
                                                     label={tx("Reset link")}
-                                                    icon="undo"
+                                                    icon="reset-password"
                                                     disabled={locked || target.id === userId || target.disabled}
                                                     onClick={(event) => issueResetLink(target.id, event.currentTarget)}
                                                 />
@@ -521,7 +542,7 @@ function UserRowAction({
     icon: string;
 }) {
     return (
-        <Button className="vq-admin-user-row-action" tone="secondary" {...props} aria-label={label} title={label}>
+        <Button className="vq-admin-user-row-action" tone="secondary" {...props} aria-label={label} tooltip={label}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24">
                 <use href={`${adminIcons}#${icon}`} />
             </svg>
@@ -539,11 +560,12 @@ function CreateUserForm({
     onCancel,
 }: {
     busy: boolean;
-    onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+    onSubmit: (event: FormEvent<HTMLFormElement>, systemAdmin: boolean) => void;
     onCancel: () => void;
 }) {
+    const [role, setRole] = useState("standard");
     return (
-        <form className="vq-admin-user-create" onSubmit={onSubmit}>
+        <form className="vq-admin-user-create" onSubmit={(event) => onSubmit(event, role === "administrator")}>
             <Field htmlFor="new-user-email" label={tx("Email")} hint={tx("Email used to sign in")} required>
                 <Input id="new-user-email" name="email" type="email" autoComplete="off" maxLength={254} required />
             </Field>
@@ -573,15 +595,19 @@ function CreateUserForm({
                     required
                 />
             </Field>
-            <div className="vq-admin-user-check">
-                <label className="check">
-                    <input type="checkbox" name="systemAdmin" aria-describedby="new-user-admin-help" />
-                    {tx("System administrator")}
-                </label>
-                <p id="new-user-admin-help" className="vq-field-hint">
-                    {tx("System administrator guidance")}
-                </p>
-            </div>
+            <Field htmlFor="new-user-role" label={tx("Platform role")} hint={tx("Platform role guidance")} required>
+                <Select
+                    id="new-user-role"
+                    value={role}
+                    onValueChange={setRole}
+                    disabled={busy}
+                    required
+                    escapeClosesSelectOnly
+                >
+                    <SelectItem value="standard">{tx("Standard user")}</SelectItem>
+                    <SelectItem value="administrator">{tx("System administrator")}</SelectItem>
+                </Select>
+            </Field>
             <div className="vq-admin-user-actions">
                 <Button size="regular" tone="secondary" disabled={busy} onClick={onCancel}>
                     {tx("Cancel")}

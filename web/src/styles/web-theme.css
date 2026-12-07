@@ -68,7 +68,7 @@
 }
 
 .vq-profile-menu,
-.vq-language-menu,
+.vq-preference-menu,
 .vq-workspace-menu {
     width: 200px;
     max-width: calc(100vw - 16px);
@@ -88,7 +88,12 @@
         0 4px 6px -2px rgb(16 24 40 / 3%);
 }
 .vq-profile-menu:where(:not([data-collapsed])) {
-    width: calc(var(--radix-dropdown-menu-trigger-width) + 12px);
+    position: relative;
+    inset-inline-start: calc(-1 * var(--vq-account-row-inset));
+    width: calc(
+        var(--radix-dropdown-menu-trigger-width) + var(--vq-account-control-gap) + var(--vq-account-help-size) + 2 *
+            var(--vq-account-row-inset)
+    );
 }
 .vq-profile-menu {
     box-shadow: 0 -8px 16px -8px rgb(16 24 40 / 12%);
@@ -100,7 +105,7 @@
     overflow-wrap: anywhere;
 }
 .vq-menu-identity strong,
-:is(.vq-profile-menu, .vq-language-menu, .vq-workspace-menu) .vq-menu-item {
+:is(.vq-profile-menu, .vq-preference-menu, .vq-workspace-menu) .vq-menu-item {
     line-height: 16px;
     font-weight: 500;
 }
@@ -108,7 +113,7 @@
     line-height: 16px;
     color: var(--vq-profile-muted);
 }
-:is(.vq-profile-menu, .vq-language-menu, .vq-workspace-menu) .vq-menu-item {
+:is(.vq-profile-menu, .vq-preference-menu, .vq-workspace-menu) .vq-menu-item {
     gap: 8px;
     color: var(--vq-profile-body);
     border-radius: 6px;
@@ -116,51 +121,49 @@
     cursor: pointer;
 }
 .vq-profile-menu .vq-nav-icon,
-.vq-language-menu .vq-nav-icon {
+.vq-preference-menu .vq-nav-icon {
     width: 16px;
     height: 16px;
     flex-basis: 16px;
 }
-:is(.vq-profile-menu, .vq-language-menu, .vq-workspace-menu) .vq-menu-item[data-state="open"] {
+:is(.vq-profile-menu, .vq-preference-menu, .vq-workspace-menu) .vq-menu-item[data-state="open"] {
     background: var(--vq-hover);
 }
 .vq-profile-menu .vq-menu-separator {
     margin: 4px -8px;
     border-color: var(--vq-profile-border);
 }
-.vq-menu-theme-indicator {
-    margin-inline-start: auto;
-}
-.vq-locale-badge {
-    margin-inline-start: auto;
+.vq-preference-indicator {
     display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 5px;
-    border-radius: 999px;
-    border: 1px solid var(--vq-profile-border);
-    font-weight: 500;
-    line-height: 1;
-    color: var(--vq-profile-body);
-    background: var(--vq-canvas);
+    flex: none;
+    margin-inline-start: auto;
 }
-.vq-language-menu {
-    width: 168px;
+.vq-preference-menu {
     padding: 6px;
 }
-.vq-language-menu .vq-menu-item::before {
-    content: "";
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
+.vq-preference-menu[data-searchable] {
+    max-block-size: min(360px, var(--radix-dropdown-menu-content-available-height));
+    overflow: hidden;
 }
-:is(.vq-language-menu, .vq-workspace-menu) .vq-menu-item[data-state="checked"] {
+.vq-preference-menu[data-searchable] .vq-preference-options {
+    min-block-size: 0;
+    overflow: auto;
+}
+.vq-preference-menu .vq-preference-options .vq-menu-item {
+    overflow-wrap: anywhere;
+}
+.vq-preference-menu .vq-preference-search {
+    flex: none;
+    inline-size: 100%;
+    margin-block-end: 4px;
+}
+.vq-preference-empty {
+    padding: 6px 8px;
+    color: var(--vq-profile-muted);
+}
+:is(.vq-preference-menu, .vq-workspace-menu) .vq-menu-item[data-state="checked"] {
     color: #3641f5;
     background: #ecf3ff;
-}
-.vq-language-menu .vq-menu-item[data-state="checked"]::before {
-    background: #465fff;
 }
 .vq-profile-menu .vq-sign-out {
     color: #b42318;
@@ -171,35 +174,25 @@
 [data-theme="dark"] .vq-theme-toggle:hover {
     background: rgb(52 64 84 / 50%);
 }
-[data-theme="dark"] :is(.vq-profile-menu, .vq-language-menu, .vq-workspace-menu) {
+[data-theme="dark"] :is(.vq-profile-menu, .vq-preference-menu, .vq-workspace-menu) {
     background: #1e2635;
 }
 [data-theme="dark"] .vq-profile-menu .vq-sign-out {
     color: #fda29b;
 }
 /*
- * At narrow viewports, language options are placed below the trigger item so a finger or pointer
+ * At narrow viewports, preference options are placed below the trigger item so a finger or pointer
  * moving from the entry to an option does not cross other rows; the parent menu handles scrolling.
  */
-.vq-language-inline > [data-radix-popper-content-wrapper] {
+.vq-preference-inline > [data-radix-popper-content-wrapper] {
     position: static !important;
     transform: none !important;
     min-width: 0 !important;
 }
-.vq-language-inline .vq-language-menu {
+.vq-preference-inline .vq-preference-menu {
     max-width: 100%;
     max-height: none;
     margin-inline: auto;
-}
-.vq-profile-menu .vq-locale-badge .vq-nav-icon,
-.vq-language-menu .vq-nav-icon {
-    border-radius: 50%;
-    overflow: hidden;
-}
-.vq-profile-menu .vq-locale-badge .vq-nav-icon {
-    width: 12px;
-    height: 12px;
-    flex-basis: 12px;
 }
 .vq-content:has(.vq-account) {
     background: var(--vq-canvas);
@@ -482,15 +475,12 @@
     background: transparent;
     box-shadow: none;
 }
-[data-theme="dark"] :is(.vq-menu, .vq-dialog, .vq-profile-menu, .vq-language-menu, .vq-workspace-menu) {
+[data-theme="dark"] :is(.vq-menu, .vq-dialog, .vq-profile-menu, .vq-preference-menu, .vq-workspace-menu) {
     box-shadow: var(--vq-overlay-shadow);
 }
-[data-theme="dark"] :is(.vq-language-menu, .vq-workspace-menu) .vq-menu-item[data-state="checked"] {
+[data-theme="dark"] :is(.vq-preference-menu, .vq-workspace-menu) .vq-menu-item[data-state="checked"] {
     color: #9cb9ff;
     background: rgb(70 95 255 / 15%);
-}
-[data-theme="dark"] .vq-language-menu .vq-menu-item[data-state="checked"]::before {
-    background: #7592ff;
 }
 
 /*

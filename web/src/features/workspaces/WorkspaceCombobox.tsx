@@ -1,3 +1,4 @@
+import { Tooltip } from "../../components/Tooltip";
 /**
  * The top bar follows TailAdmin's searchable picker and only merges backend pages the user explicitly loaded;
  * search, authorization, and ordering are still performed by the workspace API.
@@ -98,31 +99,32 @@ export function WorkspaceCombobox() {
             }}
         >
             <div className="vq-workspace-picker" data-state={open ? "open" : "closed"}>
-                <input
-                    ref={input}
-                    role="combobox"
-                    aria-label={`${tx("Workspace")}: ${label}`}
-                    aria-expanded={open}
-                    aria-controls={open ? listId : undefined}
-                    aria-autocomplete="list"
-                    aria-activedescendant={open && option ? `${listId}-${option.id}` : undefined}
-                    data-workspace-id={workspace?.id ?? ""}
-                    value={open ? search : label}
-                    placeholder={tx("Search Workspaces")}
-                    title={label}
-                    autoComplete="off"
-                    maxLength={254}
-                    onFocus={(event) => {
-                        if (!open) event.currentTarget.select();
-                    }}
-                    onClick={() => setOpen(true)}
-                    onChange={(event) => {
-                        setSearch(event.target.value);
-                        setActive(-1);
-                        setOpen(true);
-                    }}
-                    onKeyDown={navigate}
-                />
+                <Tooltip content={label}>
+                    <input
+                        ref={input}
+                        role="combobox"
+                        aria-label={`${tx("Workspace")}: ${label}`}
+                        aria-expanded={open}
+                        aria-controls={open ? listId : undefined}
+                        aria-autocomplete="list"
+                        aria-activedescendant={open && option ? `${listId}-${option.id}` : undefined}
+                        data-workspace-id={workspace?.id ?? ""}
+                        value={open ? search : label}
+                        placeholder={tx("Search Workspaces")}
+                        autoComplete="off"
+                        maxLength={254}
+                        onFocus={(event) => {
+                            if (!open) event.currentTarget.select();
+                        }}
+                        onClick={() => setOpen(true)}
+                        onChange={(event) => {
+                            setSearch(event.target.value);
+                            setActive(-1);
+                            setOpen(true);
+                        }}
+                        onKeyDown={navigate}
+                    />
+                </Tooltip>
                 <button
                     type="button"
                     aria-label={tx("Select Workspace")}
@@ -143,34 +145,34 @@ export function WorkspaceCombobox() {
                 <div className="vq-workspace-menu vq-workspace-combobox-popup">
                     <div id={listId} role="listbox" aria-label={tx("Select Workspace")} aria-busy={busy}>
                         {items.map((item, index) => (
-                            <div
-                                key={item.id}
-                                id={`${listId}-${item.id}`}
-                                role="option"
-                                tabIndex={-1}
-                                aria-selected={item.id === workspace?.id}
-                                data-workspace-id={item.id}
-                                className="vq-workspace-combobox-option"
-                                title={workspaceLabel(item)}
-                                onMouseDown={(event) => event.preventDefault()}
-                                onPointerMove={() => {
-                                    setActive(index);
-                                }}
-                                onClick={() => choose(item)}
-                                onKeyDown={(event) => {
-                                    if (event.key === "Enter" || event.key === " ") {
-                                        event.preventDefault();
-                                        choose(item);
-                                    }
-                                }}
-                            >
-                                <span>{workspaceLabel(item)}</span>
-                                {item.id === workspace?.id && (
-                                    <svg aria-hidden="true" width="14" height="14">
-                                        <use href={`${icons}#check`} />
-                                    </svg>
-                                )}
-                            </div>
+                            <Tooltip content={workspaceLabel(item)} key={item.id}>
+                                <div
+                                    id={`${listId}-${item.id}`}
+                                    role="option"
+                                    tabIndex={-1}
+                                    aria-selected={item.id === workspace?.id}
+                                    data-workspace-id={item.id}
+                                    className="vq-workspace-combobox-option"
+                                    onMouseDown={(event) => event.preventDefault()}
+                                    onPointerMove={() => {
+                                        setActive(index);
+                                    }}
+                                    onClick={() => choose(item)}
+                                    onKeyDown={(event) => {
+                                        if (event.key === "Enter" || event.key === " ") {
+                                            event.preventDefault();
+                                            choose(item);
+                                        }
+                                    }}
+                                >
+                                    <span>{workspaceLabel(item)}</span>
+                                    {item.id === workspace?.id && (
+                                        <svg aria-hidden="true" width="14" height="14">
+                                            <use href={`${icons}#check`} />
+                                        </svg>
+                                    )}
+                                </div>
+                            </Tooltip>
                         ))}
                     </div>
                     <div className="vq-workspace-combobox-status" role="status" aria-live="polite">

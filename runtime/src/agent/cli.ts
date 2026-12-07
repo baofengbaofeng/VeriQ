@@ -1,4 +1,9 @@
-import { serializeContract, type AgentSessionCreate } from "@veriq/contracts";
+import {
+    attachmentBatchCount,
+    attachmentBodyBytes,
+    serializeContract,
+    type AgentSessionCreate,
+} from "@veriq/contracts";
 import type { Command } from "commander";
 import {
     employeeWorkspaceClient,
@@ -9,7 +14,7 @@ import {
 import { RuntimeError } from "./enrollment.ts";
 
 const sessions = "/api/v1/workspaces/{workspaceId}/agent/sessions";
-const bodyLimit = 3 * 1024 * 1024;
+const bodyLimit = attachmentBodyBytes(attachmentBatchCount);
 const bodyErrors = { invalid: "AGENT_BODY_INVALID", limit: "AGENT_BODY_LIMIT" };
 
 async function readTurnBody(path: string, signal: AbortSignal): Promise<string> {

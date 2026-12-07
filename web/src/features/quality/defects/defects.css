@@ -6,23 +6,13 @@
     margin-inline-start: auto;
 }
 
-.vq-test-defect-date-range {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-}
-
 .vq-test-defect-title {
     display: block;
-    max-width: 22rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-weight: 400;
 }
 
 .vq-test-defect-description {
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
+    white-space: pre;
 }
 
 .vq-test-defect-detail-actions {
@@ -43,4 +33,73 @@
 .vq-test-defect-detail-actions > :is(a, button) > span {
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.vq-defect-file-input {
+    padding: 0;
+    overflow: hidden;
+}
+
+.vq-defect-file-input::file-selector-button {
+    margin-inline-end: 12px;
+    padding: 8px 12px;
+    font: inherit;
+    color: var(--vq-secondary);
+    background: var(--vq-field);
+    border: 0;
+    border-inline-end: 1px solid var(--vq-border);
+    cursor: pointer;
+}
+
+.vq-defect-attachment-field {
+    display: grid;
+    gap: 6px;
+}
+
+.vq-defect-selected-files {
+    margin: 0;
+    padding-inline-start: 20px;
+    list-style: disc;
+    overflow-wrap: anywhere;
+}
+
+.vq-defect-attachments {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.vq-repair-context {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    padding: 12px;
+    background-color: var(--vq-field);
+    border: 1px solid var(--vq-border);
+    border-radius: 8px;
+}
+
+.vq-repair-context > .vq-detail-table {
+    padding-inline-end: 48px;
+}
+
+.vq-repair-ribbon {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    inline-size: 66px;
+    block-size: 66px;
+    color: white;
+    background: var(--vq-button-fill, var(--vq-brand));
+    clip-path: polygon(0 0, 100% 0, 100% 100%);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.vq-repair-ribbon > span {
+    position: absolute;
+    inset-block-start: 15px;
+    inset-inline-end: 3px;
+    rotate: 45deg;
 }

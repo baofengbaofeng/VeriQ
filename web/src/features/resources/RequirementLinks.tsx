@@ -153,7 +153,7 @@ export function RequirementLinks({
                                     </td>
                                     <td>{tx(labels[row.status])}</td>
                                     <td>
-                                        {row.manualEvidence ? (
+                                        {row.manualEvidence && (
                                             <Link
                                                 to={`/quality/manual-tests?${new URLSearchParams({
                                                     workspaceId,
@@ -162,12 +162,10 @@ export function RequirementLinks({
                                             >
                                                 {tx(row.manualEvidence.outcome)}
                                             </Link>
-                                        ) : (
-                                            "—"
                                         )}
                                     </td>
                                     <td>
-                                        {row.automatedEvidence ? (
+                                        {row.automatedEvidence && (
                                             <Link
                                                 to={`/reports?${new URLSearchParams({
                                                     workspaceId,
@@ -176,8 +174,6 @@ export function RequirementLinks({
                                             >
                                                 {tx(row.automatedEvidence.outcome)}
                                             </Link>
-                                        ) : (
-                                            "—"
                                         )}
                                     </td>
                                 </tr>

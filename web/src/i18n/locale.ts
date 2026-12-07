@@ -134,6 +134,11 @@ export function useAppLocale() {
     return { language: language(translation.i18n.language), setLanguage: setAppLanguage };
 }
 
+/** Format compact status labels while preserving a trailing ellipsis and whitespace. */
+export function withoutFinalPeriod(text: string): string {
+    return text.replace(/(?<!\.)[.。](\s*)$/u, "$1");
+}
+
 /**
  * Text conversion queries only explicitly registered display entries and preserves meaningful spaces at both ends of
  * JSX text and dynamic interpolation; unknown content is returned as-is, existing feedback messages can be converted

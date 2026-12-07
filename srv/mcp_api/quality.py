@@ -133,6 +133,7 @@ class _QualityWrite:  # pylint: disable=too-many-instance-attributes
     targets: JsonObject
     execute: Callable[[OrmApprovalCall, JsonObject], JsonObject]
     receipt: JsonObject
+    excluded_fields: tuple[str, ...] = ()
 
     def bind(self) -> OrmApprovalOperation:
         """Use the same explicit employee approval lifecycle as other MCP writes."""
@@ -140,6 +141,8 @@ class _QualityWrite:  # pylint: disable=too-many-instance-attributes
         if "requestId" in change["required"]:
             del change["properties"]["requestId"]
             change["required"].remove("requestId")
+        for field in self.excluded_fields:
+            change["properties"].pop(field, None)
         inputs = {**WORKSPACE, **self.targets, "change": change}
 
         def authorize(call: OrmApprovalCall, args: JsonObject) -> None:
@@ -231,6 +234,7 @@ def quality_operations() -> list[RegisteredOperation]:
             {},
             _create_defect,
             _DEFECT,
+            excluded_fields=("attachments",),
         ),
         _QualityWrite(
             "updateTestDefect",
@@ -254,7 +258,10 @@ def quality_operations() -> list[RegisteredOperation]:
                     "default": DEFAULT_DASHBOARD_DAYS,
                 }
             },
-            outputs=_DEFS["QualityDashboardDTO"]["properties"],
+            outputs={
+                name: _DEFS["QualityDashboardDTO"]["properties"][name]
+                for name in _DEFS["QualityDashboardDTO"]["required"]
+            },
         ),
         orm_query_operation(
             "listManualExecutions",

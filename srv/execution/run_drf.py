@@ -16,13 +16,15 @@ from srv.execution.services.run_queries_orm import list_workspace_runs
 from srv.execution.services.runs import (
     OUTCOMES,
     RUN_ORDERS,
+    RUN_SOURCE_LABELS,
+    RUN_STATE_LABELS,
     run_representation,
 )
 from srv.transport.native_control import (
     DjangoQueryArguments,
     native_state,
 )
-from srv.transport.pagination import Page, enums
+from srv.transport.pagination import Page, enums, instant_filter
 from srv.workspaces.native_access import authorize_workspace
 
 
@@ -40,6 +42,10 @@ class _Runs(ExecutionRunView):
         page = Page.read(args)
         order = next(iter(enums(args, "order", RUN_ORDERS)), "ID_ASC")
         outcome = next(iter(enums(args, "outcome", OUTCOMES)), None)
+        start = instant_filter(args, "from")
+        end = instant_filter(args, "to")
+        if start is not None and end is not None and start >= end:
+            raise Problem(400, "INVALID_FILTER", "Run creation time range must be increasing")
         return Response(
             list_workspace_runs(
                 native_state(request).alias,
@@ -47,6 +53,11 @@ class _Runs(ExecutionRunView):
                 page,
                 order=order,
                 outcome=outcome,
+                sources=enums(args, "sources", set(RUN_SOURCE_LABELS), multiple=True),
+                states=enums(args, "states", set(RUN_STATE_LABELS), multiple=True),
+                outcomes=enums(args, "outcomes", OUTCOMES | {"PENDING"}, multiple=True),
+                start=start,
+                end=end,
             )
         )
 

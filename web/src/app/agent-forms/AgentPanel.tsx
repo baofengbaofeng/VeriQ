@@ -1,9 +1,10 @@
 /**
- * The top bar anchors a floating conversation panel. Opening it does not create a session or request the model.
+ * The top bar anchors a floating conversation panel. Only an explicit defect shortcut creates a draft session.
  */
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import * as Dialog from "@radix-ui/react-dialog";
+import { focusDialogOnOpen } from "@veriq/ui";
 import { Auth } from "../../features/accounts/auth-context";
 import { tx, useAppLocale } from "../../i18n/locale";
 import { Button, IconButton } from "../../components/Button";
@@ -105,6 +106,7 @@ export function AgentPanel() {
             </Dialog.Trigger>
             <Dialog.Content
                 ref={setPanel}
+                onOpenAutoFocus={focusDialogOnOpen}
                 className="vq-agent-panel"
                 style={{ blockSize: height }}
                 aria-describedby={undefined}
@@ -164,7 +166,7 @@ export function AgentPanel() {
                             <IconButton
                                 tone="ghost"
                                 aria-label={close}
-                                title={close}
+                                tooltip={close}
                                 onClick={(event) => {
                                     if (event.isTrusted) onDismiss();
                                 }}
@@ -177,7 +179,7 @@ export function AgentPanel() {
                     </div>
                 </div>
                 <div className="vq-agent-panel-body">
-                    <WorkspaceStatus />
+                    <WorkspaceStatus inline />
                     {activeWorkspace && (
                         <WebAgentFormHost key={conversationScope} workspaceId={activeWorkspace.id} signal={signal}>
                             {(launcher) => (
@@ -194,12 +196,21 @@ export function AgentPanel() {
                                         shortcut !== undefined && target?.kind === "plan" ? target.planId : undefined
                                     }
                                     context={
-                                        shortcut !== undefined && target?.kind === "context"
+                                        shortcut !== undefined &&
+                                        (target?.kind === "context" || target?.kind === "defect")
                                             ? target.context
                                             : undefined
                                     }
                                     contextMessage={
-                                        shortcut !== undefined && target?.kind === "context" ? target.prompt : undefined
+                                        shortcut !== undefined &&
+                                        (target?.kind === "context" || target?.kind === "defect")
+                                            ? target.prompt
+                                            : undefined
+                                    }
+                                    defectDraft={
+                                        shortcut !== undefined && target?.kind === "defect"
+                                            ? target.attachments
+                                            : undefined
                                     }
                                     resume={resume}
                                     onReplyVisible={acknowledgeAgentReply}

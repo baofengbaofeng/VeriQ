@@ -36,7 +36,7 @@ export function WebAgentFormHost({
     const [panel, setPanel] = useState<OpenPanel>();
     const active = useRef<OpenPanel>();
     const mountId = useRef(0);
-    const closeButton = useRef<HTMLButtonElement>(null);
+    const inlineForm = useRef<HTMLElement>(null);
     const launcher = useMemo<FormLauncher>(
         () => ({
             supports: (card) => !!formDestination(card, "web"),
@@ -84,7 +84,7 @@ export function WebAgentFormHost({
         if (panel.signal.aborted) retire();
         else {
             panel.signal.addEventListener("abort", retire, { once: true });
-            closeButton.current?.focus();
+            inlineForm.current?.focus({ preventScroll: true });
         }
         return () => panel.signal.removeEventListener("abort", retire);
     }, [panel]);
@@ -122,10 +122,10 @@ export function WebAgentFormHost({
                         {form}
                     </Sheet>
                 ) : (
-                    <section className="vq-agent-inline-form" aria-label={label}>
+                    <section ref={inlineForm} className="vq-agent-inline-form" aria-label={label} tabIndex={-1}>
                         <header>
                             <h2>{label}</h2>
-                            <button ref={closeButton} type="button" onClick={close}>
+                            <button type="button" onClick={close}>
                                 {language === "zh" ? "关闭表单" : "Close form"}
                             </button>
                         </header>

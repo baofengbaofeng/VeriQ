@@ -56,6 +56,7 @@ _SOURCE_NEXT_IDS = {
     AUDITED_TABLE: 21000,
     "veriq_users": 22000,
     "veriq_run_log_polls": 27000,
+    "veriq_defect_attachments": 28000,
     "veriq_runtime_user_owners": 23000,
 }
 _TARGET_USER_NEXT_ID = 24000
@@ -67,6 +68,8 @@ _LOG_EVENT = "bc342096-a1e7-41ac-bec0-94a82859a8d8"
 _LOG_HASH = sha256(b"isolated redacted event").hexdigest()
 _MANUAL_EXECUTION = "b8214b30-0d64-4a2a-9e60-429883e71a2e"
 _MANUAL_DEFECT = "95dc4fe8-1412-4ad3-b1be-10b0cf316540"
+_DEFECT_ATTACHMENT = "afb363aa-fe63-49e5-b855-9530b179ba19"
+_DEFECT_BYTES = b"attachment\x00\xff"
 _MANUAL_NEXT_IDS = {
     "veriq_manual_executions": 19001,
     "veriq_manual_step_results": 19101,
@@ -198,6 +201,11 @@ def _seed_snapshot(connection):
             "(id,business_id,workspace_id,manual_execution_id,title,description,issue_key,state,revision,request_hash) "
             "VALUES (19200,%s,%s,%s,'Legacy defect','Existing defect','','OPEN',1,'defect-intent')",
             [_MANUAL_DEFECT, _WORKSPACE, _MANUAL_EXECUTION],
+        )
+        cursor.execute(
+            "INSERT INTO veriq_defect_attachments (id,business_id,defect_id,name,size_bytes,payload) "
+            "VALUES (19300,%s,19200,'evidence.bin',%s,%s)",
+            [_DEFECT_ATTACHMENT, len(_DEFECT_BYTES), _DEFECT_BYTES],
         )
         cursor.execute(
             "INSERT INTO veriq_artifact_deletions (business_id, workspace_id, sha256, storage_backend) "
@@ -533,6 +541,10 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
             assert (
                 installed_next_ids["veriq_run_log_polls"] == _SOURCE_NEXT_IDS["veriq_run_log_polls"]
             )
+            assert (
+                installed_next_ids["veriq_defect_attachments"]
+                == _SOURCE_NEXT_IDS["veriq_defect_attachments"]
+            )
             assert {name: installed_next_ids[name] for name in _MANUAL_NEXT_IDS} == _MANUAL_NEXT_IDS
             assert (
                 installed_next_ids["veriq_runtime_user_owners"]
@@ -594,6 +606,17 @@ async def test_recovery_preserves_version_runtime_relationship_and_s3_history(
                     "SELECT id,business_id,manual_execution_id,state FROM veriq_test_defects"
                 )
                 assert cursor.fetchone() == (19200, _MANUAL_DEFECT, _MANUAL_EXECUTION, "OPEN")
+                cursor.execute(
+                    "SELECT id,business_id,defect_id,name,size_bytes,payload FROM veriq_defect_attachments"
+                )
+                assert cursor.fetchone() == (
+                    19300,
+                    _DEFECT_ATTACHMENT,
+                    19200,
+                    "evidence.bin",
+                    len(_DEFECT_BYTES),
+                    _DEFECT_BYTES,
+                )
 
         await run_orm_connection(alias, check_restored)
         assert {item["Key"] for item in s3.list_objects_v2(Bucket=_TARGET_BUCKET)["Contents"]} == {

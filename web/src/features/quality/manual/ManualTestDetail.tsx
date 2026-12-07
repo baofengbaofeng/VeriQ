@@ -3,14 +3,18 @@ import { DialogActions } from "@veriq/ui";
 import { useId, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Button, Field, Select, SelectItem, Textarea } from "../../../components";
+import { IconButton } from "../../../components/Button";
 import { DetailTable } from "../../../components/DetailTable";
 import { FormDialog } from "../../../components/FormDialog";
 import { useAction } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
+import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
 import { ConfirmDialog } from "../../../i18n/locale-ui";
 import { ApiError } from "../../../transport/api";
+import icons from "../../../styles/admin-icons.svg?no-inline";
 import {
     manualOutcomes,
+    manualStates,
     type ManualOutcome,
     type ManualState,
     type ManualStep,
@@ -18,16 +22,8 @@ import {
     type ManualTestsApi,
 } from "./manual-api";
 
-const states = {
-    PENDING: ["Manual test pending", undefined],
-    IN_PROGRESS: ["Manual test in progress", "warning"],
-    PASSED: ["Manual test passed", "success"],
-    FAILED: ["Manual test failed", "danger"],
-    BLOCKED: ["Manual test blocked", "warning"],
-} as const satisfies Record<ManualState, readonly [string, string | undefined]>;
-
 export function ManualStateBadge({ state }: { state: ManualState }) {
-    const [label, tone] = states[state];
+    const [label, tone] = manualStates[state];
     return <StatusTag tone={tone}>{tx(label)}</StatusTag>;
 }
 
@@ -55,6 +51,7 @@ export function ManualTestDetail({
     onBusyChange: (busy: boolean) => void;
 }) {
     const { language } = useAppLocale();
+    const timeZone = useDisplayTimeZone();
     const action = useAction();
     const [editing, setEditing] = useState<number>();
     const step = record.steps.find(({ number }) => number === editing);
@@ -101,12 +98,12 @@ export function ManualTestDetail({
                     { label: tx("Status"), value: <ManualStateBadge state={record.state} /> },
                     { label: tx("Manual test assignee"), value: record.assigneeId },
                     {
-                        label: tx("Time (UTC)"),
-                        value: new Date(record.createdAt).toLocaleString(language, { timeZone: "UTC" }),
+                        label: tx("Assigned at"),
+                        value: new Date(record.createdAt).toLocaleString(language, { timeZone }),
                     },
-                    ...(record.documentId ? [{ label: tx("Requirement revision ID"), value: record.documentId }] : []),
+                    ...(record.documentId ? [{ label: tx("Requirement revision"), value: record.documentId }] : []),
                     ...(record.caseVersionId
-                        ? [{ label: tx("Published case version ID"), value: record.caseVersionId }]
+                        ? [{ label: tx("Published case version"), value: record.caseVersionId }]
                         : []),
                     ...(previousTestId
                         ? [
@@ -127,16 +124,27 @@ export function ManualTestDetail({
                     <li key={item.number} className="vq-manual-step">
                         <div className="vq-manual-step-heading">
                             <h3>{tx("Step {{number}}", { number: item.number })}</h3>
-                            {item.outcome ? (
-                                <ManualStateBadge state={item.outcome} />
-                            ) : (
-                                <span>{tx("Unrecorded result")}</span>
-                            )}
+                            <div className="vq-manual-step-actions">
+                                {item.outcome ? <ManualStateBadge state={item.outcome} /> : tx("Unrecorded result")}
+                                {execute && inProgress && (
+                                    <IconButton
+                                        tone="ghost"
+                                        aria-label={tx(item.outcome ? "Edit result" : "Record result")}
+                                        tooltip={tx(item.outcome ? "Edit result" : "Record result")}
+                                        onClick={() => setEditing(item.number)}
+                                        disabled={action.busy}
+                                    >
+                                        <svg aria-hidden="true" width="16" height="16">
+                                            <use href={`${icons}#edit`} />
+                                        </svg>
+                                    </IconButton>
+                                )}
+                            </div>
                         </div>
                         <dl className="vq-manual-step-text">
-                            <dt>{tx("Step instruction")}</dt>
+                            <dt className="vq-manual-step-label">{tx("Step instruction")}</dt>
                             <dd>{item.instruction}</dd>
-                            <dt>{tx("Step expected result")}</dt>
+                            <dt className="vq-manual-step-label">{tx("Step expected result")}</dt>
                             <dd>{item.expected}</dd>
                             {item.observation && (
                                 <>
@@ -145,11 +153,6 @@ export function ManualTestDetail({
                                 </>
                             )}
                         </dl>
-                        {execute && inProgress && (
-                            <Button tone="secondary" onClick={() => setEditing(item.number)} disabled={action.busy}>
-                                {tx(item.outcome ? "Edit result" : "Record result")}
-                            </Button>
-                        )}
                     </li>
                 ))}
             </ol>
@@ -267,7 +270,7 @@ function ManualStepDialog({
                     >
                         {manualOutcomes.map((value) => (
                             <SelectItem key={value} value={value}>
-                                {tx(states[value][0])}
+                                {tx(manualStates[value][0])}
                             </SelectItem>
                         ))}
                     </Select>

@@ -124,7 +124,7 @@ export const qualityEvidenceMessages = {
     "System log message": ["消息", "Message"],
     "No system logs.": ["暂无系统日志。", "No system logs."],
     "No matching system logs.": ["没有匹配的系统日志。", "No matching system logs."],
-    "Collect system logs": ["采集系统日志", "Collect system logs"],
+    "Recollect system logs": ["重新采集", "Recollect"],
     "Matched {{matched}} logs and saved {{saved}}.": [
         "匹配 {{matched}} 条日志，保存 {{saved}} 条。",
         "Matched {{matched}} logs and saved {{saved}}.",

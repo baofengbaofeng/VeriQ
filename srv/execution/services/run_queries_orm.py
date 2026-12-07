@@ -5,6 +5,8 @@ Current execution table fields and stable paging rules are used.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import datetime
 from functools import reduce
 from operator import or_
 from typing import Any
@@ -99,15 +101,39 @@ def latest_case_evidence(
 
 
 def list_workspace_runs(
-    alias: str, workspace_id: str, page: Page, *, order: str, outcome: str | None
+    alias: str,
+    workspace_id: str,
+    page: Page,
+    *,
+    order: str,
+    outcome: str | None,
+    sources: Sequence[str] = (),
+    states: Sequence[str] = (),
+    outcomes: Sequence[str] = (),
+    start: datetime | None = None,
+    end: datetime | None = None,
 ) -> dict[str, Any]:
-    """Search runs in the current workspace by actual outcome and literal keyword.
+    """Filter workspace runs by source, state, outcome, creation time and literal keyword.
 
     Count and page stably by business ID and creation time rules.
     """
     runs = workspace_runs(alias, workspace_id)
+    if sources:
+        runs = runs.filter(source__in=sources)
+    if states:
+        runs = runs.filter(state__in=states)
+    if outcomes:
+        settled = [value for value in outcomes if value != "PENDING"]
+        matches = Q(has_outcome=True, outcome_value__in=settled)
+        if "PENDING" in outcomes:
+            matches |= Q(has_outcome=False)
+        runs = runs.filter(matches)
     if outcome is not None:
         runs = runs.filter(has_outcome=True, outcome_value=outcome)
+    if start is not None:
+        runs = runs.filter(created_at__gte=start)
+    if end is not None:
+        runs = runs.filter(created_at__lt=end)
     if page.q:
         runs = runs.alias(
             folded_id=Lower(Cast("business_id", CharField())),

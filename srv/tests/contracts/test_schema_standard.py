@@ -11,6 +11,7 @@ from django.db.migrations.loader import MigrationLoader
 import pytest
 
 from srv.accounts.models import EmployeeRow
+from srv.migrations.defect_attachments import DEFECT_ATTACHMENTS_NAME, defect_attachment_statements
 from srv.migrations.mysql_initial import (
     APP_LABEL,
     AUDITED_TABLE,
@@ -25,7 +26,7 @@ from srv.migrations.quality_evidence import quality_evidence_statements
 from srv.migrations.evidence_connections import evidence_connection_statements
 from srv.migrations.release_manifest import ADDITIONAL_TABLES, RELEASE_HEAD
 from srv.migrations.requirement_documents import requirements_statements
-from srv.migrations.run_log_polls import RUN_LOG_POLLS_NAME, run_log_poll_statements
+from srv.migrations.run_log_polls import run_log_poll_statements
 from srv.persistence.schema_integrity import expected_tables, packaged_heads, witness_tables
 
 
@@ -42,6 +43,7 @@ def table_statements():
         **quality_evidence_statements(),
         **evidence_connection_statements(),
         **run_log_poll_statements(),
+        **defect_attachment_statements(),
     }
 
 
@@ -52,7 +54,7 @@ def test_migration_graph_and_inventory_match_runtime_models(table_statements):
     """
     graph = MigrationLoader(None).graph
     assert graph.root_nodes(APP_LABEL) == [(APP_LABEL, INITIAL_NAME)]
-    assert graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, RUN_LOG_POLLS_NAME)]
+    assert graph.leaf_nodes(APP_LABEL) == [(APP_LABEL, DEFECT_ATTACHMENTS_NAME)]
     assert packaged_heads() == (RELEASE_HEAD,)
     inventory = initial_inventory()
     assert (
@@ -60,7 +62,7 @@ def test_migration_graph_and_inventory_match_runtime_models(table_statements):
         == expected_tables()
         == (inventory["tables"].keys() - {RECORDER_TABLE}) | ADDITIONAL_TABLES.keys()
     )
-    assert len(table_statements) == 93 and AUDITED_TABLE in table_statements
+    assert len(table_statements) == 94 and AUDITED_TABLE in table_statements
     assert len(witness_tables()) == 26 and witness_tables() <= table_statements.keys()
     assert len(initial_trigger_statements()) == 104
     assert initial_trigger_statements().keys() == inventory["triggers"].keys()
@@ -100,7 +102,7 @@ def test_frozen_primary_and_audit_fields_generate_current_table_identity(table_s
             for name in re.findall(r"^  KEY `([^`]+)`", statement, re.MULTILINE)
         )
         foreign_keys.extend(re.findall(r"CONSTRAINT `([^`]+)` FOREIGN KEY", statement))
-    assert len(set(foreign_keys)) == len(foreign_keys) == 153
+    assert len(set(foreign_keys)) == len(foreign_keys) == 154
     assert all(name.startswith("fk_") for name in foreign_keys)
 
 

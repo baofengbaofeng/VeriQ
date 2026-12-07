@@ -1,3 +1,4 @@
+import { Tooltip } from "../../../components/Tooltip";
 /**
  * ARIA roles are projected from the fixed contract into a temporary query, with Chinese/English search executed by
  * the Web server or the desktop main process; selection returns only the raw role value.
@@ -161,7 +162,9 @@ export function AriaRoleCombobox({
                                 isDisabled={"disabled" in item && item.disabled}
                                 className="vq-workspace-combobox-option"
                             >
-                                <span title={item.label}>{item.label}</span>
+                                <Tooltip content={item.label}>
+                                    <span>{item.label}</span>
+                                </Tooltip>
                                 {item.id === value && (
                                     <svg aria-hidden="true" width="14" height="14">
                                         <use href={`${icons}#check`} />

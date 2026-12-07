@@ -12,6 +12,7 @@ from django.db.models.functions import Lower
 
 from srv.core.clock import stamp
 from srv.core.problem import Problem
+from srv.core.upload_limits import ATTACHMENT_FILE_BYTES
 from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc
 from srv.resources.models import RequirementDocumentRow
@@ -20,7 +21,6 @@ from srv.resources.services.requirements_spreadsheet import EXCEL_MEDIA_TYPE, ex
 from srv.resources.services.requirements_xmind import extract_xmind
 from srv.transport.pagination import Page
 
-SOURCE_BYTE_LIMIT = 2 * 1024 * 1024
 SOURCE_TEXT_LIMIT = 24 * 1024
 XMIND_MEDIA_TYPE = "application/x-xmind"
 
@@ -45,7 +45,7 @@ def _source(upload: dict[str, str]) -> tuple[str, str, dict[str, Any]]:
         raise _invalid_source() from None
     if not source:
         raise _invalid_source()
-    if len(source) > SOURCE_BYTE_LIMIT:
+    if len(source) > ATTACHMENT_FILE_BYTES:
         raise Problem(
             413, "REQUIREMENT_SOURCE_LIMIT", "The source document exceeds the import limits"
         )

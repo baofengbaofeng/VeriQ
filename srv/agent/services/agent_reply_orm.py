@@ -47,6 +47,18 @@ def turn_data(row: AgentHistoryTurnRow) -> dict[str, Any]:
 
     Optional fields that were not actually recorded are omitted according to presence flags.
     """
+    # Keep the original field within its published bounds and expose complete metadata to newer clients.
+    attachments = row.attachments or []
+    legacy_attachments = []
+    legacy_bytes_left = 2 * 1024 * 1024
+    for attachment in attachments:
+        if len(legacy_attachments) == 3:
+            break
+        size = attachment["sizeBytes"]
+        if size <= legacy_bytes_left:
+            legacy_attachments.append(attachment)
+            legacy_bytes_left -= size
+    attachment_only = bool(attachments and not row.text and not legacy_attachments)
     return turn_payload(
         row,
         reply=row.reply,
@@ -56,7 +68,10 @@ def turn_data(row: AgentHistoryTurnRow) -> dict[str, Any]:
         relatedRunId=row.related_run_id if row.has_related_run_id else None,
         thinking=row.reasoning_summary,
         steps=row.steps,
-        attachments=row.attachments,
+        attachments=legacy_attachments or None,
+        attachmentDetails=attachments if len(legacy_attachments) < len(attachments) else None,
+        attachmentOnly=True if attachment_only else None,
+        text="Sent attachments" if attachment_only else None,
         routing=(row.receipt or {}).get(ROUTING_SOURCE),
     )
 

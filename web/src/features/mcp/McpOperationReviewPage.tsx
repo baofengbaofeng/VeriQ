@@ -1,3 +1,5 @@
+import { PageLoading } from "../../components/PageLoading";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { TableViewport, Table } from "../../components/table-view";
 import type { PlatformComponents } from "@veriq/contracts";
 import { useEffect, useRef, useState } from "react";
@@ -46,6 +48,7 @@ export function McpOperationReviewPage() {
 }
 
 function ReviewView({ path }: { path: string }) {
+    const timeZone = useDisplayTimeZone();
     const { language } = useAppLocale();
     const [review, setReview] = useState<Review>();
     const [failure, setFailure] = useState("");
@@ -90,7 +93,7 @@ function ReviewView({ path }: { path: string }) {
         }
     }
 
-    if (!review) return failure ? <p role="alert">{tx(failure)}</p> : <p role="status">{tx("Loading operation…")}</p>;
+    if (!review) return failure ? <p role="alert">{tx(failure)}</p> : <PageLoading />;
     return (
         <>
             <dl>
@@ -103,7 +106,7 @@ function ReviewView({ path }: { path: string }) {
                 <dt>{tx("Expires at")}</dt>
                 <dd>
                     <time dateTime={review.expiresAt}>
-                        {new Date(review.expiresAt).toLocaleString(language === "zh" ? "zh-CN" : "en")}
+                        {new Date(review.expiresAt).toLocaleString(language, { timeZone })}
                     </time>
                 </dd>
             </dl>
@@ -166,6 +169,6 @@ function ReviewView({ path }: { path: string }) {
 
 function showValue(value: Review["diff"][number]["before"], redacted?: boolean) {
     if (redacted) return tx("Redacted");
-    if (value === undefined) return "—";
+    if (value === undefined) return null;
     return <code>{typeof value === "string" ? value : JSON.stringify(value)}</code>;
 }

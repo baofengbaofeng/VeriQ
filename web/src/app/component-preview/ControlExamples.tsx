@@ -39,7 +39,7 @@ export function IconButtonExample() {
     const [clicked, setClicked] = useState(false);
     return (
         <div className="vq-preview-stack">
-            <IconButton aria-label={t("icon")} title={t("icon")} onClick={() => setClicked(true)}>
+            <IconButton aria-label={t("icon")} tooltip={t("icon")} onClick={() => setClicked(true)}>
                 <svg aria-hidden="true" width="16" height="16">
                     <use href={`${icons}#settings`} />
                 </svg>

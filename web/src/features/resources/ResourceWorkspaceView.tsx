@@ -1,3 +1,5 @@
+import { PageLoading } from "../../components/PageLoading";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { IconLink, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { StatusTag } from "../../components/StatusTag";
 import { FormDialog } from "../../components/FormDialog";
@@ -21,7 +23,14 @@ import { Button, Field, Select, SelectItem, Sheet, Tooltip } from "../../compone
 import adminIcons from "../../styles/admin-icons.svg?no-inline";
 import { TableFilters } from "../../components/TableFilters";
 import { useOperationFeedback } from "../../components/operation-feedback";
-import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../components/table-view";
+import {
+    TableViewport,
+    Table,
+    TableStateCell,
+    DataTable,
+    TableBody,
+    type TableExportColumn,
+} from "../../components/table-view";
 import { type ResourceAdapter, type Resource } from "./adapters";
 import { additionalResourceKinds, resourceDetailHref } from "./resource-routes";
 import { type DatasetListPosition } from "./datasets/dataset-routes";
@@ -73,7 +82,7 @@ type ResourceWorkspaceViewProps = {
 export function ResourceWorkspaceView(props: ResourceWorkspaceViewProps) {
     return (
         <TemporaryTableScope workspaceId={props.workspace.id} transport={props.adapter.temporaryTables}>
-            <ResourceLifetime parent={props.signal}>
+            <ResourceLifetime parent={props.signal} fallback={props.webConsole ? <PageLoading /> : undefined}>
                 {(signal) => <ResourceWorkspaceContent {...props} signal={signal} />}
             </ResourceLifetime>
         </TemporaryTableScope>
@@ -92,6 +101,7 @@ function ResourceWorkspaceContent({
     onListPositionChange,
     openDataset,
 }: ResourceWorkspaceViewProps & { signal: AbortSignal }) {
+    const timeZone = useDisplayTimeZone();
     const { language } = useAppLocale();
     const client = useQueryClient(),
         { t } = useTranslation(undefined, useEditorTranslationOptions);
@@ -106,7 +116,6 @@ function ResourceWorkspaceContent({
     const heading = useRef<HTMLHeadingElement>(null);
     const newResource = useRef<HTMLButtonElement>(null);
     const copyDatasetButton = useRef<HTMLButtonElement>(null);
-    const createName = useRef<HTMLInputElement>(null);
     const createRequest = useRef(false);
     const copyRequest = useRef(false);
     const listReadAllowed = useRef(true);
@@ -135,8 +144,7 @@ function ResourceWorkspaceContent({
     // drawer, avoiding a second focus grab after the drawer takes over.
     const returnToList = useRef(false);
     useLayoutEffect(() => {
-        if (creatingPage) heading.current?.focus();
-        else if (returnToList.current) {
+        if (!creatingPage && returnToList.current) {
             returnToList.current = false;
             newResource.current?.focus();
         }
@@ -227,17 +235,16 @@ function ResourceWorkspaceContent({
         // visible columns and follow the UI's language and time zone.
         const locale = language === "zh" ? "zh-CN" : "en";
         const number = new Intl.NumberFormat(locale);
-        const missing = "—";
         return {
             format: {
                 label: t("datasetList.format"),
                 value: ({ datasetSummary }: Resource) =>
-                    datasetSummary ? t(`datasetList.formats.${datasetSummary.format}`) : missing,
+                    datasetSummary ? t(`datasetList.formats.${datasetSummary.format}`) : undefined,
             },
             size: {
                 label: t("datasetList.size"),
                 value: ({ datasetSummary }: Resource) => {
-                    if (!datasetSummary) return missing;
+                    if (!datasetSummary) return undefined;
                     const { fieldCount, entryCount, format } = datasetSummary;
                     const fields = t("datasetList.fields", { count: fieldCount, number: number.format(fieldCount) });
                     // Dynamic sources show the declared field count and a dynamic marker; static sources show the
@@ -256,12 +263,12 @@ function ResourceWorkspaceContent({
                 label: t("datasetList.lastSaved"),
                 value: ({ datasetSummary }: Resource) =>
                     datasetSummary
-                        ? new Date(datasetSummary.lastSavedAt).toLocaleString(locale, { timeZone: "Asia/Shanghai" })
-                        : missing,
+                        ? new Date(datasetSummary.lastSavedAt).toLocaleString(locale, { timeZone })
+                        : undefined,
             },
             pending: t("datasetList.pending"),
         };
-    }, [language, t]);
+    }, [language, t, timeZone]);
     const catalogColumns = useMemo(() => {
         const locale = language === "zh" ? "zh-CN" : "en";
         const number = new Intl.NumberFormat(locale);
@@ -269,26 +276,26 @@ function ResourceWorkspaceContent({
             elements: {
                 label: t("catalogList.elements"),
                 value: ({ catalogSummary }: Resource) =>
-                    catalogSummary ? number.format(catalogSummary.elementCount) : "—",
+                    catalogSummary ? number.format(catalogSummary.elementCount) : undefined,
             },
             references: {
                 label: t("catalogList.references"),
                 value: ({ catalogSummary }: Resource) =>
-                    catalogSummary ? number.format(catalogSummary.referenceCount) : "—",
+                    catalogSummary ? number.format(catalogSummary.referenceCount) : undefined,
             },
             modifiedBy: {
                 label: t("catalogList.modifiedBy"),
-                value: ({ catalogSummary }: Resource) => catalogSummary?.lastModifiedBy.displayName ?? "—",
+                value: ({ catalogSummary }: Resource) => catalogSummary?.lastModifiedBy.displayName,
             },
             lastSaved: {
                 label: t("catalogList.lastSaved"),
                 value: ({ catalogSummary }: Resource) =>
                     catalogSummary
-                        ? new Date(catalogSummary.lastSavedAt).toLocaleString(locale, { timeZone: "Asia/Shanghai" })
-                        : "—",
+                        ? new Date(catalogSummary.lastSavedAt).toLocaleString(locale, { timeZone })
+                        : undefined,
             },
         };
-    }, [language, t]);
+    }, [language, t, timeZone]);
     const columns = useMemo<ColumnDef<Resource>[]>(() => {
         const firstKey = library ? "name" : "key";
         const secondKey = library ? "key" : "name";
@@ -574,7 +581,7 @@ function ResourceWorkspaceContent({
     );
     const nameColumn = { label: t("columnName"), value: ({ name }: Resource) => name };
     const keyColumn = { label: t("columnKey"), value: ({ key }: Resource) => key };
-    const exportColumns = library ? [nameColumn, keyColumn] : [keyColumn, nameColumn];
+    const exportColumns: TableExportColumn<Resource>[] = library ? [nameColumn, keyColumn] : [keyColumn, nameColumn];
     if (!fixedKind)
         exportColumns.push({
             label: t("columnKind"),
@@ -645,7 +652,6 @@ function ResourceWorkspaceContent({
             <input
                 id={nameFieldId}
                 aria-label={t("columnName")}
-                ref={createName}
                 required
                 pattern={nonBlankTextPattern(160)}
                 disabled={createInDialog && busy}
@@ -865,7 +871,7 @@ function ResourceWorkspaceContent({
             disabled={accessDenied || !editableRole(workspace, fixedKind ?? "CASE")}
             aria-haspopup={createInDialog ? "dialog" : undefined}
             aria-label={catalog ? createLabel : undefined}
-            title={catalog ? createLabel : undefined}
+            tooltip={catalog ? createLabel : undefined}
             onClick={() => {
                 if (!fixedKind) setSelectedCreateKind(kind && editableRole(workspace, kind) ? kind : "CASE");
                 setCreating(true);
@@ -928,6 +934,7 @@ function ResourceWorkspaceContent({
     );
     return (
         <div className="vq-resources" data-console={webConsole || undefined}>
+            {webConsole && <PageLoading pending={resources.isPending} initialOnly />}
             {library ? (
                 <>
                     <div className="vq-page-heading">
@@ -973,7 +980,6 @@ function ResourceWorkspaceContent({
                     open={creating}
                     title={createLabel}
                     busy={busy}
-                    initialFocus={createName}
                     onOpenChange={(open) => {
                         if (!open) leave();
                     }}

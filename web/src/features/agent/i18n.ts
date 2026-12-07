@@ -160,8 +160,8 @@ export const agentMessages: Record<string, readonly [string, string]> = {
     Attachments: ["附件", "Attachments"],
     "Remove {{name}}": ["移除 {{name}}", "Remove {{name}}"],
     "Attachment upload guidance": [
-        "最多 3 个 TXT、Markdown、CSV、PNG 或 JPEG 文件，总计 2 MiB。发送时会提交给所选模型提供方。",
-        "Up to 3 TXT, Markdown, CSV, PNG or JPEG files, 2 MiB total. Sending shares them with the selected provider.",
+        "最多 10 个 TXT、Markdown、CSV、PNG 或 JPEG 文件，单个上限 10 MiB。模型会接收图片和文本摘录。",
+        "Up to 10 TXT, Markdown, CSV, PNG or JPEG files at 10 MiB each. The model gets images and excerpts.",
     ],
     "Select a valid TXT, Markdown, CSV, PNG or JPEG file.": [
         "请选择有效的 TXT、Markdown、CSV、PNG 或 JPEG 文件。",
@@ -172,8 +172,8 @@ export const agentMessages: Record<string, readonly [string, string]> = {
         "The selected requirement revision is unavailable.",
     ],
     "Attachment size or count exceeds the limit.": [
-        "附件超出限制。每条消息最多 3 个文件、共 2 MiB，文本附件合计最多 24 KiB。",
-        "Use up to 3 files and 2 MiB total, with up to 24 KiB of text attachments.",
+        "每条消息最多 10 个附件，每个不超过 10 MiB。图片的单边不超过 4096 像素，面积不超过 1200 万像素。",
+        "Use up to 10 files of 10 MiB each. Images must fit within 4096 pixels per side and 12 megapixels.",
     ],
     "The selected model does not accept images.": [
         "所选模型未启用图片输入。请选择支持图片的模型。",

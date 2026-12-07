@@ -10,14 +10,21 @@
     margin-block-start: 12px;
 }
 
-.vq-dialog:has(> :is(.vq-manual-form, .vq-manual-detail)) {
-    width: min(580px, calc(100vw - 32px));
-}
-
 .vq-manual-steps {
     margin: 0;
     padding: 0;
     list-style: none;
+}
+
+.vq-manual-steps.vq-manual-board {
+    padding: 12px;
+    background: var(--vq-rail);
+    border: 1px solid var(--vq-border);
+    border-radius: 12px;
+}
+
+.vq-manual-assign {
+    margin-inline-start: auto;
 }
 
 .vq-manual-step {
@@ -27,15 +34,36 @@
     padding: 10px 12px;
     border: 1px solid var(--vq-border);
     border-radius: 8px;
+    background: var(--vq-surface);
 }
 
-.vq-manual-step legend {
-    padding-inline: 4px;
+.vq-manual-step[data-drop-target] {
+    border-color: var(--vq-brand);
 }
 
-.vq-manual-step > .vq-btn,
-.vq-manual-form > .vq-btn {
-    justify-self: start;
+.vq-manual-step[data-dragging] {
+    pointer-events: none;
+    position: relative;
+    z-index: 1;
+}
+
+.vq-manual-step-grip {
+    cursor: grab;
+    touch-action: none;
+}
+
+.vq-manual-step-grip:active {
+    cursor: grabbing;
+}
+
+.vq-manual-step-remove.vq-icon-button {
+    color: var(--vq-danger, #b42318);
+}
+
+.vq-manual-step-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
 }
 
 .vq-manual-step-heading {
@@ -47,13 +75,17 @@
 }
 
 .vq-manual-step-heading h3,
-.vq-manual-step legend,
-.vq-manual-step-text dt {
+.vq-manual-step-text .vq-manual-step-label {
+    margin: 0;
     font-weight: 600;
 }
 
 .vq-manual-step-text {
     margin: 0;
+}
+
+.vq-manual-step-text :is(dt, dd):not(.vq-manual-step-label) {
+    font-weight: 400;
 }
 
 .vq-manual-step-text dd {
@@ -62,16 +94,14 @@
     overflow-wrap: anywhere;
 }
 
+.vq-manual-table tbody th[scope="row"] {
+    border-block-start: 0;
+    font-weight: 400;
+}
+
 .vq-manual-table th:nth-child(n + 3),
 .vq-manual-table td:nth-child(n + 3) {
     white-space: nowrap;
-}
-
-.vq-manual-open {
-    max-inline-size: 36ch;
-    text-align: start;
-    white-space: normal;
-    overflow-wrap: anywhere;
 }
 
 .vq-manual-detail .vq-workspace-form-actions,

@@ -34,7 +34,6 @@ type InboxContext = {
     markAll: (trigger: HTMLElement, current: InboxPage) => Promise<void>;
     accept: (row: InvitationNotification, trigger: HTMLElement) => Promise<void>;
     opensDetail: (row: InboxNotification) => boolean;
-    itemHref: (row: InboxNotification) => string;
     openItem: (row: InboxNotification) => Promise<void>;
 };
 const inactive = AbortSignal.abort();
@@ -236,7 +235,6 @@ export function InboxProvider({
                 busy,
                 openItem,
                 opensDetail,
-                itemHref,
                 accept,
                 markAll,
                 snapshot,

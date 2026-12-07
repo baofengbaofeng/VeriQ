@@ -255,7 +255,7 @@ test("environment manager creates immutable auth and credential versions without
     });
     await revoke.click();
     await expect(confirmation).toBeVisible();
-    await expect(cancel).toBeFocused();
+    await expect(confirmation).toBeFocused();
     await cancel.click();
     await expect(confirmation).toHaveCount(0);
     await expect(revoke).toBeFocused();
@@ -449,9 +449,8 @@ test("environment manager creates immutable auth and credential versions without
     await expect(credentialDetails.locator("time")).toHaveAttribute("datetime", rotationVersion.createdAt);
     await expect(credentialDetails).not.toContainText(/browser-(secret|rotated)-only-once/);
     expect(await credentialDetails.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
-    const closeCredentialDetails = credentialDetails.getByRole("button", { name: "Close", exact: true });
-    await expect(closeCredentialDetails).toBeFocused();
-    await closeCredentialDetails.press("Escape");
+    await expect(credentialDetails).toBeFocused();
+    await page.keyboard.press("Escape");
     await expect(credentialDetails).toHaveCount(0);
     await expect(credentialDetailsButton).toBeFocused();
     expect(credentialRevocations).toEqual([]);
@@ -460,7 +459,7 @@ test("environment manager creates immutable auth and credential versions without
     await expect(credentialConfirmation).not.toContainText(rotationVersion.versionId);
     await expect(credentialConfirmation).toContainText("After revocation, the Runtime can no longer use this version.");
     expect(await credentialConfirmation.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
-    await expect(cancelCredentialRevoke).toBeFocused();
+    await expect(credentialConfirmation).toBeFocused();
     await cancelCredentialRevoke.click();
     await expect(credentialConfirmation).toHaveCount(0);
     await expect(credentialRevoke).toBeFocused();

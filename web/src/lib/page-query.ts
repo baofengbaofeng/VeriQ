@@ -4,6 +4,8 @@
  */
 import type { PlatformPaths } from "@veriq/contracts";
 
+export const defaultTablePageSize = 10;
+
 export type PageQuery = { page?: number; size?: number; q?: string };
 export type Page<T> = { items: T[]; page: number; size: number; total: number; totalPages: number };
 export type CollectionQuery<Path extends keyof PlatformPaths> =
@@ -19,7 +21,7 @@ export function pageQueryString(options: Record<string, string | number | boolea
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries<string | number | boolean | undefined>({
         page: 1,
-        size: 25,
+        size: defaultTablePageSize,
         ...options,
     })) {
         if (value !== undefined && value !== "") query.set(key, String(value));

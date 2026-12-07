@@ -31,7 +31,7 @@ export async function openNativeTrace(
     });
     await client.call({ operation: "viewerKeepAlive", viewerId });
     const viewer = new BrowserWindow({
-        title: "VeriQ · Trace",
+        title: "Playwright Trace",
         width: 1280,
         height: 800,
         webPreferences: {

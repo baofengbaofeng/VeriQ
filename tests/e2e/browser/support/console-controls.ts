@@ -66,17 +66,15 @@ export async function selectedWorkspaceId(page: Page) {
  * by the current account through the sidebar dock.
  */
 export function profileButton(page: Page) {
-    return page.locator(".vq-sidebar-footer > button.vq-user-trigger");
+    return page.locator(".vq-sidebar-footer button.vq-user-trigger");
 }
 
 export async function setConsoleTheme(page: Page, dark: boolean) {
     await profileButton(page).press("Enter");
-    const theme = page.getByRole("menuitemcheckbox", { name: /^(Dark mode|深色模式)$/ });
-    if (((await theme.getAttribute("aria-checked")) === "true") === dark) {
-        await page.keyboard.press("Escape");
-    } else {
-        await theme.press("Enter");
-    }
+    await page.getByRole("menuitem", { name: /^(Theme|主题)$/u }).press("ArrowRight");
+    await page
+        .getByRole("menuitemradio", { name: dark ? /^(Dark theme|深色主题)$/u : /^(Light theme|浅色主题)$/u })
+        .press("Enter");
     await expect(page.locator("html")).toHaveAttribute("data-theme", dark ? "dark" : "light");
 }
 

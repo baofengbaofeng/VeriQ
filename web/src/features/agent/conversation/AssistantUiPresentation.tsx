@@ -6,6 +6,7 @@ import {
     type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { forwardRef, useMemo, type PropsWithChildren, type ReactElement } from "react";
+import { Tooltip } from "../../../components/Tooltip";
 import { tx } from "../../../i18n/locale";
 import {
     AgentConversationPresentation,
@@ -19,7 +20,7 @@ function Frame({ children, turns, running, canSend, send }: AgentThreadFrameProp
     const messages = useMemo<ThreadMessageLike[]>(
         () =>
             turns.flatMap((turn) => [
-                { id: `${turn.id}:user`, role: "user" as const, content: turn.text },
+                { id: `${turn.id}:user`, role: "user" as const, content: turn.attachmentOnly ? "" : turn.text },
                 { id: `${turn.id}:assistant`, role: "assistant" as const, content: turn.reply ?? "" },
             ]),
         [turns],
@@ -50,21 +51,22 @@ function Viewport({ children, follow }: { children: ReactElement; follow: boolea
             >
                 {children}
             </ThreadPrimitive.Viewport>
-            <ThreadPrimitive.ScrollToBottom
-                className="vq-workspace-icon vq-agent-jump"
-                aria-label={tx("Jump to latest message")}
-                title={tx("Jump to latest message")}
-                behavior="instant"
-                onClick={(event) => {
-                    event.currentTarget.parentElement
-                        ?.querySelector<HTMLElement>(".vq-agent-message-scroll")
-                        ?.focus({ preventScroll: true });
-                }}
-            >
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
-                    <path d="M12 4v15m-6-6 6 6 6-6" stroke="currentColor" strokeWidth="1.5" />
-                </svg>
-            </ThreadPrimitive.ScrollToBottom>
+            <Tooltip content={tx("Jump to latest message")}>
+                <ThreadPrimitive.ScrollToBottom
+                    className="vq-workspace-icon vq-agent-jump"
+                    aria-label={tx("Jump to latest message")}
+                    behavior="instant"
+                    onClick={(event) => {
+                        event.currentTarget.parentElement
+                            ?.querySelector<HTMLElement>(".vq-agent-message-scroll")
+                            ?.focus({ preventScroll: true });
+                    }}
+                >
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">
+                        <path d="M12 4v15m-6-6 6 6 6-6" stroke="currentColor" strokeWidth="1.5" />
+                    </svg>
+                </ThreadPrimitive.ScrollToBottom>
+            </Tooltip>
         </div>
     );
 }

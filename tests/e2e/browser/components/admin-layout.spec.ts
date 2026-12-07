@@ -65,9 +65,10 @@ test("reopened account menu retains focus when its previous menu returns focus",
     await page.getByRole("menuitem", { name: "Account settings", exact: true }).press("Enter");
     await expect(page).toHaveURL(/\/account$/);
     const heading = page.getByRole("heading", { name: "Profile", level: 1, exact: true });
-    await expect(heading).toBeFocused();
+    await expect(heading).toBeVisible();
+    await expect(heading).not.toBeFocused();
     await page.clock.runFor(1);
-    await expect(heading).toBeFocused();
+    await expect(heading).not.toBeFocused();
     await profile.press("Enter");
     await page.keyboard.press("Escape");
     await page.clock.runFor(1);
@@ -794,7 +795,7 @@ test("header creates and retains an authorized workspace across navigation", asy
     await profile.press("Enter");
     await menu.getByRole("menuitem", { name: "Account settings" }).press("Enter");
     await expect(page).toHaveURL(/\/account$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Profile", exact: true })).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1, name: "Profile", exact: true })).not.toBeFocused();
     await profile.press("Enter");
     await page.keyboard.press("Escape");
     await expect(profile).toBeFocused();
@@ -816,8 +817,10 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     expect(archived.status()).toBe(200);
     const profile = profileButton(page);
     await profile.press("Enter");
-    const theme = page.getByRole("menuitemcheckbox", { name: "Dark mode", exact: true });
-    await expect(theme).toHaveAttribute("aria-checked", "false");
+    const theme = page.getByRole("menuitem", { name: "Theme", exact: true });
+    await theme.press("ArrowRight");
+    await expect(page.getByRole("menuitemradio", { name: "Light theme", exact: true })).toBeChecked();
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(profile.locator(".vq-avatar")).toHaveCSS("width", "32px");
     await createResource(page, "FIXTURE", "theme_fixture");
@@ -862,16 +865,11 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await page.goto("/admin/users");
     await profile.press("Enter");
     const menu = page.getByRole("menu");
-    const background = await profile.evaluate((trigger) => {
-        const box = trigger.getBoundingClientRect();
-        const style = getComputedStyle(trigger, "::before");
-        const left = Number.parseFloat(style.left);
-        const right = Number.parseFloat(style.right);
-        return { x: box.left + left, width: box.width - left - right };
-    });
+    const background = await page.locator(".vq-sidebar-account-row").boundingBox();
     const menuBox = await menu.boundingBox();
-    expect(menuBox?.width).toBeCloseTo(background.width, 0);
-    expect(menuBox?.x).toBeCloseTo(background.x, 0);
+    if (!background || !menuBox) throw new Error("Expected the account row and menu");
+    expect(menuBox.width).toBeCloseTo(background.width, 0);
+    expect(menuBox.x).toBeCloseTo(background.x, 0);
     await expect(menu).toHaveCSS("border-radius", "12px");
     await expect(menu).toHaveCSS("padding", "8px");
     for (const action of await menu.getByRole("menuitem").all()) {
@@ -891,7 +889,7 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await expect(logout).toHaveCSS("color", "rgb(253, 162, 155)");
     await expect(logout).toHaveCSS("background-color", "rgb(56, 36, 39)");
     await menu.getByRole("menuitem", { name: "Account settings" }).press("Enter");
-    await expect(page.getByRole("heading", { level: 1, name: "Profile" })).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1, name: "Profile" })).not.toBeFocused();
     await expect(
         page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Home" }),
     ).toBeVisible();
@@ -902,7 +900,9 @@ test("TailAdmin profile dimensions and theme persist through real navigation", a
     await expect(page.locator(".vq-profile-card").first()).toHaveCSS("padding", "24px");
     await page.reload();
     await profile.press("Enter");
-    await expect(theme).toHaveAttribute("aria-checked", "true");
+    await theme.press("ArrowRight");
+    await expect(page.getByRole("menuitemradio", { name: "Dark theme", exact: true })).toBeChecked();
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
     await setConsoleTheme(page, false);
@@ -1051,9 +1051,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
             await expect(page.getByRole("menu")).toHaveCount(0);
             await user.press("Enter");
             const language = page.getByRole("menuitem", { name: /Language/ });
-            await expect(language).toContainText("EN");
-            await expect(language.locator(".vq-locale-badge")).toHaveCSS("font-size", "12px");
-            await expect(language.locator(".vq-locale-badge svg")).toHaveCSS("width", "12px");
+            await expect(language.locator(".vq-preference-indicator svg")).toHaveCSS("width", "16px");
             await language.press("ArrowRight");
             const english = page.getByRole("menuitemradio", { name: "English", exact: true });
             await expect(english).toBeChecked();
@@ -1061,7 +1059,7 @@ test("TailAdmin header sizes and nested language choices preserve the resource d
             await expect(english).toHaveCSS("font-size", "12px");
             await expect(english.locator("svg")).toHaveCSS("width", "16px");
             const submenu = english.locator('xpath=ancestor::*[@role="menu"][1]');
-            await expect(submenu).toHaveCSS("width", "168px");
+            await expect(submenu).toHaveCSS("width", "200px");
             const bounds = await submenu.boundingBox();
             expect(bounds?.x).toBeGreaterThanOrEqual(0);
             expect(bounds && bounds.x + bounds.width).toBeLessThanOrEqual(1280);

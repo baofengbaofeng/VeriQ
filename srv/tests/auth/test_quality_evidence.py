@@ -25,6 +25,85 @@ oauth_fixture = test_employee_oauth_http.oauth_fixture
 review_fixture = mcp_review_fixture
 
 
+async def test_report_log_source_availability_for_a_viewer(site, tmp_path):
+    """The empty log page exposes source availability only within the authorized workspace."""
+    web, db, scope, _, plan = await plan_fixture(site)
+    foreign = await workspace(web, "other-log-sources")
+    root = f"/api/v1/workspaces/{scope}"
+    triggered = await web.post(
+        root + f"/execution-plans/{plan['id']}/trigger",
+        json={},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert triggered.status_code == 202, triggered.text
+    logs = root + f"/runs/{triggered.json()['data']['runId']}/system-logs"
+    connections = root + "/quality/evidence-connections"
+    sources = root + "/quality/evidence-sources"
+    db.settings.quality_evidence_https_origins = ["https://git.example"]
+    db.settings.quality_log_roots = [str(tmp_path.resolve())]
+    local = {
+        "name": "Application logs",
+        "kind": "LOCAL",
+        "enabled": True,
+        "settings": {"paths": [str(tmp_path.resolve() / "private.log")]},
+    }
+    assert (await web.post(connections.replace(scope, foreign), json=local)).status_code == 201
+    await new_member(web, scope)
+    async with client(web, "member@example.com") as viewer:
+
+        async def check(expected):
+            response = await viewer.get(logs)
+            assert response.status_code == 200, response.text
+            assert response.json()["data"] == {
+                "items": [],
+                "page": 1,
+                "size": 25,
+                "total": 0,
+                "totalPages": 0,
+                "sourceConfigured": expected,
+            }
+
+        assert (await viewer.get(connections)).status_code == 403
+        assert (await viewer.get(sources)).status_code == 403
+        await check(False)
+        git = {
+            "name": "Repository",
+            "kind": "GIT",
+            "enabled": True,
+            "settings": {
+                "url": "https://git.example/app.git",
+                "branch": "main",
+                "role": "SOURCE",
+                "auth": "NONE",
+            },
+        }
+        created = await web.post(connections, json=git)
+        assert created.status_code == 201, created.text
+        await check(False)
+        created = await web.post(connections, json=local)
+        assert created.status_code == 201, created.text
+        await check(True)
+        path = connections + "/" + created.json()["data"]["id"]
+        assert (
+            await web.put(path, json={**local, "enabled": False, "revision": 1})
+        ).status_code == 200
+        await check(False)
+        db.settings.quality_log_sources["legacy"] = SystemLogSource(
+            kind="LOCAL", address=str(tmp_path / "legacy.log")
+        )
+        await check(False)
+        change = {
+            "revision": 0,
+            "logSourceKey": "legacy",
+            "sourceRepository": None,
+            "knowledgeRepository": None,
+        }
+        assert (await web.put(sources, json=change)).status_code == 200
+        await check(True)
+        del db.settings.quality_log_sources["legacy"]
+        await check(False)
+
+
 async def test_correlated_logs_remain_bound_to_the_original_failure(
     oauth_deployment, site, tmp_path, monkeypatch
 ):
@@ -97,7 +176,17 @@ async def test_correlated_logs_remain_bound_to_the_original_failure(
     assert captured.json()["data"] == {"matched": 1, "saved": 1}
     assert (await web.post(path + "/collect", json={})).json()["data"] == {"matched": 1, "saved": 0}
     logs = (await web.get(path, params={"q": "payment"})).json()["data"]
+    assert logs["sourceConfigured"] is True
     assert logs["total"] == 1 and logs["items"][0]["message"] == event["message"]
+    assert logs["availableLevels"] == ["ERROR"]
+    selected = await web.get(path, params=[("levels", "WARN"), ("levels", "ERROR"), ("size", "1")])
+    assert selected.status_code == 200
+    assert selected.json()["data"]["items"] == logs["items"]
+    missing = await web.get(path, params={"levels": "INFO", "q": "payment"})
+    assert missing.status_code == 200
+    assert missing.json()["data"]["total"] == 0
+    assert missing.json()["data"]["availableLevels"] == ["ERROR"]
+    assert (await web.get(path, params={"levels": ""})).status_code == 400
     assert "private foreign line" not in json.dumps(logs)
     assert (await web.get(path.replace(scope, foreign))).status_code == 404
     async with mcp_queries(
@@ -227,6 +316,8 @@ async def test_correlated_logs_remain_bound_to_the_original_failure(
     finally:
         release.set()
     assert (await pending).json()["code"] == "EVIDENCE_SOURCE_CONFLICT"
+    remaining = (await web.get(path)).json()["data"]
+    assert remaining["sourceConfigured"] is False and remaining["total"] == 1
 
     restored = await web.put(config, json={**change, "revision": 2})
     assert restored.status_code == 200, restored.text

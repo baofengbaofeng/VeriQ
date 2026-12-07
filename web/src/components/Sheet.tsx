@@ -1,3 +1,4 @@
+import { Tooltip } from "./Tooltip";
 /**
  * The right-side Sheet is a drawer panel that slides in from the right, built on Radix Dialog, to carry interactions
  * that need more editing space and avoid narrow dialogs squeezing content. The title and description participate in
@@ -157,23 +158,24 @@ export function Sheet({
                 {canResize && content && <SheetResizer key={currentSize} content={content} onResize={setWidth} />}
                 <div className="vq-sheet-header">
                     <div className="vq-sheet-heading">
-                        <DialogPrimitive.Title className="vq-sheet-title" title={title}>
-                            {title}
-                        </DialogPrimitive.Title>
-                        <button
-                            type="button"
-                            className="vq-sheet-size-toggle"
-                            aria-label={sizeLabel}
-                            title={sizeLabel}
-                            onClick={() => {
-                                setWidth(null);
-                                setSizeOverride(fullWidth ? "narrow" : "full");
-                            }}
-                        >
-                            <svg aria-hidden="true" width="16" height="16">
-                                <use href={`${icons}#${fullWidth ? "minimize" : "maximize"}`} />
-                            </svg>
-                        </button>
+                        <Tooltip content={title}>
+                            <DialogPrimitive.Title className="vq-sheet-title">{title}</DialogPrimitive.Title>
+                        </Tooltip>
+                        <Tooltip content={sizeLabel}>
+                            <button
+                                type="button"
+                                className="vq-sheet-size-toggle"
+                                aria-label={sizeLabel}
+                                onClick={() => {
+                                    setWidth(null);
+                                    setSizeOverride(fullWidth ? "narrow" : "full");
+                                }}
+                            >
+                                <svg aria-hidden="true" width="16" height="16">
+                                    <use href={`${icons}#${fullWidth ? "minimize" : "maximize"}`} />
+                                </svg>
+                            </button>
+                        </Tooltip>
                         {headerAction}
                     </div>
                     <DialogCloseButton

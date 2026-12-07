@@ -147,6 +147,41 @@ async def test_audit_options_and_daily_counts_follow_visibility_and_filters(site
     ]
     assert searched["total"] == 0
     assert [day["count"] for day in searched["daily"]] == [0, 0]
+    multi = {
+        "q": "audit-trend",
+        "actorIds": ",".join((owner["id"], denied_actor)),
+        "sources": "domain,cookie",
+        "outcomes": "success,denied",
+        "fromAt": "2026-01-01T00:00:00Z",
+        "toAt": "2026-01-02T00:00:00Z",
+        "period": "24H",
+        "size": 1,
+    }
+    for number in (1, 2):
+        response = await browser.get(endpoint, params={**multi, "page": number})
+        assert response.status_code == 200, response.text
+        page = response.json()["data"]
+        assert page["total"] == 2 and len(page["items"]) == 1
+        assert page["trend"]["unit"] == "hour"
+        assert len(page["trend"]["points"]) == 24
+        assert page["trend"]["points"][12] == {"at": "2026-01-01T12:00:00.000000Z", "count": 2}
+    async with client(browser, "member@example.com") as member:
+        response = await member.get(endpoint, params=multi)
+        assert response.status_code == 200, response.text
+        result = response.json()["data"]
+        assert result["total"] == 1
+        assert sum(point["count"] for point in result["trend"]["points"]) == 1
+    for invalid in (
+        {"actorIds": owner["id"] + ",invalid"},
+        {"actorId": owner["id"], "actorIds": denied_actor},
+        {"sources": "cookie,invalid"},
+        {"outcomes": "success,"},
+        {"fromAt": "2026-01-01T01:00:00"},
+        {"from": "2026-01-01", "fromAt": "2026-01-01T01:00:00Z"},
+        {"period": "24H", "fromAt": "2026-01-01T00:00:00Z", "toAt": "2026-01-03T00:00:00Z"},
+    ):
+        response = await browser.get(endpoint, params=invalid)
+        assert response.status_code == 400, response.text
 
 
 async def test_native_audit_operations_share_scope_and_rollback_batch(oauth_deployment, site):

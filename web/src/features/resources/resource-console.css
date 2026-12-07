@@ -241,16 +241,6 @@ body:has(.vq-resource-editor[data-standalone]) {
 .vq-catalog-elements-table {
     min-width: 56rem;
 }
-.vq-catalog-elements-table :is(th, td) {
-    vertical-align: middle;
-}
-.vq-catalog-elements-table code {
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-.vq-catalog-locator-value {
-    max-width: 28rem;
-}
 .vq-catalog-element-actions {
     --vq-row-action-gap: 8px;
 }
@@ -315,15 +305,6 @@ body:has(.vq-resource-editor[data-standalone]) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.vq-generated-files-table code {
-    display: inline-block;
-    max-width: min(32vw, 28rem);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    vertical-align: middle;
 }
 
 .vq-generated-source-viewer {

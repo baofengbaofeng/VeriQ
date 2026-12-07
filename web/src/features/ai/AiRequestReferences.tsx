@@ -4,10 +4,11 @@ import { validateSchema, type ResourceKind } from "@veriq/contracts";
 import { Field } from "../../components";
 import { PagedSearchCombobox } from "../../components/PagedSearchCombobox";
 import { tx, useAppLocale } from "../../i18n/locale";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { ApiError } from "../../transport/api";
 import { CloudReportAdapter } from "../reports/adapters";
 import type { Resource, ResourceAdapter, ResourceVersionOption } from "../resources/adapters";
-import { resourcePages } from "../resources/resource-routes";
+import { useEditorTranslationOptions } from "../resources/i18n";
 import { aiI18n } from "./i18n";
 
 export type AiReferenceInputs = { versions: ResourceVersionOption[]; resourceId: string; runId: string };
@@ -15,9 +16,8 @@ export type AiReferenceInputs = { versions: ResourceVersionOption[]; resourceId:
 const referenceKinds: readonly ResourceKind[] = ["ELEMENT_CATALOG", "DATASET", "FIXTURE", "FLOW", "ASSERTION"];
 export const maxAiReferenceVersions = 20;
 
-const versionLabel = (version: ResourceVersionOption) =>
-    `${version.resourceName} · v${version.versionNo} · ${tx(resourcePages[version.kind].label)}`;
-const caseLabel = (resource: Resource) => `${resource.name} · ${resource.key}`;
+const caseColumns = (resource: Resource) => [resource.name, resource.key];
+const caseLabel = (resource: Resource) => caseColumns(resource).join(" · ");
 
 /**
  * Keep selector searches separate from the reference IDs that are sent for review.
@@ -50,14 +50,28 @@ export function AiRequestReferences({
     clearError: (field: keyof AiReferenceInputs) => void;
 }) {
     const { language } = useAppLocale();
+    const timeZone = useDisplayTimeZone();
     const { t } = useTranslation("ai", { i18n: aiI18n });
+    const { t: resourceText } = useTranslation("translation", useEditorTranslationOptions);
     const reports = useMemo(() => new CloudReportAdapter(workspaceId), [workspaceId]);
+    const versionColumns = (version: ResourceVersionOption) => [
+        resourceText(`kinds.${version.kind}`),
+        `v${version.versionNo}`,
+        version.resourceName,
+    ];
+    const versionLabel = (version: ResourceVersionOption) => versionColumns(version).join(" ");
+    const runColumns = (run: Awaited<ReturnType<CloudReportAdapter["run"]>>) => [
+        new Date(run.createdAt).toLocaleString(language, { timeZone }),
+        run.outcome ? tx(`Run outcome: ${run.outcome}`) : tx(`Run state: ${run.state}`),
+        run.id,
+    ];
     const key = ["workspace", workspaceId, "ai", "references"];
     const chosen = new Set(value.versions.map((version) => version.id));
     const versionLimitReached = chosen.size >= maxAiReferenceVersions;
     const selectedVersions = value.versions.map((version) => ({
         id: version.id,
         label: versionLabel(version),
+        columns: versionColumns(version),
         removeLabel: t("removeVersion", { version: versionLabel(version) }),
     }));
     const emptyOption = { label: t("clearReference"), when: "always" } as const;
@@ -90,6 +104,7 @@ export function AiRequestReferences({
                     }}
                     rowId={(version) => version.id}
                     rowLabel={versionLabel}
+                    rowColumns={versionColumns}
                     value=""
                     placeholder={t("searchVersions")}
                     toggleLabel={t("versions")}
@@ -134,6 +149,7 @@ export function AiRequestReferences({
                     readSelected={resources.resource}
                     rowId={(item) => item.id}
                     rowLabel={caseLabel}
+                    rowColumns={caseColumns}
                     value={value.resourceId}
                     fallbackLabel={value.resourceId}
                     emptyOption={value.resourceId ? emptyOption : undefined}
@@ -157,13 +173,8 @@ export function AiRequestReferences({
                     read={(params, request) => reports.list({ ...params, order: "CREATED_DESC" }, request)}
                     readSelected={reports.run}
                     rowId={(run) => run.id}
-                    rowLabel={(run) =>
-                        [
-                            new Date(run.createdAt).toLocaleString(language, { timeZone: "Asia/Shanghai" }),
-                            run.outcome ? tx(`Run outcome: ${run.outcome}`) : tx(`Run state: ${run.state}`),
-                            run.id,
-                        ].join(" · ")
-                    }
+                    rowLabel={(run) => runColumns(run).join(" · ")}
+                    rowColumns={runColumns}
                     value={value.runId}
                     fallbackLabel={value.runId}
                     emptyOption={value.runId ? emptyOption : undefined}

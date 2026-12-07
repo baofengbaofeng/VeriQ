@@ -155,15 +155,6 @@ form.vq-plan-section {
     font-weight: 550;
 }
 
-.vq-plan-list-table {
-    table-layout: fixed;
-}
-
-.vq-plan-list-table tbody th {
-    overflow-wrap: anywhere;
-    white-space: normal;
-}
-
 .vq-plan-name-column {
     width: 25%;
 }
@@ -185,18 +176,6 @@ form.vq-plan-section {
     flex: none;
 }
 
-.vq-token-table tbody th[scope="row"] {
-    max-inline-size: 10rem;
-    overflow-wrap: anywhere;
-    white-space: normal;
-}
-
-.vq-token-table td:nth-child(6) {
-    max-inline-size: 18rem;
-    overflow-wrap: anywhere;
-    white-space: normal;
-}
-
 .vq-service-account-table {
     min-inline-size: 22rem;
 }
@@ -207,10 +186,6 @@ form.vq-plan-section {
 
 .vq-service-account-table :is(th, td):last-child {
     inline-size: 6rem;
-}
-
-.vq-service-account-table tbody th {
-    overflow-wrap: anywhere;
 }
 
 .vq-token-table th:nth-child(3),
@@ -273,7 +248,4 @@ form.vq-plan-section {
 
 .vq-plan-matrix .vq-plan-table td:last-child {
     min-width: 9rem;
-    max-width: 14rem;
-    white-space: normal;
-    overflow-wrap: anywhere;
 }

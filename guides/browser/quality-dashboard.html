@@ -18,14 +18,16 @@
             <dl>
                 <dt>Reporting period</dt>
                 <dd>
-                    Choose the last 7, 30, or 90 days. The default is 30 days. The creation range shows the UTC start
-                    date and snapshot time.
+                    Choose All, 12 months, 30 days, 7 days, or 24 hours above the trend. The initial selection is 30
+                    days. The dates below the trend use your display time zone.
                 </dd>
                 <dt>Automated runs</dt>
                 <dd>
                     Shows totals, finished runs, and the passed, failed, and unstable outcomes. Failed includes
-                    execution errors. The trend groups online runs by creation day and includes zero-count days. Debug
-                    runs and offline imports are excluded.
+                    execution errors. The area chart groups online runs by hour, day, or month for the selected period
+                    and includes empty intervals. A message in the plot indicates an empty period. Each of the four
+                    cards shows a pie on the left and category counts and percentages on the right. Debug runs and
+                    offline imports are excluded.
                 </dd>
                 <dt>Manual tests and test defects</dt>
                 <dd>
@@ -44,8 +46,8 @@
                     Select <code>Checkout QA</code> in the workspace picker and open <strong>Quality dashboard</strong>.
                 </li>
                 <li>
-                    Choose <strong>Last 7 days</strong> and check the displayed UTC dates. If the automated-run card
-                    shows 12 total, 10 finished, 8 passed, and 2 failed, two runs are still unfinished.
+                    Choose <strong>7 days</strong> and check the displayed dates. If the automated-run card shows 12
+                    total, 10 finished, 8 passed, and 2 failed, two runs are still unfinished.
                 </li>
                 <li>
                     Select <strong>View reports</strong> to look up the failed runs, or select
@@ -64,11 +66,15 @@
             <h2>看板的统计口径</h2>
             <dl>
                 <dt>统计周期</dt>
-                <dd>可选最近 7 天、30 天或 90 天，默认最近 30 天。「创建时间范围 (UTC)」显示起始日期和统计时点。</dd>
+                <dd>
+                    在趋势图上方选择全部、12 个月、30 天、7 天或 24 小时，默认 30 天。图表下方以所选显示时区呈现日期。
+                </dd>
                 <dt>自动化运行</dt>
                 <dd>
-                    显示总计、已结束、通过、失败和不稳定。失败包含执行错误。趋势按 UTC
-                    创建日期汇总在线运行，无运行的日期计为 0。调试运行和离线导入不计入。
+                    显示总计、已结束、通过、失败和不稳定。<!--
+                    -->失败包含执行错误。面积图按周期选择小时、日或月汇总在线运行，无运行的时间段计为
+                    0。所选周期没有运行时，绘图区会显示提示。<!--
+                    -->四张卡片每行两张，左侧饼图显示分类占比，右侧显示数量和百分比。调试运行和离线导入不计入。
                 </dd>
                 <dt>人工测试与测试缺陷</dt>
                 <dd>统计在所选周期内创建的记录，并按当前状态分类。人工测试总数也包含待执行和执行中的测试。</dd>
@@ -79,8 +85,8 @@
             <ol>
                 <li>在工作区选择器中选择 <code>Checkout QA</code>，打开「质量看板」。</li>
                 <li>
-                    选择「最近 7 天」，核对页面显示的 UTC 日期。如果自动化运行总计 12 次、已结束 10 次、通过 8 次、失败
-                    2 次，则有 2 次运行尚未结束。
+                    选择「7 天」，核对页面显示的日期。如果自动化运行总计 12 次、已结束 10 次、通过 8 次、失败 2 次，则有
+                    2 次运行尚未结束。
                 </li>
                 <li>选择「查看报告」定位失败的运行，或选择「测试缺陷」查看待复测的记录。</li>
             </ol>

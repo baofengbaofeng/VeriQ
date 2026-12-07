@@ -1,3 +1,4 @@
+import { PageLoading } from "../../components/PageLoading";
 import { StatusTag } from "../../components/StatusTag";
 import { RowActions, TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { IconButton } from "../../components/Button";
@@ -218,6 +219,7 @@ function RuntimeWorkspace({ workspace, form }: { workspace: Workspace; form?: De
     );
     return (
         <div className="vq-runtime-workspace">
+            {!form && <PageLoading pending={runtimes.isPending} initialOnly />}
             {!form && (
                 <SettingsTabList
                     tabs={[
@@ -701,7 +703,7 @@ const runtimeStatusTones = { PENDING: "warning", ONLINE: "success", OFFLINE: "ne
 
 function RuntimeRowButton({ icon, label, ...button }: ButtonProps & { icon: string; label: string }) {
     return (
-        <IconButton tone="secondary" {...button} aria-label={label} title={label}>
+        <IconButton tone="secondary" {...button} aria-label={label} tooltip={label}>
             <svg aria-hidden="true" width="16" height="16">
                 <use href={`${icons}#${icon}`} />
             </svg>

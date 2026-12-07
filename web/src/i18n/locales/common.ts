@@ -4,6 +4,16 @@
  * translate request parameters, technical identifiers, or user-created business names.
  */
 export const commonMessages: Record<string, readonly [string, string]> = {
+    "Loading chart": ["正在加载图表", "Loading chart"],
+    "Loading page": ["正在加载", "Loading"],
+    "Date range": ["日期范围", "Date range"],
+    "No matching options": ["没有符合条件的选项", "No matching options"],
+    "No trend data for this period.": ["所选周期暂无趋势数据。", "No trend data for this period."],
+    "Statistics period": ["统计周期", "Statistics period"],
+    "12 months": ["12 个月", "12 months"],
+    "30 days": ["30 天", "30 days"],
+    "7 days": ["7 天", "7 days"],
+    "24 hours": ["24 小时", "24 hours"],
     "Requirement documents": ["需求文档", "Requirement documents"],
     "Requirement docs": ["需求文档", "Requirement docs"],
     "Search requirement documents": ["搜索需求文档", "Search requirement documents"],
@@ -14,9 +24,9 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "沿用同一个 Key 可导入新版。",
         "Use the same key to import a newer revision.",
     ],
-    "Select a Markdown, Excel, Word or XMind file up to 2 MiB.": [
-        "请选择不超过 2 MiB 的 Markdown、Excel、Word 或 XMind 文件。",
-        "Select a Markdown, Excel, Word or XMind file up to 2 MiB.",
+    "Select a Markdown, Excel, Word or XMind file up to 10 MiB.": [
+        "请选择不超过 10 MiB 的 Markdown、Excel、Word 或 XMind 文件。",
+        "Select a Markdown, Excel, Word or XMind file up to 10 MiB.",
     ],
     "Requirement imported.": ["需求已导入。", "Requirement imported."],
     "Linked test cases": ["关联用例", "Linked test cases"],
@@ -49,7 +59,6 @@ export const commonMessages: Record<string, readonly [string, string]> = {
         "请根据这份需求设计用例，先向我确认会影响预期结果的规则。",
         "Design tests from this requirement. Ask about unresolved rules first.",
     ],
-    "Playwright Trace Viewer": ["Playwright Trace 回看", "Playwright Trace Viewer"],
     "Loading Trace…": ["正在加载 Trace…", "Loading Trace…"],
     "Trace Viewer could not start.": ["无法启动 Trace 查看器。", "Trace Viewer could not start."],
     "Invalid Trace file.": ["Trace 文件无效。", "Invalid Trace file."],

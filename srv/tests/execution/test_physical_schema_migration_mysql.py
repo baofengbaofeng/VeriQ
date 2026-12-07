@@ -33,6 +33,12 @@ from srv.migrations.quality_evidence import (
     WORKSPACE_EVIDENCE_SOURCES,
 )
 from srv.migrations.release_manifest import ADDITIONS, RELEASE_HISTORY
+from srv.migrations.defect_attachments import (
+    DEFECT_ATTACHMENTS,
+    DEFECT_ATTACHMENTS_HEAD,
+    DEFECT_ATTACHMENTS_NAME,
+    DEFECT_ATTACHMENTS_PENDING,
+)
 from srv.migrations.requirement_documents import REQUIREMENTS_NAME, REQUIREMENTS_TABLE
 from srv.migrations.run_log_polls import (
     RUN_LOG_POLLS,
@@ -207,6 +213,10 @@ async def test_requirement_upgrade_resumes_and_preserves_existing_workspace(
             for stage in ("pending", "connections", "audit", "recorded", "cleanup")
         ),
         *(("polls", stage) for stage in ("pending", "polls", "audit", "recorded", "cleanup")),
+        *(
+            ("attachments", stage)
+            for stage in ("pending", "attachments", "audit", "recorded", "cleanup")
+        ),
     ],
 )
 async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
@@ -222,6 +232,11 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
             EVIDENCE_CONNECTIONS_PENDING,
         ),
         "polls": (RUN_LOG_POLLS_NAME, RUN_LOG_POLLS_HEAD, RUN_LOG_POLLS_PENDING),
+        "attachments": (
+            DEFECT_ATTACHMENTS_NAME,
+            DEFECT_ATTACHMENTS_HEAD,
+            DEFECT_ATTACHMENTS_PENDING,
+        ),
     }[release]
     release_index = RELEASE_HISTORY.index((APP_LABEL, name))
     previous_tables = sum(len(addition.tables) for addition in ADDITIONS[: release_index - 1])
@@ -278,6 +293,10 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
                 and sql.startswith(f"CREATE TABLE `{WORKSPACE_EVIDENCE_CONNECTIONS}`")
             )
             or (checkpoint == "polls" and sql.startswith(f"CREATE TABLE `{RUN_LOG_POLLS}`"))
+            or (
+                checkpoint == "attachments"
+                and sql.startswith(f"CREATE TABLE `{DEFECT_ATTACHMENTS}`")
+            )
             or (checkpoint == "audit" and params and params[0] == head)
         ):
             raise RuntimeError("simulated quality evidence interruption")
@@ -320,12 +339,13 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
             cursor.execute("SET SESSION information_schema_stats_expiry=0")
             cursor.execute(
                 "SELECT table_name,auto_increment FROM information_schema.tables WHERE table_schema=DATABASE() "
-                "AND table_name IN ('veriq_manual_executions',%s,%s,%s,%s)",
+                "AND table_name IN ('veriq_manual_executions',%s,%s,%s,%s,%s)",
                 [
                     WORKSPACE_EVIDENCE_SOURCES,
                     RUN_SYSTEM_LOGS,
                     WORKSPACE_EVIDENCE_CONNECTIONS,
                     RUN_LOG_POLLS,
+                    DEFECT_ATTACHMENTS,
                 ],
             )
             assert dict(cursor.fetchall()) == {
@@ -334,6 +354,7 @@ async def test_quality_evidence_upgrade_resumes_and_preserves_previous_release(
                 RUN_SYSTEM_LOGS: 10000,
                 WORKSPACE_EVIDENCE_CONNECTIONS: 10000,
                 RUN_LOG_POLLS: 10000,
+                DEFECT_ATTACHMENTS: 10000,
             }
 
     await run_orm_connection(alias, verify)

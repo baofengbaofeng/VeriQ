@@ -18,7 +18,7 @@ from django.db.models import (
     Value,
     When,
 )
-from django.db.models.functions import Lower, TruncDate
+from django.db.models.functions import Lower, TruncDate, TruncDay, TruncHour, TruncMonth
 from rest_framework import serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -101,18 +101,19 @@ def _query_page(
     filters: AuditFilters,
     workspace_id: str | None,
     security_detail: bool,
+    observed: datetime,
 ) -> dict[str, Any]:
     query = _visible_audit(alias, workspace_id, security_detail)
-    if filters.actor_id is not None:
-        query = query.filter(has_actor_id=True, actor_id=filters.actor_id)
-    if filters.source is not None:
-        query = query.filter(category=filters.source)
-    if filters.outcome is not None:
-        query = query.filter(outcome=filters.outcome)
+    if filters.actors:
+        query = query.filter(has_actor_id=True, actor_id__in=filters.actors)
+    if filters.sources:
+        query = query.filter(category__in=filters.sources)
+    if filters.outcomes:
+        query = query.filter(outcome__in=filters.outcomes)
     if filters.start is not None:
-        query = query.filter(created_at__gte=datetime.combine(filters.start, time.min))
+        query = query.filter(created_at__gte=filters.start)
     if filters.end is not None:
-        query = query.filter(created_at__lt=datetime.combine(filters.end, time.min))
+        query = query.filter(created_at__lt=filters.end)
     if page.q:
         term = page.q.lower()
         query = query.alias(
@@ -163,7 +164,9 @@ def _query_page(
         total,
     )
     add_audit_labels(alias, data["items"])
-    daily_from, daily_to = filters.daily_range(now())
+    if filters.period is not None:
+        data["trend"] = _audit_trend(query, filters)
+    daily_from, daily_to = filters.daily_range(observed)
     counts = (
         dict(
             query.filter(
@@ -181,6 +184,48 @@ def _query_page(
     days = [daily_from + timedelta(days=offset) for offset in range((daily_to - daily_from).days)]
     data["daily"] = [{"date": day.isoformat(), "count": counts.get(day, 0)} for day in days]
     return data
+
+
+def _audit_trend(query: QuerySet[AuditRow], filters: AuditFilters) -> dict[str, Any]:
+    """Aggregate the filtered query independently of pagination."""
+    period = filters.period
+    if period == "24H":
+        unit = "hour"
+    elif period in {"7D", "30D"}:
+        unit = "day"
+    else:
+        unit = "month"
+    truncation = TruncHour if unit == "hour" else TruncDay if unit == "day" else TruncMonth
+    counts = dict(
+        query.order_by()
+        .annotate(bucket=truncation("created_at"))
+        .values("bucket")
+        .annotate(count=Count("pk"))
+        .values_list("bucket", "count")
+    )
+    if period != "ALL" and filters.start and filters.end:
+        bucket = filters.start.replace(minute=0, second=0, microsecond=0)
+        if unit != "hour":
+            bucket = bucket.replace(hour=0)
+        if unit == "month":
+            bucket = bucket.replace(day=1)
+        while bucket < filters.end:
+            counts.setdefault(bucket, 0)
+            if unit == "month":
+                if bucket.year == 9999 and bucket.month == 12:
+                    break
+                bucket = bucket.replace(
+                    year=bucket.year + (bucket.month == 12), month=bucket.month % 12 + 1
+                )
+            else:
+                step = timedelta(hours=1) if unit == "hour" else timedelta(days=1)
+                if filters.end - bucket <= step:
+                    break
+                bucket += step
+    return {
+        "unit": unit,
+        "points": [{"at": stamp(bucket), "count": counts[bucket]} for bucket in sorted(counts)],
+    }
 
 
 def _visible_audit(
@@ -214,10 +259,16 @@ class AuditCollection(NativeAPIView):
         """Page through audit events visible in the requested installation or workspace scope."""
         args = DjangoQueryArguments(request.query_params)
         workspace_id, security_detail = _audit_scope(request, args, workspace_id)
-        filters = AuditFilters.read(args)
+        observed = now()
+        filters = AuditFilters.read(args, observed)
         return Response(
             _query_page(
-                native_state(request).alias, Page.read(args), filters, workspace_id, security_detail
+                native_state(request).alias,
+                Page.read(args),
+                filters,
+                workspace_id,
+                security_detail,
+                observed,
             )
         )
 

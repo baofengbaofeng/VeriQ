@@ -151,7 +151,7 @@ def test_docx_enforces_the_utf8_text_limit():
 
 def test_docx_enforces_the_upload_limit():
     with pytest.raises(Problem) as error:
-        extract_docx(b"x" * (2 * 1024 * 1024 + 1), 1024)
+        extract_docx(b"x" * (10 * 1024 * 1024 + 1), 1024)
 
     assert (error.value.status, error.value.code) == (413, "REQUIREMENT_SOURCE_LIMIT")
 

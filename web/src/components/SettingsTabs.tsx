@@ -20,7 +20,7 @@ export function SettingsTabList<T extends string>({
     className,
     orientation = "horizontal",
 }: {
-    tabs: ReadonlyArray<{ id: T; label: string; icon?: string }>;
+    tabs: ReadonlyArray<{ id: T; label: ReactNode; icon?: string }>;
     selected: T;
     prefix: string;
     activate: (tab: T) => void;

@@ -173,6 +173,7 @@ test("the header Agent stays open and reserves space from 1920 pixels", async ({
     await expect(closeTrigger).toHaveAttribute("aria-expanded", "true");
     await expect(closeTrigger.locator("use")).toHaveAttribute("href", /#agent-assistant$/);
     const agent = page.getByRole("dialog", { name: "Test Agent", exact: true });
+    await expect(agent).toBeFocused();
     await expect(agent).toHaveCSS("border-radius", "16px");
     await expect(agent.getByRole("button", { name: /^(Full width|Minimum width)$/ })).toHaveCount(0);
     await agent.getByRole("combobox", { name: "Choose a conversation", exact: true }).click();

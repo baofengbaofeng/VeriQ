@@ -6,14 +6,6 @@
     min-width: 0;
 }
 
-.report-trace-frame {
-    display: block;
-    inline-size: 100%;
-    block-size: 100%;
-    min-block-size: 24rem;
-    border: 0;
-}
-
 .report-history-heading {
     margin: 0 0 10px;
     white-space: nowrap;
@@ -38,11 +30,6 @@
 
 .report-history-id {
     width: 27%;
-}
-
-.report-history-table .report-run-id {
-    white-space: normal;
-    overflow-wrap: anywhere;
 }
 
 .report-history-time {
@@ -74,7 +61,15 @@
 }
 
 .vq-system-log-message {
-    min-width: 180px;
+    display: block;
+    white-space: nowrap;
+    user-select: text;
+}
+
+.vq-system-log-tooltip {
+    display: block;
+    max-block-size: 45vh;
+    overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
@@ -83,10 +78,25 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
-.report-case {
-    border-top: 1px solid var(--vq-border);
-    margin-top: 1.5rem;
-    padding-top: 0.5rem;
+.report-attempts {
+    display: grid;
+    gap: 16px;
+    min-inline-size: 0;
+}
+
+.report-attempt-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.report-case-evidence {
+    display: grid;
+    gap: 12px;
+}
+
+.report-case-title {
+    font-weight: 400;
 }
 .report-steps {
     padding-left: 1.5rem;
@@ -114,8 +124,4 @@
 }
 .veriq-reports li > button {
     margin: 0.25rem;
-}
-.report-screenshot {
-    max-width: 100%;
-    height: auto;
 }

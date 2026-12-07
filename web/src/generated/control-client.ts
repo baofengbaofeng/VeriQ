@@ -184,6 +184,27 @@ export type ReportAuditDTOItemsItem = {
     workspaceName?: string | null;
 };
 
+export type ReportAuditDTOTrendUnit = (typeof ReportAuditDTOTrendUnit)[keyof typeof ReportAuditDTOTrendUnit];
+
+export const ReportAuditDTOTrendUnit = {
+    hour: "hour",
+    day: "day",
+    month: "month",
+} as const;
+
+export type ReportAuditDTOTrendPointsItem = {
+    at: string;
+    /**
+     * @minimum 0
+     */
+    count: number;
+};
+
+export type ReportAuditDTOTrend = {
+    unit: ReportAuditDTOTrendUnit;
+    points: ReportAuditDTOTrendPointsItem[];
+};
+
 export type ReportAuditDTODailyItem = {
     /**
      * @maxLength 10
@@ -219,6 +240,7 @@ export type ReportAuditDTO = {
      * @minimum 0
      */
     totalPages: number;
+    trend?: ReportAuditDTOTrend;
     /**
      * @maxItems 30
      */
@@ -253,6 +275,36 @@ export const GetWorkspaceAuditOptionsField = {
 
 export type GetWorkspaceAuditParams = {
     /**
+     * Request a trend for the selected period and apply its time boundaries before pagination.
+     */
+    period?: GetWorkspaceAuditPeriod;
+    /**
+     * Comma-separated actor UUIDs. Mutually exclusive with actorId.
+     * @maxLength 3699
+     * @pattern ^([0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(,(?!$)|$)){1,100}$
+     */
+    actorIds?: string;
+    /**
+     * Comma-separated sources. Mutually exclusive with source.
+     * @maxLength 99
+     * @pattern ^((domain|anonymous|cookie|oauth|device|service|mcp|desktop|cli|ui)(,(?!$)|$)){1,10}$
+     */
+    sources?: string;
+    /**
+     * Comma-separated outcomes. Mutually exclusive with outcome.
+     * @maxLength 31
+     * @pattern ^(?:success|failure|denied|aborted)(?:,(?:success|failure|denied|aborted))*$
+     */
+    outcomes?: string;
+    /**
+     * Inclusive timestamp.
+     */
+    fromAt?: string;
+    /**
+     * Exclusive timestamp.
+     */
+    toAt?: string;
+    /**
      * @minimum 1
      * @maximum 9007199254740991
      */
@@ -282,6 +334,16 @@ export type GetWorkspaceAuditParams = {
      */
     to?: string;
 };
+
+export type GetWorkspaceAuditPeriod = (typeof GetWorkspaceAuditPeriod)[keyof typeof GetWorkspaceAuditPeriod];
+
+export const GetWorkspaceAuditPeriod = {
+    ALL: "ALL",
+    "12M": "12M",
+    "30D": "30D",
+    "7D": "7D",
+    "24H": "24H",
+} as const;
 
 export type GetWorkspaceAuditSource = (typeof GetWorkspaceAuditSource)[keyof typeof GetWorkspaceAuditSource];
 
@@ -335,6 +397,36 @@ export const GetSystemAuditOptionsField = {
 
 export type GetSystemAuditParams = {
     /**
+     * Request a trend for the selected period and apply its time boundaries before pagination.
+     */
+    period?: GetSystemAuditPeriod;
+    /**
+     * Comma-separated actor UUIDs. Mutually exclusive with actorId.
+     * @maxLength 3699
+     * @pattern ^([0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(,(?!$)|$)){1,100}$
+     */
+    actorIds?: string;
+    /**
+     * Comma-separated sources. Mutually exclusive with source.
+     * @maxLength 99
+     * @pattern ^((domain|anonymous|cookie|oauth|device|service|mcp|desktop|cli|ui)(,(?!$)|$)){1,10}$
+     */
+    sources?: string;
+    /**
+     * Comma-separated outcomes. Mutually exclusive with outcome.
+     * @maxLength 31
+     * @pattern ^(?:success|failure|denied|aborted)(?:,(?:success|failure|denied|aborted))*$
+     */
+    outcomes?: string;
+    /**
+     * Inclusive timestamp.
+     */
+    fromAt?: string;
+    /**
+     * Exclusive timestamp.
+     */
+    toAt?: string;
+    /**
      * @minimum 1
      * @maximum 9007199254740991
      */
@@ -365,6 +457,16 @@ export type GetSystemAuditParams = {
     to?: string;
     workspaceId?: Id;
 };
+
+export type GetSystemAuditPeriod = (typeof GetSystemAuditPeriod)[keyof typeof GetSystemAuditPeriod];
+
+export const GetSystemAuditPeriod = {
+    ALL: "ALL",
+    "12M": "12M",
+    "30D": "30D",
+    "7D": "7D",
+    "24H": "24H",
+} as const;
 
 export type GetSystemAuditSource = (typeof GetSystemAuditSource)[keyof typeof GetSystemAuditSource];
 

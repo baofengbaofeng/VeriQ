@@ -101,6 +101,7 @@ type ComboboxPresentation = Pick<
 type PagedComboboxProps<Row> = ComboboxPresentation &
     OptionsSource<Row> & {
         rowLabel: (row: Row) => string;
+        rowColumns?: (row: Row) => readonly string[];
         onChange: (id: string, row?: Row) => void;
         readSelected?: (id: string, signal: AbortSignal) => Promise<Row | undefined>;
         isOptionDisabled?: (row: Row) => boolean;
@@ -122,6 +123,7 @@ export function PagedSearchCombobox<Row>({
     read,
     rowId,
     rowLabel,
+    rowColumns,
     readSelected,
     isOptionDisabled,
     signal,
@@ -155,7 +157,7 @@ export function PagedSearchCombobox<Row>({
     });
     const available = useSelectedOptions(
         queryKey,
-        readSelected ? [presentation.value] : [],
+        readSelected ? (presentation.multiple?.selected.map(({ id }) => id) ?? [presentation.value]) : [],
         page.rows,
         rowId,
         (id, request) =>
@@ -168,6 +170,7 @@ export function PagedSearchCombobox<Row>({
             : page.rows.map((row) => ({
                   id: rowId(row),
                   label: rowLabel(row),
+                  columns: rowColumns?.(row),
                   disabled: isOptionDisabled?.(row),
               }));
     if (
@@ -175,12 +178,21 @@ export function PagedSearchCombobox<Row>({
         (emptyOption.when === "always" ||
             (enabled && !page.term && !page.searching && (emptyOption.when === "unfiltered" || options.length > 0)))
     )
-        options.unshift({ id: "", label: emptyOption.label, disabled: false });
+        options.unshift({ id: "", label: emptyOption.label, columns: undefined, disabled: false });
     const error = sourceError ?? page.error;
     const retry = sourceError ? retrySource : page.retry;
     return (
         <SearchCombobox
             {...presentation}
+            multiple={
+                presentation.multiple && {
+                    ...presentation.multiple,
+                    selected: presentation.multiple.selected.map((option) => {
+                        const row = available.find((candidate) => rowId(candidate) === option.id);
+                        return row ? { ...option, label: rowLabel(row) } : option;
+                    }),
+                }
+            }
             onChange={(id) =>
                 onChange(
                     id,

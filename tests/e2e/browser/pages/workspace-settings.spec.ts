@@ -24,7 +24,9 @@ test("shows an acknowledged result before returning to the invitation link", asy
     await chooseWorkspace(page, workspaceId);
     const invite = page.getByRole("button", { name: "Invite a member", exact: true });
     const search = page.getByRole("searchbox", { name: "Search email", exact: true });
-    await expect(invite).toHaveAttribute("title", "Invite a member");
+    await expect(invite).not.toHaveAttribute("title", /.+/);
+    await invite.hover();
+    await expect(page.getByRole("tooltip")).toHaveText("Invite a member");
     await expect(invite.locator("svg")).toBeVisible();
     const toolbar = page.locator(".vq-data-table-toolbar").filter({ has: search });
     const download = toolbar.getByRole("button", { name: "Download", exact: true });
@@ -62,14 +64,14 @@ test("shows an acknowledged result before returning to the invitation link", asy
     const result = page.getByRole("dialog", { name: "Operation succeeded", exact: true });
     let correctLink = false;
     let operationSummary = "";
-    let okFocused = false;
+    let resultFocused = false;
     try {
         await input.press("Enter");
         await result.waitFor({ state: "visible" });
         if ((await delivery.count()) > 0) throw new Error("The invitation link opened before acknowledgement");
         operationSummary = (await result.textContent()) ?? "";
         const ok = result.getByRole("button", { name: "OK", exact: true });
-        okFocused = await ok.evaluate((button) => button === document.activeElement);
+        resultFocused = await result.evaluate((dialog) => dialog === document.activeElement);
         await ok.click();
         const link = delivery.getByRole("textbox", { name: "Invitation link", exact: true });
         correctLink = (await link.inputValue()).includes("/invitations/accept#token=");
@@ -82,7 +84,7 @@ test("shows an acknowledged result before returning to the invitation link", asy
         throw error;
     }
     expect(operationSummary).toContain("Invitation created");
-    expect(okFocused).toBe(true);
+    expect(resultFocused).toBe(true);
     expect(correctLink).toBe(true);
     await expect(invite).toBeFocused();
     const table = page.getByRole("table", { name: "Invitations" });

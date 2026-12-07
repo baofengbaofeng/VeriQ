@@ -13,6 +13,11 @@ table > tbody > tr {
     height: var(--vq-table-row-height);
 }
 
+table[data-vq-table] > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
 /*
  * Let the cell surface show through, including while the row is hovered.
  */
@@ -205,7 +210,7 @@ table td.vq-table-empty {
     min-inline-size: var(--vq-table-row-number-width);
 }
 
-table :is(th, td).vq-table-row-number {
+table[data-vq-table] > :is(thead, tbody) > tr > :is(.vq-table-row-number, .vq-table-sequence) {
     padding-inline: 4px;
     text-align: center;
     vertical-align: middle;

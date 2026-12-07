@@ -4,13 +4,15 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
+import { attachmentBatchCount, attachmentFileBytes } from "@veriq/contracts";
 import { Tooltip } from "../../../components/Tooltip";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import type { AgentSchemas } from "../adapters";
+import type { DefectDraftAttachment } from "../defect-draft";
 import { fileBase64 } from "../../../lib/file-base64";
 
 type Upload = NonNullable<AgentSchemas["AgentTurnSubmit"]["attachments"]>[number];
-type Metadata = NonNullable<AgentSchemas["AgentTurnDTO"]["attachments"]>[number];
+type Metadata = NonNullable<AgentSchemas["AgentTurnDTO"]["attachmentDetails"]>[number];
 const fileTypes: Partial<Record<string, Upload["mediaType"]>> = {
     txt: "text/plain",
     md: "text/markdown",
@@ -21,6 +23,12 @@ const fileTypes: Partial<Record<string, Upload["mediaType"]>> = {
     jpeg: "image/jpeg",
 };
 const sizes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
+export function agentAttachmentMediaType(name: string) {
+    const dot = name.lastIndexOf(".");
+    const suffix = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+    return Object.hasOwn(fileTypes, suffix) ? fileTypes[suffix] : undefined;
+}
 
 /**
  * The file picker accepts the same suffixes as the backend. The browser may miss textual MIME types, but actual
@@ -117,7 +125,7 @@ export interface StagedAgentAttachment extends Metadata {
 }
 
 /**
- * On selection, validate count, cumulative size, and the image switch uniformly against the current staged list;
+ * On selection, validate count, individual file size and the image switch against the current staged list;
  * failure keeps the existing list and starts no model request.
  */
 export function stageAgentAttachments(
@@ -125,20 +133,15 @@ export function stageAgentAttachments(
     files: readonly File[],
     supportsImages: boolean,
 ): StagedAgentAttachment[] {
-    if (current.length + files.length > 3) throw new Error("AGENT_ATTACHMENT_LIMIT");
+    if (current.length + files.length > attachmentBatchCount) throw new Error("AGENT_ATTACHMENT_LIMIT");
     const next = files.map((file) => {
-        const dot = file.name.lastIndexOf(".");
-        const suffix = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : "";
-        const mediaType = Object.hasOwn(fileTypes, suffix) ? fileTypes[suffix] : undefined;
+        if (file.size > attachmentFileBytes) throw new Error("AGENT_ATTACHMENT_LIMIT");
+        const mediaType = agentAttachmentMediaType(file.name);
         if (!mediaType || !file.size || [...file.name].length > 180) throw new Error("AGENT_ATTACHMENT_INVALID");
         if (!supportsImages && mediaType.startsWith("image/")) throw new Error("AGENT_IMAGE_UNSUPPORTED");
         return { id: crypto.randomUUID(), file, name: file.name, sizeBytes: file.size, mediaType };
     });
-    const combined = [...current, ...next];
-    const total = combined.reduce((size, attachment) => size + attachment.sizeBytes, 0);
-    const text = combined.reduce((size, item) => size + (item.mediaType.startsWith("text/") ? item.sizeBytes : 0), 0);
-    if (total > 2 * 1024 * 1024 || text > 24 * 1024) throw new Error("AGENT_ATTACHMENT_LIMIT");
-    return combined;
+    return [...current, ...next];
 }
 
 /**
@@ -175,7 +178,7 @@ export function AgentAttachmentList({
     remove,
     disabled,
 }: {
-    attachments: readonly (Metadata | StagedAgentAttachment)[];
+    attachments: readonly (Metadata | StagedAgentAttachment | (DefectDraftAttachment & { unavailable: boolean }))[];
     remove?: (id: string) => void;
     disabled?: boolean;
 }) {
@@ -184,20 +187,25 @@ export function AgentAttachmentList({
         <ul className="vq-agent-attachments" aria-label={tx(remove ? "Selected attachments" : "Attachments")}>
             {attachments.map((attachment, index) => {
                 const local = "file" in attachment ? attachment : undefined;
+                const selectionId = "id" in attachment ? attachment.id : undefined;
+                const unavailable = "unavailable" in attachment && attachment.unavailable;
                 const size = attachment.sizeBytes;
                 return (
-                    <li key={local?.id ?? index} className="vq-agent-attachment" title={attachment.name}>
+                    <li key={selectionId ?? index} className="vq-agent-attachment">
                         {local?.mediaType.startsWith("image/") && (
                             <AttachmentThumbnail file={local.file} mediaType={local.mediaType} />
                         )}
-                        <span>{attachment.name}</span>
+                        <Tooltip content={attachment.name} disableHoverableContent>
+                            <span>{attachment.name}</span>
+                        </Tooltip>
                         <small>{size >= 1024 ? `${sizes.format(size / 1024)} KiB` : `${sizes.format(size)} B`}</small>
-                        {local && remove && (
+                        {unavailable && <small>{tx("Not supported by this Agent model")}</small>}
+                        {selectionId && remove && (
                             <button
                                 type="button"
                                 disabled={disabled}
-                                aria-label={tx("Remove {{name}}", { name: local.name })}
-                                onClick={() => remove(local.id)}
+                                aria-label={tx("Remove {{name}}", { name: attachment.name })}
+                                onClick={() => remove(selectionId)}
                             >
                                 ×
                             </button>

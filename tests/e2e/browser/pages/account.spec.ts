@@ -126,7 +126,8 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     await expect(otherRow.locator(`time[datetime="${times.createdAt}"]`)).toBeVisible();
     await expect(otherRow.locator(`time[datetime="${times.expiresAt}"]`)).toBeVisible();
     const legacyRow = table.getByRole("row").filter({ hasText: "Other session" }).filter({ hasNotText: "Firefox" });
-    await expect(legacyRow.getByRole("cell", { name: "—", exact: true })).toHaveCount(2);
+    await expect(legacyRow.getByRole("cell").nth(2)).toBeEmpty();
+    await expect(legacyRow.getByRole("cell").nth(3)).toBeEmpty();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1280);
 
     const search = page.getByRole("searchbox", { name: "Search sessions", exact: true });
@@ -179,4 +180,127 @@ test("account sessions expose safe summaries and revoke only the confirmed other
     await expect(legacyRow).toHaveCount(0);
     await expect(currentRow).toBeVisible();
     await expect(page).toHaveURL("/account");
+});
+
+test("the account footer aligns its menu and opens theme, language, and searchable time zones", async ({ page }) => {
+    const { consoleFixture, user } = await import("../support/mock-console");
+    const stamp = "2026-01-01T12:00:00Z";
+    const displayName = "Owner of the exceptionally long quality and verification workspace account";
+    await consoleFixture(page);
+    await page.route("**/api/v1/account", (route) => route.fulfill({ json: { data: { ...user, displayName } } }));
+    await page.route("**/api/v1/account/sessions?*", (route) =>
+        route.fulfill({
+            json: {
+                data: {
+                    items: [
+                        { id: randomUUID(), current: true, createdAt: stamp, expiresAt: stamp, lastActiveAt: stamp },
+                    ],
+                    page: 1,
+                    size: 10,
+                    total: 1,
+                    totalPages: 1,
+                },
+            },
+        }),
+    );
+    await page.addInitScript((id) => {
+        const key = `veriq.time-zone.${id}`;
+        if (!localStorage.getItem(key)) localStorage.setItem(key, "UTC");
+        if (!localStorage.getItem("veriq.theme")) localStorage.setItem("veriq.theme", "light");
+    }, user.id);
+    await page.goto("/account");
+    const time = page.locator(`time[datetime="${stamp}"]`).first();
+    await expect(time).toContainText("12:00:00");
+    const sidebar = page.getByRole("complementary");
+    const row = sidebar.locator(".vq-sidebar-account-row");
+    const name = sidebar.getByRole("button", { name: displayName, exact: true });
+    const help = sidebar.getByRole("button", { name: "Help", exact: true });
+    const helpIcon = help.locator("svg");
+    await expect(page.getByRole("main").getByRole("button", { name: "Help", exact: true })).toHaveCount(0);
+    await expect(name.locator(".vq-user-name")).toHaveCSS("text-overflow", "ellipsis");
+    const [nameBox, helpBox] = await Promise.all([name.boundingBox(), help.boundingBox()]);
+    expect(helpBox?.x).toBeGreaterThan((nameBox?.x ?? 0) + (nameBox?.width ?? 0));
+    await help.hover();
+    await expect(row).toHaveCSS("background-color", "rgb(242, 244, 247)");
+    await expect(help).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(helpIcon).toBeVisible();
+    await expect(helpIcon).toHaveCSS("width", "14px");
+    await expect(helpIcon).toHaveCSS("stroke", "rgb(36, 49, 73)");
+    const footer = sidebar.locator(".vq-sidebar-footer");
+    const [footerBox, rowBox] = await Promise.all([footer.boundingBox(), row.boundingBox()]);
+    if (!footerBox || !rowBox || !nameBox || !helpBox) {
+        throw new Error("Expected both controls in the sidebar account row");
+    }
+    const topBorder = await footer.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return Number.parseFloat(style.borderTopWidth);
+    });
+    expect(rowBox.x - footerBox.x).toBeCloseTo(20, 0);
+    expect(footerBox.x + footerBox.width - rowBox.x - rowBox.width).toBeCloseTo(20, 0);
+    expect(rowBox.y - footerBox.y - topBorder).toBeCloseTo(16, 0);
+    expect(footerBox.y + footerBox.height - rowBox.y - rowBox.height).toBeCloseTo(16, 0);
+    expect(nameBox.x - rowBox.x).toBeCloseTo(8, 0);
+    expect(rowBox.x + rowBox.width - helpBox.x - helpBox.width).toBeCloseTo(8, 0);
+    expect(nameBox.y - rowBox.y).toBeCloseTo(6, 0);
+    expect(rowBox.y + rowBox.height - nameBox.y - nameBox.height).toBeCloseTo(6, 0);
+    await name.hover();
+    await expect(page.getByRole("tooltip")).toHaveText(displayName);
+    await expect(name).not.toHaveAttribute("title");
+    await name.click();
+    const menu = page.locator(".vq-profile-menu");
+    await expect(menu).toBeVisible();
+    const menuBox = await menu.boundingBox();
+    expect(menuBox?.x).toBeCloseTo(rowBox.x, 0);
+    expect(menuBox?.width).toBeCloseTo(rowBox.width, 0);
+    const zones = page.getByRole("menuitem", { name: "Time zone", exact: true });
+    await expect(zones.locator("svg use").first()).toHaveAttribute("href", /#time-zone$/u);
+    await zones.hover();
+    const search = page.getByRole("searchbox", { name: "Search time zones", exact: true });
+    await search.fill("unused-place");
+    await expect(page.getByRole("status").filter({ hasText: "No matching time zones" })).toBeVisible();
+    await search.fill("tokyo");
+    await expect(page.getByRole("menuitemradio")).toHaveCount(1);
+    await page.getByRole("menuitemradio", { name: "Asia/Tokyo", exact: true }).click();
+    await expect(time).toContainText("9:00:00");
+    await page.reload();
+    await expect(time).toContainText("9:00:00");
+    await name.press("Enter");
+    await zones.focus();
+    await zones.press("ArrowRight");
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("");
+    await search.fill("TOKYO");
+    await expect(page.getByRole("menuitemradio", { name: "Asia/Tokyo", exact: true })).toBeChecked();
+    await search.fill("UTC");
+    await search.press("ArrowDown");
+    const utc = page.getByRole("menuitemradio", { name: "UTC", exact: true });
+    await expect(utc).toBeFocused();
+    await utc.press("Enter");
+    await expect(time).toContainText("12:00:00");
+    await name.click();
+    const theme = page.getByRole("menuitem", { name: "Theme", exact: true });
+    await theme.hover();
+    await expect(page.getByRole("menuitemradio", { name: "Light theme", exact: true })).toBeChecked();
+    await page.getByRole("menuitemradio", { name: "Dark theme", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await help.hover();
+    await expect(row).toHaveCSS("background-color", "rgb(38, 50, 68)");
+    await expect(helpIcon).toHaveCSS("stroke", "rgb(227, 235, 255)");
+    await name.click();
+    await page.getByRole("menuitem", { name: "Language", exact: true }).hover();
+    await expect(page.getByRole("menuitemradio", { name: "English", exact: true })).toBeChecked();
+    await page.getByRole("menuitemradio", { name: "中文", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+    await name.press("Enter");
+    await page.getByRole("menuitem", { name: "语言", exact: true }).press("ArrowRight");
+    await expect(page.getByRole("menuitemradio", { name: "中文", exact: true })).toBeChecked();
+    await page.getByRole("menuitemradio", { name: "English", exact: true }).press("Enter");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await help.click();
+    const drawer = page.getByRole("dialog");
+    await expect(
+        drawer.frameLocator("iframe").getByRole("heading", { name: "Choose the display time zone" }),
+    ).toBeVisible();
+    await drawer.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(help).toBeFocused();
 });

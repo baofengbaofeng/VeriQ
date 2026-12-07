@@ -21,7 +21,7 @@ import {
 } from "react";
 import { Button } from "./Button";
 import { Select, SelectItem } from "./Select";
-import { tx, useAppLocale } from "../i18n/locale";
+import { tx, useAppLocale, withoutFinalPeriod } from "../i18n/locale";
 
 type PaginationView = { page: number; pageCount: number; setPage: (page: number) => void };
 
@@ -173,7 +173,7 @@ TableViewport.displayName = "TableViewport";
 
 function tableStateContent(children: ReactNode): ReactNode {
     return Children.map(children, (child) => {
-        if (typeof child === "string") return child.replace(/(?<!\.)[.。](\s*)$/u, "$1");
+        if (typeof child === "string") return withoutFinalPeriod(child);
         if (
             isValidElement<{ children?: ReactNode }>(child) &&
             (child.type === "span" || child.type === "p" || child.type === Fragment)
@@ -323,7 +323,7 @@ export function DataTable<Row>({
                             className="vq-data-table-download"
                             tone="secondary"
                             disabled={!exportAllowed || busy || view.rows.length === 0 || exportColumns.length === 0}
-                            title={tx("Download current page as CSV")}
+                            tooltip={tx("Download current page as CSV")}
                             onClick={() => downloadTablePage(label, view.rows, exportColumns)}
                         >
                             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
@@ -358,6 +358,7 @@ export function DataTable<Row>({
 
 /**
  * Keep the headers and controls visible while the current page is loading without rows.
+ * A null loading label leaves the table body empty and marks it busy.
  */
 export function TableBody({
     columns,
@@ -373,6 +374,7 @@ export function TableBody({
     useAppLocale();
     const numberRows = useContext(NumberedTable);
     if (loading) {
+        if (loadingLabel === null) return <tbody aria-busy="true" />;
         return (
             <tbody>
                 <tr>
@@ -436,6 +438,9 @@ export function TablePagination({
     const pages = Array.from({ length: Math.min(pageCount, first + 4) - first + 1 }, (_, index) => first + index);
     return (
         <nav className="vq-pagination" aria-label={label}>
+            <button type="button" disabled={busy || page <= 1} onClick={() => setPage(1)}>
+                {tx("First page")}
+            </button>
             <button type="button" disabled={busy || page <= 1} onClick={() => setPage(page - 1)}>
                 {tx("Previous")}
             </button>
@@ -453,6 +458,9 @@ export function TablePagination({
             ))}
             <button type="button" disabled={busy || page >= pageCount} onClick={() => setPage(page + 1)}>
                 {tx("Next")}
+            </button>
+            <button type="button" disabled={busy || page >= pageCount} onClick={() => setPage(pageCount)}>
+                {tx("Last page")}
             </button>
         </nav>
     );

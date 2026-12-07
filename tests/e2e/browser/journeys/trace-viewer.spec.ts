@@ -52,9 +52,19 @@ test("the installed Trace Viewer replays a real ZIP and synchronizes language an
     await expect(viewer.locator("html")).toHaveClass(/dark-mode/);
     await expect(viewer.getByText("操作", { exact: true }).first()).toBeVisible();
     await expect(viewer.getByText("操作", { exact: true }).first()).toHaveCSS("font-size", "12px");
-    await expect(viewer.getByRole("combobox", { name: "语言", exact: true })).toHaveCSS("font-size", "12px");
-    await viewer.getByRole("combobox", { name: "语言", exact: true }).focus();
-    await expect(viewer.getByRole("combobox", { name: "语言", exact: true })).toHaveCSS("outline-style", "none");
+    await expect(viewer.getByText("操作", { exact: true }).first()).toHaveCSS("font-family", /Outfit/);
+    await expect(viewer.getByRole("combobox", { name: "语言", exact: true })).toHaveCount(0);
+    await expect(viewer.locator(".workbench-loader-header .product")).toHaveText("Playwright Trace");
+    await expect
+        .poll(() =>
+            viewer.locator("body").evaluate(async (body) => {
+                await body.ownerDocument.fonts.ready;
+                return [...body.ownerDocument.fonts].some(
+                    (font) => font.family.includes("Outfit") && font.status === "loaded",
+                );
+            }),
+        )
+        .toBe(true);
     await expect(viewer.getByText("Record action", { exact: false }).first()).toBeVisible();
 
     await page.evaluate(() => {
@@ -80,6 +90,7 @@ test.describe("report Trace replay", () => {
             await consoleFixture(page, "en", role);
             const archive = await recordTestTrace(browser, testInfo.outputPath("recorded.zip"));
             const runId = "44444444-4444-4444-8444-444444444444";
+            const caseId = "55555555-5555-4555-8555-555555555555";
             const header = {
                 run: { id: runId, state: "FINISHED", source: "MANUAL", outcome: "PASSED" },
                 statistics: { caseCount: 1, firstPassCount: 1, retryPassCount: 0, infrastructureErrorCount: 0 },
@@ -100,7 +111,7 @@ test.describe("report Trace replay", () => {
                     return data(
                         pageData([
                             {
-                                id: "case",
+                                id: caseId,
                                 state: "FINISHED",
                                 outcome: "PASSED",
                                 attempts: [
@@ -132,10 +143,13 @@ test.describe("report Trace replay", () => {
                 }
                 return route.fallback();
             });
-            await page.goto(`/reports?workspaceId=${workspace.id}&runId=${runId}`);
-            await page.getByRole("button", { name: /^Attempt 1/ }).click();
-            await expect(page.getByText(/Trace.*Expired/)).toBeVisible();
-            const trigger = page.getByRole("button", { name: "Open Trace", exact: true });
+            await page.goto(`/reports?workspaceId=${workspace.id}&runId=${runId}&caseExecutionId=${caseId}`);
+            await page.getByRole("button", { name: "Evidence", exact: true }).click();
+            const evidence = page.getByRole("dialog", { name: "Evidence", exact: true });
+            const expired = evidence.getByRole("row").filter({ hasText: "Expired" });
+            await expect(expired).toContainText("Trace");
+            await expect(expired.getByRole("button")).toHaveCount(0);
+            const trigger = evidence.getByRole("button", { name: "Preview Trace", exact: true });
             if (role === "VIEWER") {
                 await expect(trigger).toHaveCount(0);
                 expect(reads).toBe(0);
@@ -144,13 +158,22 @@ test.describe("report Trace replay", () => {
             await expect(trigger).toHaveCount(1);
             expect(reads).toBe(0);
             await trigger.click();
-            const drawer = page.getByRole("dialog", { name: "Playwright Trace Viewer", exact: true });
+            const drawer = page.getByRole("dialog", { name: "Playwright Trace", exact: true });
             const viewer = drawer.frameLocator("iframe");
             await expect(viewer.getByText("Record action", { exact: false }).first()).toBeVisible();
+            const viewport = page.viewportSize()!;
+            const box = (await drawer.boundingBox())!;
+            expect(box.x).toBeCloseTo(16, 0);
+            expect(box.y).toBeCloseTo(16, 0);
+            expect(box.width).toBe(viewport.width - 32);
+            expect(box.height).toBe(viewport.height - 32);
             await expect(viewer.locator("html")).toHaveClass(/light-mode/);
-            await viewer.getByRole("combobox", { name: "Language", exact: true }).selectOption("zh");
-            await viewer.getByRole("combobox", { name: "主题", exact: true }).selectOption("dark");
-            await expect(viewer.getByText("操作", { exact: true }).first()).toBeVisible();
+            await expect(viewer.getByRole("combobox", { name: "Language", exact: true })).toHaveCount(0);
+            await viewer.getByRole("button", { name: "Settings", exact: true }).click();
+            await expect(viewer.getByRole("combobox", { name: "Theme", exact: true })).toHaveCount(0);
+            await page.evaluate(() => {
+                document.documentElement.dataset.theme = "dark";
+            });
             await expect(viewer.locator("html")).toHaveClass(/dark-mode/);
             expect(reads).toBe(1);
             await drawer.getByRole("button", { name: "Close", exact: true }).click();

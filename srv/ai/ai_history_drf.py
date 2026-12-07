@@ -3,8 +3,10 @@
 Access barriers are revalidated on read.
 """
 
+import re
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from django.db.models import (
@@ -15,6 +17,7 @@ from django.db.models import (
     Func,
     Q,
     QuerySet,
+    Subquery,
     Sum,
     Value,
     When,
@@ -47,13 +50,15 @@ from srv.transport.native_control import (
     native_employee,
     native_state,
 )
-from srv.transport.pagination import Page, enums
+from srv.transport.pagination import Page, enums, identifier_filter, instant_filter, text_filter
 from srv.transport.serializers import RequestSerializer
 from srv.workspaces.models import WorkspaceRow
 from srv.workspaces.native_access import authorize_workspace, record_workspace_audit
 
 _PERIODS = {"ALL", "12M", "30D", "7D", "24H"}
 _STATUSES = {"RUNNING", "SUCCEEDED", "FAILED", "REVIEWED", "REJECTED", "CANCELLED"}
+_PURPOSES = {"CASE_DRAFT", "BOUNDARY_SUGGESTION", "FAILURE_ANALYSIS", "CONNECTION_TEST"}
+_MAX_COST_MICROS = 2**63 - 1
 
 
 def _generations(alias: str, workspace_id: str) -> QuerySet[AiGenerationRow]:
@@ -132,12 +137,63 @@ def _usage_buckets(period: str, observed: datetime) -> list[datetime]:
     return [day - timedelta(days=offset) for offset in reversed(range(7 if period == "7D" else 30))]
 
 
+def _cost_micros(args: DjangoQueryArguments, name: str) -> int | None:
+    value = text_filter(args, name, maximum=20)
+    if value is None:
+        return None
+    if not re.fullmatch(r"[0-9]{1,13}(?:\.[0-9]{1,6})?", value):
+        raise Problem(400, "INVALID_FILTER", f"Invalid {name} filter")
+    micros = int(Decimal(value) * 1_000_000)
+    if micros > _MAX_COST_MICROS:
+        raise Problem(400, "INVALID_FILTER", f"Invalid {name} filter")
+    return micros
+
+
 def _filter_history(
-    query: QuerySet[AiGenerationRow], args: DjangoQueryArguments, search: str
+    query: QuerySet[AiGenerationRow], alias: str, args: DjangoQueryArguments, search: str
 ) -> QuerySet[AiGenerationRow]:
-    statuses = enums(args, "status", _STATUSES)
+    statuses = enums(args, "statuses", _STATUSES, multiple=True)
+    if len(statuses) > len(_STATUSES):
+        raise Problem(400, "INVALID_FILTER", "Too many generation status filters")
     if statuses:
         query = query.filter(status__in=statuses)
+    if status := enums(args, "status", _STATUSES):
+        query = query.filter(status=status[0])
+    purposes = enums(args, "purpose", _PURPOSES, multiple=True)
+    if purposes:
+        query = query.filter(
+            purpose__in=([*purposes, AGENT_PURPOSE] if "FAILURE_ANALYSIS" in purposes else purposes)
+        )
+    actor_id = identifier_filter(args, "actorId")
+    caller = text_filter(args, "caller", maximum=254)
+    if actor_id or caller:
+        query = query.exclude(data__has_key="metadataExpiredAt")
+    if actor_id:
+        query = query.filter(actor_id=actor_id)
+    if caller:
+        actors = EmployeeRow.objects.using(alias).alias(folded_name=Lower("display_name"))
+        query = query.alias(folded_actor=Lower("actor_id")).filter(
+            Q(folded_actor__contains=caller.lower())
+            | Q(
+                actor_id__in=Subquery(
+                    actors.filter(folded_name__contains=caller.lower()).values("business_id")
+                )
+            )
+        )
+    start, end = instant_filter(args, "fromAt"), instant_filter(args, "toAt")
+    if start is not None and end is not None and start >= end:
+        raise Problem(400, "INVALID_FILTER", "The model call date range must be increasing")
+    if start is not None:
+        query = query.filter(created_at__gte=start)
+    if end is not None:
+        query = query.filter(created_at__lt=end)
+    low, high = _cost_micros(args, "costMin"), _cost_micros(args, "costMax")
+    if low is not None and high is not None and low > high:
+        raise Problem(400, "INVALID_FILTER", "The model call cost range must be increasing")
+    if low is not None:
+        query = query.filter(has_cost_micros=True, cost_micros__gte=low)
+    if high is not None:
+        query = query.filter(has_cost_micros=True, cost_micros__lte=high)
     if search:
         collation = "utf8mb4_0900_as_cs"
         needle = Lower(Collate(Value(search), collation))
@@ -248,7 +304,7 @@ class GenerationHistory(NativeAPIView):
             query, tasks = _visible_history(
                 alias, workspace_id, native_employee(request).business_id
             )
-            query = _filter_history(query, args, page.q)
+            query = _filter_history(query, alias, args, page.q)
             query = _filter_period(query, alias, args)
             total = query.count()
             offset = (page.page - 1) * page.size
@@ -279,7 +335,9 @@ class GenerationUsage(NativeAPIView):
         period = _period(args)
         observed = database_utc(alias)
         query, _ = _visible_history(alias, workspace_id, native_employee(request).business_id)
-        query = _filter_history(query, args, Page.read(args).q).filter(created_at__lte=observed)
+        query = _filter_history(query, alias, args, Page.read(args).q).filter(
+            created_at__lte=observed
+        )
         buckets = [] if period == "ALL" else _usage_buckets(period, observed)
         if buckets:
             query = query.filter(created_at__gte=buckets[0])

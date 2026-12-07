@@ -86,6 +86,8 @@ async def test_users_filtered_direct_pages_and_caps(site):
         {"limit": "4"},
         {"cursor": "malformed"},
         {"disabled": "yes"},
+        {"accountRole": "administrator,external"},
+        {"permissions": "standard,"},
         {"q": "x" * 255},
     ]:
         assert (await c.get("/api/v1/admin/users", params=params)).status_code == 400
@@ -95,6 +97,23 @@ async def test_users_filtered_direct_pages_and_caps(site):
         await c.get("/api/v1/admin/users", params={"disabled": "false", "systemAdmin": "true"})
     ).json()["data"]["items"]
     assert len(admins) == 1 and admins[0]["email"] == "admin@example.com"
+    standard = await c.get(
+        "/api/v1/admin/users",
+        params={
+            "accountRole": "administrator,standard",
+            "permissions": "standard",
+            "disabled": "true",
+            "page": 3,
+            "size": 7,
+        },
+    )
+    assert standard.status_code == 200, standard.text
+    filtered = standard.json()["data"]
+    assert filtered["total"] == 53 and [row["id"] for row in filtered["items"]] == expected[14:21]
+    disjoint = await c.get(
+        "/api/v1/admin/users", params={"accountRole": "standard", "permissions": "administrator"}
+    )
+    assert disjoint.status_code == 200 and disjoint.json()["data"]["total"] == 0
     # After logout, request the same valid page again; the administrator list must still reject unauthenticated
     # subjects and cannot restore old data because query conditions or cache match.
     await c.post("/api/v1/auth/logout", json={})

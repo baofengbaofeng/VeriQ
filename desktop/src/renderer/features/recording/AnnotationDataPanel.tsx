@@ -71,7 +71,7 @@ function CapturePreview({ event }: { event: AnnotationActionEvent }) {
                             {view.rows.map(({ key, cells }) => (
                                 <tr key={key}>
                                     {headers.map((header, i) => (
-                                        <td key={header.key}>{cells[i] || "（空 / Empty）"}</td>
+                                        <td key={header.key}>{cells[i]}</td>
                                     ))}
                                 </tr>
                             ))}

@@ -1,21 +1,28 @@
-import { useContext, useState } from "react";
+import { PageLoading } from "../../../components/PageLoading";
+import { useContext, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useSearchParams } from "react-router-dom";
-import { Button } from "../../../components";
+import { Button, IconButton } from "../../../components/Button";
 import { ErrorState } from "../../../components/ErrorState";
-import { FormDialog } from "../../../components/FormDialog";
+import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
+import { Sheet } from "../../../components/Sheet";
+import { TableResetButton } from "../../../components/TableFilters";
 import { useCollectionPage } from "../../../components/collection-page";
 import { TableViewport, Table, TableStateCell, DataTable, TableBody } from "../../../components/table-view";
 import { Notice, Panel } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
+import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
+import icons from "../../../styles/admin-icons.svg?no-inline";
 import { useRequestLifetime } from "../../../transport/request-lifetime";
 import { Auth } from "../../accounts/auth-context";
 import { useWorkspace } from "../../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../../workspaces/WorkspaceDirectory";
 import type { Workspace } from "../../workspaces/adapters";
 import { hasWorkspacePermission } from "../../workspaces/workspace-access";
+import { FilterDialogButton } from "../../../components/FilterDialogButton";
 import { ManualAssignmentDialog } from "./ManualAssignmentDialog";
 import { ManualStateBadge, ManualTestDetail } from "./ManualTestDetail";
+import { ManualFilterDialog, emptyManualFilters } from "./ManualFilterDialog";
 import { manualTestId, manualTestsApi, type ManualTest } from "./manual-api";
 import "./manual-tests.css";
 
@@ -27,21 +34,28 @@ export function ManualTestsPage() {
     const scope = useRequestLifetime(signal)?.signal;
     if (!user) return <Navigate to="/login" />;
     return (
-        <Panel title="Manual tests">
+        <>
             <WorkspaceStatus />
             {scope && workspace && hasWorkspacePermission(workspace, "view") && (
                 <ManualTests key={`${user.id}/${workspace.id}`} owner={user.id} workspace={workspace} signal={scope} />
             )}
-        </Panel>
+        </>
     );
 }
 
 function ManualTests({ owner, workspace, signal }: { owner: string; workspace: Workspace; signal: AbortSignal }) {
     const { language } = useAppLocale();
+    const timeZone = useDisplayTimeZone();
     const [params, setParams] = useSearchParams();
     const client = useQueryClient();
     const [assignment, setAssignment] = useState<true | ManualTest>();
+    const [assignmentOpen, setAssignmentOpen] = useState(false);
+    const [pendingSelection, setPendingSelection] = useState<string>();
     const [busy, setBusy] = useState(false);
+    const [filterOpen, setFilterOpen] = useState(false);
+    const [filters, setFilters] = useState(emptyManualFilters);
+    const detailsTrigger = useRef<HTMLButtonElement | null>(null);
+    const assignTrigger = useRef<HTMLButtonElement>(null);
     const [selection, setSelection] = useState<{ linkId: string; id: string }>();
     const rawId = params.get("manualExecutionId") ?? "";
     const validLink = manualTestId.test(rawId);
@@ -55,8 +69,9 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
     const detailKey = [...key, "detail", selectedId];
     const listKey = [...key, "list"];
     const list = useCollectionPage({
-        queryKey: listKey,
-        queryFn: ({ pageParam, signal: querySignal }) => api.list(pageParam, AbortSignal.any([signal, querySignal])),
+        queryKey: [...listKey, filters],
+        queryFn: ({ pageParam, signal: querySignal }) =>
+            api.list({ ...pageParam, ...filters }, AbortSignal.any([signal, querySignal])),
     });
     const detail = useQuery({
         queryKey: detailKey,
@@ -70,6 +85,9 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
     const canTriage = !!record && canAssign && (record.state === "FAILED" || record.state === "BLOCKED");
     const selected = rows.find(({ id }) => id === selectedId);
     const title = tx("Manual tests");
+    const hasFilters = Boolean(
+        list.params.q || filters.assignees.length || filters.states.length || filters.from || filters.to,
+    );
 
     function openTest(id?: string) {
         setSelection({ linkId: rawId, id: id ?? "" });
@@ -85,19 +103,48 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
         void client.invalidateQueries({ queryKey: listKey });
     }
 
+    function assign(test: true | ManualTest) {
+        setAssignment(test);
+        setAssignmentOpen(true);
+    }
+
     return (
-        <>
+        <Panel
+            title="Manual tests"
+            hideTitle
+            action={
+                canAssign && (
+                    <Button
+                        ref={assignTrigger}
+                        className="vq-manual-assign"
+                        size="regular"
+                        onClick={() => assign(true)}
+                    >
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                            <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
+                        {tx("Assign manual test")}
+                    </Button>
+                )
+            }
+        >
+            <PageLoading pending={list.isPending} initialOnly />
             <DataTable
                 label={title}
                 searchLabel={tx("Search manual tests")}
                 view={{ ...list.view, rows, filteredCount: listData?.total }}
                 busy={list.isFetching}
                 beforeDownload={
-                    <Button tone="secondary" onClick={() => list.view.setSearch("")}>
-                        {tx("Table show all")}
-                    </Button>
+                    <>
+                        <FilterDialogButton onClick={() => setFilterOpen(true)} />
+                        <TableResetButton
+                            onReset={() => {
+                                list.view.setSearch("");
+                                setFilters(emptyManualFilters);
+                            }}
+                        />
+                    </>
                 }
-                actions={canAssign && <Button onClick={() => setAssignment(true)}>{tx("Assign manual test")}</Button>}
             >
                 {rawId && !validLink && <Notice error="Invalid manual test link." />}
                 {list.error && <ErrorState error={list.error} retry={() => void list.refetch()} />}
@@ -105,52 +152,79 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                     <Table appearance="standard" className="vq-manual-table" aria-label={title}>
                         <thead>
                             <tr>
-                                {["Manual test title", "Manual test assignee", "Status", "Time (UTC)"].map((column) => (
-                                    <th key={column} scope="col">
-                                        {tx(column)}
-                                    </th>
-                                ))}
+                                {["Manual test title", "Manual test assignee", "Status", "Assigned at"].map(
+                                    (column) => (
+                                        <th key={column} scope="col">
+                                            {tx(column)}
+                                        </th>
+                                    ),
+                                )}
+                                <TableActionHeader />
                             </tr>
                         </thead>
                         <TableBody
-                            columns={4}
+                            columns={5}
                             loading={list.isFetching && !listData}
                             loadingLabel={tx("Loading VeriQ…")}
                         >
                             {listData && !rows.length && (
                                 <tr>
-                                    <TableStateCell colSpan={4}>
-                                        {tx(list.params.q ? "No matching manual tests." : "No manual tests.")}
+                                    <TableStateCell colSpan={5}>
+                                        {tx(hasFilters ? "No matching manual tests." : "No manual tests.")}
                                     </TableStateCell>
                                 </tr>
                             )}
                             {rows.map((test) => (
                                 <tr key={test.id}>
-                                    <td>
-                                        <Button
-                                            className="vq-manual-open"
-                                            tone="ghost"
-                                            onClick={() => openTest(test.id)}
-                                        >
-                                            {test.title}
-                                        </Button>
-                                    </td>
+                                    <th scope="row">{test.title}</th>
                                     <td>{test.assigneeId}</td>
                                     <td>
                                         <ManualStateBadge state={test.state} />
                                     </td>
-                                    <td>{new Date(test.createdAt).toLocaleString(language, { timeZone: "UTC" })}</td>
+                                    <td>{new Date(test.createdAt).toLocaleString(language, { timeZone })}</td>
+                                    <TableActionCell>
+                                        <RowActions>
+                                            <IconButton
+                                                tone="secondary"
+                                                aria-label={tx("View manual test")}
+                                                tooltip={tx("View manual test")}
+                                                onClick={(event) => {
+                                                    detailsTrigger.current = event.currentTarget;
+                                                    openTest(test.id);
+                                                }}
+                                            >
+                                                <svg aria-hidden="true" width="16" height="16">
+                                                    <use href={`${icons}#view`} />
+                                                </svg>
+                                            </IconButton>
+                                        </RowActions>
+                                    </TableActionCell>
                                 </tr>
                             ))}
                         </TableBody>
                     </Table>
                 </TableViewport>
             </DataTable>
-            <FormDialog
+            {filterOpen && (
+                <ManualFilterDialog
+                    workspaceId={workspace.id}
+                    signal={signal}
+                    value={filters}
+                    close={() => setFilterOpen(false)}
+                    apply={(value) => {
+                        setFilters(value);
+                        list.view.setPage(1);
+                        setFilterOpen(false);
+                    }}
+                />
+            )}
+            <Sheet
                 open={Boolean(selectedId)}
-                onOpenChange={(open) => !open && openTest()}
+                onOpenChange={(open) => !open && !busy && openTest()}
                 title={record?.title ?? selected?.title ?? tx("Manual test details")}
-                busy={busy}
+                size="narrow"
+                resizable
+                fallbackFocus={detailsTrigger}
             >
                 {detail.error ? (
                     <ErrorState error={detail.error} retry={() => void detail.refetch()} />
@@ -161,7 +235,7 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                         api={api}
                         signal={signal}
                         execute={canExecute && record.assigneeId === owner}
-                        assign={canTriage ? () => setAssignment(record) : undefined}
+                        assign={canTriage ? () => assign(record) : undefined}
                         defectPath={
                             canTriage
                                 ? `/quality/test-defects?${new URLSearchParams({
@@ -178,23 +252,32 @@ function ManualTests({ owner, workspace, signal }: { owner: string; workspace: W
                 ) : (
                     <p role="status">{tx("Loading VeriQ…")}</p>
                 )}
-            </FormDialog>
+            </Sheet>
             {canAssign && assignment && (
                 <ManualAssignmentDialog
+                    open={assignmentOpen}
+                    fallbackFocus={assignTrigger}
                     api={api}
                     workspaceId={workspace.id}
                     signal={signal}
                     canSelfAssign={canExecute}
                     linkedDocument={linkedDocument}
                     retest={assignment === true ? undefined : assignment}
-                    close={() => setAssignment(undefined)}
-                    saved={(test) => {
+                    close={() => setAssignmentOpen(false)}
+                    afterClose={() => {
                         setAssignment(undefined);
+                        if (pendingSelection) {
+                            openTest(pendingSelection);
+                            setPendingSelection(undefined);
+                        }
+                    }}
+                    saved={(test) => {
+                        setAssignmentOpen(false);
                         onUpdate(test);
-                        openTest(test.id);
+                        setPendingSelection(test.id);
                     }}
                 />
             )}
-        </>
+        </Panel>
     );
 }

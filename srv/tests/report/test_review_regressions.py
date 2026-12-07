@@ -321,6 +321,25 @@ async def test_r4_first_pass_uses_attempt_number_not_uuid_order(site):
             "attemptCount": 2,
         }
     ]
+    failure, recovery = failures.json()["data"]["items"][0], cases.json()["data"]["items"][0]
+    for params, items, total in (
+        ({"size": 2}, [failure, recovery], 2),
+        ({"size": 1}, [failure], 2),
+        ({"size": 1, "page": 2}, [recovery], 2),
+        ({"size": 1, "page": 3}, [], 2),
+        ({"size": 2, "q": "fAiL"}, [failure], 1),
+        ({"size": 2, "q": recovery["caseExecutionId"]}, [recovery], 1),
+        ({"size": 2, "q": "does-not-match"}, [], 0),
+    ):
+        combined = await c.get(diagnostic, params={"kind": "ALL", **params})
+        assert combined.status_code == 200, combined.text
+        assert combined.json()["data"] == {
+            "items": items,
+            "page": params.get("page", 1),
+            "size": params["size"],
+            "total": total,
+            "totalPages": (total + params["size"] - 1) // params["size"],
+        }
     distant = await c.get(diagnostic, params={"kind": "RETRY_RECOVERY", "page": 2, "size": 1})
     assert distant.json()["data"] == {
         "items": [],
@@ -330,7 +349,38 @@ async def test_r4_first_pass_uses_attempt_number_not_uuid_order(site):
         "totalPages": 1,
     }
     assert (await c.get(diagnostic, params={"kind": "UNKNOWN"})).status_code == 400
-    assert (await c.get(diagnostic.replace(ws, await workspace(c, "other")))).status_code == 404
+    other_workspace = await workspace(c, "other")
+    foreign = diagnostic.replace(ws, other_workspace)
+    assert (await c.get(foreign, params={"kind": "ALL"})).status_code == 404
+    case_url = diagnostic.removesuffix("/diagnostics") + "/report/cases"
+    matches = await c.get(case_url, params={"failureCode": "FAILED", "size": 1})
+    assert matches.status_code == 200, matches.text
+    filtered = matches.json()["data"]
+    assert filtered["total"] == 1
+    assert [case["id"] for case in filtered["items"]] == [recovery["caseExecutionId"]]
+    assert [attempt["id"] for attempt in filtered["items"][0]["attempts"]] == [claim["attemptId"]]
+    missing = await c.get(case_url, params={"failureCode": "ERROR"})
+    assert missing.status_code == 200 and missing.json()["data"]["total"] == 0
+    recovered = await c.get(case_url, params={"caseExecutionId": recovery["caseExecutionId"]})
+    assert recovered.status_code == 200
+    assert recovered.json()["data"]["items"] == report["cases"]
+    selected = await c.get(case_url, params={"status": "UNSTABLE", "size": 1})
+    assert selected.status_code == 200
+    assert selected.json()["data"]["items"] == report["cases"]
+    finished = await c.get(case_url, params={"status": "FINISHED"})
+    assert finished.status_code == 200 and finished.json()["data"]["total"] == 0
+    assert (await c.get(case_url, params={"status": "invalid"})).status_code == 400
+    unstable = await c.get(case_url, params={"status": "UNSTABLE", "size": 1})
+    assert unstable.status_code == 200
+    assert unstable.json()["data"]["items"] == report["cases"]
+    finished = await c.get(case_url, params={"status": "FINISHED"})
+    assert finished.status_code == 200 and finished.json()["data"]["total"] == 0
+    assert (await c.get(case_url, params={"status": "invalid"})).status_code == 400
+    assert (await c.get(case_url, params={"failureCode": "invalid"})).status_code == 400
+    assert (await c.get(case_url, params={"caseExecutionId": "invalid"})).status_code == 400
+    assert (
+        await c.get(case_url.replace(ws, other_workspace), params={"failureCode": "FAILED"})
+    ).status_code == 404
 
     await run_orm_transaction(
         alias,
@@ -342,6 +392,8 @@ async def test_r4_first_pass_uses_attempt_number_not_uuid_order(site):
         lock_installation=True,
     )
     assert (await c.get(diagnostic)).status_code == 410
+    assert (await c.get(diagnostic, params={"kind": "ALL", "page": 15})).status_code == 410
+    assert (await c.get(case_url, params={"failureCode": "FAILED"})).status_code == 410
 
 
 @pytest.mark.parametrize("site", ["FILE", "S3"], indirect=True)

@@ -128,7 +128,10 @@ test("report shortcut sends the exact run in a private chat and retries the same
 
 const defectPath = `/quality/test-defects?workspaceId=${workspace.id}`;
 
-async function openDefect(page: Page) {
+const defectAttachmentId = "abababab-abab-4bab-8bab-abababababab";
+const defectAttachmentBody = "Proof of the checkout failure";
+
+async function openDefect(page: Page, includeAttachment = false) {
     const defect = {
         id: defectId,
         title: "Checkout failure",
@@ -136,10 +139,16 @@ async function openDefect(page: Page) {
         state: "OPEN",
         revision: 1,
         createdAt: time,
+        manualExecutionId: previousTurnId,
+        ...(includeAttachment && {
+            attachments: [{ id: defectAttachmentId, name: "observations.txt", sizeBytes: defectAttachmentBody.length }],
+        }),
     };
     await page.route(`**${workspacePath}/test-defects**`, (route) => {
         const { pathname } = new URL(route.request().url());
         const data = (value: unknown) => route.fulfill({ json: { data: value } });
+        if (pathname.endsWith(`/attachments/${defectAttachmentId}`))
+            return route.fulfill({ contentType: "application/octet-stream", body: defectAttachmentBody });
         if (pathname.endsWith("/repair-context"))
             return data({
                 defectId,
@@ -170,11 +179,10 @@ test("repository analysis drafts a prompt and sends only after confirmation in t
     await page.getByRole("button", { name: "与 Agent 分析仓库代码", exact: true }).click();
     await expect(page).toHaveURL(defectPath);
     await expect(page.getByRole("dialog", { name: "测试 Agent", exact: true })).toBeVisible();
-    expect(agent.sessions()).toBe(0);
     expect(agent.turns).toEqual([]);
-    await page.getByRole("button", { name: "新建会话", exact: true }).click();
     const draft = page.getByRole("textbox", { name: "消息", exact: true });
     await expect(draft).toHaveValue(/Git/);
+    expect(agent.sessions()).toBe(1);
     const text = await draft.inputValue();
     expect(agent.turns).toEqual([]);
     await page.getByRole("button", { name: "发送", exact: true }).click();
@@ -192,20 +200,24 @@ test("repository analysis drafts a prompt and sends only after confirmation in t
 test("defect analysis opens the Agent window and retains the draft after dismissal", async ({ page }) => {
     await consoleFixture(page, "en", "OWNER");
     const agent = await agentFixture(page);
-    await openDefect(page);
+    await openDefect(page, true);
     await page.getByRole("button", { name: "Analyze defect with Agent", exact: true }).click();
     await expect(page).toHaveURL(defectPath);
     const dialog = page.getByRole("dialog", { name: "Test Agent", exact: true });
     await expect(dialog).toBeVisible();
-    expect(agent.sessions()).toBe(0);
-    await dialog.getByRole("button", { name: "New conversation", exact: true }).click();
     const draft = dialog.getByRole("textbox", { name: "Message", exact: true });
-    await expect(draft).toHaveValue("Review this defect and suggest how to verify a fix.");
+    await expect(draft).toHaveValue(
+        /Review this defect[\s\S]*Checkout failure[\s\S]*Repair context[\s\S]*Receipt missing/,
+    );
+    await expect(dialog.getByRole("list", { name: "Selected attachments" })).toContainText("observations.txt");
+    expect(agent.sessions()).toBe(1);
     await draft.fill("Compare the observed checkout result.");
     await page.locator("main").click({ position: { x: 12, y: 18 } });
     await expect(dialog).toBeHidden();
     await page.getByRole("button", { name: "Open Agent window", exact: true }).click();
     await expect(draft).toHaveValue("Compare the observed checkout result.");
+    await expect(dialog.getByRole("list", { name: "Selected attachments" })).toContainText("observations.txt");
+    expect(agent.sessions()).toBe(1);
     expect(agent.turns).toEqual([]);
     await dialog.getByRole("button", { name: "Send", exact: true }).click();
     await expect(dialog.getByText("Private reply.", { exact: true })).toBeVisible();
@@ -215,6 +227,13 @@ test("defect analysis opens the Agent window and retains the draft after dismiss
             text: "Compare the observed checkout result.",
             domain: "DEFECT_REPAIR",
             defectId,
+            attachments: [
+                {
+                    name: "observations.txt",
+                    mediaType: "text/plain",
+                    dataBase64: Buffer.from(defectAttachmentBody).toString("base64"),
+                },
+            ],
         },
     ]);
 });
@@ -273,6 +292,7 @@ test("editing a private turn preserves its saved explicit target in a different 
     });
     await openDefect(page);
     await page.getByRole("button", { name: "Analyze defect with Agent", exact: true }).click();
+    await expect.poll(agent.sessions).toBe(1);
     await page.getByRole("combobox", { name: "Choose a conversation" }).click();
     await page.getByRole("option", { name: "Private chat" }).click();
     await page.getByRole("button", { name: "Edit message" }).click();
@@ -288,7 +308,7 @@ test("editing a private turn preserves its saved explicit target in a different 
             runId: originalRunId,
         },
     ]);
-    expect(agent.sessions()).toBe(0);
+    expect(agent.sessions()).toBe(1);
 });
 
 test("the execution plan shortcut opens an editable draft without leaving the list", async ({ page }) => {

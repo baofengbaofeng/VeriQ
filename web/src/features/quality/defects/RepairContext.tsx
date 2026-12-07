@@ -1,15 +1,17 @@
 import type { PlatformComponents } from "@veriq/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { DetailTable } from "../../../components/DetailTable";
 import { ErrorState } from "../../../components/ErrorState";
 import { tx, useAppLocale } from "../../../i18n/locale";
 import { request } from "../../../transport/api";
 import { Button } from "../../../components/Button";
+import { Tooltip } from "../../../components/Tooltip";
 import "../evidence/quality-evidence.css";
 
-type Context = PlatformComponents["schemas"]["DefectRepairContextEnvelope"]["data"];
+export type DefectRepairContext = PlatformComponents["schemas"]["DefectRepairContextEnvelope"]["data"];
+type Context = DefectRepairContext;
 type Repository = Context["sourceRepository"];
 
 export function RepairContext({
@@ -27,10 +29,9 @@ export function RepairContext({
     canAskAgent: boolean;
     canInspectRepository: boolean;
     editAction?: ReactNode;
-    onAnalyze: (repository: boolean) => void;
+    onAnalyze: (context: Context, repository: boolean) => void;
 }) {
     const { language } = useAppLocale();
-    const heading = useId();
     const repair = useQuery({
         queryKey: ["workspace", workspaceId, "defect-repair-context", path],
         gcTime: 0,
@@ -50,8 +51,10 @@ export function RepairContext({
     const title = tx("Repair context");
     return (
         <>
-            <section className="vq-repair-context" aria-labelledby={heading}>
-                <h2 id={heading}>{title}</h2>
+            <section className="vq-repair-context" aria-label={title}>
+                <span aria-hidden="true" className="vq-repair-ribbon">
+                    <span>Context</span>
+                </span>
                 {repair.error && <ErrorState error={repair.error} retry={() => void repair.refetch()} />}
                 {!data && !repair.error && <p role="status">{tx("Loading VeriQ…")}</p>}
                 {data && (
@@ -60,7 +63,7 @@ export function RepairContext({
                             label={title}
                             fields={[
                                 {
-                                    label: tx("Source code repository"),
+                                    label: tx("Repair source code repository"),
                                     value: repositoryReference(data.sourceRepository),
                                 },
                                 {
@@ -75,7 +78,11 @@ export function RepairContext({
                         />
                         {canAskAgent && canInspectRepository && data.repositoryConfigured && (
                             <div className="vq-actions">
-                                <Button tone="secondary" size="regular" onClick={() => onAnalyze(true)}>
+                                <Button
+                                    tone="secondary"
+                                    size="regular"
+                                    onClick={() => onAnalyze({ ...data, suggestedActions }, true)}
+                                >
                                     {tx("Analyze repository code with Agent")}
                                 </Button>
                             </div>
@@ -102,20 +109,21 @@ export function RepairContext({
             {(data?.runId || (data && canAskAgent) || editAction) && (
                 <div className="vq-actions vq-test-defect-detail-actions">
                     {data?.runId && (
-                        <Link
-                            className="vq-btn vq-btn-secondary"
-                            title={tx("View system logs")}
-                            to={`/reports?${new URLSearchParams({ workspaceId, runId: data.runId })}#system-logs`}
-                        >
-                            <span>{tx("View system logs")}</span>
-                        </Link>
+                        <Tooltip content={tx("View system logs")}>
+                            <Link
+                                className="vq-btn vq-btn-secondary"
+                                to={`/reports?${new URLSearchParams({ workspaceId, runId: data.runId })}#system-logs`}
+                            >
+                                <span>{tx("View system logs")}</span>
+                            </Link>
+                        </Tooltip>
                     )}
                     {data && canAskAgent && (
                         <Button
                             tone="secondary"
                             size="regular"
-                            title={tx("Analyze defect with Agent")}
-                            onClick={() => onAnalyze(false)}
+                            tooltip={tx("Analyze defect with Agent")}
+                            onClick={() => onAnalyze({ ...data, suggestedActions }, false)}
                         >
                             <span>{tx("Analyze defect with Agent")}</span>
                         </Button>
@@ -128,9 +136,9 @@ export function RepairContext({
 }
 
 function repositoryReference(repository: Repository) {
-    if (!repository) return "—";
+    if (!repository) return null;
     const address = URL.parse(repository.url);
-    if (address?.protocol !== "https:" || address.username || address.password) return "—";
+    if (address?.protocol !== "https:" || address.username || address.password) return null;
     return (
         <>
             <a href={address.href} target="_blank" rel="noopener noreferrer">

@@ -586,13 +586,22 @@ export class DesktopAgent {
                         finishedCaseCount: report.run.state === "FINISHED" ? report.statistics.caseCount : 0,
                     };
                 }
-                if (operation === "casesPage")
+                if (operation === "casesPage") {
+                    const { status, caseExecutionId, ...page } = query;
+                    if (status !== undefined && validateSchema("ReportCaseStatus", status).length)
+                        throw new Error("INVALID_FILTER");
+                    const caseId = caseExecutionId === undefined ? undefined : id(caseExecutionId);
                     return projectPage(
-                        report.cases,
-                        query,
+                        report.cases.filter(
+                            (row) =>
+                                (caseId === undefined || caseId === row.id) &&
+                                (status === undefined || status === (row.outcome ?? row.state)),
+                        ),
+                        page,
                         (row) => [row.id, row.caseVersionId, row.state, row.outcome],
                         (a, b) => a.id.localeCompare(b.id),
                     );
+                }
                 const attempt = id(message.attemptId);
                 if (!Object.hasOwn(operation === "reportDisplay" ? snapshot.displays : snapshot.artifacts, attempt))
                     throw new Error("ATTEMPT_NOT_FOUND");

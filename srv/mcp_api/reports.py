@@ -12,7 +12,11 @@ from srv.core.contracts import MAX_SAFE_INTEGER, _schema
 from srv.mcp_api.operations import JsonObject, OrmReadOperation
 from srv.execution.services.run_queries_orm import get_workspace_run, list_workspace_runs
 from srv.execution.services.runs import RUN_ORDERS, run_representation
-from srv.reports.services.run_diagnostics import DIAGNOSTIC_KINDS, diagnostics_page
+from srv.reports.services.run_diagnostics import (
+    DIAGNOSTIC_ITEM_KINDS,
+    DIAGNOSTIC_KINDS,
+    diagnostics_page,
+)
 from srv.config.settings import Settings
 from srv.mcp_api.queries import (
     IDENTIFIER,
@@ -239,7 +243,7 @@ def report_operations(settings: Settings) -> list[OrmReadOperation]:
             },
             required=("runId",),
             outputs={
-                "kind": {"enum": sorted(DIAGNOSTIC_KINDS)},
+                "kind": {"enum": sorted(DIAGNOSTIC_ITEM_KINDS)},
                 "code": {"type": "string", "maxLength": 100},
                 "occurrences": {**_COUNT, "minimum": 1},
                 "caseExecutionId": IDENTIFIER,

@@ -118,8 +118,8 @@ function PlanMatrixTable({ workspaceId, plan, signal }: { workspaceId: string; p
                                         <td>
                                             <code>{item.caseVersionId}</code>
                                         </td>
-                                        <td>{item.datasetVersionId ? <code>{item.datasetVersionId}</code> : "—"}</td>
-                                        <td>{item.rowKey ?? "—"}</td>
+                                        <td>{item.datasetVersionId && <code>{item.datasetVersionId}</code>}</td>
+                                        <td>{item.rowKey}</td>
                                         <td>{item.roleKey}</td>
                                         <td>{item.browser}</td>
                                         <td>

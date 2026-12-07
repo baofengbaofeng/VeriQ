@@ -1,5 +1,6 @@
 """Verify manual testing and defect retesting through production workspace HTTP."""
 
+from base64 import b64encode
 from datetime import date, timedelta
 from uuid import uuid4
 
@@ -7,12 +8,90 @@ from employee_fixture import client, login, new_member, setup, workspace
 from execution_fixture import plan_fixture
 
 from srv.execution.models import CaseExecutionRow
+from srv.operations.models import AuditRow
 from srv.persistence.django_orm import orm_alias
+from srv.quality.models import DefectAttachmentRow, TestDefectRow as DefectRow
 
 
 def _result(response):
     assert response.is_success, response.text
     return response.json()["data"]
+
+
+async def test_manual_test_multiselect_filters_apply_before_paging(site):
+    """Match any selected assignee and state inside the current workspace before counting."""
+    web, _ = site
+    assert (await setup(web)).is_success
+    assert (await login(web)).is_success
+    scope = await workspace(web)
+    other = await workspace(web, "other")
+    first_email = "first-assignee@example.com"
+    first = await new_member(web, scope, first_email, "EDITOR")
+    second = await new_member(web, scope, "second-assignee@example.com", "EDITOR")
+    path = f"/api/v1/workspaces/{scope}/manual-tests"
+
+    async def make_test(title, assignee=None):
+        assignment = {
+            "requestId": str(uuid4()),
+            "title": f"Filter proof {title}",
+            "steps": [{"instruction": "Observe the page", "expected": "The page is available"}],
+        }
+        if assignee:
+            assignment["assigneeId"] = assignee
+        return _result(await web.post(path, json=assignment))
+
+    await make_test("different assignee")
+    allowed_first = await make_test("first selected assignee", first)
+    allowed_second = await make_test("second selected assignee", second)
+    excluded = await make_test("excluded state", first)
+    async with client(web, first_email) as tester:
+        target = f"{path}/{excluded['id']}"
+        finished = _result(
+            await tester.put(
+                target + "/steps/1",
+                json={
+                    "revision": excluded["revision"],
+                    "outcome": "FAILED",
+                    "observation": "Unavailable",
+                },
+            )
+        )
+        _result(await tester.post(target + "/complete", json={"revision": finished["revision"]}))
+        target = f"{path}/{allowed_first['id']}"
+        started = _result(
+            await tester.put(
+                target + "/steps/1",
+                json={
+                    "revision": allowed_first["revision"],
+                    "outcome": "PASSED",
+                    "observation": "",
+                },
+            )
+        )
+        assert started["state"] == "IN_PROGRESS"
+
+    created_day = allowed_first["createdAt"][:10]
+    filters = {
+        "assigneeIds": f"{first.upper()},{second}",
+        "states": "PENDING,IN_PROGRESS",
+        "from": created_day,
+        "to": created_day,
+        "q": "filter proof",
+        "size": 1,
+    }
+    for number, expected in ((1, allowed_second["id"]), (2, allowed_first["id"])):
+        result = _result(await web.get(path, params={**filters, "page": number}))
+        assert result["total"] == result["totalPages"] == 2
+        assert [item["id"] for item in result["items"]] == [expected]
+    assert _result(await web.get(path.replace(scope, other), params=filters))["total"] == 0
+    for invalid in (
+        {"assigneeId": first},
+        {"state": "PENDING"},
+        {"assigneeIds": f"{first},bad"},
+        {"assigneeIds": ",".join([first] * 101)},
+        {"states": "PENDING,UNKNOWN"},
+    ):
+        assert (await web.get(path, params={**filters, **invalid})).status_code == 400
 
 
 async def test_manual_defect_retest_preserves_original_evidence(site):
@@ -41,6 +120,26 @@ async def test_manual_defect_retest_preserves_original_evidence(site):
     original_id = original["id"]
     target = f"{manual}/{original_id}"
     assert (_result(await web.post(manual, json=assignment)))["id"] == original_id
+    manual_date = original["createdAt"][:10]
+    manual_filters = {
+        "assigneeId": original["assigneeId"],
+        "state": "PENDING",
+        "from": manual_date,
+        "to": manual_date,
+        "size": 1,
+    }
+    assert _result(await web.get(manual, params=manual_filters))["total"] == 1
+    assert (
+        _result(await web.get(manual, params={**manual_filters, "state": "FAILED"}))["total"] == 0
+    )
+    assert (
+        _result(await web.get(manual, params={**manual_filters, "assigneeId": str(uuid4())}))[
+            "total"
+        ]
+        == 0
+    )
+    for condition in ({"state": "UNKNOWN"}, {"assigneeId": "invalid"}, {"from": "2026-02-30"}):
+        assert (await web.get(manual, params={**manual_filters, **condition})).status_code == 400
     invalid_scope = await web.get(f"/api/v1/workspaces/{other}/manual-tests/{original_id}")
     assert invalid_scope.status_code == 404
     assert (await web.post(target + "/complete", json={"revision": 1})).status_code == 422
@@ -220,6 +319,94 @@ async def test_manual_defect_retest_preserves_original_evidence(site):
     assert _result(await web.get(dashboard.replace(scope, other)))["manual"]["total"] == 0
     assert (await web.get(dashboard, params={"days": 12})).status_code == 400
     assert (await web.get(dashboard + "?days=7&days=30")).status_code == 400
+
+
+async def test_defect_attachment_limits_replay_and_scope(site):
+    """Store original bytes atomically and keep rejected direct submissions out of domain state and audit."""
+    web, db = site
+    assert (await setup(web)).is_success
+    assert (await login(web)).is_success
+    scope = await workspace(web)
+    other = await workspace(web, "independent")
+    root = f"/api/v1/workspaces/{scope}"
+    manual = _result(
+        await web.post(
+            root + "/manual-tests",
+            json={
+                "requestId": str(uuid4()),
+                "title": "Defect attachment source",
+                "steps": [{"instruction": "Observe evidence", "expected": "Record the result"}],
+            },
+        )
+    )
+    test_url = f"{root}/manual-tests/{manual['id']}"
+    step = _result(
+        await web.put(
+            test_url + "/steps/1",
+            json={
+                "revision": manual["revision"],
+                "outcome": "FAILED",
+                "observation": "Recorded evidence",
+            },
+        )
+    )
+    _result(await web.post(test_url + "/complete", json={"revision": step["revision"]}))
+    defect_url = root + "/test-defects"
+    attachment = {
+        "name": "observations.txt",
+        "dataBase64": b64encode(b"Recorded evidence").decode(),
+    }
+    intent = {
+        "requestId": str(uuid4()),
+        "title": "Defect with evidence",
+        "description": "Reproduced in manual verification",
+        "manualExecutionId": manual["id"],
+    }
+    alias = orm_alias(db.settings)
+    for invalid in (
+        [attachment] * 11,
+        [{**attachment, "name": "../observations.txt"}],
+        [{**attachment, "dataBase64": "!bad!!"}],
+        [{**attachment, "dataBase64": b64encode(b"a" * (10 * 1024 * 1024 + 1)).decode()}],
+    ):
+        response = await web.post(defect_url, json={**intent, "attachments": invalid})
+        assert response.status_code in {400, 422}, response.text[:512]
+    assert await DefectRow.objects.using(alias).filter(workspace_id=scope).acount() == 0
+    assert await DefectAttachmentRow.objects.using(alias).acount() == 0
+    assert await AuditRow.objects.using(alias).filter(action="test_defect.created").acount() == 0
+    request_body = {**intent, "attachments": [attachment]}
+    defect = _result(await web.post(defect_url, json=request_body))
+    assert _result(await web.post(defect_url, json=request_body)) == defect
+    response = await web.post(
+        defect_url, json={**intent, "attachments": [{**attachment, "name": "other.txt"}]}
+    )
+    assert response.status_code == 409
+    metadata = defect["attachments"][0]
+    assert metadata == {"id": metadata["id"], "name": attachment["name"], "sizeBytes": 17}
+    detail = f"{defect_url}/{defect['id']}"
+    assert _result(await web.get(detail))["attachments"] == [metadata]
+    assert "attachments" not in _result(await web.get(defect_url))["items"][0]
+    download = f"{detail}/attachments/{metadata['id']}"
+    result = await web.get(download)
+    assert result.content == b"Recorded evidence"
+    assert result.headers["cache-control"] == "private, no-store"
+    assert result.headers["content-disposition"] == 'attachment; filename="observations.txt"'
+    assert (await web.get(download.replace(scope, other))).status_code == 404
+    maximum = b"\x00\xff" * (5 * 1024 * 1024)
+    batch = [
+        {"name": "maximum.bin", "dataBase64": b64encode(maximum).decode()},
+        *[attachment for _ in range(9)],
+    ]
+    second = _result(
+        await web.post(defect_url, json={**intent, "requestId": str(uuid4()), "attachments": batch})
+    )
+    large = second["attachments"][0]
+    assert len(second["attachments"]) == 10 and large["sizeBytes"] == len(maximum)
+    assert (
+        await web.get(f"{defect_url}/{second['id']}/attachments/{large['id']}")
+    ).content == maximum
+    assert (await web.get(download.replace(defect["id"], second["id"]))).status_code == 404
+    assert await DefectAttachmentRow.objects.using(alias).acount() == 11
 
 
 async def test_automated_defect_execution_options_use_exact_published_case(site):

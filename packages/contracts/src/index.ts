@@ -13,6 +13,7 @@ import schema from "../schemas/platform-v1.schema.json" with { type: "json" };
 
 export type * from "./types.generated.js";
 export type { paths as PlatformPaths, components as PlatformComponents } from "./api.generated.js";
+export { attachmentBatchCount, attachmentBodyBytes, attachmentFileBytes } from "./attachment-limits.js";
 
 /**
  * Public interface ValidationIssue describes a contract validation issue: code is only SCHEMA_VIOLATION or

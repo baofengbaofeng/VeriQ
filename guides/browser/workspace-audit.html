@@ -18,20 +18,26 @@
             <dl>
                 <dt>Operation, Actor, Target, and Time</dt>
                 <dd>
-                    Read the action, recorded actor, affected record, and UTC time. Hover over a workspace, actor, or
-                    target with an identifier to see its UUID.
+                    Read the action, recorded actor, affected record, and time in your selected time zone. Hover over a
+                    workspace, actor, or target with an identifier to see its UUID.
                 </dd>
                 <dt>Source and Outcome</dt>
                 <dd>
                     Use the source to distinguish a recorded business operation from a browser-interface observation.
                     The outcome indicates success, failure, denial, or interruption.
                 </dd>
-                <dt>Filter and daily activity</dt>
+                <dt>Filters and audit activity</dt>
                 <dd>
-                    The workspace is fixed. Filter by actor, UTC dates, source, and outcome. The daily chart uses the
-                    same search and filters as the table across all result pages.
+                    The workspace is fixed. Select multiple actors, sources, and outcomes in <strong>Filter</strong>.
+                    Use the chart's <strong>All</strong>, <strong>12 months</strong>, <strong>30 days</strong>,
+                    <strong>7 days</strong>, or <strong>24 hours</strong> controls to change the chart and the table
+                    together. Choosing a period also fills the date range in the filter dialog.
                 </dd>
             </dl>
+            <p>
+                The count above the chart includes all matching pages. Clear dates immediately restores All in the chart
+                and returns the matching table to page one. Other filter edits take effect when you apply them.
+            </p>
             <h2>Find a plan change</h2>
             <ol>
                 <li>
@@ -40,7 +46,7 @@
                     field, enter an operation such as <code>execution_plan.updated</code>, or an actor or target ID.
                 </li>
                 <li>
-                    Choose <strong>Filter</strong>, select the operator if known, and set a UTC range such as
+                    Choose <strong>Filter</strong>, select the relevant actors, and set a date range such as
                     <code>2026-12-01</code> through <code>2026-12-04</code>. When both dates are set, the start date
                     must be earlier than the end date.
                 </li>
@@ -64,17 +70,21 @@
             <dl>
                 <dt>操作、操作人、目标与时间</dt>
                 <dd>
-                    用于核对操作、记录的身份、涉及的对象和 UTC
-                    时间。将指针停在带有标识符的工作区、操作人或目标上，可查看其 UUID。
+                    用于核对操作、记录的身份、涉及的对象和所选时区下的时间。<!--
+                    -->将指针停在带有标识符的工作区、操作人或目标上，可查看其 UUID。
                 </dd>
                 <dt>来源与结果</dt>
                 <dd>可根据来源区分已记录的业务操作和网页界面观察。结果包括成功、失败、已拒绝和已中止。</dd>
-                <dt>筛选与每日审计活动</dt>
+                <dt>筛选与审计活动</dt>
                 <dd>
-                    工作区固定。可筛选操作者、UTC
-                    日期、来源和结果。每日活动图与表格使用相同的搜索和筛选条件，翻页时统计口径保持一致。
+                    工作区固定。可在「筛选」中多选操作者、来源和结果。图表右上角可选「全部」「12 个月」「30 天」「7
+                    天」或「24 小时」。切换周期会同时更新图表、表格和筛选弹窗中的日期范围。
                 </dd>
             </dl>
+            <p>
+                图表左上角显示所有匹配页的记录总数。「清除日期」立即将图表切回「全部」，并显示匹配记录的第一页。<!--
+                -->其他筛选改动在点击「应用」后生效。
+            </p>
             <h2>计划变更查询示例</h2>
             <ol>
                 <li>
@@ -84,7 +94,7 @@
                     <code>execution_plan.updated</code>，也可输入操作人或目标的 ID。
                 </li>
                 <li>
-                    选择「筛选」，已知操作者时可选中该人员，并设置 UTC 日期范围，例如 <code>2026-12-01</code> 至
+                    选择「筛选」，选中相关操作者，并设置日期范围，例如 <code>2026-12-01</code> 至
                     <code>2026-12-04</code>。两个日期都填写时，开始日期必须早于结束日期。
                 </li>
                 <li>将「来源」设为「业务操作」，将「结果」设为「成功」。选择「应用」，核对匹配记录的操作和时间。</li>

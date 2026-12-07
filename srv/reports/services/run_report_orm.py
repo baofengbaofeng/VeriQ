@@ -6,7 +6,7 @@ gates.
 
 from typing import Any
 
-from django.db.models import CharField, Count, OuterRef, Q, QuerySet, Subquery
+from django.db.models import CharField, Count, Exists, OuterRef, Q, QuerySet, Subquery
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, Collate, Lower
 
@@ -29,6 +29,7 @@ from srv.reports.services.report import (
     offline_attempt_report_entry,
     online_attempt_report_entry,
 )
+from srv.reports.services.run_diagnostics import diagnostic_attempts, failure_attempts
 from srv.transport.pagination import Page
 from srv.workspaces.models import WorkspaceRow
 
@@ -393,15 +394,33 @@ class RunReport:
             },
         }
 
-    def case_page(self, page: Page, outcome: str | None) -> dict[str, Any]:
+    def case_page(
+        self,
+        page: Page,
+        outcome: str | None,
+        *,
+        case_execution_id: str | None = None,
+        failure_code: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
         """First check retention and size within the bounded run, then filter and page stably.
 
         The same match set computes the total and this page's details.
         """
         self.check_bounds()
         query = self.cases
+        if case_execution_id is not None:
+            query = query.filter(business_id=case_execution_id)
+        if failure_code is not None:
+            attempts, attempt_outcome, reference = diagnostic_attempts(self)
+            failures = failure_attempts(attempts, attempt_outcome).filter(code=failure_code)
+            query = query.filter(Exists(failures.filter(**{reference: OuterRef("business_id")})))
         if outcome is not None:
             query = query.filter(has_outcome=True, outcome_value=outcome)
+        if status is not None:
+            query = query.filter(
+                Q(has_outcome=True, outcome_value=status) | Q(has_outcome=False, state=status)
+            )
         if page.q:
             term = page.q.lower()
             query = query.alias(
@@ -424,7 +443,18 @@ class RunReport:
                 offset : offset + page.size
             ]
         )
-        return page.result(self.full(case_ids)["cases"], total)
+        items = self.full(case_ids)["cases"]
+        if failure_code is not None:
+            matching_ids = set(
+                failures.filter(**{f"{reference}__in": case_ids}).values_list(
+                    "business_id", flat=True
+                )
+            )
+            for item in items:
+                item["attempts"] = [
+                    attempt for attempt in item["attempts"] if attempt["id"] in matching_ids
+                ]
+        return page.result(items, total)
 
 
 def _check_loaded_retention(

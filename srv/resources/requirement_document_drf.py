@@ -8,6 +8,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from srv.accounts.auth.authorization import Permission
+from srv.core.upload_limits import attachment_body_bytes
 from srv.resources.services.requirement_case_links import (
     link_requirement_case,
     list_requirement_case_links,
@@ -42,7 +43,7 @@ class _RequirementCaseLink(RequestSerializer[Any]):
 class RequirementDocuments(NativeAPIView):
     """List revisions or import a new immutable document in the current workspace."""
 
-    body_limit = 3 * 1024 * 1024
+    body_limit = attachment_body_bytes(1)
 
     def get(self, request: Request, workspace_id: str) -> Response:
         """Search and page document summaries without returning the underlying content."""

@@ -561,6 +561,22 @@
             "type": "string",
             "enum": ["PASSED", "FAILED", "ERROR", "UNSTABLE", "CANCELLED", "INCOMPLETE", "SKIPPED"]
         },
+        "ReportCaseStatus": {
+            "type": "string",
+            "enum": [
+                "QUEUED",
+                "RUNNING",
+                "CANCEL_REQUESTED",
+                "FINISHED",
+                "PASSED",
+                "FAILED",
+                "ERROR",
+                "UNSTABLE",
+                "CANCELLED",
+                "INCOMPLETE",
+                "SKIPPED"
+            ]
+        },
         "AttemptOutcome": {
             "type": "string",
             "enum": ["PASSED", "FAILED", "ERROR", "CANCELLED", "INCOMPLETE", "SKIPPED"]
@@ -8249,6 +8265,30 @@
             "additionalProperties": false
         },
         "TestDefectState": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "READY_FOR_RETEST", "CLOSED"] },
+        "DefectAttachmentUpload": {
+            "type": "object",
+            "properties": {
+                "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+                "dataBase64": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 13981016,
+                    "description": "Standard Base64 for at most 10 MiB of original bytes."
+                }
+            },
+            "required": ["name", "dataBase64"],
+            "additionalProperties": false
+        },
+        "DefectAttachmentDTO": {
+            "type": "object",
+            "properties": {
+                "id": { "$ref": "#/$defs/Id" },
+                "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+                "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 10485760 }
+            },
+            "required": ["id", "name", "sizeBytes"],
+            "additionalProperties": false
+        },
         "TestDefectCreate": {
             "type": "object",
             "properties": {
@@ -8257,7 +8297,12 @@
                 "description": { "type": "string", "minLength": 1, "maxLength": 8000 },
                 "issueKey": { "type": "string", "maxLength": 100 },
                 "manualExecutionId": { "$ref": "#/$defs/Id" },
-                "caseExecutionId": { "$ref": "#/$defs/Id" }
+                "caseExecutionId": { "$ref": "#/$defs/Id" },
+                "attachments": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": { "$ref": "#/$defs/DefectAttachmentUpload" }
+                }
             },
             "required": ["requestId", "title", "description"],
             "oneOf": [
@@ -8306,7 +8351,12 @@
                 "caseExecutionId": { "$ref": "#/$defs/Id" },
                 "runId": { "$ref": "#/$defs/Id" },
                 "retestExecutionId": { "$ref": "#/$defs/Id" },
-                "retestCaseExecutionId": { "$ref": "#/$defs/Id" }
+                "retestCaseExecutionId": { "$ref": "#/$defs/Id" },
+                "attachments": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": { "$ref": "#/$defs/DefectAttachmentDTO" }
+                }
             },
             "required": ["id", "title", "description", "issueKey", "state", "revision", "createdAt"],
             "additionalProperties": false
@@ -9041,8 +9091,17 @@
         "SystemLogPageDTO": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["items", "total", "page", "size", "totalPages"],
+            "required": ["items", "total", "page", "size", "totalPages", "sourceConfigured"],
             "properties": {
+                "sourceConfigured": {
+                    "type": "boolean",
+                    "description": "The workspace has an enabled log connection or a selected installation-approved legacy log source."
+                },
+                "availableLevels": {
+                    "type": "array",
+                    "description": "Distinct levels in the authorized run's retained logs before search or level filtering.",
+                    "items": { "type": "string", "minLength": 1, "maxLength": 16 }
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -9211,6 +9270,14 @@
             "additionalProperties": false,
             "required": ["days", "startDay", "asOf", "runs", "manual", "defects", "requirements", "trend"],
             "properties": {
+                "period": {
+                    "type": "string",
+                    "enum": ["ALL", "12M", "30D", "7D", "24H"]
+                },
+                "startAt": {
+                    "type": "string",
+                    "format": "date-time"
+                },
                 "days": {
                     "type": "integer",
                     "enum": [7, 30, 90],
@@ -9347,6 +9414,40 @@
                             }
                         }
                     }
+                },
+                "periodTrend": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["day", "at", "runs", "passed", "failed", "unstable"],
+                        "properties": {
+                            "at": {
+                                "type": "string",
+                                "format": "date-time"
+                            },
+                            "day": {
+                                "type": "string",
+                                "format": "date"
+                            },
+                            "runs": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "passed": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "failed": {
+                                "type": "integer",
+                                "minimum": 0
+                            },
+                            "unstable": {
+                                "type": "integer",
+                                "minimum": 0
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -9390,7 +9491,7 @@
                                 "application/x-xmind"
                             ]
                         },
-                        "dataBase64": { "type": "string", "minLength": 4, "maxLength": 2796204 }
+                        "dataBase64": { "type": "string", "minLength": 4, "maxLength": 13981016 }
                     },
                     "required": ["name", "mediaType", "dataBase64"],
                     "additionalProperties": false
@@ -9458,8 +9559,8 @@
                 "dataBase64": {
                     "type": "string",
                     "minLength": 4,
-                    "maxLength": 2796204,
-                    "description": "Standard Base64 file bytes. Attachments total at most 2 MiB decoded per turn."
+                    "maxLength": 13981016,
+                    "description": "Standard Base64 file bytes. Each attachment is at most 10 MiB decoded."
                 }
             },
             "required": ["name", "mediaType", "dataBase64"],
@@ -9471,6 +9572,16 @@
                 "name": { "type": "string", "minLength": 1, "maxLength": 180 },
                 "mediaType": { "$ref": "#/$defs/AgentAttachmentMediaType" },
                 "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 2097152 }
+            },
+            "required": ["name", "mediaType", "sizeBytes"],
+            "additionalProperties": false
+        },
+        "AgentAttachmentDetailsDTO": {
+            "type": "object",
+            "properties": {
+                "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+                "mediaType": { "$ref": "#/$defs/AgentAttachmentMediaType" },
+                "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 10485760 }
             },
             "required": ["name", "mediaType", "sizeBytes"],
             "additionalProperties": false
@@ -9891,7 +10002,7 @@
                 "attachments": {
                     "type": "array",
                     "minItems": 1,
-                    "maxItems": 3,
+                    "maxItems": 10,
                     "items": {
                         "$ref": "#/$defs/AgentAttachmentUpload"
                     }
@@ -10418,6 +10529,20 @@
                     "items": {
                         "$ref": "#/$defs/AgentAttachmentDTO"
                     }
+                },
+                "attachmentDetails": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "description": "All attachment metadata when the legacy attachment list omits any entry.",
+                    "items": {
+                        "$ref": "#/$defs/AgentAttachmentDetailsDTO"
+                    }
+                },
+                "attachmentOnly": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "The text is a display label for a turn submitted with files and no message."
                 },
                 "status": {
                     "type": "string",

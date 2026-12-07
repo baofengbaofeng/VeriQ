@@ -110,7 +110,7 @@ function ExampleTable({
                                                 </IconLink>
                                                 <IconButton
                                                     aria-label={t("details")}
-                                                    title={t("details")}
+                                                    tooltip={t("details")}
                                                     onClick={() => onOpen(row)}
                                                 >
                                                     <svg aria-hidden="true" width="16" height="16">
@@ -180,7 +180,6 @@ export function SearchableTableExample() {
     const [status, setStatus] = useState<Status>("");
     const query = useCollectionPage({
         queryKey: ["component-preview", status],
-        initial: { page: 1, pageSize: 5, search: "" },
         queryFn: ({ pageParam, signal }) => readExamples(pageParam, signal, status),
         refetchOnWindowFocus: false,
     });

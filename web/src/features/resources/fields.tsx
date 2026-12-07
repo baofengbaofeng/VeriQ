@@ -347,7 +347,7 @@ function ResourceRowAction({
             tone={icon === "remove" ? "danger" : "secondary"}
             disabled={disabled}
             aria-label={label}
-            title={label}
+            tooltip={label}
             onClick={onClick}
         >
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none">

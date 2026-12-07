@@ -1,9 +1,10 @@
+import { PageLoading } from "../../components/PageLoading";
 /**
  * The personal inbox list keeps server-side pagination, and details and the list each verify current authorization;
  * switching filters preserves the account menu's unified unread count and read watermark.
  */
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../transport/api";
@@ -26,7 +27,6 @@ const identifier = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  */
 function NotificationDetail({ id }: { id: string }) {
     const { owner, signal, opensDetail, liveUpdates, error, accessGeneration } = useInbox();
-    const title = useRef<HTMLHeadingElement>(null);
     const details = useQuery({
         queryKey: [...inboxKey(owner), "detail", id, accessGeneration],
         queryFn: ({ signal: request }) =>
@@ -43,16 +43,11 @@ function NotificationDetail({ id }: { id: string }) {
     });
     const unavailable = !identifier.test(id) || details.isError || (!signal && error);
     const authorized = !!signal && !signal.aborted && details.isSuccess && details.isFetchedAfterMount;
-    useEffect(() => {
-        if (authorized) title.current?.focus();
-    }, [authorized]);
     return (
         <section className="vq-notification-detail" aria-label={tx("Notification details")}>
-            <h2 ref={title} tabIndex={-1}>
-                {tx("Notification details")}
-            </h2>
+            <h2>{tx("Notification details")}</h2>
             {unavailable && <p role="alert">{tx("This notification or its target is no longer available.")}</p>}
-            {!unavailable && !authorized && <p role="status">{tx("Loading VeriQ…")}</p>}
+            <PageLoading pending={!unavailable && !authorized} initialOnly />
             {authorized && (
                 <>
                     <NoticeTime stamp={details.data.occurredAt} />
@@ -71,10 +66,10 @@ function NotificationDetail({ id }: { id: string }) {
  */
 export function NotificationsPage() {
     useAppLocale();
-    const { owner, signal, openItem, itemHref, busy, liveUpdates, error, retry, accessGeneration } = useInbox();
+    const { owner, signal, liveUpdates, error, retry, accessGeneration } = useInbox();
     const [params] = useSearchParams();
     const [filter, setFilter] = useState("all");
-    const [pageSize, setPageSize] = useState(25);
+    const [pageSize, setPageSize] = useState(10);
     const [selectedPage, setSelectedPage] = useState(1);
     const [search, setSearch] = useState("");
     const list = useQuery({
@@ -106,6 +101,7 @@ export function NotificationsPage() {
 
     return (
         <Panel title="Notifications" hideTitle>
+            <PageLoading pending={!current && !unavailable} initialOnly />
             {id && <NotificationDetail key={id} id={id} />}
             <DataTable
                 label={label}
@@ -176,26 +172,7 @@ export function NotificationsPage() {
                         <tbody>
                             {rows.map((row) => (
                                 <tr key={row.id}>
-                                    <td>
-                                        <Link
-                                            to={itemHref(row)}
-                                            className="vq-notification-row-title"
-                                            aria-disabled={busy || undefined}
-                                            onClick={(event) => {
-                                                if (busy) {
-                                                    event.preventDefault();
-                                                    return;
-                                                }
-                                                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-                                                    return;
-                                                }
-                                                event.preventDefault();
-                                                void openItem(row);
-                                            }}
-                                        >
-                                            {noticeTitle(row)}
-                                        </Link>
-                                    </td>
+                                    <td>{noticeTitle(row)}</td>
                                     <td>
                                         <NoticeSummary row={row} inline />
                                     </td>

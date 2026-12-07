@@ -157,8 +157,8 @@ void appI18n.changeLanguage("en").then(()=>root.render(scope(<Editing/>)));
         await preview.getByRole("columnheader", { name: "text (string)", exact: true }).waitFor();
         const section = page.locator(".vq-data-table").filter({ has: preview });
         await section.getByRole("button", { name: "3", exact: true }).click();
-        await preview.getByRole("cell", { name: "row_50", exact: true }).waitFor();
-        await preview.getByRole("cell", { name: "value 50", exact: true }).waitFor();
+        await preview.getByRole("cell", { name: "row_20", exact: true }).waitFor();
+        await preview.getByRole("cell", { name: "value 20", exact: true }).waitFor();
         await section.getByRole("combobox", { name: "Search row keys", exact: true }).fill("row_60");
         await preview.getByRole("cell", { name: "row_60", exact: true }).waitFor();
         const queries = await page.evaluate(
@@ -169,7 +169,7 @@ void appI18n.changeLanguage("en").then(()=>root.render(scope(<Editing/>)));
                     }
                 ).queries,
         );
-        assert.ok(queries.some((q) => q.page === 3 && q.size === 25));
+        assert.ok(queries.some((q) => q.page === 3 && q.size === 10));
         assert.ok(queries.some((q) => q.page === 1 && q.q === "row_60"));
         await page.evaluate(() => (window as unknown as { showTree(): void }).showTree());
         await page.getByRole("combobox", { name: "Parent node", exact: true }).first().click();

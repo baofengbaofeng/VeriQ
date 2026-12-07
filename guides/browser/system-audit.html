@@ -23,15 +23,21 @@
                 </dd>
                 <dt>Operation, Source, Outcome, and Time</dt>
                 <dd>
-                    Check what was recorded, the reporting channel, the outcome, and the UTC timestamp. A
-                    browser-interface observation and a business operation have different sources.
+                    Check what was recorded, the reporting channel, the outcome, and the timestamp in your selected time
+                    zone. A browser-interface observation and a business operation have different sources.
                 </dd>
-                <dt>Filter and daily activity</dt>
+                <dt>Filters and audit activity</dt>
                 <dd>
-                    Combine workspace, actor, UTC dates, source, and outcome. Available workspaces and actors follow
-                    audit visibility. The daily chart aggregates the same filtered records across all pages.
+                    Combine a workspace and date range with one or more actors, sources, and outcomes. Available
+                    workspaces and actors follow audit visibility. The chart has five periods from
+                    <strong>All</strong> to <strong>24 hours</strong>. Its selected period also updates the list and
+                    filter dialog dates.
                 </dd>
             </dl>
+            <p>
+                The count above the chart includes all matching pages. Clear dates immediately restores All in the chart
+                and returns the matching table to page one. Other filter edits take effect when you apply them.
+            </p>
             <h2>Investigate an account operation</h2>
             <ol>
                 <li>
@@ -40,7 +46,7 @@
                     reset request.
                 </li>
                 <li>
-                    Choose <strong>Filter</strong> and set a UTC range such as <code>2026-12-01</code> to
+                    Choose <strong>Filter</strong> and set a date range such as <code>2026-12-01</code> to
                     <code>2026-12-04</code>. Leave the workspace at <strong>All</strong> for an installation-level
                     operation, or select <code>Checkout QA</code> for a review specific to that workspace.
                 </li>
@@ -63,13 +69,21 @@
                 <dt>工作区、操作人与目标</dt>
                 <dd>表格显示已记录的工作区、操作人和目标。将指针停在有 UUID 的名称上，可取得标识符用于关联记录。</dd>
                 <dt>操作、来源、结果与时间</dt>
-                <dd>核对记录的操作、事件来源、处理结果和 UTC 时间。网页界面观察和业务操作通过不同的来源标识。</dd>
-                <dt>筛选与每日审计活动</dt>
                 <dd>
-                    可组合工作区、操作者、UTC
-                    日期、来源和结果。可选工作区和操作者取决于审计可见范围。每日活动图汇总所有分页中的匹配记录。
+                    核对记录的操作、事件来源、处理结果和所选时区下的时间。网页界面观察和业务操作通过不同的来源标识。
+                </dd>
+                <dt>筛选与审计活动</dt>
+                <dd>
+                    可组合工作区、日期以及多位操作者、多种来源和结果。<!--
+                    -->可选工作区和操作者取决于审计可见范围。<!--
+                    -->图表提供「全部」「12 个月」「30 天」「7 天」和「24
+                    小时」，选中后同步更新表格和筛选弹窗中的日期范围。
                 </dd>
             </dl>
+            <p>
+                图表左上角显示所有匹配页的记录总数。「清除日期」立即将图表切回「全部」，并显示匹配记录的第一页。<!--
+                -->其他筛选改动在点击「应用」后生效。
+            </p>
             <h2>账号操作调查示例</h2>
             <ol>
                 <li>
@@ -77,7 +91,7 @@
                     <code>reset.requested</code> 查找密码重置请求。
                 </li>
                 <li>
-                    选择「筛选」，设置 UTC 日期范围，例如 <code>2026-12-01</code> 至
+                    选择「筛选」，设置日期范围，例如 <code>2026-12-01</code> 至
                     <code>2026-12-04</code>。调查安装级操作时可保留工作区「全部」，只检查某个工作区时可选择
                     <code>Checkout QA</code>。
                 </li>

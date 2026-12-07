@@ -6,33 +6,12 @@
  */
 
 @import "@veriq/ui/typography.css";
+@import "./fonts/outfit.css";
 @import "../components/control-size.css";
 @import "../components/button.css";
 @import "../components/sheet.css";
 @import "../components/dialog.css";
 @import "../components/table-view.css";
-
-@font-face {
-    font-family: "Outfit";
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-    src: url("./fonts/outfit-latin.woff2") format("woff2");
-    unicode-range:
-        U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
-        U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-    font-family: "Outfit";
-    font-style: normal;
-    font-weight: 100 900;
-    font-display: swap;
-    src: url("./fonts/outfit-latin-ext.woff2") format("woff2");
-    unicode-range:
-        U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
-        U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
 
 :root {
     color: #193038;
@@ -397,22 +376,28 @@ a {
 }
 
 /*
- * * The tooltip uses a dark background with white text, and the arrow follows the panel background.
- * A width limit constrains the line length of long tips, and the overlay level can cover the right
- * drawer.
+ * TailAdmin Default Tooltip colors and shape, with wrapping for localized text and identifiers.
  */
 .vq-tooltip {
-    background: #193038;
+    --vq-tooltip-surface: #101828;
+    background: var(--vq-tooltip-surface);
     color: #ffffff;
-    border-radius: 6px;
-    padding: 8px 10px;
-    line-height: 1.45;
-    max-width: 280px;
+    border-radius: 8px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    max-width: min(320px, calc(100vw - 24px));
+    overflow-wrap: anywhere;
+    box-shadow: 0 4px 12px rgb(16 24 40 / 14%);
     z-index: 3000;
+}
+[data-theme="dark"] .vq-tooltip {
+    --vq-tooltip-surface: #1d2939;
 }
 
 .vq-tooltip-arrow {
-    fill: #193038;
+    fill: var(--vq-tooltip-surface);
 }
 
 /*

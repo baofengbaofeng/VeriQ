@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, extname, join, sep } from "node:path";
 import { traceViewerPreferencesScript } from "@veriq/ui/trace-viewer";
 import type { Plugin } from "vite";
+import { traceViewerTypography } from "./trace-viewer-typography";
 
 const directory = "trace-viewer";
 const entryPolicy = [
@@ -104,8 +105,10 @@ function reportViewerFiles() {
             "return r.set(`Content-Disposition`",
     );
     files.set("sw.bundle.js", worker);
-    const typography = readFileSync(createRequire(import.meta.url).resolve("@veriq/ui/typography.css"), "utf8");
-    files.set("veriq-preferences.js", traceViewerPreferencesScript({ language: "en", theme: "light" }, typography));
+    files.set(
+        "veriq-preferences.js",
+        traceViewerPreferencesScript({ language: "en", theme: "light" }, traceViewerTypography()),
+    );
     return files;
 }
 

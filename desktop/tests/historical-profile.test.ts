@@ -72,6 +72,13 @@ test("local report IPC scopes every collection, count and event continuation to 
     assert.equal(header.finishedCaseCount, 1);
     const cases = await call("casesPage", { runId, query: { q: result.attempts[0]!.caseVersionId } });
     assert.equal(cases.items[0].attempts[0].lastSequence, 10002);
+    const selected = await call("casesPage", {
+        runId,
+        query: { status: "PASSED", caseExecutionId: cases.items[0].id },
+    });
+    assert.deepEqual(selected.items, cases.items);
+    assert.equal((await call("casesPage", { runId, query: { status: "FAILED" } })).total, 0);
+    await assert.rejects(call("casesPage", { runId, query: { status: "INVALID" } }), /INVALID_FILTER/);
     const events = await call("reportEvents", { runId, attemptId, afterSequence: 10001 });
     assert.deepEqual(
         events.items.map((row: { sequence: number }) => row.sequence),

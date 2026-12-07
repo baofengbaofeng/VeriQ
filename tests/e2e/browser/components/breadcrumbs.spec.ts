@@ -40,7 +40,7 @@ test("the profile breadcrumb remains visible without a second heading row", asyn
     await expect(page).toHaveURL("/account");
     const breadcrumb = await expectBreadcrumb(page, "Profile");
     const heading = page.getByRole("heading", { name: "Profile", exact: true, level: 1 });
-    await expect(heading).toBeFocused();
+    await expect(heading).not.toBeFocused();
     await expect(heading).toHaveCSS("clip", "rect(0px, 0px, 0px, 0px)");
     const profile = page.locator(".vq-profile");
     await expect(profile).toBeVisible();

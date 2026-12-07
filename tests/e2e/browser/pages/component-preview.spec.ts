@@ -12,9 +12,9 @@ test("the component index uses nested keyboard tabs and stable numbered links", 
     await page.goto("/component-preview");
     const nav = page.getByRole("navigation", { name: "Preview sections" });
     const links = nav.getByRole("link");
-    await expect(links).toHaveCount(7);
+    await expect(links).toHaveCount(8);
     const symbols = await links.locator("use").evaluateAll((icons) => icons.map((icon) => icon.getAttribute("href")));
-    expect(new Set(symbols).size).toBe(7);
+    expect(new Set(symbols).size).toBe(8);
     const header = page.getByRole("banner");
     await expect(header.getByRole("button", { name: "English", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(header.getByRole("button", { name: "中文", exact: true })).toHaveAttribute("aria-pressed", "false");
@@ -57,8 +57,52 @@ test("the component index uses nested keyboard tabs and stable numbered links", 
     await expect(page.getByRole("tab", { name: "详情表格", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
+test("Analytics chart uses the demo period track and selected surface in both themes", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C019");
+    const chart = page.getByRole("region", { name: "Activity trend" });
+    await expect(chart.getByRole("heading")).toHaveCount(0);
+    await expect(chart.locator(".vq-analytics-plot")).toHaveCSS("height", "250px");
+    const periods = chart.getByRole("group", { name: "Statistics period" });
+    const week = periods.getByRole("button", { name: "7 days", exact: true });
+    await week.click();
+    await expect(week).toHaveAttribute("aria-pressed", "true");
+    await expect(week).toHaveCSS("height", "32px");
+    await expect(week).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(periods).toHaveCSS("background-color", "rgb(242, 244, 247)");
+    await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+    await expect(week).toHaveCSS("background-color", "rgb(29, 41, 57)");
+    await expect(periods).toHaveCSS("background-color", "rgb(16, 24, 40)");
+    await expect(chart.locator(".recharts-area-curve")).toBeVisible();
+});
+
+test("page loading has a themed preview with reduced motion support", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/component-preview#VQ-C020");
+    const card = page.locator('[id="VQ-C020"] .vq-page-loading');
+    await expect(card).toHaveCSS("border-radius", "16px");
+    await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(card.locator(".vq-page-loading-spinner")).toHaveCSS("animation-name", "none");
+    await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+    await expect(card).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await expect(card).toHaveText("正在加载");
+});
+
+test("operation spinner is centered and honors reduced motion", async ({ page }) => {
+    await page.goto("/component-preview#VQ-C021");
+    const spinner = page.locator('[id="VQ-C021"]').getByRole("status", { name: "Operation in progress" });
+    const arc = spinner.locator("svg");
+    await expect(arc).toHaveCSS("animation-name", "vq-spin");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(arc).toHaveCSS("animation-name", "none");
+    const container = (await spinner.boundingBox())!;
+    const glyph = (await arc.boundingBox())!;
+    expect(glyph.x + glyph.width / 2).toBeCloseTo(container.x + container.width / 2, 0);
+    expect(glyph.y + glyph.height / 2).toBeCloseTo(container.y + container.height / 2, 0);
+});
+
 test("every preview example has its own direct numbered link", async ({ page }) => {
-    const numbers = Array.from({ length: 18 }, (_, index) => `VQ-C${String(index + 1).padStart(3, "0")}`);
+    const numbers = Array.from({ length: 21 }, (_, index) => `VQ-C${String(index + 1).padStart(3, "0")}`);
     for (const number of numbers) {
         await page.goto(`/component-preview#${number}`);
         const link = page.getByRole("link", { name: number, exact: true });
@@ -67,8 +111,10 @@ test("every preview example has its own direct numbered link", async ({ page }) 
     }
     await expect(page.locator(".vq-preview-component-id")).toHaveCount(numbers.length);
     await page.goBack();
-    await expect(page.getByRole("link", { name: "VQ-C017", exact: true })).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Source editor", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "VQ-C020", exact: true })).toBeVisible();
+    await page.goto("/component-preview#VQ-C018");
+    await expect(page.getByRole("link", { name: "VQ-C018", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Compare changes", exact: true })).toHaveAttribute(
         "aria-selected",
         "true",
     );
@@ -180,7 +226,7 @@ test("the standalone preview switches language and theme at the supported minimu
     const sidebar = page.getByRole("complementary");
     const nav = sidebar.getByRole("navigation", { name: "Preview sections" });
     const header = page.getByRole("banner");
-    await expect(nav.getByRole("link")).toHaveCount(7);
+    await expect(nav.getByRole("link")).toHaveCount(8);
     await expect(header.getByRole("button", { name: "Dark mode", exact: true })).toBeVisible();
     await expect(header.getByRole("button", { name: "English", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1920, height: 900 });
@@ -259,9 +305,11 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await feedback.click();
     const waiting = page.getByRole("dialog", { name: "Operation in progress" });
     await expect(waiting).toBeVisible();
+    await expect(waiting).toBeFocused();
     await expect(waiting.locator("h2")).toBeHidden();
     const success = page.getByRole("dialog", { name: "Operation succeeded" });
     await expect(success).toBeVisible();
+    await expect(success).toBeFocused();
     await expect(success.locator("h2")).toBeHidden();
     await expect(success.locator(".vq-operation-message")).toHaveText("The example operation is complete");
     await expectDescriptionAlignment(success);
@@ -279,6 +327,7 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await page.getByRole("tab", { name: "Confirmation", exact: true }).click();
     await page.getByRole("button", { name: "Remove example", exact: true }).click();
     const confirmation = page.getByRole("dialog", { name: "Remove example", exact: true });
+    await expect(confirmation).toBeFocused();
     await expectDescriptionAlignment(confirmation);
     await confirmation.getByRole("button", { name: "Confirm", exact: true }).click();
     await expect(page.getByText("Example removed", { exact: true })).toBeVisible();
@@ -310,6 +359,7 @@ test("preview dialogs and the drawer exercise the shared interactions", async ({
     await opener.click();
     const drawer = page.getByRole("dialog", { name: "Drawer preview", exact: true });
     await expect(drawer).toHaveCSS("width", "375px");
+    await expect(drawer).toBeFocused();
     const draft = drawer.getByRole("textbox", { name: "Draft note" });
     expect((await draft.boundingBox())?.height).toBeGreaterThan(36);
     await expect(draft).toHaveCSS("resize", "vertical");
@@ -408,6 +458,8 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     await expect(numberHeading).toHaveText("#");
     await expect(numberHeading).toHaveCSS("text-align", "center");
     await expect(rowNumber).toHaveCSS("text-align", "center");
+    await expect(firstRow.getByRole("cell").nth(2)).toHaveCSS("vertical-align", "middle");
+    await expect(firstRow.getByRole("cell").nth(2)).toHaveCSS("white-space", "nowrap");
     await expect(table.getByRole("columnheader", { name: "Actions" })).toHaveText("");
     await expect(firstRow.locator(".vq-table-row-actions")).toHaveCSS("justify-content", /^(?:flex|flow)-end$/u);
     await expect(area.getByRole("spinbutton")).toHaveCount(0);
@@ -419,6 +471,15 @@ test("the preview table pages, searches, filters and exports server-backed sampl
         "background-color",
         "rgba(0, 0, 0, 0)",
     );
+    const firstPage = area.getByRole("button", { name: "First page", exact: true });
+    const lastPage = area.getByRole("button", { name: "Last page", exact: true });
+    await expect(table.locator("tbody tr")).toHaveCount(10);
+    await expect(firstPage).toBeDisabled();
+    await lastPage.click();
+    await expect(lastPage).toBeDisabled();
+    await expect(table.getByText("DEMO-36", { exact: true })).toBeVisible();
+    await firstPage.click();
+    await expect(table.getByText("DEMO-01", { exact: true })).toBeVisible();
     const xPositions = () =>
         firstRow.getByRole("cell").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().x));
     const before = await xPositions();
@@ -431,7 +492,7 @@ test("the preview table pages, searches, filters and exports server-backed sampl
     expect(after[1]).toBeCloseTo(before[1], 0);
     expect(after.at(-1)).toBeCloseTo(before.at(-1)!, 0);
     await area.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(table.getByText("DEMO-06", { exact: true })).toBeVisible();
+    await expect(table.getByText("DEMO-11", { exact: true })).toBeVisible();
     await expect(rowNumber).toHaveText("1");
     const response = page.waitForResponse((item) => {
         const url = new URL(item.url());

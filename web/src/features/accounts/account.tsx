@@ -1,3 +1,6 @@
+import { PageLoading } from "../../components/PageLoading";
+import { Tooltip } from "../../components/Tooltip";
+import { useDisplayTimeZone } from "../../i18n/display-time-zone";
 import { TableActionCell, TableActionHeader } from "../../components/TableActions";
 import { ActionDialog } from "../../components/ActionDialog";
 import { useCollectionPage } from "../../components/collection-page";
@@ -22,7 +25,6 @@ import "./account-management.css";
 
 type AccountSession = AccountSessions["items"][number];
 const noSessions: AccountSessions["items"] = [];
-const unknownSessionValue = "—";
 const sessionRevokeClass = "vq-icon-button vq-danger vq-account-session-revoke";
 const browserNames: Record<NonNullable<AccountSession["browser"]>, string> = {
     CHROME: "Chrome",
@@ -45,8 +47,7 @@ const systemNames: Record<NonNullable<AccountSession["operatingSystem"]>, string
 };
 
 /**
- * The device name and optional numeric versions come from the server; parts missing on older sessions keep a
- * placeholder, and search and download share the same display values.
+ * The device name and optional numeric versions come from the server. The table and download use the same available parts.
  */
 function sessionDevice(session: AccountSession) {
     const browser =
@@ -56,9 +57,7 @@ function sessionDevice(session: AccountSession) {
         session.operatingSystem &&
         tx(systemNames[session.operatingSystem]) +
             (session.operatingSystemVersion ? ` ${session.operatingSystemVersion}` : "");
-    return browser || system
-        ? `${browser || unknownSessionValue} / ${system || unknownSessionValue}`
-        : unknownSessionValue;
+    return [browser, system].filter(Boolean).join(" / ");
 }
 
 const sessionLabel = (session: AccountSession) => tx(session.current ? "This session" : "Other session");
@@ -68,6 +67,7 @@ const sessionLabel = (session: AccountSession) => tx(session.current ? "This ses
  * only changing the password or revoking all sessions re-probes the current authenticated identity.
  */
 export function Account() {
+    const timeZone = useDisplayTimeZone();
     const { language } = useAppLocale();
     const { user, refresh } = useContext(Auth),
         a = useAction();
@@ -78,15 +78,14 @@ export function Account() {
     const formatTime = useMemo(
         () =>
             new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", {
-                timeZone: "Asia/Shanghai",
+                timeZone,
                 dateStyle: "short",
                 timeStyle: "medium",
             }),
-        [language],
+        [language, timeZone],
     );
-    const timeText = (value?: string) => (value ? formatTime.format(new Date(value)) : unknownSessionValue);
-    const sessionTime = (value?: string) =>
-        value ? <time dateTime={value}>{timeText(value)}</time> : unknownSessionValue;
+    const timeText = (value?: string) => (value ? formatTime.format(new Date(value)) : undefined);
+    const sessionTime = (value?: string) => (value ? <time dateTime={value}>{timeText(value)}</time> : null);
     const collection = useCollectionPage({
         queryKey: ["account-sessions", userId],
         enabled: !!userId,
@@ -145,6 +144,7 @@ export function Account() {
     if (!user) return <Navigate to="/login" />;
     return (
         <section className="vq-account">
+            <PageLoading pending={collection.isPending} initialOnly />
             <h1 className="vq-visually-hidden" tabIndex={-1}>
                 {tx("Profile")}
             </h1>
@@ -302,29 +302,30 @@ export function Account() {
                                                 <td>{sessionTime(session.expiresAt)}</td>
                                                 <TableActionCell className="vq-account-session-action">
                                                     {session.current ? (
-                                                        <button
-                                                            type="button"
-                                                            className="vq-icon-button vq-account-session-current"
-                                                            disabled
-                                                            aria-label={tx("This session")}
-                                                            title={tx("This session")}
-                                                        >
-                                                            <svg
-                                                                aria-hidden="true"
-                                                                width="16"
-                                                                height="16"
-                                                                viewBox="0 0 24 24"
-                                                                fill="none"
+                                                        <Tooltip content={tx("This session")}>
+                                                            <button
+                                                                type="button"
+                                                                className="vq-icon-button vq-account-session-current"
+                                                                disabled
+                                                                aria-label={tx("This session")}
                                                             >
-                                                                <path
-                                                                    d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2"
-                                                                    stroke="currentColor"
-                                                                    strokeWidth="1.5"
-                                                                    strokeLinecap="round"
-                                                                    strokeLinejoin="round"
-                                                                />
-                                                            </svg>
-                                                        </button>
+                                                                <svg
+                                                                    aria-hidden="true"
+                                                                    width="16"
+                                                                    height="16"
+                                                                    viewBox="0 0 24 24"
+                                                                    fill="none"
+                                                                >
+                                                                    <path
+                                                                        d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4m-4 4v2"
+                                                                        stroke="currentColor"
+                                                                        strokeWidth="1.5"
+                                                                        strokeLinecap="round"
+                                                                        strokeLinejoin="round"
+                                                                    />
+                                                                </svg>
+                                                            </button>
+                                                        </Tooltip>
                                                     ) : (
                                                         <ConfirmDialog
                                                             title="Revoke session"

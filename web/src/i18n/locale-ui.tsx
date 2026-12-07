@@ -1,10 +1,7 @@
 /**
- * The app locale and keyboard navigation components render real React controls directly and preserve native interaction
- * semantics, and the language preference updates through a shared instance; route focus changes only with the page path
- * and must not steal the user's current cursor because of field editing, report refresh, or language switching.
+ * The app locale and keyboard navigation components preserve native interaction semantics.
  */
-import { useLayoutEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
-import { useLocation } from "react-router-dom";
+import { useId, type ComponentProps, type ReactNode } from "react";
 import { I18nextProvider } from "react-i18next";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { ConfirmDialog as SharedConfirmDialog } from "@veriq/ui";
@@ -106,30 +103,9 @@ export function LanguageDropdown() {
     );
 }
 
-/**
- * Path navigation focuses the heading when the layout commits; when an employee has already started operating a menu
- * entry or expanded a selector, the newer focus intent is preserved.
- * Query parameters and language changes do not reset focus, and the first open does not steal input focus already
- * owned by the browser or autofill.
- */
+/** Let the employee explicitly skip navigation and enter the main content. */
 export function AccessibilityNavigation() {
     useAppLocale();
-    const { pathname } = useLocation();
-    const previous = useRef(pathname);
-    useLayoutEffect(() => {
-        if (previous.current === pathname) return;
-        previous.current = pathname;
-        const active = document.activeElement;
-        if (
-            active instanceof Element &&
-            (active.closest('[role="menu"][data-state="open"]') ||
-                active.matches('[aria-haspopup="menu"], [role="combobox"][aria-expanded="true"]'))
-        )
-            return;
-        const main = document.getElementById("main-content");
-        const heading = main?.querySelector<HTMLElement>("h1[tabindex='-1']");
-        (heading ?? main)?.focus({ preventScroll: true });
-    }, [pathname]);
     return (
         <a href="#main-content" className="veriq-skip-link">
             {tx("Skip to main content")}

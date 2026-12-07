@@ -189,33 +189,60 @@
 .vq-sidebar[data-collapsed="false"] .vq-nav {
     padding-inline: 12px;
 }
+:is(.vq-sidebar-footer, .vq-profile-menu) {
+    --vq-account-help-size: 28px;
+    --vq-account-control-gap: 8px;
+    --vq-account-row-inset: 8px;
+}
 .vq-sidebar-footer {
-    position: relative;
     flex: none;
     margin-block-start: auto;
-    padding: 12px 16px;
+    padding: 16px 20px;
     border-top: 1px solid var(--vq-border);
     background: var(--vq-surface);
 }
+.vq-sidebar-account-row {
+    display: flex;
+    align-items: center;
+    gap: var(--vq-account-control-gap);
+    padding: 6px var(--vq-account-row-inset);
+    border-radius: 8px;
+    background: var(--vq-surface);
+}
+.vq-sidebar-account-row:is(:hover, :has(.vq-user-trigger[aria-expanded="true"])) {
+    background: var(--vq-hover);
+}
+.vq-sidebar-account {
+    flex: 1;
+    min-width: 0;
+}
+.vq-sidebar-footer .vq-user-name {
+    min-width: 0;
+    max-width: none;
+}
+.vq-sidebar[data-collapsed="true"] .vq-sidebar-footer {
+    --vq-account-help-size: 22px;
+    --vq-account-control-gap: 4px;
+    --vq-account-row-inset: 4px;
+    padding-inline: 6px;
+}
+.vq-sidebar-account-row .vq-page-guide-trigger[data-vq-icon-only] {
+    inline-size: var(--vq-account-help-size);
+    min-inline-size: var(--vq-account-help-size);
+    block-size: var(--vq-account-help-size);
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    filter: none;
+}
+.vq-sidebar-account-row .vq-page-guide-trigger > svg {
+    flex: none;
+}
 .vq-sidebar-footer .vq-user-trigger {
-    position: relative;
-    isolation: isolate;
     width: 100%;
     justify-content: flex-start;
     text-align: start;
-    background-color: var(--vq-surface);
-}
-.vq-sidebar-footer .vq-user-trigger:is(:hover, [data-state="open"])::before {
-    position: absolute;
-    z-index: -1;
-    inset: -4px -6px;
-    border-radius: 10px;
-    background-color: inherit;
-    pointer-events: none;
-    content: "";
-}
-.vq-sidebar-footer .vq-user-trigger:is(:hover, [data-state="open"]) {
-    background-color: var(--vq-hover);
+    background: transparent;
     filter: none;
 }
 .vq-sidebar[data-collapsed="true"] .vq-user-trigger {
@@ -592,9 +619,6 @@ button:not(:disabled):hover {
 .vq-sheet {
     border-width: 0;
     border-inline-start-width: 1px;
-}
-.vq-tooltip {
-    color: white;
 }
 th,
 td {

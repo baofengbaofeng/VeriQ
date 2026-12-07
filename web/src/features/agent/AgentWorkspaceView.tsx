@@ -1,3 +1,4 @@
+import { Tooltip } from "../../components/Tooltip";
 import { Button, IconButton } from "../../components/Button";
 import { DialogActions } from "@veriq/ui";
 import { useSessionPages } from "./sessions/useSessionPages";
@@ -34,6 +35,7 @@ import { Conversation, type ConversationDraft } from "./conversation/Conversatio
 import { useRequestLifetime } from "../../transport/request-lifetime";
 import { useAgentSettings } from "./ModelSettings";
 import type { AgentContext } from "./domain-shortcut";
+import type { DefectDraftAttachment } from "./defect-draft";
 import {
     useAgentWorkspaceReadAccess,
     type AgentWorkspaceRead,
@@ -52,6 +54,7 @@ type SessionPage = AgentSchemas["AgentSessionDTOPageEnvelope"]["data"];
 export interface AgentPanelResume {
     sessionId: string;
     draft?: ConversationDraft;
+    defectSession?: boolean;
 }
 
 /**
@@ -93,6 +96,7 @@ interface WorkspaceProps {
     initialPlanId?: string;
     context?: AgentContext;
     contextMessage?: string;
+    defectDraft?: DefectDraftAttachment[];
     archivedFilter?: boolean;
     ownerName?: string;
     target?: AgentNotificationTarget;
@@ -219,6 +223,7 @@ function WorkspaceConversation({
     initialPlanId,
     context,
     contextMessage,
+    defectDraft,
     onWorkspaceReadDenied,
     archivedFilter = false,
     ownerName = "",
@@ -246,6 +251,7 @@ function WorkspaceConversation({
     const ignoredSessions = useRef(new Set<string>());
     const retryingSessions = useRef(false);
     const creation = useRef(false);
+    const autoDraftAttempted = useRef(false);
     const activeSelection = useRef<AbortController>();
     const remainingPlan = useRef(initialPlanId);
     const cache = useQueryClient();
@@ -396,8 +402,8 @@ function WorkspaceConversation({
 
     // New sessions no longer require a user-entered title; the server generates a default name. The plan-page ID is
     // used only for the first new session's editable draft in this workspace.
-    async function createNew() {
-        if (!configured || creation.current || workspace.archived || signal.aborted) return;
+    async function createNew(draftForDefect = false) {
+        if ((!configured && !draftForDefect) || creation.current || workspace.archived || signal.aborted) return;
         creation.current = true;
         setCreating(true);
         try {
@@ -410,6 +416,7 @@ function WorkspaceConversation({
             const planId = remainingPlan.current;
             remainingPlan.current = undefined;
             choose(session.id, planId ? tx("Discuss changes to execution plan {{planId}}.", { planId }) : "");
+            if (draftForDefect && resume?.current?.sessionId === session.id) resume.current.defectSession = true;
             void cache.invalidateQueries({ queryKey: key });
         } catch (failure) {
             if (!signal.aborted) {
@@ -428,6 +435,12 @@ function WorkspaceConversation({
             if (!signal.aborted) setCreating(false);
         }
     }
+
+    useEffect(() => {
+        if (defectDraft === undefined || resume?.current || autoDraftAttempted.current || signal.aborted) return;
+        autoDraftAttempted.current = true;
+        void createNew(true);
+    });
 
     function openRename(id: string, title: string) {
         setRenaming({ id, title });
@@ -457,6 +470,8 @@ function WorkspaceConversation({
         }
     }
 
+    const isDefectSession = resume?.current?.sessionId === selected?.id && resume?.current?.defectSession === true;
+    const conversationContext = defectDraft === undefined || isDefectSession ? context : undefined;
     const conversation = selected ? (
         <Conversation
             key={selected.id}
@@ -468,18 +483,19 @@ function WorkspaceConversation({
             supportsImages={settings.data?.supportsImages === true}
             sessionId={selected.id}
             draftState={resume?.current?.sessionId === selected.id ? resume.current : undefined}
+            initialDefectAttachments={isDefectSession ? defectDraft : undefined}
             initialMessage={
                 selected.initialMessage ||
-                contextMessage ||
-                (context?.requirementDocumentId
+                ((defectDraft === undefined || isDefectSession) && contextMessage) ||
+                (conversationContext?.requirementDocumentId
                     ? tx("Design tests from this requirement. Ask about unresolved rules first.")
-                    : context?.runId
+                    : conversationContext?.runId
                       ? tx("Explain the results of this run and suggest what to investigate.")
-                      : context?.defectId
+                      : conversationContext?.defectId
                         ? tx("Review this defect and suggest how to verify a fix.")
                         : "")
             }
-            context={context}
+            context={conversationContext}
             focusTurnId={selected.focusTurnId}
             onReplyVisible={onReplyVisible}
             adapter={adapter}
@@ -559,7 +575,7 @@ function WorkspaceConversation({
                         tone="ghost"
                         className="vq-agent-archive-filter"
                         aria-label={tx("Archived conversations")}
-                        title={tx("Archived conversations")}
+                        tooltip={tx("Archived conversations")}
                         aria-pressed={archived}
                         onClick={() => setArchived((current) => !current)}
                     >
@@ -570,18 +586,24 @@ function WorkspaceConversation({
                 )}
                 {selected && renameButton(selected.id, selectedTitle)}
                 {configured && !workspace.archived && (
-                    <button
-                        type="button"
-                        className="vq-workspace-icon"
-                        aria-label={tx("New conversation")}
-                        title={tx("New conversation")}
-                        disabled={creating}
-                        onClick={() => void createNew()}
-                    >
-                        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
-                            <path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                        </svg>
-                    </button>
+                    <Tooltip content={tx("New conversation")}>
+                        <button
+                            type="button"
+                            className="vq-workspace-icon"
+                            aria-label={tx("New conversation")}
+                            disabled={creating}
+                            onClick={() => void createNew(defectDraft !== undefined && !resume?.current)}
+                        >
+                            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
+                                <path
+                                    d="M10 4v12M4 10h12"
+                                    stroke="currentColor"
+                                    strokeWidth="1.5"
+                                    strokeLinecap="round"
+                                />
+                            </svg>
+                        </button>
+                    </Tooltip>
                 )}
                 <div className="vq-agent-conversation-actions" ref={setConversationActions} />
             </div>

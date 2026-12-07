@@ -12,15 +12,10 @@
     padding: 6px 0;
     border: 0;
     font-weight: inherit;
-    vertical-align: top;
 }
 .vq-detail-table table th {
     width: 1%;
     padding-inline-end: 8px;
     font-weight: 600;
     white-space: nowrap;
-}
-.vq-detail-table table td {
-    white-space: normal;
-    overflow-wrap: anywhere;
 }

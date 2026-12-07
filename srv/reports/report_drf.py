@@ -5,12 +5,15 @@ from collections.abc import Callable
 from rest_framework.request import Request
 from rest_framework.response import Response
 
+from srv.core.contracts import _schema
 from srv.execution.native_run_access import authorized_run
 from srv.execution.services.runs import OUTCOMES
-from srv.reports.services.run_diagnostics import DIAGNOSTIC_KINDS, diagnostics_page
+from srv.reports.services.run_diagnostics import DIAGNOSTIC_KINDS, FAILURE_CODES, diagnostics_page
 from srv.reports.services.run_report_orm import RunReport
 from srv.transport.native_control import DjangoQueryArguments, NativeAPIView, native_state
-from srv.transport.pagination import Page, enums
+from srv.transport.pagination import Page, enums, identifier_filter
+
+_REPORT_CASE_STATUSES = set(_schema()["$defs"]["ReportCaseStatus"]["enum"])
 
 
 class _FullReport(NativeAPIView):
@@ -43,8 +46,17 @@ class _ReportCases(NativeAPIView):
         args = DjangoQueryArguments(request.query_params)
         page = Page.read(args)
         outcome = next(iter(enums(args, "outcome", OUTCOMES)), None)
+        case_execution_id = identifier_filter(args, "caseExecutionId")
+        failure_code = next(iter(enums(args, "failureCode", FAILURE_CODES)), None)
+        status = next(iter(enums(args, "status", _REPORT_CASE_STATUSES)), None)
         return Response(
-            RunReport(native_state(request).alias, workspace, run).case_page(page, outcome)
+            RunReport(native_state(request).alias, workspace, run).case_page(
+                page,
+                outcome,
+                case_execution_id=case_execution_id,
+                failure_code=failure_code,
+                status=status,
+            )
         )
 
 

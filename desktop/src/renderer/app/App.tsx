@@ -5,6 +5,7 @@ import { DesktopRolePolicy } from "../features/settings/DesktopRolePolicy";
 import { desktopEnumLabel } from "../presentation/desktop-enums";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Tooltip } from "@veriq/ui";
 import {
     useOperationFeedback,
     ResourceWorkspaceView,
@@ -556,19 +557,22 @@ export function App() {
                         <>
                             <section className="panel desktop-task-panel">
                                 <div className="toolbar">
-                                    <button
-                                        type="button"
-                                        aria-pressed={reportLocal}
-                                        disabled={installedRuntimeRequired}
-                                        title={
+                                    <Tooltip
+                                        content={
                                             installedRuntimeRequired
                                                 ? desktopErrorMessage("INSTALLED_RUNTIME_REQUIRED", language)
                                                 : undefined
                                         }
-                                        onClick={() => setReportLocal(true)}
                                     >
-                                        本机报告 / Local reports
-                                    </button>
+                                        <button
+                                            type="button"
+                                            aria-pressed={reportLocal}
+                                            disabled={installedRuntimeRequired}
+                                            onClick={() => setReportLocal(true)}
+                                        >
+                                            本机报告 / Local reports
+                                        </button>
+                                    </Tooltip>
                                     <button
                                         type="button"
                                         aria-pressed={!reportLocal}

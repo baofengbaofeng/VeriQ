@@ -1,15 +1,20 @@
+import { PageLoading } from "../../../components/PageLoading";
 import { StatusTag } from "../../../components/StatusTag";
 import { useContext, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { attachmentBatchCount, attachmentFileBytes } from "@veriq/contracts";
 import type { components } from "@veriq/contracts/openapi";
+import { DialogActions } from "@veriq/ui";
 import { Button, Field, Input, Select, SelectItem, Textarea } from "../../../components";
 import { IconButton } from "../../../components/Button";
+import { FilterDateRange, FilterMultiSelect } from "../../../components/CollectionFilterFields";
 import { DetailTable } from "../../../components/DetailTable";
 import { FormDialog } from "../../../components/FormDialog";
 import { Sheet } from "../../../components/Sheet";
 import { RowActions, TableActionCell, TableActionHeader } from "../../../components/TableActions";
-import { TableFilters } from "../../../components/TableFilters";
+import { TableResetButton } from "../../../components/TableFilters";
+import { Tooltip } from "../../../components/Tooltip";
 import { useCollectionPage } from "../../../components/collection-page";
 import { nonBlankTextPattern } from "../../../components/inline-form-validation";
 import {
@@ -22,16 +27,19 @@ import {
 } from "../../../components/table-view";
 import { Notice, Panel, useAction, values } from "../../../components/ui";
 import { tx, useAppLocale } from "../../../i18n/locale";
+import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
+import { fileBase64 } from "../../../lib/file-base64";
 import { pageQueryString } from "../../../lib/page-query";
 import icons from "../../../styles/admin-icons.svg?no-inline";
-import { request } from "../../../transport/api";
+import { ApiError, binaryRequest, request } from "../../../transport/api";
 import { Auth } from "../../accounts/auth-context";
 import { useAgentWindow, type AgentWindowTarget } from "../../agent/agent-window";
 import { useWorkspace } from "../../workspaces/WorkspaceContext";
 import { useWorkspaceDirectory, WorkspaceStatus } from "../../workspaces/WorkspaceDirectory";
 import type { Workspace } from "../../workspaces/adapters";
 import { canExportWorkspaceTable, hasWorkspacePermission } from "../../workspaces/workspace-access";
-import { RepairContext } from "./RepairContext";
+import { FilterDialogButton } from "../../../components/FilterDialogButton";
+import { RepairContext, type DefectRepairContext } from "./RepairContext";
 import { DefectExecutionCombobox } from "./DefectExecutionCombobox";
 import "./defects.css";
 
@@ -49,8 +57,8 @@ const transitions = {
 type EvidenceType = "manual" | "automated";
 type SourceEvidenceDraft = { type: EvidenceType; executionId: string };
 type DrawerMode = { type: "create"; open: boolean } | { type: "detail"; id: string; open: boolean };
-type DateRange = { from: string; to: string };
-const emptyDates: DateRange = { from: "", to: "" };
+type DefectFilters = { states: DefectState[]; sources: string[]; from: string; to: string };
+const emptyFilters: DefectFilters = { states: [], sources: [], from: "", to: "" };
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$(?![\s\S])/i;
 const evidenceLabels = {
@@ -70,6 +78,30 @@ function stateLabel(state: DefectState) {
 
 function sourceLabel(defect: Defect) {
     return tx(evidenceLabels[defect.manualExecutionId ? "manual" : "automated"]);
+}
+
+function defectPrompt(defect: Defect, context: DefectRepairContext, repository: boolean) {
+    const heading = repository
+        ? tx("Review this defect against the configured Git repositories. Cite commits and lines.")
+        : tx("Review this defect and suggest how to verify a fix.");
+    const facts = [
+        `${tx("Test defect title")} · ${defect.title}`,
+        `${tx("Status")} · ${stateLabel(defect.state)}`,
+        ...(defect.issueKey ? [`${tx("External issue Key")} · ${defect.issueKey}`] : []),
+        `${tx("Test defect source")} · ${sourceLabel(defect)} · ${defect.manualExecutionId ?? defect.caseExecutionId}`,
+    ].join("\n");
+    const repair = [
+        tx("Repair context"),
+        `${tx("System logs in repair context")} · ${context.logCount}`,
+        ...(context.runId ? [`${tx("Run ID")} · ${context.runId}`] : []),
+        ...(context.sourceRepository
+            ? [`${tx("Repair source code repository")} · ${context.sourceRepository.ref}`]
+            : []),
+        ...(context.knowledgeRepository ? [`${tx("Knowledge repository")} · ${context.knowledgeRepository.ref}`] : []),
+        ...context.suggestedActions.map((action) => tx(`Repair action ${action}`)),
+    ].join("\n");
+    const beforeDescription = `${heading}\n\n${facts}\n\n${repair}\n\n${tx("Test defect description")}\n`;
+    return `${beforeDescription}${defect.description}`.slice(0, 8_000);
 }
 
 function workspaceQuerySignal(query: AbortSignal, workspace?: AbortSignal) {
@@ -115,26 +147,30 @@ export function TestDefectsPage() {
 
 function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?: AbortSignal }) {
     const { language } = useAppLocale();
+    const timeZone = useDisplayTimeZone();
     const client = useQueryClient();
     const [params, setParams] = useSearchParams();
     const [drawer, setDrawer] = useState<DrawerMode>();
     const createTrigger = useRef<HTMLButtonElement>(null);
     const viewTrigger = useRef<HTMLButtonElement | null>(null);
-    const [states, setStates] = useState<string[]>([]);
-    const [sources, setSources] = useState<string[]>([]);
-    const [dates, setDates] = useState(emptyDates);
-    const [dateFilterOpen, setDateFilterOpen] = useState(false);
+    const [filters, setFilters] = useState(emptyFilters);
+    const [filterOpen, setFilterOpen] = useState(false);
     const viewAllowed = hasWorkspacePermission(workspace, "view");
     const writable = viewAllowed && !workspace.archived && hasWorkspacePermission(workspace, "edit");
     const root = `/workspaces/${workspace.id}/test-defects`;
     const listKey = ["workspace", workspace.id, "test-defects"] as const;
-    const filters = { ...dates, state: [...states].sort().join(","), source: [...sources].sort().join(",") };
+    const conditions = {
+        from: filters.from,
+        to: filters.to,
+        state: [...filters.states].sort().join(","),
+        source: [...filters.sources].sort().join(","),
+    };
     const list = useCollectionPage({
-        queryKey: [...listKey, filters],
+        queryKey: [...listKey, conditions],
         enabled: viewAllowed,
         queryFn: ({ pageParam, signal: current }) =>
             request<DefectPage>(
-                root + pageQueryString({ ...pageParam, ...filters }),
+                root + pageQueryString({ ...pageParam, ...conditions }),
                 "GET",
                 undefined,
                 workspaceQuerySignal(current, signal),
@@ -143,7 +179,7 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
     const data = list.isSuccess && list.isFetchedAfterMount ? list.data : undefined;
     const rows = data?.items ?? [];
     const title = tx("Test defects");
-    const hasFilters = Boolean(list.params.q || Object.values(filters).some(Boolean));
+    const hasFilters = Boolean(list.params.q || Object.values(conditions).some(Boolean));
     const draft = writable ? draftFromLink(params, workspace.id) : undefined;
     const finishCreate = () => {
         setDrawer(undefined);
@@ -160,13 +196,13 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
         }
     };
     const refresh = () => void client.invalidateQueries({ queryKey: listKey });
-    const time = (value: string) => new Date(value).toLocaleString(language, { timeZone: "UTC" });
+    const time = (value: string) => new Date(value).toLocaleString(language, { timeZone });
     const columns: TableExportColumn<Defect>[] = [
         { label: tx("Test defect title"), value: (row) => row.title },
         { label: tx("Status"), value: (row) => stateLabel(row.state) },
         { label: tx("External issue Key"), value: (row) => row.issueKey },
         { label: tx("Test defect source type"), value: sourceLabel },
-        { label: tx("Time (UTC)"), value: (row) => time(row.createdAt) },
+        { label: tx("Registered at"), value: (row) => time(row.createdAt) },
     ];
 
     return (
@@ -190,6 +226,7 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
             }
         >
             <WorkspaceStatus />
+            {viewAllowed && <PageLoading pending={list.isPending} initialOnly />}
             {viewAllowed && (
                 <DataTable
                     label={title}
@@ -197,43 +234,16 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                     view={{ ...list.view, rows, filteredCount: data?.total }}
                     busy={list.isFetching}
                     beforeDownload={
-                        <TableFilters
-                            filters={[
-                                {
-                                    label: tx("Status"),
-                                    multiple: true,
-                                    choices: (Object.keys(transitions) as DefectState[]).map((state) => [
-                                        state,
-                                        stateLabel(state),
-                                    ]),
-                                    value: states,
-                                    onChange: setStates,
-                                },
-                                {
-                                    label: tx("Test defect source type"),
-                                    multiple: true,
-                                    choices: [
-                                        ["MANUAL", tx(evidenceLabels.manual)],
-                                        ["AUTOMATED", tx(evidenceLabels.automated)],
-                                    ],
-                                    value: sources,
-                                    onChange: setSources,
-                                },
-                            ]}
-                            action={{
-                                label: tx("Registration dates (UTC)"),
-                                summary:
-                                    dates.from || dates.to ? `${dates.from || "…"} – ${dates.to || "…"}` : undefined,
-                                onSelect: () => setDateFilterOpen(true),
-                            }}
-                            onReset={() => {
-                                setStates([]);
-                                setSources([]);
-                                setDates(emptyDates);
-                                list.view.setSearch("");
-                                refresh();
-                            }}
-                        />
+                        <>
+                            <FilterDialogButton onClick={() => setFilterOpen(true)} />
+                            <TableResetButton
+                                onReset={() => {
+                                    setFilters(emptyFilters);
+                                    list.view.setSearch("");
+                                    list.view.setPage(1);
+                                }}
+                            />
+                        </>
                     }
                     exportAllowed={canExportWorkspaceTable(workspace)}
                     exportColumns={columns}
@@ -265,14 +275,14 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                                 {rows.map((row) => (
                                     <tr key={row.id}>
                                         <th scope="row">
-                                            <span className="vq-test-defect-title" title={row.title}>
-                                                {row.title}
-                                            </span>
+                                            <Tooltip content={row.title}>
+                                                <span className="vq-test-defect-title">{row.title}</span>
+                                            </Tooltip>
                                         </th>
                                         <td>
                                             <StatusTag tone={stateTones[row.state]}>{stateLabel(row.state)}</StatusTag>
                                         </td>
-                                        <td>{row.issueKey || "—"}</td>
+                                        <td>{row.issueKey}</td>
                                         <td>{sourceLabel(row)}</td>
                                         <td>{time(row.createdAt)}</td>
                                         <TableActionCell>
@@ -280,7 +290,7 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                                                 <IconButton
                                                     tone="secondary"
                                                     aria-label={tx("View test defect")}
-                                                    title={tx("View test defect")}
+                                                    tooltip={tx("View test defect")}
                                                     onClick={(event) => {
                                                         viewTrigger.current = event.currentTarget;
                                                         setDrawer({ type: "detail", id: row.id, open: true });
@@ -299,13 +309,14 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
                     </TableViewport>
                 </DataTable>
             )}
-            {dateFilterOpen && (
-                <DefectDateFilter
-                    value={dates}
-                    close={() => setDateFilterOpen(false)}
+            {filterOpen && (
+                <DefectFilterDialog
+                    value={filters}
+                    close={() => setFilterOpen(false)}
                     apply={(value) => {
-                        setDates(value);
-                        setDateFilterOpen(false);
+                        setFilters(value);
+                        list.view.setPage(1);
+                        setFilterOpen(false);
                     }}
                 />
             )}
@@ -344,71 +355,69 @@ function DefectsWorkspace({ workspace, signal }: { workspace: Workspace; signal?
     );
 }
 
-function DefectDateFilter({
+function DefectFilterDialog({
     value,
     close,
     apply,
 }: {
-    value: DateRange;
+    value: DefectFilters;
     close: () => void;
-    apply: (value: DateRange) => void;
+    apply: (value: DefectFilters) => void;
 }) {
     const id = useId();
-    const [range, setRange] = useState(value);
+    const [draft, setDraft] = useState(value);
     const [invalid, setInvalid] = useState(false);
     return (
-        <FormDialog open onOpenChange={close} title={tx("Registration dates (UTC)")}>
+        <FormDialog open onOpenChange={(open) => !open && close()} title={tx("Filter test defects")} size="large">
             <form
-                className="vq-form"
+                className="vq-collection-filter-form"
                 onSubmit={(event) => {
                     event.preventDefault();
-                    if (range.from && range.to && range.from > range.to) {
+                    if (draft.from && draft.to && draft.from > draft.to) {
                         setInvalid(true);
                         return;
                     }
-                    apply(range);
+                    apply(draft);
                 }}
             >
-                <div className="vq-test-defect-date-range">
-                    {(
-                        [
-                            ["from", "Registration start date"],
-                            ["to", "Registration end date"],
-                        ] as const
-                    ).map(([field, label]) => (
-                        <Field key={field} label={tx(label)} htmlFor={`${id}-${field}`} invalid={invalid}>
-                            <Input
-                                type="date"
-                                id={`${id}-${field}`}
-                                min="1000-01-01"
-                                max="9999-12-31"
-                                value={range[field]}
-                                onFocus={() => setInvalid(false)}
-                                onChange={(event) => {
-                                    setRange({ ...range, [field]: event.target.value });
-                                    setInvalid(false);
-                                }}
-                            />
-                        </Field>
-                    ))}
-                </div>
-                <div className="vq-actions">
-                    {(range.from || range.to) && (
-                        <Button
-                            tone="ghost"
-                            onClick={() => {
-                                setRange(emptyDates);
-                                setInvalid(false);
-                            }}
-                        >
-                            {tx("Clear dates")}
-                        </Button>
-                    )}
+                <Field label={tx("Status")} htmlFor={`${id}-status`}>
+                    <FilterMultiSelect
+                        id={`${id}-status`}
+                        label={tx("Status")}
+                        value={draft.states}
+                        choices={(Object.keys(transitions) as DefectState[]).map((state) => [state, stateLabel(state)])}
+                        onChange={(states) => setDraft((current) => ({ ...current, states }))}
+                    />
+                </Field>
+                <Field label={tx("Test defect source type")} htmlFor={`${id}-source`}>
+                    <FilterMultiSelect
+                        id={`${id}-source`}
+                        label={tx("Test defect source type")}
+                        value={draft.sources}
+                        choices={[
+                            ["MANUAL", tx(evidenceLabels.manual)],
+                            ["AUTOMATED", tx(evidenceLabels.automated)],
+                        ]}
+                        onChange={(sources) => setDraft((current) => ({ ...current, sources }))}
+                    />
+                </Field>
+                <FilterDateRange
+                    label={tx("Registration dates (UTC)")}
+                    startLabel={tx("Registration start date")}
+                    endLabel={tx("Registration end date")}
+                    startDate={draft.from}
+                    endDate={draft.to}
+                    invalid={invalid}
+                    onFocus={() => setInvalid(false)}
+                    onStartChange={(from) => setDraft((current) => ({ ...current, from }))}
+                    onEndChange={(to) => setDraft((current) => ({ ...current, to }))}
+                />
+                <DialogActions>
                     <Button tone="secondary" onClick={close}>
                         {tx("Cancel")}
                     </Button>
                     <Button type="submit">{tx("Apply filters")}</Button>
-                </div>
+                </DialogActions>
             </form>
         </FormDialog>
     );
@@ -437,12 +446,14 @@ function CreateDefectDrawer({
     const [source, setSource] = useState<EvidenceType>(sourceDraft?.type ?? "manual");
     const [sourceExecutionId, setSourceExecutionId] = useState(sourceDraft?.executionId ?? "");
     const [invalidExecution, setInvalidExecution] = useState(false);
-    const replay = useRef<{ fingerprint: string; requestId: string }>();
+    const [files, setFiles] = useState<File[]>([]);
+    const [fileError, setFileError] = useState("");
+    const replay = useRef<{ fingerprint: string; files: File[]; requestId: string }>();
     const action = useAction();
 
     function submit(event: FormEvent<HTMLFormElement>) {
         const form = values(event);
-        if (action.busy || signal?.aborted) return;
+        if (action.busy || signal?.aborted || fileError) return;
         if (!uuid.test(sourceExecutionId)) {
             setInvalidExecution(true);
             return;
@@ -454,13 +465,21 @@ function CreateDefectDrawer({
             [source === "manual" ? "manualExecutionId" : "caseExecutionId"]: sourceExecutionId,
         };
         const fingerprint = JSON.stringify(input);
-        if (replay.current?.fingerprint !== fingerprint) {
-            replay.current = { fingerprint, requestId: crypto.randomUUID() };
+        if (replay.current?.fingerprint !== fingerprint || replay.current.files !== files) {
+            replay.current = { fingerprint, files, requestId: crypto.randomUUID() };
         }
         const { requestId } = replay.current;
         void action.submit(
             async (complete) => {
-                await request<Defect>(root, "POST", { ...input, requestId }, signal);
+                const attachments: NonNullable<Schemas["TestDefectCreate"]["attachments"]> = [];
+                for (const file of files)
+                    attachments.push({ name: file.name, dataBase64: await fileBase64(file, signal) });
+                await request<Defect>(
+                    root,
+                    "POST",
+                    { ...input, requestId, ...(attachments.length && { attachments }) },
+                    signal,
+                );
                 saved();
                 complete(tx("Test defect created."), close);
             },
@@ -515,6 +534,48 @@ function CreateDefectDrawer({
                         }
                     />
                 </Field>
+                <div className="vq-defect-attachment-field">
+                    <Field
+                        label={tx("Defect attachments")}
+                        htmlFor={`${id}-attachments`}
+                        hint={fileError || tx("Select up to ten files, each at most 10 MiB.")}
+                        invalid={Boolean(fileError)}
+                    >
+                        <Input
+                            id={`${id}-attachments`}
+                            type="file"
+                            className="vq-defect-file-input"
+                            multiple
+                            disabled={action.busy}
+                            onChange={({ currentTarget }) => {
+                                const selected = Array.from(currentTarget.files ?? []);
+                                const invalid =
+                                    selected.length > attachmentBatchCount ||
+                                    selected.some(
+                                        (file) =>
+                                            file.size === 0 ||
+                                            file.size > attachmentFileBytes ||
+                                            [...file.name].length > 180,
+                                    );
+                                const message = invalid
+                                    ? tx("Use 1–10 nonempty files, up to 10 MiB each and 180 characters per name.")
+                                    : "";
+                                if (invalid) currentTarget.value = "";
+                                currentTarget.setCustomValidity(message);
+                                setFileError(message);
+                                setFiles(invalid ? [] : selected);
+                            }}
+                        />
+                    </Field>
+                    {files.length > 0 && (
+                        <ul className="vq-defect-selected-files" aria-label={tx("Selected files")}>
+                            {files.map((file, index) => (
+                                // biome-ignore lint/suspicious/noArrayIndexKey: Selection replaces the list.
+                                <li key={index}>{file.name}</li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
                 <Field label={tx("External issue Key")} htmlFor={`${id}-issue`}>
                     <Input id={`${id}-issue`} name="issueKey" maxLength={100} />
                 </Field>
@@ -603,6 +664,7 @@ function DefectDetailsDrawer({
     saved: () => void;
 }) {
     const { language } = useAppLocale();
+    const timeZone = useDisplayTimeZone();
     const [editing, setEditing] = useState<Defect>();
     const agentWindow = useAgentWindow();
     const pendingAgent = useRef<AgentWindowTarget>();
@@ -666,7 +728,7 @@ function DefectDetailsDrawer({
                                     value: <span className="vq-test-defect-description">{defect.description}</span>,
                                 },
                                 { label: tx("Status"), value: stateLabel(defect.state) },
-                                { label: tx("External issue Key"), value: defect.issueKey || "—" },
+                                { label: tx("External issue Key"), value: defect.issueKey },
                                 {
                                     label: tx("Test defect source"),
                                     value: <SourceEvidence defect={defect} workspaceId={workspaceId} />,
@@ -682,14 +744,35 @@ function DefectDetailsDrawer({
                                             {defect.retestExecutionId}
                                         </Link>
                                     ) : (
-                                        defect.retestCaseExecutionId || "—"
+                                        defect.retestCaseExecutionId
                                     ),
                                 },
                                 { label: tx("Revision"), value: defect.revision },
                                 {
-                                    label: tx("Time (UTC)"),
-                                    value: new Date(defect.createdAt).toLocaleString(language, { timeZone: "UTC" }),
+                                    label: tx("Registered at"),
+                                    value: new Date(defect.createdAt).toLocaleString(language, { timeZone }),
                                 },
+                                ...(defect.attachments?.length
+                                    ? [
+                                          {
+                                              label: tx("Defect attachments"),
+                                              value: (
+                                                  <ul className="vq-defect-attachments">
+                                                      {defect.attachments.map((file) => (
+                                                          <li key={file.id}>
+                                                              <a
+                                                                  href={`/api/v1${path}/attachments/${file.id}`}
+                                                                  download={file.name}
+                                                              >
+                                                                  {file.name}
+                                                              </a>
+                                                          </li>
+                                                      ))}
+                                                  </ul>
+                                              ),
+                                          },
+                                      ]
+                                    : []),
                             ]}
                         />
                         <RepairContext
@@ -698,17 +781,36 @@ function DefectDetailsDrawer({
                             signal={signal}
                             canAskAgent={canAskAgent && Boolean(agentWindow)}
                             canInspectRepository={canInspectRepository}
-                            onAnalyze={(repository) => {
+                            onAnalyze={(context, repository) => {
                                 pendingAgent.current = {
-                                    kind: "context",
+                                    kind: "defect",
                                     workspaceId,
                                     context: { domain: "DEFECT_REPAIR", defectId: defect.id },
-                                    prompt: repository
-                                        ? tx(
-                                              "Review this defect against the configured Git repositories. " +
-                                                  "Cite commits and lines.",
-                                          )
-                                        : undefined,
+                                    prompt: defectPrompt(defect, context, repository),
+                                    attachments: (defect.attachments ?? []).map((file) => ({
+                                        ...file,
+                                        download: async (requestSignal) => {
+                                            const active = workspaceQuerySignal(requestSignal, signal);
+                                            const response = await binaryRequest(
+                                                `${path}/attachments/${file.id}`,
+                                                active,
+                                            );
+                                            if (!response.ok) {
+                                                const error = await response.json();
+                                                throw new ApiError(
+                                                    error.code,
+                                                    error.message,
+                                                    response.status,
+                                                    error.requestId,
+                                                );
+                                            }
+                                            const blob = await response.blob();
+                                            active.throwIfAborted();
+                                            if (blob.size !== file.sizeBytes)
+                                                throw new Error(tx("Unable to read defect attachment."));
+                                            return new File([blob], file.name);
+                                        },
+                                    })),
                                 };
                                 close();
                             }}
@@ -741,7 +843,7 @@ function SourceEvidence({ defect, workspaceId }: { defect: Defect; workspaceId: 
             </Link>
         );
     }
-    return defect.caseExecutionId || "—";
+    return defect.caseExecutionId ?? null;
 }
 
 function EditDefectForm({

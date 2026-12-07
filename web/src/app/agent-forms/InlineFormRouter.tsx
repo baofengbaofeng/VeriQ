@@ -155,6 +155,12 @@ export function InlineFormRouter({
                                     {reference.capability === "NOTIFICATION_INBOX" && (
                                         <Link to="/notifications">{tx("Back to notifications")}</Link>
                                     )}
+                                    {reference.capability === "REPORT_EVIDENCE" &&
+                                        new URLSearchParams(parsePath(entry.href).search).has("runId") && (
+                                            <nav aria-label={tx("Breadcrumb")}>
+                                                <Link to={href}>{tx("Reports")}</Link>
+                                            </nav>
+                                        )}
                                     <ReportPage
                                         reportAdapter={nativeReportAdapter}
                                         initialAuditOpen={reference.capability === "WORKSPACE_AUDIT"}

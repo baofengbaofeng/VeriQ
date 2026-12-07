@@ -68,7 +68,7 @@ for (const language of ["en", "zh"] as const) {
                         return reply(resource);
                     }
                     expect(url.searchParams.get("page")).toBe("1");
-                    expect(url.searchParams.get("size")).toBe("25");
+                    expect(url.searchParams.get("size")).toBe("10");
                     return reply({
                         ...empty,
                         items: resource ? [resource] : [],
@@ -98,7 +98,7 @@ for (const language of ["en", "zh"] as const) {
             await search.fill("narrow");
             await main.locator(".vq-page-heading button[aria-haspopup=dialog]").click();
             const creation = page.getByRole("dialog");
-            await expect(creation.getByRole("textbox", { name, exact: true })).toBeFocused();
+            await expect(creation).toBeFocused();
             await creation.getByRole("textbox", { name, exact: true }).fill(`narrow ${kind}`);
             await creation
                 .getByRole("textbox", { name: language === "en" ? "Key" : "标识", exact: true })

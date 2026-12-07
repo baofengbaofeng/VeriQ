@@ -91,6 +91,7 @@ async def test_saved_offline_report_scopes_artifacts_and_keeps_gate_nonofficial(
     observed = now()
     run_id, case_id, version_id, attempt_id = (str(uuid4()) for _ in range(4))
     local_run_id, local_attempt_id, artifact_id = (str(uuid4()) for _ in range(3))
+    earlier_id = str(uuid4())
     raw = b"<html>private offline evidence</html>"
     alias = orm_alias(database.settings)
     actor = f"USER:{user_id}"
@@ -157,35 +158,49 @@ async def test_saved_offline_report_scopes_artifacts_and_keeps_gate_nonofficial(
                 "events": [],
                 "artifacts": [
                     {
+                        "path": "report_earlier.html",
+                        "sha256": artifact_hash,
+                        "sizeBytes": len(raw),
+                        "kind": "HTML",
+                    },
+                    {
                         "path": "report.html",
                         "sha256": artifact_hash,
                         "sizeBytes": len(raw),
                         "kind": "HTML",
-                    }
+                    },
                 ],
             },
         )
         with connections[alias].cursor() as cursor:
-            cursor.execute(
+            cursor.executemany(
                 "INSERT INTO veriq_offline_import_uploads "
                 "(business_id, workspace_id, bundle_id, local_run_id, local_attempt_id, actor_id, path, "
                 "sha256, size_bytes, kind, sensitivity, state, created_at, expires_at, created_by, updated_by) "
-                "VALUES (%s, %s, %s, %s, %s, %s, 'report.html', %s, %s, 'HTML', "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'HTML', "
                 "'CREDENTIAL_RESTRICTED', 'COMPLETE', %s, %s, %s, %s)",
-                (
-                    artifact_id,
-                    workspace_id,
-                    bundle.business_id,
-                    local_run_id,
-                    local_attempt_id,
-                    user_id,
-                    artifact_hash,
-                    len(raw),
-                    observed,
-                    observed + timedelta(days=1),
-                    actor,
-                    actor,
-                ),
+                [
+                    (
+                        upload_id,
+                        workspace_id,
+                        bundle.business_id,
+                        local_run_id,
+                        local_attempt_id,
+                        user_id,
+                        path,
+                        artifact_hash,
+                        len(raw),
+                        observed,
+                        observed + timedelta(days=1),
+                        actor,
+                        actor,
+                    )
+                    for upload_id, path in (
+                        (artifact_id, "report.html"),
+                        (earlier_id, "report_earlier.html"),
+                        (str(uuid4()), "unlisted.html"),
+                    )
+                ],
             )
 
     await run_orm_transaction(alias, seed_history, lock_installation=True)
@@ -197,19 +212,31 @@ async def test_saved_offline_report_scopes_artifacts_and_keeps_gate_nonofficial(
     assert report["cases"][0]["attempts"][0]["id"] == attempt_id
     path = f"{base}/attempts/{attempt_id}/artifacts"
     files = _data(await client.get(path))
-    assert files["total"] == 1 and files["items"][0]["sensitivity"] == "CREDENTIAL_RESTRICTED"
-    assert _data(await client.get(path, params={"page": 2, "size": 1})) == {
+    assert files["total"] == 2 and files["items"][0]["sensitivity"] == "CREDENTIAL_RESTRICTED"
+    run_files = f"{base}/runs/{run_id}/report/artifacts"
+    by_id = {file["id"]: file for file in files["items"]}
+    for page, upload_id in ((1, earlier_id), (2, artifact_id)):
+        run_evidence = _data(await client.get(run_files, params={"page": page, "size": 1}))
+        assert run_evidence["total"] == 2
+        assert run_evidence["items"] == [
+            {**by_id[upload_id], "caseExecutionId": case_id, "attemptNo": 1}
+        ]
+    assert (
+        _data(await client.get(run_files, params={"caseExecutionId": str(uuid4())}))["total"] == 0
+    )
+    assert _data(await client.get(path, params={"page": 3, "size": 1})) == {
         "items": [],
-        "page": 2,
+        "page": 3,
         "size": 1,
-        "total": 1,
-        "totalPages": 1,
+        "total": 2,
+        "totalPages": 2,
     }
     response = await client.get(f"{path}/{artifact_id}")
     assert response.status_code == 200 and response.content == raw
     assert response.headers["content-type"] == "application/octet-stream"
     assert "sandbox" in response.headers["content-security-policy"]
     foreign = await workspace(client, "foreign-report")
+    assert (await client.get(run_files.replace(workspace_id, foreign))).status_code == 404
     assert (
         await client.get(
             f"/api/v1/workspaces/{foreign}/attempts/{attempt_id}/artifacts/{artifact_id}"

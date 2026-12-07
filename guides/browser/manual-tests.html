@@ -21,16 +21,18 @@
                     Give the check a searchable title and choose an active workspace member, or use
                     <strong>Assign to me</strong>.
                 </dd>
-                <dt>Requirement revision ID and Published case version ID</dt>
+                <dt>Requirement revision and Published case version</dt>
                 <dd>
-                    Optional links. Use the exact IDs from the current workspace if the test should be traceable to a
-                    particular imported revision or published case version.
+                    Optional links. Search the current workspace and select the exact imported requirement revision or
+                    published case version.
                 </dd>
                 <dt>Test steps</dt>
                 <dd>
                     Every step needs an <strong>Instruction</strong> and an <strong>Expected result</strong>. The
                     assignee later records the <strong>Step result</strong> and an <strong>Observation</strong>. Failed
-                    and blocked steps require an observation.
+                    and blocked steps require an observation. Use the three-dot menu above the steps to add or clear
+                    them. Drag a step handle or use the arrow keys while it is focused to change the order before
+                    assigning.
                 </dd>
             </dl>
             <h2>Verify a quantity change in the shopping cart</h2>
@@ -45,10 +47,10 @@
                     assignment.
                 </li>
                 <li>
-                    Open the assigned row. Choose <strong>Record result</strong> and select <strong>Failed</strong> if
-                    the subtotal stays at $12. Enter
-                    <code>Quantity shows 2, but the subtotal remains $12 after saving.</code> and choose
-                    <strong>Save result</strong>.
+                    Open <strong>View manual test</strong> in the assigned row. Choose
+                    <strong>Record result</strong> beside the step and select <strong>Failed</strong> if the subtotal
+                    stays at $12. Enter <code>Quantity shows 2, but the subtotal remains $12 after saving.</code> and
+                    choose <strong>Save result</strong>.
                 </li>
                 <li>
                     Choose <strong>Complete test</strong> after recording every step, or after recording a blocking
@@ -56,6 +58,11 @@
                 </li>
             </ol>
             <h2>Result and follow-up</h2>
+            <p>
+                Use <strong>Filter</strong> to select multiple assignees and statuses in separate rows. You can also set
+                a UTC assignment date range. Results match any selected assignee, any selected status and the dates you
+                enter.
+            </p>
             <p>
                 The saved observations determine the final result. The completed record is read-only. For a failed or
                 blocked test, authorized users can report a defect or assign a retest that carries forward the original
@@ -69,12 +76,13 @@
             <dl>
                 <dt>测试标题与执行人</dt>
                 <dd>填写便于搜索的标题，选择工作区的有效成员，也可以选择「分派给自己」。</dd>
-                <dt>需求修订 ID 与已发布用例版本 ID</dt>
-                <dd>均为可选。需要追溯来源时，填写当前工作区中已导入需求修订或已发布用例版本的准确 ID。</dd>
+                <dt>需求修订与已发布用例版本</dt>
+                <dd>均为可选。可搜索当前工作区，选择确切的已导入需求修订或已发布用例版本。</dd>
                 <dt>测试步骤</dt>
                 <dd>
                     每步都填写「操作说明」和「预期结果」。执行人随后填写「步骤结果」和「观察记录」。<!--
-                    -->失败或受阻的步骤必须填写观察记录。
+                    -->失败或受阻的步骤必须填写观察记录。打开灰色步骤区上方的三点菜单可添加或清理步骤。<!--
+                    -->分派前可拖动步骤把手，或聚焦把手后按方向键排序。
                 </dd>
             </dl>
             <h2>购物车数量变更验证示例</h2>
@@ -88,12 +96,16 @@
                     <code>购物车小计从 12 元更新为 24 元。</code>，提交分派。
                 </li>
                 <li>
-                    打开已分派的记录，选择「记录结果」。如果小计仍为 12 元，选择「失败」，填写
+                    在对应行选择「查看人工测试」，在步骤旁选择「记录结果」。如果小计仍为 12 元，选择「失败」，填写
                     <code>数量显示为 2，保存后小计仍为 12 元。</code>，再选择「保存结果」。
                 </li>
                 <li>记录所有步骤结果，或记录一个受阻步骤后，选择「完成测试」并确认。</li>
             </ol>
             <h2>操作结果与后续处理</h2>
+            <p>
+                在「筛选」中分行多选执行人和状态，也可以填写 UTC 分派日期，再用右下角的「应用筛选」提交。<!--
+                -->结果同时符合各组已填条件，每组内匹配任意选中项。
+            </p>
             <p>
                 系统根据已保存的步骤结果确定最终结果。完成后的记录仅可查看。<!--
                 -->测试失败或受阻时，有权限的成员可以报告缺陷，或分派沿用原步骤和关联来源的重测。

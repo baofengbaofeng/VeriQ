@@ -250,6 +250,26 @@
     color: #465fff;
 }
 
+.vq-workspace-combobox-popup [data-option-columns] {
+    display: grid;
+    grid-template-columns: repeat(var(--vq-option-fields), minmax(0, max-content)) minmax(4rem, 1fr) 14px;
+}
+
+.vq-workspace-combobox-popup [data-option-columns] > .vq-workspace-combobox-option {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+}
+
+[data-option-columns] .vq-combobox-option-label {
+    grid-column: 1 / -2;
+}
+
+[data-option-columns] .vq-workspace-combobox-option > svg {
+    grid-column: -2;
+    justify-self: end;
+}
+
 .vq-workspace-combobox-option:hover:where(:not([aria-disabled="true"])) {
     background: var(--vq-hover);
 }

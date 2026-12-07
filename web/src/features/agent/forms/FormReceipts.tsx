@@ -1,3 +1,4 @@
+import { useDisplayTimeZone } from "../../../i18n/display-time-zone";
 import type { PlatformComponents } from "@veriq/contracts";
 import { useAppLocale } from "../../../i18n/locale";
 import { formLabel } from "./workspace-forms";
@@ -36,6 +37,7 @@ const labels: Record<string, [string, string]> = {
 };
 
 export function FormReceipts({ items }: { items: Receipt[] }) {
+    const timeZone = useDisplayTimeZone();
     const { language } = useAppLocale();
     const zh = language === "zh";
     return (
@@ -49,7 +51,9 @@ export function FormReceipts({ items }: { items: Receipt[] }) {
                             <summary>{zh ? "操作详情" : "Operation details"}</summary>
                             <code>{item.targetId}</code>
                             {" · "}
-                            <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString(language)}</time>
+                            <time dateTime={item.createdAt}>
+                                {new Date(item.createdAt).toLocaleString(language, { timeZone })}
+                            </time>
                         </details>
                     </li>
                 ))}

@@ -145,7 +145,7 @@ test("resource menu links, history and refresh keep only the current kind", asyn
             url.searchParams.get("kind") === "ELEMENT_CATALOG" &&
             url.searchParams.get("status") === "DRAFT" &&
             url.searchParams.get("page") === "1" &&
-            url.searchParams.get("size") === "25"
+            url.searchParams.get("size") === "10"
         );
     });
     await page.keyboard.press("Enter");
@@ -284,7 +284,9 @@ test("dataset rows open their own page from the details link", async ({ page }) 
             await expect(details).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
             await details.click();
         }
-        await expect(page.getByRole("heading", { name, exact: true, level: 1 })).toBeFocused();
+        const heading = page.getByRole("heading", { name, exact: true, level: 1 });
+        await expect(heading).toBeVisible();
+        await expect(heading).not.toBeFocused();
         await expect(page.getByRole("main").getByRole("textbox", { name: "Row key", exact: true })).toHaveValue(
             `${key}_row`,
         );
@@ -668,7 +670,7 @@ test("seven resource menus expose creation only on demand and submit their own k
         await expect(start).toBeEnabled();
         await start.press("Enter");
         await expect(page.getByRole("dialog", { name: menu.create, exact: true })).toBeVisible();
-        await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+        await expect(form).toBeFocused();
         await expect(form.getByRole("combobox", { name: "Kind", exact: true })).toHaveCount(0);
         const format = form.getByRole("combobox", { name: "Dataset format", exact: true });
         if (menu.kind === "DATASET") {

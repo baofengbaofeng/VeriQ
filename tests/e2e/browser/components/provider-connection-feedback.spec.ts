@@ -211,7 +211,7 @@ test("new provider opens a centered form without moving the directory", async ({
     await add.click();
     const form = page.getByRole("dialog", { name: "New provider", exact: true });
     await expect(form).toHaveCSS("border-radius", "16px");
-    await expect(form.getByRole("textbox", { name: "Name", exact: true })).toBeFocused();
+    await expect(form).toBeFocused();
     await expect(form.locator(".vq-field, .vq-ai-enabled-field")).toHaveCount(12);
     await expect(form.getByRole("checkbox").nth(0)).toHaveAccessibleName("Accept images in Test Agent");
     await expect(form.getByRole("checkbox").nth(1)).toHaveAccessibleName("Enabled");

@@ -72,7 +72,7 @@ test("imports a requirement revision and opens its source in Test Agent", async 
                 },
             });
         expect(url.searchParams.get("page")).toBe("1");
-        expect(url.searchParams.get("size")).toBe("25");
+        expect(url.searchParams.get("size")).toBe("10");
         return route.fulfill({ json: { data: pageData(imported ? [data] : []) } });
     });
     await page.route(/\/agent\/sessions\/[^/]+\/turns(?:\/stream)?(?:\?|$)/, async (route) => {
@@ -85,6 +85,14 @@ test("imports a requirement revision and opens its source in Test Agent", async 
     await page.getByRole("button", { name: "Import requirement", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Import requirement" });
     await dialog.getByLabel("Requirement Key").fill("refund");
+    await dialog.getByLabel("File").setInputFiles({
+        name: "oversize.md",
+        mimeType: "text/markdown",
+        buffer: Buffer.alloc(10 * 1024 * 1024 + 1, "x"),
+    });
+    await dialog.getByRole("button", { name: "Import", exact: true }).click();
+    await expect(dialog.getByLabel("File")).toHaveAttribute("aria-invalid", "true");
+    expect(imported).toBe(false);
     await dialog.getByLabel("File").setInputFiles({
         name: "refund.md",
         mimeType: "text/markdown",

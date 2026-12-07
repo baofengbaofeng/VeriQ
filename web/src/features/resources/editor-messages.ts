@@ -603,6 +603,7 @@ export const editorMessages: Record<string, readonly [string, string]> = {
     Pending: ["等待中", "Pending"],
     Service: ["服务", "Service"],
     "Run report": ["运行报告", "Run report"],
+    "Diagnostic execution attempts": ["诊断关联的执行尝试", "Diagnostic execution attempts"],
     Run: ["运行", "Run"],
     "· Runtime": ["· 运行时", "· Runtime"],
     "Attempt details": ["尝试详情", "Attempt details"],

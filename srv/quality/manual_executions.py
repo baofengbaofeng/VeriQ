@@ -1,5 +1,7 @@
 """Assign and record manual testing using immutable instructions and explicit completion."""
 
+from dataclasses import dataclass
+from datetime import date, datetime, time
 from hashlib import sha256
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
@@ -15,11 +17,51 @@ from srv.operations.domain_audit_orm import record_domain_audit
 from srv.persistence.django_orm import database_utc
 from srv.quality.models import ManualExecutionRow, ManualStepResultRow
 from srv.resources.models import RequirementDocumentRow, ResourceVersionRow
-from srv.transport.pagination import Page
+from srv.transport.pagination import (
+    Page,
+    QueryArguments,
+    date_filter,
+    enums,
+    identifier_filter,
+    identifiers_filter,
+)
 from srv.workspaces.services.access_orm import authorize_workspace_member
 
 FAILURES = frozenset({"FAILED", "BLOCKED"})
 TERMINAL = FAILURES | {"PASSED"}
+MANUAL_STATES = TERMINAL | {"PENDING", "IN_PROGRESS"}
+
+
+@dataclass(frozen=True)
+class ManualExecutionFilters:
+    """Restrict manual executions by current state, assignee and UTC creation date."""
+
+    assignees: tuple[str, ...] = ()
+    states: tuple[str, ...] = ()
+    start: date | None = None
+    end: date | None = None
+
+    @classmethod
+    def read(cls, args: QueryArguments) -> "ManualExecutionFilters":
+        """Validate optional query conditions before applying them to the workspace."""
+        start, end = date_filter(args, "from"), date_filter(args, "to")
+        if start is not None and end is not None and start > end:
+            raise Problem(400, "INVALID_FILTER", "The manual test date range must be increasing")
+        assignees = identifiers_filter(args, "assigneeIds")
+        legacy_assignee = identifier_filter(args, "assigneeId")
+        states = enums(args, "states", set(MANUAL_STATES), multiple=True)
+        legacy_state = enums(args, "state", set(MANUAL_STATES))
+        if (assignees and legacy_assignee) or (states and legacy_state):
+            raise Problem(400, "INVALID_FILTER", "Choose one query parameter for each filter")
+        return cls(
+            tuple(
+                identifier.lower()
+                for identifier in assignees or ((legacy_assignee,) if legacy_assignee else ())
+            ),
+            tuple(dict.fromkeys(states or legacy_state)),
+            start,
+            end,
+        )
 
 
 def manual_execution(alias: str, workspace: str, execution_id: str) -> ManualExecutionRow:
@@ -71,11 +113,24 @@ def manual_detail(alias: str, row: ManualExecutionRow) -> dict[str, Any]:
     }
 
 
-def list_manual_executions(alias: str, workspace: str, page: Page) -> dict[str, Any]:
+def list_manual_executions(
+    alias: str,
+    workspace: str,
+    page: Page,
+    filters: ManualExecutionFilters = ManualExecutionFilters(),
+) -> dict[str, Any]:
     """Page within the workspace and apply the search before counting."""
     rows = ManualExecutionRow.objects.using(alias).filter(workspace_id=workspace, deleted=False)
     if page.q:
         rows = rows.alias(search=Lower("title")).filter(search__contains=page.q.lower())
+    if filters.assignees:
+        rows = rows.filter(assignee_id__in=filters.assignees)
+    if filters.states:
+        rows = rows.filter(state__in=filters.states)
+    if filters.start is not None:
+        rows = rows.filter(created_at__gte=datetime.combine(filters.start, time.min))
+    if filters.end is not None:
+        rows = rows.filter(created_at__lte=datetime.combine(filters.end, time.max))
     total = rows.count()
     start = (page.page - 1) * page.size
     current = (

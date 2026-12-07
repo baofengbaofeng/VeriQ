@@ -1,5 +1,5 @@
 import { object } from "../../shared/ipc-payload.js";
-import type { PlatformComponents } from "@veriq/contracts";
+import { attachmentBatchCount, attachmentBodyBytes, type PlatformComponents } from "@veriq/contracts";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import schema from "../../shared/validation.generated.json" with { type: "json" };
@@ -30,6 +30,12 @@ type Rule = {
     kind: string;
 };
 const rules: Record<string, Rule> = catalog;
+const attachmentWrites = new Map<string, number>([
+    ["submitAgentTurn", attachmentBatchCount],
+    ["streamAgentTurn", attachmentBatchCount],
+    ["createTestDefect", attachmentBatchCount],
+    ["importRequirementDocument", 1],
+]);
 const validator = new Ajv2020({ strict: true, allErrors: true });
 addFormats.default(validator);
 validator.addSchema(schema);
@@ -100,16 +106,16 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
         if (item !== undefined) search.set(key, queryValue(item, rule.queries[key]!));
     if (search.size) path += "?" + search.toString();
 
-    // Only the two conversation submission entries may carry encoded attachments; oversized payloads are rejected
-    // first against the server byte limit, avoiding contract validation scanning unbounded text.
-    const agentTurn = input.operation === "submitAgentTurn" || input.operation === "streamAgentTurn";
-    const agentBodyLimit = 3 * 1024 * 1024;
-    if (
-        agentTurn &&
-        (Buffer.byteLength(JSON.stringify(input)) > agentBodyLimit + 4096 ||
-            Buffer.byteLength(JSON.stringify(input.data ?? null)) > agentBodyLimit)
-    )
-        throw new Error("IPC_PAYLOAD_LIMIT");
+    // Reject large attachment requests at the corresponding HTTP byte limit before schema validation.
+    const attachmentCount = attachmentWrites.get(input.operation);
+    if (attachmentCount !== undefined) {
+        const { data, ...envelope } = input;
+        if (
+            Buffer.byteLength(JSON.stringify(envelope)) > 4096 ||
+            Buffer.byteLength(JSON.stringify(data ?? null)) > attachmentBodyBytes(attachmentCount)
+        )
+            throw new Error("IPC_PAYLOAD_LIMIT");
+    }
 
     // Payload types come from the shared contract read by the generator, and missing, oversized, or schema-disallowed
     // extra fields are rejected before the network call; passing validation only means the input shape is valid and
@@ -139,7 +145,8 @@ export function resolveOperation(value: unknown, workspace: string | undefined):
             throw new Error("IPC_PAYLOAD_LIMIT");
     } else if (["createTableQuery", "replaceTableQuery", "previewTableImport"].includes(String(input.operation))) {
         if (Buffer.byteLength(JSON.stringify(input)) > 64 * 1024 * 1024 + 4096) throw new Error("IPC_PAYLOAD_LIMIT");
-    } else if (!agentTurn && JSON.stringify(input).length > 1024 * 1024) throw new Error("IPC_PAYLOAD_LIMIT");
+    } else if (attachmentCount === undefined && JSON.stringify(input).length > 1024 * 1024)
+        throw new Error("IPC_PAYLOAD_LIMIT");
     const turn = input.agentFormTurnId;
     if (turn !== undefined && (!rule.agentForm || typeof turn !== "string" || turn.length !== 36 || !uuid.test(turn)))
         throw new Error("IPC_PAYLOAD_INVALID");

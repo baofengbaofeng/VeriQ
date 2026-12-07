@@ -6,7 +6,6 @@ export const mcpMessages = {
         "无法保存审批决定。请刷新审阅页后重试。",
         "Unable to save the decision. Refresh the review and try again.",
     ],
-    "Loading operation…": ["正在加载操作…", "Loading operation…"],
     "Awaiting approval": ["等待审批", "Awaiting approval"],
     "Approved. Return to the AI conversation to submit.": [
         "审批已通过。请返回 AI 对话提交操作。",

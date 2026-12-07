@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 export const workspace = {
     id: "11111111-1111-4111-8111-111111111111",
@@ -16,9 +16,9 @@ export const user = {
     disabled: false,
 };
 export const pageData = (items: unknown[] = []) => ({ items, page: 1, size: 25, total: items.length, totalPages: 1 });
-export async function consoleFixture(page: Page, language = "en", role = "OWNER") {
-    await page.addInitScript((language) => localStorage.setItem("veriq.language", language), language);
-    await page.route("**/api/v1/**", async (route) => {
+export async function consoleFixture(target: Page | BrowserContext, language = "en", role = "OWNER") {
+    await target.addInitScript((language) => localStorage.setItem("veriq.language", language), language);
+    await target.route("**/api/v1/**", async (route) => {
         const path = new URL(route.request().url()).pathname.replace("/api/v1", "");
         const selected = { ...workspace, role };
         let data: unknown = pageData();

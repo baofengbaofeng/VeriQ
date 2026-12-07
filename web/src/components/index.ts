@@ -12,3 +12,6 @@ export { Field } from "./Field";
 export { Tooltip } from "./Tooltip";
 export { ToggleSwitch } from "./ToggleSwitch";
 export { Sheet } from "./Sheet";
+export { AnalyticsChart } from "./AnalyticsChart";
+export { PageLoading, PageLoadingArea } from "./PageLoading";
+export { Spinner } from "./Spinner";

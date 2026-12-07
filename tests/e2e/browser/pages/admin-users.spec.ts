@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { expect, test as browserTest, type Locator, type Page } from "@playwright/test";
-import { editorScope } from "../support/editor-fixture";
+import { acknowledgeOperation, editorScope } from "../support/editor-fixture";
 import { chooseWorkspace } from "../support/console-controls";
 import { installed } from "../support/install-console";
 
@@ -72,6 +72,65 @@ test("empty system users table centers its filtered result", async ({ page }) =>
     await search.fill(`no-user-${randomUUID()}`);
     await search.press("Enter");
     await expectEmptyTable(page.getByRole("cell", { name: "No matching users", exact: true }));
+});
+
+test("create users with the selected platform role and reset the default on reopen", async ({ page, workspaceId }) => {
+    await page.goto("/admin/users");
+    for (const administrator of [true, false]) {
+        const email = `role-${randomUUID()}@example.com`;
+        await page.getByRole("button", { name: "Create user", exact: true }).click();
+        const form = page.getByRole("dialog", { name: "Create user" });
+        const role = form.getByRole("combobox", { name: "Platform role", exact: true });
+        await expect(role).toHaveText(/Standard user/);
+        if (administrator) {
+            await role.click();
+            await expect(page.getByRole("option")).toHaveText(["Standard user", "System administrator"]);
+            await page.getByRole("option", { name: "System administrator", exact: true }).click();
+        }
+        await form.getByRole("textbox", { name: "Email", exact: true }).fill(email);
+        await form.getByRole("textbox", { name: "Display name", exact: true }).fill("Role acceptance");
+        await form.getByLabel("Initial password (at least 12 characters)").fill("Browser role password 123!");
+        const created = page.waitForResponse(
+            (response) => response.url().endsWith("/api/v1/admin/users") && response.request().method() === "POST",
+        );
+        await form.getByRole("button", { name: "Create user", exact: true }).click();
+        const response = await created;
+        expect(response.status()).toBe(201);
+        expect(response.request().postDataJSON().systemAdmin).toBe(administrator);
+        expect((await response.json()).data.systemAdmin).toBe(administrator);
+        await acknowledgeOperation(page, "User created");
+        const directory = await page.request.get("/api/v1/admin/users", { params: { q: email, workspaceId } });
+        expect((await directory.json()).data.items).toEqual([
+            expect.objectContaining({ email, systemAdmin: administrator, isMember: false }),
+        ]);
+    }
+});
+
+test("system user roles and permissions accept independent multiple selections", async ({ page }) => {
+    await page.goto("/admin/users");
+    const table = page.getByRole("table", { name: "All users" });
+    await expect(table.getByRole("cell", { name: "System administrator", exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Users per page" })).toContainText("10");
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Role", exact: true }).hover();
+    await page.getByRole("menuitemcheckbox", { name: "System administrator", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Standard user", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("menuitem", { name: "Permission", exact: true }).hover();
+    await page.getByRole("menuitemcheckbox", { name: "System administrators", exact: true }).click();
+    const requested = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+            url.pathname === "/api/v1/admin/users" && url.searchParams.get("permissions") === "administrator,standard"
+        );
+    });
+    await page.getByRole("menuitemcheckbox", { name: "Users without system administration", exact: true }).click();
+    const response = await requested;
+    expect(response.ok(), await response.text()).toBe(true);
+    const params = new URL(response.url()).searchParams;
+    expect(params.get("accountRole")).toBe("administrator,standard");
+    expect(params.get("size")).toBe("10");
+    expect(params.get("page")).toBe("1");
 });
 
 test("empty Workspace member user table centers its filtered result", async ({ page, workspaceId }) => {

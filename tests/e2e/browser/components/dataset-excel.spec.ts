@@ -323,12 +323,15 @@ test("keeps dataset import controls aligned and accepts file drops", async ({ pa
         "#",
         "key",
         "parentKey",
-        "—",
+        "",
         "Row key",
         "Parent node",
         "Sibling order",
     ]);
     await expect(previewTable.getByRole("cell", { name: "metadata_only", exact: true })).toBeVisible();
+    const previewCells = previewTable.locator("tbody tr").first().getByRole("cell");
+    await expect(previewCells.nth(2)).toBeEmpty();
+    await expect(previewCells.nth(3)).toHaveText("0");
     await text.press("ArrowRight");
     await expect(csv).toBeChecked();
     await expect(section.getByRole("textbox", { name: "Import text" })).toHaveCount(0);

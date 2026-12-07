@@ -1,3 +1,4 @@
+import { Tooltip } from "../../../components/Tooltip";
 import { TableResetButton } from "../../../components/TableFilters";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useId, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
@@ -183,27 +184,24 @@ function ImportColumnName({
                     }
                 }}
             />
-            <button
-                type="button"
-                disabled={busy}
-                aria-label={tx("Save")}
-                title={tx("Save")}
-                onClick={() => void save()}
-            >
-                <span aria-hidden="true">✓</span>
-            </button>
-            <button
-                type="button"
-                disabled={busy}
-                aria-label={tx("Cancel")}
-                title={tx("Cancel")}
-                onClick={() => {
-                    restoreFocus.current = true;
-                    onClose();
-                }}
-            >
-                <span aria-hidden="true">×</span>
-            </button>
+            <Tooltip content={tx("Save")}>
+                <button type="button" disabled={busy} aria-label={tx("Save")} onClick={() => void save()}>
+                    <span aria-hidden="true">✓</span>
+                </button>
+            </Tooltip>
+            <Tooltip content={tx("Cancel")}>
+                <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={tx("Cancel")}
+                    onClick={() => {
+                        restoreFocus.current = true;
+                        onClose();
+                    }}
+                >
+                    <span aria-hidden="true">×</span>
+                </button>
+            </Tooltip>
         </div>
     ) : (
         <button
@@ -259,7 +257,7 @@ function ImportRowPreview({
     const columns: ImportPreviewColumn[] = [
         {
             id: "key",
-            source: plan ? (plan.rowKey ?? "—") : "key",
+            source: plan ? (plan.rowKey ?? "") : "key",
             label: tx("数据行 Key / Row key"),
             value: ({ row }) => row.key,
         },
@@ -274,7 +272,7 @@ function ImportRowPreview({
             },
             {
                 id: "order",
-                source: plan?.tree ? (plan.tree.order ?? "—") : "order",
+                source: plan?.tree ? (plan.tree.order ?? "") : "order",
                 label: tx("Sibling order"),
                 value: ({ row }) => ("order" in row ? row.order : undefined),
             },
@@ -296,7 +294,6 @@ function ImportRowPreview({
     const loading = (state.busy && !state.view.rows.length) || (mapped.busy && !mapped.view.rows.length);
     const columnPages = mappings.length > mapped.view.pageSize;
     const noMatchingColumns = mapped.view.filteredCount === 0;
-    const isRowKeyHeading = (id: string, source: string) => id === "key" || source === plan?.rowKey;
     return (
         <DataTable
             label={tx("Import preview")}
@@ -357,14 +354,14 @@ function ImportRowPreview({
                     <thead>
                         <tr>
                             {columns.map(({ id, source }) => (
-                                <th key={id} scope="col" data-row-key-column={isRowKeyHeading(id, source) || undefined}>
+                                <th key={id} scope="col">
                                     {source}
                                 </th>
                             ))}
                         </tr>
                         <tr>
-                            {columns.map(({ id, source, label, mapping }) => (
-                                <th key={id} scope="col" data-row-key-column={isRowKeyHeading(id, source) || undefined}>
+                            {columns.map(({ id, label, mapping }) => (
+                                <th key={id} scope="col">
                                     {mapping ? (
                                         <div className="vq-dataset-import-field-heading">
                                             {readOnly ? (
@@ -409,9 +406,7 @@ function ImportRowPreview({
                         {state.view.rows.map((record) => (
                             <tr key={record.index}>
                                 {columns.map(({ id, value }) => (
-                                    <td key={id} data-row-key-column={id === "key" || undefined}>
-                                        {String(value(record) ?? "—")}
-                                    </td>
+                                    <td key={id}>{String(value(record) ?? "")}</td>
                                 ))}
                             </tr>
                         ))}

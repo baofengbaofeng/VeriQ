@@ -1,0 +1,23 @@
+.vq-spinner {
+    display: grid;
+    min-block-size: var(--vq-spinner-height, 112px);
+    place-items: center;
+    color: var(--vq-brand, #465fff);
+}
+
+.vq-spinner > svg {
+    inline-size: 36px;
+    block-size: 36px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .vq-spinner > svg {
+        animation: vq-spin 1s linear infinite;
+    }
+}
+
+@keyframes vq-spin {
+    to {
+        transform: rotate(1turn);
+    }
+}

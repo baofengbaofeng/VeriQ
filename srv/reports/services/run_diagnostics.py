@@ -2,7 +2,18 @@
 
 from typing import TYPE_CHECKING, Any
 
-from django.db.models import Case, CharField, Count, Exists, F, OuterRef, QuerySet, Subquery, When
+from django.db.models import (
+    Case,
+    CharField,
+    Count,
+    Exists,
+    F,
+    OuterRef,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, Collate, Lower
 
@@ -12,20 +23,17 @@ from srv.transport.pagination import Page
 if TYPE_CHECKING:
     from srv.reports.services.run_report_orm import RunReport
 
-DIAGNOSTIC_KINDS = {"FAILURE", "RETRY_RECOVERY"}
+DIAGNOSTIC_ITEM_KINDS = {"FAILURE", "RETRY_RECOVERY"}
+DIAGNOSTIC_KINDS = DIAGNOSTIC_ITEM_KINDS | {"ALL"}
 _FAILURES = ("FAILED", "ERROR")
 _ERROR_CODES = _schema()["$defs"]["ProtectedExecutionErrorCode"]["enum"]
+FAILURE_CODES = set(_ERROR_CODES) | set(_FAILURES)
 
 
-def _page(rows: QuerySet[Any], page: Page) -> tuple[QuerySet[Any], int]:
-    total = rows.count()
-    offset = (page.page - 1) * page.size
-    return (rows[offset : offset + page.size] if offset < total else rows.none()), total
-
-
-def _failures(attempts: QuerySet[Any], outcome: str, page: Page) -> dict[str, Any]:
+def failure_attempts(attempts: QuerySet[Any], outcome: str) -> QuerySet[Any]:
+    """Apply the same protected code or outcome fallback to groups and their member attempts."""
     code = Collate(Cast(KeyTextTransform("errorCode", "facts"), CharField()), "utf8mb4_bin")
-    groups = (
+    return (
         attempts.filter(**{outcome + "__in": _FAILURES})
         .alias(protected_code=code)
         .annotate(
@@ -34,63 +42,77 @@ def _failures(attempts: QuerySet[Any], outcome: str, page: Page) -> dict[str, An
             ),
         )
     )
-    if page.q:
+
+
+def _failures(attempts: QuerySet[Any], outcome: str, search: str) -> QuerySet[Any, dict[str, Any]]:
+    groups = failure_attempts(attempts, outcome)
+    if search:
         groups = groups.alias(search_code=Lower("code")).filter(
-            search_code__contains=page.q.lower()
+            search_code__contains=search.lower()
         )
-    rows, total = _page(
-        groups.values("code").annotate(occurrences=Count("id")).order_by("-occurrences", "code"),
-        page,
+    return (
+        groups.values("code")
+        .annotate(occurrences=Count("id"), kind=Value("FAILURE"))
+        .order_by("-occurrences", "code")
     )
-    return page.result([{"kind": "FAILURE", **row} for row in rows], total)
 
 
 def _recoveries(
-    report: "RunReport", attempts: QuerySet[Any], reference: str, outcome: str, page: Page
-) -> dict[str, Any]:
+    report: "RunReport", attempts: QuerySet[Any], reference: str, outcome: str, search: str
+) -> QuerySet[Any, dict[str, Any]]:
     cases = report.cases.filter(has_outcome=True, outcome_value="UNSTABLE")
-    if page.q:
-        cases = cases.alias(case_key=Lower("business_id")).filter(case_key__contains=page.q.lower())
+    if search:
+        cases = cases.alias(case_key=Lower("business_id")).filter(case_key__contains=search.lower())
     case_attempts = attempts.filter(**{reference: OuterRef("business_id")})
     first = case_attempts.order_by("attempt_no", "id").values(outcome)[:1]
     counts = case_attempts.order_by().values(reference).annotate(total=Count("id")).values("total")
-    cases = (
+    return (
         cases.annotate(first_outcome=Subquery(first), attempt_count=Subquery(counts))
         .filter(first_outcome__in=_FAILURES, attempt_count__gt=1)
         .filter(Exists(case_attempts.filter(attempt_no__gt=1, **{outcome: "PASSED"})))
         .order_by("business_id")
+        .values(
+            kind=Value("RETRY_RECOVERY"),
+            caseExecutionId=F("business_id"),
+            firstOutcome=F("first_outcome"),
+            attemptCount=F("attempt_count"),
+        )
     )
-    rows, total = _page(cases.values_list("business_id", "first_outcome", "attempt_count"), page)
-    return page.result(
-        [
-            {
-                "kind": "RETRY_RECOVERY",
-                "caseExecutionId": identifier,
-                "firstOutcome": first,
-                "attemptCount": count,
-            }
-            for identifier, first, count in rows
-        ],
-        total,
+
+
+def diagnostic_attempts(report: "RunReport") -> tuple[QuerySet[Any], str, str]:
+    """Reuse both report sources and their case references for the table and its failure drill-down."""
+    if report.run.source == "OFFLINE_IMPORT":
+        return report.offline_attempts(), "outcome", "case_execution_id"
+    jobs = report.jobs.filter(has_case_execution_id=True, business_id=OuterRef("job_id"))
+    attempts = (
+        report.online_attempts(report.jobs)
+        .filter(has_outcome=True)
+        .annotate(related_case=Subquery(jobs.values("case_execution_id")[:1]))
     )
+    return attempts, "outcome_value", "related_case"
 
 
 def diagnostics_page(report: "RunReport", kind: str, page: Page) -> dict[str, Any]:
-    """Apply the existing report scope and whole-run retention checks before paging."""
+    """Page the selected diagnostic categories under the same scoped report snapshot."""
     report.check_bounds()
-    if report.run.source == "OFFLINE_IMPORT":
-        attempts = report.offline_attempts()
-        if kind == "FAILURE":
-            return _failures(attempts, "outcome", page)
-        return _recoveries(report, attempts, "case_execution_id", "outcome", page)
+    attempts, outcome, reference = diagnostic_attempts(report)
 
-    online = report.online_attempts(report.jobs).filter(has_outcome=True)
-    if kind == "FAILURE":
-        return _failures(online, "outcome_value", page)
-    jobs = report.jobs.filter(has_case_execution_id=True)
-    with_case = online.annotate(
-        related_case=Subquery(
-            jobs.filter(business_id=OuterRef("job_id")).values("case_execution_id")[:1]
-        )
-    )
-    return _recoveries(report, with_case, "related_case", "outcome_value", page)
+    categories = []
+    if kind in {"FAILURE", "ALL"}:
+        categories.append(_failures(attempts, outcome, page.q))
+    if kind in {"RETRY_RECOVERY", "ALL"}:
+        categories.append(_recoveries(report, attempts, reference, outcome, page.q))
+
+    # Count both filtered categories, fetching only their overlap with the requested page.
+    items: list[dict[str, Any]] = []
+    offset = (page.page - 1) * page.size
+    total = 0
+    for rows in categories:
+        count = rows.count()
+        total += count
+        remaining = page.size - len(items)
+        if remaining and offset < count:
+            items.extend(rows[offset : offset + remaining])
+        offset = max(0, offset - count)
+    return page.result(items, total)
