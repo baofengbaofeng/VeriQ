@@ -38,11 +38,7 @@ def test_absence_is_distinct_from_empty_bytes_and_zero():
     """
     present = ArtifactRow(content=b"", has_content=True)
     absent = ArtifactRow(content=b"", has_content=False)
-    assert (
-        present.content == absent.content
-        and present.has_content
-        and not absent.has_content
-    )
+    assert present.content == absent.content and present.has_content and not absent.has_content
     zero = FormReceiptRow(revision=0, has_revision=True)
     assert zero.revision == 0 and zero.has_revision
 
@@ -78,7 +74,4 @@ def test_missing_runtime_binding_activity_denies_dispatch_by_default():
     """
     statement = initial_table_statements()["veriq_runtime_bindings"]
     assert "`active` tinyint(1) NOT NULL DEFAULT '0'" in statement
-    assert (
-        RuntimeBindingRow._meta.get_field("active").get_internal_type()
-        == "BooleanField"
-    )
+    assert RuntimeBindingRow._meta.get_field("active").get_internal_type() == "BooleanField"

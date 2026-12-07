@@ -141,9 +141,7 @@ async def test_reset_email_cooldown_is_shared_between_dispatchers(site):
 
 
 @pytest.mark.parametrize("expired", [False, True])
-async def test_reset_expiry_uses_database_clock_not_api_clock(
-    site, monkeypatch, expired
-):
+async def test_reset_expiry_uses_database_clock_not_api_clock(site, monkeypatch, expired):
     """Issuance and confirmation share database UTC.
 
     An API host clock one year fast or slow does not change whether the token is actually accepted inside or outside the
@@ -158,8 +156,10 @@ async def test_reset_expiry_uses_database_clock_not_api_clock(
     url = await _issue_reset_as_other_admin(client, user)
     token = url.split("token=")[1]
     if expired:
-        await ResetTokenRow.objects.using(orm_alias(db.settings)).all().aupdate(
-            expires_at=now() - timedelta(seconds=1)
+        await (
+            ResetTokenRow.objects.using(orm_alias(db.settings))
+            .all()
+            .aupdate(expires_at=now() - timedelta(seconds=1))
         )
     host_clock = now() + timedelta(days=-366 if expired else 366)
     monkeypatch.setattr(auth_drf, "now", lambda: host_clock)

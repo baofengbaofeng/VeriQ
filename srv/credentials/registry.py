@@ -8,8 +8,6 @@ from urllib.parse import urlsplit
 from srv.core.problem import Problem
 
 
-
-
 def uses_browser_sso(role: dict[str, Any], adapters: list[dict[str, Any]]) -> bool:
     """Determine the authentication mode from the adapter version fixed to the role.
 

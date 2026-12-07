@@ -37,9 +37,11 @@ async def test_presence_is_recent_authenticated_claim_not_registration_or_get(si
     info = (await c.get("/api/v1/runtime/self", headers=headers)).json()["data"]
     assert info["status"] == "ONLINE"
     assert info["lastSeenAt"]
-    await RuntimeRow.objects.using(orm_alias(db.settings)).filter(
-        business_id=d["runnerId"]
-    ).aupdate(last_seen_at=Now() - timedelta(seconds=61))
+    await (
+        RuntimeRow.objects.using(orm_alias(db.settings))
+        .filter(business_id=d["runnerId"])
+        .aupdate(last_seen_at=Now() - timedelta(seconds=61))
+    )
     assert (await c.get("/api/v1/runtime/self", headers=headers)).json()["data"][
         "status"
     ] == "OFFLINE"

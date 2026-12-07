@@ -165,9 +165,11 @@ async def test_expiry_membership_removal_and_client_trust_rejected(site):
     uid = await new_member(c, ws, role="EXECUTOR")
     async with client(c, "member@example.com") as member:
         d = await begin(member)
-        await RuntimeEnrollmentRow.objects.using(orm_alias(db.settings)).filter(
-            business_id=d["id"]
-        ).aupdate(expires_at=Now() - timedelta(seconds=1))
+        await (
+            RuntimeEnrollmentRow.objects.using(orm_alias(db.settings))
+            .filter(business_id=d["id"])
+            .aupdate(expires_at=Now() - timedelta(seconds=1))
+        )
         assert (
             await member.post(
                 f"/api/v1/runtime/enrollments/{d['id']}/approve",
@@ -272,8 +274,10 @@ async def test_pending_poll_rate_limit_and_token_expiry(site):
     assert (await c.post(path, json={"deviceCode": d["deviceCode"]})).status_code == 409
     assert (await c.post(path, json={"deviceCode": d["deviceCode"]})).status_code == 429
     credential = await enroll(c, ws)
-    await RuntimeTokenRow.objects.using(orm_alias(db.settings)).all().aupdate(
-        expires_at=Now() - timedelta(seconds=1)
+    await (
+        RuntimeTokenRow.objects.using(orm_alias(db.settings))
+        .all()
+        .aupdate(expires_at=Now() - timedelta(seconds=1))
     )
     assert (
         await c.get(
@@ -290,9 +294,11 @@ async def test_service_bootstrap_expiry_revoke_and_cannot_cross_scope(site):
         await c.post(base + f"/{account['id']}/tokens", json={"purpose": "RUNTIME_ENROLLMENT"})
     ).json()["data"]
     payload = {"name": "Expired", "capabilities": CAPABILITIES, "sharedWithWorkspace": False}
-    await ServiceTokenRow.objects.using(orm_alias(db.settings)).filter(
-        business_id=token["id"]
-    ).aupdate(expires_at=Now() - timedelta(seconds=1))
+    await (
+        ServiceTokenRow.objects.using(orm_alias(db.settings))
+        .filter(business_id=token["id"])
+        .aupdate(expires_at=Now() - timedelta(seconds=1))
+    )
     assert (
         await c.post(
             "/api/v1/runtime/enrollments/service",

@@ -709,11 +709,13 @@ async def test_history_withholds_revoked_previous_plan_and_archived_selection(si
     alias = orm_alias(db.settings)
     suite_doc = await run_orm_transaction(
         alias,
-        lambda: ResourceVersionRow.objects.using(alias)
-        .get(
-            business_id=plan["suiteVersionId"],
-        )
-        .document_json["document"],
+        lambda: (
+            ResourceVersionRow.objects.using(alias)
+            .get(
+                business_id=plan["suiteVersionId"],
+            )
+            .document_json["document"]
+        ),
     )
     extra = await published(c, db, ws, "extra-suite", "SUITE", suite_doc)
     extra_resource = await run_orm_transaction(

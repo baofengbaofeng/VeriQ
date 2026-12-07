@@ -73,9 +73,7 @@ def seed_offline_import(
     identifier = str(uuid4())
     actor = f"USER:{user}"
     declared = canonical_bytes({"localRunId": local_run_id}).decode()
-    verified = canonical_bytes(
-        {"source": "OFFLINE_IMPORT", "officialGatePassed": False}
-    ).decode()
+    verified = canonical_bytes({"source": "OFFLINE_IMPORT", "officialGatePassed": False}).decode()
     with connections[alias].cursor() as cursor:
         cursor.execute(
             "INSERT INTO veriq_offline_imports "

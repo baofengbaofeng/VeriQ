@@ -115,9 +115,9 @@ async def test_sse_replays_once_and_closes_after_membership_revocation(site, mon
             while True:
                 disconnected = await run_orm_transaction(
                     alias,
-                    lambda: AuditRow.objects.using(alias)
-                    .filter(business_id=disconnected_id)
-                    .first(),
+                    lambda: (
+                        AuditRow.objects.using(alias).filter(business_id=disconnected_id).first()
+                    ),
                 )
                 if disconnected:
                     assert disconnected.action == "http.cookie.499.post.report-stream"

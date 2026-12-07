@@ -51,9 +51,7 @@ class DatabaseWrapper(DjangoMySQL):
     Adding redacted result logs at the cursor and driver boundary.
     """
 
-    def __init__(
-        self, settings_dict: dict[str, Any], alias: str = DEFAULT_DB_ALIAS
-    ) -> None:
+    def __init__(self, settings_dict: dict[str, Any], alias: str = DEFAULT_DB_ALIAS) -> None:
         super().__init__(settings_dict, alias)
         self.execute_wrappers.append(_observe_cursor)
 

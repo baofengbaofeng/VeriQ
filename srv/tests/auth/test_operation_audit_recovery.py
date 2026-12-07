@@ -13,9 +13,7 @@ from srv.operations.services.audit_spool import OperationAuditSpool
 from srv.config.settings import Settings
 
 
-async def test_http_audit_recovery_promotes_pending_results_once(
-    site, tmp_path, monkeypatch
-):
+async def test_http_audit_recovery_promotes_pending_results_once(site, tmp_path, monkeypatch):
     browser, db = site
     await setup(browser)
     await login(browser)
@@ -46,9 +44,7 @@ async def test_http_audit_recovery_promotes_pending_results_once(
     ack_lost = True
     uncertain = await browser.get(endpoint)
     assert new.status_code == uncertain.status_code == 200
-    first_id, second_id = (
-        response.headers["X-Request-Id"] for response in (new, uncertain)
-    )
+    first_id, second_id = (response.headers["X-Request-Id"] for response in (new, uncertain))
     async with asyncio.timeout(3):
         while len(await asyncio.to_thread(db.operation_audit_spool.pending)) < 2:
             await asyncio.sleep(0.01)
@@ -58,9 +54,7 @@ async def test_http_audit_recovery_promotes_pending_results_once(
     }
     events = AuditRow.objects.using(orm_alias(db.settings))
     assert not await events.filter(business_id=first_id).aexists()
-    assert (await events.aget(business_id=second_id)).created_at == pending[
-        second_id
-    ].occurred_at
+    assert (await events.aget(business_id=second_id)).created_at == pending[second_id].occurred_at
 
     monkeypatch.setattr(operation_audit, "_write", write)
     db.operation_audit_spool = OperationAuditSpool(settings)
@@ -69,14 +63,10 @@ async def test_http_audit_recovery_promotes_pending_results_once(
             while await asyncio.to_thread(db.operation_audit_spool.pending):
                 await asyncio.sleep(0.01)
 
-    listed = await browser.get(
-        f"{endpoint}/audit", params={"q": "http.cookie.200.get.workspace"}
-    )
+    listed = await browser.get(f"{endpoint}/audit", params={"q": "http.cookie.200.get.workspace"})
     listed_events = listed.json()["data"]["items"]
     for identifier in (first_id, second_id):
-        assert [row["actorId"] for row in listed_events if row["id"] == identifier] == [
-            employee
-        ]
+        assert [row["actorId"] for row in listed_events if row["id"] == identifier] == [employee]
     for identifier in (first_id, second_id):
         event = await events.aget(business_id=identifier)
         assert event.created_at == pending[identifier].occurred_at

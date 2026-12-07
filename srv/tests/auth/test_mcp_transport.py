@@ -40,22 +40,16 @@ async def _serve_mcp(application, sockets):
         await task
 
 
-async def test_workspace_discovery_uses_rest_memberships(
-    oauth_deployment, site, tmp_path
-):
+async def test_workspace_discovery_uses_rest_memberships(oauth_deployment, site, tmp_path):
     """Call REST and MCP separately with the same test account, verifying active membership, archived.
 
     Pagination semantics, and covering token rejection.
     """
     c, db = site
-    desktop_token, desktop_owner = await test_employee_oauth_http.authorize(
-        c, oauth_deployment
-    )
+    desktop_token, desktop_owner = await test_employee_oauth_http.authorize(c, oauth_deployment)
     ids = {}
     for key in ("alpha", "beta", "retired"):
-        response = await c.post(
-            "/api/v1/workspaces", json={"key": key, "name": "Regression"}
-        )
+        response = await c.post("/api/v1/workspaces", json={"key": key, "name": "Regression"})
         assert response.status_code == 201, response.text
         ids[key] = response.json()["data"]["id"]
     assert (await c.delete("/api/v1/workspaces/" + ids["retired"])).status_code == 200
@@ -102,24 +96,20 @@ async def test_workspace_discovery_uses_rest_memberships(
                     headers={**headers, **override},
                 )
 
-            unauthorized = await post(
-                "tools/list", Authorization=f"Bearer {desktop_token}"
-            )
+            unauthorized = await post("tools/list", Authorization=f"Bearer {desktop_token}")
             assert unauthorized.status_code == 401
             assert "resource_metadata=" in unauthorized.headers["www-authenticate"]
             unauthorized_id = unauthorized.headers["x-request-id"]
             origin = urlsplit(endpoint)
-            metadata_url = f"{origin.scheme}://{origin.netloc}/.well-known/oauth-protected-resource/mcp"
+            metadata_url = (
+                f"{origin.scheme}://{origin.netloc}/.well-known/oauth-protected-resource/mcp"
+            )
             assert (await mcp.get(metadata_url)).json()["resource"] == endpoint
-            assert (
-                await post("tools/list", Origin="https://other.example")
-            ).status_code == 403
+            assert (await post("tools/list", Origin="https://other.example")).status_code == 403
             expired = oauth_deployment.issue(
                 aud=endpoint, client_id="codex-fixture", exp=int(time.time()) - 1
             )
-            assert (
-                await post("tools/list", Authorization=f"Bearer {expired}")
-            ).status_code == 401
+            assert (await post("tools/list", Authorization=f"Bearer {expired}")).status_code == 401
             wrong_client = oauth_deployment.issue(aud=endpoint)
             assert (
                 await post("tools/list", Authorization=f"Bearer {wrong_client}")
@@ -153,10 +143,7 @@ async def test_workspace_discovery_uses_rest_memberships(
             assert not result.get("isError"), result
             assert result["structuredContent"]["data"] == {
                 "items": [
-                    {
-                        key: rest_item[key]
-                        for key in ("id", "key", "name", "role", "archived")
-                    }
+                    {key: rest_item[key] for key in ("id", "key", "name", "role", "archived")}
                 ],
                 "page": 1,
                 "size": 1,
@@ -184,17 +171,13 @@ async def test_workspace_discovery_uses_rest_memberships(
             member_result = member_content["data"]
             async with client(c, "member@example.com") as member:
                 member_rest = (
-                    await member.get(
-                        "/api/v1/workspaces", params={"archived": "false", "size": 1}
-                    )
+                    await member.get("/api/v1/workspaces", params={"archived": "false", "size": 1})
                 ).json()["data"]
             assert member_result["total"] == member_rest["total"] == 1
             assert member_result["items"][0]["id"] == ids["alpha"]
             assert member_result["items"][0]["role"] == "VIEWER"
             member_event = await audit.aget(business_id=member_content["requestId"])
-            failed_event = await audit.aget(
-                business_id=invalid["structuredContent"]["requestId"]
-            )
+            failed_event = await audit.aget(business_id=invalid["structuredContent"]["requestId"])
             assert (
                 member_event.actor_id,
                 member_event.has_workspace_id,
@@ -206,9 +189,7 @@ async def test_workspace_discovery_uses_rest_memberships(
             )
             assert failed_event.action == "mcp.400.call.listworkspaces"
             tool_call = {"name": "list_workspaces", "arguments": args}
-            outside = await post(
-                "tools/call", {**tool_call, "arguments": {**args, "page": 3}}
-            )
+            outside = await post("tools/call", {**tool_call, "arguments": {**args, "page": 3}})
             assert outside.json()["result"]["structuredContent"]["data"] == {
                 "items": [],
                 "page": 3,
@@ -218,9 +199,9 @@ async def test_workspace_discovery_uses_rest_memberships(
             unknown_field = await post(
                 "tools/call", {**tool_call, "arguments": {**args, "role": "OWNER"}}
             )
-            assert unknown_field.json()["result"]["structuredContent"]["error"][
-                "code"
-            ] == ("INVALID_ARGUMENTS")
+            assert unknown_field.json()["result"]["structuredContent"]["error"]["code"] == (
+                "INVALID_ARGUMENTS"
+            )
             broken = await mcp.post(
                 endpoint,
                 content=b"{",
@@ -228,9 +209,7 @@ async def test_workspace_discovery_uses_rest_memberships(
             )
             assert broken.status_code == 400
             assert broken.json()["error"]["code"] == -32700
-            unsupported = await post(
-                "resources/read", {"uri": "file:///private-marker"}
-            )
+            unsupported = await post("resources/read", {"uri": "file:///private-marker"})
             assert unsupported.status_code == 200
             assert unsupported.json()["error"]["code"] == -32601
             malformed = await audit.aget(business_id=broken.headers["x-request-id"])
@@ -259,9 +238,7 @@ async def test_workspace_discovery_uses_rest_memberships(
                 scoped.append(result.json()["result"]["structuredContent"])
             assert scoped[0]["data"]["total"] == 0
             assert scoped[1]["error"]["code"] == "WORKSPACE_FORBIDDEN"
-            unknown = await post(
-                "tools/call", {"name": "private-tool-marker", "arguments": {}}
-            )
+            unknown = await post("tools/call", {"name": "private-tool-marker", "arguments": {}})
             unknown = unknown.json()["result"]["structuredContent"]
             assert unknown["error"]["code"] == "TOOL_NOT_FOUND"
             oauth_deployment.introspection_available = False
@@ -303,9 +280,7 @@ async def test_workspace_discovery_uses_rest_memberships(
             for identifier, actor_id, workspace_id, action in checks:
                 event = await audit.aget(business_id=identifier)
                 assert (event.actor_id if event.has_actor_id else None) == actor_id
-                assert (
-                    event.workspace_id if event.has_workspace_id else None
-                ) == workspace_id
+                assert (event.workspace_id if event.has_workspace_id else None) == workspace_id
                 assert event.action == action and not event.has_target_id
             owner_audit = await c.get(
                 f"/api/v1/workspaces/{ids['alpha']}/audit",

@@ -80,10 +80,7 @@ async def test_setup_guard_and_session_security(site):
     assert r.status_code == 200
 
     validate_api("SessionDTO", r.json()["data"])
-    assert (
-        "HttpOnly" in r.headers["set-cookie"]
-        and "SameSite=Strict" in r.headers["set-cookie"]
-    )
+    assert "HttpOnly" in r.headers["set-cookie"] and "SameSite=Strict" in r.headers["set-cookie"]
     token = c.headers.pop("X-CSRF-Token")
     assert (await c.post("/api/v1/auth/logout", json={})).status_code == 403
     c.headers["X-CSRF-Token"] = token
@@ -169,19 +166,15 @@ async def test_admin_reset_disable_and_last_admin(site):
     await login(c, "user@example.com", "Changed password 123!")
     assert (await c.get("/api/v1/admin/users")).status_code == 403
     assert (
-        await c.post(
-            "/api/v1/auth/password-reset", json={"email": "missing@example.com"}
-        )
+        await c.post("/api/v1/auth/password-reset", json={"email": "missing@example.com"})
     ).json()["data"] == {}
-    assert (
-        await c.post("/api/v1/auth/password-reset", json={"email": "user@example.com"})
-    ).json()["data"] == {}
+    assert (await c.post("/api/v1/auth/password-reset", json={"email": "user@example.com"})).json()[
+        "data"
+    ] == {}
     assert (await login(c)).status_code == 200
     disabled = await c.patch(f"/api/v1/admin/users/{uid}", json={"disabled": True})
     assert disabled.status_code == 200, disabled.text
-    assert (
-        await login(c, "user@example.com", "Changed password 123!")
-    ).status_code == 401
+    assert (await login(c, "user@example.com", "Changed password 123!")).status_code == 401
     assert (await c.get("/api/v1/unknown")).status_code == 404
     malformed = await c.post(
         "/api/v1/auth/login", content="{", headers={"Content-Type": "application/json"}
@@ -395,9 +388,7 @@ async def test_production_cookie_and_database_shape(
                 while (ready := await other.get("/health/ready")).status_code != 200:
                     assert ready.status_code == 503, ready.json()
                     pending = ready.json()["data"]["checks"]
-                    assert {name for name, passed in pending.items() if not passed} == {
-                        "schema"
-                    }
+                    assert {name for name, passed in pending.items() if not passed} == {"schema"}
                     await asyncio.sleep(0.15)
             validate_api("HealthDTOEnvelope", ready.json())
             assert ready.json()["data"] == {
@@ -410,9 +401,7 @@ async def test_production_cookie_and_database_shape(
                     "storage": True,
                 },
             }
-            assert (await other.get("/api/v1/health/ready")).json()["data"] == {
-                "ready": True
-            }
+            assert (await other.get("/api/v1/health/ready")).json()["data"] == {"ready": True}
             page = await other.get("/execution-plans?workspace=test")
             assert page.status_code == 200
             assert page.content == (static_package / "index.html").read_bytes()
@@ -431,9 +420,7 @@ async def test_production_cookie_and_database_shape(
             assert response.status_code == 200
             session = await other.get(
                 "/api/v1/account",
-                headers={
-                    "Cookie": "veriq_session=" + response.cookies["veriq_session"]
-                },
+                headers={"Cookie": "veriq_session=" + response.cookies["veriq_session"]},
             )
             assert session.status_code == 200
             assert session.json()["data"]["email"] == "admin@example.com"
@@ -460,9 +447,7 @@ async def test_production_cookie_and_database_shape(
     def check_physical_schema():
         connection = connections[alias]
         with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT VERSION(), @@session.time_zone, @@transaction_isolation"
-            )
+            cursor.execute("SELECT VERSION(), @@session.time_zone, @@transaction_isolation")
             version, timezone_name, isolation_level = cursor.fetchone()
             assert version.split("-", 1)[0] == site_environment.get(
                 "expected_mysql_version", "8.4.13"
@@ -498,9 +483,7 @@ async def test_production_cookie_and_database_shape(
     await run_orm_connection(alias, check_physical_schema)
 
 
-async def test_production_https_browser_uses_built_frontend(
-    site, static_package, tmp_path
-):
+async def test_production_https_browser_uses_built_frontend(site, static_package, tmp_path):
     """The actual Vite frontend completes browser login.
 
     Plan-page refresh through production HTTPS Django without running a development proxy or substitute authentication;

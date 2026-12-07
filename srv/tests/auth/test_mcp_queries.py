@@ -139,9 +139,7 @@ async def test_asset_queries_share_rest_filters(oauth_deployment, site):
         assert page["data"]["total"] == rest.json()["data"]["total"] == 2
         assert [row["id"] for row in page["data"]["items"]] == [ids[0]]
         assert "content" not in page["data"]["items"][0]
-        draft = await call(
-            "get_resource", workspaceId=chosen, resourceId=ids[0], view="DRAFT"
-        )
+        draft = await call("get_resource", workspaceId=chosen, resourceId=ids[0], view="DRAFT")
         assert draft["data"]["content"] == docs
         assert draft["data"]["revision"] == 1
         forbidden = await call("search_resources", workspaceId=other)
@@ -151,9 +149,7 @@ async def test_asset_queries_share_rest_filters(oauth_deployment, site):
         )
         assert outside_resource["error"]["code"] == "RESOURCE_NOT_FOUND"
 
-        versions = await call(
-            "list_resource_versions", workspaceId=chosen, resourceId=ids[0]
-        )
+        versions = await call("list_resource_versions", workspaceId=chosen, resourceId=ids[0])
         assert [row["versionId"] for row in versions["data"]["items"]] == [first]
         assert "content" not in versions["data"]["items"][0]
         published = await call(
@@ -175,9 +171,7 @@ async def test_asset_queries_share_rest_filters(oauth_deployment, site):
             versionId=first,
         )
         assert wrong_parent["error"]["code"] == "VERSION_NOT_FOUND"
-        dependents = await call(
-            "list_resource_dependents", workspaceId=chosen, resourceId=ids[0]
-        )
+        dependents = await call("list_resource_dependents", workspaceId=chosen, resourceId=ids[0])
         assert [row["id"] for row in dependents["data"]["items"]] == [ids[1]]
         document = {
             "kind": "DATASET",
@@ -187,12 +181,12 @@ async def test_asset_queries_share_rest_filters(oauth_deployment, site):
                 "rows": [{"key": "one", "values": {"value": "a" * 66000}}],
             },
         }
-        await ResourceDraftRow.objects.using(alias).filter(
-            workspace_id=chosen, resource_id=ids[0]
-        ).aupdate(document_json=document)
-        large = await call(
-            "get_resource", workspaceId=chosen, resourceId=ids[0], view="DRAFT"
+        await (
+            ResourceDraftRow.objects.using(alias)
+            .filter(workspace_id=chosen, resource_id=ids[0])
+            .aupdate(document_json=document)
         )
+        large = await call("get_resource", workspaceId=chosen, resourceId=ids[0], view="DRAFT")
         assert large["data"]["contentStatus"] == "OMITTED_SIZE"
         assert "content" not in large["data"]
         assert "/resources/datasets/" + ids[0] in large["data"]["resourceUrl"]

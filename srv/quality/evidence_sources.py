@@ -66,9 +66,9 @@ def source_configuration(
     )
     return {
         "revision": row.revision if row else 0,
-        "sourceRepository": kept_repository(row.source_repository_url, row.source_repository_ref)
-        if row
-        else None,
+        "sourceRepository": (
+            kept_repository(row.source_repository_url, row.source_repository_ref) if row else None
+        ),
         "knowledgeRepository": (
             kept_repository(row.knowledge_repository_url, row.knowledge_repository_ref)
             if row

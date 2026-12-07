@@ -257,6 +257,7 @@ class ReadinessMonitor:
         # boto3 imports a socket probe. Offline CLI and FILE deployments must not load it at startup.
         # pylint: disable-next=import-outside-toplevel
         import boto3
+
         # pylint: disable-next=import-outside-toplevel
         from botocore.config import Config as S3Config
 

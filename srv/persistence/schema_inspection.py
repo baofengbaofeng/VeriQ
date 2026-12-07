@@ -107,7 +107,11 @@ def read_trigger_signatures(
 
     Relative execution order, character set, and table-creation SQL mode.
     """
-    query = "CALL veriq_monitor.read_trigger_signatures(DATABASE())" if monitoring_routine else _TRIGGERS
+    query = (
+        "CALL veriq_monitor.read_trigger_signatures(DATABASE())"
+        if monitoring_routine
+        else _TRIGGERS
+    )
     cursor.execute(query)
     return {
         name: (definition[0], _fingerprint(definition)) for name, *definition in cursor.fetchall()

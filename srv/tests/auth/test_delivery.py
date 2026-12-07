@@ -113,8 +113,7 @@ async def test_local_smtp_delivery_and_private_failure(site, caplog, quit_reply)
             assert len(messages) == 1
             mail = BytesParser(policy=policy.default).parsebytes(messages[0])
             assert (
-                mail["To"] == "admin@example.com"
-                and mail["Subject"] == "Reset your VeriQ password"
+                mail["To"] == "admin@example.com" and mail["Subject"] == "Reset your VeriQ password"
             )
             url = re.search(r"http://[^\s]+", mail.get_content()).group()
             token = url.split("token=")[1]
@@ -125,9 +124,7 @@ async def test_local_smtp_delivery_and_private_failure(site, caplog, quit_reply)
                     json={"token": token, "newPassword": "Delivered password 123!"},
                 )
             ).status_code == 200
-            assert (
-                await login(other, password="Delivered password 123!")
-            ).status_code == 200
+            assert (await login(other, password="Delivered password 123!")).status_code == 200
             failed = True
             response = await other.post(
                 "/api/v1/auth/password-reset", json={"email": "admin@example.com"}
@@ -150,10 +147,7 @@ async def test_local_smtp_delivery_and_private_failure(site, caplog, quit_reply)
             ]
             assert "mail.delivery_failed" in caplog.text
             assert "SMTP-private-quit-marker" not in caplog.text
-            assert (
-                "SMTP-secret-error-marker" not in caplog.text
-                and token not in caplog.text
-            )
+            assert "SMTP-secret-error-marker" not in caplog.text and token not in caplog.text
 
 
 async def test_delivered_link_survives_audit_rollback(site, caplog, monkeypatch):
@@ -197,15 +191,12 @@ async def test_delivered_link_survives_audit_rollback(site, caplog, monkeypatch)
         json={"token": token, "newPassword": "Delivered password 123!"},
     )
     assert confirmed.status_code == 200
-    request = await AuditRow.objects.using(orm_alias(db.settings)).aget(
-        action__startswith="reset."
-    )
+    request = await AuditRow.objects.using(orm_alias(db.settings)).aget(action__startswith="reset.")
     assert request.action == "reset.requested"
     events = [
         record.veriq_fields
         for record in caplog.records
-        if record.name == "veriq"
-        and record.getMessage() == "mail.delivered_audit_failed"
+        if record.name == "veriq" and record.getMessage() == "mail.delivered_audit_failed"
     ]
     assert len(events) == 1 and events[0]["requestAuditId"] == request.business_id
     assert all(

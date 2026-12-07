@@ -180,8 +180,10 @@ async def _bring_deliveries_due(database, owner):
 
     Retain real delivery and reauthorization checks against the production database.
     """
-    await NotificationRow.objects.using(orm_alias(database.settings)).filter(user_id=owner).aupdate(
-        deliver_at=now()
+    await (
+        NotificationRow.objects.using(orm_alias(database.settings))
+        .filter(user_id=owner)
+        .aupdate(deliver_at=now())
     )
 
 
@@ -227,9 +229,11 @@ async def test_agent_seen_and_revoked_membership_across_deliverers(inbox_store):
     assert await _seen(outsider, scope, conversation, late) == {"acknowledged": False}
     assert await _seen(browser, scope, conversation, late) == {"acknowledged": True}
     assert (await browser.get(_PATH)).json()["data"]["unreadCount"] == 0
-    await MemberRow.objects.using(orm_alias(db.settings)).filter(
-        workspace_id=scope, user_id=owner
-    ).aupdate(status="DISABLED")
+    await (
+        MemberRow.objects.using(orm_alias(db.settings))
+        .filter(workspace_id=scope, user_id=owner)
+        .aupdate(status="DISABLED")
+    )
     assert (await browser.get(_PATH)).json()["data"]["items"] == []
 
 

@@ -62,9 +62,11 @@ async def test_raw_trace_claimed_redacted_requires_current_environment_permissio
     await upload(c, credential, claim, shared, "source.ts", "SOURCE")
     upload_id = await run_orm_transaction(
         alias,
-        lambda: AttemptUploadRow.objects.using(alias)
-        .get(workspace_id=ws, attempt_id=claim["attemptId"], sha256=digest)
-        .business_id,
+        lambda: (
+            AttemptUploadRow.objects.using(alias)
+            .get(workspace_id=ws, attempt_id=claim["attemptId"], sha256=digest)
+            .business_id
+        ),
     )
     path = f"/api/v1/workspaces/{ws}/attempts/{claim['attemptId']}/artifacts/{upload_id}"
     owner = await c.get(path)

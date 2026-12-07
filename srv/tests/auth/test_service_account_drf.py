@@ -53,50 +53,34 @@ async def test_native_service_account_management_preserves_scopes_and_secrets(si
     path = f"{base}/{account}/tokens"
     data = {"purpose": "EXECUTION", "operations": ["read"], "planIds": [foreign_plan]}
     forbidden = await browser.post(path, json=data)
-    assert (
-        forbidden.status_code == 422
-        and forbidden.json()["code"] == "INVALID_PLAN_SCOPE"
-    )
+    assert forbidden.status_code == 422 and forbidden.json()["code"] == "INVALID_PLAN_SCOPE"
     issued = await browser.post(path, json={**data, "planIds": [plan]})
     assert issued.status_code == 201, issued.text
     token = issued.json()["data"]
-    listed = (
-        await browser.get(path, params={"q": "读取", "purpose": "EXECUTION"})
-    ).json()["data"]
-    assert [(row["id"], row["planIds"]) for row in listed["items"]] == [
-        (token["id"], [plan])
-    ]
+    listed = (await browser.get(path, params={"q": "读取", "purpose": "EXECUTION"})).json()["data"]
+    assert [(row["id"], row["planIds"]) for row in listed["items"]] == [(token["id"], [plan])]
     assert "token" not in listed["items"][0]
     row = await ServiceTokenRow.objects.using(alias).aget(business_id=token["id"])
     assert row.token_hash == digest(token["token"])
 
     foreign_path = f"/api/v1/workspaces/{second}/service-accounts/{account}/tokens"
-    assert (await browser.get(foreign_path)).json()[
-        "code"
-    ] == "SERVICE_ACCOUNT_NOT_FOUND"
+    assert (await browser.get(foreign_path)).json()["code"] == "SERVICE_ACCOUNT_NOT_FOUND"
     bad_form = await browser.post(
         f"{path}/{token['id']}/revoke",
         json={},
         headers={"X-VeriQ-Agent-Form": str(uuid4())},
     )
-    assert (
-        bad_form.status_code == 404
-        and bad_form.json()["code"] == "AGENT_FORM_NOT_FOUND"
-    )
+    assert bad_form.status_code == 404 and bad_form.json()["code"] == "AGENT_FORM_NOT_FOUND"
     assert (await browser.get(path)).json()["data"]["items"][0]["revoked"] is False
     for _ in range(2):
-        assert (
-            await browser.post(f"{path}/{token['id']}/revoke", json={})
-        ).status_code == 200
+        assert (await browser.post(f"{path}/{token['id']}/revoke", json={})).status_code == 200
     disabled = await browser.post(f"{base}/{account}/disable", json={})
     assert disabled.json()["data"]["disabled"] is True
     assert (await browser.post(path, json={"purpose": "RUNTIME_ENROLLMENT"})).json()[
         "code"
     ] == "SERVICE_ACCOUNT_DISABLED"
     events = (
-        AuditRow.objects.using(alias)
-        .filter(workspace_id=first)
-        .values_list("action", flat=True)
+        AuditRow.objects.using(alias).filter(workspace_id=first).values_list("action", flat=True)
     )
     actions = [action async for action in events]
     assert actions.count("service_token.revoked") == 1

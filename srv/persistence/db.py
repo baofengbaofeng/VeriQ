@@ -60,9 +60,7 @@ class Database:
             self._pending_activity[session_id] = observed_at
         if self._activity_writer is None and self._pending_activity:
             with use_trace(new_trace()), use_audit_actor("SYSTEM:SESSION_ACTIVITY"):
-                self._activity_writer = asyncio.create_task(
-                    self._write_session_activity()
-                )
+                self._activity_writer = asyncio.create_task(self._write_session_activity())
 
     async def _write_session_activity(self) -> None:
         """The write volume is limited to once per session per minute, with the database judging the time threshold.
@@ -114,8 +112,6 @@ class Database:
         if self.pending_operation_audits:
             try:
                 async with asyncio.timeout(4):
-                    await asyncio.gather(
-                        *self.pending_operation_audits, return_exceptions=True
-                    )
+                    await asyncio.gather(*self.pending_operation_audits, return_exceptions=True)
             except TimeoutError:
                 log("_undef", "audit.shutdown_timeout", level=WARNING)

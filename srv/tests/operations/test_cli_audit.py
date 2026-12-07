@@ -59,6 +59,7 @@ async def test_failed_restore_queues_audit_without_modifying_target(monkeypatch)
 
 async def test_successful_migration_drains_the_private_maintenance_audit_queue(monkeypatch):
     """A retry drains prior failures even when API and maintenance use different operating-system accounts."""
+
     async def work(_args, remember):
         remember(object())
 

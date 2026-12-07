@@ -64,15 +64,11 @@ async def reset_isolated_tables(db: "Database") -> None:
         with connection.cursor() as cursor:
             cursor.execute("SELECT DATABASE()")
             if cursor.fetchone() != ("veriq_test",):
-                raise RuntimeError(
-                    "Database tests require the dedicated veriq_test database"
-                )
+                raise RuntimeError("Database tests require the dedicated veriq_test database")
             cursor.execute("SHOW TABLES")
             tables = {row[0] for row in cursor.fetchall()}
             if not tables <= allowed:
-                raise RuntimeError(
-                    "Refusing to reset a test database with unrecognized tables"
-                )
+                raise RuntimeError("Refusing to reset a test database with unrecognized tables")
             cursor.execute("SET FOREIGN_KEY_CHECKS=0")
             try:
                 for table in sorted(tables):
