@@ -142,13 +142,23 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
         await window.getByRole("searchbox", { name: "Search audit operations" }).fill("configure");
         let table = window.getByRole("table", { name: "Local operation audit" });
         await expect(table.getByRole("cell", { name: "Pending delivery", exact: true })).toBeVisible();
-        await expect(table.getByRole("columnheader").first()).toHaveCSS("position", "sticky");
-        await expect(table.getByRole("columnheader").last()).toHaveCSS("position", "sticky");
+        await expect(table.getByRole("columnheader", { name: "Line number", exact: true })).toHaveCSS(
+            "position",
+            "sticky",
+        );
+        await expect(table.getByRole("columnheader", { name: "Time (UTC)", exact: true })).toHaveCSS(
+            "position",
+            "sticky",
+        );
+        await expect(table.getByRole("columnheader", { name: "Delivery", exact: true })).toHaveCSS(
+            "position",
+            "static",
+        );
         const body = table.locator("tbody");
         const rowHeight = await body.evaluate((element) => element.getBoundingClientRect().height);
         const search = window.getByRole("searchbox", { name: "Search audit operations" });
         await search.fill("unmatched-audit-action");
-        await expect(table.getByRole("cell", { name: "No matching audit entries.", exact: true })).toBeVisible();
+        await expect(table.getByRole("cell", { name: "No matching audit entries", exact: true })).toBeVisible();
         expect(await body.evaluate((element) => element.getBoundingClientRect().height)).toBeCloseTo(rowHeight);
         await search.fill("configure");
         expect(
@@ -222,8 +232,9 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
         await expect(edit).toBeChecked();
         expect(await window.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1000);
         await window.getByRole("button", { name: "Save permissions", exact: true }).click();
-        await expect(window.getByRole("dialog")).toContainText("Role permissions saved.");
-        await window.getByRole("dialog").getByRole("button", { name: "OK", exact: true }).click();
+        const saved = window.getByRole("dialog", { name: "Operation succeeded", exact: true });
+        await expect(saved.getByText("Role permissions saved", { exact: true })).toBeVisible();
+        await saved.getByRole("button", { name: "OK", exact: true }).click();
         expect(policy.roles.VIEWER).toContain("edit");
 
         await window.getByRole("button", { name: "Reports & history", exact: true }).click();
@@ -234,8 +245,9 @@ test("native audit keeps an unconfirmed event and resends it after host restart"
                 .getByRole("table", { name: "Operation audit", exact: true })
                 .getByRole("cell", { name: "workspace.role_policy_updated", exact: true }),
         ).toBeVisible();
-        await window.getByText("Audit activity by day", { exact: true }).press("Enter");
-        await expect(window.locator(".recharts-bar-rectangle").first()).toBeVisible();
+        const trend = window.getByRole("region", { name: "Audit activity by day", exact: true });
+        await expect(trend.locator(".recharts-responsive-container")).toHaveCSS("height", "200px");
+        await expect(trend.locator("circle.recharts-area-dot")).toBeVisible();
         expect(await window.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1000);
     } finally {
         try {

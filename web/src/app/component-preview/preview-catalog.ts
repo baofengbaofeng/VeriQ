@@ -80,7 +80,9 @@ const overlays: PreviewGroup = {
     ],
 };
 
-/** Component numbers are permanent references. Keep each number when moving, relabeling, or translating its example. */
+/**
+ * Component numbers are permanent references. Keep each number when moving, relabeling, or translating its example.
+ */
 export const previewGroups: readonly PreviewGroup[] = [
     overlays,
     {

@@ -205,8 +205,8 @@ test("real CLI enrollment, owner consent, trust and revocation in Runtime UI", a
         const row = page
             .getByRole("row")
             .filter({ has: page.getByRole("cell", { name: "Browser laptop", exact: true }) });
-        await expect(card).toContainText("Offline");
-        await expect(card).toContainText("User registered");
+        await expect(row).toContainText("Offline");
+        await expect(row).toContainText("User registered");
         await row.getByRole("button", { name: "Manage device", exact: true }).click();
         const settings = page.getByRole("dialog", { name: "Browser laptop", exact: true });
         await settings.getByLabel("Share with the Workspace").check();

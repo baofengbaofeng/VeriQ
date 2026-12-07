@@ -1361,7 +1361,9 @@ test("dataset field summaries edit through a cancellable dialog and rename row v
     expect(await fields.evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
 });
 
-/** Scroll an editable cell between the pinned Row key and action columns before using its control. */
+/**
+ * Scroll an editable cell between the pinned Row key and action columns before using its control.
+ */
 async function revealDatasetCellControl(control: Locator) {
     await control.scrollIntoViewIfNeeded();
     await control.evaluate((element) => {
